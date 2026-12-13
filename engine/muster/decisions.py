@@ -608,13 +608,12 @@ def carry_facts():
                     core.save_json(reading_path, {**got, **more})
             if (folder / "run.json").is_file():
                 with states.lock(folder.name):
-                    run = runs.load(folder.name)
-                    steps = run.get("pipeline_state")
+                    steps = runs.load(folder.name).get("pipeline_state")
                     asking = steps.get("asking") if isinstance(steps, dict) else None
                     ask = OLD_ASKS.get(asking.get("header")) if isinstance(asking, dict) and "ask" not in asking else None
                     if ask:
                         runs.save_steps(folder.name, {**steps, "asking": {**asking, "ask": ask}})
-                    pending = old_move((run.get("state") or {}).get("next"))
+                    pending = old_move((states.stored(folder.name) or {}).get("next"))
                     if pending:
                         states.write_state(folder.name, next=pending)
         except (ValueError, TypeError, AttributeError) as caught:  # a run.json that does not parse: skipped for good

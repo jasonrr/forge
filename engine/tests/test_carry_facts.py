@@ -124,10 +124,12 @@ def test_a_file_that_does_not_parse_is_skipped_and_holds_nothing():
     (decisions.root() / "a-no-id.json").write_text('{"kind": "build", "questions": [{"header": "Build"}]}')  # save needs its status
     run_with("t_1", {"n": 1, "header": "Pipeline"})
     (runs.run_dir("t_1") / "checks.json").write_text("[1, 2")
+    core.save_json(runs.run_dir("t_1") / "run.json", {**runs.load("t_1"), "state": "working"})  # an old run's launch outcome string
     decisions.carry_facts()
     assert decisions.result_of(decisions.load("m1")) == "merged" and bad.read_text() == "{oops"
     assert runs.load("t_1")["pipeline_state"]["asking"]["ask"] == "pipeline"  # the bad checks.json did not stop its run
-    assert marker().exists() and "carry_facts: bad.json" in core.log_path("decisions").read_text()
+    logged = core.log_path("decisions").read_text()
+    assert marker().exists() and "carry_facts: bad.json" in logged and "carry_facts: t_1:" not in logged
 
 
 def test_a_request_that_cannot_be_read_now_leaves_no_marker(monkeypatch):
