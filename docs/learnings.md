@@ -508,6 +508,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - A send-back leaves the ledger card done, and `adhoc.reconcile` (the idle page) runs only while it is ready → anything a revision needs a human for must open its own wait in `deliver()`'s done branch, or it is only a log line (issue 161).
 - A pipeline run's prompt closes no wait card (the pipeline owns its own), and a finished pipeline keeps its coder pane for send-backs → a wait opened from `deliver()` on such a run needs its own close, or its marker swallows every later wait.
 - A file that remembers which card muster opened is lost by one failed `block` or `archive` between the two writes → ask the board instead: the card's block comment already says what opened it, and a retry reads the same answer.
+
 ## codex-interactive-sandbox (2026-12-01)
 
 - An interactive Codex launch passed only `--no-daemon` (the mod forwarded Herdr's program `run` unchanged; the start and plan skills spelled the same argv) → Codex's default `workspace-write` sandbox kept the network off and the worktree's git directory read-only, so every `gh` call and commit asked for approval. `--no-daemon` is about the background server only. All three paths now add `--dangerously-bypass-approvals-and-sandbox`, as the engine's plain run does; `engine/tests/contract/agents.json` holds the argv and `contract.test.js` checks both skills and `launchArgv` against it.
@@ -531,6 +532,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - A build controller that awaits the Agent tool in a script loop → the tool returns at launch, not at the end, so every review and fix round started at once on one tree; dispatch one agent per turn and wait for its notification.
 - `.claude/dev-loop.md` is tracked in this repo, though AGENTS.md and the skills call it gitignored → a rule that reads the level from "the dev-loop file here" lets a branch set its own level; check `git ls-files .claude` before trusting a config file as the operator's (#191).
+
 ## muster: timeout-kills-group (2026-12-01)
 
 - core.run's timeout killed only the program it started → under srt, the sandboxed bash and uv lived on holding the worktree's .venv lock, so every `muster recover` hung on that lock and timed out again. A command now runs in its own process group, and a timeout kills the group.
@@ -553,10 +555,12 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - `contract.test.js` asserts on skill text (argv tables, a sentence count) → a plan that moves skill text must list those assertions and retarget them in the same task.
 - `orca worktree create --branch <taken name>` → Orca adds a number suffix and succeeds, so "stop if the branch exists" never fires; check the branch is free with git first and compare `.result.worktree.branch` (it is `refs/heads/<name>`).
 - A dispatch that checks the agent kind after it makes the checkout → the fallback ("build inline", "cd to the path") finds the branch taken and the plan moved; check the kind before anything is made.
+
 ## agent-models (PR #200, 2026-12-02)
 
 - `gh pr view --json body` read through a tool that merges stderr into stdout picks up gh's "hint: … gh event listen" notice, and writing that back with `gh pr edit --body-file -` stacks the notice into the PR body each tick → read the body with `2>/dev/null` before editing it.
 - A skill that reads a new line from the gitignored dev-loop file inherits whatever seeding that skill does: build and review-branch copy the file into a fresh worktree, plan does not → a new dev-loop line read by plan is silently absent in a /forge:start worktree (issue #204).
+
 ## muster: srt and uv (issue #199, 2026-12-02)
 
 - A role_prepare `uv sync` inside srt hung until the launch gave up ("no answer in 300 s"), while `curl` to the same host through the same wall answered in 0.3 s → uv's HTTP client asks macOS for its proxy settings (`SCDynamicStoreCreateWithOptions`, mach service `com.apple.SystemConfiguration.configd`) and srt's Seatbelt profile blocks that lookup by waiting, not by failing. `sandbox.profile` allows that one service, for srt and (since #244) for Claude Code's own sandbox, which takes the same keys. When a tool hangs inside the wall and works outside it, `sample <pid>` names the blocked call.
@@ -580,6 +584,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - `.claude/dev-loop.md` can be tracked, so a rule read from the worktree's copy is a rule the branch under review wrote → read a permission from main (`hooks/level.sh`).
 - A run has one wait card for every kind of wait, and an open one swallows the next → code that closes it must first read what opened it (`adhoc.wait_says`), or it drops a real question.
 - macOS opens `.Claude/x` as `.claude/x`, but `git ls-files` matches case → ask git with `:(icase)` when the answer guards a file that is then read from disk.
+
 ## muster: plain-handed-up-questions (2026-12-02)
 
 A question handed to the human reads in this order: the reason, "My pick" (the orchestrator's only), then Details. Answer text is cut at a word, never mid-word.
@@ -608,6 +613,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A remote that is not `origin` or `upstream` can be a contributor's fork or a push target, even when it is the only one → never read a permission from its `main`.
 - `git rev-parse` fails in the same way for "no repository" and "git refuses this one" → match the text "not a git repository (or any" under `LC_ALL=C` before you read a file as one no branch can write.
+
 ## hand-off-clean-up (2026-12-03)
 
 - `muster launch` returns when the first role has its brief, but the plan and design are committed only when the first coder ends (`--plan`) or the plan is accepted (`--design`) → a draft removed after the launch is on no branch yet; the run folder's copy is the safe one, so the engine compares with that and removes the draft itself (`take_drafts`).
@@ -627,6 +633,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## muster: own-secret-redaction (2026-12-04)
 
 - Tests that needed Hermes's `agent.redact` failed in each sandboxed run and stopped three of them → a sandboxed run has no Hermes, so a test must not need it. Check with `HERMES_AGENT_DIR=/nonexistent`.
+
 ## notice-cards (PR #299, 2026-12-04)
 
 - A plan with a blank line between `## Task N` and its bold title → the checklist command in /forge:build reads the title from the next line and writes empty titles. Put the title directly under the heading.
@@ -803,6 +810,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A crash walk made from the move table finds what hand-picked kill points miss → it found a launch that stored `working` before `launched` was saved and a merge left outside its move; write that walk first, before converting steps to moves.
 - A design that says "the stored state is written and compared" needs a plan task for the compare in production code, not only in tests → no task had it, and the branch review found it missing.
 - A new id shape for requests must be checked against every validator of request ids before it is chosen → `<card>-m<n>` failed the 16-hex checks of inbox, Slack and Telegram; a hash of it in the old shape changed one place.
+
 ## parallel-approvals (2026-12-10)
 
 - A denied Claude approval (Esc or "No") interrupts the whole turn: no hook fires, its parallel calls are dropped, no later tool starts and no Stop comes (seen live, 2.1.341) → a tool that ends or starts while a request is open is always a parallel one, never evidence of a denial; end a request only on the PostToolUse of its own tool and input, and on the next UserPromptSubmit (#457, #467). This corrects the "later tool" bullet above.
@@ -843,6 +851,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A strict xfail probe whose setup never reaches the failing call still "fails" as expected → the conclude probe of the fail-forever walk called publish.ready 0 times on main, and its docstring said 10. A probe's fixture should assert it reached the call (as ticking and accepting do) before the probe is trusted.
 - A row matched by a substring of its text (clear's part) catches a neighbour ("move " is inside "remove ") → a move that worked cleared the worktree removal row. Match a row by the start of its text when its text starts with a fixed name.
 - A rule that clears a row when its target is "not seen" clears it on every gap in the listing → clear on the fact itself (the worktree folder is gone from disk), stored with the count.
+
 ## home-shows-the-engine-answer (PR #497, 2026-12-11)
 
 - A rule that drops a run from its worktree when the track has no pull request → a Sandboxed run's bot-made pull request is in no list Home reads (the merged search is `--author @me`), so the merged run lost its worktree and showed twice; test a track rule with an empty PR list, not only with the PR present.
@@ -851,6 +860,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## engine-sees-hand-merge-ended (PR #508, 2026-12-11)
 
 - A plan step conditional on a move that `tests/test_state_walk.py` lists in `NOT_WALKED` (here `deciding-merge > stopped`, #386) is moot → check `NOT_WALKED` while planning and drop the step, instead of leaving the coder to find it.
+
 ## home-shows-engine-problems (PR #507, 2026-12-11)
 
 - A contract fixture under engine/tests/contract/status/ is checked against what the engine really prints (test_contract.py, from test_status.py's worlds) → a value added by hand to a fixture fails the engine suite; make the world print it.
@@ -967,17 +977,19 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A show pane dies about 0.1 s after it opens ("Unsupported terminal", exit 1) while the tool says "Opened" → a new Herdr terminal answers the kitty graphics question with "no" until a window is attached (measured: "no" at 2 and 55 ms, "OK" at 155 ms; never with no viewer), and terminal-browser asks once at its start. `PIXEL_SKIP_GRAPHICS_CHECK=1` skips the question. This is likely also the phone case under show-pane-remote. A started pane is proven by `hc get <terminal>`, not by the reply of `pane.split`.
 
+## home-tap-opens-track (PR #584, 2026-12-13)
+
+- A Herdr tab is found again only by its name (`panes()` gives no mod props) → a name made from the repository and branch selected another track's tab; put the machine and worktree path in the name.
+- A tap that changes its target can remove the only way to the old target → the row tap was the one way to the space of a track with an idle agent; look at every kind of row, not only the one in the request.
+
+## home-action-follow-ups (PR #583, 2026-12-13)
+
+- A plan replaced a mark that ends with the work by a mark with a fixed time from the tap → work that takes longer than that time lost its guard, and its late end deleted the mark of the next tap; add up the time limits of every await behind the mark, and let the fixed time start when the work ends.
+- A question to the human named a label of the screen ("the same as NEXT") → the human did not know what it meant, and the label itself was the fault; say what a button does before you name it, and read such an answer as a finding about the screen.
+
 ## facts-in-fields (PR #586, 2026-12-13)
 
 - A one-time step over saved files caught a file that does not parse (`ValueError`, `TypeError`, `AttributeError`) but not one that parses and lacks a key its own writer needs (`KeyError` in `decisions.save`) → that one file would have stopped the step for every record after it, at every flush. In a loop over saved records, list what the write raises too, and put a record that parses but has no keys in the test.
 - The state walk with other words did not see `pipeline.stop` read a header again: no walk leaves behind the request that a crash made → a walk proves only the readers it reaches. Put each kind of reader back once, and where no walk fails, check the source in a test (`tests/test_facts_owned.py`).
 - The one-time step read requests, `checks.json` and the steps record, but not a move that was cut off: `run.json` `state.next.args` holds the fields of requests not yet made or ended, and `states.finish` runs them as they were saved → when a request gets a new field, grep the writers of `args["request"]` and `args["end"]` too.
 - The fix for that failed on 51 of this machine's real runs (`run.json` `state` was a string there, an old launch outcome), and every test passed; only the log of the proof on copied real records showed it → run the proof again after each change to a one-time step, read its log as well as its output, and read a run's state through `states.stored`.
-## home-tap-opens-track (PR #584, 2026-12-13)
-
-- A Herdr tab is found again only by its name (`panes()` gives no mod props) → a name made from the repository and branch selected another track's tab; put the machine and worktree path in the name.
-- A tap that changes its target can remove the only way to the old target → the row tap was the one way to the space of a track with an idle agent; look at every kind of row, not only the one in the request.
-## home-action-follow-ups (PR #583, 2026-12-13)
-
-- A plan replaced a mark that ends with the work by a mark with a fixed time from the tap → work that takes longer than that time lost its guard, and its late end deleted the mark of the next tap; add up the time limits of every await behind the mark, and let the fixed time start when the work ends.
-- A question to the human named a label of the screen ("the same as NEXT") → the human did not know what it meant, and the label itself was the fault; say what a button does before you name it, and read such an answer as a finding about the screen.
