@@ -256,7 +256,7 @@ export default class Forge extends View {
   // open: the key under which a block is open. ids: the requests that block draws. said: the last printed line (askSaid). typing: whose field has the keyboard (keysBack), or false.
   // spare, dropped: see makeFields.
   initAsk() { this.ask = { open: null, card: null, on: null, ids: [], notes: {}, spare: {}, dropped: [], reply: null, picks: {}, busy: new Set(), said: null, confirm: null, asked: null, typing: false }; }
-  // Closes the open block. The printed line (said) and the running commands (busy: request ids and run cards) stay: neither belongs to the block.
+  // Closes the open block. The printed line (said) and the running commands (busy: the ids of requests and of runs) stay: neither belongs to the block.
   closeAsk() {
     this.ask.dropped.push(...Object.values(this.ask.notes), ...Object.values(this.ask.spare).map((f) => f.s));
     Object.assign(this.ask, { open: null, card: null, ids: [], notes: {}, spare: {}, reply: null, picks: {}, confirm: null, asked: null, typing: false });
