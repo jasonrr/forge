@@ -175,7 +175,7 @@ test("the track pane: a refusal has a line of its own under the tabs, and the ne
 });
 
 test("native Home: one tap starts one agent, in whichever view the second tap is, until a minute went by", async () => {
-  const v = home({ runs: [], requests: [] }), c = caseOf("a track with no agent"), p = pane(), AGAIN = "An agent start was tapped there less than a minute ago. Nothing ran. Look for its tab, or try again in a minute.";
+  const v = home({ runs: [], requests: [] }), c = caseOf("a track with no agent"), p = pane(), AGAIN = "An agent is starting there, or started less than a minute ago. Nothing ran. Look for its tab, or try again in a minute.";
   Object.assign(v.h, { data: { worktrees: [] }, hereRepo: () => here });
   v.h.core.homeLanes = () => ({ errs: [], musterErrs: [], lanes: [{ key: c.lane.key, title: "", count: 1, rows: [c.row] }] });
   v.h.core.openAgent = async (folder, task) => { p.opened.push([folder, task.skill]); };
@@ -186,8 +186,19 @@ test("native Home: one tap starts one agent, in whichever view the second tap is
   assert.equal(p.h.stepErr, AGAIN); free(); await first; assert.deepEqual(p.opened, one); assert.equal(v.h.stepErr, null);
   await step(); await p.tap("rnx"); assert.deepEqual(p.opened, one); assert.equal(v.h.stepErr, AGAIN); // the start was sent, and the new agent does not show yet
   const key = Object.keys(herdr.shared["forge.taps"])[0]; assert.equal(key, ":/w/x");
-  herdr.shared["forge.taps"] = { [key]: Date.now() - 60001, ":/w/old": Date.now() - 60001 }; // a minute went by
+  const left = () => herdr.shared["forge.taps"][key] - Date.now(); assert.ok(left() > 50000 && left() <= 60000, String(left())); // a minute from the end of the start
+  herdr.shared["forge.taps"] = { [key]: Date.now() - 1, ":/w/old": Date.now() - 1 }; // a minute went by
   await p.tap("pause"); assert.deepEqual(p.opened, [...one, ["/w/x", "pause"]]); assert.deepEqual(Object.keys(herdr.shared["forge.taps"]), [key]); // an old mark goes with the next write
+});
+
+test("native Home: a start that takes longer than a minute keeps its guard until it ends", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1e12 });
+  const p = pane(), free = []; p.h.core.loadMuster = () => new Promise((r) => free.push(() => r(true))); herdr.exec = branchIs("feat/x");
+  const first = p.tap("rnx"); t.mock.timers.setTime(1e12 + 100000); // a slow remote machine
+  p.tap("pause"); assert.equal(free.length, 1); free[0](); await first; assert.deepEqual(p.opened, [["/w/x", "start"]]);
+  t.mock.timers.setTime(1e12 + 159000); p.tap("pause"); assert.equal(free.length, 1);
+  t.mock.timers.setTime(1e12 + 160000); const next = p.tap("pause"); assert.equal(free.length, 2); free[1](); await next;
+  herdr.shared["forge.taps"] = { ":/w/x": 2e12 }; const back = p.tap("rnx"); assert.equal(free.length, 3); free[2](); await back; // the clock was set back: the mark holds nothing
 });
 
 test("native Home: a start that did not happen frees its button, and a draft's button has the same guard", async () => {

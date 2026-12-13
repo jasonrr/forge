@@ -9,7 +9,7 @@ import { askKey, chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isA
 import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
-const TAPS = "forge.taps", TAP_MS = 60000; // shared(): what started an agent (startOnce's key) -> when. A tap on the same thing within TAP_MS starts nothing
+const TAPS = "forge.taps", TAP_MS = 60000, START_MS = 300000; // shared(): what starts an agent (startOnce's key) -> until when a tap on the same thing starts nothing: TAP_MS after the start, and at most START_MS while it runs
 const BACKLOG = [980, 720]; // the Backlog window, px wide and high
 const OVERLAY = 720; // the Start dialog, px square; mod.json "overlay" (the mod.open path) must say the same — JSON, so it cannot import this
 const MONO = (el) => el.font_family(settings().font_family); // the terminal's mono font (AGENTS.md: settings().font_family)
@@ -449,23 +449,23 @@ export default class Forge extends View {
     const tabs = new Set((this.spaceAt(it.run.worktree, on)?.tabs ?? []).map((t) => t.id)), p = panes().find((x) => tabs.has(x.tab) && x.cwd === it.run.worktree);
     return p ? { label: "Open tab", go: () => run("pane.focus", { pane: p.pane }) } : null;
   }
-  // Runs one agent start (act(call): a step or Pause of the loader core). Its refusal or failure is stepErr: one of Home's warnings, or the track pane's line. 
+  // Runs one agent start (act(call): a step or Pause of the loader core). Its refusal or failure is stepErr: one of Home's warnings, or the track pane's line.
   // The tap memory (TAPS) is one for every view, and it is written before the first await: a second tap for the same worktree (or the same issue or draft, for
-  // a row with none), in Home or in a track pane, starts nothing for a minute. The core reads the engine and git first, and a new agent takes time to show on
-  // the row. A start that did not happen frees its button: refused, failed, or a removal that Herdr's own dialog took over (opened is null then; a start gives
+  // a row with none), in Home or in a track pane, starts nothing while the first one runs and for a minute after. The core
+  // reads the engine and git first, and a new agent takes time to show on the row. A start that did not happen frees its button: refused, failed, or a removal that Herdr's own dialog took over (opened is null then; a start gives
   // undefined here). ponytail: times only, because run() gives no id of the tab it opened; a wait of one minute even when the agent stopped at once.
   // cx.spawn: a tap's own cx ends with the tap (gpui-kit.d.ts, Context), and act awaits.
   startOnce(it, on, cx, what, act) {
     const key = `${on ?? ""}:${it.path ?? (it.needed ? `${it.root}#${it.needed.issue}` : `${it.root}:${it.slug}`)}`;
-    const taps = () => Object.entries(shared(TAPS) ?? {}).filter(([, at]) => Math.abs(Date.now() - at) < TAP_MS); // abs: a clock that was set back must not hold a button
-    const mark = (on) => setShared(TAPS, Object.fromEntries([...taps().filter(([k]) => k !== key), ...(on ? [[key, Date.now()]] : [])]));
-    if (taps().some(([k]) => k === key)) { this.stepErr = "An agent start was tapped there less than a minute ago. Nothing ran. Look for its tab, or try again in a minute."; cx.notify(); return; }
-    mark(true);
+    const taps = () => Object.entries(shared(TAPS) ?? {}).filter(([, until]) => until > Date.now() && until - Date.now() <= START_MS); // a mark further ahead: the clock was set back, and it must not hold a button
+    const mark = (ms) => setShared(TAPS, Object.fromEntries([...taps().filter(([k]) => k !== key), ...(ms ? [[key, Date.now() + ms]] : [])]));
+    if (taps().some(([k]) => k === key)) { this.stepErr = "An agent is starting there, or started less than a minute ago. Nothing ran. Look for its tab, or try again in a minute."; cx.notify(); return; }
+    mark(START_MS); // longer than every read and check of a start together; a view that was closed in the middle of one leaves a mark that ends by itself
     return cx.spawn(async (cx) => {
       let r;
       try { r = await act(callOf(cx)); }
       catch (e) { r = { refused: `${what} did not start: ${e?.message ?? e}` }; }
-      mark(!r.refused && !r.done.bad && r.done.opened !== null);
+      mark(!r.refused && !r.done.bad && r.done.opened !== null ? TAP_MS : 0);
       this.stepErr = r.refused ?? (r.done.bad ? r.done.text : null); cx.notify();
     });
   }
