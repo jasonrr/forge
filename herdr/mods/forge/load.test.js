@@ -517,6 +517,9 @@ test("the agent files and the glossary say how Home is built", () => {
   assert.match(mod, /herdrAdapter/);
   assert.match(rd("../../../AGENTS.md"), /need not be looking at/);
   assert.match(rd("../../../GLOSSARY.md"), /^\*\*Adapter\*\*:$/m);
+  assert.match(rd("../../../GLOSSARY.md"), /^\*\*Action\*\*:$/m);
+  assert.match(mod, /prepares a start and runs the engine actions/);
+  assert.match(rd("../../../home/AGENTS.md"), /The loader core's .answer. makes that digest/);
 });
 
 test("openAgent gives back the adapter's result, and its failure", async () => {
