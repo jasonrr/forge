@@ -54,7 +54,7 @@ def test_data_dir_is_under_home(standalone_home):
     assert (standalone_home / "data").is_dir()
 
 
-def test_require_without_hermes(standalone_home, monkeypatch):
+def test_require_passes_with_the_settings_of_the_file(standalone_home, monkeypatch):
     config.load_file()
     monkeypatch.setattr(config.shutil, "which", lambda name: None)
     monkeypatch.setattr(config.Path, "home", lambda: standalone_home)
