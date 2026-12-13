@@ -67,3 +67,7 @@ test("a terminal list that cannot be read keeps the last agents", async () => {
   await A.folders(); assert.deepEqual(A.agents(null), [a]);
   agents = []; await A.look(); assert.deepEqual(A.agents(null), []);
 });
+
+test("digest: sha1 in hex, the token of a confirm page", () => {
+  assert.equal(nodeAdapter({ exec: async () => ({ code: 0, stdout: "", stderr: "" }) }).digest("a"), "86f7e437faa5a7fce15d1ddcb9eaeaea377667b8");
+});

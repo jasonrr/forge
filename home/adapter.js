@@ -1,5 +1,6 @@
 // Web Home's adapter for the loader core (herdr/mods/forge/load.js): commands through node:child_process, a cache in memory, one machine.
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { herdrApp } from "./herdr-app.js";
 import { localFolders } from "../herdr/mods/forge/load.js";
@@ -18,12 +19,16 @@ export function run(cmd, args, { cwd, on = null, timeout = 30000 } = {}) {
   });
 }
 
+// The token of a confirm page (load.js answer): short enough for a hidden field. It tells a changed request from the one shown; the lock is what stops another sender.
+export const digest = (text) => createHash("sha1").update(text).digest("hex");
+
 export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux = herdrApp(exec, env) } = {}) {
   const store = new Map();
   let last = { up: false, agents: [], folders: [], spaces: [] };
   const look = async () => { const now = await mux.look(); last = { ...now, agents: now.agents ?? last.agents }; }; // a list that could not be read keeps the last one
   return {
     exec,
+    digest,
     cache: { get: (k) => store.get(k), set: (k, v) => { if (v === null) store.delete(k); else store.set(k, v); } },
     home: () => env.HOME,
     readText: (path, on = null) => on ? Promise.reject(new Error("web Home reads files on its own machine only")) : fs.readText(path),

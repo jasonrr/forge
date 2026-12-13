@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
+import { readFileSync } from "node:fs";
 import { createApp, gate, serve } from "./server.js";
 import { esc, link, post, matchQ, homePage } from "./page.js";
 import { fakeCore, seed } from "./fake.js";
@@ -232,4 +233,10 @@ test("Start and the confirm page do not refresh", async () => {
   assert.equal(tag(ask.body), undefined);
   f.core.repos.push({ ...f.core.repos[0], root: "/r/other" });
   assert.equal(tag((await app(rq({ path: "/start" }))).body), undefined); // the list of repositories
+});
+
+test("web Home runs no engine action by itself: an answer, a Reply and an archive go through the loader core", () => {
+  const text = readFileSync(new URL("./server.js", import.meta.url), "utf8");
+  assert.doesNotMatch(text, /answerArgv|replyArgv|archiveArgv|musterCmd|confirmOf|isMerge|createHash/);
+  for (const re of [/core\.answer\(/, /core\.reply\(/, /core\.archive\(/]) assert.match(text, re);
 });
