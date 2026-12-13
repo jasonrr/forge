@@ -970,3 +970,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## facts-in-fields (PR #586, 2026-12-13)
 
 - A one-time step over saved files caught a file that does not parse (`ValueError`, `TypeError`, `AttributeError`) but not one that parses and lacks a key its own writer needs (`KeyError` in `decisions.save`) → that one file would have stopped the step for every record after it, at every flush. In a loop over saved records, list what the write raises too, and put a record that parses but has no keys in the test.
+- The state walk with other words did not see `pipeline.stop` read a header again: no walk leaves behind the request that a crash made → a walk proves only the readers it reaches. Put each kind of reader back once, and where no walk fails, check the source in a test (`tests/test_facts_owned.py`).
