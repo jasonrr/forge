@@ -425,7 +425,7 @@ export function createLoader(A) {
       const r = await this.git(["branch", "--show-current"], path, on);
       if (!r.ok) return "The branch of that worktree could not be read. Nothing ran.";
       const now = r.out || "(detached)"; // as tracks() names it
-      return now === branch ? null : `That worktree is now on ${now}, not on ${branch || "the branch the page showed"}. Nothing ran. Tap Refresh, then try again.`;
+      return now === branch ? null : `That worktree is now on ${now}, not on ${branch || "the branch the page showed"}. Nothing ran. Try again after the next refresh.`;
     },
     // Pause: the pause skill in a track's worktree. find(): the track as the surface's data has it now, or null; it is called after the read of the engine,
     // because a run can own the worktree since the last read. branch: the branch the surface showed. agent: the agent kind the person picked, or null.

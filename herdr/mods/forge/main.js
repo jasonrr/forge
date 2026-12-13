@@ -1,5 +1,5 @@
 // forge: the dev-loop's work, one track per worktree of the shown repo. Views in one mod, chosen by route() from props():
-// Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache, each machine's agent list, each machine's last run-start status and a run start whose dialog was closed (shared()); everything else is derived
+// Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache, each machine's agent list, each machine's last run-start status and a run start whose dialog was closed, and the agent starts that still run or ended less than a minute ago (TAPS) (shared()); everything else is derived
 // from git worktrees, the docs on each branch, gh PRs/issues and the multiplexer's agents.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
@@ -9,6 +9,7 @@ import { askKey, chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isA
 import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
+const TAPS = "forge.taps", TAP_MS = 60000, START_MS = 300000; // shared(): what starts an agent (startOnce's key) -> until when a tap on the same thing starts nothing: TAP_MS after the start, and at most START_MS while it runs
 const BACKLOG = [980, 720]; // the Backlog window, px wide and high
 const OVERLAY = 720; // the Start dialog, px square; mod.json "overlay" (the mod.open path) must say the same — JSON, so it cannot import this
 const MONO = (el) => el.font_family(settings().font_family); // the terminal's mono font (AGENTS.md: settings().font_family)
@@ -129,7 +130,7 @@ export default class Forge extends View {
   refresh(cx) {
     cx.spawn(async (cx) => {
       const seq = ++this.seq; // a newer refresh (or a repo change) supersedes this one: it must not write its data
-      this.refreshing = true;
+      this.refreshing = true; this.stepErr = null; // a stale refusal goes away on the next refresh, as in refreshHome
       try {
         if (!props()?.root && this.here) { // only the key-opened Start overlay and track pane: they resolve the repo from where the person was when they opened them (this.here), then stay put; every other view is pinned to props().root and props().on
           const { cwd, machine } = this.here;
@@ -439,6 +440,12 @@ export default class Forge extends View {
     const open = spaces().flatMap((s) => s.tabs ?? []).find((tb) => tb.named && tb.name === "Forge");
     if (open) run("tab.select", { id: open.id }); else run("tab.new", { name: "Forge", mod: "forge", props: { view: "home" } });
   }
+  // A track's pane as a tab of its own in the shown space. A second tap selects the open one, by the end of its name: the machine and the worktree's path,
+  // because a branch name is not one track (two repositories, a detached worktree). Only in the shown space: another machine's tabs can have the same path.
+  showTrack(it) {
+    const end = ` · ${it.on ? `${it.on}:` : ""}${it.path}`, open = (spaces().find((s) => s.active)?.tabs ?? []).find((tb) => tb.named && tb.name.endsWith(end));
+    if (open) run("tab.select", { id: open.id }); else run("tab.new", { name: it.branch + end, mod: "forge", props: { view: "track", track: it.path, root: it.root, on: it.on ?? null } });
+  }
   openStart(issue, root = this.root, on = this.on, draft = null) { openOverlay({ mod: "forge", props: { view: "start", root, on, issue, draft }, kind: "dialog", width: OVERLAY, height: OVERLAY }); }
   // A run's tab: its agent when one is on it, else the pane sitting in its worktree, else nothing. Home's rows and a sandboxed run's track pane share it.
   runTab(it, on = it.on) {
@@ -448,26 +455,31 @@ export default class Forge extends View {
     const tabs = new Set((this.spaceAt(it.run.worktree, on)?.tabs ?? []).map((t) => t.id)), p = panes().find((x) => tabs.has(x.tab) && x.cwd === it.run.worktree);
     return p ? { label: "Open tab", go: () => run("pane.focus", { pane: p.pane }) } : null;
   }
-  // Runs one agent start (act(call): a step or Pause of the loader core) and says its refusal or failure. A second tap for the same worktree (or the same issue,
-  // for a row with none) does nothing while the first one runs: the core reads the engine and git first, and the screen does not change until then.
-  // This is no tap memory: it ends with the start. cx.spawn: a tap's own cx ends with the tap (gpui-kit.d.ts, Context), and act awaits.
-  startOnce(it, on, cx, what, say, act) {
-    const key = `${on ?? ""}:${it.path ?? `${it.root}#${it.needed?.issue}`}`, busy = (this.starting ??= new Set());
-    if (busy.has(key)) return;
-    busy.add(key);
+  // Runs one agent start (act(call): a step or Pause of the loader core). Its refusal or failure is stepErr: one of Home's warnings, or the track pane's line.
+  // The tap memory (TAPS) is one for every view, and it is written before the first await: a second tap for the same worktree (or the same issue or draft, for
+  // a row with none), in Home or in a track pane, starts nothing while the first one runs and for a minute after. The core
+  // reads the engine and git first, and a new agent takes time to show on the row. A start that did not happen frees its button: refused, failed, or a removal that Herdr's own dialog took over (opened is null then; a start gives
+  // undefined here). ponytail: times only, because run() gives no id of the tab it opened; a wait of one minute even when the agent stopped at once.
+  // cx.spawn: a tap's own cx ends with the tap (gpui-kit.d.ts, Context), and act awaits.
+  startOnce(it, on, cx, what, act) {
+    const key = `${on ?? ""}:${it.path ?? (it.needed ? `${it.root}#${it.needed.issue}` : `${it.root}:${it.slug}`)}`;
+    const taps = () => Object.entries(shared(TAPS) ?? {}).filter(([, until]) => until > Date.now() && until - Date.now() <= START_MS); // a mark further ahead: the clock was set back, and it must not hold a button
+    const mark = (ms) => setShared(TAPS, Object.fromEntries([...taps().filter(([k]) => k !== key), ...(ms ? [[key, Date.now() + ms]] : [])]));
+    if (taps().some(([k]) => k === key)) { this.stepErr = "An agent is starting there, or started less than a minute ago. Nothing ran. Look for its tab, or try again in a minute."; cx.notify(); return; }
+    mark(START_MS); // longer than every read and check of a start together; a view that was closed in the middle of one leaves a mark that ends by itself
     return cx.spawn(async (cx) => {
       let r;
       try { r = await act(callOf(cx)); }
       catch (e) { r = { refused: `${what} did not start: ${e?.message ?? e}` }; }
-      finally { busy.delete(key); }
-      say(r.refused ?? (r.done.bad ? r.done.text : null)); cx.notify();
+      mark(!r.refused && !r.done.bad && r.done.opened !== null ? TAP_MS : 0);
+      this.stepErr = r.refused ?? (r.done.bad ? r.done.text : null); cx.notify();
     });
   }
   // A step that starts an agent (model.js rowAction: design, remove, agent), as this surface's button. The loader core does it (step in load.js): it reads
   // the engine, checks that the row still offers this step and that the worktree is on the branch shown here, then starts the agent. find(): { lane, row }
-  // as the data has them now. root: the main checkout a removal works from. say(text | null): where a refusal or a failed start is drawn (Home's warnings).
-  agentStep(s, it, find, { root = it.root, on = it.on ?? null, say = (text) => { this.stepErr = text; } } = {}) {
-    const go = (cx, agent = null) => this.startOnce(it, on, cx, "The step", say, (call) =>
+  // as the data has them now. root: the main checkout a removal works from.
+  agentStep(s, it, find, { root = it.root, on = it.on ?? null } = {}) {
+    const go = (cx, agent = null) => this.startOnce(it, on, cx, "The step", (call) =>
       this.core.step(find, { label: s.label, branch: it.branch ?? "", agent, on, root, script: this.devLoopScript(), call, instead: (now, t) => this.removeDialog(now, t, on) }));
     return s.kind === "remove" ? { label: s.label, go } : { label: s.label, pick: { on, track: s.kind === "agent" ? it : null }, go }; // a removal has no agent picker
   }
@@ -490,16 +502,24 @@ export default class Forge extends View {
   // A draft's button asks "Where does it work?" (in the Start dialog) only where a run can be started; elsewhere it starts as before.
   draftAct(d, root, on) {
     const ds = this.draftStart(d, root, on), agent = pickAgent(this.core.agentList(on)) ?? CLAUDE;
-    if (!canStartRun({ muster: !!this.core.musterOf(on)?.starts, kind: kindFor(agent.key) })) return ds;
+    if (!canStartRun({ muster: !!this.core.musterOf(on)?.starts, kind: kindFor(agent.key) })) return { ...ds, go: (cx, agent) => this.startOnce({ root, slug: d.slug }, on, cx, "The draft", async () => ({ done: { opened: await ds.go(cx, agent) } })) };
     return { label: ds.label, pick: null, go: () => this.openStart(null, root, on, { slug: d.slug, design: d.design, plan: d.plan }) };
   }
   // Pause → issue, through the loader core (pause in load.js): it reads the engine, checks the track as the data has it then and its branch, then starts the
-  // pause skill. A refusal or a failed start is the pane's message line.
+  // pause skill.
   pause(tr, cx, agent = null) {
-    return this.startOnce(tr, this.on, cx, "Pause", (text) => { this.saveMsg = text; }, (call) => this.core.pause(() => this.track(), { branch: tr.branch, agent, on: this.on, call }));
+    return this.startOnce(tr, this.on, cx, "Pause", (call) => this.core.pause(() => this.track(), { branch: tr.branch, agent, on: this.on, call }));
   }
 
   // --- shared pieces ---
+  // The track pane's line: a refused or failed agent start (stepErr, until the next refresh) and what a save said (saveMsg). Each text can be long, so it has
+  // the full width and wraps. [] when there is none.
+  paneMsg(t) {
+    if (!this.stepErr && !this.saveMsg) return [];
+    return [v_flex().id("pane-msg").flex_none().px(12).py(6).gap(2).border_b(1).border_color(t.border).text_size(12)
+      .when(this.stepErr, (e) => e.child(div().text_color(t.blocked).child(this.stepErr)))
+      .when(this.saveMsg, (e) => e.child(div().text_color(t.muted).child(this.saveMsg)))];
+  }
   button(t, id, label, fn, primary = false) {
     return div().id(id).px(8).py(3).rounded(6).text_size(11.5).cursor_pointer()
       .bg(primary ? t.foreground : t.raised).text_color(primary ? t.canvas : t.foreground).when(primary, (e) => e.font_semibold())
@@ -520,7 +540,7 @@ export default class Forge extends View {
       .on_click((_e, cx) => { cx.stop_propagation(); this.menu = null; this.keys?.focus(); cx.notify(); go(cx, a); });
     const menu = v_flex().p(4).min_w(160).rounded(RADIUS.md).border_1().border_color(k.border).bg(k.popover).text_size(TEXT.sm).text_color(k.foreground).children(list.map(item));
     return [div().id(`${id}-w`).flex_none()
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => cx.stop_propagation()) // a press here is not a press on the row behind it (a Home row jumps to its space)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => cx.stop_propagation()) // a press here is not a press on the row behind it (a Home row opens its track)
       .child(Popover.new(id).anchor("top_right").open(this.menu === id).on_open_change((open, cx) => { this.menu = open ? id : this.menu === id ? null : this.menu; if (!open) this.keys?.focus(); cx.notify(); }) // top_right: every ▾ sits at the right end of its row, so the menu grows leftward (top_left ran off the pane's right edge, seen live). Closing clears only its own id: a press on another ▾ may report that one's open first. The Popover took the keyboard on open and does not hand it back to Home's handle (seen live: every key dead until a click on the row), so a close returns it (this.keys: Home only)
         .trigger(Button(`${id}-t`, { label: def.key, iconRight: "chevron-down", size: "sm", variant: "ghost", tooltip: "Run with another agent" }))
         .content(menu))];
@@ -572,7 +592,8 @@ export default class Forge extends View {
   // Home as lanes of rows (model.js homeRow / backlogRow), each with its one action. order: the rows top to bottom, as j/k walk them.
   homeView() {
     const here = this.hereRepo(), v = this.core.homeLanes(here), now = Date.now();
-    const jump = (it) => () => { const sp = this.spaceAt(it.path, it.on); if (sp) run("space.select", { id: sp.id }); else run("space.new", { folder: it.path, machine: it.on ?? "" }); }; // a track row jumps to its worktree's space, opening one if it has none
+    const toSpace = (it) => { const sp = this.spaceAt(it.path, it.on); if (sp) run("space.select", { id: sp.id }); else run("space.new", { folder: it.path, machine: it.on ?? "" }); }; // the worktree's space, opening one if it has none
+    const toTab = (it) => { const a = lead(it); return { label: "Open tab", go: () => (a ? run("agent.focus", { terminal: a.address }) : toSpace(it)) }; }; // the track's agent, else its space
     const lanes = v.lanes.map((lane) => ({ ...lane, rows: lane.rows.map((row) => {
       const a = rowAction(lane, row, here), it = row.item ?? null; // what the row offers is model.js rowAction; this only maps it
       if (!it) return { ...row, act: this.stepAct(a.step, null, null), jump: null }; // a backlog row has an issue and no item
@@ -580,7 +601,10 @@ export default class Forge extends View {
       const ask = a.ask === "answer" ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) }
         : a.ask === "reply" ? { label: "Reply", go: (cx) => this.toggleReply(row.key, it.run, it.on ?? null, cx) } : null;
       const drop = a.archive ? { label: this.armed?.card === it.run.card && Date.now() - this.armed.at < 10000 ? "Archive?" : "Archive", go: (cx) => this.archive(it.run, it.on ?? null, cx) } : null; // a stale run: one tap arms, the second archives
-      return { ...row, act: ask ?? this.stepAct(a.step, it, tab, () => this.rowNow(row.key)), tab: ask ? tab : null, drop, jump: it.path ? jump(it) : null };
+      const act = ask ?? this.stepAct(a.step, it, tab, () => this.rowNow(row.key)), live = !!it.path && (lane.key === "needs" || lane.key === "flight");
+      const shows = !ask && act && ["tab", "focus"].includes(a.step.kind); // the row's own button goes to the tab already
+      // A tap on a live row opens its track, so each live row also has a button to its tab.
+      return { ...row, act, tab: (ask ? tab : null) ?? (live && !shows ? toTab(it) : null), drop, jump: live ? () => this.showTrack(it) : it.path ? () => toSpace(it) : null };
     }) }));
     return { lanes, errs: v.errs, musterErrs: v.musterErrs, order: lanes.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows)) };
   }
@@ -778,7 +802,7 @@ export default class Forge extends View {
       if (!this.data.worktrees.length && !this.error) return pane("loading…");
       if (this.trackPath() && this.data.worktrees.length) return pane("This track's worktree is gone (paused or removed).");
       const here = this.data.drafts ?? [];
-      return pane(div().font_semibold().text_size(14).text_color(t.foreground).child(this.repoName() || "No repo"), this.data.worktrees.length ? "Not in a track." : this.error,
+      return pane(div().font_semibold().text_size(14).text_color(t.foreground).child(this.repoName() || "No repo"), this.data.worktrees.length ? "Not in a track." : this.error, ...this.paneMsg(t),
         ...(here.length ? [div().text_size(12).text_color(t.muted).child("Drafts here (not dispatched yet)"), ...here.map((d) => {
           const ds = this.draftAct(d, this.root, this.on);
           return h_flex().gap(8).items_center().min_w(0)
@@ -792,8 +816,9 @@ export default class Forge extends View {
     }
     const act = rowAction({ key: "track" }, { item: tr }), live = act.step?.kind === "tab"; // a run of the engine owns the worktree (model.js rowAction): no next step, no pause, no second agent. A pane has no lane: any key but "planned"
     const paneRow = () => { const now = this.track(); return now ? { lane: { key: "track" }, row: { item: now } } : null; }; // the track as the data has it after the loader core's read
-    const paneStep = (s) => (s.kind === "focus" ? STEP_TAPS.focus(this, s) : this.agentStep(s, tr, paneRow, { root: this.root, on: this.on, say: (text) => { this.saveMsg = text; } })); // a track with a worktree has the kinds focus, remove and agent; a refusal is the pane's message
+    const paneStep = (s) => (s.kind === "focus" ? STEP_TAPS.focus(this, s) : this.agentStep(s, tr, paneRow, { root: this.root, on: this.on })); // a track with a worktree has the kinds focus, remove and agent
     const color = this.groupColor(t, tr.group), nx = live ? this.runTab(tr, this.on) : paneStep(act.step), gh = this.repoUrl();
+    const nextButton = (id) => h_flex().gap(4).items_center().child(this.button(t, id, nx.label, nx.go, true)).children(this.agentMenu(`m-${id}`, nx.pick, nx.go)); // the track's next step with its agent picker; only where nx is set
     const tabs = [["design", "Design"], ["plan", "Plan"], ["pr", tr.pr ? `PR #${tr.pr.number}${tr.pr.isDraft ? " (draft)" : ""}` : "PR"], ["issues", `Issues (${tr.issues.filter((n) => !this.issueInfo[n]?.pr).length})`]];
     const tabEl = (k, l) => div().id(`t-${k}`).flex_none().px(10).py(7).text_size(12.5).cursor_pointer().border_b(2).border_color(this.tab === k ? t.accent : NONE).text_color(this.tab === k ? t.foreground : t.muted).child(l)
       .on_click((_e, cx) => {
@@ -804,9 +829,8 @@ export default class Forge extends View {
         cx.notify();
       });
     const doc = (key) => {
-      const begin = (_cx, agent) => this.openAgent(tr.path, { skill: "start" }, { agent, track: tr });
       const d = this.docs[key];
-      if (!tr[key]) return v_flex().p(12).gap(8).child(div().text_color(t.dim).child(`no ${key} on this branch yet`)).when(!live, (e) => e.child(h_flex().gap(4).items_center().child(this.button(t, `mk-${key}`, key === "design" ? "Brainstorm" : "Plan", begin, true)).children(this.agentMenu(`m-mk-${key}`, { on: this.on, track: tr }, begin))));
+      if (!tr[key]) return v_flex().p(12).gap(8).child(div().text_color(t.dim).child(`no ${key} on this branch yet`)).when(!live && act.step.kind !== "remove", (e) => e.child(nextButton(`mk-${key}`))); // the track's next step, as under NEXT STEP; a removal does not belong in an empty doc
       if (!d) return this.empty(t, "loading…");
       if (d.text === null) return this.empty(t, `can't read ${d.rel}: ${d.err}`);
       if (this.editing) return Editor.new(this.editor).flex_1().min_h(0);
@@ -846,7 +870,7 @@ export default class Forge extends View {
         .child(h_flex().child(Button("rail-ask", { label: tr.requests.length ? "Answer" : "Close", size: "sm", onClick: (_e, cx) => this.toggleAsk("rail", tr.requests, this.on, cx) })))
         .children(said && !railReqs.some((q) => q.id === said.id) ? [this.askSaid()] : []) // its request is gone or not drawn: the line stays under the button
         .children(railReqs.flatMap((q) => [this.requestBlock(q, this.on), ...(q.id === said?.id ? [this.askSaid()] : [])]))))
-      .when(nx, (el) => el.child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("NEXT")).child(h_flex().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go)))))
+      .when(nx, (el) => el.child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("NEXT STEP")).child(nextButton("rnx"))))
       .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("AGENTS ON THIS TRACK"))
         .children(tr.agents.length ? tr.agents.map((a) => h_flex().id(`ag-${a.address}`).gap(6).items_center().cursor_pointer().hover((e) => e.text_color(t.accent)).on_click(() => run("agent.focus", { terminal: a.address }))
           .child(div().w(7).h(7).rounded(4).bg(t[a.status] ?? t.idle)).child(MONO(div()).child(a.address)).child(div().text_color(t.muted).child(a.status))) : [div().text_color(t.dim).child("none")]))
@@ -865,15 +889,15 @@ export default class Forge extends View {
       .when(slim, (el) => el.child(h_flex().px(12).py(6).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
         .child(div().text_size(10.5).font_semibold().text_color(t.muted).flex_none().child("WAITING ON"))
         .child(div().flex_1().min_w(0).truncate().text_color(tr.group === "needs" ? t.blocked : t.foreground).child(tr.reason))
-        .when(nx, (e) => e.child(h_flex().flex_none().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go))))))
+        .when(nx, (e) => e.child(nextButton("rnx").flex_none()))))
       .child(h_flex().flex_1().min_h(0).items_stretch()
         .child(v_flex().flex_1().min_w(0)
           .child(h_flex().px(8).items_center().gap(8).border_b(1).border_color(t.border)
             .child(h_flex().id("tabs").flex_1().min_w(0).overflow_x_scroll().children(tabs.map(([k, l]) => tabEl(k, l))))
             .child(h_flex().flex_none().items_center().gap(8)
-              .when(this.saveMsg, (e) => e.child(div().text_size(11).text_color(t.muted).child(this.saveMsg)))
               .when(canEdit && !this.editing, (e) => e.child(this.button(t, "edit", "Edit", (cx) => this.edit(cx))))
               .when(this.editing, (e) => e.child(this.button(t, "cancel", "Cancel", (cx) => { this.editing = false; this.editor = null; this.saveMsg = null; this.docs = {}; this.loadDoc(cx); cx.notify(); })).child(this.button(t, "save", "Save", (cx) => cx.spawn((cx) => this.save(cx)), true)))))
+          .children(this.paneMsg(t))
           .child(this.tab === "design" ? doc("design") : this.tab === "plan" ? doc("plan") : this.tab === "pr" ? prTab() : issuesTab()))
         .when(!slim, (el) => el.child(rail)));
   }

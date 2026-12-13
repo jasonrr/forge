@@ -973,3 +973,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - The state walk with other words did not see `pipeline.stop` read a header again: no walk leaves behind the request that a crash made → a walk proves only the readers it reaches. Put each kind of reader back once, and where no walk fails, check the source in a test (`tests/test_facts_owned.py`).
 - The one-time step read requests, `checks.json` and the steps record, but not a move that was cut off: `run.json` `state.next.args` holds the fields of requests not yet made or ended, and `states.finish` runs them as they were saved → when a request gets a new field, grep the writers of `args["request"]` and `args["end"]` too.
 - The fix for that failed on 51 of this machine's real runs (`run.json` `state` was a string there, an old launch outcome), and every test passed; only the log of the proof on copied real records showed it → run the proof again after each change to a one-time step, read its log as well as its output, and read a run's state through `states.stored`.
+## home-tap-opens-track (PR #584, 2026-12-13)
+
+- A Herdr tab is found again only by its name (`panes()` gives no mod props) → a name made from the repository and branch selected another track's tab; put the machine and worktree path in the name.
+- A tap that changes its target can remove the only way to the old target → the row tap was the one way to the space of a track with an idle agent; look at every kind of row, not only the one in the request.
+## home-action-follow-ups (PR #583, 2026-12-13)
+
+- A plan replaced a mark that ends with the work by a mark with a fixed time from the tap → work that takes longer than that time lost its guard, and its late end deleted the mark of the next tap; add up the time limits of every await behind the mark, and let the fixed time start when the work ends.
+- A question to the human named a label of the screen ("the same as NEXT") → the human did not know what it meant, and the label itself was the fault; say what a button does before you name it, and read such an answer as a finding about the screen.
