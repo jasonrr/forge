@@ -281,7 +281,7 @@ test("load.js holds no Herdr name", () => {
 // learnings.md line 41: a name used but not imported throws only at render, which no check sees.
 const imported = (text, from) => new Set([...text.matchAll(/import \{([^}]*)\} from "([^"]+)"/g)].filter((m) => m[2] === from).flatMap((m) => m[1].split(",").map((s) => s.trim()).filter(Boolean)));
 // Export names that a file also uses as a local word (a variable, a word in a string). Checked by hand; keep it short.
-const LOCAL = { "./main.js": ["linked"], "./load.js": [] };
+const LOCAL = { "./main.js": ["linked"], "./load.js": ["runs"] };
 // The names of `names` that `body` uses as a bare word. A member access (a.name) and a quoted word do not count; a spread (...name) counts (#343).
 const missing = (body, names) => names.filter((n) => new RegExp("(?<![\\w$\"'`])(?<!(?<!\\.\\.)\\.)" + n + "\\b(?![\"'`:])").test(body));
 function unimported(file, mod, from) {
@@ -300,11 +300,12 @@ test("main.js keeps no copy of the loader's base", () => {
   for (const re of [/async cachedGh\(/, /async loadRepo\(/, /async loadMuster\(/, /async loadIssues\(/, /async loadAgents\(/, /^const (GIT|PR_FIELDS|GH_TTL|DAY|ISSUE_ARGS|AGENTS|MUSTER|CLAUDE|oneByOne|emptyData|repoKey) =/m]) assert.doesNotMatch(text, re);
   for (const re of [/async discoverRepos\(/, /saveHome\(\) \{/, /seedHome\(\) \{/, /homeModel\(\) \{/, /homeIssues\(cx\) \{/]) assert.doesNotMatch(text, re);
   for (const re of [/async hasBranch\(/, /async onOrigin\(/, /async homeOn\(/, /async startRun\(/, /"worktree", "add"/, /This branch is merged/]) assert.doesNotMatch(text, re);
-  for (const re of [/this\.core\.refreshHome\(/, /this\.core\.homeLanes\(/, /this\.core\.prepareStart\(/, /this\.core\.draftRun\(/, /this\.core\.devLoop\(/, /nextStep\(/, /draftStep\(/, /designStep\(/]) assert.match(text, re);
+  for (const re of [/this\.core\.refreshHome\(/, /this\.core\.homeLanes\(/, /this\.core\.prepareStart\(/, /this\.core\.draftRun\(/, /this\.core\.devLoop\(/, /draftStep\(/]) assert.match(text, re);
   for (const re of [/answerArgv\(/, /replyArgv\(/, /archiveArgv\(/, /musterCmd\(/, /confirmOf\(/]) assert.doesNotMatch(text, re); // the engine actions are the loader core's
   for (const re of [/this\.core\.answer\(/, /this\.core\.reply\(/, /this\.core\.archive\(/]) assert.match(text, re);
   assert.match(text, /rowAction\(/); // what a row offers is model.js rowAction: homeView only maps it
-  assert.equal((text.match(/ownsTree\(/g) ?? []).length, 1); // only the track pane, until Pause and the step move to the loader core (pull request 3 of that design)
+  assert.doesNotMatch(text, /ownsTree\(|designStep\(|nextStep\(|skill: "pause"/); // Pause and a row's step run in the loader core; the step and the worktree-owner rule are model.js rowAction's and pausable's
+  for (const re of [/this\.core\.pause\(/, /this\.core\.step\(/, /pausable\(/]) assert.match(text, re);
   assert.match(text, /from "\.\/load\.js"/);
   assert.deepEqual(unimported("./main.js", load, "./load.js"), []);
   assert.deepEqual(unimported("./main.js", model, "./model.js"), []);
@@ -388,10 +389,12 @@ test("draftRun", async () => {
 
 // --- engine actions (docs/decisions/2026-12-13-home-engine-actions.md) ---
 // A loader core whose engine says these requests and runs. The status script fails, so a read of the engine changes nothing; the engine command prints "done".
-const engineOf = (requests, runs = [], run = (cmd) => (cmd === "muster" ? ok("done") : bad), over = {}) => {
-  const f = fake(run, over);
+// readOk: that failed read still counts as a good one (true), so an action that reads first goes on. false gives the action a failed read.
+const engineOf = (requests, runs = [], run = (cmd) => (cmd === "muster" ? ok("done") : bad), over = {}, readOk = true) => {
+  const f = fake(run, over), L = createLoader(f.A), load = L.loadMuster.bind(L);
   f.store.set("forge.muster.", { at: Date.now(), files: { ok: true, has: [], runs, requests } });
-  return { f, L: createLoader(f.A), o: { on: null, call: f.call }, sent: () => f.calls.filter((c) => c.cmd === "muster").map((c) => c.args), reads: () => f.calls.filter((c) => c.cmd === "sh" && c.args[1] === model.MUSTER_SCRIPT).length };
+  if (readOk) L.loadMuster = async (...a) => { await load(...a); return true; };
+  return { f, L, o: { on: null, call: f.call }, sent: () => f.calls.filter((c) => c.cmd === "muster").map((c) => c.args), reads: () => f.calls.filter((c) => c.cmd === "sh" && c.args[1] === model.MUSTER_SCRIPT).length };
 };
 const perm = { id: "p1", kind: "permission", run_card: "c1", questions: [], choices: [] };
 const qn = (n) => ({ id: "q1", kind: "question", run_card: "c1", questions: Array.from({ length: n }, () => ({ text: "?", multi: false })), choices: Array.from({ length: n }, () => ["A", "B", "C", "Retry"]) });
@@ -488,11 +491,11 @@ test("reply: the command, its refusals and its printed line", async () => {
   assert.deepEqual(await e.L.reply("t_1", "x", e.o), { done: { text: "The reply could not be sent: no", bad: true } });
 });
 
-test("archive: only a run that archivable allows, then the command and one read of the engine", async () => {
+test("archive: a read of the engine, only a run that archivable allows, then the command and one more read", async () => {
   const stuck = { card: "t_1", state: "ended", blocked: "the session ended" };
   let e = engineOf([], [stuck]);
   assert.deepEqual(await e.L.archive("t_1", e.o), { done: { text: null, bad: false } });
-  assert.deepEqual(e.sent(), [["archive", "t_1"]]); assert.deepEqual(e.f.calls.find((c) => c.cmd === "muster").opts, { on: null, timeout: 30000 }); assert.equal(e.reads(), 1);
+  assert.deepEqual(e.sent(), [["archive", "t_1"]]); assert.deepEqual(e.f.calls.find((c) => c.cmd === "muster").opts, { on: null, timeout: 30000 }); assert.equal(e.reads(), 2);
   assert.deepEqual(await e.L.archive("t_9", e.o), { refused: "That run cannot be archived now." });
   e = engineOf([{ id: "q1", kind: "question", run_card: "t_1", questions: [], choices: [] }], [stuck]);
   assert.deepEqual(await e.L.archive("t_1", e.o), { refused: "That run cannot be archived now." }); assert.deepEqual(e.sent(), []); // an open request keeps its run
@@ -503,12 +506,107 @@ test("archive: only a run that archivable allows, then the command and one read 
   e = engineOf([], [stuck], (cmd) => (cmd === "muster" ? { code: 1, stdout: "", stderr: "x\n" } : bad));
   assert.deepEqual(await e.L.archive("t_1", e.o), { done: { text: "Archive failed: x", bad: true } });
   e = engineOf([], [stuck], (cmd) => { if (cmd === "muster") throw new Error("no"); return bad; });
-  assert.deepEqual(await e.L.archive("t_1", e.o), { done: { text: "Archive failed: no", bad: true } }); assert.equal(e.reads(), 1);
+  assert.deepEqual(await e.L.archive("t_1", e.o), { done: { text: "Archive failed: no", bad: true } }); assert.equal(e.reads(), 2);
+});
+
+test("#571, #572: a failed read of the engine stops a confirmed answer and an archive", async () => {
+  const pick = { picks: ["Merge PR #7"] };
+  let e = engineOf([build()], [c1], undefined, {}, false);
+  const first = await e.L.answer("b1", pick, e.o); assert.ok(first.confirm); assert.equal(e.reads(), 0); // the first ask reads nothing
+  assert.deepEqual(await e.L.answer("b1", pick, { ...e.o, confirmed: first.confirm.token }), { refused: "The runs on this machine could not be read. Nothing ran. Try again." });
+  assert.deepEqual(e.sent(), []); assert.equal(e.reads(), 1);
+  e = engineOf([qn(1)], [], undefined, {}, false);
+  assert.ok((await e.L.answer("q1", { picks: ["A"] }, e.o)).done); // an answer that asks nothing first reads nothing first, as before
+  const stuck = { card: "t_1", state: "ended", blocked: "the session ended" };
+  e = engineOf([], [stuck], undefined, {}, false);
+  assert.deepEqual(await e.L.archive("t_1", e.o), { refused: "The runs on this machine could not be read. Nothing ran. Try again." }); assert.deepEqual(e.sent(), []);
+  e = engineOf([], [stuck]); // the run works again when the engine is read
+  e.L.loadMuster = async () => { e.f.store.get("forge.muster.").files.runs = [{ card: "t_1", state: "working", blocked: null }]; return true; };
+  assert.deepEqual(await e.L.archive("t_1", e.o), { refused: "That run cannot be archived now." }); assert.deepEqual(e.sent(), []);
+});
+
+// --- Pause and a row's step (pull request 3 of that design) ---
+const aTrack = (over = {}) => ({ path: "/w/x", branch: "feat/x", root: "/r", on: null, merged: false, agents: [], issues: [], pr: null, design: null, plan: null, ...over });
+const onBranch = (name) => (cmd, args) => (cmd === "git" && args.includes("--show-current") ? ok(name + "\n") : bad);
+const rowOf = (item, lane = "flight") => () => ({ lane: { key: lane }, row: { key: "k", item } });
+const openedBy = (e) => e.f.opened.map((o) => [o.folder, o.task]);
+const gitCalls = (e) => e.f.calls.filter((c) => c.cmd === "git");
+
+test("pausable: a track with a worktree, not merged, whose worktree no run owns", () => {
+  assert.equal(model.pausable(aTrack()), true);
+  assert.equal(model.pausable(aTrack({ run: { card: "c9", state: "finished" } })), true);
+  for (const it of [null, aTrack({ path: null }), aTrack({ merged: true }), aTrack({ run: { card: "c9", state: "working" } }), aTrack({ run: { card: "c9", runState: "working", actor: "agent" } })]) assert.equal(model.pausable(it), false);
+});
+
+test("pause: reads the engine, checks the track and its branch, then starts the pause skill", async () => {
+  let e = engineOf([], [], onBranch("feat/x")), readsAtFind = -1;
+  assert.deepEqual(await e.L.pause(() => { readsAtFind = e.reads(); return aTrack(); }, { ...e.o, branch: "feat/x" }), { done: { text: null, bad: false, folder: "/w/x", opened: undefined } });
+  assert.equal(readsAtFind, 1); assert.equal(e.reads(), 1); // the track is looked up after the read, and nothing is read after the start
+  assert.deepEqual(openedBy(e), [["/w/x", "/forge:pause"]]);
+  for (const it of [null, aTrack({ merged: true }), aTrack({ path: null }), aTrack({ run: { card: "c9", state: "working" } })]) {
+    e = engineOf([], [], onBranch("feat/x"));
+    assert.deepEqual(await e.L.pause(() => it, { ...e.o, branch: "feat/x" }), { refused: "That track cannot be paused now." }); assert.deepEqual(openedBy(e), []);
+  }
+  e = engineOf([], [], onBranch("feat/other"));
+  assert.deepEqual(await e.L.pause(() => aTrack(), { ...e.o, branch: "feat/x" }), { refused: "That worktree is now on feat/other, not on feat/x. Nothing ran. Tap Refresh, then try again." });
+  e = engineOf([], [], onBranch(""));
+  assert.match((await e.L.pause(() => aTrack(), { ...e.o, branch: "feat/x" })).refused, /^That worktree is now on \(detached\), not on feat\/x\./);
+  e = engineOf([], [], onBranch("feat/x"));
+  assert.match((await e.L.pause(() => aTrack(), e.o)).refused, /not on the branch the page showed\. Nothing ran\./); // no branch given
+  e = engineOf([], []); // git fails
+  assert.deepEqual(await e.L.pause(() => aTrack(), { ...e.o, branch: "feat/x" }), { refused: "The branch of that worktree could not be read. Nothing ran." }); assert.deepEqual(openedBy(e), []);
+  e = engineOf([], [], onBranch("feat/x"), {}, false); // the read of the engine failed
+  assert.deepEqual(await e.L.pause(() => aTrack(), { ...e.o, branch: "feat/x" }), { refused: "The runs on this machine could not be read. Nothing ran. Try again." });
+  assert.deepEqual(gitCalls(e), []); assert.deepEqual(openedBy(e), []); // nothing more is asked after a failed read
+  e = engineOf([], [], onBranch("feat/x")); e.f.store.get("forge.muster.").files.error = "status exited 1";
+  assert.deepEqual(await e.L.pause(() => aTrack(), { ...e.o, branch: "feat/x" }), { refused: "The runs on this machine could not be read (run start: status exited 1). Nothing ran. Try again." });
+  e = engineOf([], [], onBranch("feat/x"), { openAgent: () => { throw new Error("no window"); } });
+  assert.deepEqual(await e.L.pause(() => aTrack(), { ...e.o, branch: "feat/x" }), { done: { text: "The agent did not start: no window", bad: true } });
+  e = engineOf([], [], onBranch("feat/x"), { openAgent: (o) => ({ address: "t9", task: o.task }) });
+  const picked = await e.L.pause(() => aTrack(), { ...e.o, on: "mini", branch: "feat/x", agent: { key: "codex", name: "Codex", run: ["codex"], installed: true } });
+  assert.deepEqual(picked.done.opened, { address: "t9", task: "$forge:pause" }); // the picked agent kind, and what the adapter gave back
+  assert.equal(gitCalls(e)[0].opts.on, "mini"); assert.equal(gitCalls(e)[0].opts.cwd, "/w/x");
+});
+
+test("step: reads the engine, checks the row, its label and its branch, then starts the step's agent", async () => {
+  let e = engineOf([], [], onBranch("feat/x"));
+  assert.deepEqual(await e.L.step(rowOf(aTrack()), { ...e.o, label: "Start", branch: "feat/x" }), { done: { text: null, bad: false, folder: "/w/x", opened: undefined } });
+  assert.equal(e.reads(), 1); assert.deepEqual(openedBy(e), [["/w/x", "/forge:start"]]);
+  assert.deepEqual(await e.L.step(rowOf(aTrack()), { ...e.o, label: "Build", branch: "feat/x" }), { refused: "This row changed. It now shows “Start”. Nothing ran." });
+  for (const find of [() => null, rowOf(aTrack({ run: { card: "c9", state: "working" } })), rowOf(aTrack({ agents: [{ address: "t1", status: "working" }] })), rowOf(aTrack({ path: null, pr: { url: "u" } }))]) {
+    e = engineOf([], [], onBranch("feat/x"));
+    assert.deepEqual(await e.L.step(find, { ...e.o, label: "Start", branch: "feat/x" }), { refused: "That row has no step to start now." }); assert.deepEqual(openedBy(e), []);
+  }
+  e = engineOf([], [], onBranch("feat/other"));
+  assert.match((await e.L.step(rowOf(aTrack()), { ...e.o, label: "Start", branch: "feat/x" })).refused, /^That worktree is now on feat\/other, not on feat\/x\. Nothing ran\./);
+  e = engineOf([], [], onBranch("feat/x"), {}, false);
+  assert.match((await e.L.step(rowOf(aTrack()), { ...e.o, label: "Start", branch: "feat/x" })).refused, /could not be read\. Nothing ran\. Try again\.$/); assert.deepEqual(gitCalls(e), []);
+  // the design-needed start: in the main checkout, with no worktree to ask git about
+  e = engineOf([], []);
+  const needed = { needed: { kind: "design-needed", issue: 10, repo: "o/f" }, root: "/r", on: null, path: null, agents: [], issues: [10] };
+  assert.equal((await e.L.step(rowOf(needed, "needs"), { ...e.o, label: "Write the design" })).done.folder, "/r");
+  assert.equal(openedBy(e)[0][0], "/r"); assert.match(openedBy(e)[0][1], /^\/forge:brainstorm issue #10/); assert.deepEqual(gitCalls(e), []);
+  // the removal of a merged worktree: an agent in the main checkout, or the surface's own way
+  const merged = aTrack({ merged: true });
+  e = engineOf([], [], onBranch("feat/x"));
+  assert.equal((await e.L.step(rowOf(merged, "done"), { ...e.o, label: "Remove worktree", branch: "feat/x" })).done.folder, "/r");
+  assert.equal(openedBy(e)[0][0], "/r"); assert.match(openedBy(e)[0][1], /git worktree remove "\/w\/x"/);
+  e = engineOf([], [], onBranch("feat/x"));
+  assert.equal((await e.L.step(rowOf(merged, "done"), { ...e.o, label: "Remove worktree", branch: "feat/x", root: "/main" })).done.folder, "/main"); // the track pane gives its own root
+  e = engineOf([], [], onBranch("feat/x")); const seen = [];
+  assert.deepEqual(await e.L.step(rowOf(merged, "done"), { ...e.o, label: "Remove worktree", branch: "feat/x", instead: async (s, it) => { seen.push([s.kind, it.path]); return true; } }), { done: { text: null, bad: false, folder: "/r", opened: null } });
+  assert.deepEqual(seen, [["remove", "/w/x"]]); assert.deepEqual(openedBy(e), []); // the surface did it: no agent
+  e = engineOf([], [], onBranch("feat/other")); // the checks come before the surface's own way too
+  assert.ok((await e.L.step(rowOf(merged, "done"), { ...e.o, label: "Remove worktree", branch: "feat/x", instead: async () => { seen.push("late"); return true; } })).refused); assert.equal(seen.length, 1);
+  e = engineOf([], [], onBranch("feat/x"));
+  await e.L.step(rowOf(merged, "done"), { ...e.o, label: "Remove worktree", branch: "feat/x", instead: async () => false }); assert.equal(openedBy(e).length, 1); // false: the agent does it
+  e = engineOf([], [], onBranch("feat/x"), { openAgent: () => { throw new Error("no window"); } });
+  assert.deepEqual(await e.L.step(rowOf(aTrack()), { ...e.o, label: "Start", branch: "feat/x" }), { done: { text: "The agent did not start: no window", bad: true } });
 });
 
 // The human's request of 2026-12-13: a part that stays in a shared file says that it can move out, and when. Do not delete the comment; move it with the code.
 test("the engine actions say in load.js when they move to a file of their own", () => {
-  assert.match(src("./load.js"), /ponytail: the engine actions \(answer, reply, archive\) live in the loader core/);
+  assert.match(src("./load.js"), /ponytail: the engine actions \(answer, reply, archive, pause, step\) live in the loader core/);
   assert.match(src("./load.js"), /candidate for a file of their own\. Move them out when/);
 });
 
@@ -524,6 +622,8 @@ test("the agent files and the glossary say how Home is built", () => {
   assert.match(rd("../../../home/AGENTS.md"), /The loader core's .answer. makes that digest/);
   assert.match(mod, /each row's action \(.rowAction.:/);
   assert.match(rd("../../../home/AGENTS.md"), /.actOf. in .server\.js. only maps its step kinds \(.WEB_STEPS.\)/);
+  assert.match(mod, /The engine actions are .answer., .reply., .archive., .pause. and .step./);
+  assert.match(rd("../../../home/AGENTS.md"), /run in the loader core \(.pause. and .step. in .load\.js.\)/);
 });
 
 test("openAgent gives back the adapter's result, and its failure", async () => {

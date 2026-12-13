@@ -1,11 +1,11 @@
 // Web Home: Home in a browser. A node:http server on 127.0.0.1 that draws the loader core's lanes as HTML. Design: docs/decisions/2026-12-06-web-home.md.
 import http from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createLoader, GH_TTL, CLAUDE, MUSTER } from "../herdr/mods/forge/load.js";
+import { createLoader, GH_TTL, CLAUDE } from "../herdr/mods/forge/load.js";
 import { nodeAdapter } from "./adapter.js";
 import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, TABS } from "./page.js";
-import { archivable, rowAction, draftStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, REFUSED, musterErrors, withLabels, slugify } from "../herdr/mods/forge/model.js";
+import { archivable, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+  MODES, WAYS, REFUSED, withLabels, slugify } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -81,7 +81,7 @@ export function createApp({ core, A, auto = true, script }) {
     for (const lane of core.homeLanes(here).lanes) for (const row of lane.rows) if (path && row.item?.path === path) return { lane, row };
     return null;
   };
-  const pausable = (it) => A.up() && !it.merged && !ownsTree(it.run, it.merged); // never a second agent in a worktree the engine's run owns
+  const canPause = (it) => A.up() && pausable(it); // the Pause button is drawn only when the multiplexer answers; the rule is model.js pausable
   // What each page that shows the rows does first: look at the multiplexer, and load when the data is old. Gives the shown repository.
   const open = async (query) => {
     await A.look();
@@ -95,21 +95,6 @@ export function createApp({ core, A, auto = true, script }) {
   const kindsNow = () => { const k = (core.agentList(null) ?? []).filter((a) => a.installed); if (!k.length) k.push(CLAUDE); return k; };
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (core.repos.length === 1 ? core.repos[0] : null);
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
-  const reload = () => core.loadMuster(null, call, true);
-  // Why Pause or a step must start no agent after that read of the engine, or null.
-  // A run can own the worktree since the last read, so a failed read stops the tap: the last good data may not show that run. No engine here is no failure.
-  // Call it after look() and reload(); read: what reload() gave.
-  const unread = (read) => {
-    const e = A.cache.get(MUSTER), lost = !!e?.files?.error;
-    return read !== false && !lost ? null : `The runs on this machine could not be read${lost ? ` (${musterErrors(e).join(" · ")})` : ""}. Nothing ran. Try again.`;
-  };
-  // The skill works on the branch the folder is on now. Git says which: the loaded data can be as old as the page.
-  const moved = async (it, branch) => {
-    const r = await core.git(["branch", "--show-current"], it.path, null);
-    if (!r.ok) return "The branch of that worktree could not be read. Nothing ran.";
-    const now = r.out || "(detached)"; // as tracks() names it
-    return now === branch ? null : `That worktree is now on ${now}, not on ${branch || "the branch the page showed"}. Nothing ran. Tap Refresh, then try again.`;
-  };
   // ponytail: one `said` line for every browser; with two devices open, the device that loads first shows it. Per-device lines when that hurts.
   return async function app(req) {
     const { method, path, query, form } = req;
@@ -135,24 +120,20 @@ export function createApp({ core, A, auto = true, script }) {
       const { lane, row } = found, it = row.item, tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design", extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
       const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
       const detail = await core.trackDetail(it, tab);
-      const acts = actions(here, extra)(lane, row), pause = !pausable(it) ? "" : started(tapKey(row), "pause") ? (acts.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue");
+      const acts = actions(here, extra)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (acts.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue");
       const body = trackPage({ place: at, row, detail, acts: acts + pause, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said });
       if (!quiet) said = null;
       return { status: 200, body };
     }
     if (method === "POST" && path === "/pause") return act(async () => {
-      await A.look(); const read = await reload(); // a run can own the worktree since the last read
-      const row = trackOf(hereOf(form), form.get("track"))?.row, it = row?.item;
-      if (!it || !pausable(it)) return gone("That track cannot be paused now.");
-      const no = unread(read);
-      if (no) return gone(no);
-      if (started(tapKey(row), "pause")) return gone("That was started already.");
-      const other = await moved(it, form.get("branch") ?? "");
-      if (other) return gone(other);
-      try {
-        tapped(tapKey(row), "pause", await core.openAgent(it.path, { skill: "pause" }, { on: null, track: it })); // the key of the row's next step: for a minute, Pause and the step stop each other
-        said = startedText(it.path);
-      } catch (e) { said = { text: `The agent did not start: ${e?.message ?? e}`, bad: true }; }
+      await A.look();
+      const here = hereOf(form), rowNow = () => trackOf(here, form.get("track"))?.row ?? null, was = rowNow();
+      if (was && started(tapKey(was), "pause")) return gone("That was started already."); // the tap memory is web Home's own
+      let row = null; // the loader core reads the engine first, then asks for the track: a run can own the worktree since the last read
+      const r = await core.pause(() => { row = A.up() ? rowNow() : null; return row?.item ?? null; }, { branch: form.get("branch") ?? "", on: null, call });
+      if (r.refused) return gone(r.refused);
+      if (r.done.bad) said = { text: r.done.text, bad: true };
+      else { tapped(tapKey(row), "pause", r.done.opened); said = startedText(r.done.folder); } // the key of the row's next step: for a minute, Pause and the step stop each other
       return home;
     }, gone);
     if (method === "POST" && path === "/refresh") return act(async () => {
@@ -197,24 +178,19 @@ export function createApp({ core, A, auto = true, script }) {
       return home;
     }, gone);
     if (method === "POST" && path === "/next") return act(async () => {
-      await A.look(); const read = await reload(); // a run can own the worktree since the last read
-      const here = hereOf(form), lanes = core.homeLanes(here).lanes;
-      const lane = lanes.find((l) => l.rows.some((r) => r.key === form.get("key"))), row = lane?.rows.find((r) => r.key === form.get("key"));
-      const now = row && actOf(lane, row, { here, up: A.up(), started });
-      if (!now?.post) return gone("That row has no step to start now.");
-      if (now.label !== form.get("step")) return gone(`This row changed. It now shows “${now.label}”. Nothing ran.`);
-      const it = row.item, no = unread(read);
-      if (no) return gone(no);
-      const other = it.path ? await moved(it, form.get("branch") ?? "") : null;
-      if (other) return gone(other);
-      const s = rowAction(lane, row, here).step; // the step actOf drew a post for: design, remove or agent
-      const folder = s.kind === "agent" ? s.path : it.root; // an agent step works in the track's worktree; the design start and the removal work from the main checkout
-      const p = core.openAgent(folder, s.task, { on: null, model: s.model, script, ...(s.kind === "design" ? {} : { track: it }) });
-      try {
-        tapped(tapKey(row), now.label, await p);
-        said = startedText(folder);
-        await fresh(here);
-      } catch (e) { said = { text: `The agent did not start: ${e?.message ?? e}`, bad: true }; }
+      await A.look();
+      const here = hereOf(form), key = form.get("key"), label = form.get("step") ?? "";
+      let at = null; // the row with that key, when web Home still draws a post for it: the multiplexer answers, and no tap is remembered for it
+      const find = () => {
+        for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { at = actOf(lane, row, { here, up: A.up(), started })?.post ? { lane, row } : null; return at; } }
+        return null;
+      };
+      const r = await core.step(find, { label, branch: form.get("branch") ?? "", on: null, call, script });
+      if (r.refused) return gone(r.refused);
+      if (r.done.bad) { said = { text: r.done.text, bad: true }; return home; }
+      tapped(tapKey(at.row), label, r.done.opened);
+      said = startedText(r.done.folder);
+      await fresh(here); // it says its own failure (refresh catches it): nothing to catch here
       return home;
     }, gone);
     if (method === "GET" && path === "/backlog") {

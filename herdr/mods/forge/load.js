@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, answerArgv, replyArgv, archiveArgv, archivable, asks, confirmOf, isMerge } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, answerArgv, replyArgv, archiveArgv, archivable, asks, confirmOf, isMerge, rowAction, pausable } from "./model.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 export const PR_FIELDS = "id,number,title,body,url,isDraft,state,headRefName,mergedAt,updatedAt,author";
@@ -38,6 +38,17 @@ async function engine(core, A, argv, what, timeout, on, call) {
   try { return printed(await A.exec(cmd, args, { on, timeout }), what); }
   catch (e) { return { text: `The ${what} could not be sent: ${e?.message ?? e}`, bad: true }; }
   finally { await core.loadMuster(on, call, true); }
+}
+
+// The step kinds of a row that start an agent (model.js rowAction): the design-needed start, the removal of a merged worktree, the track's next skill.
+const AGENT_STEPS = ["design", "remove", "agent"];
+// The end of Pause and of a row's step: the two checks that stand in front of every agent start in a track's worktree, then the start.
+// read: what the read of the engine gave. it: the track or the row's item. start(): starts the agent, or does the step in the surface's own way.
+async function startAgent(core, read, on, it, branch, folder, start) {
+  const no = core.unread(on, read) ?? (it.path ? await core.moved(it.path, branch, on) : null);
+  if (no) return { refused: no };
+  try { return { done: { text: null, bad: false, folder, opened: await start() } }; }
+  catch (e) { return { done: { text: `The agent did not start: ${e?.message ?? e}`, bad: true } }; }
 }
 
 export function createLoader(A) {
@@ -351,9 +362,9 @@ export function createLoader(A) {
       return out;
     },
     // --- engine actions (docs/decisions/2026-12-13-home-engine-actions.md) ---
-    // ponytail: the engine actions (answer, reply, archive) live in the loader core because it has the runner (A.exec), the read of the engine (loadMuster) and
-    // both adapters. They are a candidate for a file of their own. Move them out when one of these comes: an engine action beyond the five of that design
-    // (answer, reply, archive, and with its pull request 3 Pause and a row's step), a second kind of token, or state that an action keeps between two calls.
+    // ponytail: the engine actions (answer, reply, archive, pause, step) live in the loader core because it has the runner (A.exec), the read of the engine
+    // (loadMuster), the agent start (openAgent) and both adapters. They are a candidate for a file of their own. Move them out when one of these comes: a sixth
+    // engine action, a second kind of token, or state that an action keeps between two calls.
     // Each action does the whole thing: its checks, the command, the printed line, the read of the engine after. Each gives exactly one of
     // { done: { text, bad } } (it ran: the line to show), { confirm: { text, token, label, again } } (ask first, then send token back as confirmed) and
     // { refused: text } (nothing ran). A Home gives the input and draws the result. It runs none of these commands by itself.
@@ -362,7 +373,7 @@ export function createLoader(A) {
     // A pick must be one of its question's choices. A pick that confirmOf asks about gives confirm first; a yes counts only when the token is that of the
     // request as it is now (the engine is read first: a confirm can be open for long). The token covers the words shown, the pick, the questions, the choices and the release.
     async answer(id, input, { on = null, call, confirmed = null } = {}) {
-      if (confirmed !== null) await this.loadMuster(on, call, true);
+      if (confirmed !== null) { const no = this.unread(on, await this.loadMuster(on, call, true)); if (no) return { refused: no }; } // #571: a yes over a failed read could count for a request that changed
       const m = this.musterOf(on), q = (m?.requests ?? []).find((x) => x.id === id);
       if (!q) return { refused: "That request is gone: it was answered or it ended." };
       if (typeof input === "function") input = input(q);
@@ -388,8 +399,11 @@ export function createLoader(A) {
       if (a.error) return { refused: a.error };
       return { done: await engine(this, A, a.argv, "reply", 60000, on, call) };
     },
-    // Archives one run. The surface asks first in its own way (web Home: a confirm page; native Home: a second tap). done.text is null when it worked.
+    // Archives one run, after a read of the engine: the run can work again since the surface drew it. The surface asks first in its own way (web Home: a
+    // confirm page; native Home: a second tap). done.text is null when it worked.
     async archive(card, { on = null, call } = {}) {
+      const no = this.unread(on, await this.loadMuster(on, call, true)); // #572: the run can work again since the last read
+      if (no) return { refused: no };
       const m = this.musterOf(on), of = (m?.runs ?? []).find((r) => r.card === card);
       if (!of || !archivable(of, asks(m.requests, of))) return { refused: "That run cannot be archived now." };
       const [cmd, args] = musterCmd(archiveArgv(of));
@@ -398,6 +412,41 @@ export function createLoader(A) {
       catch (e) { done = { text: `Archive failed: ${e?.message ?? e}`, bad: true }; }
       await this.loadMuster(on, call, true);
       return { done };
+    },
+    // Why an action must run nothing after that read of the engine, or null. read: what loadMuster gave. A run can own a worktree since the last read, so a
+    // failed read stops the action: the last good data may not show that run. No engine on the machine is no failure.
+    unread(on, read) {
+      const e = A.cache.get(MUSTER + (on ?? "")), lost = !!e?.files?.error;
+      return read !== false && !lost ? null : `The runs on this machine could not be read${lost ? ` (${musterErrors(e).join(" · ")})` : ""}. Nothing ran. Try again.`;
+    },
+    // Why an agent must not start in that worktree, or null. A skill works on the branch the folder is on now. Git says which: the loaded data can be as old
+    // as what the surface shows. branch: the one the surface showed.
+    async moved(path, branch, on) {
+      const r = await this.git(["branch", "--show-current"], path, on);
+      if (!r.ok) return "The branch of that worktree could not be read. Nothing ran.";
+      const now = r.out || "(detached)"; // as tracks() names it
+      return now === branch ? null : `That worktree is now on ${now}, not on ${branch || "the branch the page showed"}. Nothing ran. Tap Refresh, then try again.`;
+    },
+    // Pause: the pause skill in a track's worktree. find(): the track as the surface's data has it now, or null; it is called after the read of the engine,
+    // because a run can own the worktree since the last read. branch: the branch the surface showed. agent: the agent kind the person picked, or null.
+    // done: { text: null, bad: false, folder, opened } (opened: what the adapter's openAgent gave), or { text, bad: true } when the agent did not start.
+    // Nothing is read after the start: an agent that started a moment ago has changed nothing in the engine.
+    async pause(find, { branch = "", agent = null, on = null, call } = {}) {
+      const read = await this.loadMuster(on, call, true), it = find();
+      if (!pausable(it)) return { refused: "That track cannot be paused now." };
+      return startAgent(this, read, on, it, branch, it.path, () => this.openAgent(it.path, { skill: "pause" }, { agent, on, track: it }));
+    },
+    // A row's step that starts an agent (AGENT_STEPS). find(): { lane, row } as the surface's data has them now, or null; called after the read of the engine.
+    // label: the step's label the surface showed (a row that now offers another step runs nothing). branch: the branch it showed, for a row with a worktree.
+    // root: the main checkout that a design start and a removal work from (default: the item's). instead(s, it): the surface's own way to do the step, after
+    // the checks: true when it did it (native Home: Herdr's Remove worktree dialog), false to let the agent start. done: as for pause; opened is null when
+    // instead did it. script: the path of hooks/dev-loop.sh, for a step that names a model (openAgent).
+    async step(find, { label, branch = "", agent = null, on = null, call, root = null, instead = null, script = null } = {}) {
+      const read = await this.loadMuster(on, call, true), at = find(), s = at ? rowAction(at.lane, at.row).step : null;
+      if (!s || !AGENT_STEPS.includes(s.kind)) return { refused: "That row has no step to start now." };
+      if (s.label !== label) return { refused: `This row changed. It now shows “${s.label}”. Nothing ran.` };
+      const it = at.row.item, folder = s.kind === "agent" ? s.path : root ?? it.root; // an agent step works in the track's worktree; the design start and the removal work from the main checkout
+      return startAgent(this, read, on, it, branch, folder, async () => (instead && await instead(s, it) ? null : this.openAgent(folder, s.task, { agent, on, model: s.model, script, ...(s.kind === "design" ? {} : { track: it }) })));
     },
     musterOf(on) { return musterView(A.cache.get(MUSTER + (on ?? ""))); },
     agentList(on) { return A.cache.get(AGENTS)?.[on ?? ""] ?? null; }
