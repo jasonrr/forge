@@ -14,7 +14,6 @@ DEFAULTS = {
     "auto_approvers": [],  # [{login, id, label?, repos}]: bots whose own label starts work (intake.automatic)
     "repos": [],  # REQUIRED: ["owner/name", "owner/name=/abs/clone/path", ...]
     "clone_root": "~/Code",  # clone = clone_root/<name> when no =path given
-    "board": "muster",  # the folder of the card files under `cards/`
     "agent_kind": "claude",  # claude, codex, pi or omp (KINDS); a run keeps the kind it was planned with
     "multiplexer": "herdr",  # terminal multiplexer for new runs: herdr, orca or herdr-core (muster.multiplexers)
     "agent_model": "",  # passed to the agent CLI; "" → its own default (Claude Code: opus)
@@ -65,6 +64,7 @@ def load_file():
         raise ConfigError(f"muster: no settings file at {path}; see https://github.com/jasonrr/forge/blob/main/docs/muster/setup.md#standalone") from None
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise ConfigError(f"muster: {path}: {error}") from None
+    data.pop("board", None)  # an older config.toml still sets the retired setting "board": it is read past, never refused
     unknown = sorted(set(data) - set(DEFAULTS))
     if unknown:
         raise ConfigError(f"muster: {path}: unknown settings {unknown}")
@@ -81,7 +81,7 @@ def require():
     missing = [k for k in ("approver_login", "repos") if not settings[k]]
     if not is_id(settings["approver_id"]):
         missing.append("approver_id")
-    missing += [k for k in ("label", "board", "branch_prefix")
+    missing += [k for k in ("label", "branch_prefix")
                 if not isinstance(settings[k], str) or not settings[k].strip()]
     if missing:
         raise ConfigError(f"muster: set {', '.join(missing)} in {home() / 'config.toml'}")

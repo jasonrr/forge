@@ -317,13 +317,13 @@ def test_a_tap_on_a_card_the_rule_refused_fails_as_a_tap_does(world):
 
 def test_a_merge_the_rule_owned_whose_run_cannot_be_read_leaves_a_fresh_card(world, monkeypatch):
     def lost(run_card):
-        raise core.CommandError("hermes kanban show: exit 1")
+        raise core.CommandError("gh pr view: exit 1")
 
     rid = ruled(world)
     monkeypatch.setattr(decisions, "run_of", lost)
     decisions.execute(rid)
     status, outcome = state(rid)
-    assert status == "failed" and "Not merged by itself: hermes kanban show: exit 1" in outcome
+    assert status == "failed" and "Not merged by itself: gh pr view: exit 1" in outcome
     [card] = fresh_cards(rid)
     assert card["status"] == "open" and world.merge_calls() == []
 

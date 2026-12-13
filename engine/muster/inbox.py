@@ -1,4 +1,4 @@
-"""`muster decisions` and `muster card`: the human's side of muster's requests, from a command line.
+"""`muster decisions` and `muster archive`: the human's side of muster's requests, from a command line.
 
 The person (or the coordinator for them) lists the open requests and answers them here, through the request files
 (decisions.shape, decisions.compose)."""
@@ -372,8 +372,7 @@ def archive(args):
     """`muster archive <id>`: end a run for good. A Sandboxed run moves to gone (end_run). A Full access run ends as when
     its worktree is gone (track.end), and a record of the old builder gets the same "retired". An id that is no run ends
     its intake records ("start failed", "design needed", "start needed"): their rows go, and a label that is still on
-    starts the issue again at the next tick. An id that is none of these fails, as the board's archive of an unknown
-    card did."""
+    starts the issue again at the next tick. An id that is none of these fails."""
     from . import cleanup, intake, launcher, runs, status, track  # lazy: status imports this module, as end_run says
 
     card = args.card
@@ -413,13 +412,8 @@ def archive(args):
 
 
 def card_cmd(args):
-    """`muster card <verb> ...`: show, create or archive a card (`muster card archive` is `muster archive`); the board
-    refuses any other verb."""
-    if os.environ.get("MUSTER_PANE"):
-        return fail("an agent pane cannot use the cards")
-    if len(args.args) == 2 and args.args[0] == "archive":  # Home's Archive button: a Sandboxed run moves to gone
+    """`muster card archive <id>`: another name of `muster archive <id>`, which an installed Home still sends. Nothing
+    else is left of `muster card`: the cards are gone."""
+    if len(args.args) == 2 and args.args[0] == "archive":
         return archive(argparse.Namespace(card=args.args[1]))
-    try:
-        print(core.kanban(*args.args))
-    except core.CommandError as error:
-        return fail(error, 1)
+    return fail("muster card: there are no cards; end a run with `muster archive <id>`", 1)

@@ -106,8 +106,8 @@ def test_require_rejects_a_branch_prefix_that_is_not_a_valid_ref(prefix):
         config.require()
 
 
-@pytest.mark.parametrize("key, bad", [("label", ""), ("label", "  "), ("label", None), ("board", 5), ("board", "")])
-def test_require_rejects_a_label_or_board_that_is_not_a_non_empty_string(key, bad):
+@pytest.mark.parametrize("key, bad", [("label", ""), ("label", "  "), ("label", None)])
+def test_require_rejects_a_label_that_is_not_a_non_empty_string(key, bad):
     config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, **{key: bad})
     with pytest.raises(config.ConfigError, match=key):
         config.require()
@@ -168,6 +168,15 @@ def test_a_setting_of_the_old_chat_is_no_longer_a_setting(tmp_path, monkeypatch,
     (tmp_path / "config.toml").write_text(f'{key} = ""\n')
     with pytest.raises(config.ConfigError, match=f"unknown settings .*{key}"):
         config.load_file()
+
+
+def test_an_old_config_that_sets_the_retired_setting_loads_without_it(tmp_path, monkeypatch):
+    """An older config.toml still sets the setting that named the folder of the cards: it is read past, never refused."""
+    key = "bo" + "ard"  # in pieces, as in tests/test_no_card_write.py
+    monkeypatch.setenv("MUSTER_HOME", str(tmp_path))
+    (tmp_path / "config.toml").write_text(f'{key} = "muster"\n')
+    config.load_file()
+    assert key not in config.settings
 
 
 BASE = {"approver_login": "me", "repos": ["o/a"], "approver_id": 7}

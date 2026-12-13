@@ -35,7 +35,7 @@ from tests.test_pipeline_loop import (
 from tests.test_pipeline_runs import args
 from tests.test_pipeline_text import read_bounded
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, calls, clone  # noqa: F401 - fixtures
+from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
 NAME = "2026-11-28-x.md"
 DESIGN = "# Design X\n\nBuild part one and part two.\n"
@@ -221,13 +221,13 @@ def test_a_bad_design_is_refused_before_any_card(env, tmp_path, name, text, word
     design.write_text(text)
     with pytest.raises(core.LaunchError, match=words):
         launch(env, design)
-    assert not calls(env["board"], "create")
+    assert not env["board"]["made"]
 
 
 def test_a_missing_design_is_refused_before_any_card(env, tmp_path):
     with pytest.raises(core.LaunchError):
         launch(env, tmp_path / "gone.md")
-    assert not calls(env["board"], "create")
+    assert not env["board"]["made"]
 
 
 def test_a_design_that_differs_from_the_one_on_the_base_is_refused(env):
@@ -235,7 +235,7 @@ def test_a_design_that_differs_from_the_one_on_the_base_is_refused(env):
     with pytest.raises(core.LaunchError, match=f"docs/decisions/{NAME} on origin/main differs from the file given: "
                                                  f"push the approved version first"):
         launch(env)
-    assert not calls(env["board"], "create")
+    assert not env["board"]["made"]
     env["origin"] = DESIGN
     assert launch(env)["pipeline"] is True
 
@@ -244,7 +244,7 @@ def test_a_plan_of_that_name_already_on_the_base_is_refused(env):
     env["plan_on_base"] = True
     with pytest.raises(core.LaunchError, match=f"docs/plans/{NAME} is already on origin/main: use --plan with it"):
         launch(env)
-    assert not calls(env["board"], "create")
+    assert not env["board"]["made"]
 
 
 def test_a_design_launches_a_planner(dz):
@@ -333,10 +333,10 @@ def test_an_ignored_plan_and_design_are_not_committed_or_linked(env, tmp_path, m
 def test_a_plan_launch_without_its_design_or_with_a_bad_name(env, tmp_path):
     launched = launch_plan(env, "fix/z", plan_with_design(env, tmp_path, header="missing.md"))
     assert launched["plan"] == "docs/plans/plan.md" and "design" not in launched
-    made = len(calls(env["board"], "create"))
+    made = len(env["board"]["made"])
     with pytest.raises(core.LaunchError, match="the plan's file name must be plain and end in .md"):
         launch_plan(env, "fix/v", plan_with_design(env, tmp_path, name="my plan.md"))
-    assert len(calls(env["board"], "create")) == made
+    assert len(env["board"]["made"]) == made
 
 
 def test_a_plan_launch_refuses_a_design_that_differs_from_the_base(env, tmp_path):
@@ -345,7 +345,7 @@ def test_a_plan_launch_refuses_a_design_that_differs_from_the_base(env, tmp_path
     with pytest.raises(core.LaunchError, match="docs/decisions/d.md on origin/main differs from the file given: "
                                                "push the approved version first"):
         launch_plan(env, "fix/w", plan_md)
-    assert not calls(env["board"], "create")
+    assert not env["board"]["made"]
     env["origin"] = DESIGN
     assert launch_plan(env, "fix/w", plan_md)["design"] == "docs/decisions/d.md"
 
@@ -356,7 +356,7 @@ def test_a_plan_launch_refuses_a_plan_that_differs_from_the_base(env, tmp_path):
     with pytest.raises(core.LaunchError, match="docs/plans/plan.md on origin/main differs from the file given: "
                                                "launch from the base's version, or push yours first"):
         launch_plan(env, "fix/w", plan_md)
-    assert not calls(env["board"], "create")
+    assert not env["board"]["made"]
     env["origin_plan"] = plan_md.read_text()
     assert launch_plan(env, "fix/w", plan_md)["plan"] == "docs/plans/plan.md"
 
@@ -720,7 +720,7 @@ def test_a_codex_design_run_needs_every_model_name_the_planner_may_write(env, bo
     monkeypatch.setitem(config.settings, "model_names", ["opus=gpt-big", "sonnet=gpt-mid"])
     with pytest.raises(core.LaunchError, match=r"model_names.*haiku"):
         adhoc.launch_run(env["clone"]["path"], "fix/x", "Build it", None, design=str(env["design"]), agent="codex")
-    assert calls(board, "create") == []
+    assert board["made"] == []
 
 
 def test_after_a_fix_round_one_reviewer_checks_only_the_last_findings(dz):

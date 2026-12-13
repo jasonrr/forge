@@ -31,9 +31,8 @@ def pull(number, state="OPEN", **fields):
 
 
 @pytest.fixture
-def home(standalone_home, tmp_path, monkeypatch, board_wire):
+def home(standalone_home, tmp_path, monkeypatch):
     config.load_file()
-    monkeypatch.setattr(core, "kanban", board_wire)  # the board on files: Gh holds none
     monkeypatch.setattr(decisions, "ASK_GITHUB", True)
     return tmp_path
 
@@ -56,7 +55,8 @@ def session(name, state="working", age=1000, address=None, card=CARD):
 
 
 def card_on_board(name="x"):
-    return json.loads(core.kanban("create", "--body", "b", "--json", "--", name))["id"]
+    """An id of the shape the engine draws."""
+    return runs.new_id()
 
 
 @pytest.fixture

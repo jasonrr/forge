@@ -53,15 +53,6 @@ def break_waits(monkeypatch, times):
     return failed
 
 
-def cards_of(rows, comments=None, bodies=None):
-    """The card dicts files_backend.cards returns, from a test board's rows (id, title, status, key, block kind)."""
-    comments, bodies = comments or {}, bodies or {}
-    return [{"id": card, "title": title, "body": bodies.get(card), "status": status, "assignee": None, "created_at": 0,
-             "created_by": "", "key": key, "block_kind": kind, "kinds_blocked": [], "events": 0,
-             "comments": [{"body": text, "created_at": 0} for text in comments.get(card, [])]}
-            for card, title, status, key, kind in rows]
-
-
 def old_card(card, status="ready", key=None, text=None, kind=None, title="", folder="muster", created_at=0):
     """The file of a card as an older muster left it under <data dir>/cards/<folder>/: nothing writes one now. text: its
     last comment."""

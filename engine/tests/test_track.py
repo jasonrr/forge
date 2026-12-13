@@ -67,7 +67,6 @@ def test_make_records_the_run(board, tree):
 def test_make_draws_the_id_and_makes_no_card(board, tree):
     card = track.make(tree["wt"])
     assert card == board["made"][-1] and runs.load(card)["carried"] is True
-    assert not [c for c in board["calls"] if c[:2] == ["hermes", "kanban"]]
 
 
 def test_a_new_worktree_on_the_same_branch_gets_a_new_run(board, tree):

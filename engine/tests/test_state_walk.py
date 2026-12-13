@@ -693,7 +693,7 @@ def test_a_finished_pipelines_failed_stop_with_a_newer_prompt_goes_back_to_revis
     def fails_once(*a, **k):
         if not failed:
             failed.append(1)
-            raise core.CommandError("kanban create failed")
+            raise core.CommandError("the wait is not written")
         return real(*a, **k)
     monkeypatch.setattr(events, "open_wait", fails_once)
     monkeypatch.setattr("sys.stdin", io.StringIO("{}"))

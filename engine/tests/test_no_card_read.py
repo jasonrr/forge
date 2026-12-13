@@ -59,7 +59,6 @@ def test_standing_and_the_block_exist():
     assert has("states", "standing", "standing_of", "block", "blocked", "carry") == [
         "standing", "standing_of", "block", "blocked", "carry"]
     assert "states.block(" in source("effects", "set_blocked")
-    assert "kanban(\"complete\"" not in source("effects", "set_blocked") and "kanban(\"block\"" not in source("effects", "set_blocked")
 
 
 def test_the_hook_path_and_recover_read_no_run_card():
@@ -136,7 +135,7 @@ def test_the_blocked_list_and_the_activation_come_from_records():
 
     assert cli.SUBCOMMANDS["activated"] == ("decisions", "activated")
     assert has("decisions", "activated", "activation_reason") == ["activated", "activation_reason"]
-    assert "kanban" not in source("decisions", "activated") and "cards.post" not in source("decisions", "handoff")
+    assert "cards.post" not in source("decisions", "handoff")
     assert 'states.keep(run_card, "activation"' in source("decisions") and "save_key(" not in source("decisions")
     code = source("inbox", "blocked")
     assert "activation_reason(" in code and "start_failure(" in code
@@ -161,7 +160,6 @@ def test_a_wait_is_a_request():
     assert "decisions.WAIT" in source("inbox", "answer") and "decisions.WAIT" in source("cleanup", "owner_free")
     assert '"close_wait"' in source("cleanup", "retired")
     assert has("adhoc", "wait_says") == [] and has("adhoc", "opened") == ["opened"]
-    assert "kanban" not in source("adhoc", "opened") and "kanban" not in source("conflicts", "tell")
     for module, name in (("adhoc", "close_note_wait"), ("adhoc", "revised"), ("decisions", "rereview"), ("conflicts", "tell")):
         assert "wait_says" not in source(module, name), (module, name)
     for module in ("adhoc", "states", "bridge", "conflicts", "pipeline", "decisions", "effects"):

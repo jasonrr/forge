@@ -17,7 +17,7 @@ PANE = "w_1:p2"
 
 
 @pytest.fixture(autouse=True)
-def files_backend(standalone_home):
+def loaded_config(standalone_home):
     config.load_file()
 
 
@@ -35,16 +35,8 @@ def mux(monkeypatch):
     return m
 
 
-def card():
-    return json.loads(core.kanban("create", "--json", "--", "run"))["id"]
-
-
-def status(card_):
-    return json.loads(core.kanban("show", card_))["task"]["status"]
-
-
 def role_run(name="working", **record):
-    run = card()
+    run = runs.new_id()
     stored.make(run, {"card": run, "pane": PANE, "worktree": "/wt", "launch": {"name": "coder", "path": "/wt"},
                       **record}, name)
     return run
@@ -98,7 +90,7 @@ def test_a_cut_off_move_is_dropped(mux):
 
 
 def test_a_run_with_no_stored_state_is_retired(mux):
-    run = card()
+    run = runs.new_id()
     runs.run_dir(run).mkdir(parents=True)
     (runs.run_dir(run) / "run.json").write_text(json.dumps({"card": run, "role": "coder", "pane": PANE}))
     states.problem(run, "unread", "no stored state")
@@ -109,13 +101,12 @@ def test_a_run_with_no_stored_state_is_retired(mux):
     assert not [p for p in states.record(run).get("problems", []) if p["kind"] == "unread"]
 
 
-def test_a_second_archive_touches_nothing(mux, capsys, monkeypatch):
+def test_a_second_archive_touches_nothing(mux, capsys):
     run = role_run()
     archive(run)
     capsys.readouterr()
     mux.closed.clear()
     mux.calls = 0
-    monkeypatch.setattr(core, "kanban", lambda *a, **k: pytest.fail("the board was called"))
     assert archive(run) == 0
     assert json.loads(capsys.readouterr().out) == {"card": run, "state": "gone"}
     assert mux.calls == 0 and mux.closed == []
@@ -192,14 +183,7 @@ def test_an_agent_pane_cannot_archive(mux, monkeypatch, capsys):
     run = role_run()
     monkeypatch.setenv("MUSTER_PANE", "1")
     assert archive(run) == 2
-    assert states.stored(run)["name"] == "working" and status(run) == "ready" and mux.closed == []
-
-
-def test_a_flush_does_not_read_the_run_card(mux):
-    run = role_run()
-    core.kanban("archive", run)
-    runs.flush()
-    assert states.stored(run)["name"] == "working"
+    assert states.stored(run)["name"] == "working" and mux.closed == []
 
 
 def test_a_launch_with_no_name_or_path_closes_nothing(mux):

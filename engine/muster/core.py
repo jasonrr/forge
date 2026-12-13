@@ -1,5 +1,5 @@
 """core: the plumbing every muster module shares. Names of the files muster writes, the data paths, the one
-subprocess seam (run, which tests replace) and kanban(), the environment, and save_json. No route logic lives here: the issue route is
+subprocess seam (run, which tests replace), the environment, and save_json. No route logic lives here: the issue route is
 muster.intake, the ad-hoc route muster.adhoc, the launch engine both use muster.launcher, and every run's
 event delivery muster.runs.
 """
@@ -127,7 +127,7 @@ LIMIT = contextvars.ContextVar("limit", default=None)  # seconds every outside c
 
 @contextlib.contextmanager
 def limited(seconds):
-    """Every run() and kanban() inside takes at most `seconds`, whatever its own timeout says."""
+    """Every run() inside takes at most `seconds`, whatever its own timeout says."""
     token = LIMIT.set(seconds)
     try:
         yield
@@ -176,13 +176,6 @@ def run(argv, env=None, timeout=300, cwd=None):
                            stdout=SECRET.sub("[redacted]", stdout), stderr=SECRET.sub("[redacted]", stderr))
     stdout, _ = decoded(out), decoded(err)  # both strict on success, as text=True decoded them
     return stdout
-
-
-def kanban(*args, timeout=300):
-    """One command on muster's cards: create, show or archive. `timeout` has no effect: the cards are files."""
-    from . import files_backend
-
-    return files_backend.call(config.settings["board"], list(args))
 
 
 def prepare_env():

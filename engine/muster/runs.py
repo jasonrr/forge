@@ -12,13 +12,12 @@ import fcntl
 import json
 import os
 import secrets
-import sqlite3
 import time
 
 from . import config, core, events, launcher, multiplexers
 
 ERRORS = (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, TypeError,
-          AttributeError, IndexError, sqlite3.Error)
+          AttributeError, IndexError)
 
 
 def runs_dir():

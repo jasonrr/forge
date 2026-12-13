@@ -57,7 +57,6 @@ def run(board):
     PLAN.clear()
     with steps.lock(CARD):
         runs.create(CARD, states.start(CARD, {**RUN, "role": "coder"}))
-    board["cards"][CARD] = "ready"
     return board
 
 
@@ -215,9 +214,8 @@ def test_a_request_with_a_given_id_is_found_in_the_archive_too():
 
 def test_status_lists_run_problems(standalone_home):
     config.load_file()
-    from tests.test_status import adhoc_run, card
+    from tests.test_status import adhoc_run
 
-    card(CARD)
     adhoc_run(CARD, role="coder")
     with steps.lock(CARD):
         runs.save_key(CARD, "state", {"name": "launching", "since": 0, "count": 0, "next": None})

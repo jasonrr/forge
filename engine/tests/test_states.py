@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from muster import config, core, decisions, files_backend, pipeline, progress, release, runs, states
+from muster import core, decisions, pipeline, progress, release, runs, states
 from tests import steps, stored
-from tests.test_status import adhoc_run, ask, card, home, pipeline_run  # noqa: F401  (home is a fixture)
+from tests.test_status import adhoc_run, ask, home, pipeline_run  # noqa: F401  (home is a fixture)
 
 REAL = states.notify
 
@@ -174,7 +174,6 @@ def test_ask_is_human_then_agent_when_held(home):
 
 
 def test_role_run_kind_and_step(home):
-    card("t_r1")
     adhoc_run("t_r1", "fix/x", role="coder", launched=True)
     f = facts_of("t_r1")
     assert (f["kind"], f["step"]) == ("R", "none")
@@ -284,7 +283,6 @@ def test_change_fact(home, monkeypatch, state, want):
 
 def test_read_without_run_json_and_changed(home):
     cid = "t_p2"
-    card(cid)
     core.save_json(runs.run_dir(cid) / "pipeline.json", {"step": "review", "tasks": []})  # the old code's orphan (#380)
     rec = states.read(cid)
     assert rec["run"] is None and rec["pipeline"] is None
@@ -347,10 +345,6 @@ def changed(cid):
     return states.read(cid)["changed"]
 
 
-def notices():
-    return [c for c in files_backend.cards(config.settings["board"]) if (c["key"] or "").startswith("state:")]
-
-
 def mixed(cid="t_p1"):
     """A pipeline run stored recommended with no build request: its records do not fit."""
     piped(cid)
@@ -377,7 +371,7 @@ def test_a_difference_is_told_once_and_makes_no_card(home, real_notify):
     assert "Stored recommended, and the records do not fit it" in told["text"]
     assert f"recover {cid} --state <name>" in told["text"]
     states.sweep(now)
-    assert differences(cid) == [told] and states.told(cid) == {f"state:{cid}:differs"} and notices() == []
+    assert differences(cid) == [told] and states.told(cid) == {f"state:{cid}:differs"}
 
 
 def test_a_difference_inside_the_settle_time_is_not_told(home, state_problems):
@@ -400,7 +394,7 @@ def test_a_stuck_state_is_told_once_by_its_key_and_makes_no_card(home, real_noti
     now = changed(cid) + 901
     states.sweep(now)
     states.sweep(now)
-    assert notices() == [] and states.key(cid, "working", "stuck") in states.told(cid)
+    assert states.key(cid, "working", "stuck") in states.told(cid)
     assert states.told_path(cid).read_text() == f"state:{cid}:stuck:working\n"
 
 
@@ -473,7 +467,6 @@ def test_a_retired_run_is_not_read(home, monkeypatch):
 
 def test_a_pipeline_with_no_run_record_is_an_orphan(home, state_problems):
     cid = "t_0b000001"
-    card(cid)
     core.save_json(runs.run_dir(cid) / "pipeline.json", {"step": "review", "tasks": []})  # the old code's orphan (#380)
     states.sweep(changed(cid) + 1)
     assert state_problems == []
@@ -484,7 +477,6 @@ def test_a_pipeline_with_no_run_record_is_an_orphan(home, state_problems):
 def gone(cid="t_6e000001"):
     """An archived run."""
     piped(cid)
-    core.kanban("archive", cid)
     stored.put(cid, "gone")
     return cid
 
@@ -510,13 +502,6 @@ def test_sweep_lists_the_folders_before_it_reads_the_requests(home, state_proble
     monkeypatch.setattr(states, "grouped", grouped)
     states.sweep(now)
     assert state_problems == []
-
-
-def test_sweep_reads_no_board(home, state_problems, monkeypatch):
-    cid = mixed("t_b0000003")
-    monkeypatch.setattr(files_backend, "cards", lambda board: pytest.fail("the sweep read the board"))
-    states.sweep(changed(cid) + 121)
-    assert [(c, s, p) for c, s, p, _ in state_problems] == [(cid, "recommended", "differs")]
 
 
 def test_one_runs_failing_check_does_not_hide_the_next(home, state_problems, monkeypatch):

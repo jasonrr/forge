@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from muster import cli, config, core, decisions, events, files_backend, inbox, runs
+from muster import cli, config, core, decisions, events, inbox, runs
 from tests import stored
 
 
@@ -34,21 +34,8 @@ def build():
 
 
 def card(key, status="ready"):
-    made = json.loads(files_backend.call(config.settings["board"], ["create", "--idempotency-key", key, "--json", "--", key]))
-    if status != "ready":
-        left(made, status)
-    return made
-
-
-def left(made, status, text=None, kind=None):
-    """The card's file as an older muster left it, with its last comment: no verb of the board writes this now."""
-    rec = files_backend.load(config.settings["board"], made["id"])
-    rec.update(status=status, block_kind=kind, events=rec["events"] + 1)
-    if kind:
-        rec["kinds_blocked"].append(kind)
-    if text is not None:
-        rec["comments"].append({"body": text, "created_at": int(time.time())})
-    files_backend.save(config.settings["board"], rec)
+    """An id for a test's run: no card is written."""
+    return {"id": runs.new_id()}
 
 
 def test_a_question_is_listed_and_answered_by_choice(home, capsys):
@@ -112,7 +99,7 @@ def test_a_builder_pane_cannot_answer(home, capsys, monkeypatch):
     monkeypatch.setenv("MUSTER_PANE", "1")
     code, _, err = run(capsys, "decisions", "answer", rid, "--choice", "pg")
     assert code == 2 and "pane" in err and decisions.load(rid)["status"] == "open"
-    assert run(capsys, "card", "show", "t_x")[0] == 2
+    assert run(capsys, "card", "archive", "t_x")[0] == 2
 
 
 def test_a_bad_id_exits_2(home, capsys):
@@ -216,7 +203,6 @@ def test_a_design_needed_record_is_listed_until_a_run_takes_its_card(home, capsy
     reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
     assert reviews == [{"kind": "design-needed", "run_card": "t_1", "card": "t_1", "repo": "o/r", "issue": 7,
                         "title": "Add a page"}]
-    files_backend.call(config.settings["board"], ["archive", made["id"]])  # the cue card is not read
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == reviews
     assert "--design FILE --issue N" in next(line for line in run(capsys, "decisions", "list")[1].splitlines()
                                               if line.startswith("Next:"))
@@ -243,16 +229,6 @@ def test_a_start_needed_record_whose_issue_a_live_run_names_is_not_listed(home, 
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
 
 
-def test_a_foreign_run_card_file_is_skipped(home, capsys):
-    made = card("ok", "done")
-    stored.make(made["id"], {})
-    root = files_backend.root(config.settings["board"])
-    (root / "junk.json").write_text("{not json")
-    (root / "t_00000000.json").write_text("{}")  # no created_at
-    reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
-    assert [r["run_card"] for r in reviews] == [made["id"]]
-
-
 def test_a_revised_review_card_is_a_review_until_its_head_has_a_request(home, capsys):
     stored.make("t_1", {"review_due": {"head": "abc123", "cycle": None}})
     reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
@@ -272,22 +248,6 @@ def test_a_wait_is_listed_with_its_reason(home, capsys):
     assert blocked == [{"card": req["id"], "title": "", "block_kind": "needs_input", "reason": "launch failed",
                         "run_card": "t_run"}]
     assert "launch failed" in run(capsys, "decisions", "list")[1]
-
-
-def test_card_shows_a_card(home, capsys):
-    made = card("k")
-    code, out, _ = run(capsys, "card", "show", made["id"], "--json")
-    assert code == 0 and json.loads(out)["task"]["id"] == made["id"]
-
-
-@pytest.mark.parametrize("argv", [("comment", "{}", "text"), ("complete", "{}", "--summary", "s"), ("block", "{}", "why"),
-                                  ("unblock", "{}")], ids=lambda argv: argv[0])
-def test_card_refuses_every_other_verb_and_writes_nothing(home, capsys, argv):
-    made = card("k")
-    before = files_backend.load(config.settings["board"], made["id"])
-    code, out, err = run(capsys, "card", *(a.format(made["id"]) for a in argv))
-    assert code == 1 and out == "" and "invalid choice" in err
-    assert files_backend.load(config.settings["board"], made["id"]) == before
 
 
 def test_display_hides_a_secret():
@@ -448,11 +408,8 @@ def test_a_finished_debugger_run_is_not_a_build_to_review(home):
 
 def test_a_blocked_run_is_one_row_from_its_record(home, capsys):
     made = card("run")
-    left(made, "blocked", "x", "capability")
     stored.make(made["id"], {"title": "Run T"}, "working")
     stored.block(made["id"], "capability", "no window")
-    other = card("plain")  # a blocked card that is no run: not listed
-    left(other, "blocked", "stuck")
     rows = json.loads(run(capsys, "decisions", "list", "--json")[1])["blocked"]
     assert [(r["card"], r["title"], r["block_kind"], r["reason"]) for r in rows] == [
         (made["id"], "Run T", "capability", "no window")]
@@ -493,7 +450,6 @@ def test_the_review_effect_records_the_review_that_is_due(home):
     effects.EFFECTS["post_review"][1]("t_1", {"review": review, "due": {"head": "h2", "cycle": None}}, 1)
     assert json.loads((config.data_dir() / "runs" / "t_1" / "run.json").read_text())["review_due"] == {
         "head": "h2", "cycle": None}
-    assert files_backend.cards(config.settings["board"]) == []
 
 
 def cleanup_request():
@@ -525,11 +481,6 @@ def test_a_wait_is_a_blocked_row_with_its_own_id(home):
     req = stored.wait("t_w", opened="idle", detail=WHY)
     assert inbox.blocked() == [{"card": req["id"], "title": "", "block_kind": "needs_input", "reason": WHY, "run_card": "t_w"}]
     events.close_wait("t_w", "prompt")
-    assert inbox.blocked() == []
-
-
-def test_a_blocked_card_on_the_board_is_no_row(home):
-    card("t_b", "blocked")
     assert inbox.blocked() == []
 
 

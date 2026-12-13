@@ -70,8 +70,8 @@ REAL_NOTIFY = states.notify  # conftest's state_problems replaces it in each tes
 
 
 @pytest.fixture(autouse=True)
-def files_backend(standalone_home):
-    """Standalone muster: the files backend, no chat channel. Autouse, so it is on before any run is launched."""
+def loaded_config(standalone_home):
+    """Standalone muster: no chat channel. Autouse, so it is on before any run is launched."""
     config.load_file()
     return standalone_home
 

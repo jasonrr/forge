@@ -132,14 +132,13 @@ def test_a_revision_ends_the_older_review_and_keeps_its_own(ship, tmp_path, monk
     ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None))
     stop_hook(ship, monkeypatch)
     assert state_of(ship["card"]) == "finished" and review_due(ship["card"]) == {"head": "h2", "cycle": None}
-    assert [k for k in ship["board"]["keys"] if k.startswith("review:")] == []
 
 
 def test_a_second_review_of_the_same_commit_stays_due(ship, tmp_path):
     """The review of a commit reviewed once more holds the cycle: only its commit is compared."""
     sent_back_run(ship, tmp_path)
     review_is_due(ship["card"], "h0")
-    decisions.review_card(ship["card"], decisions.run_of(ship["card"]), PR, "h1", 2, "Sent back.", again=True)
+    decisions.review_card(ship["card"], PR, "h1", 2, again=True)
     assert state_of(ship["card"]) == "finished" and review_due(ship["card"]) == {"head": "h1", "cycle": 2}
     assert listed(ship["card"]) == ["h1"]  # the request sent back at h1 does not cover the second review
 

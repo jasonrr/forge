@@ -16,7 +16,7 @@ import muster.runs as runs
 import muster.states as states
 from tests import steps, stored
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, calls, clone, fire  # noqa: F401 - fixtures
+from tests.test_runs import board, clone, fire  # noqa: F401 - fixtures
 
 
 @pytest.fixture(autouse=True)
@@ -49,7 +49,7 @@ def args(**kw):
 def test_a_plan_with_a_task_without_verify_is_refused_before_any_card(board, clone, srt, tmp_path):
     with pytest.raises(core.LaunchError, match="no Verify"):
         launch(clone, tmp_path, verify=False)
-    assert not calls(board, "create")
+    assert not board["made"]
 
 
 @pytest.mark.parametrize("given, words", [
@@ -391,7 +391,7 @@ def test_a_codex_pipeline_with_a_model_name_missing_is_refused_before_any_card(b
     monkeypatch.setitem(config.settings, "model_names", ["haiku=gpt-small"])  # sonnet: branch fix, reviewer default
     with pytest.raises(core.LaunchError, match=r"model_names.*sonnet"):
         adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(tmp_path)), agent="codex")
-    assert not calls(board, "create")
+    assert not board["made"]
     assert not board["world"].worktrees
 
 

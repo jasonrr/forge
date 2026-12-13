@@ -27,7 +27,7 @@ import muster.runs as runs
 import muster.sandbox as sandbox
 import muster.states as states
 from tests import stored
-from tests.test_runs import CARD, PR, RUN, board, calls, clone, fire, run1, srt  # noqa: F401 - fixtures
+from tests.test_runs import CARD, PR, RUN, board, clone, fire, run1, srt  # noqa: F401 - fixtures
 
 REAL_RUN = core.run  # the real subprocess seam, kept before the coder fixture replaces it
 
@@ -39,19 +39,19 @@ def launch(clone, role="coder", verify="pytest -q", branch="fix/x"):
 def test_an_unknown_role_fails_before_any_card(board, clone, srt):
     with pytest.raises(core.LaunchError, match="tester"):
         launch(clone, role="tester")
-    assert not calls(board, "create")
+    assert not board["made"]
 
 
 def test_a_planner_runs_only_inside_a_pipeline(board, clone, srt):
     with pytest.raises(core.LaunchError, match="--role planner runs only inside a pipeline"):
         launch(clone, role="planner")
-    assert not calls(board, "create")
+    assert not board["made"]
 
 
 def test_a_reviewer_runs_only_inside_a_pipeline(board, clone, srt):
     with pytest.raises(core.LaunchError, match="only inside a pipeline"):
         launch(clone, role="reviewer")
-    assert not calls(board, "create")
+    assert not board["made"]
     parser = argparse.ArgumentParser()
     cli.setup(parser)
     with pytest.raises(SystemExit):
@@ -61,26 +61,26 @@ def test_a_reviewer_runs_only_inside_a_pipeline(board, clone, srt):
 def test_a_coder_needs_a_verify_command_before_any_card(board, clone, srt):
     with pytest.raises(core.LaunchError, match="needs --verify"):
         launch(clone, verify=None)
-    assert not calls(board, "create")
+    assert not board["made"]
 
 
 def test_a_debugger_takes_no_verify_command(board, clone, srt):
     with pytest.raises(core.LaunchError, match="takes no --verify"):
         launch(clone, role="debugger")
-    assert not calls(board, "create")
+    assert not board["made"]
 
 
 def test_verify_without_a_role_is_refused(board, clone, srt):
     with pytest.raises(core.LaunchError, match="--brief needs --role"):
         launch(clone, role=None)
-    assert not calls(board, "create")
+    assert not board["made"]
 
 
 def test_a_role_needs_srt_before_any_card(board, clone, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name: None)
     with pytest.raises(core.LaunchError, match="srt"):
         launch(clone)
-    assert not calls(board, "create")
+    assert not board["made"]
 
 
 def test_a_role_launch_writes_the_wall_into_the_settings_file(board, clone, srt):
@@ -148,7 +148,7 @@ def test_a_role_brief_ends_with_the_roles_own_footer(board, clone, srt):
 def test_a_launch_with_no_role_is_refused(board, clone, srt):
     with pytest.raises(core.LaunchError, match="--brief needs --role coder or --role debugger"):
         adhoc.launch_run(clone["path"], "fix/x", "Fix the thing", clone["brief"])
-    assert not calls(board, "create") and not runs.runs_dir().exists()
+    assert not board["made"] and not runs.runs_dir().exists()
 
 
 @pytest.fixture
@@ -348,7 +348,6 @@ def test_a_session_end_block_hides_a_secret_from_the_check(board, coder, monkeyp
 def stop_a_revision(board, monkeypatch, nudge):
     """A revision whose agent stays stopped on a failing check: nudge names the send-back, None asks the human."""
     printing(monkeypatch, "echo '1 failed, 3 passed'; exit 1")
-    board["cards"][CARD] = "done"
     stored.put(CARD, "revising")
     progress.touch(CARD, "launched")  # makes the activity folder
     progress.touch(CARD, "revision")  # a send-back reached the agent
@@ -554,7 +553,7 @@ def test_a_codex_debugger_launches_and_a_claude_roles_pairs_are_unchanged(board,
 def test_a_codex_role_with_a_model_name_and_no_entry_is_refused_before_any_card(board, clone, srt, monkeypatch):
     with pytest.raises(core.LaunchError, match=r"model_names.*opus"):
         codex_launch(clone, board, model="opus")
-    assert calls(board, "create") == []
+    assert board["made"] == []
     monkeypatch.setitem(config.settings, "model_names", ["opus=gpt-big"])
     run = codex_launch(clone, board, model="opus")
     assert run["launch"]["model"] == "gpt-big"
@@ -564,7 +563,7 @@ def test_a_codex_role_is_refused_before_any_card_when_the_base_ships_codex_setti
     board["world"].on_base.add(".codex")
     with pytest.raises(core.LaunchError, match=r"\.codex is on origin/main"):
         codex_launch(clone, board)
-    assert calls(board, "create") == [] and not board["world"].worktrees
+    assert board["made"] == [] and not board["world"].worktrees
 
 
 def test_a_codex_role_is_refused_before_any_card_when_the_codex_config_does_not_parse(board, clone, srt):
@@ -573,7 +572,7 @@ def test_a_codex_role_is_refused_before_any_card_when_the_codex_config_does_not_
     (home / "config.toml").write_text("[mcp_servers\n")
     with pytest.raises(core.LaunchError, match="config.toml"):
         codex_launch(clone, board)
-    assert calls(board, "create") == []
+    assert board["made"] == []
 
 
 def test_a_codex_role_whose_checkout_has_codex_settings_starts_no_agent(board, clone, srt, monkeypatch):
@@ -617,7 +616,7 @@ def test_a_coder_launch_is_refused_when_the_login_cannot_push(board, clone, srt,
     monkeypatch.setattr(publish, "can_push", lambda repo: False)
     with pytest.raises(core.LaunchError, match="cannot push to o/r"):
         launch(clone)
-    assert not calls(board, "create")
+    assert not board["made"]
 
 
 def test_a_debugger_launch_is_not_asked_whether_it_can_push(board, clone, srt, monkeypatch):
@@ -732,20 +731,20 @@ def test_a_pi_or_omp_role_with_no_usable_credential_for_its_provider_is_refused_
         board, hc_clone, srt, kind, model, match):
     with pytest.raises(core.LaunchError, match=match):
         walled_launch(hc_clone, board, kind, model)
-    assert calls(board, "create") == [] and not board["world"].worktrees
+    assert board["made"] == [] and not board["world"].worktrees
 
 
 def test_a_pi_role_whose_model_names_no_provider_is_refused_before_any_card(board, hc_clone, srt):
     with pytest.raises(core.LaunchError, match="provider/model"):
         walled_launch(hc_clone, board, "pi", "gpt-5.4-mini")
-    assert calls(board, "create") == []
+    assert board["made"] == []
 
 
 def test_a_pi_role_with_no_agent_domains_is_refused_before_any_card_naming_the_setting(board, hc_clone, srt, monkeypatch):
     monkeypatch.setitem(config.settings, "role_agent_domains", [])
     with pytest.raises(core.LaunchError, match="role_agent_domains"):
         walled_launch(hc_clone, board, "pi", "openai/gpt-5.4-mini")
-    assert calls(board, "create") == []
+    assert board["made"] == []
 
 
 @pytest.mark.parametrize("kind", ["claude", "codex"])
@@ -759,4 +758,4 @@ def test_a_provider_model_from_model_names_on_a_codex_role_is_refused_before_any
     monkeypatch.setitem(config.settings, "model_names", ["sonnet=openai/gpt-5.4-mini"])
     with pytest.raises(core.LaunchError, match="provider/model"):
         walled_launch(hc_clone, board, "codex", "sonnet")
-    assert calls(board, "create") == []
+    assert board["made"] == []

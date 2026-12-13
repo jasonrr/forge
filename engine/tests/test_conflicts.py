@@ -105,7 +105,6 @@ def w(board, clone, srt, tmp_path, monkeypatch):
     core.save_json(runs.run_dir(CARD) / "run.json",
                    {**RUN, **role, "clone": str(here), "worktree": str(tree), "closed": True})
     stored.put(CARD, "finished")
-    board["cards"][CARD] = "done"
     world.live_agent(RUN["pane"], RUN["workspace"], "builder", str(tree))
     return s
 
@@ -315,7 +314,6 @@ def test_a_builder_at_work_is_not_disturbed(w, busy):
     run = ready_to_land(w)
     work()
     assert flushed(w, run)["step"] == "land" and tip(w) == w["head"] and decisions.for_run_card(run["card"]) == []
-    w["board"]["cards"][run["card"]] = "archived"
     stored.put(run["card"], "gone")
     look()
     assert len(made()) == 1
@@ -494,7 +492,6 @@ def test_a_launch_that_was_killed_is_resumed_by_the_next_flush(w):
 def test_a_landing_the_human_has_since_declined_is_not_pushed(w, choice):
     run = ready_to_land(w)
     if choice == "archived":
-        w["board"]["cards"][CARD] = "archived"
         stored.put(CARD, "gone")
     else:
         rid = decisions.create("build", CARD, head=w["head"])["id"]
@@ -526,7 +523,6 @@ def test_a_copy_that_could_not_be_saved_stays_until_the_next_try(w, monkeypatch)
     assert flushed(w, run)["step"] == "stopped" and (Path(run["worktree"]) / NASTY).read_text() == "two and three\n"
     monkeypatch.setattr(publish, "set_aside", save)
     card = run["card"]
-    w["board"]["cards"][card] = "archived"
     stored.put(card, "gone")
     look()
     [patch] = runs.run_dir(card).glob("discarded-*.patch")

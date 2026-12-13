@@ -19,7 +19,7 @@ from tests import steps, stored
 from tests.test_pipeline_design import PLAN, env  # noqa: F401 - fixture
 from tests.test_pipeline_loop import advance, answer, brief, requests, run, settle, state
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, calls, clone  # noqa: F401 - fixtures
+from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
 CAUSE = "Off by one in parse(), src/a.py:3."
 REPRO = "python -c 'import a'"
@@ -192,11 +192,11 @@ def test_a_request_answered_after_a_crash_cut_its_save_is_adopted_not_asked_agai
 def test_a_bug_is_refused_before_any_card(env):
     with pytest.raises(core.LaunchError, match="the bug report is empty"):
         adhoc.launch_run(env["clone"]["path"], "fix/x", "Fix the crash", None, bug="  ")
-    assert not calls(env["board"], "create")
+    assert not env["board"]["made"]
     env["plan_on_base"] = True
     with pytest.raises(core.LaunchError, match="is already on origin/"):
         adhoc.launch_run(env["clone"]["path"], "fix/x", "Fix the crash", None, bug="It crashes.")
-    assert not calls(env["board"], "create")
+    assert not env["board"]["made"]
 
 
 def test_a_long_root_cause_is_cut_to_what_the_request_shows(bug):
@@ -346,7 +346,7 @@ def test_deploy_goes_with_bug(env):
     with pytest.raises(core.LaunchError, match="deploy goes with bug"):
         adhoc.launch_run(env["clone"]["path"], "fix/x", "Fix the crash", None, design=str(env["design"]),
                          deploy={"repo": "o/r", "branch": "production", "sha": "c" * 40})
-    assert not calls(env["board"], "create")
+    assert not env["board"]["made"]
 
 
 def test_a_bug_run_with_no_deploy_keeps_its_two_choices(bug):

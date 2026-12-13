@@ -58,7 +58,7 @@ def test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_i
 
 
 def test_a_run_never_sent_back_is_not_looked_at(board, run1):
-    board["cards"][CARD], board["prs"], board["agent"] = "done", [PR], "idle"
+    board["prs"], board["agent"] = [PR], "idle"
     stored.put(CARD, "finished")
     closed_then_flushed(board)
     before = len(board["calls"])
@@ -226,23 +226,20 @@ def ended(board, state, at):
 
 
 def test_the_end_of_the_pull_request_closes_the_open_wait(board, coder, monkeypatch):
-    """Issue 170: the human merged or closed it and typed nothing, also after the run card was archived."""
-    for n, (state, run_card) in enumerate([("MERGED", "done"), ("CLOSED", "done"), ("MERGED", "archived")], 1):
-        board["cards"][CARD] = "ready"
+    """Issue 170: the human merged or closed it and typed nothing."""
+    for n, state in enumerate(("MERGED", "CLOSED"), 1):
         board["prs"] = [PR]
         flush_stop(monkeypatch)
         (coder["tree"] / "BLOCKED.md").write_text("I am stuck\n")
         flush_stop(monkeypatch)
         runs.flush()
         assert decisions.wait(CARD)  # its pull request is open
-        board["cards"][CARD] = run_card
         ended(board, state, time.time() + 5)
         runs.flush()
         assert stored.waits(CARD) == ["done"] * n
-        if run_card == "done":
-            fire(monkeypatch, "session-end", reason="logout")  # the note is still there, and no agent can answer
-            runs.drain(CARD)
-            assert decisions.wait(CARD) is None
+        fire(monkeypatch, "session-end", reason="logout")  # the note is still there, and no agent can answer
+        runs.drain(CARD)
+        assert decisions.wait(CARD) is None
         (coder["tree"] / "BLOCKED.md").unlink()
 
 

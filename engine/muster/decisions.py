@@ -281,9 +281,9 @@ def rereview(run_card, run=None, again=False):
     if head == sent[0].get("head"):
         if not again:
             return None, f"no new commits since the reviewed head {head[:7]}"
-        why, more = "Sent back, and its agent stopped with no new commit.", {"again": True}
+        more = {"again": True}
     else:
-        why, more = "Revised after a send-back.", {}
+        more = {}
     try:
         if (states.stored(run_card) or {}).get("name") == "asking":
             try:  # the revision the human was asked about is there now: its question ends, and the review ends the revision
@@ -291,13 +291,13 @@ def rereview(run_card, run=None, again=False):
                     events.moved(run_card, ("asking",), "revising", {"event": "review"}, ["close_wait"])
             except core.CommandError as caught:  # the move is not finished: the next flush finishes a saved one
                 raise core.LaunchError(f"the stalled question is not closed yet: {caught}") from caught
-        return review_card(run_card, run, pr["url"], head, 1 + len(sent), why, **more), None
+        return review_card(run_card, pr["url"], head, 1 + len(sent), **more), None
     except core.LaunchError as caught:  # the run's lock is busy, or its move is not finished: the next pass looks again
         core.log("decisions", f"rereview {run_card}: {caught}")
         return None, f"{BUSY_RUN}: {caught}"
 
 
-def review_card(run_card, run, url, head, cycle, why, again=False):
+def review_card(run_card, url, head, cycle, again=False):
     """Tell the coordinator agent, when it polls (`reviews`, run.json "review_due"), to review a finished run's new head, and
     return that head; the build requests and the review that is due for older ones end. A repeat makes nothing new.
     again: a head already reviewed, reviewed once more: the review that is due holds the review cycle too, so the first
@@ -411,8 +411,7 @@ def obsolete(req):
                 and not refusal(req["run"], req["pr"], pr, pr.get("headRefOid"), draft_ok=draft_ok)):
             try:  # the run's own pull request at a head pushed from outside: the coordinator reviews that head
                 sent = sendback.delivered(for_run_card(req["run_card"], "feedback"))
-                review_card(req["run_card"], req["run"], req["pr"], pr["headRefOid"], 1 + len(sent),
-                            "The pull request moved: a commit was pushed with no send-back.")
+                review_card(req["run_card"], req["pr"], pr["headRefOid"], 1 + len(sent))
             except (OSError, ValueError, core.CommandError, core.LaunchError) as caught:  # kept open: the next check
                 core.log("decisions", f"{req['id']}: no review for the moved head yet: {caught}")
                 if load(req["id"])["status"] == "open":  # else the saved move ended it, and records the review at the next flush

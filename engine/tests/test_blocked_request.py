@@ -10,7 +10,7 @@ from muster import adhoc, core, decisions, events, progress, runs, states, statu
 from tests import stored
 from tests.test_blocked_revision import note  # noqa: F401 - fixture
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
-from tests.test_runs import CARD, board, calls, files, fire, run1  # noqa: F401 - board, run1: fixtures
+from tests.test_runs import CARD, board, files, fire, run1  # noqa: F401 - board, run1: fixtures
 
 NOTE = ("Doing: the parser\nStuck on: two readers disagree\n"
         "Need: pick one: A) keep both, B) drop the old, C) ask upstream\n")

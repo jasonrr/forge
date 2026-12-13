@@ -1,6 +1,7 @@
-"""No card is written to tell or ask a person (docs/decisions/2026-12-12-one-run-record-no-cards.md, pull request 3,
-part 2): a card is only the thing a run id comes from."""
-import ast
+"""Nothing writes or reads a card (docs/decisions/2026-12-12-one-run-record-no-cards.md, pull request 3): the engine makes
+the run id, and only the one-time carries read what an older muster left under <data dir>/cards/."""
+import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -8,14 +9,11 @@ from pathlib import Path
 import pytest
 
 import muster
-from muster import carries, core, events, files_backend
+from muster import carries, events, inbox, runs
 
 ROOT = Path(muster.__file__).parent  # engine/muster
-# runs.new_id draws every run id: a create anywhere is a card made for a person.
-CREATES = set()
-# A verb the caller builds: `muster card` passes the person's own verb, which the board refuses but for create, show and
-# archive.
-BUILT = {("inbox.py", "card_cmd")}
+GONE = ("kan" + "ban", "files_" + "backend")  # the deleted command and module, in pieces: hooks/glossary.test.sh retires both
+FOLDER = re.compile(r"""/\s*["']cards["']|["']cards/""")  # the folder of the old cards in a path
 
 
 @pytest.mark.parametrize("module", ["carries", "events", "decisions", "intake", "cleanup", "release",
@@ -24,46 +22,29 @@ def test_each_module_imports_first_with_no_cycle(module):
     subprocess.run([sys.executable, "-c", f"import muster.{module}"], cwd=Path(__file__).parents[1], check=True)
 
 
-def kanban_calls():
-    """(file, innermost function, verb) of each core.kanban(...) call under muster/. verb: the first argument when it
-    is a string, else its source."""
-    found = []
-    for path in sorted(ROOT.rglob("*.py")):
-        stack = []
-
-        class Visit(ast.NodeVisitor):
-            def visit_FunctionDef(self, node):
-                stack.append(node.name)
-                self.generic_visit(node)
-                stack.pop()
-
-            visit_AsyncFunctionDef = visit_FunctionDef
-
-            def visit_Call(self, node):
-                if ast.unparse(node.func) == "core.kanban" and node.args:
-                    first = node.args[0]
-                    verb = first.value if isinstance(first, ast.Constant) else ast.unparse(first)
-                    found.append((path.relative_to(ROOT).as_posix(), stack[-1] if stack else "", verb))
-                self.generic_visit(node)
-
-        Visit().visit(ast.parse(path.read_text()))
-    return found
+def sources():
+    return {path.relative_to(ROOT).as_posix(): path.read_text() for path in sorted(ROOT.rglob("*.py"))}
 
 
-def test_the_board_has_no_verb_to_tell_or_ask(standalone_home):
-    for verb in ("comment", "block", "unblock", "complete"):
-        with pytest.raises(core.CommandError, match="invalid choice"):  # not "no such task"
-            files_backend.call("muster", [verb, "t_00000000", "text"])
+def test_no_file_under_muster_names_the_board():
+    assert [name for name, text in sources().items() if any(w in text.lower() for w in GONE)] == []
+    assert not (ROOT / f"{GONE[1]}.py").exists() and not (ROOT / "cards.py").exists()
 
 
-def test_the_engine_writes_a_card_only_to_make_a_run_id_or_to_archive_it():
-    calls = kanban_calls()
-    assert calls, "the search found no core.kanban call"
-    bad = [c for c in calls if not (c[2] in ("show", "archive") or c[2] == "create" and c[:2] in CREATES
-                                    or c[:2] in BUILT)]
-    assert bad == []
+def test_only_the_carries_name_the_folder_of_the_old_cards():
+    assert [name for name, text in sources().items() if FOLDER.search(text)] == ["carries.py"]
+
+
+def test_the_engine_makes_the_run_id():
+    assert re.fullmatch(r"t_[0-9a-f]{8}", runs.new_id())
+
+
+def test_muster_card_is_only_another_name_of_muster_archive(capsys):
+    for args in (["show", "t_00000000"], ["create", "x"], ["archive"], [], ["comment", "t_00000000", "x"]):
+        assert inbox.card_cmd(argparse.Namespace(args=args)) == 1
+        assert "muster archive" in capsys.readouterr().err
 
 
 def test_the_card_posts_are_gone():
-    assert [n for n in ("post", "drop", "end_reviews", "expect", "PURPOSES") if hasattr(carries, n)] == []
-    assert [n for n in ("copy_wait", "drop_card", "asked") if hasattr(events, n)] == []
+    assert [n for n in ("post", "drop", "end_reviews", "expect", "PURPOSES", "status") if hasattr(carries, n)] == []
+    assert [n for n in ("copy_wait", "drop_card", "asked", "status") if hasattr(events, n)] == []
