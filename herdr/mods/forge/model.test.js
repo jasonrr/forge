@@ -575,7 +575,8 @@ test("musterEntry: the view, the launch flags, a failure or a status with no JSO
   assert.deepEqual(musterView(both).has, []); // Home starts new work on files, and that one named neither flag
   assert.equal(musterView(both).starts, true);
   assert.deepEqual(musterView(musterEntry(sec("files", 0, files) + "@@files-has bug\n@@files-has issue\n")).has, ["bug", "issue"]);
-  const failed = musterEntry(sec("files", 2, "muster: /h/config.toml: unknown settings ['x']"), both);  assert.deepEqual(musterView(failed).backends, ["files"]); assert.equal(musterView(failed).runs.length, 3);
+  const failed = musterEntry(sec("files", 2, "muster: /h/config.toml: unknown settings ['x']"), both);
+  assert.deepEqual(musterView(failed).backends, ["files"]); assert.equal(musterView(failed).runs.length, 3);
   assert.deepEqual(musterErrors(failed), ["run start: /h/config.toml: unknown settings ['x']"]);
   const mute = musterEntry(sec("files", 0, "no JSON here"), both); // exit 0 with no JSON line keeps the last runs like a failure
   assert.equal(musterView(mute).runs.length, 3); assert.deepEqual(musterErrors(mute), ["run start: status printed no JSON"]);
@@ -1275,7 +1276,8 @@ test("reply: runs reads it, replyArgv builds the command, homeRow offers it on a
   assert.deepEqual(replyArgv({ card: "t_1" }, " "), { error: "Type a message first." });
   assert.deepEqual(replyArgv({ card: "t_1" }, "-x").argv, ["reply", "t_1", "--text=-x"]);
   const row = (over, lane = "flight") => homeRow(lane, { repo: "forge", path: "/w/x", slug: "x", at: 0, run: { ...FA, card: "t_1", backend: "files", reply: true, ...over } }, 1e12);
-  assert.equal(row({}).reply, "t_1"); assert.equal(row({ reply: false }).reply, null);  assert.equal(row({}, "done").reply == null, true);
+  assert.equal(row({}).reply, "t_1"); assert.equal(row({ reply: false }).reply, null);
+  assert.equal(row({}, "done").reply == null, true);
 });
 
 test("engine answer: merged follows the covered run's state, not the pull request list", () => {
