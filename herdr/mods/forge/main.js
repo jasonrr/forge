@@ -424,9 +424,9 @@ export default class Forge extends View {
     if (note) box.child(h_flex().gap(6).items_center().child(Field(note)).child(Button(id("note"), { label: "Send note", size: "sm", variant: "ghost", onClick: send(() => ({ text: note.value() })) })));
     return box;
   }
+  devLoopScript() { return `${appHome()}/mods/forge/../../../hooks/dev-loop.sh`; } // mods/forge is a link into the forge checkout
   // An agent tab at path. task: prose, sent as is, or { skill, args }, written in the agent's own skill syntax (model.js taskFor).
   // agent: the knownAgents entry the person picked; else the one on track, else Herdr's most-picked installed one (model.js pickAgent), else claude (also when the check fails).
-  devLoopScript() { return `${appHome()}/mods/forge/../../../hooks/dev-loop.sh`; } // mods/forge is a link into the forge checkout
   openAgent(path, task, { agent = null, on = this.on, track = null, model = null } = {}) { return this.core.openAgent(path, task, { agent, on, track, model, script: this.devLoopScript() }); }
   // The open space of a checkout or worktree (model.js spaceFor): by its terminals, not only its folder, so a row or button never opens a second space for a track that has one.
   spaceAt(path, on) { return spaceFor(spaces(), panes(), [...this.data.worktrees, ...this.core.repos.flatMap((r) => r.data.worktrees)].map((w) => w.path), path, on); }
