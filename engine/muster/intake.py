@@ -205,7 +205,7 @@ EVENT_RECORDS = (FAILED, "launch.json", NEEDED, START_NEEDED, STARTED, "held.jso
 def event_record(repo, number, event_id):
     """The id of an intake record that names this approval event, or None. intake() takes that id again, so one label
     event has one id: before the engine made the ids, a key {repo}#{number}@{event} did this."""
-    for file in sorted(f for name in EVENT_RECORDS for f in core.intake_dir().glob(f"*/{name}")):
+    for file in (f for name in EVENT_RECORDS for f in sorted(core.intake_dir().glob(f"*/{name}"))):  # a failed start first
         try:
             rec = json.loads(file.read_text())
         except (OSError, ValueError):

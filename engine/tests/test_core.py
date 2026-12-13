@@ -474,6 +474,19 @@ def test_a_label_event_takes_the_id_of_its_record_again(tmp_path, monkeypatch, c
     assert f"{REPO}#397 task t_rec record exists" in capsys.readouterr().out
 
 
+def test_a_label_event_with_two_old_ids_takes_the_one_whose_start_failed(tmp_path, monkeypatch, capsys):
+    """An older muster gave one label event a second id after a person archived its failed start: the first id keeps its
+    started.json and sorts first, and the second has the "start failed" row. That row holds: nothing starts again."""
+    calls = []
+    start_run(tmp_path, monkeypatch, calls, labels=("bug",))
+    rec = {"repo": REPO, "issue": 397, "event": 407, "title": "Add a unit test", "reason": "r"}
+    for card, name in (("t_old", "started.json"), ("t_two", "started.json"), ("t_two", "start-failed.json")):
+        core.save_json(core.intake_dir() / card / name, {"card": card, **rec})
+    assert tick() == 0
+    assert [c for c in calls if c[0] == "launch_run"] == []
+    assert f"{REPO}#397 task t_two record exists" in capsys.readouterr().out
+
+
 def test_a_bug_start_a_killed_tick_left_is_started_again_with_the_same_id(tmp_path, monkeypatch):
     """A tick killed between start_bug_run's record and its launch: the next tick starts the run with the record's id."""
     calls = []
