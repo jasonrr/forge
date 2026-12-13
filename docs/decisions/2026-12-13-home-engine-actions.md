@@ -55,3 +55,7 @@ None.
 - T3 commits ffec474c, 83d991f2 — deviation: `sendAnswer` and `sendReply` return when that request or run is already busy, because the review proved that two taps before the next draw ran the command twice (an old fault, fixed here) — not fixed: none
 - T4 commits 6325d949, 6cb9f98b — deviation: the Home agent file also says that only `answer` gives confirm and that `digest` is in the adapter, because the review found both sentences not exact — not fixed: none
 - review commit fb1dea82 — deviation: `ask.busy` is a set of request ids and run cards, and the end of an answer closes only its own confirm. With one mark, the new first tap that only asks freed the buttons of another request that still ran. Two assertions of `answer-line.test.js` that read the mark changed with it — not fixed: https://github.com/jasonrr/forge/issues/571 https://github.com/jasonrr/forge/issues/572 https://github.com/jasonrr/forge/issues/573
+
+Pull request 2 of 3 (#574):
+
+- T1 commit 09665f91 — deviation: none — not fixed: none
