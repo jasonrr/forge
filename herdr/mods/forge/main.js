@@ -39,9 +39,9 @@ function location() {
 // One machine's agents as the track model joins them (by cwd); key: the Herdr program each runs, for model.js pickAgent.
 const agentRows = (on, labels = {}) => { const ps = panes(); return agentsOn(agents(), spaces(), on).map((a) => ({ address: a.address, status: a.status, key: a.program?.key ?? null, cwd: ps.find((p) => p.pane === a.pane)?.cwd ?? null, track: labels[a.address] ?? null })); };
 
-// The call object load.js takes (load.js never keeps a cx: Herdr forbids it).
 // The picks that are still choices of the request (#573): a choice that left the request has no button, so the person could not unpick it.
 const keptPicks = (picks = [], choices = []) => picks.map((p, i) => (Array.isArray(p) ? p.filter((v) => (choices[i] ?? []).includes(v)) : (choices[i] ?? []).includes(p) ? p : undefined));
+// The call object load.js takes (load.js never keeps a cx: Herdr forbids it).
 const callOf = (cx) => ({ changed: () => cx.notify(), spawn: (fn) => { cx.spawn((cx) => fn(callOf(cx))); }, cx });
 // Each step kind of a row (model.js rowAction, STEP_KINDS) as native Home's tap. What only shows a Herdr window is here: a focus, the run's tab, the Start
 // dialog, the agent picker, Herdr's own Remove dialog. v: the view. s: the step. it: the row's item. tab: the run's tab (runTab), or null.
