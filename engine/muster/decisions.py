@@ -553,6 +553,109 @@ def advised_by(req):
     return req.get("advised_by")
 
 
+# -- the one-time step: facts that older records kept only in words become fields (issue #585 deletes it) ---------
+
+FACTS_CARRIED = "facts-carried"  # <data dir>/facts-carried: carry_facts() ran on every record
+OLD_RESULTS = (("✅ Merged", "merged"), ("Merged PR", "merged"), ("⏳ Merge queued", "queued"))  # an outcome's first words
+OLD_SENT = (DELIVERED, "✓ Feedback delivered · revision pending", "Sent ✓")  # delivered: now, before #58, before #48
+OLD_ASKS = {"Root cause": "root-cause", "Pipeline": "pipeline", "Blocked": "blocked", "Build": "build"}  # header: ask
+OLD_FAILED = ("the check ", " did not pass")  # release.checks' words for a check that failed
+
+
+def carry_facts():
+    """Once for a data dir: each fact that older records kept only in words is written as its field, so no reader looks
+    at the words (docs/decisions/2026-12-13-facts-in-fields.md). This and old_request and old_reading are the only code
+    that reads those words; issue #585 deletes them once the marker is on every machine that runs muster.
+
+    A key is written only into a record that lacks it: a key that is there, also as null, is newer than the words.
+    Requests (decisions/ and decisions/archive/): result, ask, handed_up and advised_by (old_request). Each run's checks.json:
+    verdict and failed (old_reading). Each run's steps record (run.json "pipeline_state"): asking.ask from
+    asking.header. The marker is written only when every record that can be read was done: an OSError, or a run whose
+    lock is busy, leaves none, and the next flush tries again. A file that does not parse is logged and skipped and
+    holds nothing: save_json writes whole or not at all, so it never gets better, and read_all skips it too."""
+    from . import runs  # lazy: runs imports events, which imports this module
+
+    marker = config.data_dir() / FACTS_CARRIED
+    if marker.exists():
+        return
+    done = True
+    for path in [*sorted(root().glob("*.json")), *sorted((root() / "archive").glob("*.json"))]:
+        try:
+            with locked(path.stem):
+                req = load(path.stem)
+                more = old_request(req)
+                if more:
+                    save({**req, **more})
+        except (ValueError, TypeError, AttributeError) as caught:  # it does not parse, or is no request: skipped for good
+            core.log("decisions", f"carry_facts: {path.name}: {caught}")
+        except OSError as caught:
+            core.log("decisions", f"carry_facts: {path.name}: {caught}")
+            done = False
+    folders = sorted(p for p in runs.runs_dir().iterdir() if p.is_dir()) if runs.runs_dir().is_dir() else []
+    for folder in folders:
+        try:
+            reading_path = folder / "checks.json"
+            if reading_path.is_file():
+                try:
+                    got = json.loads(reading_path.read_text())
+                    more = old_reading(got)
+                except (ValueError, TypeError, AttributeError) as caught:  # it does not parse: skipped for good
+                    core.log("decisions", f"carry_facts: {folder.name}/checks.json: {caught}")
+                    more = None
+                if more:  # no lock, as reading() takes none: a reading saved meanwhile is read again in CHECKS_OLD
+                    core.save_json(reading_path, {**got, **more})
+            if (folder / "run.json").is_file():
+                with states.lock(folder.name):
+                    steps = runs.load(folder.name).get("pipeline_state")
+                    asking = steps.get("asking") if isinstance(steps, dict) else None
+                    ask = OLD_ASKS.get(asking.get("header")) if isinstance(asking, dict) and "ask" not in asking else None
+                    if ask:
+                        runs.save_steps(folder.name, {**steps, "asking": {**asking, "ask": ask}})
+        except (ValueError, TypeError, AttributeError) as caught:  # a run.json that does not parse: skipped for good
+            core.log("decisions", f"carry_facts: {folder.name}: {caught}")
+        except (OSError, launcher.LaunchFailure) as caught:
+            core.log("decisions", f"carry_facts: {folder.name}: {caught}")
+            done = False
+    if done:
+        marker.write_text("")
+
+
+def old_request(req):
+    """The fields an older request kept only in words, for each key it lacks (carry_facts): result from an outcome's
+    first words, ask from a question's header, handed_up from the first line the run's orchestrator put above it, and
+    advised_by from the lead line of a build request that recommends a merge."""
+    out, outcome = {}, req.get("outcome") or ""
+    first = (req.get("questions") or [{}])[0]
+    if "result" not in req and req.get("status") == "done":
+        got = "delivered" if outcome in OLD_SENT else next((r for words, r in OLD_RESULTS if outcome.startswith(words)), None)
+        if got:
+            out["result"] = got
+    if "ask" not in req and (req.get("held") or req.get("kind") == "build") and first.get("header") in OLD_ASKS:
+        out["ask"] = OLD_ASKS[first["header"]]
+    line = (first.get("text") or "").split("\n", 1)[0]
+    if "handed_up" not in req and req.get("held") and line.startswith(orchestrator.HANDED_UP):
+        out["handed_up"] = line[len(orchestrator.HANDED_UP):]
+    if "advised_by" not in req and req.get("kind") == "build" and req.get("recommended") == "merge":
+        found = re.search(re.escape(f"**{LEADS['merge']}**").replace(re.escape("{who}"), "(.+?)"), first.get("text") or "")
+        if found:  # the pattern advised() ran over this text before advised_by was saved
+            out["advised_by"] = found[1]
+    return out
+
+
+def old_reading(got):
+    """verdict and failed of an older checks reading, from the words of its result, for each key it lacks (carry_facts).
+    A file with no result (only a failed try) gets none."""
+    result, out = got.get("result"), {}
+    if not isinstance(result, str):
+        return out
+    if "verdict" not in got:
+        out["verdict"] = {"passed": "green", "running": "wait"}.get(result, "no")
+    if "failed" not in got:
+        named = result.startswith(OLD_FAILED[0]) and result.endswith(OLD_FAILED[1])
+        out["failed"] = result[len(OLD_FAILED[0]):-len(OLD_FAILED[1])] if named else None
+    return out
+
+
 def reading(req, pr, now=None):
     """Save what GitHub says of the request's head's checks now. pr is one read of the pull request with headRefOid
     and CHECK_FIELDS in it. The saved reading, or None when the pull request is at another head (nothing saved)."""
