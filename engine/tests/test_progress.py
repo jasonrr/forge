@@ -368,7 +368,7 @@ def test_why_line_carries_the_same_check_words_as_the_text(monkeypatch):
     ("releasing", "engine", released_change("deploying", "following"), "releasing:deploying:following:c7", False),
 ])
 def test_cleanup_s_record_ends_the_message_of_a_run_whose_release_is_settled(monkeypatch, name, actor, change, key, final):
-    """The gateway stops reading a run once its line is final. A release that moves again is not settled: not final."""
+    """A run's line is final once nothing moves it any more. A release that moves again is not settled: not final."""
     launched()
     monkeypatch.setattr(release, "of", lambda run_card: change)
     monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [])

@@ -481,11 +481,10 @@ def test_end_reviews_archives_the_runs_review_cards_but_those_of_one_commit(home
 def test_end_reviews_says_when_the_board_cannot_be_read(monkeypatch):
     import sqlite3
 
-    from muster import cards, files_backend, hermes_private
+    from muster import cards, files_backend
 
     def locked(board):
         raise sqlite3.OperationalError("database is locked")
-    monkeypatch.setattr(hermes_private, "task_rows", locked)
     monkeypatch.setattr(files_backend, "cards", locked)
     with pytest.raises(core.CommandError, match="database is locked"):
         cards.end_reviews("t_1")

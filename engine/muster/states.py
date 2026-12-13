@@ -605,13 +605,10 @@ def notify(card, run, state, problem, facts, age):
 
 
 def board():
-    from . import config, core, files_backend, hermes_private  # lazy: see told_path
+    from . import config, files_backend  # lazy: see told_path
 
-    if config.standalone:  # leaves out archived cards: a missing card reads as archived
-        return {c["id"]: c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"}
-    # Hermes: no comments, the check never reads them (status.cards runs kanban show for each blocked card)
-    return {card: {"id": card, "status": status, "block_kind": kind}
-            for card, _, status, _, kind in hermes_private.task_rows(core.board_db())}
+    # leaves out archived cards: a missing card reads as archived
+    return {c["id"]: c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"}
 
 
 QUIET_EVENTS = ("tool", "stop", "prompt")  # the agent's own events; never beat: a pi/omp heartbeat goes on while a command hangs

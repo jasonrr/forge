@@ -26,16 +26,8 @@ if (_hermes_root / "agent" / "redact.py").is_file() and str(_hermes_root) not in
 # pytest directly. scripts/test-engine.sh removes it too.
 os.environ.pop("MUSTER_PANE", None)
 
-# A stand-in hermes goes at the END of PATH, so a real hermes earlier on PATH still wins.
-os.environ["PATH"] = os.environ.get("PATH", "") + os.pathsep + str(Path(__file__).parent / "bin")
-
 REAL_RUN = core.run
 REAL_KANBAN = core.kanban
-
-# Test modules of Hermes mode (config.standalone False): deleted by Task 2 of the plan
-HERMES_ONLY = ("test_gateway", "test_gateway_readiness", "test_gateway_scans", "test_channel_host", "test_channels",
-               "test_slack", "test_hermes_private", "test_conversation", "test_kanban_contract",
-               "test_operating_profile")
 
 REPO_NAMES = ("radicalcandorai", "radicalcandorwebsite", "RC-Data-Tools", "hermes-rc-engineering-intake")
 
@@ -54,7 +46,7 @@ def clone_template(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
-def sandbox(tmp_path, monkeypatch, clone_template, request):
+def sandbox(tmp_path, monkeypatch, clone_template):
     """No test touches the real lock, the real muster or hermes home, a real gh config or a real clone."""
     # The launching profile's environment (HERMES_PROFILE, HERMES_KANBAN_DB, ...) would outrank the sandbox home.
     for name in [n for n in os.environ if n.startswith("HERMES_")]:
@@ -67,9 +59,7 @@ def sandbox(tmp_path, monkeypatch, clone_template, request):
     home = tmp_path / "muster-home"
     home.mkdir()
     monkeypatch.setenv("MUSTER_HOME", str(home))
-    name = request.module.__name__
-    if name.rpartition(".")[2] not in HERMES_ONLY and ".acceptance." not in name:
-        monkeypatch.setattr(config, "standalone", True)
+    monkeypatch.setattr(config, "standalone", True)
     monkeypatch.setattr(config, "muster_bin", lambda: "/bin/muster")  # no test names or runs the machine's own muster
     # prepare_env() rewrites PATH; setenv first so pytest restores it afterwards.
     monkeypatch.setenv("PATH", os.environ.get("PATH", ""))
@@ -133,9 +123,6 @@ NO_LOOK = {  # tests (node id) or modules whose board-call counts the look's cor
     "tests/test_pipeline_loop.py::test_stop_the_pipeline_blocks_the_card_and_ends_the_run",
     # asserts a flush makes no hermes call when nothing was pushed; the release pass's look reads the run card (show)
     "tests/test_outside_push.py::test_no_new_push_reads_neither_the_board_nor_the_pull_request",
-    # waits 2 s for the tap's execute; the look after the nested execute reads the board through the stand-in hermes, a
-    # subprocess per read, and outlasts the wait
-    "tests/test_gateway.py::test_build_free_text_is_sent_back_with_the_humans_words_and_no_second_confirmation",
     # makes every hermes kanban call raise on purpose (a failed handoff); the look reads the run card through it
     "tests/test_decisions.py::test_a_failed_handoff_never_fails_the_merge_that_landed",
     # write a decision request with no id, as an owner cleanup must respect; the look's read of the run's requests raises
@@ -167,16 +154,6 @@ def no_checks_on_status(monkeypatch):
     from muster import decisions
 
     monkeypatch.setattr(decisions, "ASK_GITHUB", False)
-
-
-@pytest.fixture(autouse=True)
-def no_board_database(monkeypatch):
-    """The test world has no Hermes board database: a board with none holds no cards. tests/test_runs.py's board
-    fixture gives its own cards."""
-    from muster import hermes_private
-
-    real = hermes_private.task_rows
-    monkeypatch.setattr(hermes_private, "task_rows", lambda db: real(db) if Path(db).is_file() else [])
 
 
 @pytest.fixture(autouse=True)

@@ -21,17 +21,6 @@ def hermes_is_installed(monkeypatch):
     monkeypatch.setattr(config.shutil, "which", lambda name: f"/usr/bin/{name}")
 
 
-class StubCtx:
-    def get_config(self, key, default):
-        return default
-
-
-def test_load_with_defaults_leaves_settings_equal_defaults():
-    config.settings["agent_model"] = "changed"
-    config.load(StubCtx())
-    assert config.settings == config.DEFAULTS
-
-
 def test_repos_parses_both_forms(tmp_path):
     config.settings["clone_root"] = str(tmp_path)
     config.settings["repos"] = ["o/a", "o/b=~/clones/b"]
@@ -184,51 +173,13 @@ def test_a_project_setting_is_no_longer_a_setting(tmp_path, monkeypatch):
         config.load_file()
 
 
-@pytest.mark.parametrize("change, missing", [
-    ({"notify_chat_id": ""}, "notify_chat_id"),
-    ({"notify_user_id": ""}, "notify_user_id"),
-    ({"notify_user_id": []}, "notify_user_id"),
-    ({"notify_user_id": "42, "}, "notify_user_id"),
-    ({"notify_topics": "yes"}, "notify_topics"),
-])
-def test_require_rejects_topics_without_a_group(change, missing):
-    config.settings.update({"approver_login": "me", "repos": ["o/a"], "approver_id": 7, "notify_topics": True,
-                            "notify_chat_id": "-100123", "notify_user_id": "42", **change})
-    with pytest.raises(config.ConfigError, match=missing):
+def test_require_rejects_topics_that_are_not_a_bool():
+    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, notify_topics="yes")
+    with pytest.raises(config.ConfigError, match="set notify_topics in .*config.toml"):
         config.require()
 
 
 BASE = {"approver_login": "me", "repos": ["o/a"], "approver_id": 7}
-
-
-def test_require_rejects_an_unknown_platform():
-    config.settings.update(BASE, notify_platform="discord")
-    with pytest.raises(config.ConfigError, match="telegram, slack"):
-        config.require()
-
-
-@pytest.mark.parametrize("change, missing", [
-    ({"notify_chat_id": ""}, "notify_chat_id"),
-    ({"notify_user_id": ""}, "notify_user_id"),
-    ({"notify_chat_type": "dm"}, "notify_chat_type"),
-])
-def test_require_rejects_slack_without_a_channel_and_approvers(change, missing):
-    config.settings.update({**BASE, "notify_platform": "slack", "notify_chat_id": "C1", "notify_user_id": "U1", **change})
-    with pytest.raises(config.ConfigError, match=missing):
-        config.require()
-
-
-@pytest.mark.parametrize("users", ["U1", "U1,U2", ["U1", "U2"]])
-def test_require_passes_slack_with_a_channel_and_approvers(users):
-    config.settings.update(BASE, notify_platform="slack", notify_chat_id="C1", notify_user_id=users,
-                           notify_chat_type="group", notify_topics=True)
-    config.require()
-
-
-@pytest.mark.parametrize("users", ["42,43", ["42", "43"]])
-def test_require_passes_telegram_topics_with_several_approvers(users):
-    config.settings.update(BASE, notify_topics=True, notify_chat_id="-100123", notify_user_id=users)
-    config.require()
 
 
 def test_topics_are_off_by_default():
@@ -289,13 +240,6 @@ def test_model_names_may_name_the_agent_once_per_model_name():
     config.require()
 
 
-def test_role_settings_are_in_the_plugin_schema():
-    text = (Path(__file__).resolve().parent.parent / "plugin.yaml").read_text()
-    for key in ("srt_bin", "sandbox_reads", "role_prepare", "role_prepare_domains", "role_agent_domains",
-                "reviewer_model", "model_names"):
-        assert f"\n  {key}: " in text
-
-
 def test_no_rule_is_set_by_default():
     config.settings.update(approver_login="me", repos=["o/a"], approver_id=7)
     for key in config.REPO_KEYS:
@@ -337,12 +281,6 @@ def test_require_rejects_bad_rule_settings(changes, match):
     config.settings.update(changes)
     with pytest.raises(config.ConfigError, match=match):
         config.require()
-
-
-def test_rule_settings_are_in_the_plugin_schema():
-    text = (Path(__file__).resolve().parent.parent / "plugin.yaml").read_text()
-    for key in config.REPO_KEYS:
-        assert f"\n  {key}: " in text
 
 
 def test_agent_model_belongs_to_the_configured_kind(monkeypatch):

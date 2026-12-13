@@ -1,7 +1,7 @@
 """`muster decisions` and `muster card`: the human's side of muster's requests, from a command line.
 
-Standalone has no chat channel, so the person (or the coordinator for them) lists the open requests and answers them
-here, through the same request files and the same gateway.shape/compose the channels use."""
+The person (or the coordinator for them) lists the open requests and answers them here, through the request files
+(decisions.shape, decisions.compose)."""
 
 import argparse
 import fcntl
@@ -11,10 +11,10 @@ import re
 import sys
 import time
 
-from . import config, core, decisions, files_backend, gateway
+from . import config, core, decisions, files_backend
 
 ID = re.compile(r"[0-9a-f]{16}")
-STALE = gateway.STALE
+STALE = decisions.STALE
 
 
 def fail(message, code=2):
@@ -23,7 +23,7 @@ def fail(message, code=2):
 
 
 def slots(req):
-    """The questions answered here, in order: every one not answered yet (gateway.scan likewise)."""
+    """The questions answered here, in order: every one not answered yet."""
     return [n for n in range(len(req.get("questions") or [])) if str(n) not in (req.get("partial") or {})]
 
 
@@ -190,7 +190,7 @@ def show(args):
 
 def stale(req):
     """Why an open request must not be shown, else None; the request is ended first."""
-    if req["kind"] in ("question", "permission") and not req.get("held") and time.time() - req.get("alive", req.get("created_at", 0)) > gateway.ALIVE_MAX:
+    if req["kind"] in ("question", "permission") and not req.get("held") and time.time() - req.get("alive", req.get("created_at", 0)) > decisions.ALIVE_MAX:
         decisions.transition(req["id"], ("open", "answered"), "stale", outcome=STALE)
         return STALE
     if req["kind"] in ("build", "feedback") and (why := decisions.obsolete(req)):
@@ -212,7 +212,7 @@ def running(boot):
 
 
 def sweep():
-    """The gateway scan's housekeeping, for standalone's `muster flush`: settle and execute the answered requests,
+    """The requests' housekeeping, for `muster flush`: settle and execute the answered requests,
     recover what a dead `answer` command left executing, then stale the dead ones. One sweep at a time; busy: the next
     flush."""
     path = decisions.root() / "sweep.lock"
@@ -241,7 +241,7 @@ def sweep():
                 core.log("decisions", f"sweep {rid}: {caught!r}")
         for req in decisions.open_requests():
             try:
-                # ponytail: one gh call per open build per flush; throttle like gateway's shared.CHECK_EVERY if rate limits bite
+                # ponytail: one gh call per open build per flush; throttle it if rate limits bite
                 if req["kind"] in ("question", "permission") or req["status"] == "open":
                     stale(req)
                 elif req["kind"] == "build" and req["status"] == "answered":
@@ -262,7 +262,7 @@ def values(req, args, keep):
     if len(args.choice or []) != count:
         return f"give --choice once per question ({count})"
     for n, value in zip(keep, args.choice):
-        if gateway.shape(req, n, value)[1] in (None, []):  # free text, or an empty multi-select
+        if decisions.shape(req, n, value)[1] in (None, []):  # free text, or an empty multi-select
             return f"{value!r} is not a non-empty selection from {req['choices'][n]}"
     return args.choice
 
@@ -301,8 +301,8 @@ def answer(args):
     else:
         total, results, lost = len(req["questions"]), [], []
         for n, value in zip(keep, got):
-            _, result = decisions.answer_part(rid, n, gateway.shape(req, n, value), total,
-                                              lambda parts: gateway.compose(req, parts))
+            _, result = decisions.answer_part(rid, n, decisions.shape(req, n, value), total,
+                                              lambda parts: decisions.compose(req, parts))
             if result == "closed":
                 break
             if result == "duplicate":  # answered meanwhile: the first answer stands, the rest still count

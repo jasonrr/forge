@@ -57,18 +57,13 @@ class ConfigError(Exception):
     pass
 
 
-def load(ctx):
-    for key, default in DEFAULTS.items():
-        settings[key] = ctx.get_config(key, default)
-
-
 def home() -> Path:
     """Standalone muster's home: $MUSTER_HOME, else ~/.muster."""
     return Path(os.environ.get("MUSTER_HOME") or "~/.muster").expanduser().absolute()
 
 
 def load_file():
-    """Standalone settings: <home>/config.toml, the same keys as plugin.yaml's config_schema."""
+    """Standalone settings: <home>/config.toml; the keys are those of DEFAULTS."""
     import tomllib
 
     global standalone
@@ -111,11 +106,8 @@ def require():
     topics = settings["notify_topics"]
     if not isinstance(topics, bool):
         missing.append("notify_topics")
-    from . import channels
-
-    missing += channels.get(settings["notify_platform"]).validate(settings)  # an unknown platform raises
     if missing:
-        raise ConfigError(f"muster: set plugins.entries.muster.settings.{{{', '.join(missing)}}} in config.yaml")
+        raise ConfigError(f"muster: set {', '.join(missing)} in {home() / 'config.toml'}")
     if settings["agent_kind"] not in KINDS:  # before any worktree or card exists
         raise ConfigError(f"muster: agent_kind {settings['agent_kind']!r} is not one of {', '.join(KINDS)}")
     from . import multiplexers
@@ -137,7 +129,7 @@ def require():
         if other != slug:
             raise ConfigError(f"repos {other} and {slug} share the clone directory name {clone.name}; "
                               f"give one a path with repos: owner/name=/other/dir")
-    # plugin.yaml cannot type list entries: this is the only check of their shape.
+    # This is the only check of the entries' shape.
     auto = settings["auto_approvers"]
     if not isinstance(auto, list):
         raise ConfigError("muster: auto_approvers must be a list of {login, id, label, repos}")
@@ -224,8 +216,8 @@ def merge_paths(repo):
 
 
 def require_rules():
-    """The merge, release and live settings (design point 11). plugin.yaml cannot type list entries, so this is the
-    only check of their shape. Every refusal names the setting."""
+    """The merge, release and live settings (design point 11). This is the only check of their
+    shape. Every refusal names the setting."""
     known = {slug.lower() for slug in repos()}
     for key in REPO_KEYS:
         value, seen = settings[key], set()

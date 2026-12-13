@@ -23,7 +23,9 @@ from . import cards, config, core, events, launcher, multiplexers, progress, sen
 from .sendback import DELIVERED
 
 OPEN = ("open", "answered", "executing")
-# An outcome's first line is the settled card's headline, the rest what follows (channels.shared.settled). Each claims
+ALIVE_MAX = 30  # s without a hook heartbeat before a question or permission request is stale
+STALE = "Ended: the builder stopped waiting. Nothing was sent."
+# An outcome's first line says what happened, the rest what follows. Each claims
 # only its evidence: delivered is not done, so nothing says the agent "is revising".
 ANSWER_SENT = "Answer sent to the builder"  # a question the pane's hook answered (bridge.deliver)
 TERMINAL = ("done", "failed", "stale")
@@ -150,6 +152,30 @@ def answer_part(rid, n, part, total, compose, by=None, reason=None):
         return req, "completed" if done else "accepted"
 
 
+def shape(req, n, value):
+    """(answer for question n, chosen indexes or None for free text) from the value a person gave: a label,
+    a JSON array of labels (multi-select), or free text."""
+    q, choices = req["questions"][n], req["choices"][n]
+    labels = [value]
+    if q.get("multi") and value.startswith("["):
+        try:
+            labels = [str(v) for v in json.loads(value)]
+        except ValueError:
+            pass
+    if not all(label in choices for label in labels):
+        return value, None
+    chosen = [choices.index(label) for label in labels]
+    return ", ".join(q["options"][i]["label"] for i in chosen), chosen
+
+
+def compose(req, parts):
+    """The request's `answer` from the per-question answers (see decisions: the shape depends on kind)."""
+    if req["kind"] == "question":
+        return {q["text"]: parts[n][0] for n, q in enumerate(req["questions"])}
+    chosen, text = parts[0][1], parts[0][0]
+    return {"action": req["actions"][chosen[0]]} if chosen else {"text": text}  # build, feedback
+
+
 def update(rid, **fields):
     """Merge fields with no change of status (an archived request stays archived)."""
     with locked(rid):
@@ -168,7 +194,7 @@ def note(rid, step, result):
 
 def read_all(archive, waits=False):
     """Every readable request in decisions/ (or archive/); a file that does not parse is logged and skipped. Not a wait
-    (kind "wait") unless waits: a wait asks no question, so no list, count or channel of requests shows it. wait() and
+    (kind "wait") unless waits: a wait asks no question, so no list or count of requests shows it. wait() and
     waits() read the open ones."""
     out = []
     for path in sorted((root() / "archive" if archive else root()).glob("*.json")):
@@ -197,7 +223,7 @@ def wait(run_card):
 
 def open_requests(orchestrated=False):
     """Requests still in play, oldest first. Not one the run's orchestrator holds (holder), unless orchestrated: no
-    channel pushes it, no progress pass counts it, and no prompt typed in a pane ends it (bridge.settle), until muster
+    progress pass counts it, and no prompt typed in a pane ends it (bridge.settle), until muster
     hands it up. `muster decisions list` and status ask for those too (inbox.requests): the human may answer first."""
     return sorted((r for r in read_all(False) if r.get("status") in OPEN and (orchestrated or not r.get("holder"))),
                   key=lambda r: r.get("created_at", 0))
@@ -208,16 +234,6 @@ def for_run_card(run_card, kind=None):
     found = [r for r in read_all(False) + read_all(True)
              if r.get("run_card") == run_card and kind in (None, r.get("kind"))]
     return sorted(found, key=lambda r: r.get("created_at", 0), reverse=True)
-
-
-def approval_slot(req):
-    """The index of the question a question request's proposal pin binds (headed `Approval`, claude.APPROVAL), or
-    None for a request that carries no proposal."""
-    from . import claude
-
-    if req.get("kind") != "question" or not req.get("proposal"):
-        return None
-    return next((n for n, q in enumerate(req["questions"]) if q.get("header") == claude.APPROVAL), None)
 
 
 def stale_others(run_card, kinds, keep, why):
@@ -492,7 +508,7 @@ def held_off(req):
 def advised(req):
     """The request as a person is shown it: while a check of it failed, it recommends no button and its text
     says not to merge yet (#437). A copy: the saved `recommended` and text stay, for withdrawable and for the day the
-    checks pass. Every surface reads it: inbox.requests (both Homes) and the channels."""
+    checks pass. Every surface reads it: inbox.requests (both Homes)."""
     why = held_off(req)
     if why is None:
         return req
@@ -583,7 +599,7 @@ def quote(text):
 
 def card(head, lead, feedback, reason, sending, what="feedback"):
     """A decision card's text: the subject, the recommendation, what a send-back sends (quoted, whole), the reason.
-    What each button does is the request's `hints`, shown by the channel unless `button_hints` is off."""
+    What each button does is the request's `hints`."""
     if not feedback:
         return f"**{head}**\n**{lead}**\n\n{reason}"
     if sending:  # "Ella recommends sending it back with this feedback:"
@@ -1327,7 +1343,7 @@ def record_activation(run_card, kind, text, url, head, title):
 def handoff(run_card, repo, number, head):
     """Every merge Muster learns of (the Merge tap, its recovery, cleanup.resolve): open the Activate card for that head
     unless there is nothing to activate, and record the kind for the status line. Safe to repeat, from either process:
-    the card's idempotency key is the head, and the lock keeps the gateway and cron from both blocking it. Returns the
+    the card's idempotency key is the head, and the lock keeps a tap and the flush from both blocking it. Returns the
     kind."""
     kind, text, url = activation_for(run_card, repo, number, head)
     builds = for_run_card(run_card, "build")

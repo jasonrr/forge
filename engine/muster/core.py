@@ -49,7 +49,7 @@ def adapter(kind):
     files its extension writes, never from its pane) and
     SESSION_CREDENTIAL (True when each write makes a session agent directory holding a credential, which pi.forget
     removes).
-    No base class, as multiplexers/ and channels/."""
+    No base class, as multiplexers/."""
     if kind not in config.KINDS:
         raise config.ConfigError(f"muster: agent kind {kind!r} is not one of {', '.join(config.KINDS)}")
     return importlib.import_module(f"{__package__}.{kind}")
@@ -282,16 +282,6 @@ def board_exists():
                                  f"create it with `hermes kanban boards create`")
 
 
-def telegram_home():
-    """The human's Telegram DM chat id from $HERMES_HOME/.env. Only this one key is read; no value is ever printed."""
-    for line in (hermes_home() / ".env").read_text().splitlines():
-        if line.startswith("TELEGRAM_HOME_CHANNEL="):
-            value = line.split("=", 1)[1].strip().strip("\"'")
-            if value:
-                return value
-    raise LaunchError("TELEGRAM_HOME_CHANNEL is not set in $HERMES_HOME/.env")
-
-
 def approver_entries(value):
     """notify_user_id's entries, stripped: one id, ids separated by commas ("42,43"), an int or a YAML list. A blank
     entry is kept, so validation can refuse it."""
@@ -308,8 +298,7 @@ def approvers():
 
 
 def notify_target():
-    """The notify target: the configured chat, or the channel's home (Telegram: the human's DM) when notify_chat_id
-    is empty."""
+    """The notify target: the configured chat, else the human at this machine."""
     s = config.settings
     if config.standalone and not s["notify_chat_id"]:
         return {"chat_id": "local", "user_id": "local", "chat_type": "dm"}
@@ -317,10 +306,7 @@ def notify_target():
         # YAML parses an unquoted Telegram id as an int; argv needs strings.
         return {"chat_id": str(s["notify_chat_id"]), "user_id": ([*approvers(), str(s["notify_chat_id"])])[0],
                 "chat_type": s["notify_chat_type"]}
-    from . import channels  # channels imports config only; its modules import core
-
-    chat = channels.get(s["notify_platform"]).home()  # Telegram: the human's DM; Slack has none and raises
-    return {"chat_id": chat, "user_id": chat, "chat_type": "dm"}
+    return {"chat_id": "local", "user_id": "local", "chat_type": "dm"}
 
 
 def subscribe(card, run_card=None, mode="notify+wake"):

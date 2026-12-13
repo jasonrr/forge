@@ -2,8 +2,8 @@
 
 Each probe is one row of a table: a run at rest in a state (built with the walk's own helpers in test_state_walk.py),
 then one outside event on its pull request, given through the fake gh (test_release.FakeGh, as test_state_walk.github
-wires it). Then the flush runs twice: runs.flush, then inbox.sweep (the requests' housekeeping: standalone's
-`muster flush` runs it, the gateway scan runs the same in Hermes mode). Then each probe asserts:
+wires it). Then the flush runs twice: runs.flush, then inbox.sweep (the requests' housekeeping, which
+`muster flush` runs). Then each probe asserts:
 
 - the state the table gives (muster/states.py STATES and MOVES, docs/decisions/2026-12-07-one-run-state.md);
 - that the records fit the stored state (states.fits), with no problem a day later either when the table says nobody acts (no false stuck notice);

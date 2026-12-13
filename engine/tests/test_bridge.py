@@ -48,7 +48,7 @@ def when_open(act):
 
 
 def answer_when_open(**fields):
-    """A thread standing in for the gateway: answers the first open request it sees."""
+    """A thread standing in for the person: answers the first open request it sees."""
     return when_open(lambda req: decisions.transition(req["id"], ("open",), "answered", **fields))
 
 
@@ -315,7 +315,7 @@ def test_a_question_answered_in_the_pane_is_done_and_never_presented_again(tmp_p
     rid = asked()["id"]
     decisions.answer_part(rid, 1, ["Yes", [0]], 2, lambda parts: parts)  # one part came by the channel first
     bridge.settle("t_led", used("PostToolUse"))
-    req = decisions.load(rid)  # read from disk: what a restarted gateway sees
+    req = decisions.load(rid)  # read from disk: what another process sees
     assert (req["status"], req["outcome"]) == ("done", "Answered in the pane")
     assert req["partial"] == {"1": ["Yes", [0]]} and "answer" not in req  # nothing invented for question 0
     assert decisions.open_requests() == []  # a topic reopen re-presents only open requests

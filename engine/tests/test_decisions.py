@@ -1,7 +1,6 @@
 """decisions: a persisted request store; transition is the one guard against double clicks and replays."""
 
 import json
-import re
 import threading
 
 import pytest
@@ -437,7 +436,7 @@ def test_the_same_head_again_returns_the_open_request_and_ignores_the_new_text(w
 # -- execute (task 6) -----------------------------------------------------------------------------
 
 def build(world, answer, **fields):
-    """An `answered` build request, as the gateway leaves it after a tap (`hints`: a card that showed its feedback)."""
+    """An `answered` build request, as a tap leaves it (`hints`: a card that showed its feedback)."""
     labels = ["Merge (squash)", "Send back", "Do nothing"]
     fields = {"hints": [], **fields}
     req = decisions.create("build", "t_1", run=world.run_dict, head=HEAD, base="main", pr=URL, review="R", cycle=1,
@@ -1427,18 +1426,6 @@ def test_a_long_review_without_a_summary_is_refused_so_no_card_carries_it_whole(
     assert decisions.recommend(rec_args(tmp_path, review=long)) == 1
     assert "--summary" in capsys.readouterr().err
     assert decisions.recommend(rec_args(tmp_path, review="x" * (decisions.SUMMARY_MAX - len(LINES)) + LINES)) == 0  # short: the card holds it
-
-
-def test_a_build_cards_document_is_the_whole_review(world, tmp_path, capsys):
-    from muster.channels import shared
-    assert decisions.recommend(rec_args(tmp_path, review="Detail. " * 300, summary="Right." + LINES)) == 0
-    build = decisions.load(capsys.readouterr().out.strip())
-    slug = re.sub(r"[^a-z0-9]+", "-", shared.title(build).lower()).strip("-")[:40]
-    assert shared.detail(build) is None  # no inline dump: the file carries it
-    assert shared.documents(build) == [(f"{slug}-pr-9-review-{HEAD[:7]}.md", ("Detail. " * 300).strip())]
-    decisions.transition(build["id"], ("open",), "stale")
-    assert decisions.recommend(rec_args(tmp_path, review="Short." + LINES)) == 0  # no summary: the card is the review
-    assert shared.documents(decisions.load(capsys.readouterr().out.strip())) == []
 
 
 @pytest.fixture

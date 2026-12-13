@@ -2,9 +2,7 @@
 
 Registered only for the run's own pane: Claude Code's --settings file (muster/claude.py write), Codex's -c hook flags
 (muster/codex.py) or the extension pi and omp load with -e (muster/pi_events.ts); a no-op in any checkout
-without <git dir>/muster-card.json. The gateway notifier turns each block or completion into a
-Telegram ping for the human and a queued agent turn.
-
+without <git dir>/muster-card.json.
   notification   open a WAIT card (subscribed notify+wake, or none when muster pages it itself; blocked "<message>")
                  for a permission prompt or an AskUserQuestion (hook matchers in claude.hook_settings)
                  unless one is open or the run is gone (after its end the pull request is in
@@ -14,12 +12,11 @@ Telegram ping for the human and a queued agent turn.
                  registered on the same event) the agent resumed on its own
   session-end    block the run card, if it is still ready (not on /clear)
 
-Every block reason and completion summary is written for the human to read whole: the board's
-"human_notices" setting makes the gateway's Telegram ping lead with the card's title and show the
-full text. Provenance (pane, branch, worktree, issue) stays on the card: its body and its links comment.
+Every block reason and completion summary is written for the human to read whole. Provenance
+(pane, branch, worktree, issue) stays on the card: its body and its links comment.
 
 A card per wait because hermes routes a second same-kind block of one card to triage, where
-unblock, block and complete all fail (tests/test_kanban_contract.py). The run card is blocked
+unblock, block and complete all fail. The run card is blocked
 at most once and completed once. Each event is saved to <data dir>/runs/<card>/outbox/ before any
 kanban call and delivered from there in order (runs.drain, adhoc.deliver); one that does not land
 in two tries stays queued, and the flush (runs.flush, every minute) delivers it. A hook never fails
@@ -37,7 +34,7 @@ import stat
 import sys
 from pathlib import Path
 
-from . import bridge, claude, config, core, decisions, states, track
+from . import bridge, claude, core, decisions, states, track
 from .cards import expect, status  # this module's callers read them here
 
 PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+")
@@ -71,7 +68,7 @@ def where(link):
 
 
 def is_bridged(event, payload):
-    """True when this hook event is a dialog the bridge can answer from the channel: an AskUserQuestion, or a
+    """True when this hook event is a dialog the bridge can answer from outside the pane: an AskUserQuestion, or a
     permission prompt. Saved on the outbox entry so a redelivery decides the same way."""
     return event == "notification" and (payload.get("tool_name") == "AskUserQuestion"
                                         or payload.get("notification_type") == "permission_prompt")
@@ -85,13 +82,10 @@ def muster_pages(directory, link, bridged):
     Without a subscription nothing else pings, so every condition guards against a page nobody sends:
     - bridged: only a question or permission prompt gets a decision request (and its message);
       idle, reconcile and other waits have none, so Hermes must ping them.
-    - a known channel (muster.channels): the gateway's buttons and replies exist only there.
     - the pane carries the PermissionRequest hook: an older pane never creates the request.
     - Hermes reports its gateway up with the platform connected: else nothing would deliver the request.
     """
-    from . import channels
-
-    if not bridged or config.settings["notify_platform"] not in channels.NAMES:
+    if not bridged:
         return False
     try:
         return '"PermissionRequest"' in (directory / "settings.json").read_text() and decisions.gateway_up()

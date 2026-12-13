@@ -123,13 +123,13 @@ def standalone(argv=None):
         from . import configure
 
         return configure.main(args)
-    return main(args, None)
+    return main(args)
 
 
-def main(args, ctx):
+def main(args):
     is_hook = args.muster_command == "hook"
     try:
-        config.load_file() if ctx is None else config.load(ctx)
+        config.load_file()
         from . import core
 
         core.operating_profile()  # a mismatch stops every command and hook here, before any side effect

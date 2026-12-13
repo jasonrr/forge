@@ -12,11 +12,6 @@ from muster import cli, config
 ROOT = Path(__file__).resolve().parent.parent
 
 
-class StubCtx:
-    def get_config(self, key, default):
-        return default
-
-
 def parse(argv):
     parser = argparse.ArgumentParser()
     cli.setup(parser)
@@ -58,38 +53,38 @@ def stub_intake(monkeypatch):
     return stub
 
 
-def test_main_returns_stub_exit_code(stub_intake):
-    assert cli.main(parse(["tick"]), StubCtx()) == 7
+def test_main_returns_stub_exit_code(stub_intake, standalone_home):
+    assert cli.main(parse(["tick"])) == 7
 
 
 @pytest.mark.parametrize(
     "argv, module, expected",
     [(["hook", "stop"], "events", 0), (["tick"], "intake", 2)],
 )
-def test_main_config_error(monkeypatch, argv, module, expected):
+def test_main_config_error(monkeypatch, standalone_home, argv, module, expected):
     def boom(args):
         raise config.ConfigError("nope")
 
     stub = types.SimpleNamespace(tick=boom, hook=boom)
     monkeypatch.setitem(sys.modules, f"muster.{module}", stub)
-    assert cli.main(parse(argv), StubCtx()) == expected
+    assert cli.main(parse(argv)) == expected
 
 
-def test_main_hook_bug_never_fails_the_agent(monkeypatch):
+def test_main_hook_bug_never_fails_the_agent(monkeypatch, standalone_home):
     def boom(args):
         raise AttributeError("bug")
 
     monkeypatch.setitem(sys.modules, "muster.events", types.SimpleNamespace(hook=boom))
-    assert cli.main(parse(["hook", "notification"]), StubCtx()) == 0
+    assert cli.main(parse(["hook", "notification"])) == 0
 
 
-def test_a_bug_in_a_subcommand_reaches_the_caller_not_swallowed(monkeypatch):
+def test_a_bug_in_a_subcommand_reaches_the_caller_not_swallowed(monkeypatch, standalone_home):
     def boom(args):
         raise AttributeError("bug")
 
     monkeypatch.setitem(sys.modules, "muster.intake", types.SimpleNamespace(tick=boom))
     with pytest.raises(AttributeError, match="bug"):  # only a hook swallows a bug (test above)
-        cli.main(parse(["tick"]), StubCtx())
+        cli.main(parse(["tick"]))
 
 
 WIRED = {"tick": "intake.tick", "recover": "intake.recover", "launch": "adhoc.launch", "flush": "runs.flush_command",
@@ -119,70 +114,9 @@ def test_configure_is_standalone_only_and_runs_before_any_settings_load(monkeypa
     assert cli.standalone(["configure"]) == 5
 
 
-def test_root_loads_as_package_and_dispatches(monkeypatch):
-    name = "hermes_plugins.muster_x"
-    spec = importlib.util.spec_from_file_location(
-        name, ROOT / "__init__.py", submodule_search_locations=[str(ROOT)]
-    )
-    module = importlib.util.module_from_spec(spec)
-    monkeypatch.setitem(sys.modules, "hermes_plugins", types.ModuleType("hermes_plugins"))
-    monkeypatch.setitem(sys.modules, name, module)
-    spec.loader.exec_module(module)
-    calls = {}
-
-    class Ctx(StubCtx):
-        def register_cli_command(self, **kw):
-            calls.update(kw)
-
-        def register_skill(self, name, path, description=""):
-            calls.setdefault("skills", {})[name] = path
-            calls.setdefault("descriptions", {})[name] = description
-
-    ctx = Ctx()
-    module.register(ctx)
-    # The skills are the files themselves, and Hermes reads coordinate's name from its frontmatter.
-    assert calls["skills"] == {"coordinate": ROOT / "skills" / "coordinate" / "SKILL.md",
-                               "review": ROOT / "prompts" / "standards" / "review.md",
-                               "design": ROOT / "prompts" / "standards" / "design.md"}
-    coordinate = calls["skills"]["coordinate"].read_text()
-    assert coordinate.startswith("---\nname: coordinate\ndescription: ")
-    assert calls["descriptions"]["coordinate"] == re.search(r"^description: (.+)$", coordinate, re.M).group(1)
-    assert calls["descriptions"]["review"] and calls["descriptions"]["design"]
-    monkeypatch.setitem(
-        sys.modules, f"{name}.muster.intake", types.SimpleNamespace(tick=lambda args: 9)
-    )
-    try:
-        assert calls["handler_fn"](parse(["tick"])) == 9
-    finally:
-        for key in [k for k in sys.modules if k.startswith(f"{name}.")]:
-            sys.modules.pop(key, None)
-
-
-def test_every_registered_skill_is_inside_the_plugin_folder_and_covers_the_coordinator_commands(monkeypatch):
-    name = "hermes_plugins.muster_y"
-    spec = importlib.util.spec_from_file_location(
-        name, ROOT / "__init__.py", submodule_search_locations=[str(ROOT)]
-    )
-    module = importlib.util.module_from_spec(spec)
-    monkeypatch.setitem(sys.modules, "hermes_plugins", types.ModuleType("hermes_plugins"))
-    monkeypatch.setitem(sys.modules, name, module)
-    spec.loader.exec_module(module)
-    calls = {}
-
-    class Ctx(StubCtx):
-        def register_cli_command(self, **kw):
-            calls.update(kw)
-
-        def register_skill(self, name, path, description=""):
-            calls.setdefault("skills", {})[name] = path
-            calls.setdefault("descriptions", {})[name] = description
-
-    module.register(Ctx())
-    # Hermes installs engine/ alone, so a skill outside it cannot be read.
-    assert set(calls["skills"]) == {"coordinate", "review", "design"}
-    for path in calls["skills"].values():
-        assert path.resolve().is_relative_to(ROOT.resolve()) and path.is_file(), path
-    text = calls["skills"]["coordinate"].read_text()
+def test_the_coordinate_skill_covers_the_coordinator_commands():
+    text = (ROOT / "skills" / "coordinate" / "SKILL.md").read_text()
+    assert text.startswith("---\nname: coordinate\ndescription: ")
     for words in ("muster launch", "--design", "--plan", "--role", "muster status", "muster recommend",
                   "never"):
         assert words in text, f"coordinate lacks {words!r}"
@@ -199,11 +133,11 @@ def test_recommend_needs_a_valid_choice():
         parse(["recommend", "t_1", "--pr", "u", "--head", "h", "--choice", "ship", "--review", "r"])
 
 
-def test_recommend_dispatches_to_decisions(monkeypatch):
+def test_recommend_dispatches_to_decisions(monkeypatch, standalone_home):
     monkeypatch.setitem(sys.modules, "muster.decisions", types.SimpleNamespace(recommend=lambda args: 1))
     args = parse(["recommend", "t_1", "--pr", "u", "--head", "h", "--choice", "merge", "--review", "r",
                   "--activation", "a"])
-    assert cli.main(args, StubCtx()) == 1
+    assert cli.main(args) == 1
 
 
 def test_recommend_help_names_the_summary_lines():

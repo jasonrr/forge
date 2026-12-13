@@ -17,8 +17,8 @@ Only `launched` and `resolved` make the directory, so a run from before this fea
 A run with a stored state gets its words from the state table (told); the times of these files only feed those words.
 herdr's screen state is never read.
 
-<data dir>/runs/<run_card>/progress.json is the message record the gateway keeps: {mid, thread, key, text, edited_at,
-final, posting, lost, retry_at}. Only hooks and completions write activity, so a message edit never moves a time.
+<data dir>/runs/<run_card>/progress.json is the record of a status message in a chat, which nothing posts now: {mid,
+thread, key, text, edited_at, final, posting, lost, retry_at}. Only hooks and completions write activity, so a message edit never moves a time.
 """
 
 import collections
@@ -33,7 +33,7 @@ from . import config, conversation, core
 QUIET = 15 * 60  # s without a tool before the message says no new activity was observed
 REFRESH = 5 * 60  # s between edits that only age the same state's times
 RETRY = 60  # s before a send or edit the platform refused is tried again
-WORKING = "Working · "  # the working state's line opens with this; a channel may mark it (Slack: a spinning emoji)
+WORKING = "Working · "  # the working state's line opens with this
 
 
 def activity(run_card):

@@ -405,8 +405,8 @@ def flush(args=None):
     from . import release  # lazy: release imports runs
 
     release.tick()  # never raises; in a repo with no rule set it reads local files only
-    if config.standalone:  # no gateway scan runs the requests' housekeeping; after the lock: execute can take a while
-        from . import inbox  # lazy: inbox imports gateway
+    if config.standalone:  # the requests' housekeeping; after the lock: execute can take a while
+        from . import inbox  # lazy: only this needs it
 
         inbox.sweep()
     return 0

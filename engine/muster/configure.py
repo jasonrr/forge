@@ -1,7 +1,6 @@
 """muster configure: write standalone muster's settings by asking (docs/decisions/2026-12-02-muster-configure.md).
 
-Standalone only. Under Hermes the Plugins hub edits the same keys from plugin.yaml's config_schema. questionary and
-tomlkit are imported inside the functions that use them, so nothing else in muster loads them.
+questionary and tomlkit are imported inside the functions that use them, so nothing else in muster loads them.
 """
 
 import shutil

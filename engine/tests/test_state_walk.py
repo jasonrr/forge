@@ -732,9 +732,7 @@ def blocked_behind(p, tmp_path, monkeypatch):
 
 def answer_note(req, value):
     """What muster decisions answer does for one question."""
-    from muster import gateway
-
-    decisions.answer_part(req["id"], 0, gateway.shape(req, 0, value), 1, lambda parts: gateway.compose(req, parts))
+    decisions.answer_part(req["id"], 0, decisions.shape(req, 0, value), 1, lambda parts: decisions.compose(req, parts))
 
 
 @pytest.mark.parametrize("behind", [False, True], ids=["own-wait-card", "another-wait-card"])

@@ -10,7 +10,6 @@ import pytest
 
 import muster.adhoc as adhoc
 import muster.bridge as bridge
-import muster.config as config
 import muster.conflicts as conflicts
 import muster.core as core
 import muster.decisions as decisions
@@ -110,7 +109,7 @@ def verbs(state):
 
 
 def test_a_long_question_is_kept_whole(board, monkeypatch):
-    """The gateway shows the whole reason (human_notices); a cut here would end a question mid-sentence."""
+    """The human reads the whole reason; a cut here would end a question mid-sentence."""
     question = "The brief says no PR, but the tracker closes only on a PR. " * 8 + "Which do you want?"
     wait("notification", message=question)
     assert next(c for c in board["calls"] if c[4:5] == ["block"])[-1] == f"{question}"
@@ -233,7 +232,7 @@ def test_a_run_link_without_an_issue_names_its_branch(board):
 
 
 def test_a_wait_card_takes_the_human_title_from_its_links(board):
-    """The gateway's ping leads with this title; links files from before "title" fall back (tests above)."""
+    """The human reads this title first; links files from before "title" fall back (tests above)."""
     events.open_wait(RUN | {"title": "Series research"}, "Which repo?", "t_abc123:wait:1", "asked")
     assert next(c for c in board["calls"] if c[4:5] == ["create"])[-1] == "Series research"
 
@@ -407,25 +406,14 @@ def test_an_ask_is_paged_by_muster_without_the_bridged_flag(board):
     assert wait_mode(board) == "none"
 
 
-@pytest.mark.parametrize("spoil", ["not bridged", "platform", "no hook", "no settings", "gateway down"])
+@pytest.mark.parametrize("spoil", ["not bridged", "no hook", "no settings", "gateway down"])
 def test_each_missing_condition_keeps_notify_wake(board, monkeypatch, spoil):
     bridge_ready(board, gateway_up=spoil != "gateway down",
                  hook_key="Notification" if spoil == "no hook" else "PermissionRequest")
-    if spoil == "platform":
-        monkeypatch.setitem(config.settings, "notify_platform", "discord")  # require() refuses it; nothing delivers
-        monkeypatch.setitem(config.settings, "notify_chat_id", "local")  # no channel home: name the DM the fake reads
-        monkeypatch.setitem(config.settings, "notify_chat_type", "dm")
     if spoil == "no settings":
         (runs.run_dir("t_abc123") / "settings.json").unlink()
     events.open_wait(RUN, "why", "k1", "asked", bridged=spoil != "not bridged")
     assert wait_mode(board) == "notify+wake"
-
-
-def test_slack_pages_the_human_itself_too(board, monkeypatch):
-    bridge_ready(board)
-    monkeypatch.setitem(config.settings, "notify_platform", "slack")
-    events.open_wait(RUN, "why", "k1", "asked", bridged=True)
-    assert wait_mode(board) == "none"
 
 
 def test_a_wait_without_a_bridged_question_stays_notify_wake_with_everything_in_place(board):

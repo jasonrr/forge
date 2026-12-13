@@ -59,7 +59,7 @@ def test_every_prompt_the_code_names_ships_in_git_and_none_is_orphaned():
                                   check=True).stdout.split())
 
     tracked = (ls() | ls("--others", "--exclude-standard")) - ls("--deleted")  # a new prompt not yet staged is in no index
-    source = "".join(p.read_text() for p in [ROOT / "__init__.py", *(ROOT / "muster").glob("*.py")])
+    source = "".join(p.read_text() for p in (ROOT / "muster").glob("*.py"))
     named = set(re.findall(r'\b(?:config\.)?prompt\("([\w-]+)"', source)) | {"role-coder", "role-debugger", "role-reviewer", "role-planner", "role-orchestrator", "plain-words", "blocked-note"}
     named |= {f"standards/{n}" for n in ("design", "review", "plan-format", "implement", "debug")}
     assert {f"prompts/{n}.md" for n in named} | {"prompts/README.md"} == tracked
@@ -117,14 +117,6 @@ def test_no_standard_or_role_prompt_uses_a_word_the_design_bans():
     for path in [*config.PROMPTS.glob("standards/*.md"), *config.PROMPTS.glob("role-*.md")]:
         found = re.search(r"\b(supervised|walled|grade|ad[ -]hoc)\b", path.read_text(), re.I)
         assert found is None, (path.name, found)
-
-
-def test_every_skill_a_prompt_or_the_readme_names_is_registered():
-    registered = set(re.findall(r'register_skill\("([\w-]+)"', (ROOT / "__init__.py").read_text()))
-    texts = [p.read_text() for p in [*config.PROMPTS.glob("*.md"), ROOT / "README.md",
-                                         ROOT / "skills" / "coordinate" / "SKILL.md", *(ROOT / "muster").rglob("*.py")]]
-    named = {m for t in texts for m in re.findall(r"`muster:([\w-]+)`", t)}  # a skill is named in backticks
-    assert named <= registered, named - registered
 
 
 def test_a_placeholder_without_a_value_raises():

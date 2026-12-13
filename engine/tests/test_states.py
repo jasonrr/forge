@@ -144,15 +144,6 @@ def test_said():
     assert "working for 16 min" in states.said("working", "stuck", WORKING, 960)
 
 
-def test_board_reads_no_comments_under_hermes(home, monkeypatch):
-    from muster import hermes_private
-    monkeypatch.setattr(config, "standalone", False)
-    monkeypatch.setattr(core, "board_db", lambda: "x.db")
-    monkeypatch.setattr(hermes_private, "task_rows", lambda db: [("t_1", "T", "blocked", "k", "capability")])
-    monkeypatch.setattr(core, "kanban", lambda *a, **k: pytest.fail("kanban was called"))
-    assert REAL_BOARD() == {"t_1": {"id": "t_1", "status": "blocked", "block_kind": "capability"}}
-
-
 def facts_of(cid):
     return states.facts(states.read(cid))
 

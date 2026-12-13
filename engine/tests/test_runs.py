@@ -19,7 +19,6 @@ import muster.config as config
 import muster.core as core
 import muster.events as events
 import muster.files_backend as files_backend
-import muster.hermes_private as hermes_private
 import muster.intake as intake
 import muster.launcher as launcher
 import muster.multiplexers as multiplexers
@@ -127,17 +126,15 @@ def board(tmp_path, monkeypatch):
         cards[card] = {"block": "blocked", "archive": "archived", "complete": "done", "unblock": "ready"}[verb]
         return ""
     monkeypatch.setattr(core, "run", fake_run)
-    monkeypatch.setattr(hermes_private, "task_rows", lambda db: board_rows(state))
     monkeypatch.setattr(files_backend, "cards", lambda name: stored.cards_of(
-        board_rows(state, archived=True), state["comments"], state["bodies"]))
+        board_rows(state), state["comments"], state["bodies"]))
     return state
 
 
-def board_rows(state, archived=False):
-    """The fake board's cards as (id, title, status, key, block kind): those not archived (hermes_private.task_rows), or
-    all of them (files_backend.cards)."""
+def board_rows(state):
+    """The fake board's cards as (id, title, status, key, block kind), archived ones too (files_backend.cards)."""
     keys = {card: key for key, card in state["keys"].items()}
-    return [(c, c, s, keys.get(c), state["kinds"].get(c)) for c, s in state["cards"].items() if archived or s != "archived"]
+    return [(c, c, s, keys.get(c), state["kinds"].get(c)) for c, s in state["cards"].items()]
 
 
 def board_database(state, monkeypatch):

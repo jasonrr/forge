@@ -690,7 +690,7 @@ def answered(rid):
     archived as `muster archive` does it (inbox.end_run), and the next pass backs up the work and removes the worktree.
     A refused archive leaves the request answered, its outcome says why, and the next pass tries again. Safe to repeat:
     inbox.answer calls it at once, and each pass calls it for a request still answered. The request as it is now."""
-    from . import inbox  # lazy: inbox imports gateway
+    from . import inbox  # lazy: only this needs it
 
     req = decisions.load(rid)
     if req.get("kind") != "cleanup" or req.get("status") != "answered":

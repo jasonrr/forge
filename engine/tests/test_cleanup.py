@@ -15,7 +15,6 @@ import muster.cleanup as cleanup
 import muster.config as config
 import muster.core as core
 import muster.decisions as decisions
-import muster.gateway as gateway
 import muster.inbox as inbox
 import muster.runs as runs
 import muster.states as states
@@ -545,7 +544,7 @@ def cleanup_requests():
 def tap(rid, label):
     """What `muster decisions answer <rid> --choice <label>` does to a cleanup request: the answer, then the act."""
     req = decisions.load(rid)
-    decisions.answer_part(rid, 0, gateway.shape(req, 0, label), 1, lambda parts: gateway.compose(req, parts))
+    decisions.answer_part(rid, 0, decisions.shape(req, 0, label), 1, lambda parts: decisions.compose(req, parts))
     return cleanup.answered(rid)
 
 
@@ -1896,7 +1895,7 @@ def test_an_unreviewed_merge_says_activation_unknown_never_nothing_to_activate(w
 
 def test_repeated_passes_and_a_merge_tap_first_leave_one_card_blocked_once(world):
     resolvable(world)
-    decisions.handoff("t_1", REPO, 16, world.head_sha)  # the Merge tap's, in the gateway
+    decisions.handoff("t_1", REPO, 16, world.head_sha)  # the Merge tap's
     assert main([]) == 0 and main([]) == 0 and tick(world, 5) == 0
     [card] = activate_cards(world)
     assert world.blocks[card] == 1
@@ -2402,7 +2401,6 @@ def test_a_run_with_no_topic_gets_the_same_handoff_and_its_saved_approvals_end(w
 def test_the_resolving_pass_ends_the_review_card_of_a_merge_by_hand(world, monkeypatch):
     """The pass that resolves a merge made by hand ends the run's review card too (#434)."""
     import muster.files_backend as files_backend
-    import muster.hermes_private as hermes_private
 
     without_topic(world)
     world.cards["t_review"] = {"status": "done", "comments": []}
@@ -2410,7 +2408,6 @@ def test_the_resolving_pass_ends_the_review_card_of_a_merge_by_hand(world, monke
 
     def rows():
         return [(card, card, c["status"], keys.get(card), None) for card, c in world.cards.items()]
-    monkeypatch.setattr(hermes_private, "task_rows", lambda db: [r for r in rows() if r[2] != "archived"])
     monkeypatch.setattr(files_backend, "cards", lambda board: stored.cards_of(rows()))
     assert main(["--dry-run"]) == 0 and world.cards["t_review"]["status"] == "done"
     assert main([]) == 0 and world.cards["t_review"]["status"] == "archived" and world.cards["t_1"]["status"] == "done"

@@ -1,6 +1,5 @@
-"""cards: every decision card and status line a human reads, rendered by the real Slack channel and kept as golden
-text in tests/golden/cards/, so a wording change shows up as a readable diff. Block Kit is flattened: a section's
-mrkdwn as is, a button as [ label ] (* when primary), an input as its label and hint, a context line under ⤷."""
+"""cards: every decision a human reads, as its request holds it (the text, the hints, the options and the recommended one),
+and what a settled one says, kept as golden text in tests/golden/cards/, so a wording change shows up as a readable diff."""
 
 import os
 import re
@@ -10,9 +9,7 @@ from pathlib import Path
 import pytest
 
 from muster import config, decisions, release
-from muster.channels import shared, slack
 from tests.test_decisions import rec_args, world  # noqa: F401
-from tests.test_slack import channel  # noqa: F401
 
 GOLDEN = Path(__file__).parent / "golden" / "cards"
 FEEDBACK = ("In README.md, remove “Decide from your phone” from the benefits list. Describe chat (Slack or Telegram) "
@@ -24,39 +21,34 @@ MERGE = ("Docs-only change; README is now a 140-line manual and every link resol
          "Merge triggers: nothing (documentation only).\nAfter merge: nothing to activate.")
 
 
-def flat(blocks):
-    out = []
-    for b in blocks:
-        if b["type"] == "section":
-            out.append(b["text"]["text"])
-        elif b["type"] == "context":
-            out.append("⤷ " + " ".join(e["text"] for e in b["elements"]))
-        elif b["type"] == "actions":
-            out.append("  ".join(f"[ {e['text']['text']} ]{'*' if e.get('style') == 'primary' else ''}"
-                                 for e in b["elements"] if e["type"] == "button"))
-        elif b["type"] == "input":
-            out.append(f"{b['label']['text']}: [ … ]" + (f"\n({b['hint']['text']})" if "hint" in b else ""))
+def flat(req):
+    """The request's question: its text, what each choice does, and the choices (* is the recommended one)."""
+    q, actions = req["questions"][0], req.get("actions") or []
+    picked = [i for i, a in enumerate(actions) if a == req.get("recommended")]
+    does = req.get("hints") or [f"• {o['label']}: {o['description']}" for o in q["options"] if o["description"]]
+    return boxed([q["text"], "\n".join(does), "  ".join(
+        f"[ {label} ]{'*' if i in picked else ''}" for i, label in enumerate(req["choices"][0]))])
+
+
+def boxed(out):
     lines = [w for line in "\n\n".join(out).split("\n") for w in textwrap.wrap(line, 100) or [""]]
     return "\n".join(f"│ {line}".rstrip() for line in lines) + "\n"
 
 
 @pytest.fixture
-
-
-def cards(world, channel, tmp_path, capsys, monkeypatch):  # noqa: F811
+def cards(world, tmp_path, capsys, monkeypatch):  # noqa: F811
     monkeypatch.setitem(config.settings, "coordinator_name", "Ella")
     monkeypatch.setattr(decisions, "short", lambda run: "Make Muster docs a manual")
-    monkeypatch.setattr(shared, "title", lambda req: "Make Muster docs a manual")
     shown = {}
 
     def card(name, req):
         req = decisions.load(req["id"])
-        shown[name] = flat(slack.blocks(req, 0))
+        shown[name] = flat(decisions.advised(req))
         decisions.transition(req["id"], ("open",), "stale")  # so the next card for this head is a new request
         return req
 
     def settled(name, req):
-        shown[name] = flat([*slack.sections(shared.settled(decisions.load(req["id"]))), *slack.link(req)])
+        shown[name] = boxed([decisions.load(req["id"])["outcome"]])
 
     def build(choice, feedback=None, summary=SEND_BACK):
         assert decisions.recommend(rec_args(tmp_path, choice, review="Full review.", feedback=feedback,
@@ -64,8 +56,7 @@ def cards(world, channel, tmp_path, capsys, monkeypatch):  # noqa: F811
         return decisions.load(capsys.readouterr().out.strip())
 
     return type("Cards", (), {"shown": shown, "card": staticmethod(card), "settled": staticmethod(settled),
-                              "build": staticmethod(build), "world": world,
-                              "monkeypatch": monkeypatch})
+                              "build": staticmethod(build), "world": world})
 
 
 def compare(shown):
@@ -88,16 +79,12 @@ def tap(req, action, text=None):
 def test_decision_cards(cards):
     req = cards.card("pr-send-back", cards.build("send-back", FEEDBACK))
     # the feedback the tap sends is on the card, whole, before any tap; the recommended button is the primary one
-    assert decisions.quote(FEEDBACK) in slack.mrkdwn(req["questions"][0]["text"]).replace("&gt;", ">")
+    assert decisions.quote(FEEDBACK) in req["questions"][0]["text"]
     cards.card("pr-merge", cards.build("merge", summary=MERGE))
-    cards.monkeypatch.setitem(config.settings, "button_hints", False)
-    cards.card("pr-send-back-hints-off", cards.build("send-back", FEEDBACK))
     compare(cards.shown)
-    off = cards.shown["pr-send-back-hints-off"]
-    assert "What each button does" not in off and "Enter sends" not in off
     for kept in ("recommends sending it back", "> In README.md", "Merge triggers", "[ Send back with this feedback ]*",
                  "[ Merge PR #9 ]", "[ Leave PR open ]"):
-        assert kept in off, kept
+        assert kept in cards.shown["pr-send-back"], kept
     for text in cards.shown.values():  # no hash, run card id or "(recommended)" in what the human decides from
         assert not re.search(r"\b[0-9a-f]{12,40}\b|\bt_\w+|\(recommended\)", text), text
         assert text.count("]*") <= 1  # only the recommended button is primary
@@ -119,22 +106,6 @@ def test_settled_cards(cards):
     assert "could not be confirmed" in cards.shown["pr-not-confirmed"]
     assert "did not send" not in cards.shown["pr-not-confirmed"]
     assert "Muster did not send it" in cards.shown["pr-not-sent-busy"]
-
-
-def test_a_question_card_shows_agent_text_as_hermes_shows_its_own_clarify(world):
-    # agent/redact.py redact_approval_display(prose=True), as Hermes's clarify tool: secrets redacted and hidden
-    # characters shown, on every channel's card; the request keeps the raw labels an answer maps back to by index
-    key, label = "sk-" + "aB3dE5gH7jK9mN1pQ2sT" + "T3Blbk" + "FJ" + "4vW6xY8zA0cD2fG4hJ6k", "Yes ‮ok"
-    req = decisions.create("question", "t_1", questions=[
-        {"text": f"Use key {key}?", "header": "Key", "multi": False,
-         "options": [{"label": label, "description": "token ghp_abcdef123456"}, {"label": "No", "description": ""}]}],
-        choices=[[label, "No"]])
-    shown = shared.render(req, 0, cap=2000, label_max=30, tail=[]) + " ".join(
-        shared.buttons(req, 0, label_max=30, number_multi=False)) + shared.fallback(req, 0)  # + the notification
-    assert key not in shown and "ghp_abcdef123456" not in shown and "‮" not in shown
-    # the card still carries the text, redacted and with the hidden character made visible, not dropped
-    assert "Use key " in shown and "202eok" in shown
-    assert decisions.load(req["id"])["choices"] == [[label, "No"]]
 
 
 def test_release_requests(cards, monkeypatch):
@@ -179,8 +150,6 @@ def test_release_requests(cards, monkeypatch):
     cards.shown["release-status-lines"] = "\n".join(re.sub(r"\d\d:\d\d", "HH:MM", line) for line in lines) + "\n"
     compare(cards.shown)
     for name in ("release-now", "release-waiting", "not-live", "pr-merged-by-itself", "release-status-lines"):
-        # the fixture's patched title is "Make Muster docs a manual"; "answers the agent" is the hint every card has
-        text = cards.shown[name].replace("Make Muster docs a manual", "").replace("answers the agent", "")
-        assert not re.search(r"muster|the builder", text, re.I), name
+        assert not re.search(r"muster|the builder", cards.shown[name].replace("Make Muster docs a manual", ""), re.I), name
     for label in ("Release now", "Don't release", "Roll back", "Leave it"):
         assert any(f"[ {label} ]" in text for text in cards.shown.values()), label
