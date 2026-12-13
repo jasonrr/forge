@@ -46,3 +46,4 @@ The engine learns facts by reading words it wrote for a person. `states.build_fa
 ## Deviations
 
 - T1 commit bca2d757 — deviation: none — not fixed: none
+- T2 commit 3608d5dc — deviation: none — not fixed: none
