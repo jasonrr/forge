@@ -35,10 +35,12 @@ command -v node >/dev/null || { echo "install-herdr-mod: node not found; keys an
 node - "$app" <<'EOF'
 const fs = require("fs"), path = require("path"), app = process.argv[2], f = path.join(app, "keys.json");
 const want = {
-  "cmd-shift-h": { command: "tab.new", args: { name: "Forge", mod: "forge", props: { view: "home" } } },
+  "cmd-shift-h": { command: "pane.split", args: { direction: "right", mod: "forge", props: { view: "home" } } },
   "cmd-shift-n": "mod.open:forge",
   "cmd-shift-j": { command: "pane.split", args: { direction: "right", mod: "forge", props: { view: "track" } } },
 };
+// What an earlier version of this script bound: ours, so it is replaced. Any other binding is the person's.
+const old = { "cmd-shift-h": { command: "tab.new", args: { name: "Forge", mod: "forge", props: { view: "home" } } } };
 let k = null, parsed = false;
 try { k = JSON.parse(fs.readFileSync(f, "utf8")); parsed = true; } catch (e) { console.log(e.code === "ENOENT" ? `install-herdr-mod: no ${f} yet (Herdr writes it on first run); keys not added; open Herdr once, then rerun.` : `install-herdr-mod: ${f} is not valid JSON; keys not added.`); }
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -47,7 +49,7 @@ if (k) {
   const g = (k.global ??= {}); let changed = false;
   for (const [key, act] of Object.entries(want)) {
     if (JSON.stringify(g[key]) === JSON.stringify(act)) continue;
-    if (key in g) { console.log(`install-herdr-mod: ${key} is already bound to ${JSON.stringify(g[key])}; left it. Bind Forge yourself if you want it.`); continue; } // never replace a key they use
+    if (key in g && JSON.stringify(g[key]) !== JSON.stringify(old[key])) { console.log(`install-herdr-mod: ${key} is already bound to ${JSON.stringify(g[key])}; left it. Bind Forge yourself if you want it.`); continue; } // never replace a key they use
     g[key] = act; changed = true;
   }
   if (changed) { const real = fs.realpathSync(f), tmp = real + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(k, null, 2) + "\n"); fs.renameSync(tmp, real); console.log("install-herdr-mod: added Forge keys (cmd-shift-h Home, cmd-shift-n Start, cmd-shift-j track pane). keys.json is now yours: new Herdr default shortcuts won't arrive automatically."); }
