@@ -202,14 +202,14 @@ def open_requests(orchestrated=False):
 
 
 def for_run_card(run_card, kind=None):
-    """Every request of a run card, archived ones too, newest first."""
+    """Every request of a run, archived ones too, newest first."""
     found = [r for r in read_all(False) + read_all(True)
              if r.get("run_card") == run_card and kind in (None, r.get("kind"))]
     return sorted(found, key=lambda r: r.get("created_at", 0), reverse=True)
 
 
 def stale_others(run_card, kinds, keep, why):
-    """Stale the run card's other `open` requests of these kinds; `keep` is the one that stays."""
+    """Stale the run's other `open` requests of these kinds; `keep` is the one that stays."""
     for req in for_run_card(run_card):
         if req["kind"] in kinds and req["id"] != keep and req["status"] == "open":
             transition(req["id"], ("open",), "stale", outcome=why)
@@ -240,7 +240,7 @@ def skipper(run_card):
 
 
 def run_of(run_card):
-    """The run a run card stands for: its run.json."""
+    """The run an id stands for: its run.json."""
     from . import runs  # runs imports events, which imports core
 
     run_dir = runs.run_dir(run_card)
@@ -1021,7 +1021,7 @@ def _merge(req, boot):
     fields = ("state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository,mergeStateStatus,"
               "autoMergeRequest")
     try:
-        run = run_of(req["run_card"])  # an issue run reads the board: it can fail as GitHub can
+        run = run_of(req["run_card"])  # an issue run reads GitHub: it can fail as GitHub can
         own = run["kind"] == "full-access"
         if own:
             fields += ",statusCheckRollup"  # every re-read below judges checks too

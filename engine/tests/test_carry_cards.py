@@ -46,7 +46,7 @@ def test_a_done_activate_card_and_a_card_with_no_run_are_not_carried(home):
     assert activation() is None and not (runs.run_dir("t_9") / "run.json").exists()
 
 
-def test_the_newest_live_review_card_becomes_the_review_that_is_due(home):
+def test_the_newest_live_old_review_becomes_the_review_that_is_due(home):
     stored.make("t_1", {})
     stored.old_card("t_0000ca02", key="review:t_1:h1", created_at=1)
     stored.old_card("t_0000ca01", key="review:t_1:h2:2", created_at=2)

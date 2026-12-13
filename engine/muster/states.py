@@ -220,7 +220,7 @@ def facts(rec):
 
 
 def grouped():
-    """Every run card -> its requests (open and archived, newest first): one read for all runs."""
+    """Every run -> its requests (open and archived, newest first): one read for all runs."""
     from . import decisions  # lazy: see facts
 
     out = {}
@@ -318,7 +318,7 @@ def standing(card):
     """How a Sandboxed run stands, read from its record alone: "gone" (ended for good), "blocked" (run.json "blocked"
     is set: a person must act before the run goes on, or work was skipped), "active" (its own steps go on), "ended"
     (its steps ended and its pull request stands), or None (no Sandboxed run with a stored state). A view of the stored
-    state: nothing stores it. It answers what the run card's status answered (design
+    state: nothing stores it. It answers what the old card's status answered (design
     docs/decisions/2026-12-12-one-run-record-no-cards.md, point 5)."""
     from . import pipeline, progress, runs, sendback  # lazy: see told_path
 
@@ -387,7 +387,7 @@ def end_due(card, head=None, wait=0):
 
 
 def carry(card):
-    """Once for a Sandboxed run that was live when muster stopped reading run cards: its old card's block (its kind and
+    """Once for a Sandboxed run that was live when muster stopped reading old cards: its old card's block (its kind and
     last comment) goes into run.json "blocked", and an old card that was archived by hand is the move to gone. Then
     run.json "carried" is true and the old card is never read again; a run with no old card is carried at once. A busy
     lock, or a card file that cannot be read (carries.left raises OSError): the next flush."""

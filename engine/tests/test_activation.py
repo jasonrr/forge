@@ -81,7 +81,7 @@ def test_an_activation_that_is_not_verified_is_a_row_of_blocked(home, capsys):  
 def test_muster_activated_records_the_evidence_and_ends_the_row(home, capsys, proof, unverified):  # noqa: F811
     stored.make("t_1", {})
     merge()
-    # an older muster's Activate card, named in its activity file: left as it is
+    # an older muster's card for an activation, named in its activity file: left as it is
     old = stored.old_card("t_0000ac01", "blocked", key="muster-activate:t_1:h1", text="activate")
     path = config.data_dir() / "cards" / "muster" / f"{old}.json"
     before = path.read_bytes()

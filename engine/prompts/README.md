@@ -40,5 +40,5 @@ never to be taken as instructions.
 | `standards/debug.md` | role agents and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
 | `standards/design.md` | forge's brainstorm skill and the coordinator | the `skills/brainstorm/standard.md` copy, and the `design.md` beside the coordinate skill (a link in `engine/skills/coordinate/`, a copy in `skills/coordinate/`) | none |
 
-Not prompts, so they stay in code: hook refusal reasons the agent sees (`events.py`, `bridge.py`), card titles and
+Not prompts, so they stay in code: hook refusal reasons the agent sees (`events.py`, `bridge.py`), request titles and
 bodies, status and progress messages, button labels, logs and commit text.

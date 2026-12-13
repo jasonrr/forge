@@ -2,7 +2,7 @@
 
 Code paths in this file (`muster/`, `prompts/`, `tests/`, `scripts/`) are relative to `engine/` in `jasonrr/forge`.
 
-Details behind the [README](../../engine/README.md): commands, the rules each step follows, cards, recovery,
+Details behind the [README](../../engine/README.md): commands, the rules each step follows, run ids, recovery,
 cleanup, prompts and what Muster touches on your machine. For installation see [setup](setup.md).
 
 - [Commands](#commands)
@@ -10,7 +10,7 @@ cleanup, prompts and what Muster touches on your machine. For installation see [
   [analysis workspaces](#analysis-workspaces)
 - [During a run](#during-a-run): [questions and permissions](#questions-and-permission-prompts),
   [build review and merge](#build-review-and-merge)
-- [Cards](#cards) · [Recovery](#recovery) · [Cleanup](#cleanup) · [Prompts](#prompts) ·
+- [Run ids](#run-ids) · [Recovery](#recovery) · [Cleanup](#cleanup) · [Prompts](#prompts) ·
   [Security and disclosure](#security-and-disclosure) · [Decisions](#decisions)
 
 ## Commands
@@ -24,16 +24,14 @@ You run few of these by hand. Your timer runs `tick`, `cleanup` and `flush`; the
 | `muster launch --cwd <dir> [--branch <type>/<name>] --title "<title>" --brief <file> [--base <branch>] [--model <model>] [--agent claude|codex|pi|omp] [--role coder|debugger] [--verify "<command>"] [--plan <file> | --design <file> | --bug <file>] [--issue <n>] [--mode ask|auto|yolo]` | coordinator agent | Starts an [ad-hoc run](#ad-hoc-runs). `--brief`, `--plan`, `--design` and `--bug` are alternatives: give one of the four. `--brief` needs `--role coder --verify "<command>"` or `--role debugger`: a `--brief` with no `--role` is refused. `--branch` may be left out only with `--issue`. `--mode` goes with `--plan`, `--design` or `--bug`. |
 | `muster open --cwd <dir> --label "<label>"` | coordinator agent | Opens an [analysis workspace](#analysis-workspaces). |
 | `muster recover <card> [--resend] [--adopt] [--state <name>]` | you | Retries a failed launch of a run that has a run record (`runs/<card>/run.json`). `--state <name>` sets the stored state of a run whose records do not fit the stored one, or that has none, to a name its records fit; the run's block follows the name (a state that is always blocked gets one if it has none, a name that says the run goes on or has ended loses it, any other keeps it). See [recovery](#recovery). |
-| `muster archive <run>` | you, Home's Archive button | Ends a run for good: a Sandboxed run moves to gone, its sessions close, its wait and its open requests end and its card is archived (the card only freed its key for a later launch on the same branch). A pipeline run's orchestrator closes too. Any other card is archived on the board. `muster card archive <id>` does the same. |
+| `muster archive <run>` | you, Home's Archive button | Ends a run for good: a Sandboxed run moves to gone, its sessions close, its wait and its open requests end and its wait and its open requests end. A pipeline run's orchestrator closes too. A Full access run and a record of the old builder get `"retired"` in run.json, and the intake records of an id that is no run are removed; an id with none of these fails. `muster card archive <id>` is another name, which an installed Home sends. |
 | `muster cleanup [--dry-run]` | timer, every 5 minutes | Removes finished workspaces. `--dry-run` reports what it would do. |
 | `muster activated <run> --evidence FILE [--unverified]` | coordinator agent | Records the live check of a merged change's activation (with `--unverified`, a report that it was done and could not be checked). The file holds the check's command and output, or the reason. Ends the `<run id>:activation` row. |
 | `muster flush` | timer, every minute | Delivers hook events a pane could not deliver itself. |
-| `muster recommend <run card> --pr <url> --head <sha> --choice merge\|send-back\|nothing --review <file> --activation <file> [--summary <file>] [--feedback <file>]` | coordinator agent | Records the build review you decide on, with its checked activation handoff. |
-| `muster track --cwd <dir>` | forge's hook | Makes the record of a Full access run for a linked worktree (kind `full-access`) and prints its card; makes nothing outside a linked worktree. Always exits 0. Forge's hook script runs it only where `routing: on`. |
+| `muster recommend <run> --pr <url> --head <sha> --choice merge\|send-back\|nothing --review <file> --activation <file> [--summary <file>] [--feedback <file>]` | coordinator agent | Records the build review you decide on, with its checked activation handoff. |
+| `muster track --cwd <dir>` | forge's hook | Makes the record of a Full access run for a linked worktree (kind `full-access`) and prints its id; makes nothing outside a linked worktree. Always exits 0. Forge's hook script runs it only where `routing: on`. |
 | `muster hook <event> [--card <card>]` | agent and its hooks | Events: `notification`, `prompt`, `session-end`, `stop`, `permission`, `ask` (hooks; `ask` marks a Full access session as asking: a `PermissionRequest`, a `request_user_input` tool call that ended, or a dialog or approval that the pi or omp extension saw open). A run is finished by its pull request, never by a command of the agent. |
 | `muster reply <card> --text <text>` | Home | Types the human's text into the terminal of a Full access run's agent (one line: each run of white space becomes one space). Prints one line: `Sent to the agent.`, `Sent to the agent. It works now and takes the message when its turn ends.` (both exit 0), or `Not sent: …` / `Delivery could not be confirmed: look at the agent's terminal` (exit 1). Refused while the run has an open question or permission request, or at any run state but `waiting`, `working`, `idle` and Codex's question. |
-
-To read any card: `muster card show <card> --json`.
 
 ## Starting work
 
@@ -42,7 +40,7 @@ To read any card: `muster card show <card> --json`.
 1. The approver applies `label` (default `agent-ready`) to an issue in a configured repository.
 2. Within a minute, `tick` checks the issue's timeline: the newest event for the label must come from
    `approver_login` with `approver_id`. A label applied or re-applied by anyone else refuses the issue.
-   Each approving label event makes one run card, so re-applying the label later starts a new run.
+   Each approving label event gets one id, which the intake records of that event keep, so re-applying the label later starts a new run.
 3. The kind of issue picks what happens next. Issue text never enters a brief: the agent reads it as quoted data.
 
 Issues opened by a bot listed in `auto_approvers` can be approved by that bot; see
@@ -51,7 +49,7 @@ re-applying only its own label does not. When no entry matches, only you can app
 
 A labelled issue never starts an agent that is not shut in. Every start is a Sandboxed run, or nothing starts:
 
-- A bug (the `bug_label`, or an automatic approval) gets a `--bug` run on the issue's own card, with the issue as
+- A bug (the `bug_label`, or an automatic approval) gets a `--bug` run with the issue's own id and the issue as
   quoted data: a debugger finds the root cause, then the coordinator leaves it or hands the fix on.
 - Any other issue starts nothing. Muster records it in `<intake dir>/<card>/needed.json` and opens a "design
   needed" row, listed from its record until the label is removed, the issue closes or a run takes the issue. The row shows in `muster status --json`, and the coordinator tells you when it polls.
@@ -63,17 +61,17 @@ A labelled issue never starts an agent that is not shut in. Every start is a San
   Full access". The row goes when the label is removed, the issue closes, or a Sandboxed run takes the issue. Home
   hides it while a pull request that closes the issue is open.
 - There are no duplicate holds: a labelled issue is never compared with live runs. Issue #540 keeps that question.
-- The approval rule, the card key and the tick lock decide who may label and how often a label starts work.
-- A tick skips an issue whose card already has a launch record (an old one still counts), a run record, or a settled
+- The approval rule, the intake records of the label event and the tick lock decide who may label and how often a label starts work.
+- A tick skips an issue whose label event's id already has a launch record (an old one still counts), a run record, or a settled
   "design needed" record (its `"cued"` mark says the record is whole). A "design needed" record a killed tick left
   half done, and a "start needed" record, are looked at again at each tick. It skips an issue that a live run
-  (active or blocked) already names before making any card. A run that has ended does not mute a deliberate
+  (active or blocked) already names before drawing any id. A run that has ended does not mute a deliberate
   relabel: while that run still holds the issue's branch, the new bug run gets its own, `fix/issue-<n>-<card>`.
 - A label event that a run was started under never starts another, whatever became of that run (done, retired by
   cleanup, archived): only a new label event does. That is a bug run (`<intake dir>/<card>/started.json`), or a design
   run that took the event's "design needed" record (`<intake dir>/<card>/needed.json`, `launch --design --issue`).
-- A "design needed" record whose issue left the open labelled list, and that no run took, is closed: its card is
-  archived and the record removed. So is an older record of the same issue when a relabel starts a bug run or opens a
+- A "design needed" record whose issue left the open labelled list, and that no run took, is closed: the record is
+  removed. So is an older record of the same issue when a relabel starts a bug run or opens a
   newer record.
 - A start that failed before a run was registered is a row under `blocked` while no run has the issue, with the retry in
   its reason: remove the label, wait one tick (which closes the record), and apply it again, which is a new label event
@@ -92,7 +90,7 @@ The coordinator agent's `coordinate` skill writes your request to a brief file a
 - **Agent:** `--agent`, else `agent_kind`. A role (`--role`, `--plan`, `--design`, `--bug`) on pi or omp needs the multiplexer herdr-core, `role_agent_domains`, a provider/model, and a credential for that provider in the harness's own store (omp: a login or an API key; pi: an API key); otherwise it is refused before any card.
 - **Output:** the run as JSON (exit 0), or the reason on stderr (exit 1). A failed step blocks the run;
   the retry is yours with `recover`.
-- **Brief:** your brief, then a footer naming the card, branch and base, and the rule never to push to the base, merge, deploy or force-push.
+- **Brief:** your brief, then a footer naming the run's id, branch and base, and the rule never to push to the base, merge, deploy or force-push.
   A brief that already states the approach and scope counts as the approved design.
 - **Completion:** the agent does not report it. Each time its turn ends, Muster checks GitHub. The run
   is finished when exactly one open or merged, non-draft pull request goes from the branch
@@ -167,9 +165,9 @@ nothing built. `Fix it`, or a note, makes the root cause the design, and the run
 
 `--issue <n>` ties a run to an open issue; it goes with `--design`, `--plan`, `--bug` or `--role coder`. Every
 pull request body of the run ends `Closes #<n>`, so the merge closes the issue. `--branch` may be left out: the
-branch is then `<branch_prefix><n>`. The run takes the issue's open "design needed" card when there is one (it is
-not open once its run ended or is gone, or, with no run, once its card is done or archived); the launch is refused if
-that card already has a run, or if another run that is not gone holds the branch. With
+branch is then `<branch_prefix><n>`. The run takes the issue's open "design needed" record when there is one (it is
+not open once its run ended or is gone; a record that no run took is open while its file exists); the launch is refused if
+that record already has a run, or if another run that is not gone holds the branch. With
 `--bug`, the issue's text and comments are quoted to the debugger after the report, read once at launch; no other
 start is given issue text.
 
@@ -185,7 +183,7 @@ approve the design, not the plan. A stuck plan asks once with Retry, Skip and St
 accepts the plan as written (the pull request then stays a draft); with no plan yet, Skip ends the run as Stop does.
 
 `--plan <file>` takes a plan in forge's format: each `## Task N` has a Model and a Verify command, and a task with
-no Verify is refused before any card exists. Muster's first commit, `plan: <name>`, holds the plan and the design its
+no Verify is refused before the run's id is drawn. Muster's first commit, `plan: <name>`, holds the plan and the design its
 header names (the line ``**Design:** `docs/decisions/<file>.md` ``, when that file is in the clone and matches the
 base's copy). It pushes and opens the draft pull request before task 1's check has run, and the checklist links each
 task to the plan. The launch JSON gains `plan` and `design`, the paths on the branch.
@@ -229,7 +227,7 @@ question (Home, web Home, or `muster decisions`).
 **An orchestrator that decides for you.** `--mode ask` (the default, and every run before this) starts none. At `auto` the first question about stuck work (a role blocked, a task or the branch still failing after its rounds, a coder that changed nothing, a pull request not finished) starts one more agent, shut in like the others, in its own tab, until the run ends. It is given each question in `<run>/orchestrator/question-<n>.md` and answers in `answer-<n>.json`. Muster checks its choice and, when the mode allows it, answers the request as a tap would, with `by: orchestrator` and its reason in the request's audit trail. You are not asked while it holds a question. You are asked, with its lines above the question, when it chooses "ask", chooses what the mode does not allow, writes a file muster cannot use, does not answer within 10 minutes, shows a dialog in its tab, its session fails twice, or it already answered that step of that task twice. Your own answer wins whenever it comes first. At `yolo` it also answers a plan still failing its review, the root cause (Fix it or Leave it; never Roll back, and never for a release that is not live), and the finished pull request: it merges only when the pull request has checks and every one passed, the branch review was clean at that commit and the change stays inside `merge_paths` when the repo sets them, through the same merge a tap makes; it sends back once per run; a merge is not a release. A session or the network failing twice, a dialog, an unpublished final record, Roll back, Release and Not live stay yours at every mode.
 
 A pipeline run keeps these in `<data dir>/runs/<card>/`: `run.json` (`"pipeline_state"`: the task list, the current step, the
-sessions and the open request; `"state"`: the stored run state, with `"problems"`; the stored state is the state, and the check tests that the records fit it; `muster recover <card> --state <name>` takes a name the records fit), `"blocked"` (`{"kind", "text"}`: who must act and why; the `blocked` list of status is built from it), `"carried"` (true once the run's card has been brought to the stored state, so it is never read again), `plan.md` (the plan as given or, for `--design`, as accepted), `design.md` (the design: for `--design`, and for `--plan` when its header names one in the clone), `settings-<n>.json` (the Claude Code settings of
+sessions and the open request; `"state"`: the stored run state, with `"problems"`; the stored state is the state, and the check tests that the records fit it; `muster recover <card> --state <name>` takes a name the records fit), `"blocked"` (`{"kind", "text"}`: who must act and why; the `blocked` list of status is built from it), `"carried"` (true once the old card file an older muster left for the run has been read into the stored state; a run made since has it from the start), `plan.md` (the plan as given or, for `--design`, as accepted), `design.md` (the design: for `--design`, and for `--plan` when its header names one in the clone), `settings-<n>.json` (the Claude Code settings of
 session `n`), `scratch/findings*.json` (what each reviewer wrote last) and `findings.jsonl` (every round's findings, one line a
 round: the time, the step, the task and the findings), `orchestrator/` (its questions and answers) and `orchestrator.jsonl` (one line per answer or hand-up). The answers are posted as one pull request comment when the run ends.
 
@@ -246,7 +244,7 @@ release it) or `closed` (the run ended with nothing merged to release).
 
 For research that ends in no pull request, the coordinator agent runs
 `muster open --cwd <dir> --label "<short label>"`. It opens a herdr workspace that Muster records
-and prints `workspace`, `pane` and `terminal` as JSON. No card tracks it. Cleanup closes it after every
+and prints `workspace`, `pane` and `terminal` as JSON. No run tracks it. Cleanup closes it after every
 pane has been quiet for 30 minutes; closing deletes no file. On Orca, `open` adds the folder to Orca and
 opens a terminal titled `muster-…` in it, then prints the same three fields. Closing closes only that terminal;
 Orca's CLI cannot remove a folder project, so the folder stays listed in Orca.
@@ -267,7 +265,7 @@ Answer there or in the pane; the first answer wins.
 - **Permission prompts** are decided once each; there is no "allow for the session". An unanswered prompt
   is denied and the agent is told why. A subagent's prompt works the same way and names the subagent;
   while Muster waits, the pane cannot answer it.
-- **Full access runs:** `muster hook permission` from a Full access worktree holds the dialog as a request on the run's card (kind `question` or `permission`) until Home or the pane answers. There is no deny after 10 minutes: the hook waits as long as a question does, then ends with no output. A subagent's prompt is reported, not held.
+- **Full access runs:** `muster hook permission` from a Full access worktree holds the dialog as a request of the run (kind `question` or `permission`) until Home or the pane answers. There is no deny after 10 minutes: the hook waits as long as a question does, then ends with no output. A subagent's prompt is reported, not held.
 - **Fail closed:** if anything goes wrong, the hook makes no decision and
   the pane's own dialog decides. Muster never allows anything on error.
 - Every request keeps an audit trail of its status changes with times and results.
@@ -312,7 +310,7 @@ reason. If it stops for another 10 minutes, the run shows as waiting for you in 
 **After the pull request.** When an ad-hoc run's pull request is merged or closed, the wait opened before that ends.
 
 **Merge conflicts.** When a finished run's open pull request conflicts with its base, muster resolves it without being
-asked. The flush looks at each such pull request every 5 minutes. It starts a new run with its own card and worktree, where
+asked. The flush looks at each such pull request every 5 minutes. It starts a new run with its own id and worktree, where
 a shut-in coder resolves the merge and a shut-in reviewer reads the resolution. The repository's `role_prepare` command
 runs on the base's files there, not on the conflicted ones. The check is the finished run's own, plus no conflict marker
 left; a run with no check command gets only the marker check. After the review, muster pushes one merge commit to the pull
@@ -350,7 +348,7 @@ pull request (a setting, a timer script, a service restart). So the work carries
 4. **The run's record is the current record.** The handoff shows as a row under `blocked` whose `card` is
    `<run id>:activation` and whose `run_card` is the run, so `muster decisions list --json` shows everything
    merged but not verified. The run's final status line is history: "✅ PR #9 merged · activation not verified
-   at merge; current state in its activation row". No Activate card is written.
+   at merge; current state in its activation row".
 5. **You decide.** Run the steps yourself, or ask the coordinator agent to; that request authorizes only that
    handoff's steps, and it shows a config change as a diff before writing it. When you say it is done, it runs the
    live check and records the result with `muster activated <run> --evidence FILE`, or with `--unverified` when
@@ -381,9 +379,9 @@ older and held changes. Their requests close as `Out of date`, and a tap on a cl
 | `Not live` | No debugger could start, or it found no cause | `Roll back` | As above. Not offered once a roll back has started |
 | | | `Leave it` | Changes nothing. A roll back already started goes on |
 
-## Cards
+## Run ids
 
-Each run has a card on Muster's board, one file per card under `<data dir>/cards/<board>`. The engine makes the card to get the run's id, and archives it when the run is gone: the archive frees the card's key, so a later launch on the same repository and branch gets a new id. `muster card` has three verbs: `show`, `create` and `archive`, and the board refuses any other. No card tells or asks anyone, and nothing blocks, completes or comments on one. Old cards on disk are read only by the one-time carry that copies an old record into the run's record. What waits on a person is a row in `muster status --json` or `muster decisions list --json`:
+Each run's id is drawn by the engine: `t_` and 8 hex characters (`runs.new_id`), under `runs/launch.lock` for a launch and a Full access run and under the tick lock for a label event. An older muster's card files stay under `<data dir>/cards/`, are read once by the carries (`muster/carries.py`), and are written by nothing. Nothing on an old card file tells or asks anyone. What waits on a person is a row in `muster status --json` or `muster decisions list --json`:
 
 - **A wait:** a request of kind `wait`, opened each time the agent waits for you. It is listed as a row of `blocked` whose `card` is the wait's id and whose `run_card` is the run's id.
 - **A review that is due:** one per revised pull request head, for the coordinator agent. It is the run's record (`"review_due"`), listed under `reviews`, and it ends when the run is merged or gone, or when a newer commit is reviewed.
@@ -432,7 +430,7 @@ analysis workspaces. Cleanup never discards anything it has not preserved.
   request, an undelivered event, or any failed or incomplete check.
 - **Work that ended without a merge:** removed under the same checks once the run is gone (archived) and
   no pull request from its branch is open.
-- **Retiring runs:** a Sandboxed run whose steps ended and whose worktree is already gone, with no open pull request, is moved to gone and its card is archived. The run's record keeps the reason (`"retired"` in `run.json`). A closed issue retires nothing.
+- **Retiring runs:** a Sandboxed run whose steps ended and whose worktree is already gone, with no open pull request, is moved to gone. The run's record keeps the reason (`"retired"` in `run.json`). A closed issue retires nothing.
 
 **Warnings that ask you:**
 
@@ -464,7 +462,7 @@ No prompt has an override: change one by editing its file.
 ## Security and disclosure
 
 - **Shells out to** `gh`, `git`, `herdr`, `orca`, `hc` or `herdr-app`, and `lsof`. **Reads** GitHub issues and timelines, and the production notes.
-- **Writes** a card for each run (its id), worktrees under `worktrees`, state and per-pane hook settings under
+- **Writes** a run record for each run (its id drawn by the engine), worktrees under `worktrees`, state and per-pane hook settings under
   `<data dir>` (Claude Code's settings file; Codex's hooks are command-line flags and pi and omp load
   `muster/pi_events.ts`, a role a copy of it in its session's folder). Your global agent config is not changed.
 - **A Full access run is not sandboxed.** Its agent is interactive and runs as you. Muster gives it no brief and only watches. A Sandboxed run is shut in (see [roles](#roles)).
@@ -484,24 +482,24 @@ No prompt has an override: change one by editing its file.
   - a question: `--choice <label>` once per question (a multi-select takes a JSON array), or `--text <words>` for a
     single question. Write `--text=<words>` when the words start with `-`.
   - a permission prompt: `--allow`, or `--deny [--message <reason>]`.
-- `muster card <args>` runs a verb of the board on the run's card: `show`, `create` or `archive`. The board refuses any other.
+- `muster card archive <id>` is another name of `muster archive <id>`, which an installed Home sends; there is no other `muster card` verb.
 
 `list --json` prints one object:
 
 ```json
 {
   "api": 1,
-  "requests": [{"id": "...", "kind": "question|permission|build|feedback", "run_card": "<card>", "run": "...",
+  "requests": [{"id": "...", "kind": "question|permission|build|feedback", "run_card": "<run>", "run": "...",
                 "questions": [], "choices": [], "actions": null, "recommended": null, "card": "...", "tool": null}],
-  "reviews": [{"kind": "build|design-needed|start-needed", "run_card": "<card>", "head": "<sha>",
-               "card": "<card>", "repo": "owner/name", "issue": 7, "title": "..."}],
+  "reviews": [{"kind": "build|design-needed|start-needed", "run_card": "<run>", "head": "<sha>",
+               "card": "<run>", "repo": "owner/name", "issue": 7, "title": "..."}],
   "blocked": [{"card": "...", "title": "...", "block_kind": "...", "reason": "...", "run_card": "<run, for an activation>"}]
 }
 ```
 
 A `reviews` entry is work no request covers yet. The calling agent reviews a build and runs `muster recommend`; that opens the request a person answers.
 A `design-needed` entry (keys `run_card`, `card`, `repo`, `issue` and `title`; its `card` is the intake record's id, the same as its `run_card`) is a labelled issue that waits for a
-design: write it with the human, then `muster launch --design FILE --issue N` on the issue's card, `run_card`. It
+design: write it with the human, then `muster launch --design FILE --issue N` on the issue's record, `run_card`. It
 leaves the list once a run takes that card.
 A `start-needed` entry (keys `run_card`, `card`, `repo`, `issue`, `title` and `reason`) is a labelled issue that no Sandboxed run can take: nothing was started, and `reason` says why. Home and web Home offer "Start it with Full access". The calling agent starts nothing for it. The entry leaves the list when the label is removed, the issue closes, or a Sandboxed run takes the issue.
 
@@ -514,11 +512,11 @@ already answered or ended, or when carrying it out failed, and 2 on a bad argume
 Two more commands serve a surface. The JSON from `status`, `decisions list --json`, `plan check --json` and `launch`
 carries `"api": 1`.
 
-- `muster status --json` prints every live run and what waits on a person, and changes no card or request (it saves one file, `runs/<card>/checks.json`, a reviewed pull request's checks reading). The
-  top-mode keys are `api`, `backend` (always `files`), `runs`, `requests`,
+- `muster status --json` prints every live run and what waits on a person, and changes no request (it saves one file, `runs/<card>/checks.json`, a reviewed pull request's checks reading). The
+  top-mode keys are `api`, `backend` (`"backend": "files"` is a fixed key kept for older surfaces), `runs`, `requests`,
   `reviews` and `blocked`. A run's keys are `card`, `repo`, `clone`, `branch`,
   `base`, `worktree`, `pane` (the pane of a Sandboxed run's agent, as its multiplexer names it; null for a Full access run), `multiplexer`, `agent`, `locked_in`, `role`, `state`, `text`, `step`, `tasks`, `pr`, `title`,
-  `updated_at` (never older than the run's last state move), `release`, `run_state` (the run's state from `engine/muster/states.py`; null when no state fits; a Full access run prints the states of `track.ROWS`, below) and `problem` (one line, or null), `actor` (who must act now: `human`, `agent`, `session`, `coordinator`, `engine`, `cleanup`, `nobody` (the work is not over and no one acts now) or null; `human` is the only value that waits on the person) and `why` (one short line for the state and the actor; at `recommended` it ends with the same check words as `text`: ` · checks running` or the failed check, plus `(read HH:MM)` when the reading is 10 minutes old or more; null when the state table does not cover the run) and `kind` (`full-access`, `sandboxed`, or null for an old record with no `role`) and `reply` (true when `muster reply` would send now, otherwise false; Home shows Reply when it is true), then `problems`, then `worktree_own` (the last key: true when the run's recorded `worktree` exists and its git dir's card mark names this run's card, either the launch's `muster-launch-owner.json` or a Full access run's `muster-card.json`; otherwise false. Its one git call takes at most 5 s. Home lets a run with a `run_state`, and the merged pull request matched to that run, claim a worktree only when it is true; a status with no `worktree_own` key keeps Home's earlier rules). A Full access run's state is worked out from its session files and `runs/<card>/pr.json`, first row that holds: `merged` (cleanup; the pull request is merged), `ended` (null; the worktree is gone), `asking` (human; a live session asks), `working` (session; a live session worked in the last 15 min), `ready` (human; the pull request is ready), `ended-session` (human; the newest session's agent went away), `idle` (nobody; the newest session is a day old or more), `quiet` (nobody; the newest session was working and went quiet), `waiting` (human; the agent stopped). A request belongs to the run whose `card` equals the request's `run_card`.
+  `updated_at` (never older than the run's last state move), `release`, `run_state` (the run's state from `engine/muster/states.py`; null when no state fits; a Full access run prints the states of `track.ROWS`, below) and `problem` (one line, or null), `actor` (who must act now: `human`, `agent`, `session`, `coordinator`, `engine`, `cleanup`, `nobody` (the work is not over and no one acts now) or null; `human` is the only value that waits on the person) and `why` (one short line for the state and the actor; at `recommended` it ends with the same check words as `text`: ` · checks running` or the failed check, plus `(read HH:MM)` when the reading is 10 minutes old or more; null when the state table does not cover the run) and `kind` (`full-access`, `sandboxed`, or null for an old record with no `role`) and `reply` (true when `muster reply` would send now, otherwise false; Home shows Reply when it is true), then `problems`, then `worktree_own` (the last key: true when the run's recorded `worktree` exists and its git dir's mark names this run's id, either the launch's `muster-launch-owner.json` or a Full access run's `muster-card.json`; otherwise false. Its one git call takes at most 5 s. Home lets a run with a `run_state`, and the merged pull request matched to that run, claim a worktree only when it is true; a status with no `worktree_own` key keeps Home's earlier rules). A Full access run's state is worked out from its session files and `runs/<card>/pr.json`, first row that holds: `merged` (cleanup; the pull request is merged), `ended` (null; the worktree is gone), `asking` (human; a live session asks), `working` (session; a live session worked in the last 15 min), `ready` (human; the pull request is ready), `ended-session` (human; the newest session's agent went away), `idle` (nobody; the newest session is a day old or more), `quiet` (nobody; the newest session was working and went quiet), `waiting` (human; the agent stopped). A request belongs to the run whose `card` equals the request's `run_card`.
   `release` is null, or `branch`, `sha`, `state`, `deploy` (the deploy run's URL) and `live_at` for a merged change in
   a repo that names a deploy branch. Such a run adds the `state` values `held`, `deploying`, `live`, `not-live` and
   `rolled-back`; one released with no live check reads `finished`. A request carries `release` too: `ask`, `repo`,

@@ -45,7 +45,7 @@ def test_a_gone_agent_counts_as_a_turn_that_ended(revised):
 
 
 def test_an_agent_still_at_work_is_left_to_its_own_stop(revised):
-    closed_then_flushed(revised)  # the board's agent is working
+    closed_then_flushed(revised)  # the run's agent is working
     assert review_due() is None and stored.waits(CARD) == []
 
 
@@ -167,7 +167,7 @@ def wait_instead(monkeypatch):
 
 
 def test_a_stopped_revision_is_prompted_once_then_ends_with_a_review_of_the_same_head(revised, monkeypatch):
-    """Issue 167: the run card is done, so the first build's idle page never came. Nudged once and stopped again with no
+    """Issue 167: the run is done, so the first build's idle page never came. Nudged once and stopped again with no
     new commit, the agent judged nothing needs to change: the coordinator reviews the head sent back once more."""
     typed = []
     stopped(revised, monkeypatch, typed)

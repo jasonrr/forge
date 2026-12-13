@@ -85,7 +85,7 @@ def test_decision_cards(cards):
     for kept in ("recommends sending it back", "> In README.md", "Merge triggers", "[ Send back with this feedback ]*",
                  "[ Merge PR #9 ]", "[ Leave PR open ]"):
         assert kept in cards.shown["pr-send-back"], kept
-    for text in cards.shown.values():  # no hash, run card id or "(recommended)" in what the human decides from
+    for text in cards.shown.values():  # no hash, run id or "(recommended)" in what the human decides from
         assert not re.search(r"\b[0-9a-f]{12,40}\b|\bt_\w+|\(recommended\)", text), text
         assert text.count("]*") <= 1  # only the recommended button is primary
 

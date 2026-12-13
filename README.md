@@ -66,7 +66,7 @@ In [OpenMausBot](https://github.com/milind-soni/OpenMausBot), a bot can draw the
 
 ## Engine (muster)
 
-`engine/` holds muster, the Python engine that runs the same loop under supervision: runs, a files backend, decisions you answer in Home or with `muster decisions`, sandboxed roles and cleanup. Forge works without it. Nothing in the skills, the hook or the Herdr mods needs Python.
+`engine/` holds muster, the Python engine that runs the same loop under supervision: runs and their records under the data dir, decisions you answer in Home or with `muster decisions`, sandboxed roles and cleanup. Forge works without it. Nothing in the skills, the hook or the Herdr mods needs Python.
 
 Install it from a checkout of this repository:
 

@@ -1116,7 +1116,7 @@ test("ownsTree: a merged run keeps its worktree only while it deploys, so Home o
   assert.equal(ownsTree(null, true), false);
 });
 
-test("archivable: only a blocked files-backend run with nothing asked and no release pending; the archive argv names its card", () => {
+test("archivable: only a blocked run with nothing asked and no release pending; the archive argv names its id", () => {
   const r = (state, extra = {}) => ({ backend: "files", state, card: "t_1", blocked: "the session ended", ...extra });
   for (const s of ["ended", "launched", "turn", "quiet"]) assert.equal(archivable(r(s)), true, s);
   for (const s of ["ended", "turn", "reviewed", "quiet", "finished"]) assert.equal(archivable(r(s, { blocked: null })), false, s); // not blocked: cleanup retires it, or it is still going

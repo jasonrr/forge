@@ -168,7 +168,7 @@ export function pickAgent(list, agents = []) {
 
 // --- the run engine (muster). Surface API 3: `status --json`. Another API number is refused, never guessed at.
 export const MUSTER_API = 3;
-const BACKENDS = ["files"]; // `muster` is the files backend: the one engine
+const BACKENDS = ["files"]; // `files` is the one value `muster status --json` gives `backend`
 // One exec per machine. When muster is configured: "@@<backend> <exit code>" then what `status --json` printed, then one "@@<backend>-has <flag>"
 // line for each of --bug, --issue and --mode that its `launch --help` names (they arrive with phase 7). Nothing configured prints nothing.
 // Configured: the command plus its settings file. Always exits 0.

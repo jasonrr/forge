@@ -77,7 +77,7 @@ def make_request(card, args, n):
 @effect("checked")
 def post_review(card, args, n):
     """The review that is due, args["due"] (run.json "review_due"), which inbox.reviews lists. A move saved before
-    pull request 3, part 2 also holds args["review"], the fields of the old review card: nothing reads them."""
+    pull request 3, part 2 also holds args["review"], the fields of an old review: nothing reads them."""
     from . import states  # lazy: see the module docstring
 
     if args.get("due"):

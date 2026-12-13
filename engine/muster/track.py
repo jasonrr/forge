@@ -465,7 +465,7 @@ def records():
 
 def own_run(repo, branch, nonce):
     """The id of the live Full access run of the git dir whose nonce this is, or None. A torn or lost link file finds
-    its run again by it; before the engine made the run id, the board's key track:{repo}:{branch}:{nonce} did this."""
+    its run again by it; before the engine made the run id, a key track:{repo}:{branch}:{nonce} did this."""
     for card, run in records():
         if (str(run.get("repo", "")).lower(), run.get("branch"), run.get("nonce")) == (repo.lower(), branch, nonce):
             return card

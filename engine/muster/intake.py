@@ -204,7 +204,7 @@ EVENT_RECORDS = (FAILED, "launch.json", NEEDED, START_NEEDED, STARTED, "held.jso
 
 def event_record(repo, number, event_id):
     """The id of an intake record that names this approval event, or None. intake() takes that id again, so one label
-    event has one id: before the engine made the ids, the board's key {repo}#{number}@{event} did this."""
+    event has one id: before the engine made the ids, a key {repo}#{number}@{event} did this."""
     for file in sorted(f for name in EVENT_RECORDS for f in core.intake_dir().glob(f"*/{name}")):
         try:
             rec = json.loads(file.read_text())
@@ -304,7 +304,7 @@ def start_failed(repo, number, card, what, error, title="", event=None):
 
 
 def start_bug_run(repo, issue, card, event=None):
-    """A labelled bug: a --bug run on the issue's own card, with the issue as quoted data (adhoc.launch_run). The
+    """A labelled bug: a --bug run on the issue's own id, with the issue as quoted data (adhoc.launch_run). The
     approval event is recorded first, so a run it started is never started again under it (started_run)."""
     from . import adhoc, pipeline, runs
 
@@ -354,7 +354,7 @@ def recover(args):
     start()
     with open(core.lock_path("tick"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # never beside a cron tick: both may touch the issue branch
-        if (config.data_dir() / "runs" / args.card / "run.json").is_file():  # an issue card may have an outbox there
+        if (config.data_dir() / "runs" / args.card / "run.json").is_file():  # an intake record's id may have an outbox there
             from . import adhoc
             return adhoc.recover(args.card, args.resend, args.adopt, state=getattr(args, "state", None))
         if getattr(args, "state", None):

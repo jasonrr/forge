@@ -363,7 +363,7 @@ export default class Forge extends View {
   // The last answer's or Reply's line: in tokens().blocked when `bad`, else muted. null: nothing was sent yet. renderHome draws it at its request
   // (said.id), else under the row of the same run (said.card), until the person opens another block or presses Escape.
   askSaid() { const s = this.ask.said, k = tokens(); return s ? div().pl(32).py(2).text_size(TEXT.sm).text_color(s.bad ? k.blocked : k.mutedFg).child(s.text) : null; }
-  // One request as a block under its row: the question or review card, one button per choice, and a note field.
+  // One request as a block under its row: the question or review request, one button per choice, and a note field.
   requestBlock(q, on, run = null) {
     const k = tokens(), caption = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back", cleanup: "Cleanup" }[q.kind] ?? q.kind;
     const head = h_flex().gap(6).items_center().text_size(TEXT.xs).text_color(k.mutedFg).child(div().font_medium().child(caption)).when(q.tool, (e) => e.child(Mono(q.tool))).when(q.note, (e) => e.child(div().truncate().child(q.note)));

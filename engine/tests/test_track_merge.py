@@ -89,12 +89,12 @@ def test_a_working_session_makes_no_request(gh):
     assert builds() == []
 
 
-def test_a_moved_head_supersedes_without_a_review_card(gh, monkeypatch):
+def test_a_moved_head_supersedes_without_a_review_request(gh, monkeypatch):
     sweep()
     (old,) = builds()
 
     def no_review(*a, **k):
-        raise AssertionError("review card")
+        raise AssertionError("review")
 
     monkeypatch.setattr(decisions, "review_card", no_review)
     gh.pr["headRefOid"] = "h2"

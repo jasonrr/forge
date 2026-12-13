@@ -4,6 +4,7 @@
 # rename in docs/decisions/2026-12-04-glossary-renames.md adds its word here. The records of the past are
 # skipped, and so are the _Avoid_ lines of GLOSSARY.md, which must name the retired words.
 # SCOPED holds a word that is retired only under some paths (the build checklist keeps the bare word elsewhere).
+# card, backend and board are retired only where they meant the board of cards; a word in backticks or quotes passes.
 # Usage: bash hooks/glossary.test.sh [path ...]   (no path: the whole repository). Run from anywhere.
 # Exit 1: a retired word is back. Exit 2: a path does not exist or git grep failed.
 set -euo pipefail
@@ -17,7 +18,9 @@ RETIRED=('(^|[^s.])park' '(^|[^l])\.park' 'ispark' 'shel[fv]' '--decide' 'decide
   'muster\.hosts|from \.hosts|import hosts' 'host_(block|refusal)' 'role_hosts' $'["\']host["\']' 'terminal hosts?' '(herdr|orca|herdr-core) host'
   'host[:=] *"?(herdr|orca)' 'host = "'
   'muster[./ ]ledger' 'ledger\.py' 'ledger (card|id|comment)s?' $'["\']ledger["\']'
-  'release[ _-]?cards?([^a-z]|$)')
+  'release[ _-]?cards?([^a-z]|$)'
+  'kanban' 'files[ _-]backend' '(run|review|wait|notice|issue|activate|warning|cue) cards?([^a-z]|$)'
+  '(on|from|of) (the|muster.s) board|board of cards|the board.s|cards/<board>')
 SKIP=(':!docs/decisions' ':!docs/learnings.md' ':!docs/plans' ':!engine/docs/plans' ':!GLOSSARY.md' ':!hooks/glossary.test.sh' ':!scripts/renames' ':!home/vendor' ':!engine/muster/gitleaks.toml')
 [ $# -gt 0 ] || set -- .
 for p in "$@"; do [ -e "$p" ] || { echo "glossary.test.sh: no such path: $p" >&2; exit 2; }; done
@@ -30,7 +33,10 @@ for re in "${RETIRED[@]}"; do
   if grep -n -i -E -- "$re" GLOSSARY.md | grep -v ':_Avoid_: '; then bad=1; fi
 done
 # Words that are retired only under some paths: "<paths, separated by spaces>::<expression>".
-SCOPED=('engine docs/muster docs/surfaces.md docs/review-lenses.md herdr openmausbot scripts hooks pi show multiplexers skills/coordinate AGENTS.md::ledger')
+SCOPED=('engine docs/muster docs/surfaces.md docs/review-lenses.md herdr openmausbot scripts hooks pi show multiplexers skills/coordinate AGENTS.md::ledger'
+  'docs/muster skills/coordinate engine/skills engine/prompts engine/README.md engine/AGENTS.md AGENTS.md::^([^`]*`[^`]*`)*[^`]*(^|[^a-z_$"/.`-])cards?([^a-z_"/. -]|$| ([^f]|f[^i]|fi[^l]|fil[^e]))'
+  'docs/muster skills/coordinate engine/skills engine/prompts engine/README.md engine/AGENTS.md AGENTS.md::^([^`]*`[^`]*`)*[^`]*(^|[^a-z_$"/.`-])backends?([^a-z_"/.-]|$)'
+  'engine/muster engine/prompts engine/skills engine/README.md engine/AGENTS.md docs/muster docs/surfaces.md skills/coordinate AGENTS.md README.md::(^|[^a-z_"])boards?([^a-z_"]|$)')
 for entry in "${SCOPED[@]}"; do
   read -r -a paths <<< "${entry%%::*}"; re="${entry#*::}"
   rc=0; git grep -n -I -i -E --untracked -e "$re" -- "${paths[@]}" "${SKIP[@]}" || rc=$?

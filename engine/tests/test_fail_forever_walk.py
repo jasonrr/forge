@@ -1,7 +1,7 @@
 """fail-forever walk: when an outside command never works, is the human told?
 
 Each probe makes one outside command fail on every call, then runs muster's own pass 10 times in standalone muster (the
-files backend, no chat channel). It then asks two things:
+the data dir, no chat channel). It then asks two things:
 
 1. the human can see it: the picture `muster status --json` prints (status.snapshot) has a request, a blocked row or a
    run problem that names the failure; and
@@ -26,7 +26,7 @@ What each probe saw, in 10 passes:
 - herdr-core removal: the removal fails once. The quiet clock then starts again, so it is tried again about each 30 min.
   Each failure is only logged.
 - orphan, open-agent: the state check tells each once, as a run problem in the run's records (status's problems list).
-  The orphan has no run.json and the open agent's run card is archived, so status has no run row for either.
+  The orphan has no run.json and the open agent's run is archived, so status has no run row for either.
 
 | probe                                   | result | issue                                     |
 |-----------------------------------------|--------|-------------------------------------------|
@@ -305,14 +305,14 @@ def test_orphan_notice_in_standalone(orphan):
 
 @pytest.fixture
 def open_agent(pipe, monkeypatch):
-    """A run at work whose run card the human archives by hand while its coder still works."""
+    """A run at work whose run the human archives by hand while its coder still works."""
     from tests.test_pipeline_loop import agents
 
     agents(pipe, "working")
     at(pipe["card"], "working")
     states.move(pipe["card"], "gone", {"status": "archived"}, ["set_blocked"])
     if states.check(pipe["card"], 0, confirm=False)[0] != "gone":
-        raise RuntimeError("the setup did not archive the run card")
+        raise RuntimeError("the setup did not archive the run")
     monkeypatch.setattr(states, "notify", REAL_NOTIFY)
     return pipe
 

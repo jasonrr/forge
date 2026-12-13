@@ -1,4 +1,4 @@
-"""No code reads the run card of a Sandboxed run (docs/decisions/2026-12-12-one-run-record-no-cards.md, pull request 2)."""
+"""No code reads the old card of a Sandboxed run (docs/decisions/2026-12-12-one-run-record-no-cards.md, pull request 2)."""
 import importlib
 import importlib.util
 import inspect
@@ -102,7 +102,7 @@ def test_a_cleanup_warning_is_a_request():
 
 
 def test_cleanup_reads_the_stored_state_and_has_no_issue_worktree_part():
-    """Pull request 2 of docs/decisions/2026-12-12-one-run-record-no-cards.md: cleanup reads no run card (point 5), and
+    """Pull request 2 of docs/decisions/2026-12-12-one-run-record-no-cards.md: cleanup reads no old card (point 5), and
     the part that only an issue worktree reached is deleted (point 9)."""
     assert not has("cleanup", "run_card_status", "intake_link", "closure", "card_of", "run_card_of", "retire")
     code = source("cleanup")

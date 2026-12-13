@@ -15,7 +15,7 @@ def folder():
 
 def left(card):
     """The card file an older muster left for this id, from any folder under cards/ (the setting that named the folder
-    is gone), as the board saved it; None when there is none, when the id has another shape, or when the file is no
+    is gone), as the old muster saved it; None when there is none, when the id has another shape, or when the file is no
     JSON object. Raises OSError when cards/, a folder under it or the file exists and cannot be read: the source stays,
     and the carry tries again at the next flush."""
     if not ID.fullmatch(card):
@@ -35,8 +35,8 @@ def left(card):
 
 
 def all_left():
-    """Every old card file that is not archived, from every folder under cards/, oldest first: what the board listed.
-    A file that cannot be read, is no JSON object or has no number for created_at is skipped, as the board skipped it."""
+    """Every old card file that is not archived, from every folder under cards/, oldest first.
+    A file that cannot be read, is no JSON object or has no number for created_at is skipped."""
     found = []
     for path in folder().glob("*/*.json"):
         try:
@@ -51,7 +51,7 @@ def all_left():
 
 
 def review_key(key):
-    """(run card, commit, cycle or None) of a review card's key `review:<run card>:<commit>[:<cycle>]`, else None."""
+    """(run id, commit, cycle or None) of an old review's key `review:<run id>:<commit>[:<cycle>]`, else None."""
     parts = (key or "").split(":")
     return (parts[1], parts[2], parts[3] if len(parts) == 4 else None) if parts[0] == "review" and len(parts) in (3, 4) else None
 
@@ -60,8 +60,8 @@ CARRIED = "cards-carried"  # <data dir>/cards-carried: carry() ran
 
 
 def carry():
-    """Once for a data dir, when muster stops reading these cards: a blocked Activate card becomes run.json "activation",
-    and the newest live review card of a run that is not gone becomes run.json "review_due". Only a run with a run.json
+    """Once for a data dir, when muster stops reading these cards: a blocked old activation becomes run.json "activation",
+    and the newest live old review of a run that is not gone becomes run.json "review_due". Only a run with a run.json
     (a Full access run too), and only a key the run does not have yet. Then the marker is written and the folder is
     never read for this again. A busy run: no marker, and the next flush tries again. A cleanup warning needs no carry:
     the cleanup pass makes the request of a warning that stands."""
@@ -71,7 +71,7 @@ def carry():
     if marker.exists():
         return
     live = all_left()
-    found = {}  # (run card, key of run.json): its value. live is oldest first, so the newest card wins
+    found = {}  # (run id, key of run.json): its value. live is oldest first, so the newest card wins
     for c in live:
         key = c.get("key") or ""
         parts, review = key.split(":"), review_key(key)

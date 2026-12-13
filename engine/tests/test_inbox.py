@@ -229,7 +229,7 @@ def test_a_start_needed_record_whose_issue_a_live_run_names_is_not_listed(home, 
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
 
 
-def test_a_revised_review_card_is_a_review_until_its_head_has_a_request(home, capsys):
+def test_a_revised_run_is_a_review_until_its_head_has_a_request(home, capsys):
     stored.make("t_1", {"review_due": {"head": "abc123", "cycle": None}})
     reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
     assert [{k: r[k] for k in ("kind", "run_card", "head", "card")} for r in reviews] == [

@@ -21,7 +21,7 @@ def sh(*argv):
 
 @pytest.fixture
 def tree(board, tmp_path, monkeypatch):  # noqa: F811
-    """A real clone with a linked worktree on feat/x; git runs for real, origin and hermes are the board's."""
+    """A real clone with a linked worktree on feat/x; git runs for real, origin and hermes are the fake's."""
     fake = core.run
 
     def run(argv, env=None, **kw):
@@ -137,7 +137,7 @@ def test_flush_leaves_it_alone(board, tree, monkeypatch):
 
 
 def test_cli(board, tree, capsys, monkeypatch):
-    monkeypatch.setattr("muster.config.load_file", lambda: None)  # the board's settings stay
+    monkeypatch.setattr("muster.config.load_file", lambda: None)  # the loaded settings stay
     assert cli.standalone(["track", "--cwd", str(tree["wt"])]) == 0
     assert capsys.readouterr().out.strip() == board["made"][-1]
     assert cli.standalone(["track", "--cwd", "/nonexistent"]) == 0

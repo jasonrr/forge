@@ -7,8 +7,8 @@ This page shows how a piece of work moves through muster's code. The [README](..
 ## The path of one run
 
 1. **Approved work.** There are two routes in:
-   - **Issue route:** the human labels a GitHub issue. `tick` reads the label event and checks who applied it (`intake.approve`). It then creates one card for that event (`intake.intake`). A bug starts a bug run; any other issue gets a "design needed" row; when the agent kind cannot be shut in, the issue gets a "start needed" row (`intake/<card>/start-needed.json`) and nothing starts.
-   - **Ad-hoc route:** the coordinator agent runs `muster launch` with a brief. That creates a card keyed `run:<repo>:<branch>` (`adhoc.launch_run`).
+   - **Issue route:** the human labels a GitHub issue. `tick` reads the label event and checks who applied it (`intake.approve`). It then draws one id for that event, which the event's intake records keep (`intake.intake`, `intake.event_record`). A bug starts a bug run; any other issue gets a "design needed" row; when the agent kind cannot be shut in, the issue gets a "start needed" row (`intake/<card>/start-needed.json`) and nothing starts.
+   - **Ad-hoc route:** the coordinator agent runs `muster launch` with a brief. The engine draws the run's id under `runs/launch.lock` (`adhoc.launch_run`, `runs.new_id`).
 2. **Agent launch.** Every run that `muster launch` starts is Sandboxed and has a run record (`runs/<card>/run.json`); a Full access run has a `run.json` too, made by `muster track`. The launch calls the launch engine, `launcher.ensure`. It creates a trusted worktree on the run's multiplexer (herdr TUI, Orca or herdr-core), opens a terminal, starts Claude with no task, and sends the brief as the first prompt. Each step is recorded before it runs, so `muster recover <card>` resumes the launch where it stopped (`intake.recover`).
 3. **Agent events.** The pane's Claude Code hooks run `muster hook <event>` (`events.hook`), with the events `notification`, `prompt`, `session-end`, `stop`, `permission` and `ask`; a run's pane passes `--card`, which goes to `adhoc.hook`. Every event is saved to the run's outbox first (`runs.enqueue`), then delivered in order (`runs.drain`). A run's events go through `adhoc.deliver`. `flush` (`runs.flush`) retries anything a hook could not deliver, and notices hooks that never ran (`adhoc.reconcile`).
 4. **Human decisions.** When the agent asks a question or needs approval, the hook records a request in `muster.decisions` (`bridge` waits on permission prompts). Home, web Home and `muster decisions list` show the request, and the human's answer comes back through `muster decisions answer` (`inbox`). A finished build gets the coordinator's recommendation (`muster recommend`). The human's tap carries it out (`decisions.execute`).
@@ -49,7 +49,7 @@ service this machine serves on loopback.
 | CLI / timer | `muster <command>`: your timer runs `tick`, `flush` and `cleanup`; the coordinator agent runs `launch`, `recover`, `recommend` and `open` | `cli.SUBCOMMANDS` | `intake`, `adhoc`, `runs`, `cleanup`, `decisions` |
 | Pane hook | Claude Code in the agent's pane runs `muster hook <event>`. | `events.hook` → `adhoc.hook` with `--card` | `events`, `adhoc`, `runs`, `bridge`, `progress`, `launcher.prompt_seen` |
 
-The two processes share no memory. They communicate only through files under `<data dir>` (`~/.muster/data`, or `$MUSTER_HOME/data`), and through the board.
+The two processes share no memory. They communicate only through files under `<data dir>` (`~/.muster/data`, or `$MUSTER_HOME/data`).
 
 ## Module map
 
@@ -57,10 +57,10 @@ The two processes share no memory. They communicate only through files under `<d
 |---|---|
 | `cli` | The `muster` subcommands and which module runs each |
 | `config` | Settings, their validation, the prompt files, and `data_dir()` |
-| `core` | Shared plumbing: the files muster writes, the data paths, the one subprocess seam (`run`, which tests replace), `kanban()`, the environment, and `save_json` |
-| `cards` | What is left of the board cards about a run: `carry`, the one-time copy of an older muster's cards into the run's record, and `status`, a card's status |
+| `core` | Shared plumbing: the files muster writes, the data paths, the one subprocess seam (`run`, which tests replace), the environment, and `save_json` |
+| `carries` | The one-time reads of the card files an older muster left: `carry` (into the runs' records), `left` and `all_left` |
 | `launcher` | The launch engine every run uses: the launch record (`plan`), `ensure` and its worktree, tab, agent and prompt steps, the launch lock, the prompt-seen evidence, and launch-failure reporting and `recoverable` |
-| `intake` | The issue route: approval rules, the card, `intake` and `tick`, the "design needed" and "start needed" records, plus `recover`, which dispatches `muster recover` |
+| `intake` | The issue route: approval rules, the id of a label event, `intake` and `tick`, the "design needed" and "start needed" records, plus `recover`, which dispatches `muster recover` |
 | `adhoc` | The ad-hoc route: `launch_run`, `recover`, its `hook --card`, and what its events mean (`deliver`, `reconcile`, `verify`, `complete`) |
 | `roles` | What each role may touch: the contracts (`ROLES`) and one run's filled-in paths (`resolve`) |
 | `sandbox` | One command inside a role's wall, under `srt`: the verify command and `role_prepare` |
@@ -75,29 +75,28 @@ The two processes share no memory. They communicate only through files under `<d
 | `sendback` | What became of a send-back: delivered or not, at which commit, and whether its revision is pending, working or blocked |
 | `states` | The table of a Sandboxed run's states and moves, and the check that tells the human when a run's records do not fit its stored state or nobody acts |
 | `cleanup` | Close finished workspaces, after backing up unsaved work (Git preservation lives here) |
-| `files_backend` | The board on files: one JSON file per card |
 | `inbox` | `muster decisions list\|show\|answer`, `muster card`, and the sweep `flush` runs |
 | `claude`, `codex`, `pi`, `omp` | One adapter per agent kind (`core.adapter`): launch arguments, hook settings, a role's environment, the checks before a role starts, the multiplexers a role runs on, and how its events arrive; `claude` also parses every kind's hook payloads |
 
 **Release.** `release.py` is what happens to a repo after a pull request is ready, when its settings ask for it. A
 role judges, code acts. `flush` calls `release.tick`, which holds one lock and runs its passes in turn: `merges`
-(by-itself merges, and cards waiting for checks), `releases` (enroll merged changes, ask, move the deploy branch),
+(by-itself merges, and pull requests waiting for checks), `releases` (enroll merged changes, ask, move the deploy branch),
 `rollbacks` (revert a release that is not live, or hand it to a debugger) and `deploys` (follow the deploy run, then
 the live check). It keeps one record per repo, saved around each act so a crash is replayed. See
 [setup](setup.md#merge-release-and-the-live-check).
 
 ## One store
 
-muster keeps its records in files under `<data dir>`. `core.kanban()` calls `files_backend.py`, settings come from `<home>/config.toml`, and `inbox.py` lists and answers requests. `inbox.sweep` runs from `muster flush`. The design is in [`docs/decisions/2026-11-21-standalone-muster.md`](../decisions/2026-11-21-standalone-muster.md).
+muster keeps its records in files under `<data dir>`. settings come from `<home>/config.toml`, and `inbox.py` lists and answers requests. `inbox.sweep` runs from `muster flush`. The design is in [`docs/decisions/2026-11-21-standalone-muster.md`](../decisions/2026-11-21-standalone-muster.md).
 
 ## Where durable state lives
 
 | Path | Written by | Holds |
 |---|---|---|
-| board (`board` setting): `<data dir>/cards/<board>/` | `intake`, `adhoc`, `events`, `runs`, `decisions` | One card per run, made for its id and archived when the run is gone. Old cards of other kinds (wait, review, Activate) and card comments such as the links are read by nothing but the one-time carry |
+| `<data dir>/cards/<folder>/` | `carries` | The card files an older muster left: read once by the carries, written by nothing |
 | `<data dir>/intake/<card>/` | `intake`, `launcher` | `needed.json` (a "design needed" record), `start-needed.json` (a "start needed" record) and `started.json` (a bug run's). An old record can still be on disk: `launch.json` (an issue run's launch record, with its `multiplexer`) and `held.json` (a held duplicate); nothing writes them now |
 | `<data dir>/runs/<card>/` | `runs`, `adhoc`, `events`, `progress` | `outbox/` and `lock` for every run. Every run has `run.json` (its launch record is `run.json`'s `launch`). A run that `muster launch` starts also has `brief.md`, `caller-brief.md`, `settings.json`, `launch.lock` and `prompt-seen.jsonl`; a Full access run has none of them. Every run has `activity/`. A pipeline run's steps record is `run.json`'s `"pipeline_state"`, and its state is `run.json`'s `"state"`, changed only by `states.move` |
-| `<git dir>/muster-card.json`, `muster-brief.md`, `muster-launch-owner.json` | `intake`, `launcher`, `track` | A run worktree's link to its card (it carries `multiplexer`; for a Full access run it is the run's link, made by `muster track`), the audit copy of its brief, and which launch owns the checkout |
+| `<git dir>/muster-card.json`, `muster-brief.md`, `muster-launch-owner.json` | `intake`, `launcher`, `track` | A run worktree's link to its run (it carries `multiplexer`; for a Full access run it is the run's link, made by `muster track`), the audit copy of its brief, and which launch owns the checkout |
 | `<data dir>/runs/<card>/sessions/*.json`, `pr.json` | `track` | A Full access run only: one file per agent session (`state`, `at`, `agent`, `address`, `ask`, `gone`) and the last read of its pull request |
 | `<data dir>/decisions/` | `decisions`, `bridge` | One request per file; finished requests move to `archive/` |
 | `<data dir>/workspaces/`, `<data dir>/backups/cleanup/` | `cleanup` | Analysis workspaces muster opened (each with its `multiplexer`), and backups made before cleanup |
@@ -107,5 +106,5 @@ muster keeps its records in files under `<data dir>`. `core.kanban()` calls `fil
 
 - **Issue start:** `intake.tick` → `intake.intake`, which starts a bug run (`adhoc.launch_run`) or writes a "design needed" or "start needed" record. The timer's output says which step failed.
 - **Ad-hoc launch:** `adhoc.launch` → `adhoc.launch_run` → `adhoc.relaunch` → `launcher.ensure`. Its record is `<data dir>/runs/<card>/run.json`.
-- **Recovery:** `intake.recover` takes the tick lock, then routes the card. A card with `run.json` goes to `adhoc.recover`, which resumes through `launcher.ensure` from the step the record names. A card with no run record is refused.
+- **Recovery:** `intake.recover` takes the tick lock, then routes the id. An id with `run.json` goes to `adhoc.recover`, which resumes through `launcher.ensure` from the step the record names. An id with no run record is refused.
 - **One hook:** `adhoc.hook` (`events.hook` without `--card`) saves the event to `runs/<card>/outbox/`, then calls `runs.drain`. A delivered event is removed from `outbox/`, and `<data dir>/logs/runs.log` records every delivery and failure. A failed `stop` with a newer `prompt` behind it is dropped, because the agent works again. If an event is stuck, look at the entry left in `outbox/`: its `error` field says why.

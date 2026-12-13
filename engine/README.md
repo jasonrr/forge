@@ -39,7 +39,7 @@ are in [Codex, pi and omp](../docs/muster/setup.md#codex-pi-and-omp).
 
 1. **You start it:** label a GitHub issue (`agent-ready` by default), or ask your coordinator agent for the work.
 2. **Muster launches it:** a new git worktree and a terminal pane (herdr TUI, Orca or the Herdr app), Claude Code with a brief, and a run record
-   (its id comes from a card on Muster's board).
+   (the engine makes its id).
 3. **The agent asks you:** questions and permission prompts arrive in Home, web Home and `muster decisions list`. A feature starts from a design you approved with your coordinator.
 4. **It opens one pull request.** The coordinator agent reviews it and recommends merge or send-back.
 5. **You decide:** Merge, send feedback to the agent, or leave it open.
@@ -71,7 +71,7 @@ GitHub issue. Tell your coordinator agent what you want and in which repository:
 > Start a muster run in ~/Code/app: add a `--json` flag to `app export`. Keep the text output as it is.
 
 The coordinator agent writes your request into a brief and launches the run. A new branch (`feat/…`,
-`fix/…`, `chore/…` or `deps/…`), worktree and pane open, and the coordinator agent tells you the run's card id. Questions
+`fix/…`, `chore/…` or `deps/…`), worktree and pane open, and the coordinator agent tells you the run's id. Questions
 and permission prompts arrive as for any run.
 
 A request that starts a run needs something written: a plan, an approved design, a bug report, or a brief with `--role coder --verify <command>` or `--role debugger`. A brief with no `--role` is refused. You review one pull request into the
@@ -82,7 +82,7 @@ Command and flags: [`muster launch`](../docs/muster/reference.md#ad-hoc-runs).
 ### Research without a pull request
 
 Ask your coordinator agent for research or analysis in a terminal pane (herdr TUI, Orca or the Herdr app), and it opens an analysis workspace. No
-card tracks it, and cleanup closes it once it has been quiet for 30 minutes, without deleting any file.
+run tracks it, and cleanup closes it once it has been quiet for 30 minutes, without deleting any file.
 See [analysis workspaces](../docs/muster/reference.md#analysis-workspaces).
 
 ## From another harness
@@ -146,7 +146,7 @@ Full list of what Muster reads, writes and registers: [security and disclosure](
 ## Documentation
 
 - [Setup](../docs/muster/setup.md): requirements, install, every setting.
-- [Reference](../docs/muster/reference.md): commands, run details, cards, recovery, cleanup, prompts, security.
+- [Reference](../docs/muster/reference.md): commands, run details, run ids, recovery, cleanup, prompts, security.
 
 ## Development
 

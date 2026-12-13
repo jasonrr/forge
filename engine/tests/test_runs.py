@@ -315,7 +315,7 @@ def test_an_old_pull_request_of_a_reused_branch_name_does_not_hold_the_idle_page
 
 
 def test_an_archived_runs_ended_pull_request_keeps_its_revision_clock(board, run1):
-    """The clock file of a sent-back run says that its agent was nudged: an archived run card keeps it."""
+    """The clock file of a sent-back run says that its agent was nudged: an archived run keeps it."""
     stored.put(CARD, "gone")
     clock = {"request": "d1", "seq": 1, "since": 1, "nudged": True, "delivered": True, "paged": False}
     core.save_json(run1 / "idle.json", clock)
@@ -793,7 +793,7 @@ def test_core_recover_dispatches_to_runs(board, run1, monkeypatch):
     seen = []
     monkeypatch.setattr(adhoc, "recover", lambda card, resend, adopt, state=None: seen.append((card, resend, adopt)) or 0)
     assert intake.recover(argparse.Namespace(card=CARD, resend=True, adopt=False)) == 0
-    (runs.run_dir("t_issue") / "outbox").mkdir(parents=True)  # an issue card's hook outbox is not a run
+    (runs.run_dir("t_issue") / "outbox").mkdir(parents=True)  # an intake record's hook outbox is not a run
     assert intake.recover(argparse.Namespace(card="t_issue", resend=False, adopt=False)) == 1  # no run.json: nothing to resume
     assert seen == [(CARD, True, False)]
 

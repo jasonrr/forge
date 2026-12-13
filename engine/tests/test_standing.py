@@ -1,4 +1,4 @@
-"""states.standing gives what the run card's status gave, for every mix the old table allowed
+"""states.standing gives what the old card's status gave, for every mix the old table allowed
 (docs/decisions/2026-12-12-one-run-record-no-cards.md, point 5)."""
 import itertools
 

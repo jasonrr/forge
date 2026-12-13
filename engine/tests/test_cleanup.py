@@ -279,7 +279,7 @@ def as_run(world, branch="fix/cleanup-thing", workspace="wZ"):
 
 
 def standing(world, name, run_card="t_1"):
-    """Make the run a Sandboxed run (a role) whose stored state is `name`: states.standing reads it, not the run card."""
+    """Make the run a Sandboxed run (a role) whose stored state is `name`: states.standing reads it, not the run's old card."""
     path = runs.run_dir(run_card) / "run.json"
     core.save_json(path, {**json.loads(path.read_text()), "role": "coder"})
     stored.put(run_card, name)

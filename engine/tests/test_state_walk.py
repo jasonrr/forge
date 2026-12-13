@@ -271,7 +271,7 @@ def test_asking_to_stopped(br):
 
 
 def clean_finish(p):
-    """Every step passes: the pull request is read back and the run card completes (a human-mode run)."""
+    """Every step passes: the pull request is read back and the run completes (a human-mode run)."""
     to_conclude(p)
     p["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None))
     settle(p)
@@ -637,7 +637,7 @@ def test_an_undelivered_nudge_asks_the_human_and_ends_no_revision(ship, tmp_path
 
 
 def blocked_revision(p, tmp_path, monkeypatch):
-    """A sent-back role that ended its turn blocked: its run card stays done, a wait asks the human."""
+    """A sent-back role that ended its turn blocked: its run stays done, a wait asks the human."""
     from pathlib import Path
 
     sent_back_run(p, tmp_path)

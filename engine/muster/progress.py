@@ -162,7 +162,7 @@ def ago(t, now):
 
 def state(run_card, now, waits, archived, got=None):
     """(key, text, final) for the run's message, in human terms: what is happening and whether it needs the human.
-    `waits`: (created_at, what) of each open request the human must answer (needs). `archived`: the run card reads
+    `waits`: (created_at, what) of each open request the human must answer (needs). `archived`: the run reads
     archived (True), or not. `got`: the state table's answer for the run. The
     first match wins: a decision the human owes outranks everything but the run's end. A run the table does not place
     says only an open request, else that it has no stored state."""

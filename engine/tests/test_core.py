@@ -1,4 +1,4 @@
-"""core: the approver's newest agent-ready label → one run card on the muster board → one herdr pane."""
+"""core: the approver's newest agent-ready label → one run id → one herdr pane."""
 
 import argparse
 import fcntl

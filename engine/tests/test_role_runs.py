@@ -211,7 +211,7 @@ def test_a_role_runs_stop_hook_saves_the_event_and_delivers_nothing(board, run1,
 @pytest.fixture
 def coder(board, run1, srt, monkeypatch, tmp_path):
     """A launched coder run whose worktree is a real folder. Publish steps are recorded, not run; muster's git on
-    the role worktree (publish.git_of) answers from the board's state."""
+    the role worktree (publish.git_of) answers from the fake's state."""
     tree = tmp_path / "wt"
     tree.mkdir()
     run = {**RUN, "worktree": str(tree), "state": {"name": "working", "since": time.time(), "count": 0, "next": None}, "carried": True}
