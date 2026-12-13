@@ -95,3 +95,4 @@ None.
 - T2 commit f97dd62, 323002f — deviation: the review found that the test of two calls for the same head was missing, and it was added; the tests of a closed wait read the archive of the requests too — not fixed: none
 - T3 commit f3191a5, 3fb7b1f — deviation: `bridge.wait` keeps its parameter `directory`, which its pin file uses; `runs.multiplexer_block` imports `decisions` inside the function. The request of a question still has the field `wait`, always None, and two places copy it — not fixed: none
 - T4 commit 9f3fcc4, da751a0 — deviation: the old test of a blocked wait card tests a wait now; a stub of `status.cards` in `tests/test_status.py` takes `comments` — not fixed: none
+- T5 commit fe28958, f33ddd3 — deviation: `test_a_marker_file_alone_is_no_wait` calls `adhoc.reconcile` and not the flush, because the flush carries the file now; one changed assert named the wrong run and was corrected — not fixed: none
