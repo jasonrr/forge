@@ -30,7 +30,7 @@ def test_a_blocked_activate_card_becomes_the_runs_activation(home):  # noqa: F81
     act = activation()
     assert (act["kind"], act["head"], act["title"], act["text"]) == ("steps", "h1", "muster-activate:t_1:h1", text)
     row = next(r for r in inbox.blocked([]) if r["card"] == "t_1:activation")
-    assert row["reason"] == text.replace("\n", "\n", 1)  # url is None: the text is shown as it is
+    assert row["reason"] == text  # url is None: the text is shown as it is
 
 
 def test_an_activation_unknown_text_is_kind_unknown_and_a_full_access_run_is_carried(home):  # noqa: F811
@@ -98,3 +98,31 @@ def test_a_busy_run_keeps_the_carry_for_the_next_flush(home, monkeypatch):  # no
     assert not (config.data_dir() / cards.CARRIED).exists() and activation() is None
     cards.carry()
     assert (config.data_dir() / cards.CARRIED).exists() and activation()["head"] == "h1"
+
+
+def test_a_second_try_brings_back_no_review_that_ended_meanwhile(home, monkeypatch):  # noqa: F811
+    stored.make("t_1", {})
+    stored.make("t_2", {})
+    card("review:t_1:h1")
+    card("review:t_2:h1")
+    lock = states.lock
+
+    def busy(run_card, wait=0):
+        if run_card == "t_2":
+            raise launcher.LaunchFailure("busy", "busy")
+        return lock(run_card, wait)
+
+    with monkeypatch.context() as m:
+        m.setattr(states, "lock", busy)
+        cards.carry()
+    states.end_due("t_1")  # its card is not archived yet
+    cards.carry()
+    assert runs.load("t_1")["review_due"] is None and runs.load("t_2")["review_due"]["head"] == "h1"
+
+
+def test_a_run_record_that_is_no_json_does_not_hold_the_carry(home):  # noqa: F811
+    (runs.run_dir("t_1")).mkdir(parents=True)
+    (runs.run_dir("t_1") / "run.json").write_text("{")
+    card("review:t_1:h1")
+    cards.carry()
+    assert (config.data_dir() / cards.CARRIED).exists()

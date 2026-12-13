@@ -92,7 +92,7 @@ def carry():
     """Once for a data dir, when muster stops reading these cards: a blocked Activate card becomes run.json "activation",
     and the newest live review card of a run that is not gone becomes run.json "review_due". Only a run with a run.json
     (a Full access run too), and only a key the run does not have yet. Then the marker is written and the board is never
-    read for this again. A board or a run that cannot be read: no marker, and the next flush tries again. A cleanup
+    read for this again. A board that cannot be read or a busy run: no marker, and the next flush tries again. A cleanup
     warning needs no carry: the cleanup pass makes the request of a warning that stands."""
     from . import launcher, runs, states
     from . import status as board  # lazy; renamed, status() is a function here
@@ -104,30 +104,30 @@ def carry():
         live = board.cards()
     except (sqlite3.Error, core.CommandError, OSError, ValueError):
         return
-    done = True
+    found = {}  # (run card, key of run.json): its value. live is oldest first, so the newest card wins
     for c in live:
         key = c.get("key") or ""
         parts, review = key.split(":"), review_key(key)
         if key.startswith("muster-activate:") and len(parts) == 3 and c.get("status") == "blocked":
-            run_card, name = parts[1], "activation"
             reason = c["comments"][-1]["body"] if c.get("comments") else ""
-            value = {"kind": "unknown" if reason.startswith("Activation unknown") else "steps", "text": reason,
-                     "url": None, "head": parts[2], "title": c.get("title") or "", "at": time.time()}
+            found[parts[1], "activation"] = {
+                "kind": "unknown" if reason.startswith("Activation unknown") else "steps", "text": reason, "url": None,
+                "head": parts[2], "title": c.get("title") or "", "at": time.time()}
         elif review:
-            run_card, name = review[0], "review_due"
-            value = {"head": review[1], "cycle": int(review[2]) if (review[2] or "").isdigit() else None}
-        else:
-            continue
+            cycle = review[2] or ""
+            found[review[0], "review_due"] = {"head": review[1], "cycle": int(cycle) if cycle.isdigit() else None}
+    done = True
+    for (run_card, name), value in found.items():
         if not (runs.run_dir(run_card) / "run.json").is_file():
             continue
         try:
             with states.lock(run_card):
-                if name == "review_due" and states.standing(run_card) == "gone":
-                    continue
-                # live is oldest first: the newest review wins; an activation the run has is kept
-                if name == "review_due" or not runs.load(run_card).get(name):
+                # a key the run has, also one that ended (None), is newer than the card: a second try brings nothing back
+                if name not in runs.load(run_card) and not (name == "review_due" and states.standing(run_card) == "gone"):
                     states.keep(run_card, name, value)
-        except (launcher.LaunchFailure, OSError, ValueError):
+        except ValueError:
+            continue  # a run.json that is no JSON: no later try reads it either
+        except (launcher.LaunchFailure, OSError):
             done = False
     if done:
         marker.write_text("")
