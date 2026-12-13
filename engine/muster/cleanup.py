@@ -1,5 +1,5 @@
 """cleanup: close a workspace muster opened, once its work is finished and every pane has been quiet
-for 30 minutes; warn the human about one left with unsaved work.
+for 30 minutes; warn the human about one left with unsaved work, unless its run is live.
 
 Cron runs it every five minutes. Every workspace with a durable owner record is covered:
 
@@ -141,6 +141,7 @@ KEPT = "Kept. Cleanup will not ask about this workspace again while it has unsav
 REMOVING = ("The run is archived. When nothing runs in the workspace any more, cleanup backs up the unsaved work and removes "
             "it. The branch is kept.")
 CHANGED, GONE = "The workspace changed.", "The workspace is gone."  # why a warning's open request ends
+LIVE = "Not removed: the run is live again."
 clock = time.time
 
 
@@ -663,9 +664,15 @@ def given(warned, key, dry, make):
     return False
 
 
+def live(run_card):
+    """Whether the run goes on or waits for a person (states.standing): cleanup never offers it for removal."""
+    return bool(run_card) and states.standing(run_card) in ("active", "blocked")
+
+
 def answered(rid):
     """Act on a cleanup request the person answered. Keep it: the request is done. Back up and remove: the run is
     archived as `muster archive` does it (inbox.end_run), and the next pass backs up the work and removes the worktree.
+    A run that is live again is not archived: the request ends as stale.
     A refused archive leaves the request answered, its outcome says why, and the next pass tries again. Safe to repeat:
     inbox.answer calls it at once, and each pass calls it for a request still answered. The request as it is now."""
     from . import inbox  # lazy: only this needs it
@@ -675,6 +682,8 @@ def answered(rid):
         return req
     if (req.get("answer") or {}).get("action") != "remove":
         return decisions.transition(rid, ("answered",), "done", outcome=KEPT)[0]
+    if live(req["run_card"]):
+        return decisions.transition(rid, ("answered",), "stale", outcome=LIVE)[0]
     why = inbox.end_run(req["run_card"])
     if why:
         return decisions.transition(rid, ("answered",), "answered",  # another caller may have ended it meanwhile
@@ -729,6 +738,10 @@ def step(target, state, dry):
     name, key, check = target["name"], target["key"], target["check"]
     old, new, warned = state
     now = clock()
+    alive = live(target.get("run_card"))
+    held = warned.get(key, {})
+    if alive and held and not held.get("overdue") and not kept(held) and not dry:
+        forget(name, key, warned)  # before the check: a busy pane ends that early
     try:
         fingerprint, warning, gate = check(now)
     except NotReady as why:
@@ -765,6 +778,9 @@ def step(target, state, dry):
     if warning:
         reason, signature = warning
         if stays:
+            return False
+        if alive:  # it keeps the worktree and asks no one
+            say(f"{name}: kept, {reason}; its run is live")
             return False
         if sent(warned, key, signature):
             return given(warned, key, dry, lambda: ask(target["link"], reason, signature, target.get("run_card")))

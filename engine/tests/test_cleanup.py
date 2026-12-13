@@ -591,9 +591,103 @@ def test_keep_it_ends_the_request_and_a_changed_worktree_asks_nothing_new(world)
     assert decisions.load(req["id"])["status"] == "done"
 
 
+def launched(world, name):
+    """standing(), for a run whose agent started: the records of working and asking say so."""
+    path = runs.run_dir("t_1") / "run.json"
+    core.save_json(path, {**json.loads(path.read_text()), "launched": True})
+    standing(world, name)
+
+
+@pytest.mark.parametrize("state", ["asking", "working", "launch-failed"])  # waits for a person, active, blocked
+def test_a_live_runs_unsaved_work_is_kept_and_asks_no_one(world, state):
+    launched(world, state)
+    if state == "launch-failed":
+        stored.block("t_1", "capability")
+    if state == "asking":
+        stored.wait("t_1")
+        decisions.create("question", "t_1", choices=[["Retry"]],
+                         questions=[{"text": "?", "header": "h", "multi": False, "options": []}])
+    assert states.standing("t_1") == ("blocked" if state == "launch-failed" else "active")
+    unfinished(world)
+    window(world, runs=12)
+    assert world.cards == {} and cleanup_requests() == [] and saved_warnings() == {} and removes(world) == []
+    stored.block("t_1", None)
+    stored.put("t_1", "finished")  # the run ended: its unsaved work is asked about
+    window(world)
+    assert [r["status"] for r in cleanup_requests()] == ["open"] and removes(world) == []
+
+
+def test_a_run_that_is_live_again_ends_its_cleanup_request(world):
+    launched(world, "finished")
+    unfinished(world)
+    window(world)
+    [card] = world.cards
+    [req] = cleanup_requests()
+    stored.put("t_1", "working")
+    tick(world, 5)
+    assert decisions.load(req["id"])["status"] == "stale" and world.cards[card]["status"] == "archived"
+    window(world)
+    assert [r["id"] for r in cleanup_requests()] == [req["id"]] and saved_warnings() == {} and removes(world) == []
+
+
+def test_a_live_run_with_a_busy_agent_ends_its_cleanup_request(world):
+    launched(world, "finished")
+    unfinished(world)
+    window(world)
+    [req] = cleanup_requests()
+    stored.put("t_1", "working")
+    world.agent_status["wR:p2"] = "working"  # the check stops at the busy pane
+    tick(world, 5)
+    assert decisions.load(req["id"])["status"] == "stale" and saved_warnings() == {}
+
+
+def test_keep_it_holds_while_the_run_is_live_and_after_it_ended_again(world):
+    launched(world, "finished")
+    unfinished(world)
+    window(world)
+    [req] = cleanup_requests()
+    tap(req["id"], "Keep it")
+    stored.put("t_1", "working")
+    window(world)
+    stored.put("t_1", "finished")
+    window(world)
+    assert [r["id"] for r in cleanup_requests()] == [req["id"]]
+
+
+def test_back_up_and_remove_never_archives_a_run_that_is_live_again(world):
+    launched(world, "finished")
+    unfinished(world)
+    window(world)
+    [req] = cleanup_requests()
+    stored.put("t_1", "working")  # no pass ran since: the request is still open
+    got = tap(req["id"], "Back up and remove")
+    assert (got["status"], got["outcome"]) == ("stale", cleanup.LIVE) and states.standing("t_1") == "active"
+
+
+def test_a_refused_back_up_and_remove_is_dropped_when_the_run_is_live_again(world, monkeypatch):
+    launched(world, "finished")
+    unfinished(world)
+    window(world)
+    [req] = cleanup_requests()
+    with monkeypatch.context() as patch:
+        patch.setattr(inbox, "end_run", lambda card: "try again")
+        assert tap(req["id"], "Back up and remove")["status"] == "answered"
+    stored.put("t_1", "working")
+    tick(world, 5)
+    assert decisions.load(req["id"])["status"] == "stale" and states.standing("t_1") == "active"
+
+
+def test_a_live_runs_work_that_cannot_be_preserved_is_kept_after_its_merge(world, monkeypatch):
+    """Nothing but the warning kept this worktree: an index flag shows in neither HEAD nor git status."""
+    launched(world, "working")
+    monkeypatch.setattr(cleanup, "unpreservable", lambda path, rest: "cannot preserve: b.py is marked assume-unchanged")
+    window(world, runs=12)
+    assert cleanup_requests() == [] and removes(world) == []
+
+
 def test_back_up_and_remove_archives_the_run_and_the_next_passes_back_up_and_remove(world):
     real_checkouts(world)
-    standing(world, "working", "t_run1")
+    standing(world, "finished", "t_run1")
     world.pulls[0].update(state="closed", merged_at=None)
     put(world.path, "notes.md", "my work\n")
     window(world)

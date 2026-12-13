@@ -440,7 +440,7 @@ It also archives the review cards of a run that is gone.
 
 A warning is a request in `requests` (kind `cleanup`). Home shows it as a row "Workspace kept in <repository>". Its choices are "Back up and remove" (the run is archived and its open requests end; when nothing runs in the workspace any more, cleanup backs up the unsaved work and removes it; the branch is kept) and "Keep it" (nothing is removed, and cleanup does not ask about this workspace again while it has unsaved work; new unsaved work after the workspace was clean is a new request). Archiving the warning card does nothing.
 
-- *"Workspace kept · unsaved work in <repo>":* unsaved work and no open pull request. Commit, push and
+- *"Workspace kept · unsaved work in <repo>":* unsaved work, no open pull request, and a run that is not live (an active or blocked run is never asked about). Commit, push and
   open a pull request, or answer "Back up and remove". Work that cannot be preserved you resolve first; that warning offers "Keep it" only.
 - *"Work finished · workspace kept in <repo>":* a resolved run's worktree is still there a day later. The
   request names the blocker and the safe next step. It offers "Keep it" only.
