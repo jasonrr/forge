@@ -114,7 +114,7 @@ hidden). The page names `<data dir>/runs/<card>/verify.log`, which holds the com
 `--role debugger`: the agent cannot change the worktree and has no Edit tool (on Claude Code, pi and omp; on Codex the profile alone walls file edits); file writes reach only its
 `scratch` and cache folders. It is finished when
 `root-cause.md` and `repro.sh` exist in the run's `scratch` folder (`<data dir>/runs/<card>/scratch`); the run
-ends with the report's path. No pull request is made. Its worktree and branch stay until you remove them.
+then finishes, and its row does not name the files. No pull request is made. Its worktree and branch stay until you remove them.
 The agent wrote `repro.sh`: read it before you run it.
 
 A role pane's Claude starts with nothing inherited from your terminal: no variable your shell or its rc files export

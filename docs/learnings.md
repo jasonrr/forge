@@ -933,3 +933,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## one-run-record-no-cards-6 (PR #564, 2026-12-13)
 
 - A fake board that raised on a read hid an engine fault: the effect `end_reviews` failed in the release tests, so the move to `merged` stayed cut off and the state check skipped the run; with the card read gone, 9 tests failed on an older gap (a run enrolled after its deploy ended stayed `merged`) → a plan that deletes a card command says which fakes raise on it, and expects the state check to look at more runs after the deletion.
+- A plan that wrote the new sentence of a manual from memory ("`root-cause.md` is in the worktree, the row says it is recorded") → both halves were false, and a deleted card had been the only text that named the file; for each fact a deleted text told, read where the code keeps it and what the row prints before you write the new sentence.
