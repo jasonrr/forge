@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { rowAction, STEP_KINDS } from "./model.js";
 import { actOf, WEB_STEPS } from "../../../home/server.js";
-import { home, herdr, cx, tap } from "./fake-herdr.js";
+import { home, herdr, cx, tap, walk, find, drawing } from "./fake-herdr.js";
 
 const here = { root: "/r/forge", on: null };
 const track = (over = {}) => ({ path: "/w/x", branch: "feat/x", root: "/r/forge", on: null, agents: [], issues: [], merged: false, pr: null, design: null, plan: null, ...over });
@@ -100,6 +100,15 @@ test("the walk, native Home: homeView gives each row its button, and Archive whe
 // Pull request 3 of the design: a step that starts an agent, and Pause, run in the loader core. These run the real main.js on fake-herdr.js.
 const branchIs = (name) => async (_cmd, args) => ({ code: 0, stdout: args.includes("--show-current") ? name + "\n" : "", stderr: "" });
 const caseOf = (name) => CASES.find((x) => x.name === name);
+// A track pane over one track, drawn by the real renderDetail. p.tr: the track as the data has it now. p.el: the last drawing.
+function pane(over = {}) {
+  const v = home({ runs: [], requests: [] }), p = { h: v.h, el: null, opened: [], tr: track({ slug: "x", group: "planned", reason: "waits", requests: [], ...over }) };
+  Object.assign(v.h, { tab: "design", docs: {}, issueInfo: {}, log: [], seq: 0, data: { worktrees: [], drafts: [] }, base: "origin/main", track: () => p.tr });
+  v.h.core.openAgent = async (folder, task) => { p.opened.push([folder, task.skill]); };
+  p.draw = () => walk(p.el = drawing(() => v.h.renderDetail(cx)));
+  p.tap = (id) => { p.draw(); return tap((cx) => find(p.el, id).click({}, cx)); };
+  return p;
+}
 
 test("native Home: a step that starts an agent goes through the loader core's checks, and a refusal is one of Home's warnings", async () => {
   const v = home({ runs: [], requests: [] }), opened = [], empty = v.h.core.homeLanes;
@@ -111,7 +120,7 @@ test("native Home: a step that starts an agent goes through the loader core's ch
   assert.deepEqual(opened, [["/w/x", "start", "codex", true]]); assert.equal(v.h.stepErr ?? null, null);
   herdr.exec = branchIs("feat/other"); // the worktree left the branch that Home showed
   const button = show(caseOf("a track with no agent")).act; await button.go(cx);
-  assert.equal(opened.length, 1); assert.equal(v.h.stepErr, "That worktree is now on feat/other, not on feat/x. Nothing ran. Tap Refresh, then try again.");
+  assert.equal(opened.length, 1); assert.equal(v.h.stepErr, "That worktree is now on feat/other, not on feat/x. Nothing ran. Try again after the next refresh.");
   herdr.exec = branchIs("feat/x"); show(caseOf("a track whose agent works")); // the row that the button was drawn for is gone
   await button.go(cx);
   assert.equal(opened.length, 1); assert.equal(v.h.stepErr, "That row has no step to start now.");
@@ -124,19 +133,19 @@ test("native Home: a step that starts an agent goes through the loader core's ch
   assert.ok(v.draw().some((x) => x.includes("A LINE FOR HOME"))); // drawn with Home's warnings
 });
 
-test("native Home: Pause goes through the loader core's checks, and a refusal is the track pane's message", async () => {
+test("native Home: Pause goes through the loader core's checks, and a refusal is the track pane's line", async () => {
   const v = home({ runs: [], requests: [] }), opened = [], shown = caseOf("a track with no agent").row.item; let now = shown;
   v.h.track = () => now;
   v.h.core.openAgent = async (folder, task, o) => { opened.push([folder, task.skill, o.agent?.key ?? null]); };
   herdr.exec = branchIs("feat/x");
   await v.h.pause(shown, cx, { key: "codex" });
-  assert.deepEqual(opened, [["/w/x", "pause", "codex"]]); assert.equal(v.h.saveMsg, null);
+  assert.deepEqual(opened, [["/w/x", "pause", "codex"]]); assert.equal(v.h.stepErr, null);
   now = { ...shown, run: { card: "t_own", state: "working" } }; // a run took the worktree since the pane was drawn
   await v.h.pause(shown, cx);
-  assert.equal(opened.length, 1); assert.equal(v.h.saveMsg, "That track cannot be paused now.");
+  assert.equal(opened.length, 1); assert.equal(v.h.stepErr, "That track cannot be paused now.");
   now = shown; herdr.exec = branchIs("feat/other");
   await v.h.pause(shown, cx);
-  assert.equal(opened.length, 1); assert.match(v.h.saveMsg, /^That worktree is now on feat\/other, not on feat\/x\./);
+  assert.equal(opened.length, 1); assert.match(v.h.stepErr, /^That worktree is now on feat\/other, not on feat\/x\./);
 });
 
 test("native Home: a step, Pause and Archive use no cx of the tap after an await, so a refusal is drawn", async () => {
@@ -146,10 +155,21 @@ test("native Home: a step, Pause and Archive use no cx of the tap after an await
   v.h.core.loadMuster = async (_on, call) => { await null; call.changed(); return true; }; // as the real read does: it draws after its await
   herdr.exec = branchIs("feat/other");
   await tap((cx) => v.h.homeView().lanes[0].rows[0].act.go(cx)); assert.match(v.h.stepErr, /^That worktree is now on feat\/other/);
-  await tap((cx) => v.h.pause(it, cx)); assert.match(v.h.saveMsg, /^That worktree is now on feat\/other/);
+  v.h.stepErr = null; await tap((cx) => v.h.pause(it, cx)); assert.match(v.h.stepErr, /^That worktree is now on feat\/other/);
   v.h.core.archive = async (_card, { call }) => { await null; call.changed(); return { refused: "NO" }; };
   await tap((cx) => v.h.archive({ card: "t_1" }, null, cx)); await tap((cx) => v.h.archive({ card: "t_1" }, null, cx));
   assert.equal(v.h.archiveErr, "NO");
+});
+
+test("the track pane: a refusal has a line of its own under the tabs, and the next refresh clears it but not a save's message", async () => {
+  const p = pane(); herdr.exec = branchIs("feat/other");
+  await p.tap("rnx"); p.h.saveMsg = "save failed: x"; p.draw();
+  const line = () => walk(find(p.el, "pane-msg"));
+  assert.deepEqual(line(), ["That worktree is now on feat/other, not on feat/x. Nothing ran. Try again after the next refresh.", "save failed: x"]);
+  assert.deepEqual(p.opened, []); assert.equal(p.draw().filter((x) => x === "save failed: x").length, 1); // not on the line of the tabs too
+  p.h.core.loadRepo = async () => ({ ok: false, error: "x" }); // the refresh clears the line at its start, also when it then fails
+  await p.h.refresh(cx); p.draw(); assert.deepEqual(line(), ["save failed: x"]); // a save's message can say that the text is still in the editor
+  p.h.saveMsg = null; p.draw(); assert.equal(find(p.el, "pane-msg"), undefined);
 });
 
 test("native Home: the agent that removes a worktree starts on haiku", async () => {

@@ -129,7 +129,7 @@ export default class Forge extends View {
   refresh(cx) {
     cx.spawn(async (cx) => {
       const seq = ++this.seq; // a newer refresh (or a repo change) supersedes this one: it must not write its data
-      this.refreshing = true;
+      this.refreshing = true; this.stepErr = null; // a stale refusal goes away on the next refresh, as in refreshHome
       try {
         if (!props()?.root && this.here) { // only the key-opened Start overlay and track pane: they resolve the repo from where the person was when they opened them (this.here), then stay put; every other view is pinned to props().root and props().on
           const { cwd, machine } = this.here;
@@ -448,10 +448,10 @@ export default class Forge extends View {
     const tabs = new Set((this.spaceAt(it.run.worktree, on)?.tabs ?? []).map((t) => t.id)), p = panes().find((x) => tabs.has(x.tab) && x.cwd === it.run.worktree);
     return p ? { label: "Open tab", go: () => run("pane.focus", { pane: p.pane }) } : null;
   }
-  // Runs one agent start (act(call): a step or Pause of the loader core) and says its refusal or failure. A second tap for the same worktree (or the same issue,
+  // Runs one agent start (act(call): a step or Pause of the loader core). Its refusal or failure is stepErr: one of Home's warnings, or the track pane's line. A second tap for the same worktree (or the same issue,
   // for a row with none) does nothing while the first one runs: the core reads the engine and git first, and the screen does not change until then.
   // This is no tap memory: it ends with the start. cx.spawn: a tap's own cx ends with the tap (gpui-kit.d.ts, Context), and act awaits.
-  startOnce(it, on, cx, what, say, act) {
+  startOnce(it, on, cx, what, act) {
     const key = `${on ?? ""}:${it.path ?? `${it.root}#${it.needed?.issue}`}`, busy = (this.starting ??= new Set());
     if (busy.has(key)) return;
     busy.add(key);
@@ -460,14 +460,14 @@ export default class Forge extends View {
       try { r = await act(callOf(cx)); }
       catch (e) { r = { refused: `${what} did not start: ${e?.message ?? e}` }; }
       finally { busy.delete(key); }
-      say(r.refused ?? (r.done.bad ? r.done.text : null)); cx.notify();
+      this.stepErr = r.refused ?? (r.done.bad ? r.done.text : null); cx.notify();
     });
   }
   // A step that starts an agent (model.js rowAction: design, remove, agent), as this surface's button. The loader core does it (step in load.js): it reads
   // the engine, checks that the row still offers this step and that the worktree is on the branch shown here, then starts the agent. find(): { lane, row }
-  // as the data has them now. root: the main checkout a removal works from. say(text | null): where a refusal or a failed start is drawn (Home's warnings).
-  agentStep(s, it, find, { root = it.root, on = it.on ?? null, say = (text) => { this.stepErr = text; } } = {}) {
-    const go = (cx, agent = null) => this.startOnce(it, on, cx, "The step", say, (call) =>
+  // as the data has them now. root: the main checkout a removal works from.
+  agentStep(s, it, find, { root = it.root, on = it.on ?? null } = {}) {
+    const go = (cx, agent = null) => this.startOnce(it, on, cx, "The step", (call) =>
       this.core.step(find, { label: s.label, branch: it.branch ?? "", agent, on, root, script: this.devLoopScript(), call, instead: (now, t) => this.removeDialog(now, t, on) }));
     return s.kind === "remove" ? { label: s.label, go } : { label: s.label, pick: { on, track: s.kind === "agent" ? it : null }, go }; // a removal has no agent picker
   }
@@ -494,12 +494,20 @@ export default class Forge extends View {
     return { label: ds.label, pick: null, go: () => this.openStart(null, root, on, { slug: d.slug, design: d.design, plan: d.plan }) };
   }
   // Pause → issue, through the loader core (pause in load.js): it reads the engine, checks the track as the data has it then and its branch, then starts the
-  // pause skill. A refusal or a failed start is the pane's message line.
+  // pause skill.
   pause(tr, cx, agent = null) {
-    return this.startOnce(tr, this.on, cx, "Pause", (text) => { this.saveMsg = text; }, (call) => this.core.pause(() => this.track(), { branch: tr.branch, agent, on: this.on, call }));
+    return this.startOnce(tr, this.on, cx, "Pause", (call) => this.core.pause(() => this.track(), { branch: tr.branch, agent, on: this.on, call }));
   }
 
   // --- shared pieces ---
+  // The track pane's line: a refused or failed agent start (stepErr, until the next refresh) and what a save said (saveMsg). Each text can be long, so it has
+  // the full width and wraps. [] when there is none.
+  paneMsg(t) {
+    if (!this.stepErr && !this.saveMsg) return [];
+    return [v_flex().id("pane-msg").flex_none().px(12).py(6).gap(2).border_b(1).border_color(t.border).text_size(12)
+      .when(this.stepErr, (e) => e.child(div().text_color(t.blocked).child(this.stepErr)))
+      .when(this.saveMsg, (e) => e.child(div().text_color(t.muted).child(this.saveMsg)))];
+  }
   button(t, id, label, fn, primary = false) {
     return div().id(id).px(8).py(3).rounded(6).text_size(11.5).cursor_pointer()
       .bg(primary ? t.foreground : t.raised).text_color(primary ? t.canvas : t.foreground).when(primary, (e) => e.font_semibold())
@@ -792,7 +800,7 @@ export default class Forge extends View {
     }
     const act = rowAction({ key: "track" }, { item: tr }), live = act.step?.kind === "tab"; // a run of the engine owns the worktree (model.js rowAction): no next step, no pause, no second agent. A pane has no lane: any key but "planned"
     const paneRow = () => { const now = this.track(); return now ? { lane: { key: "track" }, row: { item: now } } : null; }; // the track as the data has it after the loader core's read
-    const paneStep = (s) => (s.kind === "focus" ? STEP_TAPS.focus(this, s) : this.agentStep(s, tr, paneRow, { root: this.root, on: this.on, say: (text) => { this.saveMsg = text; } })); // a track with a worktree has the kinds focus, remove and agent; a refusal is the pane's message
+    const paneStep = (s) => (s.kind === "focus" ? STEP_TAPS.focus(this, s) : this.agentStep(s, tr, paneRow, { root: this.root, on: this.on })); // a track with a worktree has the kinds focus, remove and agent
     const color = this.groupColor(t, tr.group), nx = live ? this.runTab(tr, this.on) : paneStep(act.step), gh = this.repoUrl();
     const tabs = [["design", "Design"], ["plan", "Plan"], ["pr", tr.pr ? `PR #${tr.pr.number}${tr.pr.isDraft ? " (draft)" : ""}` : "PR"], ["issues", `Issues (${tr.issues.filter((n) => !this.issueInfo[n]?.pr).length})`]];
     const tabEl = (k, l) => div().id(`t-${k}`).flex_none().px(10).py(7).text_size(12.5).cursor_pointer().border_b(2).border_color(this.tab === k ? t.accent : NONE).text_color(this.tab === k ? t.foreground : t.muted).child(l)
@@ -871,9 +879,9 @@ export default class Forge extends View {
           .child(h_flex().px(8).items_center().gap(8).border_b(1).border_color(t.border)
             .child(h_flex().id("tabs").flex_1().min_w(0).overflow_x_scroll().children(tabs.map(([k, l]) => tabEl(k, l))))
             .child(h_flex().flex_none().items_center().gap(8)
-              .when(this.saveMsg, (e) => e.child(div().text_size(11).text_color(t.muted).child(this.saveMsg)))
               .when(canEdit && !this.editing, (e) => e.child(this.button(t, "edit", "Edit", (cx) => this.edit(cx))))
               .when(this.editing, (e) => e.child(this.button(t, "cancel", "Cancel", (cx) => { this.editing = false; this.editor = null; this.saveMsg = null; this.docs = {}; this.loadDoc(cx); cx.notify(); })).child(this.button(t, "save", "Save", (cx) => cx.spawn((cx) => this.save(cx)), true)))))
+          .children(this.paneMsg(t))
           .child(this.tab === "design" ? doc("design") : this.tab === "plan" ? doc("plan") : this.tab === "pr" ? prTab() : issuesTab()))
         .when(!slim, (el) => el.child(rail)));
   }
