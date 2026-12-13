@@ -1,11 +1,11 @@
-"""adhoc: the ad-hoc route. An ad-hoc herdr coding run gets a run card before it launches. Its waits, its
+"""adhoc: the ad-hoc route. An ad-hoc herdr coding run gets its id before it launches. Its waits, its
 session end and a turn end with a finished pull request are written to the run's records.
 
   launch --cwd <clone> --branch <type>/<name> --title <t> --brief <file> --role coder|debugger [--verify <command>] [--base <branch>] [--model m] [--agent claude|codex|pi|omp]
       [--plan <file> | --design <file> | --bug <file>]   a pipeline run instead of a brief (muster.pipeline)
       [--issue <n>]   the run's pull request closes the issue; --branch may then be left out
       (--base defaults to the repos entry's @base, else origin's default branch, else main)
-      the run card (key run:<repo>:<branch>), then <data dir>/runs/<card>/run.json, then
+      the run's id (runs.new_id), then <data dir>/runs/<card>/run.json, then
       launcher.ensure: a trusted herdr worktree, an agent pane (its own
       --settings carry the hooks) started with no task, then its brief as the first prompt (brief.md
       keeps a copy for audit; run.json's "launch" is the resumable record)
@@ -135,8 +135,8 @@ def completion(pr):
     them for any other run."""
     args = {"status": "done", "event": "complete"}
     if pr["state"] == "MERGED":  # merged is no longer waiting for a review
-        return args, ["set_card", "close_wait"]
-    return {**args, "name": "review", "url": pr["url"], "at": time.time()}, ["set_card", "close_wait", "touch"]
+        return args, ["set_blocked", "close_wait"]
+    return {**args, "name": "review", "url": pr["url"], "at": time.time()}, ["set_blocked", "close_wait", "touch"]
 
 
 def complete(run, pr):
@@ -283,7 +283,7 @@ def deliver(run, entry):
     if standing == "active":
         events.moved(card, ("working",), "asking", {"status": "blocked",
                                                     "text": f"The agent's session ended without a finished pull request: {why}."},
-                     ["set_card"])
+                     ["set_blocked"])
     return card
 
 
@@ -650,7 +650,7 @@ def answer_blocked(run):
         mark_blocked(card, False)
         return
     if req is not None and value == STOP and name in ("asking", "working", "revising"):
-        events.moved(card, ("asking", "working", "revising"), "gone", {"status": "archived"}, ["set_card", "close_wait"])
+        events.moved(card, ("asking", "working", "revising"), "gone", {"status": "archived"}, ["set_blocked", "close_wait"])
         outcome = STOPPED
     elif name != "asking":
         sha = hashlib.sha256((value or "").encode()).hexdigest()
@@ -728,7 +728,7 @@ def finish(run):
 def report_completion():
     """The args and effects of a run that ends in a report, not a pull request: its block is cleared and its wait closed.
     The report's path is the first output of its role (roles.get("debugger"))."""
-    return {"status": "done", "event": "complete"}, ["set_card", "close_wait"]
+    return {"status": "done", "event": "complete"}, ["set_blocked", "close_wait"]
 
 
 def complete_report(run):
@@ -774,13 +774,14 @@ def relaunch(run, prepare_text):
 
 def launch_run(clone, branch, title, brief, base=None, model=None, role=None, verify=None, plan=None, design=None,
                agent=None, bug=None, issue=None, card=None, deploy=None, mode=None, tasks=None, lands=None):
-    """Register the run (card, run.json), then open its pane. Returns run.json's content.
+    """Register the run (its id, run.json), then open its pane. Returns run.json's content.
 
     plan: a plan file run as a pipeline (muster.pipeline) instead of a brief: a walled coder, the plan's first task.
     design: an approved design a walled planner turns into the plan first; then as plan.
     bug: a bug report's text: a walled debugger finds the root cause, and the human's "Fix it" makes it the design.
     issue: the GitHub issue number the run's pull request closes; branch may then be None.
-    card: an existing ready card with no run yet that this run takes (default: the issue's "design needed" or "start needed" card).
+    card: the id of an intake record that this run takes ("design needed", "start needed", or a labelled bug's); refused
+    when a run has it already (default: the issue's open record, intake.issue_card).
     deploy: the failed release a --bug run looks into ({"repo", "branch", "sha"}); only release.investigate passes it.
     mode: ask, auto or yolo, kept in run.json; above ask only with plan, design or bug.
     tasks, lands: a plan's tasks with no plan file, on the pull request in lands; only conflicts.notice passes them.
@@ -927,7 +928,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             except core.CommandError:
                 continue
             raise core.LaunchError(f"docs/{folder}/{bug_name} is already on origin/{base}: use another branch name")
-    # Every input is checked before the card: the plan refuses a bad branch or agent name.
+    # Every input is checked before the run's id: the plan refuses a bad branch or agent name.
     name = launcher.agent_name("run", f"{repo.split('/', 1)[1]}-{branch.split('/', 1)[-1]}")  # one branch, two repos
     rec = launcher.plan(None, repo, clone, branch, base, title[:40], name,
                         chosen, "", "run", launcher.pane_env(), kind=kind)
@@ -936,33 +937,24 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     runs.runs_dir().mkdir(parents=True, exist_ok=True)
     with contextlib.ExitStack() as held_lock:  # the run's launch lock, from its first write to its launch
         with open(runs.runs_dir() / "launch.lock", "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)  # the board's idempotency check is not atomic
+            fcntl.flock(lock, fcntl.LOCK_EX)  # one launch at a time reads the run records and draws an id
             card = card or (intake.issue_card(repo, issue) if issue is not None else None)
-            if card and (launcher.card_status(card) != "ready" or (runs.run_dir(card) / "run.json").exists()):
+            if card and (runs.run_dir(card) / "run.json").exists():
                 raise core.LaunchError(f"{repo}#{issue} already has run {card}")
-            # A run on a "design needed" card is keyed by no branch, so the create below would not find it.
             held = branch_holder(repo, branch)
-            while held and track.is_ours(run := runs.load(held)) and track.worktree_gone(run):  # two live Full access cards on one branch are normal (an old and a re-added worktree)
+            while held and track.is_ours(run := runs.load(held)) and track.worktree_gone(run):  # two live Full access runs on one branch are normal (an old and a re-added worktree)
                 track.end(held, "a Sandboxed run took the branch")
                 held = branch_holder(repo, branch)
             if held:
                 raise core.LaunchError(f"{repo} {branch} already has run {held} "
                                        f"({'Full access' if track.is_ours(runs.load(held)) else states.standing(held) or 'no stored state'}); "
                                        f"use a new branch, or `muster recover {held}`")
-            if card:  # the card that waited for this run
-                directory = runs.run_dir(card)
-                directory.mkdir(parents=True, exist_ok=True)
-            else:
-                before = int(time.time())
-                task = json.loads(core.kanban(
-                    "create", "--body", f"ad-hoc run {repo} {branch}\n{core.PROVENANCE}",
-                    "--idempotency-key", f"run:{repo}:{branch}", "--created-by", core.CREATED_BY, "--json", "--", title))
-                card, directory = task["id"], runs.run_dir(task["id"])
-                # A card made before this call, or in the same second by a launch that already registered it.
-                if task["created_at"] < before or (directory / "run.json").exists():
-                    raise core.LaunchError(f"{repo} {branch} already has run {card} ({task.get('status')}); "
-                                           f"use a new branch, or `muster recover {card}`")
-            held_lock.enter_context(launcher.launch_lock(directory))
+            # ponytail: a launch killed between here and runs.create leaves runs/<card>/ holding only its launch.lock.
+            # Nothing reads a run folder with no run.json (runs.flush, states.sweep, status, cleanup), and the retry
+            # draws a new id. Remove such a folder by hand if one ever matters.
+            card = card or runs.new_id()
+            directory = runs.run_dir(card)
+            held_lock.enter_context(launcher.launch_lock(directory))  # it makes the folder
             rec.update(owner=card, settings=str(directory / "settings.json"))
             run = {"card": card, "repo": repo, "clone": str(clone), "branch": branch, "base": base, "title": title,
                    "launch": rec}
@@ -1032,7 +1024,7 @@ def take_drafts(run):
 
 def branch_holder(repo, branch):
     """The id of a run that holds this branch and has not ended for good; or None. A Sandboxed run: its stored state
-    is not gone. A Full access run: its card is not archived (pull request 3 ends that card)."""
+    is not gone. A Full access run: its retirement is not finished (run.json "retired" "archived", track.end)."""
     for file in sorted(runs.runs_dir().glob("*/run.json")):
         try:
             run = json.loads(file.read_text())
@@ -1041,7 +1033,7 @@ def branch_holder(repo, branch):
         if (str(run.get("repo", "")).lower(), run.get("branch")) != (repo.lower(), branch):
             continue
         if track.is_ours(run):
-            held = launcher.card_status(file.parent.name) != "archived"
+            held = not (run.get("retired") or {}).get("archived")
         else:  # a record with no role and no pipeline is the old builder's: no such run is live
             held = bool(run.get("role") or run.get("pipeline")) and states.standing(file.parent.name) != "gone"
         if held:
@@ -1050,7 +1042,7 @@ def branch_holder(repo, branch):
 
 
 def read_design(clone, design):
-    """(file name, text) of a design file, or LaunchError: checked before any card."""
+    """(file name, text) of a design file, or LaunchError: checked before the run's id."""
     from . import pipeline  # lazy: pipeline imports adhoc at the top of the module
 
     source = clone / Path(design).expanduser()
@@ -1193,9 +1185,9 @@ def recover(card, resend=False, adopt=False, state=None):
                 run["launched"] = True  # a crash between "prompt delivered" and this save left nothing to advance it
                 runs.patch(card, launched=True)
                 if (states.stored(card) or {}).get("name") in ("launching", "launch-failed"):
-                    states.move(card, "working", {"status": "ready"}, ["set_card"])
+                    states.move(card, "working", {"status": "ready"}, ["set_blocked"])
                 elif status == "blocked":
-                    effects.EFFECTS["set_card"][1](card, {"status": "ready"}, 0)
+                    effects.EFFECTS["set_blocked"][1](card, {"status": "ready"}, 0)
                 take_drafts(run)
                 print(json.dumps({"card": card, "state": "resumed; the flush advances the pipeline"}))
                 return 0
@@ -1215,9 +1207,9 @@ def recover(card, resend=False, adopt=False, state=None):
             text = caller_brief(directory)
             run = relaunch(run, text)
             if (states.stored(card) or {}).get("name") in ("launching", "launch-failed"):
-                states.move(card, "working", {"status": "ready"}, ["set_card"])
+                states.move(card, "working", {"status": "ready"}, ["set_blocked"])
             elif status == "blocked":
-                effects.EFFECTS["set_card"][1](card, {"status": "ready"}, 0)  # once: recover never blocks again (report_failure)
+                effects.EFFECTS["set_blocked"][1](card, {"status": "ready"}, 0)  # once: recover never blocks again (report_failure)
     except runs.ERRORS as error:
         if step == "launch":
             step = run["launch"].get("phase") or step

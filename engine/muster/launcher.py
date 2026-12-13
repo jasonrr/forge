@@ -514,17 +514,6 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
     return state
 
 
-def block_kind(card):
-    """The kind of the card's current block."""
-    from . import files_backend
-
-    return files_backend.block_kind(config.settings["board"], card)
-
-
-def card_status(card):
-    return json.loads(core.kanban("show", card, "--json"))["task"]["status"]
-
-
 def recoverable(card):
     """How the run stands, if a recover may relaunch it: active, or blocked by a launch failure.
     A needs_input block is a session that ended after its launch, not a launch to resume."""
@@ -545,7 +534,7 @@ def report_failure(card, step, error):
     if standing is None:
         return
     if states.name_of(card) == "launching":
-        states.move(card, "launch-failed", {"status": "blocked", "kind": "capability", "text": text}, ["set_card"])
+        states.move(card, "launch-failed", {"status": "blocked", "kind": "capability", "text": text}, ["set_blocked"])
     elif standing == "active":
         states.block(card, {"kind": "capability", "text": text})
     elif standing == "blocked":

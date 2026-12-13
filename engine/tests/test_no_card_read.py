@@ -1,5 +1,6 @@
-"""No code reads the run card of a Sandboxed run (docs/decisions/2026-12-12-one-run-record-no-cards.md, pull request 2)."""
+"""No code reads the old card of a Sandboxed run (docs/decisions/2026-12-12-one-run-record-no-cards.md, pull request 2)."""
 import importlib
+import importlib.util
 import inspect
 from pathlib import Path
 
@@ -57,8 +58,7 @@ def test_the_stored_state_must_fit_the_records():
 def test_standing_and_the_block_exist():
     assert has("states", "standing", "standing_of", "block", "blocked", "carry") == [
         "standing", "standing_of", "block", "blocked", "carry"]
-    assert "states.block(" in source("effects", "set_card")
-    assert "kanban(\"complete\"" not in source("effects", "set_card") and "kanban(\"block\"" not in source("effects", "set_card")
+    assert "states.block(" in source("effects", "set_blocked")
 
 
 def test_the_hook_path_and_recover_read_no_run_card():
@@ -102,7 +102,7 @@ def test_a_cleanup_warning_is_a_request():
 
 
 def test_cleanup_reads_the_stored_state_and_has_no_issue_worktree_part():
-    """Pull request 2 of docs/decisions/2026-12-12-one-run-record-no-cards.md: cleanup reads no run card (point 5), and
+    """Pull request 2 of docs/decisions/2026-12-12-one-run-record-no-cards.md: cleanup reads no old card (point 5), and
     the part that only an issue worktree reached is deleted (point 9)."""
     assert not has("cleanup", "run_card_status", "intake_link", "closure", "card_of", "run_card_of", "retire")
     code = source("cleanup")
@@ -135,7 +135,7 @@ def test_the_blocked_list_and_the_activation_come_from_records():
 
     assert cli.SUBCOMMANDS["activated"] == ("decisions", "activated")
     assert has("decisions", "activated", "activation_reason") == ["activated", "activation_reason"]
-    assert "kanban" not in source("decisions", "activated") and "cards.post" not in source("decisions", "handoff")
+    assert "cards.post" not in source("decisions", "handoff")
     assert 'states.keep(run_card, "activation"' in source("decisions") and "save_key(" not in source("decisions")
     code = source("inbox", "blocked")
     assert "activation_reason(" in code and "start_failure(" in code
@@ -143,8 +143,9 @@ def test_the_blocked_list_and_the_activation_come_from_records():
 
 
 def test_the_open_cards_are_carried_once():
-    assert has("cards", "carry", "CARRIED") == ["carry", "CARRIED"]
-    assert "cards.carry()" in source("runs", "flush")
+    assert has("carries", "carry", "CARRIED") == ["carry", "CARRIED"]
+    assert "carries.carry()" in source("runs", "flush")
+    assert importlib.util.find_spec("muster.cards") is None
 
 
 def test_a_wait_is_a_request():
@@ -159,7 +160,6 @@ def test_a_wait_is_a_request():
     assert "decisions.WAIT" in source("inbox", "answer") and "decisions.WAIT" in source("cleanup", "owner_free")
     assert '"close_wait"' in source("cleanup", "retired")
     assert has("adhoc", "wait_says") == [] and has("adhoc", "opened") == ["opened"]
-    assert "kanban" not in source("adhoc", "opened") and "kanban" not in source("conflicts", "tell")
     for module, name in (("adhoc", "close_note_wait"), ("adhoc", "revised"), ("decisions", "rereview"), ("conflicts", "tell")):
         assert "wait_says" not in source(module, name), (module, name)
     for module in ("adhoc", "states", "bridge", "conflicts", "pipeline", "decisions", "effects"):

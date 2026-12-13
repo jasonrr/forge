@@ -99,10 +99,10 @@ def shown(card):
 
 
 def run_json(card, *problems):
-    """A run.json of a card the board does not list (an archived run), holding these problems."""
+    """A run.json of a run that ended for good, holding these problems."""
     path = runs.run_dir(card) / "run.json"
     path.parent.mkdir(parents=True)
-    path.write_text(json.dumps({"repo": "o/r", "launch": {}, "problems": [
+    path.write_text(json.dumps({"repo": "o/r", "launch": {}, "retired": {"reason": "r", "at": 1, "archived": True}, "problems": [
         {"kind": k, "text": f"{k} text", "at": 1} for k in problems]}))
 
 

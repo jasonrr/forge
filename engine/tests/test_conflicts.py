@@ -105,7 +105,6 @@ def w(board, clone, srt, tmp_path, monkeypatch):
     core.save_json(runs.run_dir(CARD) / "run.json",
                    {**RUN, **role, "clone": str(here), "worktree": str(tree), "closed": True})
     stored.put(CARD, "finished")
-    board["cards"][CARD] = "done"
     world.live_agent(RUN["pane"], RUN["workspace"], "builder", str(tree))
     return s
 
@@ -189,7 +188,7 @@ def test_a_conflict_is_resolved_in_a_copy_reviewed_and_landed_as_one_merge(w):
     assert decisions.load(old)["status"] == "stale"
     assert runs.load(CARD)["review_due"] == {"head": new, "cycle": None}
     assert landed(w, run)
-    assert w["board"]["cards"][run["card"]] == "archived" and not Path(run["worktree"]).exists()
+    assert states.standing(run["card"]) == "gone" and not Path(run["worktree"]).exists()
     assert git(w["here"], "branch", "--list", "chore/*") == "" and git(w["tree"], "rev-parse", "HEAD") == w["head"]
     assert list(runs.run_dir(run["card"]).glob("*.patch")) == []
     assert {argv[2] for argv in w["gh"]} == {"list", "view"}  # it edits and comments on nothing
@@ -218,7 +217,7 @@ def test_a_crash_after_the_push_lands_once(w):
     git(w["tree"], "fetch", "-q", "origin", "fix/x")
     git(w["tree"], "merge", "-q", "--ff-only", new)  # adhoc.revised followed the branch meanwhile
     flushed(w, run)
-    assert tip(w) == new and landed(w, run) and w["board"]["cards"][run["card"]] == "archived"
+    assert tip(w) == new and landed(w, run) and states.standing(run["card"]) == "gone"
 
 
 def pushed_by_another(w):
@@ -233,10 +232,10 @@ def test_a_push_by_someone_else_ends_the_run_and_the_next_look_starts_from_it(w)
     run = ready_to_land(w)
     new = pushed_by_another(w)
     flushed(w, run)
-    assert tip(w) == new and w["board"]["cards"][run["card"]] == "archived" and not landed(w, run)
+    assert tip(w) == new and states.standing(run["card"]) == "gone" and not landed(w, run)
     assert decisions.for_run_card(run["card"]) == []
     look()
-    assert [r["lands"]["head"] for r in made() if w["board"]["cards"][r["card"]] == "ready"] == [new]
+    assert [r["lands"]["head"] for r in made() if states.standing(r["card"]) != "gone"] == [new]
 
 
 def test_a_push_github_does_not_show_yet_is_not_overwritten(w, monkeypatch):
@@ -244,7 +243,7 @@ def test_a_push_github_does_not_show_yet_is_not_overwritten(w, monkeypatch):
     monkeypatch.setattr(conflicts, "over", lambda run, state: False)
     new = pushed_by_another(w)
     flushed(w, run)
-    assert tip(w) == new and w["board"]["cards"][run["card"]] == "archived" and decisions.for_run_card(run["card"]) == []
+    assert tip(w) == new and states.standing(run["card"]) == "gone" and decisions.for_run_card(run["card"]) == []
 
 
 def test_a_merge_elsewhere_takes_the_open_question_back(w):
@@ -315,7 +314,6 @@ def test_a_builder_at_work_is_not_disturbed(w, busy):
     run = ready_to_land(w)
     work()
     assert flushed(w, run)["step"] == "land" and tip(w) == w["head"] and decisions.for_run_card(run["card"]) == []
-    w["board"]["cards"][run["card"]] = "archived"
     stored.put(run["card"], "gone")
     look()
     assert len(made()) == 1
@@ -371,13 +369,12 @@ def test_a_carried_conflict_is_not_told_again(w):
     conflicts.tell(run, "PR #7 at abc", "b")
     old = waits("open")[0]
     decisions.transition(old["id"], ("open",), "done")  # as the old code left it: only the card and its marker file
-    w["board"]["cards"]["t_w"] = "blocked"
-    w["board"]["comments"]["t_w"] = [old["detail"]]
-    (runs.run_dir(CARD) / core.WAIT_KIND).write_text("t_w")
+    stored.old_card("t_0000c0f1", "blocked", text=old["detail"])
+    (runs.run_dir(CARD) / core.WAIT_KIND).write_text("t_0000c0f1")
     events.carry_wait(CARD)
     carried = decisions.wait(CARD)
     conflicts.tell(run, "PR #7 at abc", "b")
-    assert waits("open") == [carried] and len(waits()) == 2 and w["board"]["cards"]["t_w"] == "blocked"
+    assert waits("open") == [carried] and len(waits()) == 2
 
 
 def test_tell_does_not_close_a_wait_another_kind_opened(w):
@@ -495,13 +492,12 @@ def test_a_launch_that_was_killed_is_resumed_by_the_next_flush(w):
 def test_a_landing_the_human_has_since_declined_is_not_pushed(w, choice):
     run = ready_to_land(w)
     if choice == "archived":
-        w["board"]["cards"][CARD] = "archived"
         stored.put(CARD, "gone")
     else:
         rid = decisions.create("build", CARD, head=w["head"])["id"]
         decisions.transition(rid, ("open",), "done", answer={"action": "nothing"})
     flushed(w, run)
-    assert tip(w) == w["head"] and w["board"]["cards"][run["card"]] == "archived" and not landed(w, run)
+    assert tip(w) == w["head"] and states.standing(run["card"]) == "gone" and not landed(w, run)
     assert len(list(runs.run_dir(run["card"]).glob("discarded-*.patch"))) == 1
 
 
@@ -526,14 +522,12 @@ def test_a_copy_that_could_not_be_saved_stays_until_the_next_try(w, monkeypatch)
     decisions.transition(req["id"], ("open",), "answered", answer={req["questions"][0]["text"]: "Stop the pipeline"})
     assert flushed(w, run)["step"] == "stopped" and (Path(run["worktree"]) / NASTY).read_text() == "two and three\n"
     monkeypatch.setattr(publish, "set_aside", save)
-    keys, card = w["board"]["keys"], run["card"]
-    w["board"]["cards"][card] = "archived"
+    card = run["card"]
     stored.put(card, "gone")
-    keys["old"] = keys.pop(next(k for k, v in keys.items() if v == card))  # an archived card's key makes a new card
     look()
     [patch] = runs.run_dir(card).glob("discarded-*.patch")
     assert "+two and three" in patch.read_text()
-    assert len([r for r in made() if w["board"]["cards"][r["card"]] == "ready"]) == 1
+    assert len([r for r in made() if states.standing(r["card"]) != "gone"]) == 1
 
 
 def test_a_launch_that_fails_after_its_card_closes_the_older_wait(w, monkeypatch):

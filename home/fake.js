@@ -25,7 +25,7 @@ export function fakeCore(over = {}, run = () => ({})) {
 }
 
 // One repository /r/forge with: a linked worktree /w/feat-x (a track with no agent: its next step is "Start"), a draft "web-home", one run that waits on a
-// review request (rq1, card c1), one run the engine marked blocked (card c2, it can be archived), the engine's files backend answering, two agent kinds,
+// review request (rq1, run c1), one run the engine marked blocked (run c2, it can be archived), the engine answering, two agent kinds,
 // and one open issue #7. Checked against load.js and model.js on 2026-12-06: homeLanes({ root: "/r/forge", on: null }) gives the lanes needs (2 run rows,
 // keys "run::c1:/r/forge" and "run::c2:/r/forge"), flight (the draft "draft::/r/forge:web-home" and the track "t::/w/feat-x") and backlog ("backlog:#7").
 export function seed({ core, store }) {

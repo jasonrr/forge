@@ -5,9 +5,9 @@ first two tests show WHY the row was missing, layer by layer: the fix leaves eac
 import os
 import time
 
-from muster import core, progress, runs, states, status
+from muster import progress, runs, states, status
 from tests import stored
-from tests.test_states import changed, notices, piped, real_notify  # noqa: F401  (real_notify: fixture)
+from tests.test_states import changed, piped, real_notify  # noqa: F401  (real_notify: fixture)
 from tests.test_status import home  # noqa: F401  (fixture)
 
 HUNG = 27 * 60  # the incident: 27 minutes with no tool event and no turn end
@@ -118,7 +118,7 @@ def test_a_quiet_run_that_check_calls_stuck_is_told_once(home, real_notify, monk
     assert states.check(cid, now)[2] == "stuck"
     states.sweep(now)
     states.sweep(now + 60)
-    assert states.told_path(cid).read_text() == f"state:{cid}:stuck:working\n" and notices() == []
+    assert states.told_path(cid).read_text() == f"state:{cid}:stuck:working\n"
     assert [p["kind"] for p in problem_rows(cid, now)[1]] == ["quiet"]
 
 
@@ -141,11 +141,10 @@ def test_the_quiet_row_ends_at_the_next_tool_event(home, monkeypatch):
 
 def test_the_quiet_row_ends_when_the_run_leaves_working(home, monkeypatch):
     now = time.time()
-    cid = working_quiet_run(now, cid="t_6e000002")  # the files board archives only a real card id
+    cid = working_quiet_run(now, cid="t_6e000002")
     monkeypatch.setattr(states, "live", lambda *a: False)
     states.sweep(now)
     assert len(quiet_rows(cid)) == 1
-    core.kanban("archive", cid)  # the human archived the run card
     stored.put(cid, "gone")
     states.sweep(now)
     assert quiet_rows(cid) == []

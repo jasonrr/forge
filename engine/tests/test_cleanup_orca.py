@@ -10,7 +10,7 @@ from tests.test_cleanup import BASE, World, cleanup_state, main, tick, window  #
 
 
 class OrcaCleanupWorld(World):
-    """test_cleanup's World (git, gh api, hermes kanban, run t_1's run.json) with the worktree living in Orca:
+    """test_cleanup's World (git, gh api, run t_1's run.json) with the worktree living in Orca:
     orca, lsof, ps and `git worktree list --porcelain` go to an OrcaWorld that holds the same checkout."""
 
     def __init__(self, tmp_path):

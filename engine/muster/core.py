@@ -1,5 +1,5 @@
 """core: the plumbing every muster module shares. Names of the files muster writes, the data paths, the one
-subprocess seam (run, which tests replace) and kanban(), the environment, and save_json. No route logic lives here: the issue route is
+subprocess seam (run, which tests replace), the environment, and save_json. No route logic lives here: the issue route is
 muster.intake, the ad-hoc route muster.adhoc, the launch engine both use muster.launcher, and every run's
 event delivery muster.runs.
 """
@@ -20,11 +20,9 @@ from . import config, redact
 # Names every module shares: the card file, the brief copy and the wait kind.
 CARD_FILE = "muster-card.json"
 SETTINGS_FILE = "muster-settings.json"
-CREATED_BY = "muster"
 WAIT_KIND = "muster-wait"
 PIN_FILE = "muster-pin"  # the proposal an approval request carried, for the bridge (bridge.write_pin)
 API = 3  # surface API version, in every --json output (docs/decisions/2026-11-29-forge-muster-merge.md point 5)
-PROVENANCE = "Made by muster. The run card id is the provenance; its run.json names the pane."
 
 def kind_of(rec):
     """The agent kind a launch record was planned with; a record from before agent kinds is Claude's."""
@@ -129,7 +127,7 @@ LIMIT = contextvars.ContextVar("limit", default=None)  # seconds every outside c
 
 @contextlib.contextmanager
 def limited(seconds):
-    """Every run() and kanban() inside takes at most `seconds`, whatever its own timeout says."""
+    """Every run() inside takes at most `seconds`, whatever its own timeout says."""
     token = LIMIT.set(seconds)
     try:
         yield
@@ -178,13 +176,6 @@ def run(argv, env=None, timeout=300, cwd=None):
                            stdout=SECRET.sub("[redacted]", stdout), stderr=SECRET.sub("[redacted]", stderr))
     stdout, _ = decoded(out), decoded(err)  # both strict on success, as text=True decoded them
     return stdout
-
-
-def kanban(*args, timeout=300):
-    """One command on muster's cards: create, show or archive. `timeout` has no effect: the cards are files."""
-    from . import files_backend
-
-    return files_backend.call(config.settings["board"], list(args))
 
 
 def prepare_env():

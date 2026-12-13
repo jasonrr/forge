@@ -205,8 +205,7 @@ def land(run, state):
         return pipeline.stop(run, state, adhoc.said(error))
     cycle = 1 + len(sendback.delivered(decisions.for_run_card(lands["card"], "feedback")))
     try:
-        decisions.review_card(lands["card"], finished, lands["pr"], state["merge"], cycle,
-                              "Its merge conflicts are resolved.")
+        decisions.review_card(lands["card"], lands["pr"], state["merge"], cycle)
     except core.LaunchError as error:  # the finished run's lock is busy: the next flush lands again, an up-to-date push
         runs.log(f"{run['card']} conflicts: no review due yet: {error}")
         return
@@ -219,7 +218,7 @@ def end(run, state, landed=False):
     asks = [[r["id"], ["open", "answered"], "stale", {"outcome": GONE}]
             for r in decisions.for_run_card(run["card"], "question") if r["status"] in ("open", "answered")]
     pipeline.answered(run, state, "gone", {"end": asks, "status": "archived", "patch": {"step": "finished"}},
-                      ["close_sessions", "end_request", "set_card"])
+                      ["close_sessions", "end_request", "set_blocked"])
     remove(run, None if landed else state)
 
 

@@ -3,7 +3,8 @@ import json
 
 import pytest
 
-from muster import cleanup, config, core, decisions, multiplexers, runs, status, track
+from muster import adhoc, carries, cleanup, config, core, decisions, multiplexers, runs, status, track
+from tests import stored
 
 NOW = 1_000_000.0
 CARD = "t_fa1"
@@ -30,9 +31,8 @@ def pull(number, state="OPEN", **fields):
 
 
 @pytest.fixture
-def home(standalone_home, tmp_path, monkeypatch, board_wire):
+def home(standalone_home, tmp_path, monkeypatch):
     config.load_file()
-    monkeypatch.setattr(core, "kanban", board_wire)  # the board on files: Gh holds none
     monkeypatch.setattr(decisions, "ASK_GITHUB", True)
     return tmp_path
 
@@ -55,7 +55,8 @@ def session(name, state="working", age=1000, address=None, card=CARD):
 
 
 def card_on_board(name="x"):
-    return json.loads(core.kanban("create", "--body", "b", "--json", "--", name))["id"]
+    """An id of the shape the engine draws."""
+    return runs.new_id()
 
 
 @pytest.fixture
@@ -162,7 +163,6 @@ class Mux:
 def sweep_with(monkeypatch, mux):
     monkeypatch.setattr(core, "run", Gh())
     monkeypatch.setattr(multiplexers, "get", lambda name: mux)
-    monkeypatch.setattr(track.launcher, "card_status", lambda card: "ready")
     track.sweep(NOW)
 
 
@@ -200,31 +200,53 @@ def test_a_run_whose_worktree_is_gone_is_archived(home, monkeypatch):
     monkeypatch.setattr(core, "run", Gh())
     track.sweep(NOW)
     assert runs.load(card)["retired"] == {"reason": "worktree gone", "at": runs.load(card)["retired"]["at"], "archived": True}
-    assert launcher_status(card) == "archived"
     assert status.snapshot(NOW)["runs"] == []
 
 
-def test_a_failed_archive_is_tried_again(home, monkeypatch):
+def test_a_failed_end_is_tried_again(home, monkeypatch):
     card = card_on_board()
     make(card, home / "nowhere")
     monkeypatch.setattr(core, "run", Gh())
-    real = core.kanban
+    real, tries = decisions.stale_others, []
 
-    def busy(*args, **kw):
-        if args[0] == "archive":
-            raise core.CommandError("board busy")
-        return real(*args, **kw)
-
-    monkeypatch.setattr(core, "kanban", busy)
+    def stale_others(*a, **k):
+        tries.append(a)
+        if len(tries) == 1:
+            raise OSError("the request store is busy")
+        return real(*a, **k)
+    monkeypatch.setattr(decisions, "stale_others", stale_others)
     track.sweep(NOW)
-    assert launcher_status(card) != "archived" and not runs.load(card)["retired"].get("archived")
-    monkeypatch.setattr(core, "kanban", real)
+    assert "archived" not in runs.load(card)["retired"]
     track.sweep(NOW)
-    assert launcher_status(card) == "archived" and runs.load(card)["retired"]["archived"] is True
+    assert runs.load(card)["retired"]["archived"] is True
 
 
-def launcher_status(card):
-    return track.launcher.card_status(card)
+def test_an_old_run_whose_card_was_archived_by_hand_ends_once(home):
+    run = make("t_0000fa01", home)
+    stored.old_card("t_0000fa01", "archived")
+    track.carry("t_0000fa01", run)
+    got = runs.load("t_0000fa01")
+    assert got["retired"]["reason"] == "archived by hand" and got["retired"]["archived"] is True
+    assert got["carried"] is True and "t_0000fa01" not in [c for c, _ in track.records()]
+    assert adhoc.branch_holder("o/r", "feat/x") is None
+
+
+def test_an_old_run_with_a_live_card_or_none_is_carried_and_stays(home):
+    stored.old_card("t_0000fa02", "ready")
+    for card, branch in (("t_0000fa02", "feat/x"), ("t_0000fa03", "feat/y")):  # the second has no card file
+        track.carry(card, make(card, home, branch=branch))
+        assert runs.load(card)["carried"] is True and "retired" not in runs.load(card)
+
+
+def test_an_old_card_that_cannot_be_read_writes_nothing(home, monkeypatch):
+    make("t_0000fa04", home)
+
+    def busy(card):
+        raise OSError("busy")
+    monkeypatch.setattr(carries, "left", busy)
+    with pytest.raises(OSError):
+        track.carry("t_0000fa04", runs.load("t_0000fa04"))
+    assert "carried" not in runs.load("t_0000fa04")
 
 
 def test_one_broken_run_does_not_stop_the_next(home, monkeypatch):
@@ -235,7 +257,7 @@ def test_one_broken_run_does_not_stop_the_next(home, monkeypatch):
     make(card, home / "nowhere")
     monkeypatch.setattr(core, "run", Gh())
     track.sweep(NOW)
-    assert launcher_status(card) == "archived"
+    assert runs.load(card)["retired"]["archived"] is True
 
 
 def test_status_asks_github_at_most_once_for_everything(home, monkeypatch):
@@ -248,6 +270,7 @@ def test_status_asks_github_at_most_once_for_everything(home, monkeypatch):
     assert gh.calls == 1
     track.fill(NOW, 0)
     assert gh.calls == 1
+    monkeypatch.setattr(status, "worktree_own", lambda card, path: True)  # its git call is not the subject
     status.snapshot(NOW + 1000)
     assert gh.calls == 2
 

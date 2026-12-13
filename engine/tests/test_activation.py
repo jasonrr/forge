@@ -3,9 +3,9 @@ import json
 
 import pytest
 
-from muster import config, core, decisions, files_backend, inbox, launcher, progress, runs, states
+from muster import config, core, decisions, inbox, launcher, progress, runs, states
 from tests import stored
-from tests.test_inbox import card, home, left, run  # noqa: F401 - home: fixture
+from tests.test_inbox import home, run  # noqa: F401 - home: fixture
 
 URL = "https://github.com/o/r/pull/7"
 TEXT = "Merged; activation not verified.\nrestart the service"
@@ -55,8 +55,6 @@ def test_the_handoff_records_the_activation_and_makes_no_card(home):  # noqa: F8
     progress.activity("t_1").mkdir(parents=True, exist_ok=True)
     decisions.create("build", "t_1", pr=URL, head="h0", activation="restart the service")
     assert decisions.handoff("t_1", "o/r", 7, "h0") == "steps" and kept()["text"] == TEXT
-    assert [c for c in files_backend.cards(config.settings["board"])
-            if (c["key"] or "").startswith("muster-activate:")] == []
     assert (progress.activity("t_1") / "activation").read_text() == "steps"
     assert decisions.handoff("t_1", "o/r", 7, "h1") == "unknown"
     assert (kept()["kind"], kept()["head"], kept()["url"]) == ("unknown", "h1", URL)
@@ -83,16 +81,17 @@ def test_an_activation_that_is_not_verified_is_a_row_of_blocked(home, capsys):  
 def test_muster_activated_records_the_evidence_and_ends_the_row(home, capsys, proof, unverified):  # noqa: F811
     stored.make("t_1", {})
     merge()
-    made = card("muster-activate:t_1:h1")  # an older muster's Activate card, named in its activity file: left as it is
-    left(made, "blocked", "activate")
+    # an older muster's card for an activation, named in its activity file: left as it is
+    old = stored.old_card("t_0000ac01", "blocked", key="muster-activate:t_1:h1", text="activate")
+    path = config.data_dir() / "cards" / "muster" / f"{old}.json"
+    before = path.read_bytes()
     progress.activity("t_1").mkdir(parents=True, exist_ok=True)
-    progress.touch("t_1", "activation", f"steps {made['id']}")
+    progress.touch("t_1", "activation", f"steps {old}")
     code, out, _ = run(capsys, "activated", "t_1", "--evidence", proof, *(["--unverified"] if unverified else []))
     assert code == 0 and json.loads(out) == {"card": "t_1", "activation": "reported" if unverified else "verified"}
     assert kept()["verified"] is not unverified and kept()["evidence"] == "- curl /health: 200"
     assert isinstance(kept()["verified_at"], float) and blocked(capsys) == []
-    shown = json.loads(run(capsys, "card", "show", made["id"], "--json")[1])
-    assert shown["task"]["status"] == "blocked" and [c["body"] for c in shown["comments"]] == ["activate"]
+    assert path.read_bytes() == before
     assert run(capsys, "activated", "t_1", "--evidence", proof)[0] == 0  # a report can be verified later
     assert kept()["verified"] is True
 

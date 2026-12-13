@@ -10,7 +10,7 @@ from muster import adhoc, core, decisions, events, progress, runs, states, statu
 from tests import stored
 from tests.test_blocked_revision import note  # noqa: F401 - fixture
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
-from tests.test_runs import CARD, board, calls, files, fire, run1  # noqa: F401 - board, run1: fixtures
+from tests.test_runs import CARD, board, files, fire, run1  # noqa: F401 - board, run1: fixtures
 
 NOTE = ("Doing: the parser\nStuck on: two readers disagree\n"
         "Need: pick one: A) keep both, B) drop the old, C) ask upstream\n")
@@ -61,7 +61,6 @@ def test_a_blocked_coder_that_stops_opens_one_held_question_with_the_whole_note(
     assert all(line in text for line in ("Doing: the parser", "Stuck on: two readers disagree", "A) keep both",
                                          "B) drop the old", "C) ask upstream"))
     assert [o["label"] for o in req["questions"][0]["options"]] == ["Stop the run"] and req["choices"] == [["Stop the run"]]
-    monkeypatch.setattr(status, "cards", lambda comments=True: [{"id": CARD, "title": "Fix the thing", "status": "ready"}])
     assert req["id"] in [r["id"] for r in status.snapshot()["requests"]]
 
 
@@ -79,7 +78,7 @@ def test_stop_archives_the_run_and_types_nothing(board, coder, typed, monkeypatc
     [req] = blocked("open")
     answer(req, "Stop the run")
     runs.flush()
-    assert typed == [] and states.stored(CARD)["name"] == "gone" and board["cards"][CARD] == "archived"
+    assert typed == [] and states.stored(CARD)["name"] == "gone"
     assert [r["status"] for r in blocked()] == ["done"]
 
 
@@ -126,7 +125,7 @@ def test_a_stop_tapped_after_the_run_finished_ends_stale_and_archives_nothing(bo
     states.write_state(CARD, name="finished")
     answer(req, "Stop the run")
     runs.flush()
-    assert states.stored(CARD)["name"] == "finished" and board["cards"][CARD] != "archived"
+    assert states.stored(CARD)["name"] == "finished"
     assert [r["status"] for r in blocked()] == ["stale"] and typed == []
 
 
@@ -334,7 +333,7 @@ def test_stop_the_run_behind_another_wait_archives_the_run(behind, board, typed)
     answer(behind, "Stop the run")
     runs.flush()
     assert typed == [] and states.stored(CARD)["name"] == "gone"
-    assert board["cards"][CARD] == "archived" and stored.waits(CARD) == ["done"]
+    assert states.standing(CARD) == "gone" and stored.waits(CARD) == ["done"]
     assert [(r["status"], r["outcome"]) for r in blocked()] == [("done", adhoc.STOPPED)]
 
 

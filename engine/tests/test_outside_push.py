@@ -60,7 +60,7 @@ def outside(board, tmp_path, monkeypatch):
                 "git_dir": str(clone / ".git"), "git_pointer": (tree / ".git").read_text()}
     core.save_json(runs.run_dir(CARD) / "run.json", states.start(CARD, {**RUN, **git_dirs, "worktree": str(tree), "closed": True}))
     stored.put(CARD, "revising")
-    board["cards"][CARD], board["prs"], board["agent"] = "done", [{**PR, "headRefOid": old}], "idle"
+    board["prs"], board["agent"] = [{**PR, "headRefOid": old}], "idle"
     sent_back(CARD, old)
     return {"board": board, "clone": clone, "tree": tree, "other": other, "old": old}
 

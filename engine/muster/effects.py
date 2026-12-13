@@ -34,30 +34,22 @@ def effect(kind):
 
 
 @effect("checked")
-def set_card(card, args, n):
-    """Two things only. For a run with a stored state it keeps run.json "blocked": set from args "kind" (default
-    needs_input) and "text" when args["status"] is "blocked" and the run is active, cleared by every other status. For
-    args["status"] "archived" it archives the run's card: that frees the card's idempotency key for a later launch on
-    the same repository and branch (adhoc.launch_run); a card the board lost is nothing to archive. The name stays
-    until pull request 3, part 3: a move cut off before this change names it in its journal."""
-    from . import core, events, states  # lazy: see the module docstring
+def set_blocked(card, args, n):
+    """Keep run.json "blocked" for a run with a stored state: set from args "kind" (default needs_input) and "text" when
+    args["status"] is "blocked" and the run is active, cleared by every other status. It writes nothing else."""
+    from . import states  # lazy: see the module docstring
 
-    status = args["status"]
-    if states.name_of(card) is not None:  # set from active only, cleared by any other status
-        if status != "blocked":
-            states.block(card, None)
-        elif states.standing(card) == "active":
-            states.block(card, {"kind": args.get("kind") or "needs_input", "text": args["text"]})
-    if status != "archived":
+    if states.name_of(card) is None:
         return
-    try:
-        if events.status(card) == "archived":
-            return
-    except core.CommandError as error:
-        if "no such task" in str(error):  # a card deleted by hand: nothing to archive
-            return
-        raise
-    core.kanban("archive", card, timeout=60)
+    if args["status"] != "blocked":
+        states.block(card, None)
+    elif states.standing(card) == "active":
+        states.block(card, {"kind": args.get("kind") or "needs_input", "text": args["text"]})
+
+
+# A move that a crash cut off before set_card was renamed names it in its journal (state.next.effects and done), and a
+# lost effect names it in its problem's redo.effect: the old name runs the same effect.
+EFFECTS["set_card"] = EFFECTS["set_blocked"]
 
 
 @effect("checked")
@@ -85,7 +77,7 @@ def make_request(card, args, n):
 @effect("checked")
 def post_review(card, args, n):
     """The review that is due, args["due"] (run.json "review_due"), which inbox.reviews lists. A move saved before
-    pull request 3, part 2 also holds args["review"], the fields of the old review card: nothing reads them."""
+    pull request 3, part 2 also holds args["review"], the fields of an old review: nothing reads them."""
     from . import states  # lazy: see the module docstring
 
     if args.get("due"):

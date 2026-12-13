@@ -1,4 +1,4 @@
-"""runs: an ad-hoc run's hooks become verified, saved kanban events; a turn end is not success."""
+"""runs: an ad-hoc run's hooks become verified, saved events; a turn end is not success."""
 
 import argparse
 import fcntl
@@ -18,7 +18,6 @@ import muster.claude as claude
 import muster.config as config
 import muster.core as core
 import muster.events as events
-import muster.files_backend as files_backend
 import muster.intake as intake
 import muster.launcher as launcher
 import muster.multiplexers as multiplexers
@@ -28,6 +27,9 @@ import muster.pulls as pulls
 import muster.runs as runs
 import muster.sandbox as sandbox
 import muster.states as states
+import muster.status as status
+import muster.track as track
+from muster import carries
 from tests import steps, stored
 from tests.fake_herdr import World
 
@@ -42,10 +44,15 @@ PR = {"url": "https://github.com/o/r/pull/7", "state": "OPEN", "headRefOid": "ab
 
 @pytest.fixture
 def board(tmp_path, monkeypatch):
-    """hermes, git, gh and herdr as the run sees them; the board moves as files_backend.call does."""
-    state = {"cards": {}, "keys": {}, "calls": [], "head": "abc", "dirty": "", "prs": [], "gh_fail": 0, "agent": "working", "agent_seq": 1,
-             "created_at": {}, "kinds": {}, "comments": {}, "bodies": {}}
-    monkeypatch.setattr(launcher, "block_kind", lambda card: state["kinds"].get(card))
+    """git, gh and herdr as the run sees them; the run ids come from its runs.new_id (made)."""
+    state = {"calls": [], "head": "abc", "dirty": "", "prs": [], "gh_fail": 0, "agent": "working", "agent_seq": 1,
+             "made": []}
+
+    def new_id():  # runs.new_id: t_wait<N>
+        card = f"t_wait{len(state['made']) + 1}"
+        state["made"].append(card)
+        return card
+    monkeypatch.setattr(runs, "new_id", new_id)
 
     def fake_run(argv, env=None, timeout=300):
         if argv[:1] == ["ps"]:  # a process's start time: the real one
@@ -78,34 +85,9 @@ def board(tmp_path, monkeypatch):
                 raise core.CommandError("herdr agent get: exit 1\nsocket not found")
             return json.dumps({"result": {"agent": {"agent": "claude", "agent_status": state["agent"],
                                                     "state_change_seq": state["agent_seq"]}}})
-        assert argv[:4] == ["hermes", "kanban", "--board", "muster"], argv
-        verb, cards = argv[4], state["cards"]
-        if verb == "show":  # as files_backend.call: the body and every comment, whole
-            return json.dumps({"task": {"id": argv[5], "status": cards[argv[5]], "body": state["bodies"].get(argv[5])},
-                               "comments": [{"author": "default", "body": b} for b in state["comments"].get(argv[5], [])]})
-        if verb == "create":
-            key = argv[argv.index("--idempotency-key") + 1]
-            card = state["keys"].setdefault(key, f"t_wait{len(state['keys']) + 1}")
-            state["created_at"].setdefault(card, int(time.time()))
-            cards.setdefault(card, "ready")
-            state["bodies"].setdefault(card, argv[argv.index("--body") + 1])
-            return json.dumps({"id": card, "status": cards[card], "created_at": state["created_at"][card]})
-        assert verb == "archive", argv  # the board has no other verb (tests/test_no_card_write.py)
-        card = argv[5]
-        if cards[card] not in ("ready", "blocked", "done"):
-            raise core.CommandError(f"hermes kanban --board: exit 1\ncannot archive {card}")
-        cards[card] = "archived"
-        return ""
+        raise AssertionError(argv)  # git, gh and herdr only
     monkeypatch.setattr(core, "run", fake_run)
-    monkeypatch.setattr(files_backend, "cards", lambda name: stored.cards_of(
-        board_rows(state), state["comments"], state["bodies"]))
     return state
-
-
-def board_rows(state):
-    """The fake board's cards as (id, title, status, key, block kind), archived ones too (files_backend.cards)."""
-    keys = {card: key for key, card in state["keys"].items()}
-    return [(c, c, s, keys.get(c), state["kinds"].get(c)) for c, s in state["cards"].items()]
 
 
 @pytest.fixture
@@ -115,7 +97,6 @@ def run1(board, monkeypatch):
         monkeypatch.setattr(publish, name, lambda run: None)
     monkeypatch.setattr(sandbox, "run", lambda *args: "")
     core.save_json(runs.run_dir(CARD) / "run.json", {**RUN, "state": {"name": "working", "since": time.time(), "count": 0, "next": None}, "carried": True})
-    board["cards"][CARD] = "ready"
     return runs.run_dir(CARD)
 
 
@@ -134,10 +115,6 @@ def recover(card, resend=False, adopt=False):
     return adhoc.recover(card, resend, adopt)
 
 
-def calls(state, verb):
-    return [c for c in state["calls"] if c[:2] == ["hermes", "kanban"] and c[4] == verb]
-
-
 def files(run_dir, box):
     return sorted(p.name for p in (run_dir / box).glob("*.json"))
 
@@ -146,7 +123,6 @@ def test_blocked_an_ask_opens_one_wait(board, run1, monkeypatch, capsys):
     told(monkeypatch, "notification", message="Claude needs your permission")
     assert stored.waits(CARD) == ["open"]
     assert decisions.wait(CARD)["detail"] == "Claude needs your permission"
-    assert board["cards"] == {CARD: "ready"} and calls(board, "create") == []  # the request alone
     assert files(run1, "outbox") == []
     assert capsys.readouterr().out == ""
 
@@ -183,7 +159,6 @@ def test_a_pr_finishes_the_run_and_writes_no_card(board, run1, state):
     board["prs"] = [PR | {"state": state}]
     adhoc.complete(runs.load(CARD), board["prs"][0])
     assert states.stored(CARD)["name"] == "finished" and states.blocked(CARD) is None
-    assert calls(board, "complete") == calls(board, "block") == calls(board, "comment") == []
 
 
 def test_duplicate_delivery_completes_once(board, run1, monkeypatch):
@@ -340,8 +315,7 @@ def test_an_old_pull_request_of_a_reused_branch_name_does_not_hold_the_idle_page
 
 
 def test_an_archived_runs_ended_pull_request_keeps_its_revision_clock(board, run1):
-    """The clock file of a sent-back run says that its agent was nudged: an archived run card keeps it."""
-    board["cards"][CARD] = "archived"
+    """The clock file of a sent-back run says that its agent was nudged: an archived run keeps it."""
     stored.put(CARD, "gone")
     clock = {"request": "d1", "seq": 1, "since": 1, "nudged": True, "delivered": True, "paged": False}
     core.save_json(run1 / "idle.json", clock)
@@ -436,15 +410,18 @@ def launch(clone, branch="fix/x"):
     return adhoc.launch_run(clone["path"], branch, "Fix the thing", clone["brief"], role="coder", verify="pytest -q")
 
 
-def test_launch_registers_before_any_herdr_call(board, clone, srt):
+def test_launch_registers_before_any_herdr_call(board, clone, srt, monkeypatch):
+    made_at, real = [], runs.create
+
+    def create(card, rec):
+        made_at.append(len(board["calls"]))
+        return real(card, rec)
+    monkeypatch.setattr(runs, "create", create)
     run = launch(clone)
     card = run["card"]
-    verbs = [c[4] if c[:2] == ["hermes", "kanban"] else " ".join(c[:3]) for c in board["calls"]]
+    verbs = [" ".join(c[:3]) for c in board["calls"]]
     first_herdr = next(i for i, v in enumerate(verbs) if v.startswith("herdr"))
-    assert verbs.index("create") < first_herdr
-    create = calls(board, "create")[0]
-    assert create[create.index("--idempotency-key") + 1] == "run:o/r:fix/x" and create[-1] == "Fix the thing"
-    assert core.PROVENANCE in create[create.index("--body") + 1]
+    assert made_at == [made_at[0]] and made_at[0] <= first_herdr  # run.json is written before any herdr call
     saved = json.loads((runs.run_dir(card) / "run.json").read_text())
     worktree = str(launcher.worktree_path(clone["path"].resolve(), "fix/x"))
     assert saved.pop("state")["name"] == "working"  # the run state; run's own is the launch's outcome
@@ -455,7 +432,7 @@ def test_launch_registers_before_any_herdr_call(board, clone, srt):
         "state": "working", "role": "coder", "verify": "pytest -q",
         **{k: run[k] for k in ("tree_git_dir", "git_dir", "git_pointer")}}
     assert run["launch"]["name"] == "run-r-x" and run["launch"]["prompt"]["state"] == "working"
-    assert calls(board, "comment") == [] and states.blocked(card) is None
+    assert states.blocked(card) is None
 
 
 def test_launch_without_base_uses_origin_head_and_base_wins_when_given(board, clone, srt):
@@ -506,7 +483,7 @@ def test_issue_is_refused_for_a_debugger(board, clone):
     with pytest.raises(core.LaunchError, match="--issue goes with --design, --plan, --bug or --role coder: "
                                                "the run whose pull request closes it"):
         adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role="debugger", issue=12)
-    assert calls(board, "create") == []
+    assert board["made"] == []
 
 
 def test_launch_opens_a_trusted_worktree_and_starts_claude_in_dont_ask_mode(board, clone, srt):
@@ -546,14 +523,14 @@ def test_a_role_on_pi_or_omp_is_refused_on_the_herdr_tui_and_orca_before_any_car
     for agent in ("pi", "omp"):
         with pytest.raises(core.LaunchError, match=match.format(agent)):
             adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role="coder", verify="true", agent=agent)
-    assert calls(board, "create") == []
+    assert board["made"] == []
 
 
 def test_a_bug_on_pi_is_refused_on_the_herdr_tui_before_any_card(board, clone, monkeypatch):
     monkeypatch.setitem(config.settings, "multiplexer", "herdr")
     with pytest.raises(core.LaunchError, match="herdr multiplexer starts pi itself"):
         adhoc.launch_run(clone["path"], "fix/x", "Fix", None, agent="pi", bug="It crashes.")
-    assert calls(board, "create") == []
+    assert board["made"] == []
 
 
 @pytest.mark.parametrize("given", [{"plan": "no-such-plan.md"}, {"design": "no-such-design.md"}])
@@ -561,7 +538,7 @@ def test_a_plan_or_design_on_pi_is_refused_on_the_herdr_tui_before_its_file_is_r
     monkeypatch.setitem(config.settings, "multiplexer", "herdr")
     with pytest.raises(core.LaunchError, match="herdr multiplexer starts pi itself"):
         adhoc.launch_run(clone["path"], "fix/x", "Fix", None, agent="pi", **given)
-    assert calls(board, "create") == []
+    assert board["made"] == []
 
 
 @pytest.mark.parametrize("multiplexer, kind, starts", [("herdr-core", "pi", True), ("herdr-core", "omp", True),
@@ -594,11 +571,43 @@ def test_launch_first_prompt_is_native_not_pasted_or_a_read_of_its_file(board, c
 
 def test_a_second_launch_on_the_same_branch_is_refused(board, clone, srt):
     launch(clone)
-    board["created_at"]["t_wait1"] = 0
     board["calls"].clear()
     with pytest.raises(core.LaunchError, match=r"already has run t_wait1 \(active\)"):
         launch(clone)
     assert [c for c in board["calls"] if c[:1] == ["herdr"]] == []
+
+
+def test_a_new_id_is_drawn_again_while_a_run_or_an_intake_record_has_it(monkeypatch):
+    drawn = iter(["0000aaaa", "0000bbbb", "0000cccc"])
+    monkeypatch.setattr(runs.secrets, "token_hex", lambda n: next(drawn))
+    runs.run_dir("t_0000aaaa").mkdir(parents=True)
+    (core.intake_dir() / "t_0000bbbb").mkdir(parents=True)
+    assert runs.new_id() == "t_0000cccc"
+
+
+def test_a_launch_makes_no_card(board, clone, srt):
+    run = launch(clone)
+    assert run["card"] == "t_wait1" and board["made"] == ["t_wait1"]
+
+
+def test_the_branch_and_the_id_are_read_under_the_launch_lock(board, clone, srt, monkeypatch):
+    """Two launches on one branch at once: only runs/launch.lock, held from the read of the run records to
+    runs.create, keeps the second from taking the branch. A second open of the file cannot take it meanwhile."""
+    seen = []
+
+    def held():
+        with open(runs.runs_dir() / "launch.lock", "w") as other:
+            try:
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            fcntl.flock(other, fcntl.LOCK_UN)
+            return False
+    real_holder, real_new = adhoc.branch_holder, runs.new_id
+    monkeypatch.setattr(adhoc, "branch_holder", lambda *a: seen.append(("branch_holder", held())) or real_holder(*a))
+    monkeypatch.setattr(runs, "new_id", lambda: seen.append(("new_id", held())) or real_new())
+    launch(clone)
+    assert seen == [("branch_holder", True), ("new_id", True)]
 
 
 @pytest.mark.parametrize("branch", ["main", "feature/x", "fix/", "fix/X y"])
@@ -693,13 +702,6 @@ def test_a_killed_launch_still_blocks_its_run(board, clone, srt, monkeypatch):
     assert states.blocked("t_wait1") == {"kind": "capability", "text": (
         "The coding agent did not start (the agent step failed). This is setup trouble, not a product decision.\n"
         "Details: KeyboardInterrupt")}
-    assert calls(board, "block") == []
-
-
-def test_a_second_launch_in_the_same_second_is_refused(board, clone, srt):
-    launch(clone)  # the fake hands the same card back with the same created_at
-    with pytest.raises(core.LaunchError, match="already has run t_wait1"):
-        launch(clone)
 
 
 # recover: resume a failed launch from its record, never sending the brief twice on a guess
@@ -783,7 +785,7 @@ def test_a_long_or_dotted_branch_gets_a_valid_agent_name(board, clone, srt):
 def test_the_run_hook_records_the_submitted_prompt_for_the_launcher(board, run1, monkeypatch):
     fire(monkeypatch, "prompt", prompt="the brief", session_id="s1")
     assert launcher.seen(run1, __import__("hashlib").sha256(b"the brief").hexdigest())
-    assert board["calls"] == []  # nothing open, nothing queued: still no kanban call
+    assert board["calls"] == []  # nothing open, nothing queued: no command
 
 
 def test_core_recover_dispatches_to_runs(board, run1, monkeypatch):
@@ -791,7 +793,7 @@ def test_core_recover_dispatches_to_runs(board, run1, monkeypatch):
     seen = []
     monkeypatch.setattr(adhoc, "recover", lambda card, resend, adopt, state=None: seen.append((card, resend, adopt)) or 0)
     assert intake.recover(argparse.Namespace(card=CARD, resend=True, adopt=False)) == 0
-    (runs.run_dir("t_issue") / "outbox").mkdir(parents=True)  # an issue card's hook outbox is not a run
+    (runs.run_dir("t_issue") / "outbox").mkdir(parents=True)  # an intake record's hook outbox is not a run
     assert intake.recover(argparse.Namespace(card="t_issue", resend=False, adopt=False)) == 1  # no run.json: nothing to resume
     assert seen == [(CARD, True, False)]
 
@@ -914,7 +916,6 @@ def revised(board, run1, tmp_path):
     """A done coder run whose worktree exists, its first review at head 'old', and its PR pushed at 'abc'."""
     core.save_json(runs.run_dir(CARD) / "run.json", {**RUN, "worktree": str(tmp_path)})
     stored.put(CARD, "revising")
-    board["cards"][CARD] = "done"
     board["prs"] = [PR]
     sent_back(CARD, "old")
     return board
@@ -963,7 +964,6 @@ def test_two_send_back_cycles_make_two_reviews(revised, monkeypatch):
 
 
 def test_no_send_back_means_no_review(board, run1, monkeypatch):
-    board["cards"][CARD] = "done"
     stored.put(CARD, "finished")
     board["prs"] = [PR]
     decisions.create("feedback", CARD, head="old")  # offered, never sent
@@ -1078,10 +1078,9 @@ def test_a_marker_file_alone_is_no_wait(board, run1):
 
 def test_the_flush_carries_a_marker(board, run1):
     (runs.run_dir(CARD) / "muster-wait").write_text("t_wait9")
-    board["cards"]["t_wait9"] = "blocked"
     stored.put(CARD, "asking")
     runs.flush()
-    assert stored.waits(CARD) == ["open"] and board["cards"]["t_wait9"] == "blocked" and not (runs.run_dir(CARD) / "muster-wait").exists()
+    assert stored.waits(CARD) == ["open"] and not (runs.run_dir(CARD) / "muster-wait").exists()
 
 
 def test_a_hook_one_flush_late_opens_its_own_wait_and_the_sighting_is_dropped(board, run1, monkeypatch):
@@ -1121,13 +1120,12 @@ def test_the_multiplexers_reason_is_one_capped_displayed_line_without_a_doubled_
 
 def test_a_block_a_hook_reported_is_not_reported_twice_nor_closed_by_the_multiplexer_check(board, run1):
     stored.wait(CARD, copy="t_wait9")
-    board["cards"]["t_wait9"] = "blocked"
     stored.put(CARD, "asking")
     board["agent"] = "blocked"
     runs.flush()
     board["agent"] = "idle"
     runs.flush()
-    assert stored.waits(CARD) == ["open"] and board["cards"]["t_wait9"] == "blocked"
+    assert stored.waits(CARD) == ["open"]
 
 
 def test_an_adhoc_runs_multiplexer_block_closes_its_own_wait_when_the_agent_leaves_blocked(board, run1):
@@ -1145,11 +1143,10 @@ def test_an_adhoc_runs_multiplexer_block_closes_its_own_wait_when_the_agent_leav
 def test_standalone_a_logged_out_run_shows_under_blocked_in_decisions_list(standalone_home, tmp_path, monkeypatch,
                                                                            capsys):
     import muster.cli as cli
-    import muster.files_backend as files_backend
 
-    assert cli.standalone(["decisions", "list", "--json"]) == 0  # loads the files backend's config
+    assert cli.standalone(["decisions", "list", "--json"]) == 0  # loads the config
     assert "blocked" in json.loads(capsys.readouterr().out)
-    card = json.loads(core.kanban("create", "--json", "--", "T"))["id"]
+    card = runs.new_id()
     worktree = tmp_path / "wt220"
     worktree.mkdir()
     core.save_json(runs.run_dir(card) / "run.json", RUN | {"card": card, "pane": "p", "worktree": str(worktree), "launch": {
@@ -1166,7 +1163,6 @@ def test_standalone_a_logged_out_run_shows_under_blocked_in_decisions_list(stand
     assert cli.standalone(["decisions", "list", "--json"]) == 0
     [blocked] = json.loads(capsys.readouterr().out)["blocked"]
     assert blocked["reason"] == "The agent is blocked: auth: Login reached its time limit · Please run /login."
-    assert files_backend.load(config.settings["board"], card)["status"] == "ready"
 
 
 ASKED = f"/bin/muster hook --card {CARD} notification <<'MUSTER_QUESTION'\nWhich file name?\nMUSTER_QUESTION"
@@ -1381,13 +1377,12 @@ def test_retiring_a_run_removes_every_agent_dir_and_keeps_the_run_dir(board):
     import muster.cleanup as cleanup
 
     d = walled_run()
-    board["cards"]["t_walled"] = "done"
     for name in ("pi-agent-1", "omp-2"):
         (d / name).mkdir()
     with cleanup.run_card_lock("t_walled"):
         cleanup.retired("t_walled", "merged")
     assert not (d / "pi-agent-1").exists() and not (d / "omp-2").exists() and (d / "run.json").is_file()
-    assert board["cards"]["t_walled"] == "archived"
+    assert runs.load("t_walled")["retired"]["archived"] is True
 
 
 def test_the_flush_takes_a_closed_walled_runs_events(board, fed):
@@ -1401,7 +1396,6 @@ def test_the_flush_takes_a_closed_walled_runs_events(board, fed):
 def test_a_walled_ad_hoc_role_found_gone_loses_its_agent_dir(board, agent):
     d = walled_run(launched=True, pane="p1")
     (d / "pi-agent").mkdir()
-    board["cards"]["t_walled"] = "ready"
     board["agent"] = agent
     adhoc.reconcile(runs.load("t_walled"))
     assert not (d / "pi-agent").exists()
@@ -1475,13 +1469,12 @@ def test_a_forged_prompt_file_leaves_the_pipelines_stop_question_open(board, mon
 @pytest.mark.parametrize("kind", ["pi", "omp"])
 def test_a_prompt_file_after_a_walled_roles_own_wait_closes_it(board, kind):
     d = walled_run(kind)
-    board["cards"].update(t_walled="ready", t_wait1="blocked")
     stored.put("t_walled", "asking")
     stored.wait("t_walled", copy="t_wait1")
     event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "I logged in, go on"})
     events.drain(d)
     runs.drain("t_walled")  # a role's events are saved by the hook and delivered by the flush
-    assert stored.waits("t_walled") == ["done"] and board["cards"]["t_wait1"] == "blocked"  # an older muster's card: left alone
+    assert stored.waits("t_walled") == ["done"]
 
 
 PULLS_RUN = {"card": "t_v", "repo": "o/r", "branch": "feat/x", "base": "main", "worktree": "/wt", "tree_git_dir": "/git"}
@@ -1511,14 +1504,13 @@ def test_the_flush_skips_the_record_of_a_run_with_no_role(board, run1):
     core.save_json(run1 / "run.json", OLD)
     runs.enqueue(CARD, "stop", "the agent is idle")
     runs.flush()
-    assert [c for c in board["calls"] if c[:2] == ["hermes", "kanban"]] == [] and len(files(run1, "outbox")) == 1
+    assert len(files(run1, "outbox")) == 1
 
 
 def test_recover_refuses_a_run_with_no_role(board, run1, capsys):
     core.save_json(run1 / "run.json", OLD)
     assert recover(CARD) == 1
     assert "a run with no role is not resumed" in capsys.readouterr().err
-    assert [c for c in board["calls"] if c[:2] == ["hermes", "kanban"]] == []
 
 
 def test_a_launch_failure_of_a_run_at_work_blocks_it_and_a_second_one_keeps_the_kind(board, run1):
@@ -1528,13 +1520,11 @@ def test_a_launch_failure_of_a_run_at_work_blocks_it_and_a_second_one_keeps_the_
     launcher.report_failure(CARD, "agent", core.LaunchError("no pane"))
     again = states.blocked(CARD)
     assert again["kind"] == "capability" and again["text"].startswith("Recovery failed again. ") and "no pane" in again["text"]
-    assert calls(board, "block") == calls(board, "comment") == []
 
 
 def test_a_launch_failure_on_a_card_with_no_run_writes_nothing(board):
-    board["cards"]["t_intake"] = "ready"
     launcher.report_failure("t_intake", "agent", core.LaunchError("no window"))
-    assert board["calls"] == [] and board["cards"]["t_intake"] == "ready"
+    assert board["calls"] == []
     assert not runs.run_dir("t_intake").exists()
 
 
@@ -1562,3 +1552,23 @@ def test_an_event_of_a_run_with_no_stored_state_is_not_served(board, run1, event
     before = {p: p.read_bytes() for p in run1.rglob("*") if p.is_file()}
     assert adhoc.deliver(runs.load(CARD), {"event": event, "detail": "d", "key": "k"}) is None
     assert board["calls"] == [] and {p: p.read_bytes() for p in run1.rglob("*") if p.is_file()} == before
+
+
+def test_a_flush_carries_each_record_that_is_not_sandboxed_once(board, monkeypatch):
+    monkeypatch.setattr(track, "sweep", lambda now=None: None)  # not the subject: it reads GitHub
+    base = {"repo": "o/r", "branch": "feat/old", "launch": {"clone": "/c", "branch": "feat/old", "base": "main", "path": "/w"}}
+    core.save_json(runs.run_dir("t_0000b001") / "run.json", {"card": "t_0000b001", **base})  # the old builder's
+    for card, branch in (("t_0000fa02", "feat/old"), ("t_0000fa03", "feat/y")):
+        core.save_json(runs.run_dir(card) / "run.json",
+                       {"card": card, **base, "branch": branch, "kind": track.KIND, "worktree": "/w"})
+    stored.old_card("t_0000b001", "archived")
+    stored.old_card("t_0000fa02", "archived")
+    stored.old_card("t_0000fa03", "ready")
+    runs.flush()
+    for card in ("t_0000b001", "t_0000fa02"):
+        assert runs.load(card)["retired"]["reason"] == "archived by hand" and runs.load(card)["retired"]["archived"]
+    assert runs.load("t_0000fa03")["carried"] is True and "retired" not in runs.load("t_0000fa03")
+    ids = ("t_0000b001", "t_0000fa02", "t_0000fa03")
+    assert [c for c in ids if not status.over(c, runs.load(c))] == ["t_0000fa03"]
+    monkeypatch.setattr(carries, "left", lambda card: pytest.fail("an old card was read twice"))
+    runs.flush()

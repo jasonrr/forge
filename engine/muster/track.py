@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import core, launcher, pulls, redact, runs
+from . import carries, core, launcher, pulls, redact, runs
 
 KIND = "full-access"
 
@@ -322,7 +322,7 @@ def git(cwd, *args):
 
 
 def make(cwd):
-    """The card of the record for the linked worktree at cwd, made when there is none; None when this is no place for one."""
+    """The id of the record for the linked worktree at cwd, made when there is none; None when this is no place for one."""
     from . import adhoc  # lazy: adhoc imports runs at the top of the module
 
     try:
@@ -360,21 +360,19 @@ def make(cwd):
         held = adhoc.branch_holder(repo, branch)
         if held and not is_ours(runs.load(held)):
             return None
-        nonce_file = git_dir / "muster-card.nonce"  # one per worktree: a reused branch name gets no archived card back (#456)
+        nonce_file = git_dir / "muster-card.nonce"  # one per worktree: a reused branch name never takes an ended run (#456)
         if not nonce_file.is_file():
             tmp = nonce_file.with_name(nonce_file.name + ".tmp")
             tmp.write_text(secrets.token_hex(8))
             os.replace(tmp, nonce_file)
         nonce = nonce_file.read_text().strip()
-        if held and runs.load(held).get("nonce") != nonce:
-            held = None  # a Full access card belongs to one git dir: a re-added worktree never takes the old card (#484)
-        card = held or json.loads(core.kanban(
-            "create", "--body", f"full access run {repo} {branch}\n{core.PROVENANCE}",
-            "--idempotency-key", f"track:{repo}:{branch}:{nonce}", "--created-by", core.CREATED_BY, "--json", "--", branch))["id"]
+        card = own_run(repo, branch, nonce)  # this git dir's run, whatever other run of the branch is live (#484)
+        carried = card is None or bool(runs.load(card).get("carried"))  # a run found again keeps what it had
+        card = card or runs.new_id()
         # A Full access run's own new record, under runs/launch.lock: not runs.patch, which is for a Sandboxed run.
         core.save_json(runs.run_dir(card) / "run.json", {
             "card": card, "repo": repo, "clone": str(clone), "branch": branch, "base": base, "title": branch,
-            "kind": KIND, "worktree": top, "made": time.time(), "nonce": nonce,
+            "kind": KIND, "worktree": top, "made": time.time(), "nonce": nonce, "carried": carried,
             "launch": {"clone": str(clone), "branch": branch, "base": base, "path": top}})
         session_dir(card).mkdir(parents=True, exist_ok=True)
         core.save_json(link, {"card": card, "repo": repo, "title": branch, "worktree": top, "base": base,
@@ -383,7 +381,7 @@ def make(cwd):
 
 
 def track(args):
-    """The hook's entry: print the card; never fail the agent."""
+    """The hook's entry: print the run's id; never fail the agent."""
     try:
         card = make(args.cwd)
         if card:
@@ -455,7 +453,7 @@ def read_pr(run, now, force=False):
 
 
 def records():
-    """(card, run) of every Full access run record whose retirement, if any, is not finished (a failed archive is retried)."""
+    """(card, run) of every Full access run record whose retirement, if any, is not finished (a failed end is retried)."""
     for file in sorted(runs.runs_dir().glob("*/run.json")):
         try:
             run = json.loads(file.read_text())
@@ -463,6 +461,15 @@ def records():
             continue
         if isinstance(run, dict) and is_ours(run) and not (run.get("retired") or {}).get("archived"):
             yield file.parent.name, run
+
+
+def own_run(repo, branch, nonce):
+    """The id of the live Full access run of the git dir whose nonce this is, or None. A torn or lost link file finds
+    its run again by it; before the engine made the run id, a key track:{repo}:{branch}:{nonce} did this."""
+    for card, run in records():
+        if (str(run.get("repo", "")).lower(), run.get("branch"), run.get("nonce")) == (repo.lower(), branch, nonce):
+            return card
+    return None
 
 
 def fill(now, most):
@@ -478,14 +485,14 @@ def fill(now, most):
 
 
 def end(card, reason):
-    """Archive the card of a run that is over. Removes nothing outside runs/<card>/: no worktree, branch or terminal."""
+    """End a run that is over: run.json "retired", its build requests stale, then "retired" "archived", which ends it
+    for good (records(), adhoc.branch_holder, status.over). Removes nothing outside runs/<card>/: no worktree, branch or
+    terminal. Raises launcher.LaunchFailure while another step holds the run."""
     from . import cleanup, decisions  # lazy: both import runs
 
     with launcher.launch_lock(runs.run_dir(card)):  # mark_retired writes run.json under it
         cleanup.mark_retired(card, reason)
         decisions.stale_others(card, ("build",), None, "the run ended")
-        if launcher.card_status(card) != "archived":
-            core.kanban("archive", card)
         cleanup.mark_retired(card, reason, archived=True)
 
 
@@ -537,14 +544,30 @@ def ask_merge(card, run, pr):
     decisions.stale_others(card, ("build",), req["id"], "superseded by a newer head")
 
 
+def carry(card, run):
+    """Once for a run that is not Sandboxed and was made before the engine made the run id: a Full access run, or a
+    record of the old builder. An old card of it that a person archived by hand ends it, as `muster archive` ends it
+    now. Then run.json "carried" is true and the old card is never read again. An old card file that cannot be read
+    raises OSError before anything is written: the next flush tries again. Raises launcher.LaunchFailure while another
+    step holds the run."""
+    from . import cleanup  # lazy: cleanup imports runs
+
+    old = carries.left(card) or {}
+    with launcher.launch_lock(runs.run_dir(card)):  # mark_retired and runs.patch write run.json under it
+        if old.get("status") == "archived" and not (runs.load(card).get("retired") or {}).get("archived"):
+            if is_ours(run):
+                end(card, "archived by hand")  # the same lock again: it is re-entrant in one thread
+            else:  # the old builder's record: nothing runs, so its retirement alone
+                cleanup.mark_retired(card, "archived by hand", archived=True)
+        runs.patch(card, carried=True)
+
+
 def sweep(now=None):
     """For each live Full access run: read its pull request, ask whether a quiet agent is gone, and end the run
     when its worktree is gone. One broken run never stops the next."""
     now = time.time() if now is None else now
     for card, run in records():
         try:
-            if launcher.card_status(card) == "archived":
-                continue
             read_pr(run, now)
             for path in sorted(session_dir(card).glob("*.json")):
                 try:

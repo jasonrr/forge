@@ -79,7 +79,7 @@ Two kinds of work arrive without the human starting them. Code picks the route. 
    muster launch --cwd <clone> --title "<short title>" --design docs/decisions/<file>.md --issue <n>
    ```
 
-   The run takes the issue's card, and its pull request closes the issue. `--branch` may be left out only with `--issue`: the run then uses the issue's own branch. When the human names a branch, add `--branch <name>`, new and matching `feat|fix|chore|deps/<name>`. When the help does not name `--issue`, start the run for the design as "Start the run" says, with a `--branch`, and tell the human the pull request will not close the issue by itself.
+   The run takes the issue's record (its id), and its pull request closes the issue. `--branch` may be left out only with `--issue`: the run then uses the issue's own branch. When the human names a branch, add `--branch <name>`, new and matching `feat|fix|chore|deps/<name>`. When the help does not name `--issue`, start the run for the design as "Start the run" says, with a `--branch`, and tell the human the pull request will not close the issue by itself.
 4. If the human says the issue should not be built, tell them so in your reply and ask them to remove the label or close the issue. Do not comment on it yourself. The row goes by itself within a minute of either.
 
 **A "start needed" row.** A row of kind `start-needed` under `reviews` is a labelled issue that no sandboxed run can take: its `reason` says why (the agent kind cannot be shut in on this multiplexer). Nothing was started. Tell the human the issue and the reason, and that Home has the button "Start it with Full access". Start nothing yourself. When the human asks you to start it, start work on the issue in a conversation with Full access. The row goes when the label is removed, when the issue closes, or when a sandboxed run takes the issue. Home hides it while a pull request that closes the issue is open.
@@ -196,7 +196,7 @@ Feedback from your own review goes only through your recommendation and the huma
 
 ## Rows
 
-No card tells or asks anyone. A run's id is the id of a card on the board, until the engine makes the id, and that card holds nothing to read. Everything that waits on the human or on you is a row: `requests`, `reviews`, `blocked` and `problems` of `muster decisions list --json`, and the run's row in `muster status --json`.
+Nothing on an old card file tells or asks anyone. The engine makes each run's id, and nothing about a run is on a card. Everything that waits on the human or on you is a row: `requests`, `reviews`, `blocked` and `problems` of `muster decisions list --json`, and the run's row in `muster status --json`.
 
 Read a wait, a cleanup request, an activation and a "design needed" row from the row itself. A run whose agent waits for the human is a `blocked` row whose `card` is the id of the wait and whose `run_card` is the run; `muster decisions show <card>` says what opened it. A cleanup warning is a request of kind `cleanup`. Cleanup keeps a quiet workspace when it has unsaved work it may not remove and no open pull request from its branch, and the request's reason says why. Finished work kept only by unsaved changes, local commits or a HEAD past the merged head is not a request: cleanup backs it up under <data dir>/backups/cleanup/<time>-<name>/ and removes it. If the human wants it back, give them the `restore` command from that backup's manifest.json; never run it yourself. An activation that is not verified is a `blocked` row whose `card` ends in `:activation`.
 
@@ -217,7 +217,7 @@ Do not repeat to the human what a pending request already tells them in Home. An
    They type in the run's pane, or end the run with `muster archive <run>`, which you run only when they ask.
    Blocked run: if the block reason says the launch failed ("The coding agent did not start", "did not
    become ready", "its first prompt may not have arrived", "The launch was refused"), tell the human the
-   retry is theirs to run once the cause is fixed: `muster recover <run card id>`. For "may not
+   retry is theirs to run once the cause is fixed: `muster recover <run>`. For "may not
    have arrived", they look at the pane first and add `--resend` only if it shows no brief. Never run it
    yourself. When a launch fails, the row's `reason` holds the words; "Recovery failed again" is the start of that `reason` after a retry failed. A session that ended without a pull request: say so.
    A `design-needed` row: follow "Issues and bugs" above. There is nothing to recommend.
@@ -260,12 +260,12 @@ Do not repeat to the human what a pending request already tells them in Home. An
    - Record it, using the head sha you reviewed:
 
      ```bash
-     muster recommend <run card id> --pr <url> --head <headRefOid> \
+     muster recommend <run> --pr <url> --head <headRefOid> \
        --choice merge|send-back|nothing --review <review file> --summary <summary file> \
        --activation <activation file> [--feedback <feedback file>]
      ```
 
-     The run card id is the row's `run_card`. It prints a request id; the human sees your
+     `<run>` is the row's `run_card`. It prints a request id; the human sees your
      summary, with your feedback quoted whole above it and Merge PR, Send back and Leave PR open buttons, with your full review attached as a Markdown file. A refusal on stderr says why (for example, the
      head moved: read the pull request again and review the new head).
    - The printed id means the recommendation was recorded and the human sees it in Home. If the human asked, answer briefly. If the command

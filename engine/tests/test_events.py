@@ -10,6 +10,8 @@ import pytest
 
 import muster.adhoc as adhoc
 import muster.bridge as bridge
+import muster.carries as carries
+import muster.config as config
 import muster.conflicts as conflicts
 import muster.core as core
 import muster.decisions as decisions
@@ -20,38 +22,23 @@ from tests import stored
 
 LINKS = {"card": "t_abc123", "repo": "acme/app", "issue": 397, "pane": "p_agent",
          "workspace": "w_1", "worktree": "/wt"}
+OLD_WAIT = "t_0000a009"  # the card that an older muster posted beside the wait
 RUN = {k: v for k, v in LINKS.items() if k != "issue"} | {"branch": "fix/x"}  # an ad-hoc run's link
 
 
 @pytest.fixture
 def board(tmp_path, monkeypatch):
-    """A board that moves as files_backend.call does."""
+    """git as the run sees it."""
     git_dir = tmp_path / "gitdir"
     git_dir.mkdir()
     (git_dir / core.CARD_FILE).write_text(json.dumps(LINKS))
-    state = {"cards": {"t_abc123": "ready"}, "keys": {}, "calls": [], "git_dir": git_dir,
-             "comments": {}, "bodies": {}}
+    state = {"calls": [], "git_dir": git_dir}
 
     def fake_run(argv, timeout=300):
         state["calls"].append(argv)
         if argv[0] == "git":
             return f"{git_dir}\n"
-        verb, cards = argv[4], state["cards"]
-        if verb == "show":  # as files_backend.call: the body and every comment, whole
-            return json.dumps({"task": {"id": argv[5], "status": cards[argv[5]], "body": state["bodies"].get(argv[5])},
-                               "comments": [{"author": "default", "body": b} for b in state["comments"].get(argv[5], [])]})
-        if verb == "create":
-            key = argv[argv.index("--idempotency-key") + 1]
-            card = state["keys"].setdefault(key, f"t_wait{len(state['keys']) + 1}")
-            cards.setdefault(card, "ready")
-            state["bodies"].setdefault(card, argv[argv.index("--body") + 1])
-            return json.dumps({"id": card, "status": cards[card]})
-        assert verb == "archive", argv  # the board has no other verb (tests/test_no_card_write.py)
-        card = argv[5]
-        if cards[card] not in ("ready", "blocked", "done"):
-            raise core.CommandError(f"hermes kanban --board: exit 1\ncannot archive {card}")
-        cards[card] = "archived"
-        return ""
+        raise AssertionError(argv)
     monkeypatch.setattr(core, "run", fake_run)
     core.save_json(runs.run_dir("t_abc123") / "run.json", RUN | {"role": "coder", "launched": True, "state": {}})
     stored.put("t_abc123", "working")
@@ -85,10 +72,6 @@ def wait(event, message="Claude is waiting for your input"):
     return 0
 
 
-def verbs(state):
-    return [c[4] for c in state["calls"] if c[:2] == ["hermes", "kanban"] and c[4] != "show"]
-
-
 def test_a_long_question_is_kept_whole(board, monkeypatch):
     """The human reads the whole reason; a cut here would end a question mid-sentence."""
     question = "The brief says no PR, but the tracker closes only on a PR. " * 8 + "Which do you want?"
@@ -118,22 +101,18 @@ def test_an_unreadable_links_file_is_logged_and_never_fails_the_agent(board, mon
 
 def test_a_question_after_done_still_pages(board, monkeypatch):
     """The pull request is still in review after done; a reviewer's follow-up makes the agent ask again."""
-    board["cards"]["t_abc123"] = "done"
     stored.put("t_abc123", "finished")
     assert wait("notification") == 0
-    assert stored.waits("t_abc123") == ["open"] and verbs(board) == []
+    assert stored.waits("t_abc123") == ["open"]
 
 
 def test_no_wait_once_the_run_card_is_archived(board, monkeypatch):
-    board["cards"]["t_abc123"] = "archived"
     stored.put("t_abc123", "gone")
     assert wait("notification") == 0
-    assert verbs(board) == []
     assert decisions.wait("t_abc123") is None
 
 
 def test_a_wait_opens_while_the_run_card_is_blocked(board, monkeypatch):
-    board["cards"]["t_abc123"] = "blocked"
     stored.block("t_abc123")
     assert wait("notification") == 0
     assert stored.waits("t_abc123") == ["open"]
@@ -162,14 +141,13 @@ def test_open_wait_makes_one_request_that_says_what_opened_it(board):
     wait = decisions.wait("t_abc123")
     assert {k: wait[k] for k in ("kind", "status", "opened", "detail", "key")} == {
         "kind": "wait", "status": "open", "opened": "asked", "detail": "Why?", "key": "t_abc123:wait:1"}
-    assert "card" not in wait and verbs(board) == []  # the request alone: no card is made or blocked for it
+    assert "card" not in wait  # the request alone: no card is made or blocked for it
 
 
 def test_a_second_open_while_one_is_open_makes_no_second_wait(board):
     ask()
     ask("idle", "t_abc123:wait:2")
     assert len(decisions.waits()) == 1 and decisions.wait("t_abc123")["opened"] == "asked"
-    assert verbs(board) == []
 
 
 def test_close_wait_ends_the_request(board):
@@ -182,23 +160,24 @@ def test_close_wait_ends_the_request(board):
 
 
 def test_a_wait_of_an_older_muster_ends_and_its_card_is_left_alone(board):
-    board["cards"]["t_wait9"] = "blocked"
-    stored.wait("t_abc123", copy="t_wait9")
+    card = config.data_dir() / "cards" / "muster" / f"{stored.old_card(OLD_WAIT, 'blocked')}.json"
+    before = card.read_bytes()
+    stored.wait("t_abc123", copy=OLD_WAIT)
     events.close_wait("t_abc123", "prompt")
     assert stored.waits("t_abc123") == ["done"]
-    assert board["cards"]["t_wait9"] == "blocked" and board["calls"] == []  # not even a show
+    assert card.read_bytes() == before and board["calls"] == []
 
 
 def test_a_run_that_is_gone_gets_no_wait(board):
     stored.put("t_abc123", "gone")
     ask()
-    assert decisions.waits() == [] and "create" not in verbs(board)
+    assert decisions.waits() == []
 
 
 def test_open_wait_refuses_a_word_that_is_no_opener(board):
     with pytest.raises(ValueError):
         ask("other")
-    assert decisions.waits() == [] and verbs(board) == []
+    assert decisions.waits() == []
 
 
 def test_a_wait_is_in_no_list_of_requests(board):
@@ -253,7 +232,6 @@ def test_permission_goes_to_the_bridge_before_any_board_call(board, monkeypatch)
     run_dir = runs.run_dir("t_abc123")
     assert seen[0][0] == run_dir and seen[0][1] == adhoc.as_link(runs.load("t_abc123"))
     assert seen[0][2]["tool_name"] == "AskUserQuestion"
-    assert verbs(board) == []
 
 
 def test_permission_outside_a_muster_worktree_prints_nothing(board, monkeypatch, capsys):
@@ -267,7 +245,7 @@ def test_a_permission_prompt_hook_opens_a_wait(board, monkeypatch):
     [entry] = runs.pending("t_abc123")
     assert "bridged" not in json.loads(entry.read_text())
     runs.drain("t_abc123")  # the hook saves, the flush delivers
-    assert stored.waits("t_abc123") == ["open"] and verbs(board) == []
+    assert stored.waits("t_abc123") == ["open"]
 
 
 def test_a_hook_in_an_old_issue_worktree_does_nothing(board, monkeypatch):
@@ -277,11 +255,10 @@ def test_a_hook_in_an_old_issue_worktree_does_nothing(board, monkeypatch):
 
 
 def marker(board, comments=("Which base branch?",), when=None):
-    """The marker file as the old code left it: the id of the wait's card, and that card on the board."""
-    board["cards"]["t_wait9"] = "blocked"
-    board["comments"]["t_wait9"] = list(comments)
+    """The marker file as the old code left it: the id of the wait's card, and that card's file."""
+    stored.old_card(OLD_WAIT, "blocked", text=comments[-1] if comments else None)
     path = runs.run_dir("t_abc123") / "muster-wait"
-    path.write_text("t_wait9")
+    path.write_text(OLD_WAIT)
     if when:
         os.utime(path, (when, when))
     return path
@@ -294,7 +271,7 @@ def test_a_marker_file_becomes_the_runs_wait_once(board):
     waits = decisions.waits()
     assert len(waits) == 1 and not path.exists()
     assert (waits[0]["opened"], waits[0]["detail"], waits[0]["created_at"]) == ("asked", "Which base branch?", 1_000_000)
-    assert "card" not in waits[0] and verbs(board) == []
+    assert "card" not in waits[0]
 
 
 def test_the_carry_reads_what_opened_the_wait_from_the_cards_text(board):
@@ -317,15 +294,11 @@ def test_an_empty_marker_and_a_run_that_is_gone_get_no_wait(board):
     path = marker(board)
     events.carry_wait("t_abc123")
     assert decisions.wait("t_abc123") is None and not path.exists()
-    assert [c for c in board["calls"] if c[4:5] == ["show"]] == []
 
 
-def test_a_card_that_the_board_cannot_show_is_carried_as_asked(board, monkeypatch):
+def test_a_card_file_that_is_gone_is_carried_as_asked(board):
     path = marker(board)
-
-    def gone(*args, **kwargs):
-        raise core.CommandError("no such task: t_wait9")
-    monkeypatch.setattr(core, "kanban", gone)
+    (config.data_dir() / "cards" / "muster" / f"{OLD_WAIT}.json").unlink()
     events.carry_wait("t_abc123")
     wait = decisions.wait("t_abc123")
     assert (wait["opened"], wait["detail"]) == ("asked", "The agent is waiting for you.")
@@ -334,17 +307,17 @@ def test_a_card_that_the_board_cannot_show_is_carried_as_asked(board, monkeypatc
     assert decisions.wait("t_abc123") is None
 
 
-def test_a_board_that_does_not_answer_leaves_the_marker_for_the_next_flush(board, monkeypatch):
+def test_a_card_file_that_cannot_be_read_leaves_the_marker_for_the_next_flush(board, monkeypatch):
     path = marker(board, comments=(adhoc.STALLED + "no result.",))
-    real = core.kanban
+    real = carries.left
 
-    def busy(*args, **kwargs):
-        raise core.CommandError("database is locked")
-    monkeypatch.setattr(core, "kanban", busy)
-    with pytest.raises(core.CommandError):
+    def unreadable(card):
+        raise OSError("permission denied")
+    monkeypatch.setattr(carries, "left", unreadable)
+    with pytest.raises(OSError):
         events.carry_wait("t_abc123")
     assert decisions.wait("t_abc123") is None and path.exists()
-    monkeypatch.setattr(core, "kanban", real)
+    monkeypatch.setattr(carries, "left", real)
     events.carry_wait("t_abc123")
     assert decisions.wait("t_abc123")["opened"] == "stalled" and not path.exists()
 
@@ -354,4 +327,5 @@ def test_a_run_that_waits_already_only_loses_the_file(board):
     path = marker(board)
     events.carry_wait("t_abc123")
     assert len(decisions.waits()) == 1 and not path.exists()
-    assert board["cards"]["t_wait9"] == "blocked" and verbs(board) == []  # the old card is left as it is
+    # the old card file is left as it is
+    assert (config.data_dir() / "cards" / "muster" / f"{OLD_WAIT}.json").exists()

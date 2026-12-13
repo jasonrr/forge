@@ -317,13 +317,13 @@ def test_a_tap_on_a_card_the_rule_refused_fails_as_a_tap_does(world):
 
 def test_a_merge_the_rule_owned_whose_run_cannot_be_read_leaves_a_fresh_card(world, monkeypatch):
     def lost(run_card):
-        raise core.CommandError("hermes kanban show: exit 1")
+        raise core.CommandError("gh pr view: exit 1")
 
     rid = ruled(world)
     monkeypatch.setattr(decisions, "run_of", lost)
     decisions.execute(rid)
     status, outcome = state(rid)
-    assert status == "failed" and "Not merged by itself: hermes kanban show: exit 1" in outcome
+    assert status == "failed" and "Not merged by itself: gh pr view: exit 1" in outcome
     [card] = fresh_cards(rid)
     assert card["status"] == "open" and world.merge_calls() == []
 
@@ -408,7 +408,7 @@ def test_a_tap_merge_unconfirmed_then_read_queued_is_queued_with_no_card(world, 
 
 
 def test_a_skipped_pipelines_merge_read_back_later_completes_the_runs_card(world, monkeypatch):
-    """As _merge does on a merge it reads back at once: the run card, blocked on its draft, completes for cleanup."""
+    """As _merge does on a merge it reads back at once: the run, blocked on its draft, completes for cleanup."""
     from muster import adhoc, runs
 
     monkeypatch.setattr(decisions, "skipped_pipeline", lambda run_card: "task 3")

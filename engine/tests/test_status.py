@@ -12,7 +12,6 @@ from muster import (
     config,
     core,
     decisions,
-    files_backend,
     launcher,
     pipeline,
     progress,
@@ -35,13 +34,6 @@ def home(standalone_home):
     return standalone_home
 
 
-def card(cid, state="ready", title="T", **fields):
-    files_backend.save(config.settings["board"], {
-        "id": cid, "title": title, "body": "", "status": state, "assignee": None, "created_at": int(time.time()),
-        "created_by": "", "key": None, "block_kind": None, "kinds_blocked": [], "events": 0, "comments": [], "subs": [],
-        **fields})
-
-
 def adhoc_run(cid, branch="feat/status-json", **fields):
     launch = {"clone": "/c/forge", "branch": branch, "base": "main", "path": "/w/launch", "multiplexer": "herdr-core",
               "kind": "claude"}
@@ -49,15 +41,12 @@ def adhoc_run(cid, branch="feat/status-json", **fields):
                    {"card": cid, "repo": "jasonrr/forge", "title": "Status JSON", "launch": launch, **fields})
 
 
-def pipeline_run(cid, tasks=("done", "done", "pending", "pending", "pending"), card_too=True):
-    if card_too:
-        card(cid)
+def pipeline_run(cid, tasks=("done", "done", "pending", "pending", "pending")):
     adhoc_run(cid, pipeline=True, role="coder", worktree="/w/tree", pane="p1")
     steps.save(cid, {"step": "review", "pr": "u", "tasks": [{"state": s} for s in tasks]})
 
 
 def full_access_run(cid, tree="/tmp"):
-    card(cid)
     adhoc_run(cid, branch="feat/full", kind="full-access", worktree=tree)
     core.save_json(track.session_dir(cid) / "s1.json", {"state": "stopped", "at": time.time(), "agent": "claude",
                                                          "address": None, "ask": None, "gone": False})
@@ -156,7 +145,6 @@ def test_a_full_access_run_prints_the_rows_and_every_run_a_kind(home):
     full_access_run(FULL)
     pipeline_run(PIPE)
     adhoc_run(OLD, role="coder")
-    card(OLD)
     run = one(FULL)
     assert (run["kind"], run["run_state"], run["actor"], run["locked_in"], run["role"], run["multiplexer"]) == \
         ("full-access", "waiting", "human", False, None, None)
@@ -175,13 +163,10 @@ def files_world(monkeypatch):
     pipeline_run(PIPE)
     launch(PIPE)
     held(PIPE)
-    card(OLD)
     adhoc_run(OLD, branch="fix/lens-cap", role="coder", launched=True,
               state={"name": "working", "since": time.time(), "count": 1, "next": None})
     progress.launched(OLD, runs.run_dir(OLD), "x")
-    card(BLOCKED, "blocked", "Lens cap", block_kind="capability",
-         comments=[{"body": "launch failed at pane: no window", "created_at": 1}])
-    core.save_json(core.intake_dir() / BLOCKED / "start-failed.json",  # the row's record; the card is its copy
+    core.save_json(core.intake_dir() / BLOCKED / "start-failed.json",
                    {"card": BLOCKED, "repo": "o/r", "issue": 540, "title": "Lens cap", "event": 8, "what": "run start",
                     "reason": "launch failed at pane: no window"})
     full_access_run(FULL)
@@ -210,7 +195,6 @@ def release_world(monkeypatch):
         "t_rel3": change("t_rel3", 5, "live", live_at=time.time())}
     monkeypatch.setattr(release, "of", changes.get)
     for cid, branch in (("t_rel1", "feat/export"), ("t_rel2", "feat/fast"), ("t_rel3", "feat/list")):
-        card(cid)
         adhoc_run(cid, branch=branch)
 
     def held(cid, header, text, labels, ask, sha, entries):
@@ -224,7 +208,6 @@ def release_world(monkeypatch):
 
     held("t_rel1", "Release", "**Release what is waiting (1 change)**", ["Release now"], "waiting", "c7",
          [{"number": 7, "title": "Export CSV", "sha": "c7"}])
-    card("t_bug")
     held("t_bug", "Root cause", "The release is not live.", ["Roll back", "Fix it", "Leave it"], "not-live", "c9", [])
     return status.snapshot(time.time())
 
@@ -281,16 +264,13 @@ def test_an_open_question_makes_the_state_asking_without_a_suffix(home):
 
 
 def test_a_role_run_is_locked_in(home):
-    card(PIPE)
     adhoc_run(PIPE, role="debugger")
     assert (one(PIPE)["locked_in"], one(PIPE)["role"]) == (True, "debugger")
 
 
 def test_an_archived_or_unreadable_run_is_left_out(home, capsys):
-    card(PIPE, "archived")
     adhoc_run(PIPE, role="coder")
     stored.put(PIPE, "gone")
-    card(OLD)
     runs.run_dir(OLD).mkdir(parents=True)
     (runs.run_dir(OLD) / "run.json").write_text("{not json")
     assert cli.standalone(["status", "--json"]) == 0
@@ -308,12 +288,10 @@ def test_decisions_list_prints_the_run_problems_status_does(home, capsys):
 
 
 def test_a_run_is_listed_by_its_stored_state_not_its_card(home):
-    pipeline_run(PIPE, card_too=False)
+    pipeline_run(PIPE)
     stored.put(PIPE, "working")
-    card(PIPE, "archived")  # the card is not asked
     adhoc_run(OLD, branch="fix/x", role="coder", worktree="/w/x")
     stored.put(OLD, "gone")
-    card(OLD)  # still ready on the board
     assert [r["card"] for r in status.snapshot()["runs"]] == [PIPE]
 
 
@@ -386,7 +364,6 @@ def test_a_covered_run_says_who_acts_and_why(home):
     assert run["why"] == progress.why_line(run["run_state"], run["actor"], cid, time.time())
 
 def test_a_run_that_is_not_covered_has_no_actor(home):
-    card(OLD)
     adhoc_run(OLD)
     run = one(OLD)
     assert run["run_state"] is None and run["actor"] is None and run["why"] is None
@@ -538,7 +515,6 @@ def merged_run(name, change_state=None, deploy=None):
     """A Sandboxed run in the stored state `name` whose pull request #70 merged with steps to activate. With
     `change_state`, its repo's real release record holds its change in that state; with None there is no record."""
     repo, url = "jasonrr/forge", "https://github.com/jasonrr/forge/pull/70"
-    card(PIPE, "done")
     adhoc_run(PIPE, pipeline=True, role="coder", launched=True, worktree="/w/gone",
               state={"name": name, "since": time.time(), "count": 1, "next": None})
     steps.save(PIPE, {"step": "finished", "pr": url, "tasks": []})
@@ -582,3 +558,18 @@ def test_a_merged_run_with_no_release_still_points_at_its_activation_row_after_c
     run = one(PIPE)
     assert (run["run_state"], run["state"]) == ("merged", "finished")
     assert run["text"] == "✅ PR #70 merged · activation not verified at merge; current state in its activation row"
+
+
+@pytest.mark.parametrize("full", [True, False], ids=["full-access", "old-builder"])
+def test_a_run_that_is_not_sandboxed_shows_until_its_retirement_is_finished(home, full):
+    full_access_run(OLD) if full else adhoc_run(OLD)
+    rec = {**runs.load(OLD), "problems": [{"kind": "refused", "text": "r", "at": 1}, {"kind": "failing", "text": "f", "at": 1}]}
+
+    def seen(retired):
+        core.save_json(runs.run_dir(OLD) / "run.json", {**rec, **({"retired": retired} if retired else {})})
+        snap = status.snapshot()
+        return [r["card"] for r in snap["runs"]], sorted(p["kind"] for p in snap["problems"] if p["card"] == OLD)
+
+    assert seen(None) == ([OLD], ["failing", "refused"])
+    assert seen({"reason": "r", "at": 1}) == ([OLD], ["failing", "refused"])
+    assert seen({"reason": "r", "at": 1, "archived": True}) == ([], ["failing"])  # LASTING

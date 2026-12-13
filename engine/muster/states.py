@@ -4,7 +4,6 @@ in a comment on the line that differs. A run's state is stored in run.json's "st
 the records fit the stored state's row; a difference is a run problem (differs)."""
 import contextlib
 import json
-import sqlite3
 import time
 
 from . import effects  # fills the registry whenever states is imported
@@ -221,7 +220,7 @@ def facts(rec):
 
 
 def grouped():
-    """Every run card -> its requests (open and archived, newest first): one read for all runs."""
+    """Every run -> its requests (open and archived, newest first): one read for all runs."""
     from . import decisions  # lazy: see facts
 
     out = {}
@@ -319,7 +318,7 @@ def standing(card):
     """How a Sandboxed run stands, read from its record alone: "gone" (ended for good), "blocked" (run.json "blocked"
     is set: a person must act before the run goes on, or work was skipped), "active" (its own steps go on), "ended"
     (its steps ended and its pull request stands), or None (no Sandboxed run with a stored state). A view of the stored
-    state: nothing stores it. It answers what the run card's status answered (design
+    state: nothing stores it. It answers what the old card's status answered (design
     docs/decisions/2026-12-12-one-run-record-no-cards.md, point 5)."""
     from . import pipeline, progress, runs, sendback  # lazy: see told_path
 
@@ -388,11 +387,11 @@ def end_due(card, head=None, wait=0):
 
 
 def carry(card):
-    """Once for a Sandboxed run that was live when muster stopped reading run cards: a blocked card's kind and last
-    comment go into run.json "blocked", and a card that was archived by hand is the move to gone. Then run.json
-    "carried" is true and the card is never read again. A board that cannot be read, or a busy lock: the next flush.
-    ponytail: one `kanban show` a flush for a run whose card cannot be read; it ends when the card reads or the run is gone."""
-    from . import core, launcher, runs  # lazy: see told_path
+    """Once for a Sandboxed run that was live when muster stopped reading old cards: its old card's block (its kind and
+    last comment) goes into run.json "blocked", and an old card that was archived by hand is the move to gone. Then
+    run.json "carried" is true and the old card is never read again; a run with no old card is carried at once. A busy
+    lock, or a card file that cannot be read (carries.left raises OSError): the next flush."""
+    from . import carries, launcher, runs  # lazy: see told_path
 
     try:
         run = runs.load(card)
@@ -403,16 +402,15 @@ def carry(card):
     try:
         with lock(card):
             run = runs.load(card)  # again under the lock: the block and the mark as they are now
-            shown = json.loads(core.kanban("show", card, "--json"))
-            status = shown["task"]["status"]
-            if status == "blocked" and not run.get("blocked"):
-                said_ = shown.get("comments") or []  # the last comment: what status showed as the reason until now
-                block(card, {"kind": launcher.block_kind(card) or "needs_input",
+            old = carries.left(card) or {}
+            if old.get("status") == "blocked" and not run.get("blocked"):
+                said_ = old.get("comments") or []  # the last comment: what status showed as the reason
+                block(card, {"kind": old.get("block_kind") or "needs_input",
                              "text": said_[-1].get("body") or "" if said_ else ""})
-            if status == "archived" and move(card, "gone", None, ["close_wait"]) is False:
+            if old.get("status") == "archived" and move(card, "gone", None, ["close_wait"]) is False:
                 return  # refused or not finished: not carried yet, the next flush tries again
             runs.save_key(card, "carried", True)
-    except (launcher.LaunchFailure, core.CommandError, ValueError, KeyError, TypeError, sqlite3.Error):
+    except (launcher.LaunchFailure, OSError, ValueError, KeyError, TypeError):
         return
 
 

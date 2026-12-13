@@ -6,14 +6,12 @@ import subprocess
 import pytest
 
 import muster.multiplexers.orca as orca
-from muster import config, core
+from muster import config
 
 # A muster pane sets MUSTER_PANE, and with it `muster decisions answer` refuses: the suite hung when an agent ran
 # pytest directly. scripts/test-engine.sh removes it too.
 os.environ.pop("MUSTER_PANE", None)
 
-REAL_RUN = core.run
-REAL_KANBAN = core.kanban
 
 REPO_NAMES = ("radicalcandorai", "radicalcandorwebsite", "RC-Data-Tools", "hermes-rc-engineering-intake")
 
@@ -58,21 +56,6 @@ def sandbox(tmp_path, monkeypatch, clone_template):
 
 
 @pytest.fixture(autouse=True)
-def board_wire(monkeypatch):
-    """A test that fakes core.run gives its board there, as the command line the old board had. core.kanban sends
-    its call to that fake; a test with no fake gets the board on files under its tmp_path. Its value is the real
-    core.kanban, for a test whose fake of core.run holds no board. Part 3 of pull request 3 deletes the board, and this
-    with it."""
-    def kanban(*args, timeout=300):
-        if core.run is REAL_RUN:
-            return REAL_KANBAN(*args, timeout=timeout)
-        return core.run(["hermes", "kanban", "--board", config.settings["board"], *args], timeout=timeout)
-
-    monkeypatch.setattr(core, "kanban", kanban)
-    return REAL_KANBAN
-
-
-@pytest.fixture(autouse=True)
 def asks_at_once(monkeypatch):
     """The pipeline tests read the question a stop asks. A stop in pipeline.RETRIED asks only on its second failure,
     so they run with none: test_pipeline_no_waits.py puts the real ones back."""
@@ -89,38 +72,13 @@ def flush_once(monkeypatch):
     monkeypatch.setattr(runs, "AGAIN", 0)
 
 
-NO_SWEEP = {  # test modules whose own counts a flush's sweep would change
-    "tests.test_outside_push",  # asserts the board saw no core.kanban call at all in a flush; the shim's "show" for run card t_run1 is one
-}
-
-
-NO_LOOK = {  # tests (node id) or modules whose board-call counts the look's core.kanban "show" would change
-    # asserts len(board["calls"]) is unchanged by an advance; the look's "show" is one more call. Its hand-moved card
-    # (ready at step stopped) is issue #381, so it is not looked at
-    "tests/test_pipeline_loop.py::test_stop_the_pipeline_blocks_the_card_and_ends_the_run",
-    # asserts a flush makes no hermes call when nothing was pushed; the release pass's look reads the run card (show)
-    "tests/test_outside_push.py::test_no_new_push_reads_neither_the_board_nor_the_pull_request",
-    # makes every hermes kanban call raise on purpose (a failed handoff); the look reads the run card through it
-    "tests/test_decisions.py::test_a_failed_handoff_never_fails_the_merge_that_landed",
+NO_LOOK = {  # tests (node id) or modules whose records the look cannot read
     # write a decision request with no id, as an owner cleanup must respect; the look's read of the run's requests raises
     "tests/test_cleanup.py::test_an_untapped_design_review_or_a_retrying_wake_does_not_hold_an_archived_run",
     "tests/test_cleanup.py::test_a_vanished_run_is_kept_on_any_owner_or_unknown_evidence[decision]",
     # write a run.json that cannot be read, which a cleanup pass must report; the look's read of the run raises
     "tests/test_cleanup.py::test_an_unreadable_record_keeps_the_run_and_the_pass_goes_on[{oops]",
     "tests/test_cleanup.py::test_an_unreadable_record_keeps_the_run_and_the_pass_goes_on[[]]",
-    # assert what a flush of a closed run calls; the look reads the run card (show)
-    "tests/test_runs.py::test_missed_callback_an_idle_pane_with_a_finished_pr_completes_on_flush",
-    "tests/test_revision_retry.py::test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_idle_clock_ends",
-    "tests/test_revision_retry.py::test_a_run_never_sent_back_is_not_looked_at",
-    "tests/test_revision_retry.py::test_once_a_request_carries_the_head_a_flush_reads_neither_the_board_nor_the_pull_request",
-    # assert that the pane's hook, or a recover that is refused, makes no board call at all
-    "tests/test_runs.py::test_a_prompt_with_nothing_open_writes_nothing",
-    "tests/test_runs.py::test_session_end_without_a_pr_blocks_the_run_card_once_and_clear_does_nothing",
-    "tests/test_runs.py::test_the_run_hook_records_the_submitted_prompt_for_the_launcher",
-    "tests/test_runs.py::test_the_run_hook_settles_a_question_answered_in_the_pane",
-    "tests/test_runs.py::test_recover_refuses_while_another_recover_holds_the_run",
-    # makes every hermes kanban call raise on purpose; the look would read the run as gone
-    "tests/test_runs.py::test_crash_restart_a_saved_event_survives_a_kanban_outage",
 }
 
 
@@ -144,19 +102,16 @@ def state_problems(monkeypatch, request):
         (card, state, problem, facts)))
 
     errors = []
-    if request.module.__name__ in NO_SWEEP:
-        monkeypatch.setattr(states, "sweep", lambda now=None: None)
-    else:
-        real = states.sweep
+    real = states.sweep
 
-        def sweep(*a, **k):
-            try:
-                return real(*a, **k)
-            except Exception as e:
-                errors.append(e)
-                raise
+    def sweep(*a, **k):
+        try:
+            return real(*a, **k)
+        except Exception as e:
+            errors.append(e)
+            raise
 
-        monkeypatch.setattr(states, "sweep", sweep)
+    monkeypatch.setattr(states, "sweep", sweep)
     stateless = []  # Sandboxed runs the look met with no stored state
     differs = []  # (card, stored, facts): the records do not fit the stored state, with no move
     looks = []  # (card, None, "look-error", {"error": ...}): the look itself raised
@@ -213,7 +168,7 @@ def state_problems(monkeypatch, request):
             if not runs.pending(card) and states.placed(got[0], got[3])[1] == "differs":
                 differs.append((card, got[0], got[3]))  # placed() directly: SETTLE must not hide it
             if got[0] in states.BLOCKED and not states.blocked(card):
-                differs.append((card, got[0], {"blocked": None}))  # the move to this state must block the run (set_card)
+                differs.append((card, got[0], {"blocked": None}))  # the move to this state must block the run (set_blocked)
 
         monkeypatch.setattr(pipeline, "advance", look(pipeline.advance))
         monkeypatch.setattr(adhoc, "reconcile", look(adhoc.reconcile))
@@ -237,10 +192,9 @@ def state_problems(monkeypatch, request):
                     "with tests/stored.py put(card, name)")
     if looks:
         pytest.fail(f"the state look raised in this test: {looks[0][3]['error']}; add the test to NO_LOOK in "
-                    "conftest.py with the count it protects")
+                    "conftest.py with the reason")
     if errors:
-        pytest.fail(f"the state sweep raised in this test: {errors[0]!r}; fix the test's board setup or add the module "
-                    "to NO_SWEEP in conftest.py with the reason")
+        pytest.fail(f"the state sweep raised in this test: {errors[0]!r}; fix the test's records")
     from tests import state_known
 
     nodeid = request.node.nodeid

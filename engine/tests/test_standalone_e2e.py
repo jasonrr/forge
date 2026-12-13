@@ -11,17 +11,15 @@ from pathlib import Path
 
 import muster.adhoc as adhoc
 import muster.cli as cli
-import muster.config as config
 import muster.core as core
 import muster.decisions as decisions
-import muster.files_backend as files_backend
 import muster.runs as runs
 import muster.sandbox as sandbox
+import muster.states as states
 from tests.fake_herdr import World
 
 
-def test_a_standalone_run_needs_no_hermes(standalone_home, tmp_path, monkeypatch, capsys, board_wire):
-    monkeypatch.setattr(core, "kanban", board_wire)  # the board on files: run() holds none
+def test_a_standalone_run_needs_no_hermes(standalone_home, tmp_path, monkeypatch, capsys):
     for name in ("hermes_cli", "hermes_constants", "gateway", "agent", "plugins", "tools"):
         monkeypatch.setitem(sys.modules, name, None)
     w = World(tmp_path)
@@ -46,8 +44,7 @@ def test_a_standalone_run_needs_no_hermes(standalone_home, tmp_path, monkeypatch
                            "--brief", str(brief), "--role", "coder", "--verify", "true"]) == 0
     launched = json.loads(capsys.readouterr().out)
     card = launched["card"]
-    [rec] = files_backend.cards(config.settings["board"])
-    assert rec["id"] == card and rec["status"] == "ready"
+    assert runs.load(card)["card"] == card and states.standing(card) == "active"
     directory = runs.run_dir(card)
     assert "/bin/muster hook" in (directory / "settings.json").read_text()
     for path in (directory / "settings.json", directory / "brief.md"):
@@ -57,7 +54,6 @@ def test_a_standalone_run_needs_no_hermes(standalone_home, tmp_path, monkeypatch
     assert adhoc.hook(argparse.Namespace(card=card, event="notification", url=None)) == 0
     assert runs.flush(argparse.Namespace()) in (0, None)  # it delivers what the hook saved
     assert decisions.wait(card)["detail"] == "Claude needs your permission"
-    assert [c["id"] for c in files_backend.cards(config.settings["board"])] == [card]  # no card beside the run's own
 
     req = decisions.create("question", card, tool={"name": "AskUserQuestion"}, proposal=None, wait=None,
                            run={"repo": "radicalcandorai", "pane": "p1", "kind": "adhoc", "branch": "feat/x"},

@@ -1,4 +1,4 @@
-"""`muster decisions` and `muster card`: the human's side of muster's requests, from a command line.
+"""`muster decisions` and `muster archive`: the human's side of muster's requests, from a command line.
 
 The person (or the coordinator for them) lists the open requests and answers them here, through the request files
 (decisions.shape, decisions.compose)."""
@@ -11,9 +11,10 @@ import re
 import sys
 import time
 
-from . import config, core, decisions, files_backend
+from . import config, core, decisions
 
 ID = re.compile(r"[0-9a-f]{16}")
+RUN_ID = re.compile(r"t_\w+", re.ASCII)  # an id names a folder: never a path
 STALE = decisions.STALE
 
 
@@ -158,8 +159,7 @@ def list_(args):
     from . import status  # lazy: status imports this module
 
     out = {"api": core.API, "requests": requests()}
-    cards = [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
-    out.update(reviews=reviews(), blocked=blocked(), problems=status.run_problems({c["id"] for c in cards}))
+    out.update(reviews=reviews(), blocked=blocked(), problems=status.run_problems())
     if args.json:
         print(json.dumps(out))
         return
@@ -172,7 +172,7 @@ def list_(args):
     for b in out.get("blocked", []):
         print(f"blocked {b['card']} {json.dumps(b['title'])} {b['block_kind']} {json.dumps(b['reason'])}")
     if any(r["kind"] == "build" for r in out.get("reviews", [])):
-        print("Next: muster recommend <run card> --pr URL --head SHA --choice merge|send-back|nothing --review FILE "
+        print("Next: muster recommend <run> --pr URL --head SHA --choice merge|send-back|nothing --review FILE "
               "--activation FILE")
     if any(r["kind"] == "design-needed" for r in out.get("reviews", [])):
         print("Next: write the design with the human, then muster launch --cwd CLONE --title TITLE --design FILE --issue N")
@@ -339,7 +339,7 @@ def end_asks(card):
 
 def end_run(card):
     """End a Sandboxed run for good: it moves to gone from any state (states.MOVES, "any" to "gone"), its sessions
-    close, its wait and its open requests end and its card is archived. None once the run is gone (also when it was gone already: nothing
+    close, and its wait and its open requests end. None once the run is gone (also when it was gone already: nothing
     runs twice), else why it is not. `muster archive` and cleanup's Back up and remove (cleanup.answered) call it."""
     from . import cleanup, launcher, pipeline, runs, states  # lazy: states imports status, which imports this module
 
@@ -353,7 +353,7 @@ def end_run(card):
             if pipeline.exists(card):  # the orchestrator's pane is no step's session: leave and halt close it the same way
                 pipeline.close_orchestrator(runs.load(card), pipeline.load(card))
             moved = states.move(card, "gone", {"status": "archived", "event": "archive"},
-                                ["close_sessions", "set_card", "close_wait"], wait=10)
+                                ["close_sessions", "set_blocked", "close_wait"], wait=10)
         if moved is None:  # no stored state: the effects ran, and the retire record says gone (states.standing reads it)
             with states.lock(card, 10):
                 cleanup.mark_retired(card, "archived by hand", archived=True)
@@ -369,39 +369,51 @@ def end_run(card):
 
 
 def archive(args):
-    """`muster archive <run>`: end a run for good. A Sandboxed run moves to gone (end_run). Any other card (a Full
-    access run's, a card that is no run) is archived on the board, as `muster card archive` did."""
-    from . import intake, runs  # lazy: as end_run
+    """`muster archive <id>`: end a run for good. A Sandboxed run moves to gone (end_run). A Full access run ends as when
+    its worktree is gone (track.end), and a record of the old builder gets the same "retired". An id that is no run ends
+    its intake records ("start failed", "design needed", "start needed"): their rows go, and a label that is still on
+    starts the issue again at the next tick. An id that is none of these fails."""
+    from . import cleanup, intake, launcher, runs, status, track  # lazy: status imports this module, as end_run says
 
     card = args.card
     if os.environ.get("MUSTER_PANE"):
         return fail("an agent pane cannot archive a run")
+    if not RUN_ID.fullmatch(card):
+        return fail(f"{card}: not a run id")
     try:
         run = runs.load(card)
-    except (OSError, ValueError):
-        run = {}
-    if not (run.get("role") or run.get("pipeline")):
-        (core.intake_dir() / card / intake.FAILED).unlink(missing_ok=True)  # a start that failed: the row ends, and the next tick starts the issue again
+    except FileNotFoundError:
+        run = None
+    except (OSError, ValueError) as error:
+        return fail(f"{card}: its run.json cannot be read ({error}); try again", 1)
+    if run is None:  # an intake record's id
+        files = [core.intake_dir() / card / name for name in (intake.FAILED, intake.NEEDED, intake.START_NEEDED)]
+        if not any(file.is_file() for file in files):
+            return fail(f"{card}: no run and no record has the id {card}", 1)
+        for file in files:
+            file.unlink(missing_ok=True)
+    elif status.sandboxed(run):
+        why = end_run(card)
+        if why:
+            return fail(why, 1)
+    else:  # a Full access run, or a record of the old builder: nothing of it runs here
         try:
-            print(core.kanban("archive", card))
-        except core.CommandError as error:
-            return fail(error, 1)
-        return 0
-    why = end_run(card)
-    if why:
-        return fail(why, 1)
+            if track.is_ours(run):
+                track.end(card, "archived by hand")
+            else:
+                with launcher.launch_lock(runs.run_dir(card)):
+                    cleanup.mark_retired(card, "archived by hand", archived=True)
+        except launcher.LaunchFailure:
+            return fail(f"{card}: a launch, a recover or a flush holds the run; try again", 1)
+        except (OSError, ValueError, core.CommandError) as error:
+            return fail(f"{card}: the end is not finished ({error}); try again", 1)
     print(json.dumps({"card": card, "state": "gone"}))
     return 0
 
 
 def card_cmd(args):
-    """`muster card <verb> ...`: show, create or archive a card (`muster card archive` is `muster archive`); the board
-    refuses any other verb."""
-    if os.environ.get("MUSTER_PANE"):
-        return fail("an agent pane cannot use the cards")
-    if len(args.args) == 2 and args.args[0] == "archive":  # Home's Archive button: a Sandboxed run moves to gone
+    """`muster card archive <id>`: another name of `muster archive <id>`, which an installed Home still sends. Nothing
+    else is left of `muster card`: the cards are gone."""
+    if len(args.args) == 2 and args.args[0] == "archive":
         return archive(argparse.Namespace(card=args.args[1]))
-    try:
-        print(core.kanban(*args.args))
-    except core.CommandError as error:
-        return fail(error, 1)
+    return fail("muster card: there are no cards; end a run with `muster archive <id>`", 1)

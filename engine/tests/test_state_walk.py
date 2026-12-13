@@ -46,7 +46,7 @@ from tests.test_pipeline_loop import (
     stuck,
 )
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import RUN, board, clone  # noqa: F401 - fixtures
 
 SEEN = set()  # (state, actor) pairs that says() saw
 WALKED = {}  # (a, b) -> the test whose walk ends in b, as the table says
@@ -172,7 +172,7 @@ def launch_plan(board, clone, srt, tmp_path, monkeypatch, begin=None):
     try:
         p["card"] = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan))["card"]
     except core.LaunchError:
-        p["card"] = next(iter(board["cards"]))
+        p["card"] = board["made"][0]
     monkeypatch.setattr(pipeline, "begin", real)
     return p
 
@@ -271,7 +271,7 @@ def test_asking_to_stopped(br):
 
 
 def clean_finish(p):
-    """Every step passes: the pull request is read back and the run card completes (a human-mode run)."""
+    """Every step passes: the pull request is read back and the run completes (a human-mode run)."""
     to_conclude(p)
     p["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None))
     settle(p)
@@ -637,7 +637,7 @@ def test_an_undelivered_nudge_asks_the_human_and_ends_no_revision(ship, tmp_path
 
 
 def blocked_revision(p, tmp_path, monkeypatch):
-    """A sent-back role that ended its turn blocked: its run card stays done, a wait asks the human."""
+    """A sent-back role that ended its turn blocked: its run stays done, a wait asks the human."""
     from pathlib import Path
 
     sent_back_run(p, tmp_path)
@@ -693,7 +693,7 @@ def test_a_finished_pipelines_failed_stop_with_a_newer_prompt_goes_back_to_revis
     def fails_once(*a, **k):
         if not failed:
             failed.append(1)
-            raise core.CommandError("kanban create failed")
+            raise core.CommandError("the wait is not written")
         return real(*a, **k)
     monkeypatch.setattr(events, "open_wait", fails_once)
     monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
@@ -762,7 +762,7 @@ def test_stop_the_run_on_a_finished_pipelines_blocked_coder_archives_it(ship, tm
     runs.flush()
     card = ship["card"]
     assert state_of(card) == "gone" and states.stored(card)["name"] == "gone"
-    assert ship["board"]["cards"][card] == "archived" and decisions.load(other)["status"] == "done"
+    assert states.standing(card) == "gone" and decisions.load(other)["status"] == "done"
     assert decisions.load(req["id"])["outcome"] == adhoc.STOPPED
 
 
@@ -931,10 +931,9 @@ def next_merge(p, monkeypatch):
     import muster.progress as progress
 
     fix = {"repo": "o/r", "title": "Fix it", "launch": {"base": "main", "branch": "fix/it"}}
-    real_records, real_cards = status.records, status.cards
+    real_records = status.records
     monkeypatch.setattr(status, "records", lambda: [*real_records(), ("t_fix", fix, None)])
     stored.make("t_fix", fix)
-    monkeypatch.setattr(status, "cards", lambda comments=True: [*real_cards(comments), {"id": "t_fix", "status": "done"}])
     progress.touch("t_fix", "launched")
     progress.touch("t_fix", "review", FIX)
     progress.mark_resolved("t_fix", time.time())  # its stored state must fit the records the release pass moves it on
@@ -1056,10 +1055,9 @@ def test_not_live_to_live(rship, tmp_path, monkeypatch):
     not_live_run(rship, tmp_path, monkeypatch)
     # a fix from another run: its card is done, its pull request merged after this one, and the release pass enrolls it
     fix = {"repo": "o/r", "title": "Fix it", "launch": {"base": "main", "branch": "fix/it"}}
-    real_records, real_cards = status.records, status.cards
+    real_records = status.records
     monkeypatch.setattr(status, "records", lambda: [*real_records(), ("t_fix", fix, None)])
     stored.make("t_fix", fix)
-    monkeypatch.setattr(status, "cards", lambda comments=True: [*real_cards(comments), {"id": "t_fix", "status": "done"}])
     progress.touch("t_fix", "launched")
     progress.touch("t_fix", "review", FIX)
     progress.mark_resolved("t_fix", time.time())  # its stored state must fit the records the release pass moves it on
@@ -1363,7 +1361,23 @@ def test_any_to_gone_by_muster_archive(br):
     assert state_of(br["card"]) == "working"
     assert inbox.archive(argparse.Namespace(card=br["card"])) == 0
     assert state_of(br["card"]) == "gone" and states.stored(br["card"])["name"] == "gone"
-    assert br["board"]["cards"][br["card"]] == "archived"
+    assert states.standing(br["card"]) == "gone"
+
+
+def test_a_run_live_at_the_change_carries_its_old_card_once(board, monkeypatch):  # noqa: F811
+    """A Sandboxed run that was live when the engine stopped reading cards: one flush takes its old card's block, and
+    the old card is never read again."""
+    old = "t_0000ca20"  # an id an old card gave
+    core.save_json(runs.run_dir(old) / "run.json", {**RUN, "card": old, "state": {
+        "name": "working", "since": time.time(), "count": 0, "next": None}})  # no "carried": made before the change
+    stored.old_card(old, "blocked", text="need a key", kind="capability")
+    for mod, name in ((adhoc, "end_wait"), (adhoc, "reconcile"), (pipeline, "advance")):
+        monkeypatch.setattr(mod, name, lambda *a, **k: None)  # not the subject
+    runs.flush()
+    assert states.blocked(old) == {"kind": "capability", "text": "need a key"} and runs.load(old)["carried"] is True
+    stored.old_card(old, "archived")  # read again, it would move the run to gone
+    runs.flush()
+    assert states.stored(old)["name"] == "working"
 
 
 def merged_outside(p):

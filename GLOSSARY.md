@@ -11,7 +11,7 @@ One piece of work in one worktree, with its design, plan, pull request and issue
 
 **Run**:
 One piece of work that the engine follows from start to end. A Sandboxed run is done by Sandboxed agents, and a person or the coordinator starts it. A Full access run is a track's work in the person's own session, and its record starts with the first hook event in the track's worktree.
-_Avoid_: hand off, hand-off, handed-off work
+_Avoid_: hand off, hand-off, handed-off work, card, run card, ledger card
 
 **Brief**:
 The written task that a person gives to an agent.
@@ -26,10 +26,11 @@ One stage of a pipeline run, such as plan, review or conclude.
 The one change of a Sandboxed run's stored state from one row of the move table to another, made by `states.move` with its effects.
 
 **Effect**:
-One write a move makes outside the stored state, such as a request or the run card's status; each is checked (safe to run twice) or once.
+One write a move makes outside the stored state, such as a request or the run's block; each is checked (safe to run twice) or once.
 
 **Run problem**:
 A row under `problems` in `muster status --json` that tells the human a run needs them: a refused or failing move, a lost effect, a stored state that differs from its records.
+_Avoid_: notice card
 
 **Standing**:
 How a Sandboxed run stands, worked out from its stored state: active (its own steps go on), ended (its steps ended and its pull request stands), blocked (a person must act, or work was skipped: `run.json` `"blocked"`) or gone. Nothing stores it.
@@ -97,26 +98,12 @@ Text the human sends from Home to the agent of a Full access run. It is typed in
 
 **Request**:
 A question for a person, with answers to pick from.
-_Avoid_: decision, card, Release card
-
-**Card**:
-A file on the board that a run's id comes from. It tells and asks no one, and it is archived when its run ends.
-
-**Run card**:
-The card that a run's id comes from.
-_Avoid_: ledger card
-
-**Review card**:
-The sign that a design version or a changed pull request is ready for review. No new one is written.
+_Avoid_: decision, card, Release card, review card
 
 **Wait**:
 The request that says an agent in a run waits for a person, and what opened it.
+_Avoid_: wait card
 
-**Wait card**:
-The card on the board that copies a wait. No new one is written.
-
-**Notice card**:
-A short message about a run that needs no answer. No new one is written.
 ### Agents
 
 **Role**:
@@ -185,13 +172,9 @@ _Avoid_: host
 **Adapter**:
 What connects forge to one multiplexer: its file under `multiplexers/`, which the skills read, the object that Home's loader core is given, and web Home's file for that multiplexer in `home/`.
 
-**Backend**:
-Where the engine keeps its runs and cards: the files backend, files under the data dir.
-_Avoid_: store, activity store, ledger
-
-**Board**:
-The board of cards, one file for each card, in the files backend. The engine writes a card only to make a run's id, and archives it.
-_Avoid_: board for a backend in general
+**Data dir**:
+The folder `<home>/data` where the engine keeps its records, one file each: the runs (`runs/<id>/run.json`), the requests and the intake records. The engine makes each run's id.
+_Avoid_: backend, files backend, board, kanban, store, activity store, ledger
 
 ### Review
 

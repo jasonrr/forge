@@ -21,7 +21,7 @@ def sh(*argv):
 
 @pytest.fixture
 def tree(board, tmp_path, monkeypatch):  # noqa: F811
-    """A real clone with a linked worktree on feat/x; git runs for real, origin and hermes are the board's."""
+    """A real clone with a linked worktree on feat/x; git runs for real, origin and hermes are the fake's."""
     fake = core.run
 
     def run(argv, env=None, **kw):
@@ -55,33 +55,38 @@ def test_make_records_the_run(board, tree):
         "card": card, "repo": "o/r", "clone": str(tree["main"]), "branch": "feat/x", "base": "main",
         "title": "feat/x", "kind": "full-access", "worktree": top,
         "launch": {"clone": str(tree["main"]), "branch": "feat/x", "base": "main", "path": top}, "made": None,
-        "nonce": runs.load(card)["nonce"]}
+        "nonce": runs.load(card)["nonce"], "carried": True}
     link = json.loads((tree["main"] / ".git" / "worktrees" / "wt" / "muster-card.json").read_text())
     assert link == {"card": card, "repo": "o/r", "title": "feat/x", "worktree": top, "base": "main",
                     "branch": "feat/x", "kind": "full-access"}
     assert track.session_dir(card).is_dir()
     assert track.make(tree["wt"]) == card
-    assert len(board["cards"]) == 1
+    assert board["made"] == [card]
 
 
-def test_a_new_worktree_on_the_same_branch_gets_a_new_card(board, tree):
+def test_make_draws_the_id_and_makes_no_card(board, tree):
     card = track.make(tree["wt"])
-    board["cards"][card] = "archived"
+    assert card == board["made"][-1] and runs.load(card)["carried"] is True
+
+
+def test_a_new_worktree_on_the_same_branch_gets_a_new_run(board, tree):
+    card = track.make(tree["wt"])
+    track.end(card, "worktree gone")
     sh("git", "-C", str(tree["main"]), "worktree", "remove", "--force", str(tree["wt"]))
     wt2 = tree["main"].parent / "wt2"
     sh("git", "-C", str(tree["main"]), "worktree", "add", str(wt2), "feat/x")
     new = track.make(wt2.resolve())
-    assert new != card and len(board["cards"]) == 2
+    assert new != card and len(board["made"]) == 2
     assert track.make(wt2.resolve()) == new
 
 
-def test_a_new_worktree_on_the_same_branch_while_the_old_card_is_live_gets_a_new_card(board, tree):
-    card = track.make(tree["wt"])  # not archived: branch_holder still names it (#484)
+def test_a_new_worktree_on_the_same_branch_while_the_old_run_is_live_gets_a_new_run(board, tree):
+    card = track.make(tree["wt"])  # not ended: branch_holder still names it (#484)
     sh("git", "-C", str(tree["main"]), "worktree", "remove", "--force", str(tree["wt"]))
     wt2 = tree["main"].parent / "wt2"
     sh("git", "-C", str(tree["main"]), "worktree", "add", str(wt2), "feat/x")
     new = track.make(wt2.resolve())
-    assert new and new != card and len(board["cards"]) == 2
+    assert new and new != card and len(board["made"]) == 2
     assert runs.load(new)["nonce"] != runs.load(card)["nonce"]
 
 
@@ -92,7 +97,19 @@ def test_an_unreadable_link_is_made_again(board, tree):
         link.write_text(broken)
         assert track.make(tree["wt"]) == card
         assert json.loads(link.read_text())["kind"] == "full-access"
-    assert len(board["cards"]) == 1
+    assert board["made"] == [card]
+
+
+def test_a_torn_link_finds_its_run_by_its_nonce_among_two_live_runs(board, tree):
+    """Two live Full access runs on one branch (an old worktree's and this one's): a torn link file finds this
+    worktree's run by its nonce, never the first run of the branch, and no third record is made."""
+    card = track.make(tree["wt"])
+    old = "t_0000f001"  # sorts before t_wait1: branch_holder names it first
+    core.save_json(runs.run_dir(old) / "run.json", {**runs.load(card), "card": old, "nonce": "0" * 16})
+    link = tree["main"] / ".git" / "worktrees" / "wt" / "muster-card.json"
+    link.write_text('{"card": "tru')
+    assert track.make(tree["wt"]) == card
+    assert board["made"] == [card] and sorted(p.parent.name for p in runs.runs_dir().glob("*/run.json")) == [old, card]
 
 
 def test_no_record_elsewhere(board, tree, tmp_path):
@@ -102,12 +119,11 @@ def test_no_record_elsewhere(board, tree, tmp_path):
     assert track.make(plain) is None
     sh("git", "-C", str(tree["wt"]), "checkout", "--detach")
     assert track.make(tree["wt"]) is None
-    assert board["cards"] == {}
+    assert board["made"] == []
 
 
 def test_a_sandboxed_run_on_the_branch_blocks_it(board, tree):
     core.save_json(runs.run_dir("t_s1") / "run.json", {"card": "t_s1", "repo": "o/r", "branch": "feat/x", "role": "coder"})
-    board["cards"]["t_s1"] = "ready"
     stored.put("t_s1", "working")
     assert track.make(tree["wt"]) is None
 
@@ -121,8 +137,8 @@ def test_flush_leaves_it_alone(board, tree, monkeypatch):
 
 
 def test_cli(board, tree, capsys, monkeypatch):
-    monkeypatch.setattr("muster.config.load_file", lambda: None)  # the board's settings stay
+    monkeypatch.setattr("muster.config.load_file", lambda: None)  # the loaded settings stay
     assert cli.standalone(["track", "--cwd", str(tree["wt"])]) == 0
-    assert capsys.readouterr().out.strip() == next(iter(board["cards"]))
+    assert capsys.readouterr().out.strip() == board["made"][-1]
     assert cli.standalone(["track", "--cwd", "/nonexistent"]) == 0
     assert capsys.readouterr().out == ""

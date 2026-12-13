@@ -1224,7 +1224,7 @@ def test_recover_an_executing_send_back_build_creates_its_feedback_once(world):
 ])
 def test_obsolete_reads_the_pull_request(world, monkeypatch, kind, change, why):
     reviewed = []
-    monkeypatch.setattr(decisions, "review_card", lambda run_card, run, url, head, *a: reviewed.append(head))
+    monkeypatch.setattr(decisions, "review_card", lambda run_card, url, head, *a, **k: reviewed.append(head))
     world.pr.update(change)
     req = decisions.create(kind, "t_1", run=world.run_dict, pr=URL, head=HEAD)
     got = decisions.obsolete(req)
@@ -1343,7 +1343,7 @@ def test_obsolete_reviews_an_outside_push_at_the_next_cycle(world, monkeypatch):
     from muster import sendback
 
     cycles = []
-    monkeypatch.setattr(decisions, "review_card", lambda run_card, run, url, head, cycle, why: cycles.append(cycle))
+    monkeypatch.setattr(decisions, "review_card", lambda run_card, url, head, cycle, again=False: cycles.append(cycle))
     fb = decisions.create("feedback", "t_1", run=world.run_dict, pr=URL, head=HEAD)
     decisions.transition(fb["id"], ("open",), "done", outcome=sendback.DELIVERED)  # one delivered send-back
     world.pr.update(headRefOid="b" * 40)

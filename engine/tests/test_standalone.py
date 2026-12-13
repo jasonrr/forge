@@ -9,7 +9,6 @@ from muster import cli, config, core, launcher
 def test_load_file_reads_settings(standalone_home):
     config.load_file()
     assert config.settings["approver_login"] == "jasonrr"
-    assert config.settings["board"] == config.DEFAULTS["board"]
 
 
 def test_load_file_missing(standalone_home):

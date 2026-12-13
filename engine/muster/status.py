@@ -7,19 +7,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import config, core, decisions, inbox, progress, runs, track
+from . import core, decisions, inbox, progress, runs, track
 
-LASTING = ("failing", "orphan", "open-agent")  # kinds shown for a card that is not on the board
+LASTING = ("failing", "orphan", "open-agent")  # kinds still shown for a run that ended for good
 OWN_WAIT = 5  # seconds the git call of worktree_own may take: Home polls status, so a hung worktree must not stall it
 OWN_WORKERS = 16  # worktree_own calls at once: git calls on many runs wait together, so a hung mount costs one OWN_WAIT in all
-
-
-def cards(comments=True):  # comments: its callers say if they read them; the files board gives them always
-    """Every card that is not archived, as inbox.reviews and inbox.blocked read one: id, title, status, key,
-    block_kind, comments."""
-    from . import files_backend
-
-    return [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
 
 
 def records():
@@ -156,18 +148,26 @@ def sandboxed(rec):
     return bool(rec.get("role") or rec.get("pipeline")) and not track.is_ours(rec)
 
 
-def run_problems(known):
-    """Every run problem a person should see, as {card, kind, text, at}. known: the ids of the cards on the board.
-    A Sandboxed run that is gone, and any other run whose card is off the board, gives only the kinds that may still
-    be going on (LASTING)."""
+def over(card, rec):
+    """Whether the run ended for good: a Sandboxed run is gone; any other run (Full access, or a record of the old
+    builder) has a finished retirement (run.json "retired" "archived": track.end, track.carry, cleanup)."""
     from . import states  # lazy: states imports status
+
+    if sandboxed(rec):
+        return states.standing(card) == "gone"
+    return bool((rec.get("retired") or {}).get("archived"))
+
+
+def run_problems():
+    """Every run problem a person should see, as {card, kind, text, at}. A run that ended for good (over) gives only
+    the kinds that may still be going on (LASTING)."""
 
     def row(card, p):
         return {"card": card, **{k: p.get(k) for k in ("kind", "text", "at")}}
 
     problems = []
     for card, rec, _ in records():
-        gone = states.standing(card) == "gone" if sandboxed(rec) else card not in known
+        gone = over(card, rec)
         problems += [row(card, p) for p in rec.get("problems") or [] if not gone or p.get("kind") in LASTING]
     for file in sorted(runs.runs_dir().glob("*/problems.json")):  # a card with no run.json (its folder with one is read above)
         try:
@@ -184,11 +184,10 @@ def snapshot(now=None):
 
     now = time.time() if now is None else now
     track.fill(now, decisions.CHECKS_MOST - fill_checks(now))
-    live = cards(comments=False)
-    known, waits, found = {c["id"] for c in live}, progress.needs(decisions.open_requests()), []
+    waits, found = progress.needs(decisions.open_requests()), []
     requests = states.grouped()
     for card, rec, file in records():
-        if (states.standing(card) == "gone") if sandboxed(rec) else card not in known:
+        if over(card, rec):
             continue
         try:
             found.append({**entry(card, rec, file, now, waits, requests), "problems": rec.get("problems") or []})
@@ -199,7 +198,7 @@ def snapshot(now=None):
             for run, own in zip(found, pool.map(lambda r: worktree_own(r["card"], r["worktree"]), found)):
                 run["worktree_own"] = own  # the last key, after problems
     return {"api": core.API, "backend": "files", "runs": found,
-            "requests": inbox.requests(), "reviews": inbox.reviews(), "blocked": inbox.blocked(), "problems": run_problems(known)}
+            "requests": inbox.requests(), "reviews": inbox.reviews(), "blocked": inbox.blocked(), "problems": run_problems()}
 
 
 def main(args):

@@ -1570,7 +1570,7 @@ def conclude_step(run, state):
         move(run, state, "finished-skipped", {
             "status": "blocked", "patch": {"step": "finished"},
             "text": f"The pipeline finished with {what} skipped, so the pull request stays a draft: "
-                    f"{state['pr'] or 'none was opened.' + saved(card)}"}, ["set_card", "save_step"])
+                    f"{state['pr'] or 'none was opened.' + saved(card)}"}, ["set_blocked", "save_step"])
     else:
         what = "gh ready"
         if not states.due(card, what):
@@ -2123,7 +2123,7 @@ def skip(run, state):
         close_orchestrator(run, state)  # before the run ends, as in conclude_step: a finished run gets no more flushes
         answered(run, state)
         return move(run, state, "finished-skipped", {"status": "blocked", "text": text, "patch": {"step": "finished"}},
-                    ["set_card", "save_step"])
+                    ["set_blocked", "save_step"])
     branch = state["step"] not in TASK_STEPS
     if not branch or state["step"] == "branch-fix":
         try:
@@ -2169,7 +2169,7 @@ def halt(run, state):
                                      "No pull request was opened." + saved(card))
     answered(run, state, "stopped", {
         "status": "blocked", "patch": {"step": "stopped"},
-        "text": f"The pipeline was stopped by {_who(state)} at {where(state)}. {pr}"}, ["close_sessions", "set_card"])
+        "text": f"The pipeline was stopped by {_who(state)} at {where(state)}. {pr}"}, ["close_sessions", "set_blocked"])
     if run.get("lands"):  # after the move: a copy left behind is cleanup's
         from . import conflicts  # lazy: conflicts imports pipeline
 

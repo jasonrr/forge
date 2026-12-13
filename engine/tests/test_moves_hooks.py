@@ -96,5 +96,5 @@ def test_moved_reads_the_stored_state_under_the_lock(board, coder, monkeypatch):
     held = []
     real = states.stored
     monkeypatch.setattr(states, "stored", lambda card: held.append(launcher.holds(runs.run_dir(card))) or real(card))
-    events.moved(CARD, ("working",), "asking", {"status": "blocked", "text": "x"}, ["set_card"])
+    events.moved(CARD, ("working",), "asking", {"status": "blocked", "text": "x"}, ["set_blocked"])
     assert held and held[0] is True

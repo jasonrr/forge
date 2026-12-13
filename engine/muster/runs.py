@@ -11,13 +11,13 @@ import contextlib
 import fcntl
 import json
 import os
-import sqlite3
+import secrets
 import time
 
 from . import config, core, events, launcher, multiplexers
 
 ERRORS = (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, TypeError,
-          AttributeError, IndexError, sqlite3.Error)
+          AttributeError, IndexError)
 
 
 def runs_dir():
@@ -34,6 +34,16 @@ def log(line):
 
 def run_dir(card):
     return runs_dir() / card
+
+
+def new_id():
+    """A new run id: "t_" and 8 hex characters, the shape of every id a card gave before the engine made them. Drawn
+    again while a run folder or an intake record has it. The caller holds runs/launch.lock (adhoc.launch_run,
+    track.make) or the tick lock (intake.intake), so no other launch draws at the same time."""
+    while True:
+        card = "t_" + secrets.token_hex(4)
+        if not run_dir(card).exists() and not (core.intake_dir() / card).exists():
+            return card
 
 
 def ended(run_card, standing):
@@ -260,7 +270,7 @@ def flush_command(args=None):
 
 
 def flush(args=None):
-    from . import adhoc, cards, conflicts, pipeline, states, track  # lazy: they import runs at the top of the module
+    from . import adhoc, carries, conflicts, pipeline, states, track  # lazy: they import runs at the top of the module
 
     core.prepare_env()
     runs_dir().mkdir(parents=True, exist_ok=True)
@@ -271,18 +281,24 @@ def flush(args=None):
             return 0
         os.utime(lock.fileno())  # status reads this file's time as the last flush
         try:
-            cards.carry()
+            carries.carry()
         except Exception as error:  # noqa: BLE001 - the carry never stops a flush
-            log(f"carry of the cards: {error}")
+            log(f"carry of the old cards: {error}")
         for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
             card = directory.name
             try:
                 if not (directory / "run.json").is_file():
                     continue
-                if track.is_ours(load(card)):  # a Full access run: its own sweep, not the Sandboxed reconcile
+                rec = load(card)
+                if track.is_ours(rec) or not (rec.get("role") or rec.get("pipeline")):
+                    # A Full access run (its own sweep, not the Sandboxed reconcile) or a record of the old builder
+                    # (that kind is deleted): only the one-time carry of its old card.
+                    if not rec.get("carried"):
+                        try:
+                            track.carry(card, rec)
+                        except Exception as error:  # noqa: BLE001 - the carry never stops a flush
+                            log(f"{card} carry: {error}")
                     continue
-                if not (load(card).get("role") or load(card).get("pipeline")):
-                    continue  # a record of the old builder (a run with no role): that kind is deleted, nothing is done for it
                 if states.name_of(card) is None:  # no stored state: a run from before stored states, or one nobody could name
                     if states.standing(card) == "gone":  # archived with no stored state: its queued events are dropped
                         drain(card)

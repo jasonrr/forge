@@ -17,7 +17,7 @@ def has(module, *names):
 def test_duplicate_holds_are_gone():
     assert not (ROOT / "muster" / "hold.py").exists()
     assert has("events", "duplicate") == []
-    assert has("intake", "records", "resolved", "archive") == ["records", "resolved", "archive"]
+    assert has("intake", "records", "resolved") == ["records", "resolved"]
     assert not (ROOT / "prompts" / "duplicate-report.md").exists()
     assert not (ROOT / "prompts" / "duplicate-classifier.md").exists()
 

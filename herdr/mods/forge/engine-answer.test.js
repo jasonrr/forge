@@ -26,7 +26,7 @@
 // | release.json t_rel3: live, no run state (Home draws no row)          | agrees  | -     |
 // | finished, nobody acts, its pull request open and not a draft         | agrees  | -     |
 // | finished, the coordinator reviews, its pull request open             | agrees  | #427  |
-// | between two sessions, an open request on the run card                | agrees  | #425  |
+// | between two sessions, an open request of the run                      | agrees  | #425  |
 // | merged, a held release waits for your decision                       | agrees  | #430  |
 // | mode yolo, the run's own agent answers its open question             | agrees  | #426  |
 // | merged, no cached GitHub answer, the PR list still says open         | agrees  | #428  |
@@ -103,7 +103,7 @@ hand("finished, nobody acts, its pull request open and not a draft",
 hand("finished, the coordinator reviews, its pull request open (#427)",
   { card: "t_h2", branch: "feat/in-review", state: "finished:review:1", text: "🔍 Bean is reviewing PR #57 · nothing to decide yet", run_state: "finished", actor: "coordinator", why: "the coordinator is reviewing the pull request", pr: pr(57).url },
   { worktree: true, prs: [pr(57, { headRefName: "feat/in-review" })] });
-hand("between two sessions, an open request on the run card (#425)",
+hand("between two sessions, an open request of the run (#425)",
   { card: "t_h3", branch: "feat/between", state: "working:1:1796029000", text: "🟡 Your decision: question · since 14:00", run_state: "working", actor: "human", why: "a request waits for you", pr: pr(58).url, step: "plan" },
   { worktree: true, prs: [pr(58, { headRefName: "feat/between", isDraft: true })], requests: [ask("t_h3")] });
 hand("merged, a held release waits for your decision (#430)",

@@ -1,11 +1,10 @@
-"""intake: the issue route. An open issue labeled with the approving label BY THE APPROVER gets one run card. So does a bot's
-own issue that an auto_approvers entry approves (automatic()).
+"""intake: the issue route. An open issue labeled with the approving label BY THE APPROVER gets one id, which the engine
+draws (runs.new_id) and the intake records of that label event keep (event_record). So does a bot's own issue that an
+auto_approvers entry approves (automatic()).
 
-Cron runs `muster tick` every minute. GitHub is read through the operator's own `gh` login. The card lives on the
-configured kanban board with NO assignee, so no dispatcher ever runs it: it is the run card and the event carrier. It is
-keyed by the label event, so one approval makes one card. A bug starts a Sandboxed run on that card, anything else gets a
-"design needed" record, and an agent kind that cannot be shut in gets a "start needed" record. No pane is started here.
-Nothing is retried until the approver labels again.
+Cron runs `muster tick` every minute. GitHub is read through the operator's own `gh` login. A bug starts a Sandboxed run
+with that id, anything else gets a "design needed" record, and an agent kind that cannot be shut in gets a "start needed"
+record. No pane is started here. Nothing is retried until the approver labels again.
 """
 
 import contextlib
@@ -13,7 +12,6 @@ import fcntl
 import json
 import re
 import sys
-import time
 import urllib.parse
 
 from . import config, core, launcher, states
@@ -77,31 +75,6 @@ def is_bug(issue):
     return any(label.get("name") == config.settings["bug_label"] for label in issue.get("labels", []))
 
 
-def approved_by(repo, number, auto=None):
-    """Who approved, for the brief and the card. An automatic approval never says the approver labeled it."""
-    s = config.settings
-    if auto:
-        return (f"Issue {repo}#{number} was approved automatically. {auto['login']} (id {auto['id']}) opened it "
-                f"with labels `{s['label']}` and `{auto['label']}`, under {s['approver_login']}'s standing rule. "
-                f"{s['approver_login']} did not label it.")
-    return f"{s['approver_login']} approved issue {repo}#{number} for work by labeling it `{s['label']}`."
-
-
-def card_argv(repo, issue, event, auto=None):
-    number = issue["number"]
-    return [
-        "create",
-        "--body", f"{repo}#{number}: https://github.com/{repo}/issues/{number}\n"
-                  + (f"{approved_by(repo, number, auto)} Label event {event['id']}.\n" if auto else "")
-                  + core.PROVENANCE,
-        "--idempotency-key", f"{repo}#{number}@{event['id']}",
-        "--created-by", core.CREATED_BY,
-        "--json",
-        # "--" so a title such as "-hotfix" is never read as a flag by argparse.
-        "--", issue["title"],
-    ]
-
-
 def timeline(repo, number):
     out = core.run(["gh", "api", "--paginate", "--jq", ".[]",
                f"repos/{repo}/issues/{number}/timeline?per_page=100"])
@@ -123,8 +96,9 @@ STARTED = "started.json"  # <intake dir>/<card>/started.json: the label event a 
 
 
 def issue_card(repo, number):
-    """The card of this issue's open "design needed" or "start needed" record, or None. A record is not open once its run
-    ended or is gone, or, when no run took it, once its card is done or archived; of the open ones, a card with no run yet comes first, else one whose run refuses the launch."""
+    """The card of this issue's open "design needed" or "start needed" record, or None. A record is open until its run
+    ended or is gone; a record that no run took is open while its file exists. Of the open ones, a record with no run yet
+    comes first, else one whose run refuses the launch."""
     started = None
     for file in sorted([*core.intake_dir().glob(f"*/{NEEDED}"), *core.intake_dir().glob(f"*/{START_NEEDED}")]):
         try:
@@ -134,8 +108,7 @@ def issue_card(repo, number):
         if str(rec.get("repo", "")).lower() != repo.lower() or rec.get("issue") != number:
             continue
         card = rec.get("card")
-        standing = states.standing(card)  # a run took this record: its stored state speaks, not the card
-        if standing in ("ended", "gone") if standing is not None else launcher.card_status(card) in ("done", "archived"):
+        if states.standing(card) in ("ended", "gone"):  # a run took this record and is over
             continue
         if not (config.data_dir() / "runs" / card / "run.json").exists():
             return card
@@ -226,6 +199,23 @@ def started_run(repo, number, event_id):
     return None
 
 
+EVENT_RECORDS = (FAILED, "launch.json", NEEDED, START_NEEDED, STARTED, "held.json")  # each names repo, issue and event
+
+
+def event_record(repo, number, event_id):
+    """The id of an intake record that names this approval event, or None. intake() takes that id again, so one label
+    event has one id: before the engine made the ids, a key {repo}#{number}@{event} did this."""
+    for file in (f for name in EVENT_RECORDS for f in sorted(core.intake_dir().glob(f"*/{name}"))):  # a failed start first
+        try:
+            rec = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(rec, dict) and (str(rec.get("repo", "")).lower(), rec.get("issue"), rec.get("event")) == (
+                repo.lower(), number, event_id):
+            return file.parent.name
+    return None
+
+
 def waiting(card):
     """True when the card's "design needed" record is settled: need_design saves "cued" with the record. A record a
     killed tick left half done is not: need_design runs again (it is idempotent)."""
@@ -248,23 +238,15 @@ def records():
 
 
 def resolved(repo, number, event_id):
-    """True when this approval event was already ended: a hold closed, or a run retired by cleanup.
-    The board's idempotency returns only a non-archived card, so without this a reopen would make a new card."""
+    """True when this approval event was already ended in an old record: a hold closed (held.json), or a run retired by
+    cleanup (launch.json). intake() then starts nothing for it: only a new label event does."""
     return any((rec.get("repo"), rec.get("issue"), rec.get("event")) == (repo, number, event_id)
                and ((rec.get("resolution") or {}).get("state") == "closed" or rec.get("retired"))
                for rec in records().values())
 
 
-def archive(card):
-    from . import events
-
-    if card and events.status(card) != "archived":
-        core.kanban("archive", card)
-
-
-def close_needed(file, rec):
-    """Archive a "design needed" record's issue card, and remove the record."""
-    archive(rec["card"])
+def close_needed(file):
+    """Remove a "design needed", "start needed" or "start failed" record: its row ends."""
     file.unlink()
 
 
@@ -296,7 +278,7 @@ def replace_needed(repo, number, card):
                 if (rec.get("card") == card or str(rec.get("repo", "")).lower() != repo.lower()
                         or rec.get("issue") != number or (config.data_dir() / "runs" / rec["card"] / "run.json").is_file()):
                     continue
-                close_needed(file, rec)
+                close_needed(file)
                 print(f"{repo}#{number}: {what} {rec['card']} closed, replaced by {card}")
             except runs.ERRORS as error:
                 print(f"{repo}#{number}: {file}: {' '.join(str(error).split())}")
@@ -322,7 +304,7 @@ def start_failed(repo, number, card, what, error, title="", event=None):
 
 
 def start_bug_run(repo, issue, card, event=None):
-    """A labelled bug: a --bug run on the issue's own card, with the issue as quoted data (adhoc.launch_run). The
+    """A labelled bug: a --bug run on the issue's own id, with the issue as quoted data (adhoc.launch_run). The
     approval event is recorded first, so a run it started is never started again under it (started_run)."""
     from . import adhoc, pipeline, runs
 
@@ -372,7 +354,7 @@ def recover(args):
     start()
     with open(core.lock_path("tick"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # never beside a cron tick: both may touch the issue branch
-        if (config.data_dir() / "runs" / args.card / "run.json").is_file():  # an issue card may have an outbox there
+        if (config.data_dir() / "runs" / args.card / "run.json").is_file():  # an intake record's id may have an outbox there
             from . import adhoc
             return adhoc.recover(args.card, args.resend, args.adopt, state=getattr(args, "state", None))
         if getattr(args, "state", None):
@@ -384,8 +366,9 @@ def recover(args):
 
 
 def intake(repo, dry=False):
-    """One card per newly approved open issue in one repository.
-    True if anything failed."""
+    """One id per newly approved open issue in one repository. True if anything failed."""
+    from . import runs
+
     clone = config.repos()[repo][0]
     if not (clone / ".git").exists():
         print(f"{repo}: skipped, clone {clone} has no .git")
@@ -408,7 +391,7 @@ def intake(repo, dry=False):
                 if (str(rec.get("repo", "")).lower() != repo.lower() or rec.get("issue") in listed
                         or (config.data_dir() / "runs" / rec["card"] / "run.json").is_file()):
                     continue
-                close_needed(file, rec)
+                close_needed(file)
                 print(f"{repo}#{rec['issue']}: {what} closed, the issue left the list")
             except (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, AttributeError, TypeError) as error:
                 print(f"{repo}: {file}: {error}")
@@ -439,17 +422,14 @@ def intake(repo, dry=False):
                         else "start a bug run" if auto or is_bug(issue) else "ask for a design")
                 print(f"{repo}#{number} would {what}{' (automatic)' if auto else ''}: {repo}#{number}@{event['id']}")
                 continue
-            before = int(time.time())
-            task = json.loads(core.kanban(*card_argv(repo, issue, event, auto)))
-            # The create is idempotent: an existing card comes back with its old created_at,
-            # and only a card made just now is started.
-            if task["created_at"] < before and (start_failure(task["id"])
-                                                or (core.intake_dir() / task["id"] / "launch.json").is_file()
-                                                or waiting(task["id"])
-                                                or (config.data_dir() / "runs" / task["id"] / "run.json").is_file()):
-                print(f"{repo}#{number} task {task['id']} card exists")
+            # A tick killed after this id and before the first record leaves nothing that names it: the next tick
+            # draws a new id and starts the event as if for the first time.
+            card = event_record(repo, number, event["id"]) or runs.new_id()
+            if (start_failure(card) or (core.intake_dir() / card / "launch.json").is_file() or waiting(card)
+                    or (config.data_dir() / "runs" / card / "run.json").is_file()):
+                print(f"{repo}#{number} task {card} record exists")
                 continue
-            launched = start_issue(repo, issue, task["id"], event, auto)
+            launched = start_issue(repo, issue, card, event, auto)
             if launched is None:
                 failed = True
         except (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, AttributeError, TypeError) as error:
@@ -462,8 +442,8 @@ def intake(repo, dry=False):
 def tick(args):
     start()
     with open(core.lock_path("tick"), "w") as lock:
-        # Kanban's idempotency check is not atomic, and a launch can outlast a minute:
-        # a second tick must not race the first one's create.
+        # One tick at a time: a tick draws the id of a label event before its first record, and a launch can outlast a
+        # minute.
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
