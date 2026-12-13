@@ -949,34 +949,31 @@ def revised(board, run1, tmp_path):
     return board
 
 
-def review_cards(board):
+def wait_cards(board):
     return {c: s for c, s in board["cards"].items() if c != CARD}
 
 
-def test_a_revised_pull_request_after_a_send_back_makes_a_ready_for_re_review_card(revised, monkeypatch):
+def review_due():
+    """The review that is due (run.json "review_due")."""
+    return runs.load(CARD).get("review_due")
+
+
+def test_a_revised_pull_request_after_a_send_back_is_due_for_a_re_review(revised, monkeypatch):
     open_build = decisions.create("build", CARD, head="old")["id"]
     told(monkeypatch, "stop")
-    assert review_cards(revised) == {"t_wait1": "done"}
-    create = calls(revised, "create")[0]
-    assert create[create.index("--idempotency-key") + 1] == f"review:{CARD}:abc"
-    assert create[-1] == "T: PR #7 revised" and create[create.index("--created-by") + 1] == "muster"
-    body = create[create.index("--body") + 1]
-    assert CARD in body and PR["url"] in body and "abc" in body and "cycle 2" in body and core.PROVENANCE in body
-    assert [c[5:] for c in calls(revised, "complete")] == [["t_wait1", "--summary",
-                                                           f"🔍 PR #7 updated · Coordinator is re-reviewing it. Nothing "
-                                                           f"to decide yet; nothing is merged or deployed. {PR['url']}"]]
+    assert review_due() == {"head": "abc", "cycle": None} and wait_cards(revised) == {}
     assert states.stored(CARD)["name"] == "finished" and states.blocked(CARD) is None
     assert decisions.load(open_build)["status"] == "stale"
     assert runs.pending(CARD) == []
 
 
 def test_the_same_head_never_notifies_twice(revised, monkeypatch):
+    told(monkeypatch, "stop")
+    since = progress.mtimes(CARD)["review"]
     for _ in range(3):
         told(monkeypatch, "stop")
         runs.flush()
-    # the move to finished posts the card, and each later post finds it by its key
-    assert {c[c.index("--idempotency-key") + 1] for c in calls(revised, "create")} == {f"review:{CARD}:abc"}
-    assert len(calls(revised, "complete")) == 1 and review_cards(revised) == {"t_wait1": "done"}
+    assert review_due() == {"head": "abc", "cycle": None} and progress.mtimes(CARD)["review"] == since
 
 
 def test_a_repeated_stop_keeps_the_recommendation_for_the_current_head(revised, monkeypatch):
@@ -988,41 +985,29 @@ def test_a_repeated_stop_keeps_the_recommendation_for_the_current_head(revised, 
     assert decisions.load(current)["status"] == "open"
 
 
-def test_a_card_left_ready_by_a_killed_hook_is_finished_once(revised, monkeypatch):
-    revised["fail"]["complete"] = 1
+def test_two_send_back_cycles_make_two_reviews(revised, monkeypatch):
     told(monkeypatch, "stop")
-    assert review_cards(revised) == {"t_wait1": "ready"}
-    runs.flush()  # finishes the move to finished that the failed card cut off
-    runs.flush()
-    assert review_cards(revised) == {"t_wait1": "done"} and len(calls(revised, "complete")) == 2
-
-
-def test_two_send_back_cycles_make_two_cards_with_two_keys(revised, monkeypatch):
-    told(monkeypatch, "stop")
+    assert review_due() == {"head": "abc", "cycle": None}
     sent_back(CARD, "abc", cycle=2)
     for prs in ({**PR, "headRefOid": "def"},):
         revised["prs"], revised["head"] = [prs], "def"
     told(monkeypatch, "stop")
-    keys = [c[c.index("--idempotency-key") + 1] for c in calls(revised, "create")]
-    assert list(dict.fromkeys(keys)) == [f"review:{CARD}:abc", f"review:{CARD}:def"]
-    assert review_cards(revised) == {"t_wait1": "archived", "t_wait2": "done"}  # the older commit's card ended (#434)
-    last = calls(revised, "create")[-1]
-    assert "cycle 3" in last[last.index("--body") + 1]
+    assert review_due() == {"head": "def", "cycle": None}  # the older commit's review ended (#434)
 
 
-def test_no_send_back_means_no_review_card(board, run1, monkeypatch):
+def test_no_send_back_means_no_review(board, run1, monkeypatch):
     board["cards"][CARD] = "done"
     stored.put(CARD, "finished")
     board["prs"] = [PR]
     decisions.create("feedback", CARD, head="old")  # offered, never sent
     told(monkeypatch, "stop")
-    assert calls(board, "create") == []
+    assert review_due() is None and calls(board, "create") == []
 
 
 def test_the_head_that_was_reviewed_is_not_a_revision(revised, monkeypatch):
     sent_back(CARD, "abc")
     told(monkeypatch, "stop")
-    assert calls(revised, "create") == []
+    assert review_due() is None and calls(revised, "create") == []
 
 
 @pytest.mark.parametrize("fault", ["dirty", "unpushed", "draft"])
@@ -1034,7 +1019,7 @@ def test_unfinished_work_is_not_ready_and_a_stop_only_logs_it(revised, monkeypat
     else:
         revised["prs"] = [{**PR, "isDraft": True}]
     told(monkeypatch, "stop")
-    assert calls(revised, "create") == [] and states.stored(CARD)["name"] == "revising"
+    assert review_due() is None and calls(revised, "create") == [] and states.stored(CARD)["name"] == "revising"
     assert "the revision is not published and verified yet" in runs.log_path().read_text()
 
 
@@ -1042,7 +1027,7 @@ def test_a_missing_worktree_is_logged_and_nothing_is_made(revised, monkeypatch, 
     core.save_json(runs.run_dir(CARD) / "run.json", {**RUN, "worktree": str(tmp_path / "gone")})
     stored.put(CARD, "revising")
     told(monkeypatch, "stop")
-    assert calls(revised, "create") == [] and "worktree gone" in runs.log_path().read_text()
+    assert review_due() is None and calls(revised, "create") == [] and "worktree gone" in runs.log_path().read_text()
 
 
 def test_a_stale_build_request_cannot_merge(revised, monkeypatch):

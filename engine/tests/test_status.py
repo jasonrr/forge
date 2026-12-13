@@ -575,10 +575,10 @@ def test_cleanup_s_record_does_not_change_the_row_of_a_run_with_a_release(home, 
     assert [after[k] for k in ("state", "run_state", "text")] == [before[k] for k in ("state", "run_state", "text")]
 
 
-def test_a_merged_run_with_no_release_still_points_at_its_activate_card_after_cleanup(home):
+def test_a_merged_run_with_no_release_still_points_at_its_activation_row_after_cleanup(home):
     merged_run("merged")
     assert one(PIPE)["release"] is None
     progress.mark_resolved(PIPE, time.time())
     run = one(PIPE)
     assert (run["run_state"], run["state"]) == ("merged", "finished")
-    assert run["text"] == "✅ PR #70 merged · activation not verified at merge; current state on its Activate card"
+    assert run["text"] == "✅ PR #70 merged · activation not verified at merge; current state in its activation row"

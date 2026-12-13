@@ -119,7 +119,7 @@ def test_the_review_list_reads_no_card():
     code = source("inbox", "reviews")
     assert "review_key" not in code and "startswith" not in code and "review_due" in code
     assert "review_due" in source("effects", "post_review") and "review_due" in source("decisions", "review_card")
-    assert "review_due" in source("effects", "end_reviews")  # the review that is due ends with the run's review cards
+    assert "review_due" in source("effects", "end_reviews")  # the review that is due ends
 
 
 def test_the_intake_reads_no_card_status():
@@ -134,6 +134,7 @@ def test_the_blocked_list_and_the_activation_come_from_records():
 
     assert cli.SUBCOMMANDS["activated"] == ("decisions", "activated")
     assert has("decisions", "activated", "activation_reason") == ["activated", "activation_reason"]
+    assert "kanban" not in source("decisions", "activated") and "cards.post" not in source("decisions", "handoff")
     assert 'states.keep(run_card, "activation"' in source("decisions") and "save_key(" not in source("decisions")
     code = source("inbox", "blocked")
     assert "activation_reason(" in code and "start_failure(" in code

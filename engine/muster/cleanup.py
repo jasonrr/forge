@@ -78,7 +78,6 @@ import os
 import re
 import shlex
 import shutil
-import sqlite3
 import stat
 import sys
 import time
@@ -1085,7 +1084,6 @@ def resolve(dry):
                     decisions.transition(req["id"], ("open",), "stale",
                                          outcome=f"The work is resolved: PR #{newest['number']} merged")
             states.end_due(run_card)
-            cards.end_reviews(run_card)  # a run with no stored state makes no move to merged, which ends them
             if release.owns(run_card) or release.awaited(run_card, link["repo"]):
                 say(f"{run_card}: PR #{newest['number']} merged; recorded once its release is settled")
                 continue
@@ -1203,32 +1201,6 @@ def clear_gone():
             say(f"{folder.name}: row not cleared: {error}")
 
 
-def end_left_reviews(dry):
-    """End the review cards of every run whose stored state is gone, however it got there: runs archived before the move to
-    gone ended review cards left theirs (#434). True on a failure."""
-    from . import status  # lazy: scaffolding() and coding() have a local of this name
-
-    try:
-        live = status.cards(comments=False)
-    except (*FAILURES, sqlite3.Error) as error:
-        say(f"review cards: the board could not be read: {error}")
-        return True
-    failed, known = False, {c["id"] for c in live}
-    for run_card in sorted({found[0] for c in live if (found := cards.review_key(c.get("key")))} - known):
-        if states.standing(run_card) != "gone":
-            continue  # not gone, or no stored state: never taken for gone
-        if dry:
-            say(f"{run_card}: would end its review cards: the run is gone")
-            continue
-        try:
-            cards.end_reviews(run_card)
-            say(f"{run_card}: its review cards ended: the run is gone")
-        except FAILURES as error:
-            say(f"{run_card}: its review cards are not ended: {error}")
-            failed = True
-    return failed
-
-
 def run_once(dry):
     try:
         old = json.loads(state_path().read_text())
@@ -1259,7 +1231,6 @@ def run_once(dry):
         clear_gone()
         failed = forget_gone(warned, found) or failed
     failed = settle(dry) or failed
-    failed = end_left_reviews(dry) or failed  # last: after the runs this pass archived
     try:
         state_path().parent.mkdir(parents=True, exist_ok=True)
         tmp = state_path().with_suffix(".tmp")

@@ -121,25 +121,23 @@ def says(cid, name, row_actor, facts):
 
 
 @pytest.fixture(autouse=True)
-def an_old_review_card(request, monkeypatch):
-    """Every walk into a state of states.ENDS_REVIEWS takes a review card of an older commit along: it is on the board just
-    before the move, and archived after it."""
-    if "board" not in request.fixturenames:
-        yield
-        return
-    board_, real, made = request.getfixturevalue("board"), states.move, {}
+def an_old_review_due(request, monkeypatch):
+    """Every walk into a state of states.ENDS_REVIEWS takes a review of an older commit along: it is due just before the
+    move, and no longer after it."""
+    real, made, old = states.move, set(), {"head": "old", "cycle": None}  # no walk keeps the head `old`
 
     def move(card, to, *a, **k):
-        if to in states.ENDS_REVIEWS and card not in made and (states.stored(card) or {}).get("name") != to:
-            made[card] = board_["keys"][f"review:{card}:old"] = f"t_old{len(made)}"
-            board_["cards"][made[card]] = "done"
+        if (to in states.ENDS_REVIEWS and card not in made and (states.stored(card) or {}).get("name") != to
+                and (runs.run_dir(card) / "run.json").is_file()):
+            states.keep(card, "review_due", old)
+            made.add(card)
         return real(card, to, *a, **k)
     monkeypatch.setattr(states, "move", move)
     yield
     if any(name == request.node.name and b in states.ENDS_REVIEWS for (_, b), name in WALKED.items()):
-        assert made, "the walk made no move that ends review cards"
-    for card, old in made.items():
-        assert board_["cards"][old] == "archived", (card, states.stored(card))
+        assert made, "the walk made no move that ends the review that is due"
+    for card in made:  # not None: a walk into finished leaves the review of its own head due
+        assert runs.load(card).get("review_due") != old, (card, states.stored(card))
 
 
 def test_every_move_is_walked():
@@ -555,7 +553,7 @@ def test_recommended_to_finished_by_an_outside_push(ship, tmp_path):
     ship["gh"].prs[PR]["headRefOid"] = "h2"  # someone pushed to the branch
     assert inbox.stale(req).startswith("Not shown: stale: PR moved")
     assert state_of(ship["card"]) == "finished"
-    assert f"review:{ship['card']}:h2" in ship["board"]["keys"]
+    assert runs.load(ship["card"])["review_due"] == {"head": "h2", "cycle": None}
 
 
 def stop_hook(p, monkeypatch):
@@ -584,13 +582,13 @@ def test_revising_to_finished(ship, tmp_path, monkeypatch):
     ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None))  # the pull request's new head
     stop_hook(ship, monkeypatch)
     assert state_of(ship["card"]) == "finished"
-    assert any(k.startswith(f"review:{ship['card']}:h2") for k in ship["board"]["keys"])  # a review card, new head
+    assert runs.load(ship["card"])["review_due"] == {"head": "h2", "cycle": None}  # a review of the new head
 
 
 @walks("revising", "finished")
 def test_revising_to_finished_with_no_new_commit(ship, tmp_path, monkeypatch):
     """The agent ends its turn at the head sent back and, nudged once, stops again: it judged nothing needs to change.
-    The revision ends with a review card for that same head, and the coordinator's recommend at it is accepted."""
+    The revision ends with a review due for that same head, and the coordinator's recommend at it is accepted."""
     import muster.progress as progress
     import muster.publish as publish
 
@@ -608,7 +606,7 @@ def test_revising_to_finished_with_no_new_commit(ship, tmp_path, monkeypatch):
     assert len(typed) == 1 and state_of(ship["card"]) == "revising"
     adhoc.revised(run(ship))  # still idle at h1: the revision ends
     assert state_of(ship["card"]) == "finished" and len(typed) == 1
-    assert f"review:{ship['card']}:h1:2" in ship["board"]["keys"]  # a review card for the same head, its own key
+    assert runs.load(ship["card"])["review_due"] == {"head": "h1", "cycle": 2}  # the same head, reviewed once more
     assert decisions.wait(ship["card"]) is None
     assert sendback.state(progress.mtimes(ship["card"])) is None  # no revision is due
     recommend(ship, tmp_path)  # at h1: no revision is due, so #398's refusal lets it through
@@ -617,7 +615,7 @@ def test_revising_to_finished_with_no_new_commit(ship, tmp_path, monkeypatch):
 
 def test_an_undelivered_nudge_asks_the_human_and_ends_no_revision(ship, tmp_path, monkeypatch):
     """#398: the revision ends at the head sent back only when the nudge reached the agent. Its session gone, the nudge is
-    not sent: the next stop opens the stalled wait card, and no review card is made for that head."""
+    not sent: the next stop opens the stalled wait card, and no review of that head is due."""
     import muster.publish as publish
 
     sent_back_run(ship, tmp_path)
@@ -633,7 +631,7 @@ def test_an_undelivered_nudge_asks_the_human_and_ends_no_revision(ship, tmp_path
     adhoc.revised(run(ship))  # the nudge, not sent
     adhoc.revised(run(ship))  # still idle at h1
     assert len(typed) == 1
-    assert not any(k.startswith(f"review:{ship['card']}:h1:") for k in ship["board"]["keys"])
+    assert runs.load(ship["card"]).get("review_due") is None
     assert adhoc.opened(ship["card"], "stalled")  # the human is asked
     assert state_of(ship["card"]) == "asking"
 
@@ -800,7 +798,7 @@ def test_asking_after_a_revision_to_finished_in_one_flush(ship, tmp_path, monkey
     adhoc.hook(argparse.Namespace(card=ship["card"], event="stop", url=None))  # saved behind the prompt
     runs.drain(ship["card"])
     assert state_of(ship["card"]) == "finished"
-    assert any(k.startswith(f"review:{ship['card']}:h2") for k in ship["board"]["keys"])
+    assert runs.load(ship["card"])["review_due"] == {"head": "h2", "cycle": None}
 
 
 # -- recommend while a revision is due: no move of the table, refused (#398) -------------------------------------

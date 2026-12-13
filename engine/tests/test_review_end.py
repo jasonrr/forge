@@ -1,4 +1,4 @@
-"""A review card ends with its run, with a newer commit, and with its revision (#434 #408 #409). Each test drives a real move
+"""A review that is due ends with its run, with a newer commit, and with its revision (#434 #408 #409). Each test drives a real move
 through muster's own code, over the fake board and the fake GitHub of tests/test_state_walk.py."""
 import json
 import time
@@ -6,7 +6,6 @@ import time
 import pytest
 
 import muster.adhoc as adhoc
-import muster.cards as cards
 import muster.cleanup as cleanup
 import muster.core as core
 import muster.decisions as decisions
@@ -38,9 +37,21 @@ def listed(card):
     return [r["head"] for r in inbox.reviews() if r["run_card"] == card and r.get("head")]
 
 
-def live(b, card):
-    """The keys of the run's review cards that are still on the board."""
-    return sorted(k for k, c in b["keys"].items() if k.startswith(f"review:{card}:") and b["cards"][c] != "archived")
+def review_due(card):
+    """The review that is due (run.json "review_due")."""
+    return runs.load(card).get("review_due")
+
+
+def fails_once(monkeypatch, name):
+    """states.<name> raises at its first call, as a record that cannot be written."""
+    real, calls = getattr(states, name), []
+
+    def once(*a, **k):
+        calls.append(a)
+        if len(calls) == 1:
+            raise core.CommandError("the disk is full")
+        return real(*a, **k)
+    monkeypatch.setattr(states, name, once)
 
 
 def outside_push(p, tmp_path):
@@ -60,104 +71,86 @@ def merge_by_hand(p):
 
 # -- the run ends ----------------------------------------------------------------------------------------------------
 
-def test_cleanup_archives_the_run_and_its_review_card(ship, tmp_path):
+def test_cleanup_archives_the_run_and_ends_its_review(ship, tmp_path):
     outside_push(ship, tmp_path)
     with cleanup.run_card_lock(ship["card"]):
         cleanup.retired(ship["card"], "worktree gone")
     assert states.stored(ship["card"])["name"] == "gone" and listed(ship["card"]) == []
 
 
-def test_a_merge_at_a_later_commit_ends_the_review_card(ship, tmp_path):
+def test_a_merge_at_a_later_commit_ends_the_review_that_is_due(ship, tmp_path):
     outside_push(ship, tmp_path)
     ship["gh"].prs[PR]["headRefOid"] = "h3"  # one more push, then a person merges it
     merge_by_hand(ship)
     runs.flush()
-    assert state_of(ship["card"]) == "merged" and live(ship["board"], ship["card"]) == []
+    assert state_of(ship["card"]) == "merged" and review_due(ship["card"]) is None
 
 
-def test_a_review_card_the_board_kept_is_ended_by_the_next_flush(ship, tmp_path):
+def test_a_review_that_did_not_end_is_ended_by_the_next_flush(ship, tmp_path, monkeypatch):
     outside_push(ship, tmp_path)
     merge_by_hand(ship)
-    ship["board"]["fail"]["archive"] = 1
+    fails_once(monkeypatch, "end_due")
     states.outside(ship["card"])
     assert states.stored(ship["card"])["next"]["to"] == "merged"  # saved, not lost
     states.settle(ship["card"])
-    assert states.stored(ship["card"])["name"] == "merged" and live(ship["board"], ship["card"]) == []
+    assert states.stored(ship["card"])["name"] == "merged" and review_due(ship["card"]) is None
 
 
-def review_card(card, head="h2"):
-    return cards.post(cards.WAKE, card, f"review:{card}:{head}", "t", "b", "x")[0]
+def review_is_due(card, head="h2"):
+    states.keep(card, "review_due", {"head": head, "cycle": None})
 
 
-def test_a_run_with_no_stored_state_ends_its_review_card_when_it_is_retired(revised):
-    review_card(CARD)
-    review_card("t_other")  # another run's card stays
+def test_a_run_with_no_stored_state_ends_its_review_when_it_is_retired(revised):
+    stored.make("t_other", {})
+    review_is_due(CARD)
+    review_is_due("t_other")  # another run's review stays
     with steps.lock(CARD):
         runs.save_key(CARD, "state", None)
     assert states.stored(CARD) is None
     assert states.move(CARD, "gone", {"status": "archived"}, ["set_card"]) is None
-    assert live(revised, CARD) == [] and live(revised, "t_other") == ["review:t_other:h2"]
-
-
-def test_an_issue_run_with_no_run_record_ends_its_review_card_too(revised):
-    revised["cards"]["t_issue"] = "done"
-    review_card("t_issue")
-    assert states.move("t_issue", "gone", {"status": "archived"}, ["set_card"]) is None
-    assert live(revised, "t_issue") == []
-
-
-def test_cleanup_ends_the_review_cards_of_a_run_already_archived(revised, capsys):
-    """A run archived before the move to gone ended review cards left its card."""
-    review_card(CARD)
-    review_card("t_gone")
-    revised["cards"]["t_gone"] = "archived"
-    core.save_json(runs.run_dir("t_gone") / "run.json", {"card": "t_gone", "role": "coder"})
-    stored.put("t_gone", "gone")  # cleanup reads the stored state, not the run card
-    review_card("t_unknown")  # no stored state: never taken for gone
-    assert cleanup.end_left_reviews(dry=True) is False and live(revised, "t_gone") == ["review:t_gone:h2"]
-    assert cleanup.end_left_reviews(dry=False) is False
-    assert live(revised, "t_gone") == [] and len(live(revised, CARD)) == len(live(revised, "t_unknown")) == 1
+    assert review_due(CARD) is None and review_due("t_other") == {"head": "h2", "cycle": None}
 
 
 # -- a newer commit --------------------------------------------------------------------------------------------------
 
-def test_recommending_a_newer_commit_ends_the_older_review_card(ship, tmp_path):
+def test_recommending_a_newer_commit_ends_the_older_review(ship, tmp_path):
     outside_push(ship, tmp_path)
     ship["gh"].prs[PR]["headRefOid"] = "h3"
     args = recommend_args(ship, tmp_path)
     args.head = "h3"
     assert decisions.recommend(args) == 0 and states.stored(ship["card"])["name"] == "recommended"
-    assert listed(ship["card"]) == [] and live(ship["board"], ship["card"]) == []
+    assert listed(ship["card"]) == [] and review_due(ship["card"]) is None
 
 
-def test_a_revision_ends_the_older_review_card_and_keeps_its_own(ship, tmp_path, monkeypatch):
+def test_a_revision_ends_the_older_review_and_keeps_its_own(ship, tmp_path, monkeypatch):
     import muster.publish as publish
 
     sent_back_run(ship, tmp_path)
-    review_card(ship["card"], "h0")
+    review_is_due(ship["card"], "h0")
     monkeypatch.setattr(publish, "publish", lambda run, *a, **k: None)
     ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None))
     stop_hook(ship, monkeypatch)
-    assert state_of(ship["card"]) == "finished" and live(ship["board"], ship["card"]) == [f"review:{ship['card']}:h2"]
+    assert state_of(ship["card"]) == "finished" and review_due(ship["card"]) == {"head": "h2", "cycle": None}
+    assert [k for k in ship["board"]["keys"] if k.startswith("review:")] == []
 
 
-def test_a_second_review_of_the_same_commit_keeps_its_card(ship, tmp_path):
-    """The key of a commit reviewed once more ends in the cycle: only its commit is compared."""
+def test_a_second_review_of_the_same_commit_stays_due(ship, tmp_path):
+    """The review of a commit reviewed once more holds the cycle: only its commit is compared."""
     sent_back_run(ship, tmp_path)
-    review_card(ship["card"], "h0")
+    review_is_due(ship["card"], "h0")
     decisions.review_card(ship["card"], decisions.run_of(ship["card"]), PR, "h1", 2, "Sent back.", again=True)
-    assert state_of(ship["card"]) == "finished" and live(ship["board"], ship["card"]) == [f"review:{ship['card']}:h1:2"]
+    assert state_of(ship["card"]) == "finished" and review_due(ship["card"]) == {"head": "h1", "cycle": 2}
     assert listed(ship["card"]) == ["h1"]  # the request sent back at h1 does not cover the second review
 
 
-def test_the_old_request_ends_though_the_board_refuses_the_new_card(ship, tmp_path):
-    """#408: nobody can tap a merge of h1 while the pull request is at h2, and the saved move posts the card later."""
+def test_the_old_request_ends_though_the_new_review_is_not_recorded(ship, tmp_path, monkeypatch):
+    """#408: nobody can tap a merge of h1 while the pull request is at h2, and the saved move records the review later."""
     finished_run(ship)
     req = recommend(ship, tmp_path)
     ship["gh"].prs[PR]["headRefOid"] = "h2"
-    ship["board"]["fail"]["create"] = 1
+    fails_once(monkeypatch, "keep")
     assert inbox.stale(req).startswith("Not shown: stale: PR moved")
-    assert decisions.load(req["id"])["status"] == "stale" and live(ship["board"], ship["card"]) == []
+    assert decisions.load(req["id"])["status"] == "stale" and review_due(ship["card"]) is None
     states.settle(ship["card"])  # the next flush
     assert state_of(ship["card"]) == "finished" and listed(ship["card"]) == ["h2"]
 
@@ -176,17 +169,17 @@ def test_a_busy_run_keeps_the_old_request_open(ship, tmp_path, monkeypatch):
     assert inbox.stale(req) and listed(ship["card"]) == ["h2"]
 
 
-def test_a_push_after_the_check_keeps_its_own_review_card(ship, tmp_path, monkeypatch):
-    """recommend checked the head at h1; h2 was pushed and its card posted before recommend ended the others."""
-    outside_push(ship, tmp_path)  # h1 recommended, h2 pushed: the card of h2 waits
+def test_a_push_after_the_check_keeps_its_own_review(ship, tmp_path, monkeypatch):
+    """recommend checked the head at h1; h2 was pushed and its review became due before recommend ended the others."""
+    outside_push(ship, tmp_path)  # h1 recommended, h2 pushed: the review of h2 is due
     monkeypatch.setattr(decisions, "view", lambda url, fields, **k: {"headRefOid": "h2"})
     decisions.superseded(ship["card"], "h1", PR)
     assert listed(ship["card"]) == ["h2"]
     decisions.superseded(ship["card"], "h2", PR)
-    assert listed(ship["card"]) == ["h2"] and live(ship["board"], ship["card"]) == [f"review:{ship['card']}:h2"]
+    assert listed(ship["card"]) == ["h2"] and review_due(ship["card"]) == {"head": "h2", "cycle": None}
 
 
-# -- a revision whose new commit has a review card already (#409) ------------------------------------------------------
+# -- a revision whose new commit has a review due already (#409) ------------------------------------------------------
 
 def due(card):
     """The send-back reached the agent, as the real send records it: a revision is due."""
@@ -196,9 +189,9 @@ def due(card):
     assert sendback.state(progress.mtimes(card)) is not None
 
 
-def test_a_revision_ends_at_a_review_card_that_exists(revised, monkeypatch):
+def test_a_revision_ends_at_a_review_that_is_due_already(revised, monkeypatch):
     stored.put(CARD, "revising")
-    review_card(CARD, "abc")
+    review_is_due(CARD, "abc")
     due(CARD)
     told(monkeypatch, "stop")
     assert sendback.state(progress.mtimes(CARD)) is None
@@ -231,11 +224,11 @@ def stalled_and_asked(p, tmp_path, monkeypatch):
     return heads
 
 
-@pytest.mark.parametrize("posted", [True, False], ids=["card-exists", "card-new"])
+@pytest.mark.parametrize("posted", [True, False], ids=["review-due", "review-new"])
 def test_a_stalled_revision_that_asks_ends_at_its_new_commit(ship, tmp_path, monkeypatch, posted):
     heads = stalled_and_asked(ship, tmp_path, monkeypatch)
     if posted:
-        review_card(ship["card"])
+        review_is_due(ship["card"])
     heads[0] = "h2"
     ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None))
     adhoc.revised(run(ship))

@@ -187,7 +187,7 @@ def test_a_conflict_is_resolved_in_a_copy_reviewed_and_landed_as_one_merge(w):
     assert git(w["origin"], "log", "-1", "--format=%an %s", new) == "Op Merge main into fix/x"
     assert git(w["origin"], "for-each-ref", "--format=%(refname)").split() == ["refs/heads/fix/x", "refs/heads/main"]
     assert decisions.load(old)["status"] == "stale"
-    assert [c for c in calls(w["board"], "create") if f"review:{CARD}:{new}" in c]
+    assert runs.load(CARD)["review_due"] == {"head": new, "cycle": None}
     assert landed(w, run)
     assert w["board"]["cards"][run["card"]] == "archived" and not Path(run["worktree"]).exists()
     assert git(w["here"], "branch", "--list", "chore/*") == "" and git(w["tree"], "rev-parse", "HEAD") == w["head"]
@@ -585,4 +585,4 @@ def test_landing_does_not_stall_a_run_that_was_sent_back(w, monkeypatch):
     flushed(w, run)
     adhoc.revised(runs.load(CARD))
     assert git(w["tree"], "rev-parse", "HEAD") == tip(w) and landed(w, run)
-    assert len([c for c in calls(w["board"], "create") if f"review:{CARD}:{tip(w)}" in c]) == 2  # the same key: one card
+    assert runs.load(CARD)["review_due"] == {"head": tip(w), "cycle": None}

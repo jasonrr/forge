@@ -1,4 +1,4 @@
-"""revision retry: a revision after a send-back whose own stop made no review card is re-reviewed by a later flush
+"""revision retry: a revision after a send-back whose own stop made no review due is re-reviewed by a later flush
 (issue 149; docs/decisions/2026-11-30-fewer-stops.md, change 4)."""
 
 import time
@@ -6,6 +6,7 @@ import time
 import muster.adhoc as adhoc
 import muster.core as core
 import muster.decisions as decisions
+import muster.progress as progress
 import muster.runs as runs
 import muster.states as states
 from tests import stored
@@ -15,12 +16,12 @@ from tests.test_runs import (  # noqa: F401 - board, revised, run1: fixtures
     PR,
     block_text,
     board,
-    calls,
     fire,
-    review_cards,
+    review_due,
     revised,
     run1,
     sent_back,
+    wait_cards,
 )
 
 
@@ -33,22 +34,21 @@ def closed_then_flushed(board):
 def test_a_flush_re_reviews_a_revision_no_event_reported(revised):
     revised["agent"] = "idle"
     closed_then_flushed(revised)
-    assert review_cards(revised) == {"t_wait1": "done"}
-    create = calls(revised, "create")[0]
-    assert create[create.index("--idempotency-key") + 1] == f"review:{CARD}:abc"
+    assert review_due() == {"head": "abc", "cycle": None}
+    since = progress.mtimes(CARD)["review"]
     runs.flush()
-    assert review_cards(revised) == {"t_wait1": "done"} and len(calls(revised, "complete")) == 1  # one card, one notice
+    assert review_due() == {"head": "abc", "cycle": None} and progress.mtimes(CARD)["review"] == since  # one review
 
 
 def test_a_gone_agent_counts_as_a_turn_that_ended(revised):
     revised["agent"] = None
     closed_then_flushed(revised)
-    assert review_cards(revised) == {"t_wait1": "done"}
+    assert review_due() == {"head": "abc", "cycle": None}
 
 
 def test_an_agent_still_at_work_is_left_to_its_own_stop(revised):
     closed_then_flushed(revised)  # the board's agent is working
-    assert review_cards(revised) == {}
+    assert review_due() is None and wait_cards(revised) == {}
 
 
 def test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_idle_clock_ends(revised):
@@ -56,7 +56,7 @@ def test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_i
     closed_then_flushed(revised)
     before = len(revised["calls"])
     runs.flush()
-    assert [c for c in revised["calls"][before:] if c[0] not in ("git", "herdr")] == [] and review_cards(revised) == {}
+    assert [c for c in revised["calls"][before:] if c[0] not in ("git", "herdr")] == [] and review_due() is None and wait_cards(revised) == {}
 
 
 def test_a_run_never_sent_back_is_not_looked_at(board, run1):
@@ -65,7 +65,7 @@ def test_a_run_never_sent_back_is_not_looked_at(board, run1):
     closed_then_flushed(board)
     before = len(board["calls"])
     runs.flush()
-    assert board["calls"][before:] == [] and review_cards(board) == {}
+    assert board["calls"][before:] == [] and review_due() is None and wait_cards(board) == {}
 
 
 def test_a_coders_revision_that_fails_its_end_check_logs_why(board, coder, monkeypatch):
@@ -84,10 +84,10 @@ def test_a_coder_blocked_on_a_revision_opens_a_wait_card_with_its_reason(board, 
     flush_stop(monkeypatch)  # the run is finished now
     (coder["tree"] / "BLOCKED.md").write_text("# Blocked: I cannot edit the pull request body\nMore.\n")
     flush_stop(monkeypatch)
-    assert review_cards(board) == {"t_wait1": "blocked"} and states.blocked(CARD) is None
+    assert wait_cards(board) == {"t_wait1": "blocked"} and states.blocked(CARD) is None
     assert block_text(board, "t_wait1") == "The coder is blocked: # Blocked: I cannot edit the pull request body."
     flush_stop(monkeypatch)  # a later turn end with the note still there opens no second card
-    assert review_cards(board) == {"t_wait1": "blocked"}
+    assert wait_cards(board) == {"t_wait1": "blocked"}
 
 
 def blocked_revision(board, coder, monkeypatch, **more):
@@ -97,21 +97,21 @@ def blocked_revision(board, coder, monkeypatch, **more):
     core.save_json(coder["dir"] / "run.json", {**runs.load(CARD), **more})  # a pipeline's own stop is the flush's
     (coder["tree"] / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
     flush_stop(monkeypatch)
-    assert review_cards(board) == {"t_wait1": "blocked"}
+    assert wait_cards(board) == {"t_wait1": "blocked"}
 
 
 def test_a_block_cleared_with_no_prompt_closes_its_wait_card(board, coder, monkeypatch):
     blocked_revision(board, coder, monkeypatch)
     (coder["tree"] / "BLOCKED.md").unlink()  # the human fixed it outside the pane
     flush_stop(monkeypatch)
-    assert review_cards(board)["t_wait1"] == "archived" and decisions.wait(CARD) is None
+    assert wait_cards(board)["t_wait1"] == "archived" and decisions.wait(CARD) is None
 
 
 def test_a_finished_pipelines_prompt_closes_the_blocked_notes_wait_card(board, coder, monkeypatch):
     blocked_revision(board, coder, monkeypatch, pipeline="bug")
     fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")
     runs.drain(CARD)
-    assert review_cards(board)["t_wait1"] == "archived" and decisions.wait(CARD) is None
+    assert wait_cards(board)["t_wait1"] == "archived" and decisions.wait(CARD) is None
 
 
 def test_a_turn_end_does_not_close_a_questions_wait_card(board, coder, monkeypatch):
@@ -119,7 +119,7 @@ def test_a_turn_end_does_not_close_a_questions_wait_card(board, coder, monkeypat
     flush_stop(monkeypatch)  # the run is finished now
     fire(monkeypatch, "notification", message="Which table?")
     flush_stop(monkeypatch)
-    assert review_cards(board)["t_wait1"] == "blocked"
+    assert wait_cards(board)["t_wait1"] == "blocked"
 
 
 def test_a_secret_in_the_blocked_note_is_redacted(board, coder, monkeypatch):
@@ -133,12 +133,13 @@ def test_a_secret_in_the_blocked_note_is_redacted(board, coder, monkeypatch):
 
 def test_once_a_request_carries_the_head_a_flush_reads_neither_the_board_nor_the_pull_request(revised):
     revised["agent"] = "idle"
-    closed_then_flushed(revised)  # the review card is made
+    closed_then_flushed(revised)  # the review is due
     decisions.create("build", CARD, head="abc")  # the coordinator's recommendation on the revision
     stored.put(CARD, "recommended")
     before = len(revised["calls"])
     runs.flush()
-    assert [c for c in revised["calls"][before:] if c[0] != "git"] == [] and review_cards(revised) == {"t_wait1": "done"}
+    assert [c for c in revised["calls"][before:] if c[0] != "git"] == []
+    assert review_due() == {"head": "abc", "cycle": None}
 
 
 def test_a_re_review_that_is_refused_logs_why(revised, monkeypatch):
@@ -162,12 +163,12 @@ def stopped(board, monkeypatch, typed):
 
 
 def wait_instead(monkeypatch):
-    """A revision that cannot end at the head sent back (the review card for it is not made): the human is asked."""
+    """A revision that cannot end at the head sent back (no review of it becomes due): the human is asked."""
     real = decisions.rereview
     monkeypatch.setattr(decisions, "rereview", lambda card, run=None, again=False: real(card, run))
 
 
-def test_a_stopped_revision_is_prompted_once_then_ends_with_a_review_card_for_the_same_head(revised, monkeypatch):
+def test_a_stopped_revision_is_prompted_once_then_ends_with_a_review_of_the_same_head(revised, monkeypatch):
     """Issue 167: the run card is done, so the first build's idle page never came. Nudged once and stopped again with no
     new commit, the agent judged nothing needs to change: the coordinator reviews the head sent back once more."""
     typed = []
@@ -175,18 +176,17 @@ def test_a_stopped_revision_is_prompted_once_then_ends_with_a_review_card_for_th
     closed_then_flushed(revised)  # starts the clock
     assert typed == []
     runs.flush()
-    assert len(typed) == 1 and "no new commits" in typed[0] and review_cards(revised) == {}
+    assert len(typed) == 1 and "no new commits" in typed[0] and review_due() is None
     revised["agent_seq"] = 2  # it worked, and stopped again
     runs.flush()
     runs.flush()
-    assert len(typed) == 1 and review_cards(revised) == {"t_wait1": "done"} and decisions.wait(CARD) is None
-    create = calls(revised, "create")[0]
-    assert create[create.index("--idempotency-key") + 1] == f"review:{CARD}:old:2"  # the cycle: the first review's key
+    again = {"head": "old", "cycle": 2}  # the cycle: the first review's request does not cover it
+    assert len(typed) == 1 and review_due() == again and decisions.wait(CARD) is None
     runs.flush()
     revised["agent_seq"] = 3
     runs.flush()
     runs.flush()
-    assert len(typed) == 1 and review_cards(revised) == {"t_wait1": "done"}  # one card
+    assert len(typed) == 1 and review_due() == again and wait_cards(revised) == {}
 
 
 def test_a_stop_before_the_idle_clock_ends_prompts_and_pages_no_one(revised, monkeypatch):
@@ -195,7 +195,7 @@ def test_a_stop_before_the_idle_clock_ends_prompts_and_pages_no_one(revised, mon
     monkeypatch.setattr(adhoc, "IDLE_AFTER", 600)
     closed_then_flushed(revised)
     runs.flush()
-    assert typed == [] and review_cards(revised) == {}
+    assert typed == [] and review_due() is None and wait_cards(revised) == {}
 
 
 def test_a_merged_run_is_neither_prompted_nor_paged(revised, monkeypatch):
@@ -205,7 +205,7 @@ def test_a_merged_run_is_neither_prompted_nor_paged(revised, monkeypatch):
     closed_then_flushed(revised)
     for _ in range(4):
         runs.flush()
-    assert typed == [] and review_cards(revised) == {}
+    assert typed == [] and review_due() is None and wait_cards(revised) == {}
 
 
 def test_a_stopped_coders_prompt_says_why_its_revision_was_not_published(board, coder, monkeypatch):
@@ -308,7 +308,7 @@ def test_a_re_review_leaves_a_blocked_notes_wait_card_open(board, coder, monkeyp
     blocked_revision(board, coder, monkeypatch)
     board["agent"] = "idle"
     closed_then_flushed(board)
-    assert board["cards"]["t_wait1"] == "blocked" and review_cards(board)["t_wait2"] == "done"
+    assert board["cards"]["t_wait1"] == "blocked" and review_due() is not None
 
 
 def test_a_reopened_pull_requests_stopped_revision_is_asked_about_again(revised, monkeypatch):
@@ -322,8 +322,8 @@ def test_a_reopened_pull_requests_stopped_revision_is_asked_about_again(revised,
     ended(revised, "CLOSED", time.time() + 5)
     for _ in range(4):
         runs.flush()
-    assert len(typed) == 1 and review_cards(revised) == {"t_wait1": "archived"}
+    assert len(typed) == 1 and wait_cards(revised) == {"t_wait1": "archived"}
     revised["prs"] = [{**PR, "headRefOid": "old"}]
     for _ in range(4):
         runs.flush()
-    assert len(typed) == 1 and review_cards(revised) == {"t_wait1": "archived", "t_wait2": "blocked"}
+    assert len(typed) == 1 and wait_cards(revised) == {"t_wait1": "archived", "t_wait2": "blocked"}

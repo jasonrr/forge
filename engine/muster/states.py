@@ -117,18 +117,18 @@ MOVES = [
     ("recommended", "merging", "A Merge tap, or the merge rule. The refusal checks run again; GitHub says it can merge."),
     ("recommended", "revising", "A Send back tap. After: the feedback reached the agent."),
     ("recommended", "finished", "The pull request's head moved from outside, or the human answered Leave open. After: "
-                                "the old request is stale and, for a moved head, a new review card exists (issue #377)."),
+                                "the old request is stale and, for a moved head, a review is due for the new head (issue #377)."),
     ("revising", "finished", "The worktree's head differs from the reviewed head and Verify passes. After: a review "
-                             "card for the new head."),
+                             "is due for the new head."),
     ("revising", "finished", "The agent was nudged once and stopped again with no new commit, at the head sent back: it "
-                             "judged nothing needs to change. After: a review card for that same head, and no revision "
-                             "is due."),
+                             "judged nothing needs to change. After: a review is due for that same head, and no "
+                             "revision is due."),
     ("revising", "asking", "The role ended its turn with a blocked note, or a stalled revision's nudge was not delivered "
                            "and adhoc.stalled opened a wait card."),
     ("asking", "revising", "The human answered a role that asked during a revision, and the agent goes on with the "
                            "revision. After: the note's wait card is closed."),
-    ("merging", "merged", "GitHub says merged, read back. After: the request is done; the Activate card exists when "
-                          "the change needs activation."),
+    ("merging", "merged", "GitHub says merged, read back. After: the request is done; run.json activation is recorded "
+                          "when the change needs activation."),
     ("merging", "recommended", "GitHub refused, or its answer could not be read. After: a new open build request "
                                "exists, for a human tap as for the rule (issue #378)."),
     ("merging", "finished", "A Merge tap its refusal check stopped (the pull request closed, its head moved, a draft), or a recover that cannot read GitHub. After: the build request failed, and no fresh card follows."),
@@ -694,7 +694,7 @@ def start(card, run):
             "state": {"name": "launching", "since": time.time(), "count": 0, "next": None}}
 
 
-ENDS_REVIEWS = ("merged", "gone")  # a move to one of these ends every review card of the run: nothing is left to review (#434)
+ENDS_REVIEWS = ("merged", "gone")  # a move to one of these ends the review that is due: nothing is left to review (#434)
 
 
 def legal(name, to):

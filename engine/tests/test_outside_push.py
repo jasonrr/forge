@@ -10,10 +10,11 @@ import muster.adhoc as adhoc
 import muster.conflicts as conflicts
 import muster.core as core
 import muster.decisions as decisions
+import muster.progress as progress
 import muster.runs as runs
 import muster.states as states
 from tests import stored
-from tests.test_runs import CARD, PR, RUN, board, calls, review_cards, sent_back  # noqa: F401 - board: fixture
+from tests.test_runs import CARD, PR, RUN, board, review_due, sent_back  # noqa: F401 - board: fixture
 
 ENV = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "a",
        "GIT_AUTHOR_EMAIL": "a@a", "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@a"}
@@ -77,52 +78,51 @@ def at(outside):
 
 
 def test_a_push_from_another_checkout_is_re_reviewed_once(outside):
-    board, new = outside["board"], push(outside)
+    new = push(outside)
     runs.flush()
-    assert review_cards(board) == {"t_wait1": "done"} and at(outside) == new
-    create = calls(board, "create")[0]
-    assert create[create.index("--idempotency-key") + 1] == f"review:{CARD}:{new}"
+    assert review_due() == {"head": new, "cycle": None} and at(outside) == new
+    since = progress.mtimes(CARD)["review"]
     runs.flush()
-    assert review_cards(board) == {"t_wait1": "done"} and len(calls(board, "complete")) == 1
+    assert review_due() == {"head": new, "cycle": None} and progress.mtimes(CARD)["review"] == since
 
 
 def test_a_second_push_after_the_recommendation_is_re_reviewed_too(outside):
-    board = outside["board"]
     first = push(outside)
     runs.flush()
+    assert review_due() == {"head": first, "cycle": None}
     decisions.create("build", CARD, head=first)
-    push(outside, "again")
+    again = push(outside, "again")
     runs.flush()
-    assert review_cards(board) == {"t_wait1": "archived", "t_wait2": "done"}  # the older commit's card ended (#434)
+    assert review_due() == {"head": again, "cycle": None}  # the older commit's review ended (#434)
 
 
 def test_no_new_push_reads_neither_the_board_nor_the_pull_request(outside):
     board = outside["board"]
     runs.flush()
-    assert [c for c in board["calls"] if c[0] not in ("git", "herdr")] == [] and review_cards(board) == {}
+    assert [c for c in board["calls"] if c[0] not in ("git", "herdr")] == [] and review_due() is None
 
 
-def test_a_push_already_recommended_on_is_followed_and_makes_no_second_card(outside):
+def test_a_push_already_recommended_on_is_followed_and_makes_no_second_review(outside):
     """A send-back on that commit must find it in the worktree."""
     new = push(outside)
     decisions.create("build", CARD, head=new)
     stored.put(CARD, "recommended")
     runs.flush()
-    assert review_cards(outside["board"]) == {} and at(outside) == new
+    assert review_due() is None and at(outside) == new
 
 
 def test_the_worktree_of_an_agent_at_work_does_not_move(outside):
     outside["board"]["agent"] = "working"
     push(outside)
     runs.flush()
-    assert review_cards(outside["board"]) == {} and at(outside) == outside["old"]
+    assert review_due() is None and at(outside) == outside["old"]
 
 
 def test_a_merged_pull_request_is_not_re_reviewed(outside):
     push(outside)
     outside["board"]["prs"][0]["state"] = "MERGED"
     runs.flush()
-    assert review_cards(outside["board"]) == {} and at(outside) == outside["old"]
+    assert review_due() is None and at(outside) == outside["old"]
 
 
 def test_a_branch_deleted_on_github_is_no_error(outside, monkeypatch):
@@ -130,22 +130,22 @@ def test_a_branch_deleted_on_github_is_no_error(outside, monkeypatch):
     monkeypatch.setattr(runs, "log", said.append)
     git(outside["other"], "push", "-q", "origin", ":fix/x")
     runs.flush()
-    assert said == [] and review_cards(outside["board"]) == {}
+    assert said == [] and review_due() is None
 
 
 def test_a_worktree_on_another_branch_does_not_move(outside):
     git(outside["tree"], "checkout", "-q", "-b", "side")
     push(outside)
     runs.flush()
-    assert review_cards(outside["board"]) == {} and at(outside) == outside["old"]
+    assert review_due() is None and at(outside) == outside["old"]
 
 
 def not_followed(outside, monkeypatch):
-    """One flush that leaves the worktree where it is, makes no card and logs one reason: that reason."""
+    """One flush that leaves the worktree where it is, makes no review due and logs one reason: that reason."""
     said, head = [], at(outside)
     monkeypatch.setattr(runs, "log", said.append)
     runs.flush()
-    assert at(outside) == head and review_cards(outside["board"]) == {}
+    assert at(outside) == head and review_due() is None
     assert len(said) == 1 and said[0].startswith(f"{CARD} flush: ")
     return said[0]
 
@@ -215,17 +215,17 @@ def test_a_stopped_builder_is_not_prompted_about_a_push_already_recommended_on(o
     (outside["tree"] / "more").write_text("mine")  # in the way: the worktree cannot follow
     decisions.create("build", CARD, head=push(outside))
     stored.put(CARD, "recommended")
-    assert prompts(outside, monkeypatch) == [] and review_cards(outside["board"]) == {}
+    assert prompts(outside, monkeypatch) == [] and review_due() is None
 
 
 def test_a_stopped_builder_is_not_prompted_about_a_branch_reset_on_github(outside, monkeypatch):
     git(outside["other"], "reset", "-q", "--hard", "HEAD~1")
     git(outside["other"], "push", "-q", "--force", "origin", "fix/x")
-    assert prompts(outside, monkeypatch) == [] and review_cards(outside["board"]) == {}
+    assert prompts(outside, monkeypatch) == [] and review_due() is None
 
 
 def test_a_role_worktree_whose_git_file_changed_does_not_move(outside):
     core.save_json(runs.run_dir(CARD) / "run.json", {**runs.load(CARD), "git_pointer": "gitdir: /recorded\n"})
     push(outside)
     runs.flush()
-    assert at(outside) == outside["old"] and review_cards(outside["board"]) == {}
+    assert at(outside) == outside["old"] and review_due() is None

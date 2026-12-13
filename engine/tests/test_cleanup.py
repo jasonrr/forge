@@ -214,8 +214,7 @@ class World:
             verb = argv[4]
             if verb == "create":
                 key = argv[argv.index("--idempotency-key") + 1]
-                kind = "t_act" if key.startswith("muster-activate:") else "t_warn"  # warning_cards reads t_warn only
-                card = self.keys.setdefault(key, f"{kind}{len(self.keys) + 1}")
+                card = self.keys.setdefault(key, f"t_warn{len(self.keys) + 1}")
                 self.cards.setdefault(card, {"status": "ready", "body": argv[argv.index("--body") + 1],
                                              "title": argv[-1]})
                 return json.dumps({"id": card, "status": self.cards[card]["status"]})
@@ -1889,13 +1888,9 @@ def test_resolving_ends_the_saved_approvals_but_not_the_agents_question(world):
     assert decisions.load(other)["status"] == "open"
 
 
-def activate_cards(world):
-    return {card: rec for card, rec in world.cards.items() if card.startswith("t_act")}
-
-
-def warned(world):
-    """The blocks of each cleanup card: resolving also opens an Activate card, asserted apart."""
-    return {card: n for card, n in world.blocks.items() if not card.startswith("t_act")}
+def activation():
+    """What run t_1 records about its activation (run.json "activation")."""
+    return runs.load("t_1").get("activation")
 
 
 def test_a_merge_outside_the_button_gets_the_reviewed_handoff_read_before_its_request_ends(world):
@@ -1903,9 +1898,8 @@ def test_a_merge_outside_the_button_gets_the_reviewed_handoff_read_before_its_re
     rid = decisions.create("build", "t_1", pr=f"https://github.com/{REPO}/pull/16", head=world.head_sha,
                            recommended="merge", activation="Merge triggers: nothing.\nSteps: restart.")["id"]
     assert main([]) == 0
-    [(card, rec)] = activate_cards(world).items()
-    assert world.keys[f"muster-activate:t_1:{world.head_sha}"] == card and rec["status"] == "blocked"
-    assert rec["reason"] == (f"Merged; activation not verified.\nhttps://github.com/{REPO}/pull/16\n"
+    assert (activation()["kind"], activation()["head"]) == ("steps", world.head_sha)
+    assert decisions.activation_reason(activation()) == (f"Merged; activation not verified.\nhttps://github.com/{REPO}/pull/16\n"
                              "Merge triggers: nothing.\nSteps: restart.")
     assert decisions.load(rid)["status"] == "stale" and progress.resolved_at("t_1") == BASE
 
@@ -1916,30 +1910,33 @@ def test_an_unreviewed_merge_says_activation_unknown_never_nothing_to_activate(w
     if head:  # reviewed, but GitHub merged another commit
         decisions.create("build", "t_1", pr=f"https://github.com/{REPO}/pull/16", head=head, activation="none: docs.")
     assert main([]) == 0
-    [rec] = activate_cards(world).values()
-    assert rec["reason"].startswith("Activation unknown") and "nothing to activate" not in rec["reason"].lower()
+    reason = decisions.activation_reason(activation())
+    assert reason.startswith("Activation unknown") and "nothing to activate" not in reason.lower()
 
 
-def test_repeated_passes_and_a_merge_tap_first_leave_one_card_blocked_once(world):
+def test_repeated_passes_and_a_merge_tap_first_record_the_activation_once(world):
     resolvable(world)
     decisions.handoff("t_1", REPO, 16, world.head_sha)  # the Merge tap's
+    first = activation()
     assert main([]) == 0 and main([]) == 0 and tick(world, 5) == 0
-    [card] = activate_cards(world)
-    assert world.blocks[card] == 1
+    assert first["head"] == world.head_sha and activation() == first
 
 
-def test_a_dry_run_opens_no_activate_card(world):
+def test_a_dry_run_records_no_activation(world):
     resolvable(world)
-    assert main(["--dry-run"]) == 0 and activate_cards(world) == {}
+    assert main(["--dry-run"]) == 0 and activation() is None
 
 
-def test_a_failed_handoff_keeps_the_run_unresolved_for_the_next_pass(world, capsys):
+def test_a_failed_handoff_keeps_the_run_unresolved_for_the_next_pass(world, capsys, monkeypatch):
     resolvable(world)
-    world.fail_on = {("hermes", "kanban", "--board", config.settings["board"], "create")}
-    assert main([]) == 1
+
+    def fails(*a, **k):
+        raise core.CommandError("the disk is full")
+    with monkeypatch.context() as patch:
+        patch.setattr(decisions, "record_activation", fails)
+        assert main([]) == 1
     assert progress.resolved_at("t_1") is None and "activation handoff failed" in capsys.readouterr().out
-    world.fail_on = set()
-    assert main([]) == 0 and progress.resolved_at("t_1") == BASE and len(activate_cards(world)) == 1
+    assert main([]) == 0 and progress.resolved_at("t_1") == BASE and activation()["head"] == world.head_sha
 
 
 def test_resolving_is_idempotent_and_a_dry_run_changes_nothing(world, capsys):
@@ -1959,7 +1956,7 @@ def test_a_resolved_run_with_unsaved_work_is_warned_about_once(world):
     world.status = "UU a.py\n"
     window(world)
     tick(world, 5)
-    assert list(warned(world).values()) == [1]
+    assert list(world.blocks.values()) == [1]
 
 
 def test_a_merged_run_whose_worktree_is_gone_resolves_and_retires(world):
@@ -2344,28 +2341,14 @@ def test_a_run_gets_the_same_handoff_and_its_saved_approvals_end(world, capsys):
     assert cleanup.resolve(False) is False
     got = {kind: decisions.load(rid)["status"] for kind, rid in ids.items()}
     assert got == {"build": "stale", "feedback": "stale", "design": "stale", "question": "open"}
-    assert len(activate_cards(world)) == 1
+    assert activation()["head"] == world.head_sha
     assert "t_1: work resolved, PR #16 merged; activation" in capsys.readouterr().out
-
-
-def test_the_resolving_pass_ends_the_review_card_of_a_merge_by_hand(world, monkeypatch):
-    """The pass that resolves a merge made by hand ends the run's review card too (#434)."""
-    import muster.files_backend as files_backend
-
-    resolvable(world)
-    world.cards["t_review"] = {"status": "done"}
-    keys = {"t_review": "review:t_1:h2"}
-
-    def rows():
-        return [(card, card, c["status"], keys.get(card), None) for card, c in world.cards.items()]
-    monkeypatch.setattr(files_backend, "cards", lambda board: stored.cards_of(rows()))
-    assert main(["--dry-run"]) == 0 and world.cards["t_review"]["status"] == "done"
-    assert main([]) == 0 and world.cards["t_review"]["status"] == "archived" and world.cards["t_1"]["status"] == "done"
 
 
 def test_the_resolving_pass_ends_the_review_that_is_due_of_a_merge_by_hand(world):
     resolvable(world)
     states.keep("t_1", "review_due", {"head": "h2", "cycle": None})
+    assert main(["--dry-run"]) == 0 and runs.load("t_1")["review_due"] == {"head": "h2", "cycle": None}
     assert main([]) == 0 and runs.load("t_1")["review_due"] is None
 
 
@@ -2382,16 +2365,16 @@ def test_a_run_waits_for_its_release(world, monkeypatch, capsys):
 def test_a_run_resolves_once_and_a_dry_run_records_nothing(world, capsys):
     resolvable(world)
     assert cleanup.resolve(True) is False
-    assert progress.resolved_at("t_1") is None and activate_cards(world) == {}
+    assert progress.resolved_at("t_1") is None and activation() is None
     assert "t_1: would resolve: PR #16 merged; would record it (no topic)" in capsys.readouterr().out
     assert cleanup.resolve(False) is False
     assert "t_1: work resolved, PR #16 merged" in capsys.readouterr().out
+    first = activation()
     world.t[0] += 300
     assert cleanup.resolve(False) is False
     assert "t_1:" not in capsys.readouterr().out  # the second pass skips it, silently
     assert progress.resolved_at("t_1") == BASE  # the first pass's time stays
-    [card] = activate_cards(world)
-    assert world.blocks[card] == 1
+    assert activation() == first
 
 
 @pytest.mark.parametrize("state", ["launching", "launch-failed", "gone"])
@@ -2422,7 +2405,7 @@ def test_a_reused_branch_name_does_not_hand_a_run_an_older_runs_merge(world, cap
     assert cleanup.resolve(True) is False
     assert "t_1: would not resolve: PR #16 is not the pull request this run verified" in capsys.readouterr().out
     assert cleanup.resolve(False) is False
-    assert progress.resolved_at("t_1") is None and activate_cards(world) == {}
+    assert progress.resolved_at("t_1") is None and activation() is None
     (progress.activity("t_1") / "review").unlink()
     calls = len(world.calls)
     assert cleanup.resolve(False) is False

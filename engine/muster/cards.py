@@ -21,21 +21,6 @@ def review_key(key):
     return (parts[1], parts[2], parts[3] if len(parts) == 4 else None) if parts[0] == "review" and len(parts) in (3, 4) else None
 
 
-def end_reviews(run_card, keep=None):
-    """Archive the run's review cards, but those of the commit `keep`: only an archive takes one off the list of reviews
-    due (inbox.reviews). Safe to repeat. Raises when the board cannot be read or a card not archived."""
-    from . import status as board  # lazy: status imports this module's neighbours; renamed, status() is a function here
-
-    try:
-        live = board.cards(comments=False)
-    except sqlite3.Error as error:  # the callers handle a board that does not answer as this error
-        raise core.CommandError(f"the board could not be read: {error}") from error
-    for c in live:
-        found = review_key(c.get("key"))
-        if found and found[0] == run_card and (keep is None or found[1] != keep):
-            core.kanban("archive", c["id"])
-
-
 def status(card):
     return json.loads(core.kanban("show", card, "--json"))["task"]["status"]
 

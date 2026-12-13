@@ -50,14 +50,15 @@ def test_a_handoff_writes_the_activation_and_a_repeat_keeps_it(home, capsys, pro
     assert not runs.run_dir("t_none").exists()
 
 
-def test_the_handoff_records_the_activation_before_its_card(home, monkeypatch):  # noqa: F811
+def test_the_handoff_records_the_activation_and_makes_no_card(home):  # noqa: F811
     stored.make("t_1", {})
-
-    def down(*args, **kwargs):
-        raise core.CommandError("the board is down")
-    monkeypatch.setattr(decisions.cards, "post", down)
-    with pytest.raises(core.CommandError):
-        decisions.handoff("t_1", "o/r", 7, "h1")
+    progress.activity("t_1").mkdir(parents=True, exist_ok=True)
+    decisions.create("build", "t_1", pr=URL, head="h0", activation="restart the service")
+    assert decisions.handoff("t_1", "o/r", 7, "h0") == "steps" and kept()["text"] == TEXT
+    assert [c for c in files_backend.cards(config.settings["board"])
+            if (c["key"] or "").startswith("muster-activate:")] == []
+    assert (progress.activity("t_1") / "activation").read_text() == "steps"
+    assert decisions.handoff("t_1", "o/r", 7, "h1") == "unknown"
     assert (kept()["kind"], kept()["head"], kept()["url"]) == ("unknown", "h1", URL)
     decisions.create("build", "t_1", pr=URL, head="h2", activation="none: documentation only.")
     assert decisions.handoff("t_1", "o/r", 7, "h2") == "none"
@@ -82,7 +83,7 @@ def test_an_activation_that_is_not_verified_is_a_row_of_blocked(home, capsys):  
 def test_muster_activated_records_the_evidence_and_ends_the_row(home, capsys, proof, unverified):  # noqa: F811
     stored.make("t_1", {})
     merge()
-    made = card("muster-activate:t_1:h1")
+    made = card("muster-activate:t_1:h1")  # an older muster's Activate card, named in its activity file: left as it is
     files_backend.call(config.settings["board"], ["block", made["id"], "activate"])
     progress.activity("t_1").mkdir(parents=True, exist_ok=True)
     progress.touch("t_1", "activation", f"steps {made['id']}")
@@ -91,7 +92,7 @@ def test_muster_activated_records_the_evidence_and_ends_the_row(home, capsys, pr
     assert kept()["verified"] is not unverified and kept()["evidence"] == "- curl /health: 200"
     assert isinstance(kept()["verified_at"], float) and blocked(capsys) == []
     shown = json.loads(run(capsys, "card", "show", made["id"], "--json")[1])
-    assert shown["task"]["status"] == "done" and shown["comments"][-1]["body"] == "- curl /health: 200"
+    assert shown["task"]["status"] == "blocked" and [c["body"] for c in shown["comments"]] == ["activate"]
     assert run(capsys, "activated", "t_1", "--evidence", proof)[0] == 0  # a report can be verified later
     assert kept()["verified"] is True
 
