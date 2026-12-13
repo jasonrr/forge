@@ -17,7 +17,7 @@ This page shows how a piece of work moves through muster's code. The [README](..
    - no tracked file has uncommitted changes.
 
    `adhoc.verify` checks both conditions, reading the pull requests through `pulls.of_branch`, on the `stop` hook and on the flush, and `adhoc.complete` completes the card.
-6. **Activation handoff.** A merge is not activation. Every merge Muster learns of (the Merge tap in `decisions._merge`, its recovery, and a merge made elsewhere, which `cleanup.resolve` finds) calls `decisions.handoff`: the coordinator's checked handoff for that head, else "activation unknown", on one Activate card per merged head. The card, not the run's final status line, is the current record.
+6. **Activation handoff.** A merge is not activation. Every merge Muster learns of (the Merge tap in `decisions._merge`, its recovery, and a merge made elsewhere, which `cleanup.resolve` finds) calls `decisions.handoff`: the coordinator's checked handoff for that head, else "activation unknown", in the run's record (`run.json` `"activation"`), with one Activate card per merged head as a copy. The record, not the run's final status line, is current; `muster activated` ends it.
 7. **Resource cleanup.** The `cleanup` cron (`cleanup.cleanup`) closes a finished workspace once its work is merged and its panes have been quiet. It first backs up anything that would be lost.
 
 **Roles.** `launch --role` compiles a contract from `roles.py` into three walls: Claude Code's sandbox settings

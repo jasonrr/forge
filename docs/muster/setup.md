@@ -450,7 +450,7 @@ run files from the repository: a merged change could otherwise rewrite what chec
   still fails an hour after the release.
 - A repo with no `live_check` is never called live. It ends "released, not checked live".
 
-A live check does not complete the Activate card, which carries steps a person does.
+A live check does not record the activation: the handoff carries steps a person does.
 
 ### When a release is not live
 

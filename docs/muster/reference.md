@@ -56,8 +56,8 @@ A labelled issue never starts an agent that is not shut in. Every start is a San
   quoted data: a debugger finds the root cause, then the coordinator leaves it or hands the fix on.
 - Any other issue starts nothing. Muster records it in `<intake dir>/<card>/needed.json` and opens a "design
   needed" row, listed from its record until the label is removed, the issue closes or a run takes the issue (archiving
-  its cue card does not end it), and a cue card (key `design-needed:<card>`) that wakes the coordinator, which tells you. Write the design with the
-  coordinator, then it runs `muster launch --design FILE --issue N` on the issue's card.
+  its cue card does not end it), and a cue card (key `design-needed:<card>`) that wakes the coordinator, which tells you.
+  Write the design with the coordinator, then it runs `muster launch --design FILE --issue N` on the issue's card.
 - When the configured agent kind cannot be shut in on the multiplexer (see [roles](setup.md#roles)), nothing starts.
   Muster records the issue in `<intake dir>/<card>/start-needed.json` and the issue gets a "start needed" row: kind
   `start-needed` under `reviews` of `muster status --json` and `muster decisions list --json`, with the fields
@@ -78,9 +78,10 @@ A labelled issue never starts an agent that is not shut in. Every start is a San
   archived, the record removed. So is an older record of the same issue when a relabel starts a bug run or opens a
   newer record.
 - The issue's card is subscribed before anything else is tried, so a block on it reaches you.
-- A start that failed before a run was registered is a row under `blocked` while no run has the issue, with the retry in its reason. `muster archive <the row's card>` ends the row, and the next tick starts the issue again. A failed start blocks the issue's card too, and the block says how to retry: `muster recover <card>` when the run
-  was registered, otherwise remove the label, wait one tick (which closes a "design needed" record), and apply it
-  again, which is a new label event and so a new card.
+- A start that failed before a run was registered is a row under `blocked` while no run has the issue, with the retry in
+  its reason: remove the label, wait one tick (which closes the record), and apply it again, which is a new label event
+  and so a new start. Or run `muster archive <the row's card>`: it ends the row, and the next tick starts the issue again.
+  When the run was registered, the run itself is blocked, and `muster recover <card>` tries it again.
 
 ### Ad-hoc runs
 
@@ -349,11 +350,11 @@ pull request (a Hermes setting, a cron script, a gateway restart). So the work c
    a step outside the pull request with no step in the handoff is incomplete.
 3. **Every merge Muster learns of gets it:** your Merge tap, a merge found after a restart, and a merge made on
    GitHub or by hand, which cleanup finds. If a reviewed handoff matches the merged commit, the run's record
-   carries it; if none matches, the card says "Activation unknown" and points to the agent's pull request body. A matching `none` makes no card. One card per merged commit, however often Muster sees the merge.
+   carries it; if none matches, the record says "Activation unknown" and points to the agent's pull request body. A matching `none` makes no row. One record per merged commit, however often Muster sees the merge.
 4. **The run's record is the current record.** The handoff shows as a row under `blocked` whose `card` is
    `<run id>:activation` and whose `run_card` is the run, so `muster decisions list --json` shows everything
    merged but not verified. The run's final status line is history: "✅ PR #9 merged · activation not verified
-   at merge; current state in its record".
+   at merge; current state on its Activate card". (The Activate card is still written, as a copy.)
 5. **You decide.** Run the steps yourself, or ask your Hermes agent to; that request authorizes only that
    handoff's steps, and it shows a config change as a diff before writing it. When you say it is done, it runs the
    live check and records the result with `muster activated <run> --evidence FILE`, or with `--unverified` when
@@ -364,8 +365,8 @@ Limits: cleanup finds merges made outside the Merge button only for runs with a 
 (`notify_topics: true`). Once a run is archived, its cards' thread subscriptions end, so recording an activation
 after that may not ping; your Hermes agent's reply is the notice.
 
-A repo with [release rules](setup.md#merge-release-and-the-live-check) changes nothing here: the Activate card is
-unchanged, and a live check does not record it.
+A repo with [release rules](setup.md#merge-release-and-the-live-check) changes nothing here: the handoff is
+unchanged, and a live check does not record it as done.
 
 ### Release requests
 

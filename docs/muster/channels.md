@@ -153,7 +153,7 @@ run's stored state, the times from the pane's own hooks:
 | ↩️ Feedback delivered 15:10 · revisions pending | The agent received your send-back. |
 | Your decision: the agent is blocked · since 15:18 | The agent stopped on your send-back and needs your help. `BLOCKED.md` in the run's worktree says why. |
 | No stored state for this run | A record from before every run had a state, or one that cannot be read. |
-| ✅ PR #9 merged · activation not verified at merge; current state on its Activate card | Final, and history: the [Activate card](reference.md#activation-after-merge) is the current record. "activation unknown" when no reviewed handoff matched the merge. |
+| ✅ PR #9 merged · activation not verified at merge; current state on its Activate card | Final, and history: the [run's record](reference.md#activation-after-merge) is current. "activation unknown" when no reviewed handoff matched the merge. |
 | ✅ Finished · PR #9 merged · nothing to activate / Archived | Final. |
 
 The status only reports; a quiet or unknown status never triggers a retry or any other action. It is
