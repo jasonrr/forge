@@ -1,6 +1,6 @@
 // The walk of a row's action (docs/decisions/2026-12-13-home-engine-actions.md, items 6 and 7): every kind of row goes through model.js rowAction, then through
 // the real code of each Home. A kind that a Home neither does nor names as "nothing" fails here.
-import test from "node:test";
+import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { rowAction, STEP_KINDS } from "./model.js";
@@ -98,6 +98,8 @@ test("the walk, native Home: homeView gives each row its button, and Archive whe
 });
 
 // Pull request 3 of the design: a step that starts an agent, and Pause, run in the loader core. These run the real main.js on fake-herdr.js.
+beforeEach(() => { herdr.shared = {}; }); // no tap of an earlier test
+const forget = () => { herdr.shared = {}; }; // a minute went by: no tap is remembered
 const branchIs = (name) => async (_cmd, args) => ({ code: 0, stdout: args.includes("--show-current") ? name + "\n" : "", stderr: "" });
 const caseOf = (name) => CASES.find((x) => x.name === name);
 // A track pane over one track, drawn by the real renderDetail. p.tr: the track as the data has it now. p.el: the last drawing.
@@ -118,7 +120,7 @@ test("native Home: a step that starts an agent goes through the loader core's ch
   herdr.exec = branchIs("feat/x");
   await show(caseOf("a track with no agent")).act.go(cx, { key: "codex" });
   assert.deepEqual(opened, [["/w/x", "start", "codex", true]]); assert.equal(v.h.stepErr ?? null, null);
-  herdr.exec = branchIs("feat/other"); // the worktree left the branch that Home showed
+  forget(); herdr.exec = branchIs("feat/other"); // the worktree left the branch that Home showed
   const button = show(caseOf("a track with no agent")).act; await button.go(cx);
   assert.equal(opened.length, 1); assert.equal(v.h.stepErr, "That worktree is now on feat/other, not on feat/x. Nothing ran. Try again after the next refresh.");
   herdr.exec = branchIs("feat/x"); show(caseOf("a track whose agent works")); // the row that the button was drawn for is gone
@@ -140,7 +142,7 @@ test("native Home: Pause goes through the loader core's checks, and a refusal is
   herdr.exec = branchIs("feat/x");
   await v.h.pause(shown, cx, { key: "codex" });
   assert.deepEqual(opened, [["/w/x", "pause", "codex"]]); assert.equal(v.h.stepErr, null);
-  now = { ...shown, run: { card: "t_own", state: "working" } }; // a run took the worktree since the pane was drawn
+  forget(); now = { ...shown, run: { card: "t_own", state: "working" } }; // a run took the worktree since the pane was drawn
   await v.h.pause(shown, cx);
   assert.equal(opened.length, 1); assert.equal(v.h.stepErr, "That track cannot be paused now.");
   now = shown; herdr.exec = branchIs("feat/other");
@@ -172,6 +174,35 @@ test("the track pane: a refusal has a line of its own under the tabs, and the ne
   p.h.saveMsg = null; p.draw(); assert.equal(find(p.el, "pane-msg"), undefined);
 });
 
+test("native Home: one tap starts one agent, in whichever view the second tap is, until a minute went by", async () => {
+  const v = home({ runs: [], requests: [] }), c = caseOf("a track with no agent"), p = pane(), AGAIN = "An agent start was tapped there less than a minute ago. Nothing ran. Look for its tab, or try again in a minute.";
+  Object.assign(v.h, { data: { worktrees: [] }, hereRepo: () => here });
+  v.h.core.homeLanes = () => ({ errs: [], musterErrs: [], lanes: [{ key: c.lane.key, title: "", count: 1, rows: [c.row] }] });
+  v.h.core.openAgent = async (folder, task) => { p.opened.push([folder, task.skill]); };
+  let free; v.h.core.loadMuster = () => new Promise((r) => { free = () => r(true); });
+  herdr.exec = branchIs("feat/x");
+  const step = () => tap((cx) => v.h.homeView().lanes[0].rows[0].act.go(cx)), one = [["/w/x", "start"]];
+  const first = step(); await p.tap("pause"); // the other view, while the first tap still reads the engine
+  assert.equal(p.h.stepErr, AGAIN); free(); await first; assert.deepEqual(p.opened, one); assert.equal(v.h.stepErr, null);
+  await step(); await p.tap("rnx"); assert.deepEqual(p.opened, one); assert.equal(v.h.stepErr, AGAIN); // the start was sent, and the new agent does not show yet
+  const key = Object.keys(herdr.shared["forge.taps"])[0]; assert.equal(key, ":/w/x");
+  herdr.shared["forge.taps"] = { [key]: Date.now() - 60001, ":/w/old": Date.now() - 60001 }; // a minute went by
+  await p.tap("pause"); assert.deepEqual(p.opened, [...one, ["/w/x", "pause"]]); assert.deepEqual(Object.keys(herdr.shared["forge.taps"]), [key]); // an old mark goes with the next write
+});
+
+test("native Home: a start that did not happen frees its button, and a draft's button has the same guard", async () => {
+  const p = pane(); herdr.exec = branchIs("feat/other");
+  await p.tap("pause"); assert.deepEqual(herdr.shared["forge.taps"], {}); // refused
+  herdr.exec = branchIs("feat/x"); p.h.core.openAgent = async () => { throw new Error("no"); };
+  await p.tap("rnx"); assert.equal(p.h.stepErr, "The agent did not start: no"); assert.deepEqual(herdr.shared["forge.taps"], {});
+  p.tr = { ...p.tr, merged: true }; p.h.removeDialog = async () => true; // Herdr's own dialog: the person can cancel it
+  await p.tap("rnx"); assert.equal(p.h.stepErr, null); assert.deepEqual(herdr.shared["forge.taps"], {});
+  const opened = [], draft = (slug) => p.h.draftAct({ slug, design: `docs/decisions/${slug}.md`, plan: null }, "/r/forge", null);
+  p.h.core.openAgent = async (folder, task) => { opened.push(task.args); };
+  await draft("ring").go(cx); await draft("ring").go(cx); await draft("bell").go(cx);
+  assert.deepEqual(opened, ["docs/decisions/ring.md", "docs/decisions/bell.md"]);
+});
+
 test("native Home: the agent that removes a worktree starts on haiku", async () => {
   const v = home({ runs: [], requests: [] }), c = caseOf("a merged track"), opened = [];
   v.h.data = { worktrees: [] }; v.h.core.openAgent = async (...a) => { opened.push(a); };
@@ -189,9 +220,9 @@ test("native Home: a second tap on a step or Pause starts nothing while the firs
   let read; v.h.core.loadMuster = () => new Promise((r) => { read = () => r(true); });
   const step = () => v.h.homeView().lanes[0].rows[0].act.go(cx), pause = () => v.h.pause(it, cx);
   for (const [first, second, skill] of [[step, step, "start"], [pause, pause, "pause"], [step, pause, "start"]]) {
-    opened.length = 0; const a = first(), free = read, b = second(); free(); read(); await Promise.all([a, b]);
+    forget(); opened.length = 0; const a = first(), free = read, b = second(); free(); read(); await Promise.all([a, b]);
     assert.deepEqual(opened, [skill]);
   }
-  v.h.core.loadMuster = async () => { throw new Error("x"); }; await step(); assert.equal(v.h.stepErr, "The step did not start: x");
+  forget(); v.h.core.loadMuster = async () => { throw new Error("x"); }; await step(); assert.equal(v.h.stepErr, "The step did not start: x");
   v.h.core.loadMuster = async () => true; opened.length = 0; await step(); assert.deepEqual(opened, ["start"]); // a failed start gives the button back
 });

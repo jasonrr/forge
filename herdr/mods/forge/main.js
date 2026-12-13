@@ -1,5 +1,5 @@
 // forge: the dev-loop's work, one track per worktree of the shown repo. Views in one mod, chosen by route() from props():
-// Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache, each machine's agent list, each machine's last run-start status and a run start whose dialog was closed (shared()); everything else is derived
+// Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache, each machine's agent list, each machine's last run-start status and a run start whose dialog was closed, and the agent starts of the last minute (TAPS) (shared()); everything else is derived
 // from git worktrees, the docs on each branch, gh PRs/issues and the multiplexer's agents.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
@@ -9,6 +9,7 @@ import { askKey, chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isA
 import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
+const TAPS = "forge.taps", TAP_MS = 60000; // shared(): what started an agent (startOnce's key) -> when. A tap on the same thing within TAP_MS starts nothing
 const BACKLOG = [980, 720]; // the Backlog window, px wide and high
 const OVERLAY = 720; // the Start dialog, px square; mod.json "overlay" (the mod.open path) must say the same — JSON, so it cannot import this
 const MONO = (el) => el.font_family(settings().font_family); // the terminal's mono font (AGENTS.md: settings().font_family)
@@ -448,18 +449,23 @@ export default class Forge extends View {
     const tabs = new Set((this.spaceAt(it.run.worktree, on)?.tabs ?? []).map((t) => t.id)), p = panes().find((x) => tabs.has(x.tab) && x.cwd === it.run.worktree);
     return p ? { label: "Open tab", go: () => run("pane.focus", { pane: p.pane }) } : null;
   }
-  // Runs one agent start (act(call): a step or Pause of the loader core). Its refusal or failure is stepErr: one of Home's warnings, or the track pane's line. A second tap for the same worktree (or the same issue,
-  // for a row with none) does nothing while the first one runs: the core reads the engine and git first, and the screen does not change until then.
-  // This is no tap memory: it ends with the start. cx.spawn: a tap's own cx ends with the tap (gpui-kit.d.ts, Context), and act awaits.
+  // Runs one agent start (act(call): a step or Pause of the loader core). Its refusal or failure is stepErr: one of Home's warnings, or the track pane's line. 
+  // The tap memory (TAPS) is one for every view, and it is written before the first await: a second tap for the same worktree (or the same issue or draft, for
+  // a row with none), in Home or in a track pane, starts nothing for a minute. The core reads the engine and git first, and a new agent takes time to show on
+  // the row. A start that did not happen frees its button: refused, failed, or a removal that Herdr's own dialog took over (opened is null then; a start gives
+  // undefined here). ponytail: times only, because run() gives no id of the tab it opened; a wait of one minute even when the agent stopped at once.
+  // cx.spawn: a tap's own cx ends with the tap (gpui-kit.d.ts, Context), and act awaits.
   startOnce(it, on, cx, what, act) {
-    const key = `${on ?? ""}:${it.path ?? `${it.root}#${it.needed?.issue}`}`, busy = (this.starting ??= new Set());
-    if (busy.has(key)) return;
-    busy.add(key);
+    const key = `${on ?? ""}:${it.path ?? (it.needed ? `${it.root}#${it.needed.issue}` : `${it.root}:${it.slug}`)}`;
+    const taps = () => Object.entries(shared(TAPS) ?? {}).filter(([, at]) => Math.abs(Date.now() - at) < TAP_MS); // abs: a clock that was set back must not hold a button
+    const mark = (on) => setShared(TAPS, Object.fromEntries([...taps().filter(([k]) => k !== key), ...(on ? [[key, Date.now()]] : [])]));
+    if (taps().some(([k]) => k === key)) { this.stepErr = "An agent start was tapped there less than a minute ago. Nothing ran. Look for its tab, or try again in a minute."; cx.notify(); return; }
+    mark(true);
     return cx.spawn(async (cx) => {
       let r;
       try { r = await act(callOf(cx)); }
       catch (e) { r = { refused: `${what} did not start: ${e?.message ?? e}` }; }
-      finally { busy.delete(key); }
+      mark(!r.refused && !r.done.bad && r.done.opened !== null);
       this.stepErr = r.refused ?? (r.done.bad ? r.done.text : null); cx.notify();
     });
   }
@@ -490,7 +496,7 @@ export default class Forge extends View {
   // A draft's button asks "Where does it work?" (in the Start dialog) only where a run can be started; elsewhere it starts as before.
   draftAct(d, root, on) {
     const ds = this.draftStart(d, root, on), agent = pickAgent(this.core.agentList(on)) ?? CLAUDE;
-    if (!canStartRun({ muster: !!this.core.musterOf(on)?.starts, kind: kindFor(agent.key) })) return ds;
+    if (!canStartRun({ muster: !!this.core.musterOf(on)?.starts, kind: kindFor(agent.key) })) return { ...ds, go: (cx, agent) => this.startOnce({ root, slug: d.slug }, on, cx, "The draft", async () => ({ done: { opened: await ds.go(cx, agent) } })) };
     return { label: ds.label, pick: null, go: () => this.openStart(null, root, on, { slug: d.slug, design: d.design, plan: d.plan }) };
   }
   // Pause → issue, through the loader core (pause in load.js): it reads the engine, checks the track as the data has it then and its branch, then starts the
@@ -786,7 +792,7 @@ export default class Forge extends View {
       if (!this.data.worktrees.length && !this.error) return pane("loading…");
       if (this.trackPath() && this.data.worktrees.length) return pane("This track's worktree is gone (paused or removed).");
       const here = this.data.drafts ?? [];
-      return pane(div().font_semibold().text_size(14).text_color(t.foreground).child(this.repoName() || "No repo"), this.data.worktrees.length ? "Not in a track." : this.error,
+      return pane(div().font_semibold().text_size(14).text_color(t.foreground).child(this.repoName() || "No repo"), this.data.worktrees.length ? "Not in a track." : this.error, ...this.paneMsg(t),
         ...(here.length ? [div().text_size(12).text_color(t.muted).child("Drafts here (not dispatched yet)"), ...here.map((d) => {
           const ds = this.draftAct(d, this.root, this.on);
           return h_flex().gap(8).items_center().min_w(0)
