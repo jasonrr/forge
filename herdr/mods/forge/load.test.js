@@ -534,6 +534,17 @@ test("openAgent gives back the adapter's result, and its failure", async () => {
   await assert.rejects(createLoader(bad.A).openAgent("/w", "hello", { agent }), /no window/);
 });
 
+test("openAgent with a model name: the kind's model, and a failed read still opens", async () => {
+  const codex = { key: "codex", run: ["codex", "--no-daemon"] }, plain = model.launchArgv(codex), o = { agent: codex, model: "haiku", script: "/s.sh", on: "mini" };
+  const f = fake((cmd) => (cmd === "cat" ? ok("echo") : ok("codex-models: haiku=luna\n"))), L = createLoader(f.A);
+  await L.openAgent("/r", "t", o);
+  assert.deepEqual(f.opened[0].argv, [...plain, "--model", "luna"]);
+  assert.equal(f.calls[1].opts.cwd, "/r"); assert.equal(f.calls[1].opts.on, "mini");
+  await L.openAgent("/r", "t", { ...o, model: null }); assert.deepEqual(f.opened[1].argv, plain); assert.equal(f.calls.length, 2); // no model name: nothing is read
+  await L.openAgent("/r", "t", { ...o, agent: load.CLAUDE }); assert.deepEqual(f.opened[2].argv, ["claude", "--model", "haiku"]); assert.equal(f.calls.length, 2); // Claude has no line to read
+  for (const run of [boom, () => bad]) { const g = fake(run); await createLoader(g.A).openAgent("/r", "t", o); assert.deepEqual(g.opened[0].argv, plain); }
+});
+
 // The Track page of web Home (docs/decisions/2026-12-12-web-home-track-page.md).
 test("trackDetail: reads only the open tab, and the last commits", async () => {
   const log = "a1b2c3d\t2 hours ago\tAdd a\ttab\nb2c3d4e\t3 days ago\tStart\n";

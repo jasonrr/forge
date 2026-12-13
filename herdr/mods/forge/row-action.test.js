@@ -96,3 +96,10 @@ test("the walk, native Home: homeView gives each row its button, and Archive whe
   }
   assert.deepEqual(Object.keys(v.h.stepTaps()).sort(), [...STEP_KINDS].sort()); // native Home has a tap for every kind
 });
+
+test("native Home: the agent that removes a worktree starts on haiku", async () => {
+  const v = home({ runs: [], requests: [] }), c = CASES.find((x) => x.name === "a merged track"), opened = [];
+  v.h.data = { worktrees: [] }; v.h.core.openAgent = async (...a) => { opened.push(a); };
+  await v.h.stepAct(rowAction(c.lane, c.row, here).step, c.row.item, null).go();
+  assert.equal(opened[0][0], "/r/forge"); assert.equal(opened[0][2].model, "haiku"); assert.match(opened[0][2].script, /hooks\/dev-loop\.sh$/);
+});

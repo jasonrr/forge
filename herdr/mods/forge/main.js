@@ -426,7 +426,8 @@ export default class Forge extends View {
   }
   // An agent tab at path. task: prose, sent as is, or { skill, args }, written in the agent's own skill syntax (model.js taskFor).
   // agent: the knownAgents entry the person picked; else the one on track, else Herdr's most-picked installed one (model.js pickAgent), else claude (also when the check fails).
-  openAgent(path, task, { agent = null, on = this.on, track = null } = {}) { return this.core.openAgent(path, task, { agent, on, track }); }
+  devLoopScript() { return `${appHome()}/mods/forge/../../../hooks/dev-loop.sh`; } // mods/forge is a link into the forge checkout
+  openAgent(path, task, { agent = null, on = this.on, track = null, model = null } = {}) { return this.core.openAgent(path, task, { agent, on, track, model, script: this.devLoopScript() }); }
   // The open space of a checkout or worktree (model.js spaceFor): by its terminals, not only its folder, so a row or button never opens a second space for a track that has one.
   spaceAt(path, on) { return spaceFor(spaces(), panes(), [...this.data.worktrees, ...this.core.repos.flatMap((r) => r.data.worktrees)].map((w) => w.path), path, on); }
   openGitHub(url) { exec("open", [url]); }
@@ -451,7 +452,7 @@ export default class Forge extends View {
       const sp = this.spaceAt(t.path, ctx.on);
       // that dialog can --force, so offer it only for a clean worktree; a dirty one goes to the agent, which never forces
       return { label: s.label, go: async () => { const st = sp ? await this.git(["status", "--porcelain"], t.path, ctx.on) : null; return st?.ok && !st.out ? openOverlay({ mod: "worktree", props: { action: "remove", space: sp.id, folder: t.path }, kind: "dialog" })
-        : this.openAgent(ctx.root, s.task, { on: ctx.on, track: t }); } };
+        : this.openAgent(ctx.root, s.task, { on: ctx.on, track: t, model: s.model }); } };
     }
     return { label: s.label, pick: { on: ctx.on, track: t }, go: (_cx, agent) => this.openAgent(s.path, s.task, { agent, on: ctx.on, track: t }) };
   }
@@ -860,7 +861,7 @@ export default class Forge extends View {
   // where the repo is, so a connected machine needs no forge. It cannot run: nothing is preselected (Full access, Ask).
   async loadBuildWith(root, on, cx) {
     const key = `${on ?? ""}:${root}`; if (this.bwFor === key) return; this.bwFor = key; this.buildWith = null; this.fileMode = null;
-    const r = await this.core.devLoop(root, on, `${appHome()}/mods/forge/../../../hooks/dev-loop.sh`); // mods/forge is a link into the forge checkout
+    const r = await this.core.devLoop(root, on, this.devLoopScript());
     if (this.bwFor !== key) return; // another repo was picked meanwhile
     if (this.launching) { this.bwFor = null; return; } // Start runs with the answers that were on the screen; a failed start reads again
     if (r) { this.buildWith = r.buildWith; this.fileMode = r.fileMode; }
