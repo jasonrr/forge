@@ -137,3 +137,8 @@ def test_the_blocked_list_and_the_activation_come_from_records():
     code = source("inbox", "blocked")
     assert "activation_reason(" in code and "start_failure(" in code
     assert "in waits" in code  # of the board, only a run's open wait card is still listed (part 3 ends that)
+
+
+def test_the_open_cards_are_carried_once():
+    assert has("cards", "carry", "CARRIED") == ["carry", "CARRIED"]
+    assert "cards.carry()" in source("runs", "flush")
