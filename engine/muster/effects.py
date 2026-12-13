@@ -100,8 +100,8 @@ def note_merged(card, args, n):
     from . import decisions  # lazy: see the module docstring
 
     for r in decisions.for_run_card(card, "build"):
-        if r["status"] in ("open", "answered"):
-            decisions.transition(r["id"], ("open", "answered"), "stale",
+        if r["status"] in decisions.PENDING:
+            decisions.transition(r["id"], decisions.PENDING, "stale",
                                  outcome="The pull request was merged outside muster.")
     req = decisions.create("build", card, rid=decisions.move_rid(card, n), status="done", pr=args["url"],
                            head=args["head"], base=args["base"], answer={"by": "outside"},

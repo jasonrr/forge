@@ -208,7 +208,7 @@ def build_request(run_card):
     from . import decisions  # lazy: decisions imports progress
 
     return next((r for r in decisions.for_run_card(run_card)
-                 if r.get("kind") == "build" and r.get("status") in ("open", "answered")), None)
+                 if r.get("kind") == "build" and r.get("status") in decisions.PENDING), None)
 
 
 def checks_tail(req, now):

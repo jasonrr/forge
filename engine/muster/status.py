@@ -113,7 +113,7 @@ def fill_checks(now):
     for req in decisions.open_requests():
         if asked >= decisions.CHECKS_MOST:
             break
-        if req.get("kind") == "build" and req.get("status") in ("open", "answered"):
+        if req.get("kind") == "build" and req.get("status") in decisions.PENDING:
             try:
                 asked += decisions.read_checks(req, now)[1]
             except runs.ERRORS as error:

@@ -1,7 +1,9 @@
 """decisions: a persisted request store; transition is the one guard against double clicks and replays."""
 
 import json
+import re
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -1458,3 +1460,13 @@ def test_ended_as_saves_the_result_with_its_words():
             decisions.ended_as(*wrong)
     assert decisions.result_of({"outcome": "✅ Merged\nx"}) is None
     assert decisions.result_of({"result": "merged"}) == "merged"
+
+
+def test_pending_is_the_one_name_of_asked_and_not_taken():
+    """decisions.PENDING is the one copy of the pair: no module under muster/ spells it out again."""
+    pair = re.compile(r"""["']open["'],\s*["']answered["']\s*[)\]]""")
+    root = Path(decisions.__file__).parent
+    found = [f"{path.name}:{n}" for path in sorted(root.rglob("*.py"))
+             for n, line in enumerate(path.read_text().splitlines(), 1)
+             if pair.search(line) and not line.startswith("PENDING = ")]
+    assert decisions.PENDING == ("open", "answered") and not found, found

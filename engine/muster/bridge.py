@@ -143,7 +143,7 @@ def poll(rid, tool_input):
             return  # Claude is gone
         if TERMINATED:
             # From answered too: a Home tap not yet printed loses to the pane (nothing is printed after SIGTERM).
-            req, ended = decisions.transition(rid, ("open", "answered"), "stale",
+            req, ended = decisions.transition(rid, decisions.PENDING, "stale",
                                               outcome="Ended in the pane: answered there, or the session stopped. Nothing "
                                                       "was sent from here.")
             if ended and (req.get("run") or {}).get("kind") == "full-access" and req.get("session"):

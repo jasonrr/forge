@@ -215,8 +215,8 @@ def land(run, state):
 def end(run, state, landed=False):
     """Archived, not done: no pull request of its own waits for a review, and a head that conflicts again gets a new
     run. cleanup removes what remove could not."""
-    asks = [[r["id"], ["open", "answered"], "stale", {"outcome": GONE}]
-            for r in decisions.for_run_card(run["card"], "question") if r["status"] in ("open", "answered")]
+    asks = [[r["id"], list(decisions.PENDING), "stale", {"outcome": GONE}]
+            for r in decisions.for_run_card(run["card"], "question") if r["status"] in decisions.PENDING]
     pipeline.answered(run, state, "gone", {"end": asks, "status": "archived", "patch": {"step": "finished"}},
                       ["close_sessions", "end_request", "set_blocked"])
     remove(run, None if landed else state)

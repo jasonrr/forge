@@ -617,7 +617,7 @@ def with_blocked_request(run, args, names):
     """args and names of a move to asking, plus the held question for the role's note, when it has one and none is
     open or answered. A finished pipeline run's sent-back coder gets it too: another wait can hide the note's own
     (issue #171). Checked here, not in the effect: a replayed move makes a request with a new id."""
-    if blocked_questions(run["card"], "open", "answered"):
+    if blocked_questions(run["card"], *decisions.PENDING):
         return args, names
     request = blocked_request(run, roles.resolve(run))
     if request is None:
@@ -632,7 +632,7 @@ def answer_blocked(run):
     asking. Any other question or answer a run that left asking holds ends stale (a prompt typed in the pane closes the
     wait, never the request); a typed answer the agent already saw ends sent."""
     card = run["card"]
-    asked = blocked_questions(card, "open", "answered")
+    asked = blocked_questions(card, *decisions.PENDING)
     stored = states.stored(card) or {}
     if not asked:
         if not runs.pending(card):  # a prompt in the pane ended the request (bridge.settle): its delivery reads the mark
@@ -646,7 +646,7 @@ def answer_blocked(run):
     since = int(req["created_at"]) if req else 0  # only a prompt the agent saw after the request was asked is its answer
     if name == "gone":
         for r in asked:
-            decisions.transition(r["id"], ("open", "answered"), "stale", outcome="The run is archived.")
+            decisions.transition(r["id"], decisions.PENDING, "stale", outcome="The run is archived.")
         mark_blocked(card, False)
         return
     if req is not None and value == STOP and name in ("asking", "working", "revising"):
@@ -659,7 +659,7 @@ def answer_blocked(run):
             if r is req and seen:
                 decisions.transition(r["id"], ("answered",), "done", outcome=SENT)
             else:
-                decisions.transition(r["id"], ("open", "answered"), "stale",
+                decisions.transition(r["id"], decisions.PENDING, "stale",
                                      outcome="The run is no longer waiting on its note.")
         mark_blocked(card, False)
         return

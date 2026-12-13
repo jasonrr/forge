@@ -23,6 +23,7 @@ from . import config, core, events, launcher, multiplexers, progress, sendback, 
 from .sendback import DELIVERED
 
 OPEN = ("open", "answered", "executing")
+PENDING = ("open", "answered")  # asked, and no step has taken it yet: the reads and the from-statuses of transition
 ALIVE_MAX = 30  # s without a hook heartbeat before a question or permission request is stale
 STALE = "Ended: the builder stopped waiting. Nothing was sent."
 # An outcome's first line says what happened, the rest what follows. Each claims

@@ -1646,7 +1646,7 @@ def ask_root_cause(run, state):
         return goto(run, state, "plan")
     if not state["request"]:
         req = next((r for r in decisions.for_run_card(card, "question") if r.get("held")
-                    and r["status"] in ("open", "answered") and r["questions"][0].get("header") == ROOT_HEADER), None)
+                    and r["status"] in decisions.PENDING and r["questions"][0].get("header") == ROOT_HEADER), None)
         if req is None:
             cause = (directory / "root-cause.md").read_text()  # cut at ROOT_SHOWN by debug_step: shown whole
             deploy = run.get("deploy")
@@ -2041,7 +2041,7 @@ def answer(run, state, ans=None):
                    handed_up=orchestrator.why_of(req["questions"][0]["text"]) or "it did not answer")
         state["asking"], asking = None, {}
         save(card, state)
-    if req is None or req["status"] not in ("open", "answered"):
+    if req is None or req["status"] not in decisions.PENDING:
         if asking.get("request") == state["request"]:
             state["asking"] = None  # saved by the move: a question that ended is never read as a later one
         answered(run, state)

@@ -779,7 +779,7 @@ def end_warning(held, why):
     """End a saved warning: its request, while still open, as stale with `why` (found by request_id, so also one whose
     id a crash kept from the entry). An entry from before pull request 3, part 2 may name a card: it is left alone."""
     with contextlib.suppress(FileNotFoundError):  # an entry from before requests, or a crash before the request
-        decisions.transition(request_id(held["sig"]), ("open", "answered"), "stale", outcome=why)  # answered: its act never came
+        decisions.transition(request_id(held["sig"]), decisions.PENDING, "stale", outcome=why)  # answered: its act never came
 
 
 def forget(name, key, warned):

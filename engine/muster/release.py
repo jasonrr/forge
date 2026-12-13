@@ -246,7 +246,7 @@ def answered(rid):
         req = decisions.load(rid)
     except (FileNotFoundError, TypeError):
         return None, None
-    if req["status"] not in ("open", "answered"):
+    if req["status"] not in decisions.PENDING:
         return None, None
     if req["status"] == "open":
         return req, None
@@ -333,7 +333,7 @@ def lines(entries):
 def found(card, ask, sha):
     """The open or answered held question on this card for this ask and commit, so a replay adopts the request it
     made, with a tap made before its id was saved."""
-    return next((r for r in decisions.for_run_card(card, "question") if r["status"] in ("open", "answered")
+    return next((r for r in decisions.for_run_card(card, "question") if r["status"] in decisions.PENDING
                  and (r.get("release") or {}).get("ask") == ask and r["release"].get("sha") == sha), None)
 
 
@@ -485,7 +485,7 @@ def shown(rec):
         req = decisions.load(rec["standing"]) if rec["standing"] else None
     except (FileNotFoundError, TypeError):
         return None
-    if not req or req["status"] not in ("open", "answered") or moved(rec, req):
+    if not req or req["status"] not in decisions.PENDING or moved(rec, req):
         return None
     if DONT not in (req.get("choices") or [[]])[0]:
         return None  # made before Don't release existed: made again
@@ -503,7 +503,7 @@ def standing(repo, rec, refused=None):
     first request made after it, on a later pass when this one fails."""
     refused = refused or rec.get("refused")
     if rec["standing"]:
-        decisions.transition(rec["standing"], ("open", "answered"), "stale",
+        decisions.transition(rec["standing"], decisions.PENDING, "stale",
                              outcome="Superseded: the list of waiting changes changed")
     newest = wanted(rec)
     if newest is None:
@@ -807,7 +807,7 @@ def wait_for_ci(repo, rec, change, why):
 
 def stale(rid, outcome):
     try:
-        decisions.transition(rid, ("open", "answered"), "stale", outcome=outcome)
+        decisions.transition(rid, decisions.PENDING, "stale", outcome=outcome)
     except (FileNotFoundError, TypeError):
         pass
 
@@ -1571,7 +1571,7 @@ def settle_failed(repo, rec):
         end(rid, "Left as it is" + ("\nThe roll back goes on." if going else ""))
     else:  # a request a crash made and did not save is adopted, with any tap on it
         again = next((r for r in decisions.for_run_card(req["run_card"], "question") if r["id"] != rid
-                      and r["status"] in ("open", "answered") and r.get("release") == req["release"]), None)
+                      and r["status"] in decisions.PENDING and r.get("release") == req["release"]), None)
         again = again or decisions.create("question", req["run_card"], **{k: req[k] for k in (
             "held", "wait", "run", "release", "questions", "choices")})
         rec["deploy"]["request"] = again["id"]
