@@ -27,6 +27,7 @@ You run few of these by hand. Cron runs `tick`, `cleanup` and `flush`; your Herm
 | `hermes muster recover <card> [--resend] [--adopt] [--state <name>]` | you | Retries a failed launch of a run that has a run record (`runs/<card>/run.json`). `--state <name>` sets the stored state of a run whose records do not fit the stored one, or that has none, to a name its records fit; the run's block follows the name (a state that is always blocked gets one if it has none, a name that says the run goes on or has ended loses it, any other keeps it). See [recovery](#recovery). |
 | `muster archive <run>` | you, Home's Archive button | Ends a run for good: a Sandboxed run moves to gone, its sessions close, its wait ends and its card is archived. A pipeline run's orchestrator closes too. Any other card is archived on the board. `muster card archive <id>` does the same. |
 | `hermes muster cleanup [--dry-run]` | cron, every 5 minutes | Removes finished workspaces. `--dry-run` reports what it would do. |
+| `muster activated <run> --evidence FILE [--unverified]` | Hermes agent | Records the live check of a merged change's activation (with `--unverified`, a report that it was done and could not be checked). The file holds the check's command and output, or the reason. Ends the `<run id>:activation` row. |
 | `hermes muster flush` | cron, every minute | Delivers hook events a pane could not deliver itself. |
 | `hermes muster recommend <run card> --pr <url> --head <sha> --choice merge\|send-back\|nothing --review <file> --activation <file> [--summary <file>] [--feedback <file>]` | Hermes agent | Records the build review you decide on, with its checked activation handoff. |
 | `muster track --cwd <dir>` | forge's hook | Makes the record of a Full access run for a linked worktree (kind `full-access`) and prints its card; makes nothing outside a linked worktree. Always exits 0. Forge's hook script runs it only where `routing: on`. |
@@ -54,7 +55,8 @@ A labelled issue never starts an agent that is not shut in. Every start is a San
 - A bug (the `bug_label`, or an automatic approval) gets a `--bug` run on the issue's own card, with the issue as
   quoted data: a debugger finds the root cause, then the coordinator leaves it or hands the fix on.
 - Any other issue starts nothing. Muster records it in `<intake dir>/<card>/needed.json` and opens a "design
-  needed" card (key `design-needed:<card>`) that wakes the coordinator, which tells you. Write the design with the
+  needed" row, listed from its record until the label is removed, the issue closes or a run takes the issue (archiving
+  its cue card does not end it), and a cue card (key `design-needed:<card>`) that wakes the coordinator, which tells you. Write the design with the
   coordinator, then it runs `muster launch --design FILE --issue N` on the issue's card.
 - When the configured agent kind cannot be shut in on the multiplexer (see [roles](setup.md#roles)), nothing starts.
   Muster records the issue in `<intake dir>/<card>/start-needed.json` and the issue gets a "start needed" row: kind
@@ -76,7 +78,7 @@ A labelled issue never starts an agent that is not shut in. Every start is a San
   archived, the record removed. So is an older record of the same issue when a relabel starts a bug run or opens a
   newer record.
 - The issue's card is subscribed before anything else is tried, so a block on it reaches you.
-- A failed run start blocks the issue's card, and the block says how to retry: `muster recover <card>` when the run
+- A start that failed before a run was registered is a row under `blocked` while no run has the issue, with the retry in its reason. `muster archive <the row's card>` ends the row, and the next tick starts the issue again. A failed start blocks the issue's card too, and the block says how to retry: `muster recover <card>` when the run
   was registered, otherwise remove the label, wait one tick (which closes a "design needed" record), and apply it
   again, which is a new label event and so a new card.
 
@@ -346,23 +348,24 @@ pull request (a Hermes setting, a cron script, a gateway restart). So the work c
    the handoff with `--activation` (`none: <why>` needs a reason; a bare `none:` is refused). A change that needs
    a step outside the pull request with no step in the handoff is incomplete.
 3. **Every merge Muster learns of gets it:** your Merge tap, a merge found after a restart, and a merge made on
-   GitHub or by hand, which cleanup finds. If a reviewed handoff matches the merged commit, an **Activate card**
+   GitHub or by hand, which cleanup finds. If a reviewed handoff matches the merged commit, the run's record
    carries it; if none matches, the card says "Activation unknown" and points to the agent's pull request body. A matching `none` makes no card. One card per merged commit, however often Muster sees the merge.
-4. **The card is the current record.** It pings you with the steps (in the run's thread while that is open,
-   else the main chat) and stays blocked on the board, so `hermes kanban list --board muster` shows everything
+4. **The run's record is the current record.** The handoff shows as a row under `blocked` whose `card` is
+   `<run id>:activation` and whose `run_card` is the run, so `muster decisions list --json` shows everything
    merged but not verified. The run's final status line is history: "✅ PR #9 merged · activation not verified
-   at merge; current state on its Activate card".
+   at merge; current state in its record".
 5. **You decide.** Run the steps yourself, or ask your Hermes agent to; that request authorizes only that
-   card's steps, and it shows a config change as a diff before writing it. When you say it is done, it runs the
-   card's live check, comments the evidence and completes the card "✅ Active · verified: …", or "Reported done
-   by you · not verified: …" when it could not check. It never activates anything on its own.
+   handoff's steps, and it shows a config change as a diff before writing it. When you say it is done, it runs the
+   live check and records the result with `muster activated <run> --evidence FILE`, or with `--unverified` when
+   you reported it done and it could not check. Completing the Activate card by hand no longer ends the row. It
+   never activates anything on its own.
 
 Limits: cleanup finds merges made outside the Merge button only for runs with a topic or thread
-(`notify_topics: true`). Once a run is archived, its cards' thread subscriptions end, so completing an Activate
-card after that may not ping; your Hermes agent's reply is the notice.
+(`notify_topics: true`). Once a run is archived, its cards' thread subscriptions end, so recording an activation
+after that may not ping; your Hermes agent's reply is the notice.
 
 A repo with [release rules](setup.md#merge-release-and-the-live-check) changes nothing here: the Activate card is
-unchanged, and a live check does not complete it.
+unchanged, and a live check does not record it.
 
 ### Release requests
 
@@ -387,15 +390,14 @@ older and held changes. Their requests close as `Out of date`, and a tap on a cl
 
 ## Cards
 
-Each run is tracked on Muster's Hermes kanban board.
+Each run is tracked on Muster's Hermes kanban board. The engine reads none of these cards any more except a wait card: read the lists of `muster status --json` and `muster decisions list --json`.
 
 - **Run card:** the record of one run. Blocked when the launch fails or the session
   ends without a pull request; completed when the pull request is done.
 - **Wait card:** opened each time the agent waits for you, archived once you answer.
-- **Review cards:** wake your Hermes agent, one per revised pull request head. The card of a pull request head ends (it is archived) when its run is merged or archived, and
-  when a newer head is up for review or recommended.
-- **Cleanup warnings:** see [cleanup](#cleanup).
-- **Activate cards:** one per merged commit with something left to activate; see
+- **Review cards:** wake your Hermes agent, one per revised pull request head. A review that is due is listed from the run's record, and it ends when the run is merged or gone, or when a newer commit is reviewed.
+- **Cleanup warnings:** a request of kind `cleanup`; see [cleanup](#cleanup).
+- **Activate cards:** one per merged commit with something left to activate; the handoff is in the run's record and shows as a `blocked` row; see
   [activation after merge](#activation-after-merge).
 
 Cards that should reach you are subscribed `notify+wake`: the gateway pings you, then gives your Hermes
@@ -403,7 +405,7 @@ agent a turn. Review starts are subscribed `wake` (a turn, no ping), since the s
 review started: the review cards, and the run card once it completes with an open pull request. A run card that
 blocks is switched back to `notify+wake` first, so a block always pings. Your Hermes agent never types into a pane on its own, answers the agent, moves a card or
 merges; it tells you what happened and recommends. The exceptions are a message you ask it to send to a
-running agent, which it delivers through the run's multiplexer (herdr `agent prompt`, Orca `terminal send --wait-submit`, herdr-core `hc send --wait`), and completing an Activate card when you say the
+running agent, which it delivers through the run's multiplexer (herdr `agent prompt`, Orca `terminal send --wait-submit`, herdr-core `hc send --wait`), and recording an activation (`muster activated`) when you say the
 activation is done or ask it to carry it out. Its instructions are the skills `muster:coordinate`
 and `muster:review`.
 
@@ -444,15 +446,15 @@ It also archives the review cards of a run that is gone.
 
 **Warnings that ask you:**
 
-- *"Workspace kept · unsaved work in <repo>":* unsaved work and no open pull request. Commit, push and
-  open a pull request, or archive the run (`muster archive <run>`, or Home's Archive button) so cleanup backs up the work and removes the workspace. Work
-  that cannot be preserved you resolve first.
-- *"Work finished · workspace kept in <repo>":* a resolved run's worktree is still there a day later. The
-  card names the blocker and the safe next step, and is replaced or archived as the blocker changes.
-  Archive it to keep the worktree.
+A warning is a request in `requests` (kind `cleanup`). Home shows it as a row "Workspace kept in <repository>". Its choices are "Back up and remove" (the run is archived; the next cleanup pass backs up the unsaved work and removes the workspace; the branch is kept) and "Keep it" (nothing is removed, and cleanup does not ask about this workspace again while it has unsaved work; new unsaved work after the workspace was clean is a new request). Archiving the warning card does nothing.
 
-When you remove the worktree by hand, the next cleanup archives its warning card. If the folder that held the worktree
-is gone too, or its disk is not mounted, the card stays: archive it yourself when you no longer need it.
+- *"Workspace kept · unsaved work in <repo>":* unsaved work and no open pull request. Commit, push and
+  open a pull request, or answer "Back up and remove". Work that cannot be preserved you resolve first; that warning offers "Keep it" only.
+- *"Work finished · workspace kept in <repo>":* a resolved run's worktree is still there a day later. The
+  request names the blocker and the safe next step. It offers "Keep it" only.
+
+When you remove the worktree by hand, the next cleanup ends its warning. If the folder that held the worktree
+is gone too, or its disk is not mounted, the request stays: answer "Keep it" when you no longer need it.
 
 Your Hermes agent never pushes, commits, discards or removes anything for you.
 
@@ -496,7 +498,7 @@ No prompt has an override: change one by editing its file.
 The `muster` command (no Hermes) shows and answers requests from the command line. Under `hermes muster` these
 commands refuse: answer in your chat channel. An agent pane cannot run `answer` or `card`.
 
-- `muster decisions list [--json]` lists the open requests, the work that awaits a review, and the blocked cards. With `--json` it also prints `problems` (the run problems, as `muster status --json` does).
+- `muster decisions list [--json]` lists the open requests, the work that awaits a review, and the blocked runs, the activations that are not verified and the starts that failed. With `--json` it also prints `problems` (the run problems, as `muster status --json` does).
   A question the run's orchestrator holds is not sent to any channel or page until it is handed to you. `muster decisions list` and `muster status` show it, marked as with the run's orchestrator, and `muster decisions answer` answers it: the first answer wins, yours included. It is handed to you when the orchestrator has not answered in 10 minutes.
 - `muster decisions show <id>` prints one request as JSON. An id is 16 lowercase hex characters.
 - `muster decisions answer <id> ...` answers one request:
@@ -514,12 +516,12 @@ commands refuse: answer in your chat channel. An agent pane cannot run `answer` 
                 "questions": [], "choices": [], "actions": null, "recommended": null, "card": "...", "tool": null}],
   "reviews": [{"kind": "build|design-needed|start-needed", "run_card": "<card>", "head": "<sha>",
                "card": "<card>", "repo": "owner/name", "issue": 7, "title": "..."}],
-  "blocked": [{"card": "...", "title": "...", "block_kind": "...", "reason": "..."}]
+  "blocked": [{"card": "...", "title": "...", "block_kind": "...", "reason": "...", "run_card": "<run, for an activation>"}]
 }
 ```
 
 A `reviews` entry is work no request covers yet. The calling agent reviews a build and runs `muster recommend`; that opens the request a person answers.
-A `design-needed` entry (keys `run_card`, `card`, `repo`, `issue` and `title`) is a labelled issue that waits for a
+A `design-needed` entry (keys `run_card`, `card`, `repo`, `issue` and `title`; its `card` is the intake record's id, the same as its `run_card`) is a labelled issue that waits for a
 design: write it with the human, then `muster launch --design FILE --issue N` on the issue's card, `run_card`. It
 leaves the list once a run takes that card.
 A `start-needed` entry (keys `run_card`, `card`, `repo`, `issue`, `title` and `reason`) is a labelled issue that no Sandboxed run can take: nothing was started, and `reason` says why. Home and web Home offer "Start it with Full access". The calling agent starts nothing for it. The entry leaves the list when the label is removed, the issue closes, or a Sandboxed run takes the issue.

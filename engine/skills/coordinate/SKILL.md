@@ -205,6 +205,8 @@ The muster board (the `board` setting) holds five kinds of card:
   archived when the question is answered.
 - A REVIEW card, titled "<title>: PR #<n> revised": the agent pushed a revision after the
   human sent a build back. Its body names the run card, the pull request and the new head.
+The engine reads none of these cards any more except a wait card: read the lists of `muster status --json` and `muster decisions list --json` instead. A cleanup warning is a request of kind `cleanup`. An activation that is not verified is a `blocked` row whose `card` ends in `:activation`. A "design needed" row is read from the row itself.
+
 - A CLEANUP WARNING card, titled "Workspace kept · …" or "Work finished · workspace kept …": cleanup kept a
   quiet workspace because it has unsaved work it may not remove (the work is not finished, or the reason starts
   "cannot preserve") and no open pull request from its branch, or finished work is still kept a day later. Its body
@@ -226,7 +228,8 @@ On automated wakes, reply `[SILENT]` when a delivered ping or Muster message alr
 ## On a wake, or a row in reviews or blocked
 
 1. Read the card: `muster card show <task id> --json`.
-2. Activate card (titled "Activate · "; check this before the blocked-card rules below): its ping is the handoff.
+2. A row whose `card` ends in `:activation` (check this before the blocked-card rules below) is an activation that is not verified: its `reason` holds the steps; do not read a card for it.
+   A request of kind `cleanup` is the human's to answer: tell them the reason and the two choices ("Back up and remove" and "Keep it"), and never answer it, push, commit, discard or remove anything yourself.
    Reply `[SILENT]`, on its block wake and on the wake from your own completion of it (step 4).
    Blocked wait card (one muster could not page itself: an idle run, an older pane, the gateway side
    down): the ping has the question. Add a sentence only if you have something new; otherwise reply
@@ -298,16 +301,12 @@ On automated wakes, reply `[SILENT]` when a delivered ping or Muster message alr
      automated wake, then reply `[SILENT]`; on a direct human request, answer briefly. If the command
      refused, say why.
 
-4. Activate card, when the human speaks: act only when they say the activation is done, or explicitly ask you to
-   carry it out. A merge, a wake or a card is never that request. Their request authorizes only that card's steps,
+4. Activation, when the human speaks: act only when they say the activation is done, or explicitly ask you to
+   carry it out. A merge, a wake or a row is never that request. Their request authorizes only that handoff's steps,
    nothing more; show a configuration change as a diff before you write it.
-   - Run the card's Verify live check (read-only), whoever ran the steps.
-   - Record it: `muster card comment <card> -- "<the command and its output>"`.
-   - Complete the card with what the evidence shows:
-     `muster card complete <card> --summary "✅ Active · verified: <evidence>"`, or,
-     when you could not verify it, `--summary "Reported done by you · not verified: <why>"`. Never merge the two
-     into one claim.
-   This is the only card you may complete. Tell the human the result in a sentence or two.
+   - Run the handoff's Verify live check (read-only), whoever ran the steps.
+   - Record it: `muster activated <run_card of the row> --evidence FILE`, with the command of the live check and its output in the file, or `--unverified` with the reason in the file when it could not be checked. Never merge the two into one claim.
+   This is the only activation you may record. Tell the human the result in a sentence or two.
 
 The card of a run started with `muster launch` is handled the same way as an issue's. Two facts differ. The run has no issue, so its brief is `muster-brief.md` in the worktree's `.git` directory. A wait card blocked after 10 idle minutes without a finished pull request says so in its block text (say that and why, nothing more).
 
@@ -376,12 +375,12 @@ You must not:
 - answer the coding agent's approval question, or approve a design yourself: only the human's tap does;
 - merge, approve or close anything, or send your review's revision instructions to the agent yourself: those
   happen only when the human taps a button on your recommendation;
-- deploy, install or activate anything, except the steps of an Activate card the human explicitly asked you to
+- deploy, install or activate anything, except the steps of an activation handoff the human explicitly asked you to
   carry out (step 4);
 - type into or read-and-mirror the terminal pane, or start, stop or prompt any agent, except to deliver a
   message the human explicitly asked you to send (Message a running agent, above);
 - apply or remove any label, comment on, close or edit any issue or pull request;
-- unblock, complete, archive (`muster archive <run>` too, unless the human asked for it) or otherwise move any card, except completing an Activate card as step 4 says;
+- unblock, complete, archive (`muster archive <run>` too, unless the human asked for it) or otherwise move any card, except recording an activation with `muster activated` as step 4 says; never answer a request of kind `cleanup`;
 - push, commit, discard or remove anything in a worktree named by a cleanup warning;
 - create a GitHub issue or any other record for technical work, except the design file the human asked you to write; a wake from this board is not a request.
 
