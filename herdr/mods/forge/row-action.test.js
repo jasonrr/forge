@@ -1,0 +1,70 @@
+// The walk of a row's action (docs/decisions/2026-12-13-home-engine-actions.md, items 6 and 7): every kind of row goes through model.js rowAction, then through
+// the real code of each Home. A kind that a Home neither does nor names as "nothing" fails here.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { rowAction, STEP_KINDS } from "./model.js";
+
+const here = { root: "/r/forge", on: null };
+const track = (over = {}) => ({ path: "/w/x", branch: "feat/x", root: "/r/forge", on: null, agents: [], issues: [], merged: false, pr: null, design: null, plan: null, ...over });
+const bare = (over = {}) => ({ path: null, root: "/r/forge", on: null, agents: [], issues: [], ...over });
+const post = (key, label, branch) => ({ label, post: "/next", fields: { key, repo: "/r/forge", ...(branch ? { branch } : {}), step: label } });
+const Q = { id: "q1", kind: "question", run_card: "t_ask", questions: [{ text: "?" }], choices: [["A", "B"]] };
+// One case for each kind of row. lane, row: what homeLanes gives. ask, kind, label, archive: what rowAction says (kind and label are the step's).
+// web: what actOf gives when the multiplexer answers. native: the label of the row's button in native Home, or null.
+// A row is shaped as load.js homeLanes makes it: a backlog row has an issue and no item; every other row has its item, on and run.
+const C = (name, lane, key, item, says, extra = {}) => ({ name, lane: { key: lane }, row: item ? { key, item, on: item.on ?? null, run: item.run ?? null, ...extra } : { key, ...extra }, ask: null, kind: null, label: null, archive: false, web: null, native: null, ...says });
+export const CASES = [
+  C("an issue of the backlog", "backlog", "backlog:#7", undefined, { kind: "issue", label: "Start", web: { label: "Start", href: "/start?repo=%2Fr%2Fforge&issue=7" }, native: "Start" }, { issue: { number: 7, title: "Seven", labels: [], body: "" } }),
+  C("a paused issue on web Home's Backlog page", "backlog", "backlog:#3", undefined, { kind: "issue", label: "Resume", web: { label: "Resume", href: "/start?repo=%2Fr%2Fforge&issue=3" }, native: "Resume" }, { issue: { number: 3, title: "Paused: three", labels: [{ name: "paused" }], body: "Branch: `feat/three`" } }), // homeLanes drops a paused issue from the backlog lane: only GET /backlog draws this row
+  C("a paused issue in Up next", "planned", "planned:#8", { issue: { number: 8 }, paused: true, root: "/r/forge", on: null }, { kind: "issue", label: "Resume", web: { label: "Resume", href: "/start?repo=%2Fr%2Fforge&issue=8" }, native: "Resume" }),
+  C("an issue in Up next", "planned", "planned:#9", { issue: { number: 9 }, paused: false, root: "/r/forge", on: null }, { kind: "issue", label: "Start", web: { label: "Start", href: "/start?repo=%2Fr%2Fforge&issue=9" }, native: "Start" }),
+  C("an issue in Up next of a repository Home does not have", "planned", "planned:#11", { issue: { number: 11 }, paused: false, root: null, on: null }, {}),
+  C("design needed", "needs", "needed::o/forge#10", bare({ needed: { kind: "design-needed", issue: 10, repo: "o/forge" }, issues: [10] }), { kind: "design", label: "Write the design", web: post("needed::o/forge#10", "Write the design"), native: "Write the design" }),
+  C("start needed", "needs", "needed::o/forge#12", bare({ needed: { kind: "start-needed", issue: 12, repo: "o/forge" }, issues: [12] }), { kind: "design", label: "Start it with Full access", web: post("needed::o/forge#12", "Start it with Full access"), native: "Start it with Full access" }),
+  C("design needed in a repository Home does not have", "needs", "needed::o/other#13", bare({ root: null, needed: { kind: "design-needed", issue: 13, repo: "o/other" } }), {}),
+  C("a draft", "flight", "draft::/r/forge:ring", bare({ draft: true, slug: "ring", design: "docs/decisions/ring.md", plan: null }), { kind: "draft", label: "Plan", web: { label: "Plan", href: "/start?repo=%2Fr%2Fforge&draft=ring" }, native: "Plan" }),
+  C("a draft with its plan", "flight", "draft::/r/forge:lamp", bare({ draft: true, slug: "lamp", design: "docs/decisions/lamp.md", plan: "docs/plans/lamp.md" }), { kind: "draft", label: "Dispatch", web: { label: "Dispatch", href: "/start?repo=%2Fr%2Fforge&draft=lamp" }, native: "Dispatch" }),
+  C("a run that owns its worktree", "flight", "run::t_own:/r/forge", track({ path: "/w/own", run: { card: "t_own", state: "working" }, agents: [{ address: "t1", status: "working" }] }), { kind: "tab", label: "Open tab", native: "Open tab" }),
+  C("a run with no worktree", "flight", "run::t_bare:/r/forge", bare({ run: { card: "t_bare", state: "working" } }), { kind: "tab", label: "Open tab" }), // native Home finds no tab to open: no button
+  C("a track whose agent works", "flight", "t::/w/busy", track({ path: "/w/busy", agents: [{ address: "t2", status: "working" }] }), { kind: "focus", label: "Open tab", native: "Open tab" }),
+  C("a track whose agent asks", "needs", "t::/w/asks", track({ path: "/w/asks", agents: [{ address: "t3", status: "blocked" }] }), { kind: "focus", label: "Answer", native: "Answer" }),
+  C("a merged track", "done", "t::/w/old", track({ path: "/w/old", branch: "feat/old", merged: true }), { kind: "remove", label: "Remove worktree", web: post("t::/w/old", "Remove worktree", "feat/old"), native: "Remove worktree" }),
+  C("a track with no agent", "flight", "t::/w/x", track(), { kind: "agent", label: "Start", web: post("t::/w/x", "Start", "feat/x"), native: "Start" }),
+  C("a merged run that still deploys keeps its worktree", "done", "run::t_dep:/r/forge", track({ path: "/w/dep", merged: true, run: { card: "t_dep", state: "deploying" } }), { kind: "tab", label: "Open tab" }),
+  C("a covered run that an agent works on", "flight", "run::t_cov:/r/forge", track({ path: "/w/cov", run: { card: "t_cov", runState: "working", actor: "agent" } }), { kind: "tab", label: "Open tab" }),
+  C("a covered run that is merged and cleaned up", "done", "run::t_gone:/r/forge", track({ path: "/w/gone", branch: "feat/gone", merged: true, run: { card: "t_gone", runState: "merged", actor: "cleanup" } }), { kind: "remove", label: "Remove worktree", web: post("run::t_gone:/r/forge", "Remove worktree", "feat/gone"), native: "Remove worktree" }),
+  C("a merged pull request with no worktree", "done", "pr::/r/forge#5", bare({ pr: { url: "https://github.com/o/forge/pull/5", number: 5 }, merged: true }), {}), // its title links to the pull request: no step
+  C("a run problem", "needs", "problem::t_p", bare({ problem: { card: "t_p", kind: "k", at: 1, text: "x" }, run: undefined }), {}),
+  C("a run with an open request", "needs", "run::t_ask:/r/forge", bare({ run: { card: "t_ask", state: "waiting" }, requests: [Q] }), { ask: "answer", kind: "tab", label: "Open tab", native: "Answer" }, { requests: [Q] }),
+  C("a workspace that cleanup kept", "needs", "cleanup::k1", bare({ root: null, cleanup: { ...Q, id: "k1", kind: "cleanup" }, run: undefined }), { ask: "answer", native: "Answer" }, { requests: [{ ...Q, id: "k1", kind: "cleanup" }] }),
+  C("a Full access run that takes a Reply", "flight", "run::t_rep:/r/forge", track({ path: "/w/rep", branch: "feat/rep", run: { card: "t_rep", state: "turn", reply: true } }), { ask: "reply", kind: "agent", label: "Start", web: post("run::t_rep:/r/forge", "Start", "feat/rep"), native: "Reply" }, { reply: "t_rep" }),
+  C("a blocked run with nothing asked", "needs", "run::t_stuck:/r/forge", bare({ run: { card: "t_stuck", state: "ended", blocked: "the session ended" }, requests: [] }), { kind: "tab", label: "Open tab", archive: true }),
+];
+
+test("the walk, model.js: rowAction says what each kind of row offers", () => {
+  for (const c of CASES) {
+    const a = rowAction(c.lane, c.row, here);
+    assert.deepEqual({ ask: a.ask, kind: a.step?.kind ?? null, label: a.step?.label ?? null, archive: a.archive }, { ask: c.ask, kind: c.kind, label: c.label, archive: c.archive }, c.name);
+    assert.ok(!a.step || STEP_KINDS.includes(a.step.kind), c.name + ": a step kind that STEP_KINDS does not name");
+  }
+  const step = (name) => { const c = CASES.find((x) => x.name === name); return rowAction(c.lane, c.row, here).step; };
+  assert.deepEqual(step("an issue of the backlog"), { kind: "issue", label: "Start", issue: 7, root: "/r/forge", on: null });
+  assert.deepEqual(step("a paused issue in Up next"), { kind: "issue", label: "Resume", issue: 8, root: "/r/forge", on: null });
+  assert.deepEqual(step("design needed").task.skill, "brainstorm"); assert.deepEqual(step("start needed").task, { skill: "start", args: "#12 --build-with full-access" });
+  assert.deepEqual(step("a draft"), { kind: "draft", label: "Plan", slug: "ring", root: "/r/forge" });
+  assert.deepEqual(step("a track whose agent asks"), { kind: "focus", label: "Answer", address: "t3" });
+  assert.match(step("a merged track").task, /git worktree remove "\/w\/old"/);
+  assert.deepEqual(step("a track with no agent"), { kind: "agent", label: "Start", path: "/w/x", task: { skill: "start" } });
+});
+
+test("the walk covers every step kind, and no other", () => {
+  assert.deepEqual([...new Set(CASES.map((c) => c.kind).filter(Boolean))].sort(), [...STEP_KINDS].sort());
+});
+
+// The human's request of 2026-12-13: a part that stays in a shared file says that it can move out, and when. Do not delete the comment; move it with the code.
+test("rowAction says in model.js when it moves to a file of its own", () => {
+  const text = readFileSync(new URL("./model.js", import.meta.url), "utf8");
+  assert.match(text, /ponytail: a row's action \(rowAction, its step kinds\) lives in model\.js/);
+  assert.match(text, /candidate for a file of its own\. Move it out when/);
+});
