@@ -107,9 +107,9 @@ def reviews():
 def blocked():
     """What is blocked and needs a person, from the records: a Sandboxed run (run.json "blocked"), an activation that is
     not verified (run.json "activation": a row with an id of its own and the run's id as run_card), and a start that
-    failed before a run was registered (the intake record "start failed"), until a run takes its issue. Of the board,
-    A run's open wait (decisions.waits) is a row with the wait's id, as its wait card was. A record that cannot be
-    read hides no other row."""
+    failed before a run was registered (the intake record "start failed"), until a run takes its issue. A
+    run's open wait (decisions.waits) is a row with the wait's id, as its wait card was. A record that cannot be read
+    hides no other row."""
     from . import intake, states  # lazy: states imports status, which imports this module
 
     bad = (OSError, ValueError, KeyError, TypeError, AttributeError)  # a file that is no JSON, or JSON of another shape
