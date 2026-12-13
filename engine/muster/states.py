@@ -410,7 +410,7 @@ def carry(card):
                 said_ = shown.get("comments") or []  # the last comment: what status showed as the reason until now
                 block(card, {"kind": launcher.block_kind(card) or "needs_input",
                              "text": said_[-1].get("body") or "" if said_ else ""})
-            if status == "archived" and move(card, "gone") is False:
+            if status == "archived" and move(card, "gone", None, ["close_wait"]) is False:
                 return  # refused or not finished: not carried yet, the next flush tries again
             runs.save_key(card, "carried", True)
     except (launcher.LaunchFailure, core.CommandError, ValueError, KeyError, TypeError, sqlite3.Error):
@@ -994,7 +994,7 @@ def outside(card, cards=None):
         except core.CommandError:
             archived = False  # unknown to the board: not a hand Archive
         if archived:
-            move(card, "gone")  # drops a stuck move, as for any archive
+            move(card, "gone", None, ["close_wait"])  # drops a stuck move, as for any archive
         return
     if state.get("next") is not None:
         return  # a move cut off: settle finishes it first

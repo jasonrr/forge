@@ -157,19 +157,28 @@ def close_wait(run_card, event):
         return f"{event}: no wait open"
     card = wait.get("card")
     if card:
-        if status(card) != "archived":
-            core.kanban("archive", card)
-        expect(card, "archived", event)
+        try:
+            drop_card(card, event)
+        except core.CommandError as error:
+            if "no such task" not in str(error):  # a card the board lost: nothing to archive, and the wait ends
+                raise
     decisions.transition(wait["id"], ("open",), "done", outcome=event)
     return f"{event}: wait {wait['id']} closed"
+
+
+def drop_card(card, event):
+    if status(card) != "archived":
+        core.kanban("archive", card)
+    expect(card, "archived", event)
 
 
 def carry_wait(card):
     """Once for a run that waited when muster stopped reading the marker file runs/<card>/muster-wait (it held the id of
     the run's wait card): the file becomes the run's wait, and goes. What opened the wait is read from the text of the
-    card, this once: nothing else says it. A card that the board cannot show is carried as "asked", with the usual
-    text: the run waits all the same. A run that is gone and an empty file (a claim that nobody finished) get no wait:
-    the file only goes. The flush calls this for a Sandboxed run with a stored state; the file of another run stays
+    card, this once: nothing else says it. A card that the board lost is carried as "asked", with the usual text: the run
+    waits all the same. A board that does not answer raises, and the file stays for the next flush. A run that a hook
+    gave a new wait before the first flush keeps that one, and the old card is archived. A run that is gone and an empty
+    file (a claim that nobody finished) get no wait: the file only goes. The flush calls this for a Sandboxed run with a stored state; the file of another run stays
     and nothing reads it. A prompt between the upgrade and the first flush finds no wait and is not queued: the first
     tool call after the flush closes the carried wait."""
     from . import adhoc, conflicts, runs  # lazy: they import this module
@@ -178,20 +187,29 @@ def carry_wait(card):
     if not path.is_file():
         return
     copy = path.read_text().strip()
-    if copy and states.standing(card) not in (None, "gone") and decisions.wait(card) is None:
+    if copy and states.standing(card) not in (None, "gone"):
         run = runs.load(card)
         try:
             said = [c["body"] for c in json.loads(core.kanban("show", copy, "--json"))["comments"]]
-        except (core.CommandError, ValueError, KeyError, TypeError):  # the board lost the card, or cannot be read
-            said = []
-        text = "\n".join(said)
+        except core.CommandError as error:
+            if "no such task" not in str(error):
+                raise
+            said = None
+        text = "\n".join(said or [])
         opened = ("stalled" if adhoc.STALLED in text else "conflicts" if conflicts.CANNOT in text
                   else "note" if run.get("role") and adhoc.note_text(run["role"]) in text else "asked")
+        # conflicts.tell compares the key: without the head in it, the same conflict would be told twice
+        key = f"{card}:conflicts:{text.split(conflicts.CANNOT)[-1].split('. Fix the cause')[0]}" if opened == "conflicts" else ""
         name, _ = where(adhoc.as_link(run))
-        decisions.create(decisions.WAIT, card, opened=opened, detail=said[-1] if said else "The agent is waiting for you.",
-                         key="", title=run.get("title") or f"{name} waiting for you", ask=None, card=copy,
-                         run={"repo": run.get("repo"), "pane": run.get("pane"), "kind": "adhoc", "branch": run.get("branch")},
-                         created_at=path.stat().st_mtime)
+        with decisions.locked(f"{card}-wait"):  # as open_wait: one wait for a run
+            wait = decisions.wait(card)
+            if wait is None:
+                decisions.create(decisions.WAIT, card, opened=opened, detail=said[-1] if said else "The agent is waiting for you.",
+                                 key=key, title=run.get("title") or f"{name} waiting for you", ask=None, card=copy,
+                                 run={"repo": run.get("repo"), "pane": run.get("pane"), "kind": "adhoc", "branch": run.get("branch")},
+                                 created_at=path.stat().st_mtime)
+        if wait is not None and wait.get("card") != copy and said is not None:
+            drop_card(copy, "carry")
     path.unlink()
 
 

@@ -367,6 +367,19 @@ def test_tell_says_once_per_head_and_closes_with_no_reason(w):
     assert waits("open") == []
 
 
+def test_a_carried_conflict_is_not_told_again(w):
+    run = runs.load(CARD)
+    conflicts.tell(run, "PR #7 at abc", "b")
+    old = waits("open")[0]
+    decisions.transition(old["id"], ("open",), "done")  # as the old code left it: only the card and its marker file
+    w["board"]["comments"][old["card"]] = [old["detail"]]
+    (runs.run_dir(CARD) / core.WAIT_KIND).write_text(old["card"])
+    events.carry_wait(CARD)
+    carried = decisions.wait(CARD)
+    conflicts.tell(run, "PR #7 at abc", "b")
+    assert decisions.wait(CARD) == carried and w["board"]["cards"][old["card"]] == "blocked" and len(cannot(w)) == 1
+
+
 def test_tell_does_not_close_a_wait_another_kind_opened(w):
     stored.wait(CARD, opened="asked", detail=conflicts.CANNOT + "PR #7. Cause: x", key=f"{CARD}:conflicts:PR #7")
     conflicts.tell(runs.load(CARD))

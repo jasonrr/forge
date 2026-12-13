@@ -503,12 +503,29 @@ def test_a_card_that_the_board_cannot_show_is_carried_as_asked(board, monkeypatc
     path = marker(board)
 
     def gone(*args, **kwargs):
-        raise core.CommandError("no such card")
+        raise core.CommandError("no such task: t_wait9")
     monkeypatch.setattr(core, "kanban", gone)
     events.carry_wait("t_abc123")
     wait = decisions.wait("t_abc123")
     assert (wait["opened"], wait["detail"], wait["card"]) == ("asked", "The agent is waiting for you.", "t_wait9")
     assert not path.exists()
+    events.close_wait("t_abc123", "prompt")  # a card that the board lost never holds the wait open
+    assert decisions.wait("t_abc123") is None
+
+
+def test_a_board_that_does_not_answer_leaves_the_marker_for_the_next_flush(board, monkeypatch):
+    path = marker(board, comments=(adhoc.STALLED + "no result.",))
+    real = core.kanban
+
+    def busy(*args, **kwargs):
+        raise core.CommandError("database is locked")
+    monkeypatch.setattr(core, "kanban", busy)
+    with pytest.raises(core.CommandError):
+        events.carry_wait("t_abc123")
+    assert decisions.wait("t_abc123") is None and path.exists()
+    monkeypatch.setattr(core, "kanban", real)
+    events.carry_wait("t_abc123")
+    assert decisions.wait("t_abc123")["opened"] == "stalled" and not path.exists()
 
 
 def test_a_run_that_waits_already_only_loses_the_file(board):
@@ -516,3 +533,4 @@ def test_a_run_that_waits_already_only_loses_the_file(board):
     path = marker(board)
     events.carry_wait("t_abc123")
     assert len(decisions.waits()) == 1 and not path.exists()
+    assert board["cards"]["t_wait9"] == "archived"  # the old wait card: the run's new wait has its own

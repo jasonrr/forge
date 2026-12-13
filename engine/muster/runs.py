@@ -347,6 +347,10 @@ def flush(args=None):
                             states.problem(card, "unread", f"no stored state: name it with `{config.muster_name()} recover "
                                                            f"{card} --state <name>`, or archive the run")
                     continue
+                try:  # once: a run that waited at the change takes its marker file as its wait, before settle: a cut-off move may close it
+                    events.carry_wait(card)
+                except Exception as error:  # noqa: BLE001 - the carry never stops a flush
+                    log(f"{card} carry of the wait: {error}")
                 try:  # a cut-off move finished, a stored launching run moved on
                     states.settle(card)
                 except Exception as error:  # noqa: BLE001 - the state work never stops a flush
@@ -355,10 +359,6 @@ def flush(args=None):
                     states.carry(card)
                 except Exception as error:  # noqa: BLE001 - the carry never stops a flush
                     log(f"{card} carry: {error}")
-                try:  # once: a run that waited at the change takes its marker file as its wait
-                    events.carry_wait(card)
-                except Exception as error:  # noqa: BLE001 - the carry never stops a flush
-                    log(f"{card} carry of the wait: {error}")
                 try:  # a hand Archive, or the pull request merged or closed on GitHub
                     states.outside(card, None if config.standalone else board())
                 except Exception as error:  # noqa: BLE001 - reading outside changes never stops a flush
