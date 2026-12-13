@@ -5,7 +5,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { askKey, chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, archivable, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, ownsTree, nextStep, draftStep, designStep } from "./model.js";
+import { askKey, chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, rowAction, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, ownsTree, nextStep, draftStep, designStep } from "./model.js";
 import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
@@ -41,6 +41,18 @@ const agentRows = (on, labels = {}) => { const ps = panes(); return agentsOn(age
 
 // The call object load.js takes (load.js never keeps a cx: Herdr forbids it).
 const callOf = (cx) => ({ changed: () => cx.notify(), spawn: (fn) => { cx.spawn((cx) => fn(callOf(cx))); }, cx });
+// Each step kind of a row (model.js rowAction, STEP_KINDS) as native Home's tap. What only shows a Herdr window is here: a focus, the run's tab, the Start
+// dialog, the agent picker, Herdr's own Remove dialog. v: the view. s: the step. it: the row's item. tab: the run's tab (runTab), or null.
+// row-action.test.js fails when a kind has no entry.
+const STEP_TAPS = {
+  issue: (v, s) => ({ label: s.label, go: () => v.openStart(s.issue, s.root, s.on) }),
+  design: (v, s, it) => v.designStart(it),
+  draft: (v, s, it) => v.draftAct(it, it.root, it.on),
+  tab: (v, s, it, tab) => tab, // a run row never runs next(): that would start a second agent in the engine's worktree
+  focus: (v, s, it) => v.next(it, { root: it.root, on: it.on }, s),
+  remove: (v, s, it) => v.next(it, { root: it.root, on: it.on }, s),
+  agent: (v, s, it) => v.next(it, { root: it.root, on: it.on }, s),
+};
 // The Herdr adapter: everything load.js needs from the multiplexer. view: the mod copy (for spaceAt).
 const herdrAdapter = (view) => ({
   exec,
@@ -432,8 +444,7 @@ export default class Forge extends View {
     return p ? { label: "Open tab", go: () => run("pane.focus", { pane: p.pane }) } : null;
   }
   // The next verb for a track, run by an agent in that worktree.
-  next(t, ctx = { root: this.root, on: this.on }) {
-    const s = nextStep(t);
+  next(t, ctx = { root: this.root, on: this.on }, s = nextStep(t)) {
     if (s.kind === "pr") return { label: s.label, go: () => this.openGitHub(s.url) };
     if (s.kind === "focus") return { label: s.label, go: () => run("agent.focus", { terminal: s.address }) };
     if (s.kind === "remove") { // Herdr's own Remove worktree dialog closes the space it is given — only when this track has one (mods/worktree/main.js:2 documents {space, folder?, action}); otherwise an agent removes it
@@ -524,23 +535,21 @@ export default class Forge extends View {
     this.badge = n; setBadge(n ? String(n) : null);
   }
 
+  stepTaps() { return STEP_TAPS; }
+  // A row's step as this surface's button ({ label, go }), or null.
+  stepAct(s, it, tab) { return s ? STEP_TAPS[s.kind]?.(this, s, it, tab) ?? null : null; }
   // Home as lanes of rows (model.js homeRow / backlogRow), each with its one action. order: the rows top to bottom, as j/k walk them.
   homeView() {
     const here = this.hereRepo(), v = this.core.homeLanes(here), now = Date.now();
-    const act = (g, it) => {
-      if (it.needed) return it.root ? this.designStart(it) : null;
-      if (g.key === "planned") return it.root ? { label: it.paused ? "Resume" : "Start", go: () => this.openStart(it.issue.number, it.root, it.on) } : null;
-      if (it.draft) return this.draftAct(it, it.root, it.on);
-      return it.path ? this.next(it, { root: it.root, on: it.on }) : null;
-    };
     const jump = (it) => () => { const sp = this.spaceAt(it.path, it.on); if (sp) run("space.select", { id: sp.id }); else run("space.new", { folder: it.path, machine: it.on ?? "" }); }; // a track row jumps to its worktree's space, opening one if it has none
     const lanes = v.lanes.map((lane) => ({ ...lane, rows: lane.rows.map((row) => {
-      if (lane.key === "backlog") return { ...row, act: { label: "Start", go: () => this.openStart(row.issue.number, here.root, here.on) }, jump: null };
-      const it = row.item, g = { key: lane.key }; // a run row never runs next(): that would start a second agent in the engine's worktree
-      const tab = it.run ? this.runTab(it) : null, ask = row.requests?.length ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) } : null;
-      const reply = !ask && row.reply ? { label: "Reply", go: (cx) => this.toggleReply(row.key, it.run, it.on ?? null, cx) } : null;
-      const drop = archivable(it.run, it.requests ?? []) ? { label: this.armed?.card === it.run.card && Date.now() - this.armed.at < 10000 ? "Archive?" : "Archive", go: (cx) => this.archive(it.run, it.on ?? null, cx) } : null; // a stale run: one tap arms, the second archives
-      return { ...row, act: ask ?? reply ?? (it.run && (!it.path || ownsTree(it.run, it.merged)) ? tab : act(g, it)), tab: ask || reply ? tab : null, drop, jump: it.path ? jump(it) : null };
+      const a = rowAction(lane, row, here), it = row.item ?? null; // what the row offers is model.js rowAction; this only maps it
+      if (!it) return { ...row, act: this.stepAct(a.step, null, null), jump: null }; // a backlog row has an issue and no item
+      const tab = it.run ? this.runTab(it) : null;
+      const ask = a.ask === "answer" ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) }
+        : a.ask === "reply" ? { label: "Reply", go: (cx) => this.toggleReply(row.key, it.run, it.on ?? null, cx) } : null;
+      const drop = a.archive ? { label: this.armed?.card === it.run.card && Date.now() - this.armed.at < 10000 ? "Archive?" : "Archive", go: (cx) => this.archive(it.run, it.on ?? null, cx) } : null; // a stale run: one tap arms, the second archives
+      return { ...row, act: ask ?? this.stepAct(a.step, it, tab), tab: ask ? tab : null, drop, jump: it.path ? jump(it) : null };
     }) }));
     return { lanes, errs: v.errs, musterErrs: v.musterErrs, order: lanes.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows)) };
   }

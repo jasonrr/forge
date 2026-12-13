@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { rowAction, STEP_KINDS } from "./model.js";
 import { actOf, WEB_STEPS } from "../../../home/server.js";
+import { home } from "./fake-herdr.js";
 
 const here = { root: "/r/forge", on: null };
 const track = (over = {}) => ({ path: "/w/x", branch: "feat/x", root: "/r/forge", on: null, agents: [], issues: [], merged: false, pr: null, design: null, plan: null, ...over });
@@ -82,4 +83,16 @@ test("the walk, web Home: actOf maps each row to its link, its post or nothing",
   assert.deepEqual(again(at("a draft"), "draft:/r/forge:ring"), { label: "Started", done: true });
   assert.deepEqual(Object.keys(WEB_STEPS).sort(), [...STEP_KINDS].sort()); // web Home names every kind: a link, a post, or nothing
   assert.ok(Object.values(WEB_STEPS).every((how) => ["link", "post", "none"].includes(how)));
+});
+
+test("the walk, native Home: homeView gives each row its button, and Archive where it is offered", () => {
+  const v = home({ runs: [], requests: [] });
+  Object.assign(v.h, { data: { worktrees: [] }, hereRepo: () => here }); // data: spaceAt (runTab, the Remove dialog) reads data.worktrees
+  for (const c of CASES) {
+    v.h.core.homeLanes = () => ({ errs: [], musterErrs: [], lanes: [{ key: c.lane.key, title: "", count: 1, rows: [c.row] }] });
+    const r = v.h.homeView().lanes[0].rows[0];
+    assert.equal(r.act?.label ?? null, c.native, c.name);
+    assert.equal(r.drop?.label ?? null, c.archive ? "Archive" : null, c.name + ": Archive");
+  }
+  assert.deepEqual(Object.keys(v.h.stepTaps()).sort(), [...STEP_KINDS].sort()); // native Home has a tap for every kind
 });
