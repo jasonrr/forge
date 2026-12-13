@@ -45,3 +45,9 @@ The track pane, after a refused tap on an empty Design tab:
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit e13b8649 — deviation: the dispatching session made the edits from the plan's proved code itself, with no coder, and saw each new test fail first (T2 and T3 too) — not fixed: none
+- T2 commit 74e52c82 — deviation: none — not fixed: none
+- T3 commit 36b9be65 — deviation: none — not fixed: none
