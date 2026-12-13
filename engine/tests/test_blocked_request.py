@@ -37,7 +37,7 @@ def with_launch():
 
 def blocked(status_=None):
     return [r for r in decisions.for_run_card(CARD, "question")
-            if r["questions"][0]["header"] == adhoc.BLOCKED_HEADER and status_ in (None, r["status"])]
+            if decisions.ask_of(r) == "blocked" and status_ in (None, r["status"])]
 
 
 def answer(req, value):

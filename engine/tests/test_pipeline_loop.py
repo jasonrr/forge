@@ -390,7 +390,7 @@ def test_a_fourth_failure_asks_the_human_once(pipe):
     [req] = requests(pipe)
     assert req["held"] and req["status"] == "open" and req["choices"] == [pipeline.CHOICES]
     assert [o["label"] for o in req["questions"][0]["options"]] == pipeline.CHOICES
-    assert req["questions"][0]["header"] == pipeline.QUESTION_HEADER
+    assert decisions.ask_of(req) == "pipeline" and req["questions"][0]["header"] == decisions.HEADERS["pipeline"]
     assert "Task 1 of 2, *Do part one*" in req["questions"][0]["text"]
     assert "still failing after 3 fix rounds" in req["questions"][0]["text"]
     assert s["request"] == req["id"] and s["step"] == "coder" and len(s["sessions"]) == 1

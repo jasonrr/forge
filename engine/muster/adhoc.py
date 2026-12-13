@@ -574,7 +574,6 @@ def blocked_reason(contract):
     return said(decisions.redact(lines[0])) if lines else "(no reason given)"  # an empty note is still a block
 
 
-BLOCKED_HEADER = "Blocked"
 STOP = "Stop the run"
 STOPPED = "⏹ Stopped\nThe run is archived; nothing was merged or sent."
 SENT = "↩️ Sent\nThe agent received your answer."
@@ -593,14 +592,14 @@ def blocked_request(run, contract):
     options = [{"label": STOP, "description": "Archives the run. Nothing is merged or sent."}]
     return {"kind": "question", "held": True, "wait": None,
             "run": {"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
-            "questions": [{"text": text, "header": BLOCKED_HEADER, "multi": False, "options": options}],
+            **decisions.asked("blocked", text, options),
             "choices": [[STOP]]}
 
 
 def blocked_questions(card, *statuses):
     """The run's held Blocked questions in these statuses, newest first."""
     return [r for r in decisions.for_run_card(card, "question") if r.get("held") and r["status"] in statuses
-            and r["questions"][0].get("header") == BLOCKED_HEADER]
+            and decisions.ask_of(r) == "blocked"]
 
 
 def mark_blocked(card, on):
@@ -669,7 +668,7 @@ def answer_blocked(run):
         why = decisions.type_prompt(req["id"], decisions.run_of(card), value, since)
         if why:  # the copy has its own id from this one's, so a kill between the two makes no second
             shown = req["questions"][0]
-            copy = {k: req[k] for k in ("held", "wait", "run", "choices")}
+            copy = {k: req[k] for k in ("held", "wait", "run", "choices", "ask") if k in req}
             decisions.create("question", card, rid=hashlib.sha256(f"{req['id']}-retry".encode()).hexdigest()[:16],
                              retry_of=req["id"], **copy,
                              questions=[{**shown, "text": f"**{why}.** {shown['text']}"}])

@@ -56,6 +56,21 @@ def result_of(req):
     return req.get("result")
 
 
+# A request's ask: which question it is. Code reads the ask (ask_of); a person reads the header made from it.
+HEADERS = {"root-cause": "Root cause", "pipeline": "Pipeline", "blocked": "Blocked", "build": "Build"}
+
+
+def asked(ask, text, options, **more):
+    """The ask of a request that muster makes, and its one question, whose header is made from the ask. more: other keys
+    of the question (own_pick)."""
+    return {"ask": ask, "questions": [{"text": text, **more, "header": HEADERS[ask], "multi": False, "options": options}]}
+
+
+def ask_of(req):
+    """Which question the request is (a key of HEADERS), or None for one that muster did not make with asked."""
+    return req.get("ask")
+
+
 def root():
     return config.data_dir() / "decisions"
 
@@ -677,8 +692,7 @@ def recommend(args):
                  activation=activation, cycle=1 + sent, proposal=None, wait=None, actions=order,
                  choices=[[labels[a] for a in order]], recommended=args.choice,
                  hints=[f"• {labels[a]}: {hints[a]}" for a in order],
-                 questions=[{"text": text, "header": "Build", "multi": False,
-                             "options": [{"label": labels[a], "description": ""} for a in order]}],
+                 **asked("build", text, [{"label": labels[a], "description": ""} for a in order]),
                  **({"rule": {"state": word, "why": why}} if word else {}),
                  **({"release": {"ask": "merge", "repo": run["repo"], "branch": branch, "sha": None, "changes": []}}
                     if after else {}),
@@ -1177,7 +1191,7 @@ def fresh_request(req, why=None, waits=None):
     release.WAIT_MAX still bounds the whole wait."""
     fields = {k: req[k] for k in (  # only what it has: no `hints` on a pre-#58 card
         "run", "head", "base", "pr", "review", "summary", "feedback", "activation", "cycle", "proposal", "wait",
-        "actions", "choices", "questions", "recommended", "hints", "release") if k in req}
+        "actions", "choices", "ask", "questions", "recommended", "hints", "release") if k in req}
     by = (req.get("answer") or {}).get("by")
     rule = ({"state": "wait", "why": waits, **({"by": by} if by == "orchestrator" else {})} if waits else
             {"state": "ask", "why": why} if why else None)

@@ -150,10 +150,14 @@ def test_an_open_question_and_an_open_permission_need_your_decision():
     assert [w for _, w in progress.needs(reqs)[L]] == ["question", "permission"]
 
 
-@pytest.mark.parametrize("header, what", [("Release", "release"), ("Root cause", "root cause"), ("Not live", "not live"),
-                                          ("Pipeline", "question")])
-def test_a_held_question_is_named_by_what_it_asks(header, what):
-    assert [w for _, w in progress.needs([ask("a", header, held=True)])[L]] == [what]
+@pytest.mark.parametrize("fields, what", [
+    ({"release": {"ask": "release"}}, "release"), ({"release": {"ask": "waiting"}}, "release"),
+    ({"ask": "root-cause"}, "root cause"), ({"ask": "root-cause", "release": {"ask": "not-live"}}, "root cause"),
+    ({"release": {"ask": "not-live"}}, "not live"), ({"ask": "pipeline"}, "question"), ({"ask": "blocked"}, "question"),
+    ({}, "question")])
+def test_a_held_question_is_named_by_what_it_asks(fields, what):
+    """By its ask or its release's ask, never by its header: these all say "Root cause"."""
+    assert [w for _, w in progress.needs([ask("a", "Root cause", held=True, **fields)])[L]] == [what]
 
 
 def test_a_cleanup_request_is_no_wait_of_its_run():

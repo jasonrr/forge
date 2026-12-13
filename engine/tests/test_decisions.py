@@ -1470,3 +1470,12 @@ def test_pending_is_the_one_name_of_asked_and_not_taken():
              for n, line in enumerate(path.read_text().splitlines(), 1)
              if pair.search(line) and not line.startswith("PENDING = ")]
     assert decisions.PENDING == ("open", "answered") and not found, found
+
+
+def test_asked_saves_the_ask_and_makes_the_header_from_it():
+    got = decisions.asked("root-cause", "Why?", [{"label": "Fix it", "description": ""}], own_pick="Fix it")
+    assert got == {"ask": "root-cause", "questions": [{"text": "Why?", "own_pick": "Fix it", "header": "Root cause",
+                                                        "multi": False,
+                                                        "options": [{"label": "Fix it", "description": ""}]}]}
+    assert decisions.ask_of(got) == "root-cause"
+    assert decisions.ask_of({"questions": [{"header": "Root cause"}]}) is None  # the header says nothing

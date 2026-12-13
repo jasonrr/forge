@@ -97,7 +97,7 @@ def test_a_long_lean_is_cut_at_a_word_with_an_ellipsis(tmp_path):
 
 
 def test_a_choice_the_mode_does_not_allow_is_handed_up(auto, monkeypatch):
-    monkeypatch.setitem(orchestrator.TABLE, ("Pipeline", "stuck"), {"auto": ("Retry",)})
+    monkeypatch.setitem(orchestrator.TABLE, ("pipeline", "stuck"), {"auto": ("Retry",)})
     req = stopped(auto)
     answers(auto, 1, choice="Skip")
     advance(auto)
@@ -178,7 +178,7 @@ def test_a_crash_after_its_answer_is_saved_keeps_it_its_own(auto, monkeypatch, n
 def test_a_root_cause_s_note_is_read_back_as_fix_it():
     req = {"partial": {"0": ["keep the old parser", None]},
            "audit": [{"step": "part", "by": "orchestrator", "reason": "r"}]}
-    assert pipeline.applied(req, {"header": pipeline.ROOT_HEADER}) == {
+    assert pipeline.applied(req, {"ask": "root-cause"}) == {
         "choice": "Fix it", "note": "keep the old parser", "reason": "r"}
 
 

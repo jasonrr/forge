@@ -7,11 +7,11 @@ MODES = ("ask", "auto", "yolo")
 MODEL = "opus"  # the orchestrator's model name; roles.mapped_model maps it for another agent kind
 CAP = 2  # answers per step of a task; the next question there is the human's. Cut test: Retry looping for ever
 PIPELINE = ("Retry", "Skip", "Stop the pipeline")
-TABLE = {  # (question header, class) -> {mode: the choices the orchestrator may give}
-    ("Pipeline", "stuck"): {"auto": PIPELINE, "yolo": PIPELINE},
-    ("Pipeline", "plan"): {"yolo": PIPELINE},
-    ("Root cause", None): {"yolo": ("Fix it", "Leave it")},  # never Roll back
-    ("Build", None): {"yolo": ("merge", "send-back", "nothing")},
+TABLE = {  # (the question's ask, decisions.HEADERS, and its class) -> {mode: the choices the orchestrator may give}
+    ("pipeline", "stuck"): {"auto": PIPELINE, "yolo": PIPELINE},
+    ("pipeline", "plan"): {"yolo": PIPELINE},
+    ("root-cause", None): {"yolo": ("Fix it", "Leave it")},  # never Roll back
+    ("build", None): {"yolo": ("merge", "send-back", "nothing")},
 }
 # A Pipeline stop's class, by the reason code pipeline.stop was given. A code that is not here, or none, is the human's:
 # a session or the network failing, a dialog, and any code added later until it is listed here.
@@ -31,15 +31,15 @@ def classify(code, unpushed=False):
     return None if unpushed else CLASSES.get(code)
 
 
-def may_ask(mode_, header, klass):
-    """Whether a question with this header and class goes to the orchestrator first at this mode."""
-    return bool(TABLE.get((header, klass), {}).get(mode_))
+def may_ask(mode_, ask, klass):
+    """Whether a question that asks this (its ask) and of this class goes to the orchestrator first at this mode."""
+    return bool(TABLE.get((ask, klass), {}).get(mode_))
 
 
-def may(mode_, header, klass, choice):
+def may(mode_, ask, klass, choice):
     """Whether the orchestrator's choice stands at this mode: the authority check, made by muster, never by the
     orchestrator."""
-    return choice in TABLE.get((header, klass), {}).get(mode_, ())
+    return choice in TABLE.get((ask, klass), {}).get(mode_, ())
 
 
 AGAIN = "it already failed again after one fresh try, so look at the agent's tab first."

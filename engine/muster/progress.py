@@ -133,6 +133,8 @@ HELD_BY_OTHERS = ("working", "revising", "finished")  # rows whose actor is not 
 
 def needs(reqs):
     """run_card -> [(created_at, what)]: each open request, and each unanswered question, the human must answer now."""
+    from . import decisions  # lazy: decisions imports progress
+
     out = {}
     for r in reqs:
         if r.get("status") != "open" or r.get("kind") == "cleanup":
@@ -141,8 +143,9 @@ def needs(reqs):
         if kind == "question":
             partial = r.get("partial") or {}
             left = [n for n in range(len(r["questions"])) if str(n) not in partial]
-            word = {"Release": "release", "Root cause": "root cause", "Not live": "not live"}.get(
-                r["questions"][0].get("header"), "question") if r.get("held") else "question"
+            word = ("root cause" if decisions.ask_of(r) == "root-cause" else
+                    {"release": "release", "waiting": "release", "not-live": "not live"}.get(
+                        (r.get("release") or {}).get("ask"), "question")) if r.get("held") else "question"
             what = [word] * len(left)
         else:
             what = [{"permission": "permission", "feedback": "feedback to send"}.get(kind) or pr_name(r.get("pr"))]
