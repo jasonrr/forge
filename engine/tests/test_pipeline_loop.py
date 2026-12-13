@@ -394,7 +394,7 @@ def test_a_fourth_failure_asks_the_human_once(pipe):
     assert "Task 1 of 2, *Do part one*" in req["questions"][0]["text"]
     assert "still failing after 3 fix rounds" in req["questions"][0]["text"]
     assert s["request"] == req["id"] and s["step"] == "coder" and len(s["sessions"]) == 1
-    assert pipe["waits"][-1]["bridged"] is True and pipe["board"]["cards"]["t_wait2"] == "blocked"
+    assert stored.waits(pipe["card"]) == ["open"]
     advance(pipe)
     settle(pipe)
     assert len(requests(pipe)) == 1 and state(pipe)["seq"] == seq
@@ -415,7 +415,7 @@ def test_retry_starts_a_fresh_coder_with_the_last_feedback(pipe):
     rid = answer(pipe, "Retry")
     advance(pipe)
     advance(pipe)
-    assert decisions.load(rid)["status"] == "done" and pipe["board"]["cards"]["t_wait2"] == "archived"
+    assert decisions.load(rid)["status"] == "done" and stored.waits(pipe["card"]) == ["done"]
     s = state(pipe)
     assert s["request"] is None and s["decision"] is None and s["tasks"][0]["rounds"] == 4 and s["seq"] == 5
     assert "FAILED tests/test_1.py" in brief(pipe)
@@ -528,7 +528,7 @@ def test_a_request_staled_from_outside_lets_the_sessions_decide(pipe):
     agents(pipe, "working")
     advance(pipe)
     assert state(pipe)["request"] is None and len(requests(pipe)) == 1
-    assert pipe["board"]["cards"]["t_wait2"] == "archived"  # its wait card is closed with it
+    assert stored.waits(pipe["card"]) == ["done"]  # its wait is closed with it
     settle(pipe)
     new = state(pipe)["request"]
     assert new and new != rid and len(requests(pipe)) == 2
@@ -667,11 +667,11 @@ def test_a_page_that_failed_is_retried_while_the_request_is_open(pipe, monkeypat
     real = events.open_wait
     monkeypatch.setattr(events, "open_wait", lambda *a, **kw: (_ for _ in ()).throw(core.CommandError("hermes down")))
     stuck(pipe)
-    assert "t_wait2" not in pipe["board"]["cards"]
+    assert stored.waits(pipe["card"]) == []
     monkeypatch.setattr(events, "open_wait", real)
     advance(pipe)
     advance(pipe)
-    assert [c for c, v in pipe["board"]["cards"].items() if c.startswith("t_wait") and v == "blocked"] == ["t_wait2"]
+    assert stored.waits(pipe["card"]) == ["open"]
 
 
 def test_a_crash_before_the_answer_was_closed_closes_it_and_a_later_stop_asks_anew(pipe):
@@ -742,8 +742,8 @@ def test_a_task_step_past_the_last_task_moves_to_the_branch_phase(pipe, monkeypa
     assert seen == [2]
 
 
-def test_a_prompt_event_leaves_the_pipelines_wait_card_alone(pipe, monkeypatch):
-    stuck(pipe)  # the wait card is open
+def test_a_prompt_event_leaves_the_pipelines_wait_alone(pipe, monkeypatch):
+    stuck(pipe)  # the wait is open
     seen = []
     monkeypatch.setattr(events, "close_wait", lambda *a, **kw: seen.append(a))
     fire(monkeypatch, "prompt", card=pipe["card"])

@@ -18,8 +18,7 @@ fault.
 | conclude_step: the block cleared, then the step saved  | holds  |       |
 | conclude_step: block cleared, then the review activity | holds  |       |
 | build_finish: the block cleared, then the step saved   | holds  |       |
-| build_finish: the block cleared, then the wait card    | holds  |       |
-| open_wait: the wait made, then its wait card           | holds  |       |
+| build_finish: the block cleared, then the wait         | holds  |       |
 | handed_back: request failed, then the fresh card       | holds  |       |
 | _recover: request failed, then the fresh card          | holds  |       |
 | _merge: merged on GitHub, then request done            | holds  |       |
@@ -198,21 +197,10 @@ def test_build_finish_dies_between_the_run_card_and_the_step(left_to_coordinator
     held(left_to_coordinator)
 
 
-def test_build_finish_dies_between_the_run_card_and_the_wait_card(handed_to_human, monkeypatch):
+def test_build_finish_dies_between_the_block_and_the_wait(handed_to_human, monkeypatch):
     die_once(monkeypatch, pipeline.events, "open_wait")
     crash(pipeline.advance, runs.load(handed_to_human["card"]))
     held(handed_to_human)
-
-
-def test_muster_dies_between_a_wait_and_its_card(handed_to_human, monkeypatch):
-    card = handed_to_human["card"]
-    die_once(monkeypatch, pipeline.events, "copy_wait")
-    crash(pipeline.advance, runs.load(card))
-    if decisions.wait(card)["card"] is not None:
-        raise RuntimeError("the setup posted the wait's card")
-    held(handed_to_human)
-    [wait] = decisions.waits()
-    assert wait["run_card"] == card and handed_to_human["board"]["cards"][wait["card"]] == "blocked"
 
 
 # -- decisions: a Merge tap and its recovery ---------------------------------------------------------------------

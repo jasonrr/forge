@@ -18,12 +18,6 @@ def status(card):
     return json.loads(core.kanban("show", card, "--json"))["task"]["status"]
 
 
-def expect(card, want, event):
-    got = status(card)
-    if got != want:
-        raise core.CommandError(f"{event}: card {card} read back {got}, wanted {want}")
-
-
 CARRIED = "cards-carried"  # <data dir>/cards-carried: carry() ran
 
 

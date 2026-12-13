@@ -83,11 +83,11 @@ def test_the_outbox_problem_is_cleared_when_the_queue_empties(board, coder, monk
     assert not runs.load(CARD).get("problems")
 
 
-def test_a_wait_card_that_fails_to_open_keeps_the_hook_event(board, coder, monkeypatch):
+def test_a_wait_that_fails_to_open_keeps_the_hook_event(board, coder, monkeypatch):
     core.save_json(coder["dir"] / "run.json", {**coder["run"], "state": {"name": "revising", "since": time.time(),
                                                                           "count": 0, "next": None}, "carried": True})
-    monkeypatch.setattr(events, "open_wait", lambda *a, **k: (_ for _ in ()).throw(core.CommandError("kanban down")))
-    with pytest.raises(core.CommandError, match="no wait card"):
+    monkeypatch.setattr(events, "open_wait", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    with pytest.raises(core.CommandError, match="no wait opened"):
         events.moved(CARD, ("revising",), "asking", {"detail": "The coder is blocked: x.", "key": "k"}, ["open_wait"])
 
 

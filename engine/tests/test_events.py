@@ -1,4 +1,4 @@
-"""events: hooks in a muster pane open one wait card per wait and move the run card at most once each way."""
+"""events: hooks in a muster pane open one request of kind "wait" per wait, and no card."""
 
 import argparse
 import io
@@ -29,8 +29,8 @@ def board(tmp_path, monkeypatch):
     git_dir = tmp_path / "gitdir"
     git_dir.mkdir()
     (git_dir / core.CARD_FILE).write_text(json.dumps(LINKS))
-    state = {"cards": {"t_abc123": "ready"}, "blocks": {}, "keys": {}, "calls": [], "flaky": 0, "git_dir": git_dir,
-             "fail": {}, "comments": {}, "bodies": {}}
+    state = {"cards": {"t_abc123": "ready"}, "blocks": {}, "keys": {}, "calls": [], "git_dir": git_dir,
+             "comments": {}, "bodies": {}}
 
     def fake_run(argv, timeout=300):
         state["calls"].append(argv)
@@ -40,12 +40,6 @@ def board(tmp_path, monkeypatch):
         if verb == "show":  # as the real CLI (test_kanban_contract): the body and every comment, whole
             return json.dumps({"task": {"id": argv[5], "status": cards[argv[5]], "body": state["bodies"].get(argv[5])},
                                "comments": [{"author": "default", "body": b} for b in state["comments"].get(argv[5], [])]})
-        if state["flaky"]:
-            state["flaky"] -= 1
-            raise core.CommandError("hermes kanban --board: exit 1\ndatabase is locked")
-        if state["fail"].get(verb):
-            state["fail"][verb] -= 1
-            raise core.CommandError(f"hermes kanban --board: exit 1\n{verb} failed")
         if verb == "create":
             key = argv[argv.index("--idempotency-key") + 1]
             card = state["keys"].setdefault(key, f"t_wait{len(state['keys']) + 1}")
@@ -106,26 +100,13 @@ def test_a_long_question_is_kept_whole(board, monkeypatch):
     """The human reads the whole reason; a cut here would end a question mid-sentence."""
     question = "The brief says no PR, but the tracker closes only on a PR. " * 8 + "Which do you want?"
     wait("notification", message=question)
-    assert next(c for c in board["calls"] if c[4:5] == ["block"])[-1] == f"{question}"
+    assert decisions.wait("t_abc123")["detail"] == question
 
 
-def test_a_long_preview_is_cut_and_says_so():
-    said = events.asked([{"header": "Pick", "question": "Which?", "multiSelect": False, "options": [
-        {"label": "A", "description": "d", "preview": "p" * (events.PREVIEW_MAX + 50)}]}])
-    assert "p" * events.PREVIEW_MAX in said and "p" * (events.PREVIEW_MAX + 1) not in said
-    assert "[preview cut at 2 KB; the whole of it is in the pane]" in said
-
-
-def test_a_question_that_starts_like_a_flag_is_passed_as_the_reason(board, monkeypatch):
-    wait("notification", message="--kind=capability please")
-    block = next(c for c in board["calls"] if c[4:5] == ["block"])
-    assert block[-3:] == ["--", "t_wait1", "--kind=capability please"]
-
-
-def test_a_second_wait_while_one_is_open_makes_no_card(board, monkeypatch):
+def test_a_second_notification_while_one_is_open_makes_no_wait(board, monkeypatch):
     wait("notification")
     wait("notification")
-    assert verbs(board).count("create") == 1
+    assert stored.waits("t_abc123") == ["open"]
 
 
 def test_outside_a_muster_worktree_nothing_happens(tmp_path, monkeypatch):
@@ -142,55 +123,15 @@ def test_an_unreadable_links_file_is_logged_and_never_fails_the_agent(board, mon
     assert [c for c in board["calls"] if c[0] != "git"] == []
 
 
-def test_a_wait_card_whose_block_failed_is_recorded_and_finished_by_the_next_wait(board, monkeypatch):
-    board["fail"]["block"] = 2  # both attempts of this hook
-    assert wait("notification") == 0
-    assert decisions.wait("t_abc123")["card"] == "t_wait1"  # recorded, not leaked
-    assert board["cards"]["t_wait1"] == "ready"
-    assert wait("notification") == 0
-    assert verbs(board).count("create") == 1
-    assert board["cards"]["t_wait1"] == "blocked"
-
-
-def test_a_wait_card_whose_block_failed_is_archived_when_the_agent_resumes(board, monkeypatch):
-    board["fail"]["block"] = 2
-    assert wait("notification") == 0
-    assert board["cards"]["t_wait1"] == "ready"
-    assert wait("prompt") == 0
-    assert board["cards"]["t_wait1"] == "archived"
-    assert decisions.wait("t_abc123") is None
-
-
-def test_a_block_the_board_ignored_is_read_back_and_logged_not_taken_for_done(board, monkeypatch):
-    real = core.run
-    monkeypatch.setattr(core, "run", lambda argv, timeout=300: "" if argv[4:5] == ["block"] else real(argv, timeout=timeout))  # accepted, not applied
-    assert wait("notification") == 0
-    assert board["cards"]["t_wait1"] == "ready"
-    assert "card t_wait1 read back ready, wanted blocked" in events.log_path().read_text()
-
-
-def test_an_archive_the_board_ignored_is_read_back_and_keeps_the_wait_open_for_a_retry(board, monkeypatch):
-    wait("notification")
-    real = core.run
-    monkeypatch.setattr(core, "run", lambda argv, timeout=300: "" if argv[4:5] == ["archive"] else real(argv, timeout=timeout))
-    assert wait("prompt") == 0
-    assert "card t_wait1 read back blocked, wanted archived" in events.log_path().read_text()
-    assert decisions.wait("t_abc123")["card"] == "t_wait1"  # still recorded: the next prompt closes it
-    monkeypatch.setattr(core, "run", real)
-    wait("prompt")
-    assert board["cards"]["t_wait1"] == "archived" and decisions.wait("t_abc123") is None
-
-
 def test_a_question_after_done_still_pages(board, monkeypatch):
     """The pull request is still in review after done; a reviewer's follow-up makes the agent ask again."""
     board["cards"]["t_abc123"] = "done"
     stored.put("t_abc123", "finished")
     assert wait("notification") == 0
-    assert verbs(board) == ["create", "block"]
-    assert board["cards"] == {"t_abc123": "done", "t_wait1": "blocked"}
+    assert stored.waits("t_abc123") == ["open"] and verbs(board) == []
 
 
-def test_no_wait_card_once_the_run_card_is_archived(board, monkeypatch):
+def test_no_wait_once_the_run_card_is_archived(board, monkeypatch):
     board["cards"]["t_abc123"] = "archived"
     stored.put("t_abc123", "gone")
     assert wait("notification") == 0
@@ -202,23 +143,19 @@ def test_a_wait_opens_while_the_run_card_is_blocked(board, monkeypatch):
     board["cards"]["t_abc123"] = "blocked"
     stored.block("t_abc123")
     assert wait("notification") == 0
-    assert board["cards"]["t_wait1"] == "blocked"
+    assert stored.waits("t_abc123") == ["open"]
 
 
 def test_a_run_link_without_an_issue_names_its_branch(board):
     """the run hooks reuse open_wait for an ad-hoc run, which has a branch and no issue."""
-    run = {k: v for k, v in LINKS.items() if k != "issue"} | {"branch": "fix/x", "provenance": "Made by test"}
-    events.open_wait(run, "why", "t_abc123:wait:1", "asked")
-    create = next(c for c in board["calls"] if c[4:5] == ["create"])
-    body = create[create.index("--body") + 1]
-    assert "| branch fix/x |" in body and body.endswith("\nMade by test") and "issues/" not in body
-    assert create[-1] == "acme/app fix/x waiting for you"
+    events.open_wait(RUN, "why", "t_abc123:wait:1", "asked")
+    assert decisions.wait("t_abc123")["title"] == "acme/app fix/x waiting for you"
 
 
-def test_a_wait_card_takes_the_human_title_from_its_links(board):
+def test_a_wait_takes_the_human_title_from_its_links(board):
     """The human reads this title first; links files from before "title" fall back (tests above)."""
     events.open_wait(RUN | {"title": "Series research"}, "Which repo?", "t_abc123:wait:1", "asked")
-    assert next(c for c in board["calls"] if c[4:5] == ["create"])[-1] == "Series research"
+    assert decisions.wait("t_abc123")["title"] == "Series research"
 
 
 # --- a wait is a request of kind "wait" ---
@@ -230,54 +167,33 @@ def ask(opened="asked", key="t_abc123:wait:1"):
 def test_open_wait_makes_one_request_that_says_what_opened_it(board):
     ask()
     wait = decisions.wait("t_abc123")
-    assert {k: wait[k] for k in ("kind", "status", "opened", "detail", "key", "card")} == {
-        "kind": "wait", "status": "open", "opened": "asked", "detail": "Why?", "key": "t_abc123:wait:1", "card": "t_wait1"}
-    assert board["cards"]["t_wait1"] == "blocked"
+    assert {k: wait[k] for k in ("kind", "status", "opened", "detail", "key")} == {
+        "kind": "wait", "status": "open", "opened": "asked", "detail": "Why?", "key": "t_abc123:wait:1"}
+    assert "card" not in wait and verbs(board) == []  # the request alone: no card is made or blocked for it
 
 
 def test_a_second_open_while_one_is_open_makes_no_second_wait(board):
     ask()
     ask("idle", "t_abc123:wait:2")
     assert len(decisions.waits()) == 1 and decisions.wait("t_abc123")["opened"] == "asked"
-    assert board["cards"] == {"t_abc123": "ready", "t_wait1": "blocked"}
+    assert verbs(board) == []
 
 
-def test_a_board_that_fails_keeps_the_wait_and_the_next_open_finishes_its_card(board):
-    board["fail"]["create"] = 1
-    with pytest.raises(core.CommandError):
-        ask()
-    assert decisions.wait("t_abc123")["card"] is None
-    ask()
-    assert len(decisions.waits()) == 1 and board["cards"][decisions.wait("t_abc123")["card"]] == "blocked"
-
-
-def test_a_block_that_fails_keeps_the_wait_and_the_next_open_blocks_its_card(board):
-    board["fail"]["block"] = 1
-    with pytest.raises(core.CommandError):
-        ask()
-    assert board["cards"][decisions.wait("t_abc123")["card"]] == "ready"
-    ask()
-    assert len(decisions.waits()) == 1 and board["cards"]["t_wait1"] == "blocked" and board["blocks"] == {"t_wait1": 1}
-
-
-def test_close_wait_ends_the_request_and_archives_its_card(board):
+def test_close_wait_ends_the_request(board):
     ask()
     rid = decisions.wait("t_abc123")["id"]
     events.close_wait("t_abc123", "prompt")
-    assert decisions.wait("t_abc123") is None and board["cards"]["t_wait1"] == "archived"
+    assert decisions.wait("t_abc123") is None
     assert decisions.load(rid)["status"] == "done" and decisions.load(rid)["outcome"] == "prompt"
-    before = len(board["calls"])
-    assert events.close_wait("t_abc123", "prompt").endswith("no wait open") and len(board["calls"]) == before
+    assert events.close_wait("t_abc123", "prompt").endswith("no wait open") and board["calls"] == []
 
 
-def test_a_card_that_does_not_archive_keeps_the_wait_open(board):
-    ask()
-    board["fail"]["archive"] = 1
-    with pytest.raises(core.CommandError):
-        events.close_wait("t_abc123", "prompt")
-    assert decisions.wait("t_abc123")["status"] == "open"
+def test_a_wait_of_an_older_muster_ends_and_its_card_is_left_alone(board):
+    board["cards"]["t_wait9"] = "blocked"
+    stored.wait("t_abc123", copy="t_wait9")
     events.close_wait("t_abc123", "prompt")
-    assert decisions.wait("t_abc123") is None and board["cards"]["t_wait1"] == "archived"
+    assert stored.waits("t_abc123") == ["done"]
+    assert board["cards"]["t_wait9"] == "blocked" and board["calls"] == []  # not even a show
 
 
 def test_a_run_that_is_gone_gets_no_wait(board):
@@ -299,17 +215,17 @@ def test_a_wait_is_in_no_list_of_requests(board):
     assert [r["kind"] for r in decisions.read_all(False, waits=True)] == ["wait"]
 
 
-def test_a_wait_with_no_card_keeps_its_event_queued(board):
-    """events.moved raises, so runs.drain keeps the saved event until the wait has its card."""
-    def moved():
+def test_a_wait_that_fails_to_open_keeps_its_event_queued(board, monkeypatch):
+    """events.moved raises, so runs.drain keeps the saved event until the run has its wait."""
+    def moved():  # "bridged": a move that an older muster saved names it, and nothing reads it
         events.moved("t_abc123", ("working",), "asking",
-                     {"detail": "Why?", "key": "t_abc123:wait:1", "opened": "asked"}, ["open_wait"])
-    board["fail"]["create"] = 1
-    with pytest.raises(core.CommandError, match="no wait card opened"):
+                     {"detail": "Why?", "key": "t_abc123:wait:1", "opened": "asked", "bridged": True}, ["open_wait"])
+    failed = stored.break_waits(monkeypatch, 1)
+    with pytest.raises(core.CommandError, match="no wait opened"):
         moved()
-    assert decisions.wait("t_abc123")["card"] is None
+    assert failed == ["Why?"] and decisions.wait("t_abc123") is None
     moved()
-    assert board["cards"][decisions.wait("t_abc123")["card"]] == "blocked"
+    assert stored.waits("t_abc123") == ["open"]
 
 
 def test_hook_with_card_delegates_to_runs(monkeypatch):
@@ -353,20 +269,12 @@ def test_permission_outside_a_muster_worktree_prints_nothing(board, monkeypatch,
     assert capsys.readouterr().out == ""
 
 
-# --- the bridge: which hook events are its own ---
-
-def test_a_permission_prompt_hook_reaches_open_wait_as_bridged(board, monkeypatch):
+def test_a_permission_prompt_hook_opens_a_wait(board, monkeypatch):
     assert run_hook(monkeypatch, "notification", notification_type="permission_prompt") == 0
     [entry] = runs.pending("t_abc123")
-    assert json.loads(entry.read_text())["bridged"] is True
+    assert "bridged" not in json.loads(entry.read_text())
     runs.drain("t_abc123")  # the hook saves, the flush delivers
-    assert "create" in verbs(board)
-
-
-def test_only_a_question_or_a_permission_prompt_is_bridged():
-    assert events.is_bridged("notification", {"notification_type": "elicitation_dialog"}) is False
-    assert events.is_bridged("notification", {"tool_name": "AskUserQuestion"}) is True
-    assert events.is_bridged("idle", {"tool_name": "AskUserQuestion"}) is False
+    assert stored.waits("t_abc123") == ["open"] and verbs(board) == []
 
 
 def test_a_hook_in_an_old_issue_worktree_does_nothing(board, monkeypatch):
@@ -376,7 +284,7 @@ def test_a_hook_in_an_old_issue_worktree_does_nothing(board, monkeypatch):
 
 
 def marker(board, comments=("Which base branch?",), when=None):
-    """The marker file as the old code left it: the wait card's id, and that card on the board."""
+    """The marker file as the old code left it: the id of the wait's card, and that card on the board."""
     board["cards"]["t_wait9"] = "blocked"
     board["comments"]["t_wait9"] = list(comments)
     path = runs.run_dir("t_abc123") / "muster-wait"
@@ -392,8 +300,8 @@ def test_a_marker_file_becomes_the_runs_wait_once(board):
     events.carry_wait("t_abc123")
     waits = decisions.waits()
     assert len(waits) == 1 and not path.exists()
-    assert (waits[0]["opened"], waits[0]["card"], waits[0]["detail"], waits[0]["created_at"]) == (
-        "asked", "t_wait9", "Which base branch?", 1_000_000)
+    assert (waits[0]["opened"], waits[0]["detail"], waits[0]["created_at"]) == ("asked", "Which base branch?", 1_000_000)
+    assert "card" not in waits[0] and verbs(board) == []
 
 
 def test_the_carry_reads_what_opened_the_wait_from_the_cards_text(board):
@@ -427,9 +335,9 @@ def test_a_card_that_the_board_cannot_show_is_carried_as_asked(board, monkeypatc
     monkeypatch.setattr(core, "kanban", gone)
     events.carry_wait("t_abc123")
     wait = decisions.wait("t_abc123")
-    assert (wait["opened"], wait["detail"], wait["card"]) == ("asked", "The agent is waiting for you.", "t_wait9")
+    assert (wait["opened"], wait["detail"]) == ("asked", "The agent is waiting for you.")
     assert not path.exists()
-    events.close_wait("t_abc123", "prompt")  # a card that the board lost never holds the wait open
+    events.close_wait("t_abc123", "prompt")
     assert decisions.wait("t_abc123") is None
 
 
@@ -453,4 +361,4 @@ def test_a_run_that_waits_already_only_loses_the_file(board):
     path = marker(board)
     events.carry_wait("t_abc123")
     assert len(decisions.waits()) == 1 and not path.exists()
-    assert board["cards"]["t_wait9"] == "archived"  # the old wait card: the run's new wait has its own
+    assert board["cards"]["t_wait9"] == "blocked" and verbs(board) == []  # the old card is left as it is

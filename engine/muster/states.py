@@ -16,7 +16,7 @@ FACTS = {
     "kind": ("P", "R", "C", "D"),  # a plan, design or bug run; a role run; a conflict run; a debugger run after Not live
     "launched": ("yes", "no"),
     "step": ("none", "work", "build", "finished", "stopped", "left"),  # none: a role run has no pipeline step
-    "ask": ("no", "human", "agent"),  # an open question or wait card of the run, and who holds it
+    "ask": ("no", "human", "agent"),  # an open question or wait of the run, and who holds it
     "build": ("none", "open", "waiting", "executing", "merged", "queued", "left-open", "sent-back", "ended"),
     # ^ its newest build request; waiting: at yolo the merge is chosen and waits for GitHub's checks
     "revising": ("yes", "no"),  # a send-back reached the agent and no review of a new head followed
@@ -46,7 +46,7 @@ STATES = [
     row("asking", "human", None,
         {"launched": ("yes",), "step": ("none", "work"), "ask": ("human", "agent"), **FRESH},
         {"kind": ("R",), "launched": ("yes",), "step": ("none",), **FRESH},
-        # a role that revises after a send back and ends blocked: a wait card asks the human
+        # a role that revises after a send back and ends blocked: a wait asks the human
         {"step": AFTER, "build": NO_BUILD, "revising": ("yes",), "ask": ("human", "agent"),
          "change": ("none",)}),
     row("stopped", None, None, {"kind": PIPE, "step": ("stopped",),
@@ -89,7 +89,7 @@ MOVES = [
                                  "blocked is cleared. The run is never seen in launching again."),
     ("working", "working", "The step's own check passed. After: the next step's sessions are recorded before they start."),
     ("working", "asking", "A stop with its code, a blocked note, or an idle role run. After: the question, request and "
-                          "wait card all exist."),
+                          "wait all exist."),
     ("working", "finished", "The last step passed, the pull request is ready and read back, and run.json blocked "
                             "is cleared. After: verdict.head is the pull request's head."),
     ("working", "finished-skipped", "As finished, with a task or review skipped. After: the pull request is a draft "
@@ -97,7 +97,7 @@ MOVES = [
     ("working", "deciding-merge", "The mode is yolo and the verdict is clean."),
     ("working", "gone", "A conflict run only: it pushed its merge, or the pull request moved on."),
     ("asking", "working", "The answer is Retry, Skip or the human's own words. After: the request is done, the wait "
-                          "card is archived, and request, why, code and decision are cleared."),
+                          "is closed, and request, why, code and decision are cleared."),
     ("asking", "stopped", "The answer is Stop. After: sessions are closed."),
     ("asking", "recorded", "Root cause question, answer Record it (issue #385). After: the root cause is on the run's "
                            "issue, or on a new issue."),
@@ -124,9 +124,9 @@ MOVES = [
                              "judged nothing needs to change. After: a review is due for that same head, and no "
                              "revision is due."),
     ("revising", "asking", "The role ended its turn with a blocked note, or a stalled revision's nudge was not delivered "
-                           "and adhoc.stalled opened a wait card."),
+                           "and adhoc.stalled opened a wait."),
     ("asking", "revising", "The human answered a role that asked during a revision, and the agent goes on with the "
-                           "revision. After: the note's wait card is closed."),
+                           "revision. After: the note's wait is closed."),
     ("merging", "merged", "GitHub says merged, read back. After: the request is done; run.json activation is recorded "
                           "when the change needs activation."),
     ("merging", "recommended", "GitHub refused, or its answer could not be read. After: a new open build request "

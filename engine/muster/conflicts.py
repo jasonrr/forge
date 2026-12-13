@@ -28,7 +28,7 @@ from . import (
 
 LOOK = 300  # s between two looks at one run's pull request
 PATIENCE = 3600  # s a conflict waits for a cause that is not a running agent before the human is told (tell)
-CANNOT = "Muster is stuck on the merge conflicts of "  # opens its wait card's text (tell)
+CANNOT = "Muster is stuck on the merge conflicts of "  # opens its wait's text (tell)
 GONE = "This question no longer matters: the pull request moved on, or you left it open."
 
 
@@ -47,7 +47,7 @@ def notice(run):
     head = pr["headRefOid"]
     name = f"chore/merge-pr-{decisions.pr_number(pr['url'])}-{head[:12]}"  # one per head: what makes the run unique
     if adhoc.branch_holder(run["repo"], name):
-        return  # its landing may wait, with a card that says so (land)
+        return  # its landing may take time: the run's wait says so (land)
     if pr["isDraft"] or pr["mergeable"] == "MERGEABLE" or left_open(card, head):
         return tell(run)
     if pr["mergeable"] != "CONFLICTING" or states.standing(card) != "ended":  # gone: the human ended this run

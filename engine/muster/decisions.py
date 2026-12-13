@@ -182,8 +182,8 @@ def read_all(archive, waits=False):
 
 def waits():
     """Every open wait, oldest first. A wait holds "run_card", "opened" (a word of OPENED), "detail" (the text for the
-    person), "key", "title", "ask" (the agent's questions, or None) and "card" (the id of its wait card, a copy on the
-    board, or None while none is posted)."""
+    person), "key", "title" and "ask" (the agent's questions, or None). A wait opened before pull request 3, part 2 may
+    also hold "card", the id of a card: nothing reads it."""
     return sorted((r for r in read_all(False, waits=True) if isinstance(r, dict) and r.get("kind") == WAIT
                    and r.get("status") == "open"), key=lambda r: r.get("created_at", 0))
 
@@ -289,7 +289,7 @@ def rereview(run_card, run=None, again=False):
             try:  # the revision the human was asked about is there now: its question ends, and the review ends the revision
                 if adhoc.opened(run_card, "stalled"):
                     events.moved(run_card, ("asking",), "revising", {"event": "review"}, ["close_wait"])
-            except core.CommandError as caught:  # the board did not answer: a saved move is finished by the next flush
+            except core.CommandError as caught:  # the move is not finished: the next flush finishes a saved one
                 raise core.LaunchError(f"the stalled question is not closed yet: {caught}") from caught
         return review_card(run_card, run, pr["url"], head, 1 + len(sent), why, **more), None
     except core.LaunchError as caught:  # the run's lock is busy, or its move is not finished: the next pass looks again

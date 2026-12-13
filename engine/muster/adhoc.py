@@ -1,5 +1,5 @@
 """adhoc: the ad-hoc route. An ad-hoc herdr coding run gets a run card before it launches. Its waits, its
-session end and a turn end with a finished pull request become verified kanban events on the board.
+session end and a turn end with a finished pull request are written to the run's records.
 
   launch --cwd <clone> --branch <type>/<name> --title <t> --brief <file> --role coder|debugger [--verify <command>] [--base <branch>] [--model m] [--agent claude|codex|pi|omp]
       [--plan <file> | --design <file> | --bug <file>]   a pipeline run instead of a brief (muster.pipeline)
@@ -18,7 +18,7 @@ from the run's branch (in the run's own repository: never a fork's, muster.pulls
 HEAD as its head and no tracked file is changed; otherwise it pages no one, because a turn also ends while background
 work runs. The human is paged when the agent asks (a permission prompt or AskUserQuestion, as in
 events), when its session ends unfinished, and when herdr shows it idle for IDLE_AFTER with no
-finished pull request (the flush). Unknown (a failed gh, git or board call) moves nothing: the event
+finished pull request (the flush). Unknown (a failed gh or git call) moves nothing: the event
 stays in outbox/ and the next hook or flush tries it again.
 
 A role run (--role) is walled by its contract (muster.roles). Its hooks only save events; the flush runs
@@ -105,10 +105,10 @@ def ended(run):
 
 
 def end_wait(run):
-    """Queue the close of a wait card whose pull request was merged or closed after it opened (issue 170): no event of
+    """Queue the close of a wait whose pull request was merged or closed after it opened (issue 170): no event of
     the pane says so. A question asked after that still stands. An unfinished run keeps its wait, as its agent may
     still need the answer. A failure never holds up the run's other events.
-    ponytail: one GitHub read a minute per open wait card."""
+    ponytail: one GitHub read a minute per open wait."""
     card = run["card"]
     try:
         wait = decisions.wait(card)
@@ -121,7 +121,7 @@ def end_wait(run):
             return
         runs.enqueue(card, "ended", "the pull request was merged or closed")
     except runs.ERRORS as error:
-        runs.log(f"{card} wait card: {error}")
+        runs.log(f"{card} wait: {error}")
 
 
 def as_link(run):
@@ -160,17 +160,12 @@ def opened(card, *words):
     return wait is not None and wait.get("opened") in words
 
 
-def wait_copy(card):
-    """The id of the wait card of the run's open wait, or None."""
-    return (decisions.wait(card) or {}).get("card")
-
-
 def close_note_wait(run, event, always=False):
-    """Closes the open wait card when a blocked note (issue 161) or a stalled revision (issue 167) opened it, or always.
+    """Closes the open wait when a blocked note (issue 161) or a stalled revision (issue 167) opened it, or always.
 
     Cut test: a prompt closes any wait, but a finished pipeline's prompt closes none unless its coder's Blocked request is
     open (deliver), and a block cleared by a later turn sends no prompt it would be closed by. That wait would stay
-    open, and its marker swallows the next block.
+    open, and swallow the next block.
     The wait says what opened it (its "opened"), so a retry decides the same way. A
     question's wait is not the note's, so a turn end does not close it."""
     if always or opened(run["card"], "stalled", "note"):
@@ -179,7 +174,7 @@ def close_note_wait(run, event, always=False):
             events.moved(run["card"], ("asking",), "revising", {"event": event}, ["close_wait"])
         elif run.get("pipeline") or standing != "active" or not decisions.wait(run["card"]):
             # A pipeline's answer moves in its own steps (pipeline.answered). A blocked run (session-end) still
-            # asks after this close, and with no wait card open there is nothing the answer ends: no move.
+            # asks after this close, and with no wait open there is nothing the answer ends: no move.
             events.close_wait(run["card"], event)
         else:  # the human's own words reached the agent, and the run is active: the records read working
             events.moved(run["card"], ("asking",), "working", {"event": event}, ["close_wait"])
@@ -203,16 +198,15 @@ def stalled(run, directory, entry, why):
         return None
     events.moved(run["card"], ("revising",), "asking", {"detail": f"{STALLED}{why.rstrip('.')}.", "key": entry["key"],
                                                         "opened": "stalled"}, ["open_wait"])
-    return wait_copy(run["card"])
+    return None
 
 
 def deliver(run, entry):
-    """One saved event's kanban moves, each read back. Nothing reads what it returns. Safe to repeat: every move reads
-    state first."""
+    """One saved event's moves. Nothing reads what it returns. Safe to repeat: every move reads state first."""
     card, event, directory = run["card"], entry["event"], runs.run_dir(run["card"])
     # run state: asking
     # (muster/states.py); after the pull request ended nothing asks the human and the run still reads asking, issue #397
-    if event == "ended":  # before the gone check: a gone run's wait card closes too
+    if event == "ended":  # before the gone check: a gone run's wait closes too
         events.close_wait(run["card"], event)
         if states.standing(card) == "ended":  # the human is asked anew about a reopened pull request's stopped revision
             (directory / "idle.json").unlink(missing_ok=True)
@@ -223,9 +217,9 @@ def deliver(run, entry):
     if run.get("pipeline") and standing != "ended" and event in ("stop", "idle", "session-end"):
         return None  # the flush advances a pipeline run (pipeline.advance)
     if event == "prompt":
-        # A pipeline owns its wait card (pipeline.page, answered), but not the one a blocked note opened. With no marker
-        # there is no card to own: a stop that failed to open one still left a revision asking (issue #171). When
-        # the run asks with a Blocked request, the prompt answers the note, whatever card is open, as a typed answer does
+        # A pipeline owns its wait (pipeline.page, answered), but not the one a blocked note opened. With no wait open
+        # there is none to own: a stop that failed to open one still left a revision asking (issue #171). When
+        # the run asks with a Blocked request, the prompt answers the note, whatever wait is open, as a typed answer does
         # (answer_blocked). An open request is no test: the prompt's own hook ended it already (bridge.settle). The mark
         # alone is none either: a move that failed leaves it, and the stored state is then not asking. Both are read from
         # the disk, as a stop of this same drain may have changed them.
@@ -236,12 +230,11 @@ def deliver(run, entry):
         opener = entry.get("opened") or "asked"  # an entry that the old code saved names none
         if run.get("pipeline"):
             # A pipeline's steps own its waits (pipeline.page).
-            events.open_wait(as_link(run), entry["detail"], entry["key"], opener, entry.get("ask"),
-                             entry.get("bridged", False))
-        else:  # the stored state follows the wait card: working or revising > asking
+            events.open_wait(as_link(run), entry["detail"], entry["key"], opener, entry.get("ask"))
+        else:  # the stored state follows the wait: working or revising > asking
             events.moved(card, ("working", "revising"), "asking",
-                         {"detail": entry["detail"], "key": entry["key"], "opened": opener, "ask": entry.get("ask"),
-                          "bridged": entry.get("bridged", False)}, ["open_wait"])
+                         {"detail": entry["detail"], "key": entry["key"], "opened": opener, "ask": entry.get("ask")},
+                         ["open_wait"])
         return None
     if standing == "ended":
         # A coder's revision after a send-back is published the same way, then re-reviewed as any run's.
@@ -256,12 +249,11 @@ def deliver(run, entry):
                 close_note_wait(run, event)  # the note is gone: so is its wait
             elif ended(run) is None:  # else nobody waits: issue 170
                 # Issue 161: the run has ended, so no idle page follows (reconcile). The role's own note is a
-                # wait, as on a first build's idle page. One card: a later event finds the marker.
+                # wait, as on a first build's idle page. One wait: a later event finds it open.
                 progress.touch(card, "blocked")  # progress.state reads it
                 events.moved(card, ("revising",), "asking", *with_blocked_request(
                     run, {"detail": f"{note_text(run['role'])}{core.display(reason).rstrip('.')}.", "key": entry["key"],
                           "opened": "note"}, ["open_wait"]))
-                return wait_copy(run["card"]) or card
             return card
         close_note_wait(run, event)  # a verified revision is not blocked
         # After a delivered send-back a verified revision is a review that is due.
@@ -285,7 +277,7 @@ def deliver(run, entry):
         events.moved(card, ("working",), "asking", *with_blocked_request(
             run, {"detail": f"{entry['detail']} and is not finished: {why}.", "key": entry["key"],
                   "opened": "idle"}, ["open_wait"]))
-        return wait_copy(run["card"])
+        return None
     # session-end: the agent is gone without a finished pull request.
     events.close_wait(run["card"], event)
     if standing == "active":
@@ -306,7 +298,7 @@ def read_idle(path):
 def reconcile(run):
     """The backstop for a hook that never ran, and the page for an agent that stopped unfinished.
 
-    Only while the run is active, nothing is queued and no wait card is open but one runs.multiplexer_block opened. The
+    Only while the run is active, nothing is queued and no wait is open but one runs.multiplexer_block opened. The
     multiplexer shows the pane's agent: gone -> session-end; blocked -> runs.multiplexer_block; newly idle -> stop (completes it
     if its pull request is finished, else silent); idle and unchanged for IDLE_AFTER -> idle (pages).
     """
@@ -623,7 +615,7 @@ def mark_blocked(card, on):
 
 def with_blocked_request(run, args, names):
     """args and names of a move to asking, plus the held question for the role's note, when it has one and none is
-    open or answered. A finished pipeline run's sent-back coder gets it too: another wait card can hide the note's own
+    open or answered. A finished pipeline run's sent-back coder gets it too: another wait can hide the note's own
     (issue #171). Checked here, not in the effect: a replayed move makes a request with a new id."""
     if blocked_questions(run["card"], "open", "answered"):
         return args, names
@@ -1254,7 +1246,7 @@ def handle(card, event, stream):
         if claude.ignore(event, payload):
             return 0  # /clear ends a session, but the agent keeps working in the same pane
         if claude.asked_by_shell(event, payload) and not core.adapter(core.kind_of(runs.load(card).get("launch"))).DIALOG:
-            return 0  # the agent's own ask command finished: no answer, its wait card stays open
+            return 0  # the agent's own ask command finished: no answer, its wait stays open
         progress.hooked(card, event, payload)  # the status message's evidence; never raises
         if payload.get("hook_event_name") == "Heartbeat":
             return 0  # evidence only (progress.hooked)

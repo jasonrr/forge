@@ -151,10 +151,10 @@ def test_a_wait_is_a_request():
     from muster import events
 
     assert has("decisions", "WAIT", "OPENED", "wait", "waits") == ["WAIT", "OPENED", "wait", "waits"]
-    assert list(inspect.signature(events.open_wait).parameters) == ["link", "detail", "key", "opened", "ask", "bridged"]
+    assert list(inspect.signature(events.open_wait).parameters) == ["link", "detail", "key", "opened", "ask"]
     assert list(inspect.signature(events.close_wait).parameters) == ["run_card", "event"]
-    assert has("events", "STALE_CLAIM") == [] and has("events", "copy_wait") == ["copy_wait"]
-    assert "decisions.wait(card)" in source("events", "moved") and "wait_card" not in source("events", "moved")
+    assert has("events", "STALE_CLAIM", "copy_wait", "drop_card") == [] and has("adhoc", "wait_copy") == []
+    assert "decisions.wait(card)" in source("events", "moved") and '"card"' not in source("events", "moved")
     assert "O_EXCL" not in source("events", "open_wait")  # no claim by a file: the request is the claim
     assert "decisions.WAIT" in source("inbox", "answer") and "decisions.WAIT" in source("cleanup", "owner_free")
     assert '"close_wait"' in source("cleanup", "retired")

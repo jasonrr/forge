@@ -43,7 +43,7 @@ PR = {"url": "https://github.com/o/r/pull/7", "state": "OPEN", "headRefOid": "ab
 @pytest.fixture
 def board(tmp_path, monkeypatch):
     """hermes, git, gh and herdr as the run sees them; hermes moves follow tests/test_kanban_contract.py."""
-    state = {"cards": {}, "blocks": {}, "keys": {}, "calls": [], "fail": {}, "down": False, "head": "abc", "dirty": "", "prs": [], "gh_fail": 0, "agent": "working", "agent_seq": 1,
+    state = {"cards": {}, "blocks": {}, "keys": {}, "calls": [], "head": "abc", "dirty": "", "prs": [], "gh_fail": 0, "agent": "working", "agent_seq": 1,
              "created_at": {}, "kinds": {}, "comments": {}, "bodies": {}}
     monkeypatch.setattr(launcher, "block_kind", lambda card: state["kinds"].get(card))
 
@@ -80,11 +80,6 @@ def board(tmp_path, monkeypatch):
                                                     "state_change_seq": state["agent_seq"]}}})
         assert argv[:4] == ["hermes", "kanban", "--board", "muster"], argv
         verb, cards = argv[4], state["cards"]
-        if state["down"]:
-            raise core.CommandError("hermes kanban --board: exit 1\ndatabase is locked")
-        if state["fail"].get(verb):
-            state["fail"][verb] -= 1
-            raise core.CommandError(f"hermes kanban --board: exit 1\n{verb} failed")
         if verb == "show":  # as the real CLI (test_kanban_contract): the body and every comment, whole
             return json.dumps({"task": {"id": argv[5], "status": cards[argv[5]], "body": state["bodies"].get(argv[5])},
                                "comments": [{"author": "default", "body": b} for b in state["comments"].get(argv[5], [])]})
@@ -154,20 +149,15 @@ def calls(state, verb):
     return [c for c in state["calls"] if c[:2] == ["hermes", "kanban"] and c[4] == verb]
 
 
-def block_text(state, card):
-    return next(c[-1] for c in calls(state, "block") if c[-2] == card)
-
-
 def files(run_dir, box):
     return sorted(p.name for p in (run_dir / box).glob("*.json"))
 
 
-def test_blocked_an_ask_opens_one_wait_card(board, run1, monkeypatch, capsys):
+def test_blocked_an_ask_opens_one_wait(board, run1, monkeypatch, capsys):
     told(monkeypatch, "notification", message="Claude needs your permission")
-    assert board["cards"] == {CARD: "ready", "t_wait1": "blocked"}
-    assert block_text(board, "t_wait1") == "Claude needs your permission"
-    body = calls(board, "create")[0]
-    assert "| branch fix/x |" in body[body.index("--body") + 1] and core.PROVENANCE in body[body.index("--body") + 1]
+    assert stored.waits(CARD) == ["open"]
+    assert decisions.wait(CARD)["detail"] == "Claude needs your permission"
+    assert board["cards"] == {CARD: "ready"} and calls(board, "create") == []  # the request alone
     assert files(run1, "outbox") == []
     assert capsys.readouterr().out == ""
 
@@ -176,7 +166,7 @@ def test_a_turn_end_without_a_pull_request_is_not_success_and_pages_no_one(board
     """A turn also ends while background work runs (issue #15): only the flush's idle page follows."""
     told(monkeypatch, "stop", last_assistant_message="I think I am done.")
     assert states.stored(CARD)["name"] == "working" and states.blocked(CARD) is None
-    assert calls(board, "create") == [] and files(run1, "outbox") == []
+    assert stored.waits(CARD) == [] and files(run1, "outbox") == []
 
 
 @pytest.mark.parametrize("change", [
@@ -196,7 +186,7 @@ def test_a_verified_pr_finishes_the_run_and_closes_its_wait(board, run1, monkeyp
     board["prs"] = [PR]
     told(monkeypatch, "stop")
     assert states.stored(CARD)["name"] == "finished" and states.blocked(CARD) is None
-    assert board["cards"]["t_wait1"] == "archived" and decisions.wait(CARD) is None
+    assert stored.waits(CARD) == ["done"]
 
 
 @pytest.mark.parametrize("state", ["OPEN", "MERGED"])
@@ -247,13 +237,12 @@ def test_unknown_fails_closed_and_is_retried(board, run1, monkeypatch):
     assert states.stored(CARD)["name"] == "finished"
 
 
-def test_crash_restart_a_saved_event_survives_a_kanban_outage(board, run1, monkeypatch):
-    board["down"] = True
+def test_crash_restart_a_saved_event_survives_a_wait_that_cannot_be_written(board, run1, monkeypatch):
+    stored.break_waits(monkeypatch, 1)
     told(monkeypatch, "notification", message="Claude needs your permission")
-    assert len(files(run1, "outbox")) == 1 and board["cards"] == {CARD: "ready"}
-    board["down"] = False
+    assert len(files(run1, "outbox")) == 1 and stored.waits(CARD) == []
     runs.drain(CARD)  # a fresh process: everything it needs is on disk
-    assert board["cards"]["t_wait1"] == "blocked" and files(run1, "outbox") == []
+    assert stored.waits(CARD) == ["open"] and files(run1, "outbox") == []
 
 
 def test_a_prompt_with_nothing_open_writes_nothing(board, run1, monkeypatch):
@@ -264,8 +253,7 @@ def test_a_prompt_with_nothing_open_writes_nothing(board, run1, monkeypatch):
 def test_a_prompt_closes_the_open_wait_silently(board, run1, monkeypatch):
     told(monkeypatch, "notification", message="Claude needs your permission")
     told(monkeypatch, "prompt")
-    assert board["cards"]["t_wait1"] == "archived" and decisions.wait(CARD) is None
-    assert board["blocks"] == {"t_wait1": 1}
+    assert stored.waits(CARD) == ["done"]
 
 
 def test_session_end_without_a_pr_blocks_the_run_once_and_clear_does_nothing(board, run1, monkeypatch):
@@ -275,13 +263,7 @@ def test_session_end_without_a_pr_blocks_the_run_once_and_clear_does_nothing(boa
     told(monkeypatch, "session-end", reason="logout")
     told(monkeypatch, "session-end", reason="logout")
     assert states.blocked(CARD) == {"kind": "needs_input", "text": "The agent's session ended without a finished pull request: there is no open pull request yet."}
-    assert states.stored(CARD)["count"] == 1 and board["cards"]["t_wait1"] == "archived"
-
-
-def test_a_wait_left_without_its_card_by_a_killed_hook_gets_it_with_the_next_wait(board, run1, monkeypatch):
-    stored.wait(CARD)  # made, then killed before its card was posted
-    told(monkeypatch, "notification", message="Claude needs your permission")
-    assert board["cards"]["t_wait1"] == "blocked" and decisions.wait(CARD)["card"] == "t_wait1"
+    assert states.stored(CARD)["count"] == 1 and stored.waits(CARD) == ["done"]
 
 
 def test_the_hook_never_raises_or_prints(board, run1, monkeypatch, capsys):
@@ -298,18 +280,18 @@ def test_a_held_lock_leaves_the_event_for_the_flush(board, run1, monkeypatch):
     with open(run1 / "lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         assert fire(monkeypatch, "notification", message="m") == 0
-    assert len(files(run1, "outbox")) == 1 and calls(board, "create") == []
+    assert len(files(run1, "outbox")) == 1 and stored.waits(CARD) == []
     runs.flush()
-    assert board["cards"]["t_wait1"] == "blocked" and files(run1, "outbox") == []
+    assert stored.waits(CARD) == ["open"] and files(run1, "outbox") == []
 
 
 def test_a_prompt_behind_an_undelivered_wait_is_delivered_after_it(board, run1, monkeypatch):
-    board["fail"]["create"] = 2
+    stored.break_waits(monkeypatch, 2)
     told(monkeypatch, "notification", message="Claude needs your permission")
     told(monkeypatch, "prompt")  # the wait fails again: the prompt waits behind it, not run first
-    assert len(files(run1, "outbox")) == 2 and board["cards"] == {CARD: "ready"}
+    assert len(files(run1, "outbox")) == 2 and stored.waits(CARD) == []
     runs.drain(CARD)
-    assert board["cards"]["t_wait1"] == "archived" and decisions.wait(CARD) is None
+    assert stored.waits(CARD) == ["done"]
     assert files(run1, "outbox") == []
 
 
@@ -335,13 +317,13 @@ def test_an_idle_pane_without_a_pr_pages_once_after_ten_minutes(board, run1, mon
     idle.write_text(json.dumps(json.loads(idle.read_text()) | {"since": int(time.time()) - 11 * 60}))
     runs.flush()
     runs.flush()
-    assert board["cards"] == {CARD: "ready", "t_wait1": "blocked"} and board["blocks"] == {"t_wait1": 1}
-    assert block_text(board, "t_wait1") == ("The agent has been idle for 10 minutes and is not finished: "
-                                            "there is no open pull request yet.")
+    assert stored.waits(CARD) == ["open"]
+    assert decisions.wait(CARD)["detail"] == ("The agent has been idle for 10 minutes and is not finished: "
+                                              "there is no open pull request yet.")
     told(monkeypatch, "prompt", prompt="ok")  # the human closed the page; the agent is still idle: it is not paged again
     runs.flush()
     runs.flush()
-    assert board["cards"] == {CARD: "ready", "t_wait1": "archived"} and board["blocks"] == {"t_wait1": 1}
+    assert stored.waits(CARD) == ["done"]
 
 
 def test_an_agent_that_moves_restarts_the_idle_clock(board, run1):
@@ -351,7 +333,7 @@ def test_an_agent_that_moves_restarts_the_idle_clock(board, run1):
     idle.write_text(json.dumps(json.loads(idle.read_text()) | {"since": int(time.time()) - 11 * 60}))
     board["agent_seq"] = 2  # it worked and went idle again between flushes
     runs.flush()
-    assert calls(board, "block") == [] and json.loads(idle.read_text())["seq"] == 2
+    assert stored.waits(CARD) == [] and json.loads(idle.read_text())["seq"] == 2
     board["agent"] = "working"
     runs.flush()
     assert not idle.exists()
@@ -365,7 +347,7 @@ def test_an_old_pull_request_of_a_reused_branch_name_does_not_hold_the_idle_page
     idle.write_text(json.dumps(json.loads(idle.read_text()) | {"since": int(time.time()) - 11 * 60}))
     runs.flush()
     runs.flush()
-    assert board["cards"] == {CARD: "ready", "t_wait1": "blocked"} and board["blocks"] == {"t_wait1": 1}
+    assert stored.waits(CARD) == ["open"]
 
 
 def test_an_archived_runs_ended_pull_request_keeps_its_revision_clock(board, run1):
@@ -389,8 +371,8 @@ def test_missed_callback_a_dialog_opens_a_wait(board, run1):
     board["agent"] = "blocked"
     runs.flush()
     runs.flush()
-    assert board["blocks"] == {"t_wait1": 1}
-    assert block_text(board, "t_wait1") == "The agent is waiting on a dialog."
+    assert stored.waits(CARD) == ["open"]
+    assert decisions.wait(CARD)["detail"] == "The agent is waiting on a dialog."
 
 
 @pytest.mark.parametrize("setup", ["working", "open-wait", "herdr-down", "not-launched", "run-blocked"])
@@ -412,7 +394,7 @@ def test_nothing_is_enqueued_when_there_is_nothing_to_catch(board, run1, setup):
     runs.flush()
     reads = [c for c in board["calls"] if c[:1] == ["gh"]]  # an open wait's pull request is read (adhoc.end_wait)
     assert files(run1, "outbox") == [] and len(reads) == (setup == "open-wait")
-    assert calls(board, "create") == []
+    assert stored.waits(CARD) == (["open"] if setup == "open-wait" else [])
 
 
 def test_flush_retries_a_failed_event(board, run1, monkeypatch):
@@ -670,7 +652,7 @@ def test_an_unverifiable_stop_does_not_hold_up_a_later_ask(board, run1, monkeypa
     board["gh_fail"] = 99
     told(monkeypatch, "stop")
     told(monkeypatch, "notification", message="Claude needs your permission")
-    assert board["cards"]["t_wait1"] == "blocked"
+    assert stored.waits(CARD) == ["open"]
     assert [json.loads(p.read_text())["event"] for p in (run1 / "outbox").glob("*.json")] == ["stop"]
 
 
@@ -702,7 +684,7 @@ def test_reconcile_reads_the_kind_from_the_run_record(board, run1, monkeypatch, 
 
 
 def test_queued_prompts_collapse_to_one(board, run1, monkeypatch):
-    board["down"] = True
+    stored.break_waits(monkeypatch, 99)
     told(monkeypatch, "notification", message="m")
     for _ in range(5):
         told(monkeypatch, "prompt")
@@ -834,7 +816,7 @@ def test_an_unreadable_outbox_entry_is_dropped_and_the_next_is_delivered(board, 
     (run1 / "outbox" / "1-notification.json").write_text(raw)
     runs.enqueue(CARD, "notification", "Which repo?")
     runs.flush()
-    assert board["cards"]["t_wait1"] == "blocked" and files(run1, "outbox") == []
+    assert stored.waits(CARD) == ["open"] and files(run1, "outbox") == []
     assert "1-notification.json: unreadable, dropped" in runs.log_path().read_text()
 
 
@@ -919,7 +901,7 @@ def test_an_approval_request_of_a_run_is_denied(board, run1, monkeypatch, capsys
          tool_input={"questions": [{"question": "Approve?", "header": "Approval", "options": []}]})
     decision = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
     assert decision["permissionDecision"] == "deny" and decision["permissionDecisionReason"] == events.NO_APPROVAL
-    assert "t_wait1" not in board["cards"] and files(run1, "outbox") == []
+    assert stored.waits(CARD) == [] and files(run1, "outbox") == []
 
 
 # -- re-review after a send-back (#17 task 7) ------------------------------------------------------
@@ -949,10 +931,6 @@ def revised(board, run1, tmp_path):
     return board
 
 
-def wait_cards(board):
-    return {c: s for c, s in board["cards"].items() if c != CARD}
-
-
 def review_due():
     """The review that is due (run.json "review_due")."""
     return runs.load(CARD).get("review_due")
@@ -961,7 +939,7 @@ def review_due():
 def test_a_revised_pull_request_after_a_send_back_is_due_for_a_re_review(revised, monkeypatch):
     open_build = decisions.create("build", CARD, head="old")["id"]
     told(monkeypatch, "stop")
-    assert review_due() == {"head": "abc", "cycle": None} and wait_cards(revised) == {}
+    assert review_due() == {"head": "abc", "cycle": None} and stored.waits(CARD) == []
     assert states.stored(CARD)["name"] == "finished" and states.blocked(CARD) is None
     assert decisions.load(open_build)["status"] == "stale"
     assert runs.pending(CARD) == []
@@ -1001,13 +979,13 @@ def test_no_send_back_means_no_review(board, run1, monkeypatch):
     board["prs"] = [PR]
     decisions.create("feedback", CARD, head="old")  # offered, never sent
     told(monkeypatch, "stop")
-    assert review_due() is None and calls(board, "create") == []
+    assert review_due() is None and stored.waits(CARD) == []
 
 
 def test_the_head_that_was_reviewed_is_not_a_revision(revised, monkeypatch):
     sent_back(CARD, "abc")
     told(monkeypatch, "stop")
-    assert review_due() is None and calls(revised, "create") == []
+    assert review_due() is None and stored.waits(CARD) == []
 
 
 @pytest.mark.parametrize("fault", ["dirty", "unpushed", "draft"])
@@ -1019,7 +997,7 @@ def test_unfinished_work_is_not_ready_and_a_stop_only_logs_it(revised, monkeypat
     else:
         revised["prs"] = [{**PR, "isDraft": True}]
     told(monkeypatch, "stop")
-    assert review_due() is None and calls(revised, "create") == [] and states.stored(CARD)["name"] == "revising"
+    assert review_due() is None and stored.waits(CARD) == [] and states.stored(CARD)["name"] == "revising"
     assert "the revision is not published and verified yet" in runs.log_path().read_text()
 
 
@@ -1027,7 +1005,7 @@ def test_a_missing_worktree_is_logged_and_nothing_is_made(revised, monkeypatch, 
     core.save_json(runs.run_dir(CARD) / "run.json", {**RUN, "worktree": str(tmp_path / "gone")})
     stored.put(CARD, "revising")
     told(monkeypatch, "stop")
-    assert review_due() is None and calls(revised, "create") == [] and "worktree gone" in runs.log_path().read_text()
+    assert review_due() is None and stored.waits(CARD) == [] and "worktree gone" in runs.log_path().read_text()
 
 
 def test_a_stale_build_request_cannot_merge(revised, monkeypatch):
@@ -1077,27 +1055,27 @@ def flag(on):
 def test_a_logged_out_run_is_blocked_with_the_multiplexers_reason_on_the_second_flush_and_unblocked_after(board, run1):
     board["agent"] = "blocked"
     runs.flush()
-    assert calls(board, "create") == [] and runs.load(CARD)["multiplexer_blocked"] == "seen"  # one sighting: a late hook may still come
+    assert stored.waits(CARD) == [] and runs.load(CARD)["multiplexer_blocked"] == "seen"  # one sighting: a late hook may still come
     runs.flush()
-    assert board["cards"] == {CARD: "ready", "t_wait1": "blocked"}
-    assert block_text(board, "t_wait1") == "The agent is waiting on a dialog."
+    assert stored.waits(CARD) == ["open"]
+    assert decisions.wait(CARD)["detail"] == "The agent is waiting on a dialog."
     assert runs.load(CARD)["multiplexer_blocked"] is True
     runs.flush()
-    assert board["blocks"] == {"t_wait1": 1}  # still blocked: reported once
+    assert stored.waits(CARD) == ["open"]  # still blocked: reported once
     board["agent"] = "working"
     runs.flush()
-    assert board["cards"] == {CARD: "ready", "t_wait1": "archived"}
+    assert stored.waits(CARD) == ["done"]
     assert runs.load(CARD)["multiplexer_blocked"] is False and decisions.wait(CARD) is None
 
 
 @pytest.mark.parametrize("after", [None, {"agent_status": "error"}])
-def test_a_gone_pane_or_an_unknown_status_is_no_news_the_block_card_stays(board, run1, after):
+def test_a_gone_pane_or_an_unknown_status_is_no_news_the_wait_stays(board, run1, after):
     board["agent"] = "blocked"
     runs.flush()
     runs.flush()
     runs.multiplexer_block(CARD, after, runs.load(CARD)["multiplexer_blocked"], flag)
     runs.multiplexer_block(CARD, after, runs.load(CARD)["multiplexer_blocked"], flag)
-    assert board["cards"]["t_wait1"] == "blocked" and calls(board, "archive") == []
+    assert stored.waits(CARD) == ["open"]
     assert runs.load(CARD)["multiplexer_blocked"] is True
 
 
@@ -1114,31 +1092,32 @@ def test_the_flush_carries_a_marker(board, run1):
     board["cards"]["t_wait9"] = "blocked"
     stored.put(CARD, "asking")
     runs.flush()
-    assert decisions.wait(CARD)["card"] == "t_wait9" and not (runs.run_dir(CARD) / "muster-wait").exists()
+    assert stored.waits(CARD) == ["open"] and board["cards"]["t_wait9"] == "blocked" and not (runs.run_dir(CARD) / "muster-wait").exists()
 
 
-def test_a_hook_one_flush_late_opens_its_own_card_and_the_sighting_is_dropped(board, run1, monkeypatch):
+def test_a_hook_one_flush_late_opens_its_own_wait_and_the_sighting_is_dropped(board, run1, monkeypatch):
     board["agent"] = "blocked"
     runs.flush()
     told(monkeypatch, "notification", message="Which file?")  # the hook's own wait, with its question
     runs.flush()
     runs.flush()
-    assert len(calls(board, "create")) == 1 and block_text(board, "t_wait1") == "Which file?"
-    assert board["cards"]["t_wait1"] == "blocked" and runs.load(CARD)["multiplexer_blocked"] is False
+    assert stored.waits(CARD) == ["open"] and decisions.wait(CARD)["detail"] == "Which file?"
+    assert runs.load(CARD)["multiplexer_blocked"] is False
 
 
 def test_a_block_the_human_closed_while_the_multiplexer_still_shows_it_is_not_paged_again(board, run1, monkeypatch):
     board["agent"] = "blocked"
     runs.flush()
     runs.flush()
-    told(monkeypatch, "prompt", prompt="ok")  # the human typed: the prompt hook archived it
-    assert board["cards"]["t_wait1"] == "archived"
+    told(monkeypatch, "prompt", prompt="ok")  # the human typed: the prompt hook closed it
+    assert stored.waits(CARD) == ["done"]
     runs.flush()
     runs.flush()
-    assert len(calls(board, "create")) == 1 and runs.load(CARD)["multiplexer_blocked"] is True
+    assert stored.waits(CARD) == ["done"] and runs.load(CARD)["multiplexer_blocked"] is True
     board["agent"] = "working"
     runs.flush()
-    assert runs.load(CARD)["multiplexer_blocked"] is False and runs.pending(CARD) == [] and len(calls(board, "create")) == 1
+    assert runs.load(CARD)["multiplexer_blocked"] is False and runs.pending(CARD) == []
+    assert stored.waits(CARD) == ["done"]
 
 
 def test_the_multiplexers_reason_is_one_capped_displayed_line_without_a_doubled_stop(board, run1, monkeypatch):
@@ -1146,7 +1125,7 @@ def test_the_multiplexers_reason_is_one_capped_displayed_line_without_a_doubled_
     agent = {"agent_status": "blocked", "reason": "auth: Login expired.\n\nRun /login " + "x" * 400 + "."}
     runs.multiplexer_block(CARD, agent, "seen", flag)
     runs.drain(CARD)
-    text = block_text(board, "t_wait1")
+    text = decisions.wait(CARD)["detail"]
     assert text.startswith("The agent is blocked: <auth: Login expired. Run /login x") and "\n" not in text
     assert text.endswith(">.") and len(text) < 340
 
@@ -1159,19 +1138,19 @@ def test_a_block_a_hook_reported_is_not_reported_twice_nor_closed_by_the_multipl
     runs.flush()
     board["agent"] = "idle"
     runs.flush()
-    assert calls(board, "create") == [] and calls(board, "archive") == [] and board["cards"]["t_wait9"] == "blocked"
+    assert stored.waits(CARD) == ["open"] and board["cards"]["t_wait9"] == "blocked"
 
 
 def test_an_adhoc_runs_multiplexer_block_closes_its_own_wait_when_the_agent_leaves_blocked(board, run1):
     board["agent"] = "blocked"
     runs.flush()
     runs.flush()
-    assert board["blocks"] == {"t_wait1": 1} and runs.load(CARD)["multiplexer_blocked"] is True
+    assert stored.waits(CARD) == ["open"] and runs.load(CARD)["multiplexer_blocked"] is True
     runs.flush()
-    assert board["blocks"] == {"t_wait1": 1}
+    assert stored.waits(CARD) == ["open"]
     board["agent"] = "working"
     runs.flush()
-    assert board["cards"]["t_wait1"] == "archived" and runs.load(CARD)["multiplexer_blocked"] is False
+    assert stored.waits(CARD) == ["done"] and runs.load(CARD)["multiplexer_blocked"] is False
 
 
 def test_standalone_a_logged_out_run_shows_under_blocked_in_decisions_list(standalone_home, tmp_path, monkeypatch,
@@ -1210,12 +1189,12 @@ def test_an_ask_by_shell_keeps_its_wait_open_until_the_answer_is_typed(board, ru
     core.save_json(run1 / "run.json", {**RUN, "launch": {"kind": kind}})
     stored.put(CARD, "working")
     told(monkeypatch, "notification", raw="Which file name?\n")  # plain text, as an ask command sends it
-    assert block_text(board, "t_wait1").startswith("Which file name?")
+    assert decisions.wait(CARD)["detail"].startswith("Which file name?")
     told(monkeypatch, "prompt", hook_event_name="PostToolUse", tool_name="Bash", tool_input={"command": command})
-    assert board["cards"]["t_wait1"] == ("blocked" if kept else "archived")  # a Claude run's tool results are not dropped
+    assert stored.waits(CARD) == ["open" if kept else "done"]  # a Claude run's tool results are not dropped
     if kept:
         told(monkeypatch, "prompt", hook_event_name="UserPromptSubmit", prompt="Use hello.txt", session_id="s1")
-        assert board["cards"]["t_wait1"] == "archived"
+        assert stored.waits(CARD) == ["done"]
 
 
 def test_flush_runs_the_release_pass_once_after_the_runs(board, monkeypatch):
@@ -1505,7 +1484,7 @@ def test_a_forged_prompt_file_leaves_the_pipelines_stop_question_open(board, mon
 
 
 @pytest.mark.parametrize("kind", ["pi", "omp"])
-def test_a_prompt_file_after_a_walled_roles_own_wait_card_closes_it(board, kind):
+def test_a_prompt_file_after_a_walled_roles_own_wait_closes_it(board, kind):
     d = walled_run(kind)
     board["cards"].update(t_walled="ready", t_wait1="blocked")
     stored.put("t_walled", "asking")
@@ -1513,7 +1492,7 @@ def test_a_prompt_file_after_a_walled_roles_own_wait_card_closes_it(board, kind)
     event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "I logged in, go on"})
     events.drain(d)
     runs.drain("t_walled")  # a role's events are saved by the hook and delivered by the flush
-    assert board["cards"]["t_wait1"] == "archived" and decisions.wait("t_walled") is None
+    assert stored.waits("t_walled") == ["done"] and board["cards"]["t_wait1"] == "blocked"  # an older muster's card: left alone
 
 
 PULLS_RUN = {"card": "t_v", "repo": "o/r", "branch": "feat/x", "base": "main", "worktree": "/wt", "tree_git_dir": "/git"}

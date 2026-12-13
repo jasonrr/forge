@@ -143,17 +143,16 @@ def merge_request(card, args, n):
 @effect("checked")
 def open_wait(card, args, n):
     """The run's wait, as events.open_wait makes one: "detail", "key" (default <card>:pipeline:<the steps record's
-    request>), "opened" (what opened it, a word of decisions.OPENED; default "step"), "ask" (the agent's questions) and
-    "bridged". A wait card that fails to post is logged: the wait stands (events.moved checks that it does), and the
-    next open of the run finishes its card."""
+    request>), "opened" (what opened it, a word of decisions.OPENED; default "step") and "ask" (the agent's questions). A
+    wait that fails to open is logged: events.moved checks that the run has one, and the entry stays."""
     from . import adhoc, events, pipeline, runs  # lazy: see the module docstring
 
     key = args.get("key") or f"{card}:pipeline:{pipeline.load(card)['request']}"
     try:
         events.open_wait(adhoc.as_link(runs.load(card)), detail=args.get("detail"), key=key,
-                         opened=args.get("opened") or "step", ask=args.get("ask"), bridged=bool(args.get("bridged")))
+                         opened=args.get("opened") or "step", ask=args.get("ask"))
     except runs.ERRORS as error:
-        runs.log(f"{card} move {n}: the wait card is not posted: {error}")
+        runs.log(f"{card} move {n}: the wait is not opened: {error}")
 
 
 @effect("checked")

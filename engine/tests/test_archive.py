@@ -49,23 +49,17 @@ def role_run(name="working", **record):
     return run
 
 
-def with_wait(run):
-    wait = card()
-    stored.wait(run, copy=wait)
-    return wait
-
-
 def archive(*argv):
     return cli.standalone(["archive", *argv])
 
 
 def test_archive_ends_a_role_run(mux, capsys):
     run = role_run()
-    wait = with_wait(run)
+    stored.wait(run)
     assert archive(run) == 0
     assert json.loads(capsys.readouterr().out) == {"card": run, "state": "gone"}
     assert states.stored(run)["name"] == "gone" and states.standing(run) == "gone"
-    assert status(run) == "archived" and status(wait) == "archived"
+    assert status(run) == "archived" and stored.waits(run) == ["done"]
     assert mux.closed == [PANE]
 
 

@@ -92,7 +92,7 @@ def test_a_root_cause_opens_one_request_and_never_a_second(bug):
     assert req["questions"][0]["header"] == "Root cause" and req["choices"] == [["Fix it", "Leave it"]]
     assert CAUSE in req["questions"][0]["text"]
     assert (runs.run_dir(p["card"]) / "root-cause.md").read_text() == CAUSE
-    assert p["waits"][-1]["bridged"] is True
+    assert stored.waits(p["card"]) == ["open"]
 
 
 def test_a_secret_or_a_link_in_the_report_is_not_shown(bug, tmp_path):
@@ -267,8 +267,8 @@ def test_a_design_with_an_issue_is_not_given_its_text(issue):
 def test_a_run_tied_to_an_issue_pages_as_any_ad_hoc_run_does(issue, monkeypatch):
     """The run's "issue" key does not reach events and bridge: they read an "issue" as another kind of record."""
     p = issue
-    seen, real = [], events.copy_wait
-    monkeypatch.setattr(events, "copy_wait", lambda wait, link: (seen.append(link), real(wait, link)))
+    seen, real = [], events.open_wait
+    monkeypatch.setattr(events, "open_wait", lambda link, *a, **k: seen.append(link) or real(link, *a, **k))
     p["card"] = adhoc.launch_run(p["clone"]["path"], "fix/x", "Fix the crash", None, bug="It crashes.", issue=12)["card"]
     asked(p)
     assert seen and all("issue" not in link for link in seen)

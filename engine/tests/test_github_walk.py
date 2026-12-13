@@ -8,7 +8,7 @@ wires it). Then the flush runs twice: runs.flush, then inbox.sweep (the requests
 - the state the table gives (muster/states.py STATES and MOVES, docs/decisions/2026-12-07-one-run-state.md);
 - that the records fit the stored state (states.fits), with no problem a day later either when the table says nobody acts (no false stuck notice);
 - the engine's answer for who acts (progress.who_acts, as test_state_walk.says): the table's actor for that state,
-  and never the human with nothing to tap (no open request and no wait card).
+  and never the human with nothing to tap (no open request and no wait).
 
 A pull request that ended (merged or closed) leaves nothing for anyone to review: the table's answer is finished with
 nobody to act ("a pull request merged by hand that cleanup resolved", the finished row). The exception is a recommended
@@ -237,7 +237,7 @@ PROBES = [
     probe("recommended", unknown_then_clean, "recommended", {"human"}),
     probe("revising", merged_by_hand, "merged", NOBODY),
     probe("revising-blocked", merged_by_hand, "finished", NOBODY,
-          "issue #397: after the pull request ended the wait card closes, the run still reads asking, and nothing asks "
+          "issue #397: after the pull request ended the wait closes, the run still reads asking, and nothing asks "
           "the human"),
     probe("recommended", merged_inside_the_merge_call, "merged", {"cleanup"}),
     probe("merged", new_pull_request_after_merge, "merged", {"cleanup"}),

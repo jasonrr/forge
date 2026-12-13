@@ -429,7 +429,7 @@ def test_a_stop_after_complete_still_opens_the_wait_card(yb, monkeypatch):
             raise RuntimeError("muster died")
         return real(*a, **kw)
     monkeypatch.setattr(pipeline.events, "open_wait", open_wait)
-    advance(yb)  # the move to finished fails at its wait card, after the run card completed
+    advance(yb)  # the move to finished fails at its wait, after the block is cleared
     assert state(yb)["step"] == "build" and runs.load(yb["card"])["state"]["next"]["done"] == ["set_card", "close_wait",
                                                                                                 "touch"]
     advance(yb)

@@ -10,6 +10,7 @@ import muster.cleanup as cleanup
 import muster.core as core
 import muster.decisions as decisions
 import muster.inbox as inbox
+import muster.launcher as launcher
 import muster.progress as progress
 import muster.runs as runs
 import muster.sendback as sendback
@@ -237,15 +238,22 @@ def test_a_stalled_revision_that_asks_ends_at_its_new_commit(ship, tmp_path, mon
     assert sendback.state(progress.mtimes(ship["card"])) is None and listed(ship["card"]) == ["h2"]
 
 
-@pytest.mark.parametrize("verb", ["show", "archive"])
-def test_a_stalled_question_the_board_does_not_close_is_tried_again(ship, tmp_path, monkeypatch, verb):
-    """The board fails while the question is read (show) or closed (archive): rereview says why and raises nothing, and
-    the next flush ends the revision."""
+def test_a_stalled_question_that_does_not_close_is_tried_again(ship, tmp_path, monkeypatch):
+    """The run's lock is busy when the question is closed: rereview says why and raises nothing, and the next flush ends
+    the revision."""
     heads = stalled_and_asked(ship, tmp_path, monkeypatch)
     heads[0] = "h2"
     ship["verify"] += [({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None)] * 2
-    ship["board"]["fail"][verb] = 1
+    real, raised = states.move, []
+
+    def busy_once(card, *a, **k):
+        if not raised:
+            raised.append(card)
+            raise launcher.LaunchFailure("busy", "another launch or recover of this card is running")
+        return real(card, *a, **k)
+    monkeypatch.setattr(states, "move", busy_once)
     card, why = decisions.rereview(ship["card"], run(ship))
+    assert raised == [ship["card"]]
     assert card is None and why.startswith(decisions.BUSY_RUN)
     assert states.stored(ship["card"])["name"] == "asking" and listed(ship["card"]) == []
     states.settle(ship["card"])  # the next flush: a saved move first, then the look at the revision

@@ -1684,7 +1684,7 @@ def ask_root_cause(run, state):
             args = {"patch": {"request": req["id"]}}
             names, quiet = ["save_step"], bool(req.get("holder")) or req["status"] == "answered"
         args["patch"] = {**args.get("patch", {}), "why": "the root cause is ready to read"}
-        move(run, state, "asking", {**args, "detail": wait_detail(run, state), "bridged": True},
+        move(run, state, "asking", {**args, "detail": wait_detail(run, state)},
              names + ([] if quiet else ["open_wait"]))
         state.update(load(card))  # the request's id, which the move saved
         if not state["request"]:
@@ -1990,7 +1990,7 @@ def stop(run, state, why, code=None, unpushed=False):
     else:
         args, names, holder = {"patch": {"request": req["id"]}}, ["save_step"], bool(req.get("holder"))
     args["patch"].update(why=why, code=code, unpushed=unpushed)
-    move(run, state, "asking", {**args, "detail": wait_detail(run, state), "bridged": True},
+    move(run, state, "asking", {**args, "detail": wait_detail(run, state)},
          names + ([] if holder else ["open_wait"]))
     state.update(load(card))  # the request's id, which the move saved
     if state["request"] and holder and not orchestrated(run, state, decisions.load(state["request"]), klass):
@@ -1998,20 +1998,19 @@ def stop(run, state, why, code=None, unpushed=False):
 
 
 def page(run, state):
-    """The wait card for the open request. Idempotent by key, so a page a failure or a crash cut is retried."""
+    """The wait for the open request. Idempotent by key, so a page a failure or a crash cut is retried."""
     card = run["card"]
     with contextlib.suppress(FileNotFoundError):
         if decisions.load(state["request"]).get("holder"):
             return  # the orchestrator holds it
-    try:  # bridged: when muster shows the question itself, the wait card is not a second notice of it
-        events.open_wait(adhoc.as_link(run), wait_detail(run, state), f"{card}:pipeline:{state['request']}", "step",
-                         bridged=True)
+    try:
+        events.open_wait(adhoc.as_link(run), wait_detail(run, state), f"{card}:pipeline:{state['request']}", "step")
     except runs.ERRORS as error:  # the request is saved and stands
-        runs.log(f"{card} pipeline: no wait card: {error}")
+        runs.log(f"{card} pipeline: no wait: {error}")
 
 
 def wait_detail(run, state):
-    """The wait card's text for the run's question."""
+    """The wait's text for the run's question."""
     if state["step"] == "root-cause":
         return "The root cause is ready to read: fix it or leave it."
     return f"The pipeline stopped at {where(state)}: {reason(run, state['why'])}"
@@ -2209,7 +2208,7 @@ def retry(run, state):
 
 def answered(run, state, to="working", args=None, names=()):
     """The common ending of an answer, after the action's own saved changes and before goto or next_task, whose
-    crash windows advance repairs: the move out of asking, with names' effects, then the wait card closed and the
+    crash windows advance repairs: the move out of asking, with names' effects, then the wait closed and the
     answer's keys cleared (with args["patch"])."""
     args = {**(args or {}), "event": "pipeline"}
     args["patch"] = {**dict.fromkeys(("request", "why", "code", "decision", "by")), **args.get("patch", {})}
@@ -2560,7 +2559,7 @@ def build_merge(run, state, ans):
             return
     if not merged and decisions.load(req["id"])["status"] not in decisions.TERMINAL:
         return  # still under way (unconfirmed, or cut mid-merge): it may yet merge
-    # Not merged: decisions already left the human a fresh Build card (handed_back), so no wait card here.
+    # Not merged: decisions already left the human a fresh Build card (handed_back), so no wait here.
     build_done(run, state, None, ans, merged=merged, ask=False)
 
 
@@ -2610,7 +2609,7 @@ def send_back(run, state, ans):
 
 def build_done(run, state, why, ans=None, merged=False, ask=True):
     """The Build question is over: the orchestrator closes and the run is finished (merged, or open for the
-    coordinator's review as at auto). A question it did not settle (why) also opens a wait card with its
+    coordinator's review as at auto). A question it did not settle (why) also opens a wait with its
     lines, so the human is asked even with no coordinator running."""
     if not state.get("build_outcome"):  # saved first: a retry after a failed or cut step only finishes, never asks again
         log_answer(run, state.get("asking") or {"header": BUILD_HEADER}, ans,
@@ -2627,7 +2626,7 @@ def build_finish(run, state):
     why, ans = out["why"], out["ans"]
     close_orchestrator(run, state)
     args, names = adhoc.completion({"url": state["pr"], "state": "MERGED" if out["merged"] else "OPEN"})
-    if why and out["ask"]:  # a wait card that fails to open is logged: the comment and the coordinator's review stand
+    if why and out["ask"]:  # a wait that fails to open is logged: the comment and the coordinator's review stand
         args.update(detail=orchestrator.lines(why, ans), key=f"{card}:pipeline:build", opened="build")
         names.append("open_wait")
     to, stored = "finished", (states.stored(card) or {}).get("name")

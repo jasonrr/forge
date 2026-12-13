@@ -241,7 +241,7 @@ def test_a_failing_check_after_the_fix_names_its_failure_line_and_its_whole_outp
 
 
 def test_a_long_failure_line_does_not_cut_off_the_path_of_the_whole_output(br, monkeypatch):
-    """The reason is capped again on its way to the question and the wait card: the cap must spare the path."""
+    """The reason is capped again on its way to the question and the wait: the cap must spare the path."""
     details, real = [], events.open_wait
 
     def wait(link, detail, *a, **kw):

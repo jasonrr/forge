@@ -23,7 +23,7 @@ import muster.states as states
 from tests import steps, stored
 from tests.test_outside_push import git
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import CARD, RUN, board, calls, clone  # noqa: F401 - fixtures
+from tests.test_runs import CARD, RUN, board, clone  # noqa: F401 - fixtures
 
 URL = "https://github.com/o/r/pull/7"
 NASTY = "a b's $x.txt"
@@ -342,9 +342,9 @@ def test_a_conflict_only_github_sees_is_merged_all_the_same(w):
     assert len(made()) == 1
 
 
-def cannot(w):
-    """The texts of the cards that say why a conflict waits."""
-    return [c[-1] for c in calls(w["board"], "block") if conflicts.CANNOT in c[-1]]
+def cannot():
+    """The texts of the waits that say why a conflict waits."""
+    return [r["detail"] for r in waits() if conflicts.CANNOT in r["detail"]]
 
 
 def waits(status=None):
@@ -355,10 +355,10 @@ def waits(status=None):
 def test_tell_says_once_per_head_and_closes_with_no_reason(w):
     run = runs.load(CARD)
     conflicts.tell(run, "PR #7", "b")
-    assert len(waits("open")) == 1 and len(cannot(w)) == 1
+    assert len(waits("open")) == 1 and len(cannot()) == 1
     first = waits("open")[0]["id"]
     conflicts.tell(run, "PR #7", "b, again")
-    assert [r["id"] for r in waits()] == [first] and len(cannot(w)) == 1  # the same head: said once
+    assert [r["id"] for r in waits()] == [first] and len(cannot()) == 1  # the same head: said once
     conflicts.tell(run, "PR #8", "c")
     assert [r["status"] for r in waits() if r["id"] == first] == ["done"]
     assert len(waits("open")) == 1 and waits("open")[0]["key"] == f"{CARD}:conflicts:PR #8"
@@ -371,12 +371,13 @@ def test_a_carried_conflict_is_not_told_again(w):
     conflicts.tell(run, "PR #7 at abc", "b")
     old = waits("open")[0]
     decisions.transition(old["id"], ("open",), "done")  # as the old code left it: only the card and its marker file
-    w["board"]["comments"][old["card"]] = [old["detail"]]
-    (runs.run_dir(CARD) / core.WAIT_KIND).write_text(old["card"])
+    w["board"]["cards"]["t_w"] = "blocked"
+    w["board"]["comments"]["t_w"] = [old["detail"]]
+    (runs.run_dir(CARD) / core.WAIT_KIND).write_text("t_w")
     events.carry_wait(CARD)
     carried = decisions.wait(CARD)
     conflicts.tell(run, "PR #7 at abc", "b")
-    assert decisions.wait(CARD) == carried and w["board"]["cards"][old["card"]] == "blocked" and len(cannot(w)) == 1
+    assert waits("open") == [carried] and len(waits()) == 2 and w["board"]["cards"]["t_w"] == "blocked"
 
 
 def test_tell_does_not_close_a_wait_another_kind_opened(w):
@@ -390,26 +391,26 @@ def test_a_conflict_that_waits_for_an_hour_is_told_once_with_its_cause(w, monkey
     (w["tree"] / "gone").write_text("edit")
     look()
     look()
-    assert cannot(w) == []
+    assert cannot() == []
     monkeypatch.setattr(conflicts, "PATIENCE", 0)
     agent["agent_status"] = "working"
     look()
-    assert cannot(w) == []  # a turn is no cause
+    assert cannot() == []  # a turn is no cause
     agent["agent_status"] = "idle"
     look()
     look()
-    [text] = cannot(w)
+    [text] = cannot()
     assert text.startswith(conflicts.CANNOT + "PR #7") and "has changes that are not committed" in text
     git(w["tree"], "checkout", "-q", "--", "gone")
     look()
     assert len(made()) == 1 and decisions.wait(CARD) is None
 
 
-def test_the_card_closes_when_the_human_leaves_the_pull_request_open(w, monkeypatch):
+def test_the_wait_closes_when_the_human_leaves_the_pull_request_open(w, monkeypatch):
     (w["tree"] / "gone").write_text("edit")
     monkeypatch.setattr(conflicts, "PATIENCE", 0)
     look()
-    assert len(cannot(w)) == 1
+    assert len(cannot()) == 1
     rid = decisions.create("build", CARD, head=w["head"])["id"]
     decisions.transition(rid, ("open",), "done", answer={"action": "nothing"})
     look()
@@ -428,10 +429,10 @@ def test_a_started_run_ends_the_hour(w):
 def test_a_failing_git_is_told_after_an_hour_too(w, monkeypatch):
     git(w["here"], "remote", "set-url", "origin", "/nonexistent")
     look()
-    assert cannot(w) == []
+    assert cannot() == []
     monkeypatch.setattr(conflicts, "PATIENCE", 0)
     look()
-    assert len(cannot(w)) == 1 and "/nonexistent" in cannot(w)[0]
+    assert len(cannot()) == 1 and "/nonexistent" in cannot()[0]
 
 
 def test_a_landing_that_waits_for_an_hour_is_told_and_lands_when_it_can(w, monkeypatch):
@@ -439,15 +440,15 @@ def test_a_landing_that_waits_for_an_hour_is_told_and_lands_when_it_can(w, monke
     (w["tree"] / "gone").write_text("edit")
     flushed(w, run)
     flushed(w, run)
-    assert cannot(w) == []
+    assert cannot() == []
     monkeypatch.setattr(conflicts, "PATIENCE", 0)
     flushed(w, run)
     flushed(w, run)
-    assert len(cannot(w)) == 1 and tip(w) == w["head"]
+    assert len(cannot()) == 1 and tip(w) == w["head"]
     w["pr"]["mergeable"] = "MERGEABLE"
-    look()  # GitHub's new answer does not close the card: the landing still waits, and would open it again
+    look()  # GitHub's new answer does not close the wait: the landing still waits, and would open it again
     flushed(w, run)
-    assert len(cannot(w)) == 1 and decisions.wait(CARD)
+    assert len(cannot()) == 1 and decisions.wait(CARD)
     git(w["tree"], "checkout", "-q", "--", "gone")
     flushed(w, run)
     assert tip(w) != w["head"] and landed(w, run)
@@ -535,11 +536,11 @@ def test_a_copy_that_could_not_be_saved_stays_until_the_next_try(w, monkeypatch)
     assert len([r for r in made() if w["board"]["cards"][r["card"]] == "ready"]) == 1
 
 
-def test_a_launch_that_fails_after_its_card_closes_the_older_card(w, monkeypatch):
+def test_a_launch_that_fails_after_its_card_closes_the_older_wait(w, monkeypatch):
     can = publish.can_push
     monkeypatch.setattr(publish, "can_push", lambda repo: False)
     look()
-    assert len(cannot(w)) == 1
+    assert len(cannot()) == 1
     monkeypatch.setattr(publish, "can_push", can)
     monkeypatch.setattr(pipeline, "begin", lambda *a: (_ for _ in ()).throw(core.CommandError("no multiplexer")))
     look()
@@ -554,17 +555,17 @@ def test_a_head_left_open_stays_and_one_sent_back_in_vain_does_not(w, action, ru
     assert len(made()) == runs_made
 
 
-def test_a_launch_that_is_refused_tells_the_human_once_and_its_card_closes_when_it_works(w, monkeypatch):
+def test_a_launch_that_is_refused_tells_the_human_once_and_its_wait_closes_when_it_works(w, monkeypatch):
     can = publish.can_push
     monkeypatch.setattr(publish, "can_push", lambda repo: False)
     look()
     look()
-    [block] = calls(w["board"], "block")
-    assert block[-1].startswith(conflicts.CANNOT + "PR #7") and "cannot push to o/r" in block[-1]
+    [text] = cannot()
+    assert text.startswith(conflicts.CANNOT + "PR #7") and "cannot push to o/r" in text
     assert made() == [] and git(w["here"], "branch", "--list", "chore/*") == ""
     monkeypatch.setattr(publish, "can_push", can)
     look()
-    assert len(made()) == 1 and w["board"]["cards"][block[-2]] == "archived"
+    assert len(made()) == 1 and [r["status"] for r in waits()] == ["done"]
 
 
 def test_the_flush_looks_at_a_closed_run_even_when_its_revision_look_fails(w, monkeypatch):

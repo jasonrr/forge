@@ -56,7 +56,8 @@ def test_a_standalone_run_needs_no_hermes(standalone_home, tmp_path, monkeypatch
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"message": "Claude needs your permission"})))
     assert adhoc.hook(argparse.Namespace(card=card, event="notification", url=None)) == 0
     assert runs.flush(argparse.Namespace()) in (0, None)  # it delivers what the hook saved
-    assert any(c["status"] == "blocked" for c in files_backend.cards(config.settings["board"]) if c["id"] != card)
+    assert decisions.wait(card)["detail"] == "Claude needs your permission"
+    assert [c["id"] for c in files_backend.cards(config.settings["board"])] == [card]  # no card beside the run's own
 
     req = decisions.create("question", card, tool={"name": "AskUserQuestion"}, proposal=None, wait=None,
                            run={"repo": "radicalcandorai", "pane": "p1", "kind": "adhoc", "branch": "feat/x"},

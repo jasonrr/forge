@@ -108,7 +108,7 @@ def blocked():
     """What is blocked and needs a person, from the records: a Sandboxed run (run.json "blocked"), an activation that is
     not verified (run.json "activation": a row with an id of its own and the run's id as run_card), and a start that
     failed before a run was registered (the intake record "start failed"), until a run takes its issue. A
-    run's open wait (decisions.waits) is a row with the wait's id, as its wait card was. A record that cannot be read
+    run's open wait (decisions.waits) is a row with the wait's id. A record that cannot be read
     hides no other row."""
     from . import intake, states  # lazy: states imports status, which imports this module
 
@@ -143,7 +143,7 @@ def blocked():
             taken = None
         if not taken:
             found.append(row)
-    for wait in decisions.waits():  # where its wait card was listed, with the id of the wait: no row of a run has it
+    for wait in decisions.waits():  # each with the id of the wait: no row of a run has it
         try:
             if ((config.data_dir() / "runs" / wait["run_card"] / "run.json").is_file()
                     and states.standing(wait["run_card"]) != "gone"):  # a run that is gone waits no more
