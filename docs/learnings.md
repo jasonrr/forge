@@ -966,3 +966,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## show-pane-graphics-race (PR #580, 2026-12-13)
 
 - A show pane dies about 0.1 s after it opens ("Unsupported terminal", exit 1) while the tool says "Opened" → a new Herdr terminal answers the kitty graphics question with "no" until a window is attached (measured: "no" at 2 and 55 ms, "OK" at 155 ms; never with no viewer), and terminal-browser asks once at its start. `PIXEL_SKIP_GRAPHICS_CHECK=1` skips the question. This is likely also the phone case under show-pane-remote. A started pane is proven by `hc get <terminal>`, not by the reply of `pane.split`.
+
+## home-action-follow-ups (PR #583, 2026-12-13)
+
+- A plan replaced a mark that ends with the work by a mark with a fixed time from the tap → work that takes longer than that time lost its guard, and its late end deleted the mark of the next tap; add up the time limits of every await behind the mark, and let the fixed time start when the work ends.
+- A question to the human named a label of the screen ("the same as NEXT") → the human did not know what it meant, and the label itself was the fault; say what a button does before you name it, and read such an answer as a finding about the screen.
