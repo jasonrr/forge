@@ -42,3 +42,7 @@ The engine learns facts by reading words it wrote for a person. `states.build_fa
 ## Open questions
 
 - When is the once-step deleted? When the marker file is on every machine that runs muster. Pull request 1 opens the issue for it.
+
+## Deviations
+
+- T1 commit bca2d757 — deviation: none — not fixed: none
