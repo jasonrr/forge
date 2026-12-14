@@ -41,3 +41,4 @@ No new record, no new state and no new step in the flush. Four small changes, on
 ## Deviations
 
 - T1 commit 6ddd32c9 — deviation: none — not fixed: none
+- T2 commit 38b7f90f — deviation: none in code; the renamed test also has rows for `merged` and `deploying` — not fixed: none
