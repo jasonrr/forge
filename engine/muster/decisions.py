@@ -306,7 +306,9 @@ def run_of(run_card):
 
 
 def rereview(run_card, run=None, again=False):
-    """(the head whose review is due, None) once a verified revision follows a delivered send-back, else (None, why or None).
+    """(the head whose review is due, None, None) once a verified revision follows a delivered send-back, else
+    (None, code, why) or (None, None, None). The code is one of REREVIEWS: "busy" when the run's lock is held or its move is
+    not finished, "wait" for every other reason.
 
     The run still stands ended. The cheap local check comes first: no delivered send-back, no git or gh call.
     The review that is due names the head, so a repeated call, retry or replay changes nothing.
@@ -317,18 +319,18 @@ def rereview(run_card, run=None, again=False):
 
     sent = sendback.delivered(for_run_card(run_card, "feedback"))
     if not sent:  # an outside push with no send-back gets its review from obsolete()
-        return None, None
+        return None, None, None
     run = run or run_of(run_card)
     if not Path(run.get("worktree") or "/nonexistent").is_dir():
         core.log("decisions", f"rereview {run_card}: worktree gone")
-        return None, "worktree gone"
+        return None, "wait", "worktree gone"
     pr, why = adhoc.verify(run)
     if why:
-        return None, why
+        return None, "wait", why
     head = pr["headRefOid"]
     if head == sent[0].get("head"):
         if not again:
-            return None, f"no new commits since the reviewed head {head[:7]}"
+            return None, "wait", f"no new commits since the reviewed head {head[:7]}"
         more = {"again": True}
     else:
         more = {}
@@ -339,10 +341,10 @@ def rereview(run_card, run=None, again=False):
                     events.moved(run_card, ("asking",), "revising", {"event": "review"}, ["close_wait"])
             except core.CommandError as caught:  # the move is not finished: the next flush finishes a saved one
                 raise core.LaunchError(f"the stalled question is not closed yet: {caught}") from caught
-        return review_card(run_card, pr["url"], head, 1 + len(sent), **more), None
+        return review_card(run_card, pr["url"], head, 1 + len(sent), **more), None, None
     except core.LaunchError as caught:  # the run's lock is busy, or its move is not finished: the next pass looks again
         core.log("decisions", f"rereview {run_card}: {caught}")
-        return None, f"{BUSY_RUN}: {caught}"
+        return None, "busy", f"{BUSY_RUN}: {caught}"
 
 
 def review_card(run_card, url, head, cycle, again=False):
@@ -1045,7 +1047,8 @@ def fail(rid, why, to="failed"):
 TAP_WAIT = 10  # s a tap waits for its run's launch lock before it is refused busy
 SETTLE_WAIT = 60  # s a move after GitHub merged waits: the request stays executing when it cannot move
 BUSY_TAP = "busy: another step of this run is running; tap again in a minute"
-BUSY_RUN = "busy: the run's lock is held"  # rereview's why: no answer yet, the next pass looks again
+BUSY_RUN = "busy: the run's lock is held"  # the words of rereview's busy why; code "busy" is the fact
+REREVIEWS = ("busy", "wait")  # rereview's codes: busy, the next pass looks again; wait, nothing to review yet
 
 
 def run_lock(card, wait=0):

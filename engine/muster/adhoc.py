@@ -259,10 +259,10 @@ def deliver(run, entry):
         # After a delivered send-back a verified revision is a review that is due.
         # nudged once, the nudge delivered, and still stopped at the head sent back: the revision ends with a review
         # due for that head. An undelivered nudge asks the human instead (issue #398)
-        review, why = decisions.rereview(card, run, again=event == "stalled" and entry.get("again", False))
+        review, code, why = decisions.rereview(card, run, again=event == "stalled" and entry.get("again", False))
         if why:
             runs.log(f"{card} {event}: no re-review yet: {why}")  # a Stop with a dirty tree is normal mid-work
-            if event == "stalled" and not why.startswith(decisions.BUSY_RUN):  # busy: the next flush's revised()
+            if event == "stalled" and code != "busy":  # busy: the next flush's revised()
                 return stalled(run, directory, entry, why)
         if review:
             close_note_wait(run, event)  # a revision under review is not stalled
@@ -418,13 +418,13 @@ def revised(run):
     if sendback.covered(requests, sent, head):
         return
     if head != sent.get("head"):
-        _, why = decisions.rereview(card, run)
+        _, code, why = decisions.rereview(card, run)
         if not why:
             if opened(card, "stalled"):  # it is under review now; a blocked note's wait still stands
                 events.close_wait(card, "revised")
             return
         runs.log(f"{card} revised: no re-review yet: {why}")
-        if why.startswith(decisions.BUSY_RUN):
+        if code == "busy":
             return  # the next flush looks again
     stall(run, sent, agent)
 
