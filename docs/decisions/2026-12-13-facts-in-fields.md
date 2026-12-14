@@ -55,3 +55,7 @@ The engine learns facts by reading words it wrote for a person. `states.build_fa
 - T8 commit ba4c7994 — deviation: none — not fixed: none
 - review commits 2c4861f4, 4a04357f — deviation: `carry_facts` also adds the fields to a move that was cut off before the update (`old_move`: `run.json` `state.next.args`), which the design did not name — not fixed: none
 - review, accepted — the gap before the first flush has two more effects than "Cut and why" names: an agent that stops on its Blocked note in that gap gets a second Blocked request, and a merge or a send-back that an older process ends after the first flush keeps no `result`. Both need the minute of the update, so the pull request says: no merge or send-back in progress, pull, then `muster flush` at once — not fixed: none
+
+Pull request 2 (#587):
+
+- T1 commit f52ce2a2 — deviation: none — not fixed: none
