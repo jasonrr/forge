@@ -284,12 +284,13 @@ def merged_own(card, run, rec):
     (track.read_pr) decides, whoever merged it. A run has one change at a time: a second pull request from the same
     worktree waits while the first is merged, asked about, deploying, or not live and not answered, and takes the place
     (discover) of one that is settled or held. A held one with a saved decision is being released, so it stays."""
-    pr, old = track.pr_of(card), next((c for c in rec["changes"] if c["card"] == card), None)
-    if run.get("retired") or pr.get("state") != "merged":
+    merged = track.merged_of(track.pr_of(card))
+    old = next((c for c in rec["changes"] if c["card"] == card), None)
+    if run.get("retired") or not merged:
         return None
-    if old and (old["number"] == pr.get("number") or old["state"] == "held" and old["decision"] or owns(card)):
+    if old and (old["number"] == merged["number"] or old["state"] == "held" and old["decision"] or owns(card)):
         return None
-    return pr.get("url")
+    return merged["url"]
 
 
 def discover(repo, rec):

@@ -477,6 +477,18 @@ def test_discover_enrolls_a_full_access_run_whose_pull_request_merged(shipped):
     assert [r["run_card"] for r in opened()] == ["t_1"]
 
 
+def test_discover_enrolls_a_merged_pull_request_while_an_open_one_is_the_reading(shipped):
+    full_access(shipped, "t_1", 5, state="ready")
+    core.save_json(runs.run_dir("t_1") / "pr.json", {"at": 1, "state": "ready", "number": 5, "url": "https://github.com/o/r/pull/5",
+                                                     "last_merged": {"number": 3, "url": "https://github.com/o/r/pull/3"}})
+    shipped.merge(3, "Change 3")
+    release.releases()
+    assert set(changes()) == {3} and changes()[3]["state"] == "asked"
+    assert [r["run_card"] for r in opened()] == ["t_1"]
+    release.releases()
+    assert set(changes()) == {3} and len(opened()) == 1
+
+
 def test_a_full_access_run_s_pull_request_merged_before_the_record_began_is_closed(shipped):
     full_access(shipped, "t_1", 7)
     shipped.merge(7, "Export CSV")

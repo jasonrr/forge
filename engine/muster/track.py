@@ -619,7 +619,8 @@ def unsettled(card, run, now):
         pr, asked = read_pr(run, now, force=True)
         if asked and pr.get("at") != now:
             return True
-    return release.owns(card) or pr.get("state") == "merged" and release.awaited(card, run["repo"], pr.get("number"))
+    merged = merged_of(pr)
+    return release.owns(card) or bool(merged and release.awaited(card, run["repo"], merged["number"]))
 
 
 def sweep(now=None):

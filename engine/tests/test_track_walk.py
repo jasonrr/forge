@@ -399,6 +399,23 @@ def test_a_second_pull_request_of_the_worktree_is_released_after_the_first(ships
 
 
 @pytest.mark.parametrize("gone", [False, True], ids=["worktree-stays", "worktree-gone"])
+def test_a_merge_and_a_new_pull_request_before_the_next_read_still_ask_about_the_merge(ships, gone):
+    """Issue #591: PR #3 merged on GitHub and PR #5 opened before the run's reading saw the merge."""
+    s, card = ships, ships["card"]
+    s["gh"].merge(3, "Change 3")
+    s["gh"].opens(5)
+    if gone:
+        remove(s)
+    passes(s)
+    assert [(c["number"], c["state"]) for c in release.load("o/r")["changes"]] == [(3, "asked")]
+    [req] = [r for r in decisions.for_run_card(card, "question") if r["status"] == "open"]
+    assert "PR #3 is merged into main." in req["questions"][0]["text"]
+    assert not (runs.load(card).get("retired") or {}).get("archived")
+    run = seen(card, "merged", "human") if gone else seen(card, "ready", "human")
+    assert ("PR #3" in run["text"]) if gone else (run["pr"].endswith("/5") and run["release"] is None)
+
+
+@pytest.mark.parametrize("gone", [False, True], ids=["worktree-stays", "worktree-gone"])
 def test_a_second_pull_request_takes_the_place_of_a_first_whose_release_was_refused(ships, gone):
     """Issue #590: CI failed on PR #3's commit, and the agent fixes it with PR #5 from the same worktree."""
     s, card = ships, ships["card"]
