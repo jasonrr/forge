@@ -10,11 +10,12 @@ event="${1:-}"
 command -v muster >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || exit 0
 payload="$(cat)"
 here="$(cd "$(dirname "$0")" && pwd)"
-payload="$(jq -c --arg ppid "$PPID" --arg hc "${HC_TERMINAL_ID:-}" --arg he "${HERDR_ENV:-}" --arg hp "${HERDR_PANE_ID:-}" --arg orca "${ORCA_TERMINAL_HANDLE:-}" '
+payload="$(jq -c --arg ppid "$PPID" --arg hc "${HC_TERMINAL_ID:-}" --arg he "${HERDR_ENV:-}" --arg hp "${HERDR_PANE_ID:-}" --arg orca "${ORCA_TERMINAL_HANDLE:-}" --arg relay "${MUSTER_RELAY:-}" '
   .at = (.at // now)
   | .agent = (.agent // (if has("turn_id") then "codex" else "claude" end))
   | if .agent == "claude" and (.pid | type) != "number" then .pid = ($ppid | tonumber) else . end
-  | if $hc != "" then .address = {multiplexer: "herdr-core", pane: $hc}
+  | if $relay != "" then .address = {multiplexer: "relay", pane: $relay}
+    elif $hc != "" then .address = {multiplexer: "herdr-core", pane: $hc}
     elif $he == "1" and $hp != "" then .address = {multiplexer: "herdr", pane: $hp}
     elif $orca != "" then .address = {multiplexer: "orca", pane: $orca} else . end' <<<"$payload" 2>/dev/null)" || exit 0
 [ -n "$payload" ] || exit 0

@@ -2,7 +2,7 @@
 # Runs track.sh against a scratch repo with a fake muster: what it calls, when, and that it never prints or fails.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-unset HC_TERMINAL_ID HERDR_ENV HERDR_PANE_ID ORCA_TERMINAL_HANDLE MUSTER_PANE
+unset HC_TERMINAL_ID HERDR_ENV HERDR_PANE_ID ORCA_TERMINAL_HANDLE MUSTER_PANE MUSTER_RELAY
 t="$(mktemp -d "${TMPDIR:-/tmp}/forge.XXXXXX")"; export GIT_CEILING_DIRECTORIES="$t" TMPDIR="$t"; trap 'rm -rf "$t"' EXIT
 g="git -c user.name=t -c user.email=t@t -c commit.gpgsign=false"
 main="$t/main"; mkdir -p "$main/.claude" "$t/bin"; git -C "$main" init -q -b main
@@ -83,6 +83,8 @@ addr() { fire Stop "{\"cwd\":\"$w\"}"; sed -n 2p "$log" | jq -c '.address // "no
 [ "$(HC_TERMINAL_ID=t9 HERDR_ENV=1 HERDR_PANE_ID=p1 addr)" = '{"multiplexer":"herdr-core","pane":"t9"}' ] || bad "herdr-core address"
 [ "$(HERDR_ENV=1 HERDR_PANE_ID=p1 ORCA_TERMINAL_HANDLE=h addr)" = '{"multiplexer":"herdr","pane":"p1"}' ] || bad "herdr address"
 [ "$(ORCA_TERMINAL_HANDLE=h addr)" = '{"multiplexer":"orca","pane":"h"}' ] || bad "orca address"
+[ "$(MUSTER_RELAY=r7 addr)" = '{"multiplexer":"relay","pane":"r7"}' ] || bad "relay address"
+[ "$(MUSTER_RELAY=r7 HC_TERMINAL_ID=t9 addr)" = '{"multiplexer":"relay","pane":"r7"}' ] || bad "relay address wins over a terminal's"
 [ "$(addr)" = '"none"' ] || bad "no address"
 # a card with no kind: someone else's run
 wt feat-b; gb="$(git -C "$t/feat-b" rev-parse --absolute-git-dir)"; echo '{"card":"t_x","issue":7}' > "$gb/muster-card.json"
