@@ -32,6 +32,7 @@ def other_words(monkeypatch):
     monkeypatch.setattr(decisions, "HEADERS", {k: f"{OTHER}: {k}" for k in decisions.HEADERS})
     monkeypatch.setattr(orchestrator, "HANDED_UP", f"{OTHER}, handed up: ")
     monkeypatch.setattr(states, "OUTSIDE", f"{OTHER}: outside")  # the words of a problem outside muster
+    monkeypatch.setattr(orchestrator, "AGAIN", f"{OTHER}: it failed again.")  # the advice in muster's own pick
     said = dict(pipeline.LABELS)  # a walk taps the label a person reads; it is now the other words
     monkeypatch.setattr(pipeline, "LABELS", {choice: f"{OTHER}: {choice}" for choice in said})
     tapped = {label: pipeline.LABELS[choice] for choice, label in said.items()}

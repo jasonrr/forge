@@ -1999,7 +1999,7 @@ def stop(run, state, why, code=None, unpushed=False):
         args = {"save_as": "request", "patch": {}, "request": {
             "kind": "question", "held": True, "wait": None, **({"holder": "orchestrator"} if held else {}),
             "run": {"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
-            **decisions.asked("pipeline", text, options, own_pick=pick),
+            **decisions.asked("pipeline", text, options, own_pick=pick, again=again),
             "choices": [[o["label"] for o in options]]}}
         names, holder = ["save_step", "make_request"], held
     else:

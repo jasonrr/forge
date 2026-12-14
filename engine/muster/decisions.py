@@ -62,7 +62,7 @@ HEADERS = {"root-cause": "Root cause", "pipeline": "Pipeline", "blocked": "Block
 
 def asked(ask, text, options, **more):
     """The ask of a request that muster makes, and its one question, whose header is made from the ask. more: other keys
-    of the question (own_pick)."""
+    of the question (own_pick, and again, which hand_up reads)."""
     return {"ask": ask, "questions": [{"text": text, **more, "header": HEADERS[ask], "multi": False, "options": options}]}
 
 
@@ -75,7 +75,7 @@ def hand_up(req, why, ans):
     """The held question is the human's: its handed_up (why the run's orchestrator did not settle it), the lines made
     from it above the question (orchestrator.lines), and the hold lifted, in one write. The request as saved."""
     first, *rest = req["questions"]
-    text = orchestrator.lines(why, ans, first["text"], first.get("own_pick"))
+    text = orchestrator.lines(why, ans, first["text"], first.get("own_pick"), first.get("again"))
     return update(req["id"], holder=None, handed_up=why, questions=[{**first, "text": text}, *rest])
 
 

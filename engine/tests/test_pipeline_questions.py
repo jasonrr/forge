@@ -76,6 +76,7 @@ def test_after_one_retry_the_pick_says_to_look_at_the_tab(pipe, monkeypatch):
         pipeline.stop(run(pipe), s, "a session ended before its step was done", "session")
     text = text_of(pipe)
     assert "look at the agent's tab first" in text and "(muster already retried this step once)" in text
+    assert requests(pipe)[0]["questions"][0]["again"] is True  # hand_up keeps the advice by it
 
 
 def test_the_root_cause_question_is_plain(bug):

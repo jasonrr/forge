@@ -399,9 +399,11 @@ def test_the_card_of_a_skip_the_orchestrator_chose_names_it(auto):
 def test_only_musters_own_pick_paragraph_is_dropped():
     agent = "Muster would pick nothing: this is the agent's own paragraph."
     own = f"Muster would pick Retry: {pipeline.retry_because('session', again=True)}"
-    said = orchestrator.lines("why", {"lean": "Skip"}, f"Stopped.\n\n{agent}\n\n{own}", own)
+    said = orchestrator.lines("why", {"lean": "Skip"}, f"Stopped.\n\n{agent}\n\n{own}", own, again=True)
     assert agent in said and own not in said
     assert "look at the agent's tab first" in said
+    # the advice is kept by the question's again, never by the words of the pick
+    assert "look at the agent's tab first" not in orchestrator.lines("why", {"lean": "Skip"}, f"Stopped.\n\n{own}", own)
     assert own in orchestrator.lines("why", {}, f"Stopped.\n\n{own}", own)  # no other pick: muster's stays
 
 
