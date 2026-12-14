@@ -754,20 +754,38 @@ def test_the_same_dirt_after_keep_it_and_a_clean_worktree_asks_again(world):
     assert [(r["status"], r["outcome"]) for r in cleanup_requests()] == [("done", cleanup.KEPT), ("stale", cleanup.CHANGED)]
 
 
-def test_work_that_can_no_longer_be_preserved_after_back_up_and_remove_asks_again(world, monkeypatch):
-    """An index flag (git update-index --assume-unchanged) changes neither HEAD nor git status."""
+@pytest.mark.parametrize("hard", ["cannot preserve: b.py is marked assume-unchanged", "Other words: b.py"])
+def test_work_that_can_no_longer_be_preserved_after_back_up_and_remove_asks_again(world, monkeypatch, hard):
+    """An index flag (git update-index --assume-unchanged) changes neither HEAD nor git status. The choices follow from
+    what unpreservable() found, not from its words."""
     standing(world, "finished")
     unfinished(world)
     window(world)
     [first] = cleanup_requests()
     tap(first["id"], "Back up and remove")
     assert states.standing("t_1") == "gone"
-    monkeypatch.setattr(cleanup, "unpreservable", lambda path, rest: "cannot preserve: b.py is marked assume-unchanged")
+    monkeypatch.setattr(cleanup, "unpreservable", lambda path, rest: hard)
     window(world)
     [old, new] = cleanup_requests()
     assert old["id"] == first["id"] and old["status"] == "done" and removes(world) == []
-    assert new["status"] == "open" and new["choices"] == [["Keep it"]] and "cannot preserve" in new["questions"][0]["text"]
+    assert new["status"] == "open" and new["choices"] == [["Keep it"]] and hard in new["questions"][0]["text"]
     assert saved_warnings()[world.path]["request"] == new["id"]
+
+
+def test_a_request_made_later_for_a_saved_warning_offers_no_removal_of_work_that_cannot_be_preserved(world, monkeypatch):
+    """The entry names no request (an older muster saved it): given() asks, whatever the words of unpreservable()."""
+    standing(world, "finished")
+    unfinished(world)
+    monkeypatch.setattr(cleanup, "unpreservable", lambda path, rest: "Other words: b.py")
+    window(world)
+    [req] = cleanup_requests()
+    (decisions.root() / f"{req['id']}.json").unlink()
+    saved = json.loads(cleanup.state_path().read_text())
+    del saved["warned"][world.path]["request"]
+    cleanup.state_path().write_text(json.dumps(saved))
+    tick(world, 5)
+    [again] = cleanup_requests()
+    assert again["id"] == req["id"] and again["choices"] == [["Keep it"]]
 
 
 def test_a_refused_archive_never_overwrites_a_request_another_caller_finished(world, monkeypatch):

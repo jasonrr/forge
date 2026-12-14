@@ -62,6 +62,8 @@ WORDS_READ = {
     "the advice in a pick": (re.compile(r"\bAGAIN in\b"), {"decisions.py": 1}),  # a question's again; old_question
     "the busy words of a re-review": (re.compile(r"startswith\((?:decisions\.)?BUSY_RUN"), {}),
     "a refusal's words": (re.compile(r"""["'] is CLOSED["']"""), {}),  # decisions.closed reads refusal's code
+    "the words of a checkout that cannot be kept": (re.compile(r"""["']cannot preserve["'] (?:not )?in """), {}),  # preservable
+    "the first word of a file's reason": (re.compile(r"""why\.startswith\(["']no ["']\)"""), {}),  # pipeline._read_file's code
 }
 
 
