@@ -64,3 +64,4 @@ Pull request 2 (#587):
 - T4 commit 1b0f2c97 — deviation: none (the review repeated two things the plan accepts: `answered()` does not clear `choice`, and `orchestrator.py` holds the labels as input words) — not fixed: none
 - T5 commit 23bf9a2c — deviation: none — not fixed: none
 - T6 commit 22f46914 — deviation: none (the review noted, and I left, two harmless leftovers: an empty lock file for each archived request, as `carry_facts` made, and a temporary `findings.jsonl.carry` after a full disk, which the next flush writes over) — not fixed: none
+- T7 commit none (no file changes) — deviation: none; the proof ran on this machine's records at 22f46914 and printed only what the plan allows, with no "logged in" line — not fixed: none
