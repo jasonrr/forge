@@ -231,6 +231,36 @@ def test_a_removed_worktree_ends_and_a_sandboxed_launch_takes_the_branch(board, 
     assert [r["card"] for r in on_branch] == [launched["card"]] and on_branch[0]["kind"] != "full-access"
 
 
+def test_a_sandboxed_launch_waits_for_the_release_of_a_merged_run(board, clone, srt, tmp_path, monkeypatch):  # noqa: F811
+    sim = core.run
+    real = tmp_path / "real"
+    main, wt = real / "clone", real / "wt"
+
+    def run(argv, env=None, **kw):
+        return real_git(argv) if argv[0] == "git" and str(real) in " ".join(argv) else sim(argv, env=env)
+
+    monkeypatch.setattr(core, "run", run)
+    config.settings.update(repos=[f"o/r={main}@main"], deploy_branch=["o/r=production"])
+    core.save_json(release.path("o/r"), release.load("o/r"))
+    sh("git", "init", "-b", "main", str(main))
+    sh("git", "-C", str(main), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "i")
+    sh("git", "-C", str(main), "worktree", "add", "-b", "feat/y", str(wt))
+    card = track.make(wt)
+    core.save_json(runs.run_dir(card) / "pr.json", {"at": time.time(), "state": "merged", "number": 3, "url": URL})
+    sh("git", "-C", str(main), "worktree", "remove", "--force", str(wt))
+
+    with pytest.raises(core.LaunchError, match=f"already has run {card}") as refused:
+        adhoc.launch_run(clone["path"], "feat/y", "Fix the thing", clone["brief"], role="coder", verify="true")
+    assert "release" in str(refused.value) and "new branch" in str(refused.value)
+    assert "retired" not in runs.load(card) and card in [r["card"] for r in status.snapshot()["runs"]]
+
+    rec = release.load("o/r")
+    rec["changes"] = [{"card": card, "number": 3, "sha": "c3", "state": "unreleased"}]
+    core.save_json(release.path("o/r"), rec)
+    adhoc.launch_run(clone["path"], "feat/y", "Fix the thing", clone["brief"], role="coder", verify="true")
+    assert runs.load(card)["retired"]["reason"] == "a Sandboxed run took the branch"
+
+
 def test_muster_archive_ends_a_full_access_run(standalone_home, board, clone, srt, tmp_path, monkeypatch, capsys):  # noqa: F811
     sim = core.run
     real = tmp_path / "real"

@@ -21,6 +21,20 @@ def test_a_launch_ends_the_record_of_a_removed_worktree(board, clone, srt, tmp_p
     assert [r["card"] for r in status.snapshot()["runs"]] == [run["card"]]
 
 
+@pytest.mark.parametrize("waits", [True, False])
+def test_a_launch_is_refused_while_the_release_of_the_gone_record_is_not_settled(board, clone, srt, tmp_path, monkeypatch, waits):  # noqa: F811
+    full_access(board, tmp_path / "gone")
+    monkeypatch.setattr(track, "unsettled", lambda card, run, now: waits)
+    if not waits:
+        assert launch(clone)["card"] != CARD
+        assert runs.load(CARD)["retired"]["archived"] is True
+        return
+    with pytest.raises(core.LaunchError, match="already has run " + CARD) as refused:
+        launch(clone)
+    assert "release" in str(refused.value) and "new branch" in str(refused.value)
+    assert "retired" not in runs.load(CARD)
+
+
 def test_a_launch_ends_every_gone_record_of_the_branch(board, clone, srt, tmp_path):  # noqa: F811
     full_access(board, tmp_path / "gone")
     # a second Full access run of the branch (a re-added worktree), also gone

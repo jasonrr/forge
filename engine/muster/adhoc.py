@@ -941,10 +941,17 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             if card and (runs.run_dir(card) / "run.json").exists():
                 raise core.LaunchError(f"{repo}#{issue} already has run {card}")
             held = branch_holder(repo, branch)
-            while held and track.is_ours(run := runs.load(held)) and track.worktree_gone(run):  # two live Full access runs on one branch are normal (an old and a re-added worktree)
+            # unsettled can read GitHub once (at most decisions.CHECKS_WAIT) under this lock: the sweep asks the same question,
+            # and a launch that skipped the read could end a run whose merge was not read yet.
+            while (held and track.is_ours(run := runs.load(held)) and track.worktree_gone(run)  # two live Full access runs on one branch are normal (an old and a re-added worktree)
+                   and not track.unsettled(held, run, time.time())):
                 track.end(held, "a Sandboxed run took the branch")
                 held = branch_holder(repo, branch)
             if held:
+                if track.is_ours(run := runs.load(held)) and track.worktree_gone(run):
+                    raise core.LaunchError(f"{repo} {branch} already has run {held} (Full access): the release of its merged "
+                                           f"pull request is not settled, or GitHub could not be asked; answer the Release "
+                                           f"request, or use a new branch")
                 raise core.LaunchError(f"{repo} {branch} already has run {held} "
                                        f"({'Full access' if track.is_ours(runs.load(held)) else states.standing(held) or 'no stored state'}); "
                                        f"use a new branch, or `muster recover {held}`")
