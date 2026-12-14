@@ -191,10 +191,15 @@ def gh_config_dir():
 
 def save_json(path, data):
     """Write whole or not at all: a crash mid-write leaves the old file."""
+    save_text(path, json.dumps(data))
+
+
+def save_text(path, text):
+    """save_json's write, for a file that is not one JSON value."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "w") as out:
-        out.write(json.dumps(data))
+        out.write(text)
         out.flush()
         os.fsync(out.fileno())  # else a power cut after the rename can leave an empty file
     os.replace(tmp, path)

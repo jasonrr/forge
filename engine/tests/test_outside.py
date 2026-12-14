@@ -37,6 +37,7 @@ def test_a_closed_pull_request_is_a_problem(ship, tmp_path):
     assert _read(card) == "recommended"
     assert [r["status"] for r in decisions.for_run_card(card, "build")][0] == "open"
     refused = [p for p in runs.load(card)["problems"] if p["kind"] == "refused"]
+    assert [p["what"] for p in refused] == [states.OUTSIDE_ROW]  # clear() finds it by its what, not its words
     assert [p["text"] for p in refused] == [
         f"pull request {PR.rsplit('/', 1)[-1]} CLOSED outside muster: reopen the pull request or archive the run"]
     ship["gh"].prs[PR].update(state="OPEN")

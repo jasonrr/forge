@@ -461,3 +461,27 @@ def test_a_bug_run_with_no_deploy_stops_as_before(bug, monkeypatch):
     answer(p, "Stop")
     advance(p)
     assert state(p)["step"] == "stopped"
+
+
+@pytest.mark.parametrize("step, value, deploy, want", [
+    ("coder", "Retry", None, "retry"), ("coder", "Skip", None, "skip"), ("coder", "Stop the pipeline", None, "stop"),
+    ("coder", " stop ", None, "stop"), ("coder", "Retry.", None, "note"), ("coder", "Leave it", None, "note"),
+    ("root-cause", "Fix it", None, "fix"), ("root-cause", "leave.", None, "leave"), ("root-cause", "Skip", None, "leave"),
+    ("root-cause", "Roll back", None, "note"), ("root-cause", "Roll back", {"repo": "o/r"}, "roll-back"),
+    ("root-cause", "rollback!", {"repo": "o/r"}, "roll-back"), ("root-cause", "use the cache", None, "note")])
+def test_choice_of_reads_a_tapped_label_or_typed_words(step, value, deploy, want):
+    assert pipeline.choice_of({"deploy": deploy}, {"step": step}, value) == want
+
+
+def test_a_tapped_option_is_its_choice_whatever_its_words(monkeypatch):
+    monkeypatch.setattr(pipeline, "LABELS", {k: f"Other words: {k}" for k in pipeline.LABELS})
+    assert pipeline.choice_of({}, {"step": "coder"}, "Other words: stop") == "stop"
+    assert pipeline.choice_of({}, {"step": "root-cause"}, "Other words: leave") == "leave"
+    assert pipeline.choice_of({}, {"step": "coder"}, "Stop the pipeline") == "stop"  # typed words are still read
+
+
+def test_the_steps_record_keeps_the_choice_of_the_answer(bug):
+    asked(bug)
+    answer(bug, "Leave it")
+    advance(bug)
+    assert state(bug)["choice"] == "leave" and state(bug)["step"] == "left"

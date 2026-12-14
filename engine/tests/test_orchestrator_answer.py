@@ -71,7 +71,7 @@ def test_a_retry_with_a_note_starts_a_fresh_coder_with_it(auto):
     [before] = coders(auto)
     answers(auto, 1, choice="Retry", note="use the fixture in conftest")
     advance(auto)
-    assert state(auto)["note"] == pipeline.BY_ORCH + "use the fixture in conftest"
+    assert (state(auto)["note"], pipeline.note_by(state(auto))) == ("use the fixture in conftest", "orchestrator")
     [after] = coders(auto)
     assert after != before
     assert decisions.load(req["id"])["status"] == "done"
@@ -364,7 +364,7 @@ def test_the_orchestrator_s_skip_stop_and_retry_are_not_the_human_s(auto, monkey
     answers(auto, 1, choice="Retry", note="use the fixture")
     advance(auto)
     note = state(auto)["note"]
-    brief = pipeline.coder_brief(state(auto)["tasks"][0], None, note)
+    brief = pipeline.coder_brief(state(auto)["tasks"][0], None, note, pipeline.note_by(state(auto)))
     assert "## A note from the run's orchestrator" in brief and "from the human" not in brief
     assert "use the fixture" in brief
 
@@ -383,6 +383,12 @@ def test_the_orchestrator_s_stop_is_not_called_the_human_s(auto):
     assert "stopped by the run's orchestrator" in text and "by the human" not in text
 
 
+def test_a_brief_names_who_wrote_the_note_from_note_by():
+    assert "## A note from the run's orchestrator\n\nx" in pipeline.coder_brief({"text": "T"}, None, "x", "orchestrator")
+    assert "## A note from the human\n\nx" in pipeline.coder_brief({"text": "T"}, None, "x", "human")
+    assert "## A note from the human\n\nx" in pipeline.coder_brief({"text": "T"}, None, "x")
+
+
 def test_the_card_of_a_skip_the_orchestrator_chose_names_it(auto):
     stopped(auto)
     answers(auto, 1, choice="Skip")
@@ -393,9 +399,11 @@ def test_the_card_of_a_skip_the_orchestrator_chose_names_it(auto):
 def test_only_musters_own_pick_paragraph_is_dropped():
     agent = "Muster would pick nothing: this is the agent's own paragraph."
     own = f"Muster would pick Retry: {pipeline.retry_because('session', again=True)}"
-    said = orchestrator.lines("why", {"lean": "Skip"}, f"Stopped.\n\n{agent}\n\n{own}", own)
+    said = orchestrator.lines("why", {"lean": "Skip"}, f"Stopped.\n\n{agent}\n\n{own}", own, again=True)
     assert agent in said and own not in said
     assert "look at the agent's tab first" in said
+    # the advice is kept by the question's again, never by the words of the pick
+    assert "look at the agent's tab first" not in orchestrator.lines("why", {"lean": "Skip"}, f"Stopped.\n\n{own}", own)
     assert own in orchestrator.lines("why", {}, f"Stopped.\n\n{own}", own)  # no other pick: muster's stays
 
 

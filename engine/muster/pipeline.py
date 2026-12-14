@@ -54,7 +54,10 @@ TASK_STEPS = ("coder", "review")
 PLAN_STEPS = ("plan", "plan-review")
 BRANCH_STEPS = ("branch-review", "branch-fix", "branch-rereview")
 NO_SESSION = ("build", "root-cause", "land")  # steps with no session: advance runs them while the run is active
-CHOICES = ["Retry", "Skip", "Stop the pipeline"]
+# Each choice of a Pipeline or Root cause question -> its option's label. Code reads the choice (choice_of, chosen); a
+# person reads the label made from it.
+LABELS = {"retry": "Retry", "skip": "Skip", "stop": "Stop the pipeline", "fix": "Fix it", "leave": "Leave it",
+          "roll-back": "Roll back"}
 OUTCOMES = {"skip": "Skipped", "stop": "Stopped", "retry": "Retrying", "note": "Retrying with your note"}
 SKIP_SAYS = {  # what Skip does differs in the two plan steps (skip)
     None: "Leave this task undone and go on to the next one. What this step changed is saved as a patch file in the "
@@ -71,7 +74,7 @@ ROLE_WORDS = {"coder": "the agent writing the code", "reviewer": "the agent revi
               "planner": "the agent writing the plan", "debugger": "the agent looking for the cause"}
 BLOCKED = {f"{role}-blocked": role for role in ROLE_WORDS}
 # run state: recorded or dismissed (muster/states.py); the code has one answer, Leave it, issue #385
-ROOT_CHOICES = ["Fix it", "Leave it"]
+ROOT_CHOICES = ("fix", "leave", "roll-back")  # the choices of a Root cause question; the others are a Pipeline question's
 ROOT_OUTCOMES = {"fix": "Fixing it", "leave": "Left as it is", "note": "Fixing it, with your note",
                  "rollback": "Rolling back", "unrolled": "Not rolled back\nThat release is no longer one that can be "
                                                          "rolled back. You are asked again: fix it or leave it."}
@@ -114,7 +117,6 @@ def _whole_suite(verify):
     return any(not any(("/" in w or "." in w) and not w.startswith("-") and ">" not in w for w in m.group(1).split())
                for m in _RUNNER.finditer(verify))
 _SEVERITY = ("p1", "p2", "p3")
-BY_ORCH = "\u2063"  # leads a note the run's orchestrator wrote (an invisible separator), so the briefs name it
 WHO = "the run's orchestrator"
 _NOTE = "\n\n## A note from the human\n\n"
 _RULING = "\n\n## A ruling from the human\n\n"
@@ -131,9 +133,15 @@ HANDBACK = ("The plan's tasks are built and reviewed, and the pull request is op
             "your change itself.")
 
 
-def _note(head, note):
-    """head and note, the head naming the run's orchestrator when it wrote the note."""
-    return head.replace("the human", WHO) + note[1:] if note.startswith(BY_ORCH) else head + note
+def _note(head, note, by=None):
+    """head and note, the head naming the run's orchestrator when it wrote the note (by, the steps record's note_by)."""
+    return (head.replace("the human", WHO) if by == "orchestrator" else head) + note
+
+
+def note_by(state):
+    """Who wrote the steps record's note: "orchestrator" (the run's orchestrator) or "human"; retry saves it with the
+    note. None for a record with no note."""
+    return state.get("note_by")
 
 
 def _who(state):
@@ -519,50 +527,50 @@ def _must_fix(what, feedback):
             "following. " + DATA_NOTE + "\n\n" + feedback) if feedback else ""
 
 
-def coder_brief(task, feedback=None, note=None):
-    return task["text"] + _must_fix("task", feedback) + (_note(_NOTE, note) if note else "")
+def coder_brief(task, feedback=None, note=None, by=None):
+    return task["text"] + _must_fix("task", feedback) + (_note(_NOTE, note, by) if note else "")
 
 
-def planner_brief(name, feedback=None, note=None):
+def planner_brief(name, feedback=None, note=None, by=None):
     return (f"Write the implementation plan for the approved design `docs/decisions/{name}` to `docs/plans/{name}`. "
             "Build every requirement the design states; cut none." + _must_fix("plan", feedback)
-            + (_note(_NOTE, note) if note else ""))
+            + (_note(_NOTE, note, by) if note else ""))
 
 
-def plan_review_brief(lens, name, out, lens_text, note=None):
+def plan_review_brief(lens, name, out, lens_text, note=None, by=None):
     text = (f"Review the plan `docs/plans/{name}` against its design `docs/decisions/{name}` and the code it cites, "
             f"through one lens, {lens[0]}: {lens[1]}\n\nWrite your findings to `{out}`. A finding's `where` is "
             f"`docs/plans/{name}:<line>`.")
     if lens[0] == "adversary":
         text += f"\n\n## The repo's rules\n\n{lens_text}"
-    return text + (_note(_NOTE, note) if note else "")
+    return text + (_note(_NOTE, note, by) if note else "")
 
 
 REVIEWED = "plan-reviewed.md"  # in the run's scratch: the plan the last review read, for the recheck to compare
 
 
-def plan_recheck_brief(name, feedback, reviewed, out, note=None):
+def plan_recheck_brief(name, feedback, reviewed, out, note=None, by=None):
     """A plan review after a fix round: the blocking findings of the review before it, to confirm on the revised plan.
     reviewed: the plan that review read."""
     return (f"Recheck the revised plan `docs/plans/{name}` against its design `docs/decisions/{name}`. The plan "
             f"the last review read is `{reviewed}`: compare the two. Report a finding below that is not fixed, and "
             f"anything the revision itself breaks, at its own severity. Report anything else only when it is a p1.\n\n"
             f"Write your findings to `{out}`. A finding's `where` is `docs/plans/{name}:<line>`.\n\n"
-            + DATA_NOTE + "\n\n" + feedback + (_note(_NOTE, note) if note else ""))
+            + DATA_NOTE + "\n\n" + feedback + (_note(_NOTE, note, by) if note else ""))
 
 
-def reviewer_brief(task, base, out, lens_text, note=None):
+def reviewer_brief(task, base, out, lens_text, note=None, by=None):
     return (f"Review only the change `git diff {base}..HEAD` against the task below. Write your findings to `{out}`.\n\n"
-            f"## Lenses\n\n{lens_text}" + (_note(_RULING, note) + _RULING_HOLDS if note else "")
+            f"## Lenses\n\n{lens_text}" + (_note(_RULING, note, by) + _RULING_HOLDS if note else "")
             + f"\n\n## The task\n\n{task['text']}")
 
 
-def recheck_brief(task, fix, out, lens_text, note=None):
+def recheck_brief(task, fix, out, lens_text, note=None, by=None):
     """A review after a fix round: the blocking findings of the review before it, to confirm on the diff since the
     commit that review read, above the task they are about. fix: {"base", "feedback"}, as review_step saved it."""
     text = (RECHECK + "\n\n" + DATA_NOTE + "\n\n" + fix["feedback"]
             + "\n\n## The task these findings are about\n\n" + task["text"])
-    return reviewer_brief({"text": text}, fix["base"], out, lens_text, note)
+    return reviewer_brief({"text": text}, fix["base"], out, lens_text, note, by)
 
 
 def unfixed_findings(state):
@@ -570,7 +578,7 @@ def unfixed_findings(state):
     return [(t["issue"], each) for t in state["tasks"] if t.get("issue") for each in t.get("issue_findings", [])]
 
 
-def branch_brief(lens, base, out, note=None, unfixed=()):
+def branch_brief(lens, base, out, note=None, unfixed=(), by=None):
     """unfixed: what unfixed_findings(state) returns. A reviewer is shut in and cannot read an issue, so the brief quotes the
     findings each issue holds."""
     known = ("\n\n## Findings already in an issue\n\nThe quoted findings below were left open at a task's round limit and "
@@ -578,7 +586,7 @@ def branch_brief(lens, base, out, note=None, unfixed=()):
              "lens it is a p1. "
              + DATA_NOTE + "".join(f"\n\n{url}\n{quoted(found)}" for url, found in unfixed)) if unfixed else ""
     return (f"Review the whole branch, `git diff origin/{base}...HEAD`, through one lens, {lens[0]}: {lens[1]}\n\n"
-            f"Write your findings to `{out}`." + known + (_note(_NOTE, note) if note else ""))
+            f"Write your findings to `{out}`." + known + (_note(_NOTE, note, by) if note else ""))
 
 
 def checklist(tasks, link=None):
@@ -668,8 +676,8 @@ def new_state(tasks, design=None, bug=None):
     the root cause becomes as a design, for a run whose debugger starts it (read it with state.get("bug"))."""
     return {"tasks": [{**t, "state": "pending", "rounds": 0, "base": None, "p3": []} for t in tasks],
             "at": 0, "step": "debug" if bug else "plan" if design else "coder", "sessions": [], "seq": 0, "feedback": None,
-            "note": None,
-            "request": None, "why": None, "code": None, "decision": None, "idle_since": None, "rereview_base": None,
+            "note": None, "note_by": None,
+            "request": None, "why": None, "code": None, "decision": None, "choice": None, "idle_since": None, "rereview_base": None,
             "lenses": [], "lenses_left": [], "branch_skipped": False, "pr": None, "design": design, "plan_rounds": 0, "plan_skipped": False,
             "fix_head": None, "bug": bug, "blocking": None, "verdict": None,
             "reviewed_head": None}
@@ -874,7 +882,7 @@ def begin(run, state):
             out = directory / "scratch" / f"findings-{lens[0]}.json"
             out.unlink(missing_ok=True)
             start_session(run, state, "reviewer", roles.reviewer_model(run["repo"]),
-                          branch_brief(lens, run["base"], str(out), state["note"], unfixed_findings(state)),
+                          branch_brief(lens, run["base"], str(out), state["note"], unfixed_findings(state), note_by(state)),
                           out=str(out),
                           label=f"branch-{lens[0]}")
         return
@@ -884,7 +892,7 @@ def begin(run, state):
             out.unlink(missing_ok=True)
             start_session(run, state, "reviewer", roles.reviewer_model(run["repo"]),
                           plan_recheck_brief(state["design"], state["plan_recheck"], str(directory / "scratch" / REVIEWED),
-                                             str(out), state["note"]),
+                                             str(out), state["note"], note_by(state)),
                           out=str(out), label="plan-recheck")
         return
     if step == "plan-review":  # side by side, as the branch reviewers; sessions[i] reviews through PLAN_LENSES[i]
@@ -892,7 +900,7 @@ def begin(run, state):
             out = directory / "scratch" / f"findings-plan-{lens[0]}.json"
             out.unlink(missing_ok=True)
             start_session(run, state, "reviewer", roles.reviewer_model(run["repo"]),
-                          plan_review_brief(lens, state["design"], str(out), lens_text(run), state["note"]),
+                          plan_review_brief(lens, state["design"], str(out), lens_text(run), state["note"], note_by(state)),
                           out=str(out), label=f"plan-{lens[0]}")
         return
     if state["sessions"]:
@@ -901,35 +909,38 @@ def begin(run, state):
         for name in ("root-cause.md", "repro.sh"):  # a retry is judged by its own files
             (directory / "scratch" / name).unlink(missing_ok=True)
         text = (directory / "caller-brief.md").read_text()  # the bug report, fixed at launch
-        start_session(run, state, "debugger", "opus", text + (_note(_NOTE, state["note"]) if state["note"] else ""),
+        start_session(run, state, "debugger", "opus",
+                      text + (_note(_NOTE, state["note"], note_by(state)) if state["note"] else ""),
                       label="debugger")
         return
     if step == "plan":
-        start_session(run, state, "planner", PLANNER_MODEL, planner_brief(state["design"], state["feedback"], state["note"]),
+        start_session(run, state, "planner", PLANNER_MODEL,
+                      planner_brief(state["design"], state["feedback"], state["note"], note_by(state)),
                       label="planner")
     elif step == "coder":
         task = state["tasks"][state["at"]]
-        start_session(run, state, "coder", task["model"], coder_brief(task, state["feedback"], state["note"]),
+        start_session(run, state, "coder", task["model"], coder_brief(task, state["feedback"], state["note"], note_by(state)),
                       label=f"t{task['n']}-coder")
     elif step == "review":
         task = state["tasks"][state["at"]]
         out = directory / "scratch" / "findings.json"
         out.unlink(missing_ok=True)
         again = task.get("fix")  # get: a task saved before this key. Set by review_step: a fix round came before
-        text = (recheck_brief(task, again, str(out), lens_text(run), state["note"]) if again
-                else reviewer_brief(task, task["base"], str(out), lens_text(run), state["note"]))
+        text = (recheck_brief(task, again, str(out), lens_text(run), state["note"], note_by(state)) if again
+                else reviewer_brief(task, task["base"], str(out), lens_text(run), state["note"], note_by(state)))
         start_session(run, state, "reviewer", roles.reviewer_model(run["repo"]), text, out=str(out),
                       label=f"t{task['n']}-reviewer")
     elif step == "branch-fix":
         set_verify(run, state)
-        start_session(run, state, "coder", FIX_MODEL, coder_brief({"text": FIX_TEXT}, state["feedback"], state["note"]),
+        start_session(run, state, "coder", FIX_MODEL,
+                      coder_brief({"text": FIX_TEXT}, state["feedback"], state["note"], note_by(state)),
                       label="branch-coder")
     elif step == "branch-rereview":
         out = directory / "scratch" / "findings-rereview.json"
         out.unlink(missing_ok=True)
         task = {"text": CONFIRM + "\n\n" + DATA_NOTE + "\n\n" + state["feedback"]}
         start_session(run, state, "reviewer", roles.reviewer_model(run["repo"]),
-                      reviewer_brief(task, state["rereview_base"], str(out), lens_text(run), state["note"]),
+                      reviewer_brief(task, state["rereview_base"], str(out), lens_text(run), state["note"], note_by(state)),
                       out=str(out), label="branch-rereview")
     elif step == "conclude" and not skipped(state):
         # The standby coder: its pane is the one a send-back reaches, and adhoc.deliver publishes the revision
@@ -1193,7 +1204,7 @@ def plan_notes(run, state, found):
         if not blocking(kept["findings"]):  # a full review came after it, and its record was lost
             break
         rounds.insert(0, kept["findings"])
-        if any(not f["summary"].startswith("[recheck] ") for f in kept["findings"]):  # the last full review
+        if any(lens_of(f) != "recheck" for f in kept["findings"]):  # the last full review
             break
     notes = []
     for f in (f for each in rounds for f in each):
@@ -1361,16 +1372,21 @@ def branch_review_step(run, state):
 
 
 def lens_findings(lenses, sessions):
-    """(every session's findings in lens order, each summary prefixed with its lens, None), or (None, why)."""
+    """(every session's findings in lens order, each with its lens and a summary that names it, None), or (None, why)."""
     found = []
     for (name, _), rec in zip(lenses, sessions):
         some, why = read_findings(rec["out"])
         if why:
             return None, f"the {name} reviewer left no usable findings: {why}"
         # p1, p2, p3 sort as text, so max is the lower rank: a capped lens never ranks above its cap
-        found += [{**f, "severity": max(f["severity"], CAPPED.get(name, "p1")), "summary": f"[{name}] {f['summary']}"}
-                  for f in some]
+        found += [{**f, "severity": max(f["severity"], CAPPED.get(name, "p1")), "summary": f"[{name}] {f['summary']}",
+                   "lens": name} for f in some]
     return found, None
+
+
+def lens_of(finding):
+    """The lens a finding was made through (lens_findings saves it with the summary that names it), or None."""
+    return finding.get("lens")
 
 
 def branch_fix_step(run, state):
@@ -1662,21 +1678,21 @@ def ask_root_cause(run, state):
             text = (f"{decide}\n\n{found}\n\n{cause}\n\n"
                     f"The script that shows the failure is {directory / 'repro.sh'}. An agent wrote it, so read it "
                     f"before you run it.\n\n{pick}")
-            options = [{"label": "Roll back", "description": (
+            options = [{"label": LABELS["roll-back"], "description": (
                 "Undo what that release changed, in one pull request. Muster merges it when its checks pass, releases "
                 f"it the same way and checks that it is live. The cause stays in {directory / 'root-cause.md'}: hand "
                 "it off as a bug when you want it fixed.")}] if back else []
-            options += [{"label": "Fix it", "description": "Muster plans a fix from this cause, builds it and opens a "
+            options += [{"label": LABELS["fix"], "description": "Muster plans a fix from this cause, builds it and opens a "
                                                           "pull request. You approve the cause, not the plan. To add "
                                                           "a note for the fix, type it instead of tapping."},
-                        {"label": "Leave it", "description": "End here. Nothing is built."}]
+                        {"label": LABELS["leave"], "description": "End here. Nothing is built."}]
             released = {"release": {"ask": "not-live", "repo": deploy["repo"], "branch": deploy["branch"],
                                     "sha": deploy["sha"], "changes": []}} if deploy else {}
             args = {"save_as": "request", "request": {
                 "kind": "question", "held": True, "wait": None, **({"holder": "orchestrator"} if held else {}),
                 "run": {"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
                 **decisions.asked("root-cause", text, options, own_pick=pick),
-                "choices": [(["Roll back"] if back else []) + ROOT_CHOICES], **released}}
+                "choices": [[o["label"] for o in options]], **released}}
             names, quiet = ["save_step", "make_request"], held
         else:
             args = {"patch": {"request": req["id"]}}
@@ -1727,7 +1743,7 @@ def fix_it(run, state):
     """The human approved the root cause: it becomes the design, and the run goes on as a --design run. Every write
     is the same on a replay, and the step moves last."""
     directory, name = runs.run_dir(run["card"]), state["bug"]
-    note = adhoc.said(state["decision"], 2000) if root_kind(state["decision"]) == "note" else None
+    note = adhoc.said(state["decision"], 2000) if chosen(state) == "note" else None
     heading = f"{run['repo']}#{run['issue']}" if run.get("issue") else adhoc.said(run["title"], 120)
     (directory / "design.md").write_text(root_design(heading, (directory / "root-cause.md").read_text(),
                                                      (directory / "repro.sh").read_text(), note, _who(state)))
@@ -1954,7 +1970,8 @@ def stop(run, state, why, code=None, unpushed=False):
         spent = state.get("retried") or []  # get: a run started before this key existed
         if mark not in spent:
             runs.log(f"{card} pipeline: retried once without asking at {where(state)}: {adhoc.said(why)}")
-            state.update(why=why, code=code, unpushed=unpushed, decision="Retry", retried=[*spent, mark])
+            state.update(why=why, code=code, unpushed=unpushed, decision=LABELS["retry"], choice="retry",
+                         retried=[*spent, mark])
             save(card, state)  # the decision is saved first, as a human's is: a crash here repeats the retry, once
             return act(run, state)
         why, again = why + " (muster already retried this step once)", True
@@ -1971,18 +1988,18 @@ def stop(run, state, why, code=None, unpushed=False):
             decide += "\n\n" + orchestrator.lines(note)
         text = (f"{decide}\n\nThe run for {adhoc.said(run['title'], 120)} stopped.\n\n"
                 f"{what_stopped(run, state, why, code)}\n\n{pick}")
-        options = [{"label": "Retry", "description": RETRY_SAYS},
-                   {"label": "Skip",
+        options = [{"label": LABELS["retry"], "description": RETRY_SAYS},
+                   {"label": LABELS["skip"],
                     "description": SKIP_SAYS["unpushed"].format(what=unpushed) if unpushed else
                     SKIP_SAYS.get(state["step"], SKIP_SAYS[None])},
-                   {"label": "Stop the pipeline", "description": lands.stop_says(run, STOP_SAYS)}]
+                   {"label": LABELS["stop"], "description": lands.stop_says(run, STOP_SAYS)}]
         if not lands.can_skip(run):
             del options[1]  # half a merge is no merge
         # No core.display: the request keeps the raw text.
         args = {"save_as": "request", "patch": {}, "request": {
             "kind": "question", "held": True, "wait": None, **({"holder": "orchestrator"} if held else {}),
             "run": {"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
-            **decisions.asked("pipeline", text, options, own_pick=pick),
+            **decisions.asked("pipeline", text, options, own_pick=pick, again=again),
             "choices": [[o["label"] for o in options]]}}
         names, holder = ["save_step", "make_request"], held
     else:
@@ -2021,7 +2038,7 @@ def applied(req, asking):
     reason = next((e.get("reason") for e in req["audit"] if e["step"] == "part" and e.get("by") == "orchestrator"), None)
     if chosen:
         return {"choice": value, "reason": reason}
-    return {"choice": "Fix it" if asking["ask"] == "root-cause" else "Retry", "note": value, "reason": reason}
+    return {"choice": LABELS["fix"] if asking["ask"] == "root-cause" else LABELS["retry"], "note": value, "reason": reason}
 
 
 def answer(run, state, ans=None):
@@ -2064,7 +2081,7 @@ def answer(run, state, ans=None):
     if len(values) != 1 or not isinstance(values[0], str):
         runs.log(f"{card} pipeline: request {req['id']} has an answer of the wrong shape")
         return False
-    state.update(decision=values[0], by=req.get("answered_by"))
+    state.update(decision=values[0], choice=choice_of(run, state, values[0]), by=req.get("answered_by"))
     save(card, state)  # from here a crash replays the action, never the question
     act(run, state)
     return False
@@ -2075,12 +2092,78 @@ def kind(decision):
     return {"skip": "skip", "stop": "stop", "stop the pipeline": "stop", "retry": "retry"}.get(word, "note")
 
 
+def choice_of(run, state, value):
+    """The choice an answer is, worked out once where the answer comes in (answer saves it beside decision): a tapped
+    option by its label (LABELS), else the words typed in its place, read as kind and root_kind read them. note: typed
+    words that are no choice, a retry or a fix with that note. roll-back only for a run that looks into a failed
+    release, the only one that offers it: elsewhere the words are a note."""
+    root = state["step"] == "root-cause"
+    got = next((c for c, label in LABELS.items() if label == value and (c in ROOT_CHOICES) == root), None)
+    if got is None:
+        word = value.strip().lower().rstrip(".!? ")
+        got = "roll-back" if root and word in ("roll back", "rollback") else root_kind(value) if root else kind(value)
+    return "note" if got == "roll-back" and not run.get("deploy") else got
+
+
+def chosen(state):
+    """The choice of the answer the steps record holds (choice_of saved it with decision): a key of LABELS, or note."""
+    return state["choice"]
+
+
+# The one-time step's readers of the old words of the steps record and of findings.jsonl (decisions.carry_facts_2).
+# Issue #585 deletes them.
+OLD_BY_ORCH = "\u2063"  # led a note the run's orchestrator wrote (an invisible separator), before note_by was saved
+
+
+def old_steps(record, run, patched=None):
+    """note_by and choice of an older steps record (run.json "pipeline_state"), or of a saved patch of one (patched: the
+    record it patches), for each key it lacks: a note led by OLD_BY_ORCH loses that mark and is the run's
+    orchestrator's, any other note is the human's, but not when the patched record has a note_by: newer code saved
+    that patch, with no note_by because it did not change; a saved decision gets the choice choice_of reads in it, which is
+    what act read in it then. {} when it lacks none."""
+    out, note, decision, patched = {}, record.get("note"), record.get("decision"), patched or {}
+    if isinstance(note, str) and "note_by" not in record:
+        if note.startswith(OLD_BY_ORCH):
+            out.update(note=note[len(OLD_BY_ORCH):], note_by="orchestrator")
+        elif "note_by" not in patched:
+            out["note_by"] = "human"
+    if isinstance(decision, str) and decision and "choice" not in record:
+        out["choice"] = choice_of(run, {"step": record.get("step", patched.get("step"))}, decision)
+    return out
+
+
+def old_findings(text):
+    """findings.jsonl with lens added to each finding of a plan review that lacks it, from the "[name] " its summary
+    starts with (lens_findings wrote it so before it saved lens), or None when none lacks it. The records are split as
+    plan_notes splits them; a part that does not parse (a full disk cut it) is kept as it is."""
+    start, changed = '{"at": ', False
+    parts = text.split(start)
+    out = [parts[0]]
+    for part in parts[1:]:
+        try:
+            kept = json.loads(start + part)
+        except ValueError:
+            out.append(start + part)
+            continue
+        found = kept.get("findings") if kept.get("step") == "plan-review" else None
+        found = found if isinstance(found, list) else None  # another shape: left as it is
+        more = [{**f, "lens": f["summary"][1:f["summary"].index("] ")]} if isinstance(f, dict) and "lens" not in f
+                and isinstance(f.get("summary"), str) and f["summary"].startswith("[") and "] " in f["summary"] else f
+                for f in found or []]
+        if found and more != found:
+            out.append(json.dumps({**kept, "findings": more}) + part[len(part.rstrip()):])
+            changed = True
+        else:
+            out.append(start + part)
+    return "".join(out) if changed else None
+
+
 def act(run, state):
     """Perform the human's saved decision. Safe to repeat: the request is closed first, so a crash after the decision
     was saved never leaves it answered for a later stop to adopt."""
     root = state["step"] == "root-cause"
-    word = root_kind(state["decision"]) if root else kind(state["decision"])
-    if root and run.get("deploy") and state["decision"].strip().lower().rstrip(".!? ") in ("roll back", "rollback"):
+    word = chosen(state)
+    if word == "roll-back":  # choice_of gives it only to a run that looks into a failed release
         from . import release  # lazy: release imports adhoc
 
         # before the outcome, which says whether it rolls back: a newer release, or a choice made on the release's
@@ -2176,8 +2259,9 @@ def halt(run, state):
 
 def retry(run, state):
     decision = state["decision"]
-    if kind(decision) != "retry":
-        state["note"] = (BY_ORCH if state.get("by") == "orchestrator" else "") + adhoc.said(decision, 2000)
+    if chosen(state) != "retry":
+        state["note"] = adhoc.said(decision, 2000)
+        state["note_by"] = "orchestrator" if state.get("by") == "orchestrator" else "human"  # saved with the note
     step = state["step"]
     if step == "plan-review" and state.get("plan_skipped"):  # only the accept is repeated, never the review
         answered(run, state)
@@ -2196,7 +2280,7 @@ def retry(run, state):
             state["plan_rounds"] = state["plan_rounds_allowed"] = allowed + 1
     refused = state["code"] == "publish" if "code" in state else (  # absent: stopped by a muster that saved no code
         (state["why"] or "").startswith("publishing failed") and "nothing to publish" not in state["why"])
-    if kind(decision) == "retry" and step in ("coder", "branch-fix") and refused:
+    if chosen(state) == "retry" and step in ("coder", "branch-fix") and refused:
         return answered(run, state)  # the work is in the worktree: publish it again
     if step in ("coder", "plan"):
         state["feedback"] = state["feedback"] or "> " + adhoc.said(state["why"] or "")  # why the last attempt stopped
@@ -2401,8 +2485,8 @@ def apply_answer(run, state, req, ans):
     request now holds: a human who answered first wins (answer_part keeps the first answer). answer() alone logs and
     counts it, from the request's answered_by, so a crash after the save changes neither."""
     asking, value, note = state["asking"], ans["choice"], ans["note"]
-    if note and ((asking["ask"] == "pipeline" and value == "Retry" and kind(note) == "note")
-                 or (asking["ask"] == "root-cause" and value == "Fix it" and root_kind(note) == "note")):
+    if note and ((asking["ask"] == "pipeline" and value == LABELS["retry"] and kind(note) == "note")
+                 or (asking["ask"] == "root-cause" and value == LABELS["fix"] and root_kind(note) == "note")):
         value = note  # typed words are a retry, or a fix, with that note (kind, root_kind)
     decisions.answer_part(req["id"], 0, decisions.shape(req, 0, value), 1,
                           lambda parts: decisions.compose(req, parts), by="orchestrator", reason=ans["reason"])

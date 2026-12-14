@@ -296,6 +296,10 @@ def flush(args=None):
             decisions.carry_facts()
         except Exception as error:  # noqa: BLE001 - the carry never stops a flush
             log(f"carry of the facts kept in words: {error}")
+        try:  # once, apart from carry_facts: the facts of problem rows, steps records and findings
+            decisions.carry_facts_2()
+        except Exception as error:  # noqa: BLE001 - the carry never stops a flush
+            log(f"carry of the facts kept in words, 2: {error}")
         for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
             card = directory.name
             try:

@@ -55,3 +55,15 @@ The engine learns facts by reading words it wrote for a person. `states.build_fa
 - T8 commit ba4c7994 — deviation: none — not fixed: none
 - review commits 2c4861f4, 4a04357f — deviation: `carry_facts` also adds the fields to a move that was cut off before the update (`old_move`: `run.json` `state.next.args`), which the design did not name — not fixed: none
 - review, accepted — the gap before the first flush has two more effects than "Cut and why" names: an agent that stops on its Blocked note in that gap gets a second Blocked request, and a merge or a send-back that an older process ends after the first flush keeps no `result`. Both need the minute of the update, so the pull request says: no merge or send-back in progress, pull, then `muster flush` at once — not fixed: none
+
+Pull request 2 (#587):
+
+- T1 commit f52ce2a2 — deviation: none — not fixed: none
+- T2 commit b98d6f5d — deviation: none — not fixed: none
+- T3 commit 88df7e0c — deviation: none — not fixed: none
+- T4 commit 1b0f2c97 — deviation: none (the review repeated two things the plan accepts: `answered()` does not clear `choice`, and `orchestrator.py` holds the labels as input words) — not fixed: none
+- T5 commit 23bf9a2c — deviation: none — not fixed: none
+- T6 commit 22f46914 — deviation: none (the review noted, and I left, two harmless leftovers: an empty lock file for each archived request, as `carry_facts` made, and a temporary `findings.jsonl.carry` after a full disk, which the next flush writes over) — not fixed: none
+- T7 commit none (no file changes) — deviation: none; the proof ran on this machine's records at 22f46914 and printed only what the plan allows, with no "logged in" line — not fixed: none
+- T8 commit 34709881 — deviation: none — not fixed: none
+- review commit c397d2a1 — deviation: four changes in the one-time step that the plan does not name. `old_move_2` adds no `note_by` to a patch with an unmarked note when the steps record has one (newer code saved that patch), and the move is written before the steps record, so a crash between the two writes reads the same again. A problem row that is not an object is kept as it is and stops no other fact of its run. `findings.jsonl` is written by the new `core.save_text`, which `save_json` uses too, so it is on the disk before it replaces the old file. The manual says which rows keep `what` — not fixed: none

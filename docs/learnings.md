@@ -993,3 +993,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - The state walk with other words did not see `pipeline.stop` read a header again: no walk leaves behind the request that a crash made → a walk proves only the readers it reaches. Put each kind of reader back once, and where no walk fails, check the source in a test (`tests/test_facts_owned.py`).
 - The one-time step read requests, `checks.json` and the steps record, but not a move that was cut off: `run.json` `state.next.args` holds the fields of requests not yet made or ended, and `states.finish` runs them as they were saved → when a request gets a new field, grep the writers of `args["request"]` and `args["end"]` too.
 - The fix for that failed on 51 of this machine's real runs (`run.json` `state` was a string there, an old launch outcome), and every test passed; only the log of the proof on copied real records showed it → run the proof again after each change to a one-time step, read its log as well as its output, and read a run's state through `states.stored`.
+
+## facts-in-fields-2 (PR #587, 2026-12-13)
+
+- The one-time step called a note with no mark and no `note_by` in a saved patch the human's → a patch holds only the keys that changed, so newer code leaves `note_by` out when the author is the same. When a one-time step reads a patch, read the record it patches too: a key that is missing there can mean "unchanged", not "old".
+- The step wrote the steps record and then the move that patches it, and the move's reading looks at the steps record → a crash between the two writes would have changed what the next run reads. Write the record that is read last, and test the step with each write failing once.
+- A comment said "whole or not at all, as save_json writes", but the code had no fsync → a power cut could have left an empty `findings.jsonl` beside a written marker. Call the shared writer; do not copy its idea.
