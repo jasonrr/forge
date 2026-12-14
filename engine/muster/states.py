@@ -930,6 +930,26 @@ def clear(card, kind, what=None, key=None):
                 told_path(card).unlink(missing_ok=True)
 
 
+def old_problem(row):
+    """key and what of an older problem row, for each key it lacks (decisions.carry_facts_2): the key told() holds for
+    it, made from its kind and text as every reader made it then; a failing row's what, "move" for finish()'s or the
+    outside command its text starts with for failed()'s; OUTSIDE_ROW for a refused row of outside(). {} when it lacks
+    none."""
+    if not isinstance(row, dict) or not isinstance(row.get("text"), str) or not isinstance(row.get("kind"), str):
+        return {}  # no row of a known shape: left as it is
+    out, kind, text = {}, row["kind"], row["text"]
+    if "key" not in row:
+        out["key"] = f"problem:{kind}:{text}"
+    if "what" not in row:
+        if kind == "failing" and text.startswith("move ") and " failed " in text:
+            out["what"] = "move"
+        elif kind == "failing" and " keeps failing: " in text:
+            out["what"] = text.split(" keeps failing: ", 1)[0]
+        elif kind == "refused" and f" {OUTSIDE}" in text:
+            out["what"] = OUTSIDE_ROW
+    return out
+
+
 def settle(card):
     """What each flush does for a run with a stored state, before its other work. Finishes a move cut off (next set;
     LaunchFailure: the next flush). Moves a run still stored launching to working when it did launch (a kill between

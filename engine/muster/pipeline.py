@@ -2110,6 +2110,53 @@ def chosen(state):
     return state["choice"]
 
 
+# The one-time step's readers of the old words of the steps record and of findings.jsonl (decisions.carry_facts_2).
+# Issue #585 deletes them.
+OLD_BY_ORCH = "\u2063"  # led a note the run's orchestrator wrote (an invisible separator), before note_by was saved
+
+
+def old_steps(record, run, step=None):
+    """note_by and choice of an older steps record (run.json "pipeline_state"), or of a saved patch of one (step: the
+    step of the record it patches), for each key it lacks: a note led by OLD_BY_ORCH loses that mark and is the run's
+    orchestrator's, any other note is the human's; a saved decision gets the choice choice_of reads in it, which is
+    what act read in it then. {} when it lacks none."""
+    out, note, decision = {}, record.get("note"), record.get("decision")
+    if isinstance(note, str) and "note_by" not in record:
+        if note.startswith(OLD_BY_ORCH):
+            out.update(note=note[len(OLD_BY_ORCH):], note_by="orchestrator")
+        else:
+            out["note_by"] = "human"
+    if isinstance(decision, str) and decision and "choice" not in record:
+        out["choice"] = choice_of(run, {"step": record.get("step", step)}, decision)
+    return out
+
+
+def old_findings(text):
+    """findings.jsonl with lens added to each finding of a plan review that lacks it, from the "[name] " its summary
+    starts with (lens_findings wrote it so before it saved lens), or None when none lacks it. The records are split as
+    plan_notes splits them; a part that does not parse (a full disk cut it) is kept as it is."""
+    start, changed = '{"at": ', False
+    parts = text.split(start)
+    out = [parts[0]]
+    for part in parts[1:]:
+        try:
+            kept = json.loads(start + part)
+        except ValueError:
+            out.append(start + part)
+            continue
+        found = kept.get("findings") if kept.get("step") == "plan-review" else None
+        found = found if isinstance(found, list) else None  # another shape: left as it is
+        more = [{**f, "lens": f["summary"][1:f["summary"].index("] ")]} if isinstance(f, dict) and "lens" not in f
+                and isinstance(f.get("summary"), str) and f["summary"].startswith("[") and "] " in f["summary"] else f
+                for f in found or []]
+        if found and more != found:
+            out.append(json.dumps({**kept, "findings": more}) + part[len(part.rstrip()):])
+            changed = True
+        else:
+            out.append(start + part)
+    return "".join(out) if changed else None
+
+
 def act(run, state):
     """Perform the human's saved decision. Safe to repeat: the request is closed first, so a crash after the decision
     was saved never leaves it answered for a later stop to adopt."""

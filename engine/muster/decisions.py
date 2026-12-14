@@ -554,7 +554,9 @@ def advised_by(req):
     return req.get("advised_by")
 
 
-# -- the one-time step: facts that older records kept only in words become fields (issue #585 deletes it) ---------
+# -- the one-time steps: facts that older records kept only in words become fields. Issue #585 deletes them: carry_facts,
+# old_request, old_move, old_reading, carry_facts_2, old_question, old_move_2, states.old_problem, pipeline.old_steps,
+# pipeline.old_findings and pipeline.OLD_BY_ORCH ------------------------------------------------------------------
 
 FACTS_CARRIED = "facts-carried"  # <data dir>/facts-carried: carry_facts() ran on every record
 OLD_RESULTS = (("✅ Merged", "merged"), ("Merged PR", "merged"), ("⏳ Merge queued", "queued"))  # an outcome's first words
@@ -672,6 +674,109 @@ def old_reading(got):
         named = result.startswith(OLD_FAILED[0]) and result.endswith(OLD_FAILED[1])
         out["failed"] = result[len(OLD_FAILED[0]):-len(OLD_FAILED[1])] if named else None
     return out
+
+
+FACTS_CARRIED_2 = "facts-carried-2"  # <data dir>/facts-carried-2: carry_facts_2() ran on every record
+
+
+def carry_facts_2():
+    """Once for a data dir, apart from carry_facts and its marker, which machines already have (pull request 2 of
+    docs/decisions/2026-12-13-facts-in-fields.md): the facts of problem rows, held questions, steps records and
+    findings that older records kept only in words are written as fields. This, old_question, old_move_2,
+    states.old_problem, pipeline.old_steps and pipeline.old_findings are the only code that reads those words.
+
+    The rules of carry_facts: a key is written only into a record that lacks it; the marker is written only when every
+    record that can be read was done (an OSError or a busy run lock leaves none, and the next flush tries again); a
+    file that does not parse is logged and skipped, holds nothing, and stops no other file. Requests (decisions/ and
+    decisions/archive/): a held question's again (old_question). In each run's folder: the problem rows of
+    problems.json and run.json, key and what (states.old_problem); run.json's steps record ("pipeline_state"), note_by
+    and choice (pipeline.old_steps); a move that was cut off (run.json "state", next), the patch of the steps record
+    and the request its args hold (old_move_2); findings.jsonl, each finding's lens (pipeline.old_findings)."""
+    from . import pipeline, runs  # lazy: runs imports events, which imports this module; pipeline imports this one
+
+    marker = config.data_dir() / FACTS_CARRIED_2
+    if marker.exists():
+        return
+    done = True
+    for path in [*sorted(root().glob("*.json")), *sorted((root() / "archive").glob("*.json"))]:
+        try:
+            with locked(path.stem):
+                req = load(path.stem)
+                more = old_question(req)
+                if more:
+                    save({**req, **more})
+        except (ValueError, KeyError, TypeError, AttributeError) as caught:  # it does not parse, or is no request: skipped for good
+            core.log("decisions", f"carry_facts_2: {path.name}: {caught}")
+        except OSError as caught:
+            core.log("decisions", f"carry_facts_2: {path.name}: {caught}")
+            done = False
+    folders = sorted(p for p in runs.runs_dir().iterdir() if p.is_dir()) if runs.runs_dir().is_dir() else []
+    for folder in folders:
+        card = folder.name
+        extra, found = states.extra_path(card), folder / "findings.jsonl"
+        for name in ("problems.json", "run.json", "findings.jsonl"):
+            try:
+                if name == "problems.json" and extra.is_file():
+                    with states.lock(card):
+                        got = json.loads(extra.read_text())
+                        rows = got.get("problems") or []
+                        more = [{**p, **states.old_problem(p)} for p in rows]
+                        if more != rows:
+                            core.save_json(extra, {**got, "problems": more})
+                elif name == "run.json" and (folder / name).is_file():
+                    with states.lock(card):
+                        run = runs.load(card)
+                        rows = run.get("problems") or []
+                        more = [{**p, **states.old_problem(p)} for p in rows]
+                        if more != rows:
+                            states.save_record(card, "problems", more)
+                        steps = run.get("pipeline_state") if isinstance(run.get("pipeline_state"), dict) else {}
+                        if steps and pipeline.old_steps(steps, run):
+                            runs.save_steps(card, {**steps, **pipeline.old_steps(steps, run)})
+                        pending = old_move_2((states.stored(card) or {}).get("next"), run, steps)
+                        if pending:
+                            states.write_state(card, next=pending)
+                elif name == "findings.jsonl" and found.is_file():
+                    with states.lock(card):  # keep() appends to it under this lock
+                        text = pipeline.old_findings(found.read_text())
+                        if text is not None:
+                            temp = found.with_name("findings.jsonl.carry")
+                            temp.write_text(text)
+                            temp.replace(found)  # whole or not at all, as save_json writes
+            except (ValueError, TypeError, AttributeError) as caught:  # it does not parse: skipped for good
+                core.log("decisions", f"carry_facts_2: {card}/{name}: {caught}")
+            except (OSError, launcher.LaunchFailure) as caught:
+                core.log("decisions", f"carry_facts_2: {card}/{name}: {caught}")
+                done = False
+    if done:
+        marker.write_text("")
+
+
+def old_question(req):
+    """again of an older question whose own_pick holds orchestrator.AGAIN, the advice muster gave once the step had
+    failed after its one fresh try, for each question that lacks it (carry_facts_2). {} when none lacks it."""
+    questions = req.get("questions") or []
+    if not isinstance(questions, list):  # another shape: left as it is
+        return {}
+    more = [{**q, "again": True} if isinstance(q, dict) and "again" not in q
+            and orchestrator.AGAIN in (q.get("own_pick") or "") else q for q in questions]
+    return {"questions": more} if more != questions else {}
+
+
+def old_move_2(pending, run, steps):
+    """A saved move (run.json "state", next) whose args make a question with no again (old_question) or patch the steps
+    record with a note or a decision that has no note_by or choice (pipeline.old_steps; steps: the record it patches),
+    with those added, because finish() runs the args as they were saved (carry_facts_2). None when there is none, or it
+    lacks nothing."""
+    from . import pipeline  # lazy: pipeline imports this module
+
+    args = (pending or {}).get("args") or {}
+    more = dict(args)
+    if isinstance(args.get("request"), dict):
+        more["request"] = {**args["request"], **old_question(args["request"])}
+    if isinstance(args.get("patch"), dict):
+        more["patch"] = {**args["patch"], **pipeline.old_steps(args["patch"], run, steps.get("step"))}
+    return None if more == args else {**pending, "args": more}
 
 
 def reading(req, pr, now=None):

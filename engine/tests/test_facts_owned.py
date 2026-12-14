@@ -58,8 +58,8 @@ def test_no_other_code_reads_a_questions_header():
 WORDS_READ = {
     "a problem row's text": (re.compile(r"""\[["']text["']\]\.startswith|in p\[["']text["']\]"""), {}),  # what or key
     "a lens in a summary": (re.compile(r"\[recheck\]"), {}),  # pipeline.lens_of
-    "the mark of a note": (re.compile(r"\\u2063|\u2063"), {}),  # pipeline.note_by
-    "the advice in a pick": (re.compile(r"\bAGAIN in\b"), {}),  # a question's again
+    "the mark of a note": (re.compile(r"\\u2063|\u2063"), {"pipeline.py": 1}),  # pipeline.note_by; OLD_BY_ORCH
+    "the advice in a pick": (re.compile(r"\bAGAIN in\b"), {"decisions.py": 1}),  # a question's again; old_question
 }
 
 
