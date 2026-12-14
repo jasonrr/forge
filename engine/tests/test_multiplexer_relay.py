@@ -97,3 +97,20 @@ def test_no_role_run_on_the_relay(monkeypatch):
         assert roles.multiplexer_refusal(kind) == (
             "a Sandboxed run needs a terminal for its sandbox, and the relay multiplexer has none: "
             "set multiplexer to herdr, orca or herdr-core")
+
+
+def test_a_relay_id_is_checked_before_it_names_a_file(tmp_path, monkeypatch):
+    from muster import relay
+
+    monkeypatch.setattr(config, "data_dir", lambda: tmp_path)
+    (tmp_path / "x.json").write_text('{"id": "x"}')
+    (tmp_path / "relay").mkdir(mode=0o700)
+    assert relay.registry("../x") is None
+    assert relay.registry(5) is None
+
+
+def test_an_entry_with_no_pid_is_not_live(regs):
+    del regs["r1"]["pid"]
+    assert mux.agent("r1") is None
+    regs["r1"]["pid"] = "12"
+    assert mux.pane("r1") is None

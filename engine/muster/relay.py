@@ -69,6 +69,8 @@ def clean(text):
 
 
 def registry(id):
+    if not isinstance(id, str) or not ID.fullmatch(id):
+        return None
     try:
         data = json.loads((folder() / (id + ".json")).read_text())
     except (OSError, ValueError):

@@ -20,7 +20,8 @@ def live(id):
     from .. import track
 
     reg = process.registry(id) if isinstance(id, str) else None
-    if not reg or reg.get("state") == "gone" or not track.alive(reg.get("pid"), reg.get("started")):
+    if not reg or reg.get("state") == "gone" or not isinstance(reg.get("pid"), int) \
+            or not track.alive(reg["pid"], reg.get("started")):
         return None
     return reg
 
