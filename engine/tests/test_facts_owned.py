@@ -10,7 +10,7 @@ import muster
 
 ROOT = Path(muster.__file__).parent
 KEYS = {"handed_up": "decisions.py", "advised_by": "decisions.py", "verdict": "decisions.py",
-        "lens": "pipeline.py"}  # key: the file of the module that owns it
+        "lens": "pipeline.py", "note_by": "pipeline.py"}  # key: the file of the module that owns it
 # pipeline.py: each orchestrator.jsonl line keeps "handed_up" (3), and the steps record and a finding keep "verdict"
 # (9); release.py reads the steps record's "verdict" (1).
 OTHER_RECORDS = {("pipeline.py", "handed_up"): 3, ("pipeline.py", "verdict"): 9, ("release.py", "verdict"): 1}
@@ -58,6 +58,7 @@ def test_no_other_code_reads_a_questions_header():
 WORDS_READ = {
     "a problem row's text": (re.compile(r"""\[["']text["']\]\.startswith|in p\[["']text["']\]"""), {}),  # what or key
     "a lens in a summary": (re.compile(r"\[recheck\]"), {}),  # pipeline.lens_of
+    "the mark of a note": (re.compile(r"\\u2063|\u2063"), {}),  # pipeline.note_by
 }
 
 
