@@ -479,6 +479,75 @@ def test_a_second_pull_request_takes_the_place_of_a_first_whose_release_was_refu
     ends(s, gone)
 
 
+def test_a_second_run_in_the_repository_with_a_held_change_goes_with_the_release_of_the_new_pull_request(ships):
+    """Issue #590 with another run in the repository: its held change goes out with PR #5, and one request asks."""
+    s, card = ships, ships["card"]
+    wt2 = s["wt"].parent / "wt2"
+    sh("git", "-C", str(s["main"]), "worktree", "add", "-b", "feat/y", str(wt2))
+    other = track.make(wt2)
+    assert other and other != card
+    tap(builds(card)[0])
+    passes(s)
+    s["gh"].branches["main"].append("c4")  # the other run's PR #4 was merged and its release held for later
+    s["gh"].messages["c4"] = "Change 4 (#4)"
+    rec = release.load("o/r")
+    rec["changes"].append({"card": other, "number": 4, "pr": URL.replace("/3", "/4"), "sha": "c4", "title": "Change 4",
+                           "run_branch": "feat/y", "merged_at": None, "state": "held", "request": None, "decision": None})
+    core.save_json(release.path("o/r"), rec)
+    s["gh"].ci["c3"] = [deploy_run(conclusion="failure")]
+    asked(card, release.NOW)
+    passes(s)
+    assert s["gh"].branches["production"] == ["c0"]
+    s["gh"].opens(5)
+    passes(s)
+    s["gh"].merge(5, "Change 5")
+    s["gh"].ci["c5"] = [deploy_run(n=2)]
+    for _ in range(3):
+        passes(s)
+    assert {c["number"]: c["state"] for c in release.load("o/r")["changes"]} == {4: "held", 5: "asked"}
+    [req] = [r for r in decisions.open_requests() if r["kind"] == "question"]
+    assert req["run_card"] == card and "PR #5 is merged into main." in req["questions"][0]["text"]
+    assert req["release"]["sha"] == "c5" and "c4" in [c["sha"] for c in req["release"]["changes"]]
+    asked(card, release.NOW)
+    passes(s, 0)
+    assert s["gh"].branches["production"][-1] == "c5"
+    s["gh"].runs["c5"] = [deploy_run()]
+    release.tick()
+    assert {c["number"]: c["state"] for c in release.load("o/r")["changes"]} == {4: "live", 5: "live"}
+    assert "PR #5" in seen(card, "live", "cleanup")["text"]
+
+
+def test_a_younger_run_on_the_branch_takes_the_pull_request_and_the_older_run_never_does(ships):
+    """Issue #592: PR #3 is live, the worktree is made again on the branch, and PR #9 opens and merges after that."""
+    s, card = ships, ships["card"]
+    tap(builds(card)[0])
+    passes(s)
+    asked(card, release.NOW)
+    passes(s, 0)
+    s["gh"].runs["c3"] = [deploy_run()]
+    release.tick()
+    assert "PR #3" in seen(card, "live", "cleanup")["text"]
+    remove(s)
+    again = s["wt"].parent / "wt-again"  # a new folder: the older run's own folder stays gone
+    sh("git", "-C", str(s["main"]), "worktree", "add", str(again), "feat/x")
+    s["clock"][0] += 600
+    younger = track.make(again)
+    assert younger and younger != card
+    assert runs.load(younger)["made"] > runs.load(card)["made"]
+    s["clock"][0] += 600
+    s["gh"].opens(9)
+    s["gh"].merge(9, "Change 9")
+    for _ in range(4):
+        passes(s)
+    assert (runs.load(card).get("retired") or {}).get("archived")
+    old = track.pr_of(card)
+    assert old.get("number") != 9 and (old.get("last_merged") or {}).get("number") != 9
+    assert [(c["card"], c["state"]) for c in release.load("o/r")["changes"] if c["number"] == 9] == [(younger, "asked")]
+    [req] = [r for r in decisions.open_requests() if r["kind"] == "question"]
+    assert req["run_card"] == younger and "PR #9 is merged into main." in req["questions"][0]["text"]
+    assert "PR #9" in seen(younger, "merged", "human")["text"]
+
+
 def test_a_pull_request_opened_and_merged_after_the_last_read_is_released_when_the_worktree_is_gone(ships):
     """Issue #592: PR #3 is live, and PR #9 opens and merges and the worktree goes before the next read."""
     s, card = ships, ships["card"]
