@@ -227,6 +227,19 @@ def test_status_lists_run_problems(standalone_home):
     assert [q["kind"] for q in row["problems"]] == ["refused"]
 
 
+def test_status_prints_a_runs_rows_without_what(standalone_home):
+    config.load_file()
+    from tests.test_status import adhoc_run
+
+    adhoc_run(CARD, role="coder")
+    with steps.lock(CARD):
+        runs.save_key(CARD, "state", {"name": "launching", "since": 0, "count": 0, "next": None})
+    states.failed(CARD, "gh tick", "boom", "do x", tries=1)
+    assert [p["what"] for p in runs.load(CARD)["problems"]] == ["gh tick"]  # saved
+    [row] = status.snapshot()["runs"]
+    assert [sorted(p) for p in row["problems"]] == [["at", "key", "kind", "text"]]  # what is not printed
+
+
 def test_every_effect_has_a_kind():
     assert all(kind in ("checked", "once") for kind, _ in effects.EFFECTS.values())
     with pytest.raises(ValueError):

@@ -190,7 +190,8 @@ def snapshot(now=None):
         if over(card, rec):
             continue
         try:
-            found.append({**entry(card, rec, file, now, waits, requests), "problems": rec.get("problems") or []})
+            rows = [{k: v for k, v in p.items() if k != "what"} for p in rec.get("problems") or []]  # printed as before
+            found.append({**entry(card, rec, file, now, waits, requests), "problems": rows})
         except runs.ERRORS as error:
             runs.log(f"{card} status: {error}")
     if found:  # side by side: a dead mount holding many worktrees costs one OWN_WAIT in all, not one each

@@ -581,10 +581,8 @@ def notify(card, run, state, problem, facts, age):
         }[problem]
         k = key(card, state, problem)
         if problem in ("orphan", "open-agent", "differs"):  # a run problem: status shows its row
-            text = f"{title}. {line}"
-            if problem == "differs" and any(p["kind"] == problem and p["text"] != text for p in record(card).get("problems") or []):
-                clear(card, problem)  # the stored name changed and the records still do not fit: one row, the newer
-            return record_problem(card, problem, text, key=k)
+            # the stored name changed and the records still do not fit: the row of the same key, its text replaced
+            return record_problem(card, problem, f"{title}. {line}", key=k)
         if k in told(card):
             return
         with open(told_path(card), "a") as out:  # status shows the line of a told problem (status.entry)
@@ -765,12 +763,14 @@ def finish(card):
                 write_state(card, next=pending)
                 if pending["tries"] >= TRIES:
                     problem(card, "failing", f"move {pending['n']} to {pending['to']} failed {pending['tries']} times, last "
-                                             f"{pending['error']}; muster recover {card} tries it again")
+                                             f"{pending['error']}; muster recover {card} tries it again", what="move")
                 return False
         write_state(card, name=pending["to"], since=time.time(), count=pending["n"], next=None)
-        clear(card, "failing", start="move ")
+        clear(card, "failing", what="move")
         if next((s["actor"] for s in STATES if s["name"] == pending["to"]), "") is None:  # a run's end: no gh call will mend its rows
-            clear(card, "failing", start="gh ")
+            gh = {p.get("what") for p in record(card).get("problems") or [] if str(p.get("what")).startswith("gh ")}
+            for what in sorted(gh):  # each gh command's failing row, found by its what
+                clear(card, "failing", what=what)
             save_record(card, "tries", {k: v for k, v in (record(card).get("tries") or {}).items() if not k.startswith("gh ")})
         return True
 
@@ -821,15 +821,7 @@ def failed(card, what, error, todo, tries=TRIES, path=None):
             if mine["n"] >= tries:
                 lines = [x.strip() for x in str(error).splitlines() if x.strip()]
                 text = f"{what} keeps failing: {lines[-1][:200] if lines else ''}; {todo}"
-                found = record(card).get("problems") or []
-                old = [p for p in found if p["kind"] == "failing" and p["text"].startswith(f"{what} ")]
-                if not any(p["text"] == text for p in old):
-                    if old:  # the same failure with a new error text: one row, the text replaced
-                        save_record(card, "problems", [
-                            {**p, "text": text, "key": p.get("key") or f"problem:failing:{p['text']}"} if p is old[0] else p
-                            for p in found])
-                    else:
-                        problem(card, "failing", text)
+                problem(card, "failing", text, what=what)  # found by its what: a new error text replaces the text
     except Exception as err:  # noqa: BLE001 - counting a failure never turns it into a second one
         with contextlib.suppress(Exception):
             from . import core
@@ -851,13 +843,13 @@ def worked(card, what):
     try:
         rec = record(card)
         if what not in (rec.get("tries") or {}) and not any(
-                p["kind"] == "failing" and p["text"].startswith(f"{what} ") for p in rec.get("problems") or []):
+                p["kind"] == "failing" and p.get("what") == what for p in rec.get("problems") or []):
             return
         with lock(card):
             seen = dict(record(card).get("tries") or {})
             seen.pop(what, None)
             save_record(card, "tries", seen)
-            clear(card, "failing", start=f"{what} ")
+            clear(card, "failing", what=what)
     except Exception as err:  # noqa: BLE001 - a busy lock must not turn a write that worked into an error
         with contextlib.suppress(Exception):
             from . import core
@@ -865,19 +857,32 @@ def worked(card, what):
             core.log("states", f"{card} {what}: {err}")
 
 
-def problem(card, kind, text, redo=None, key=None):
-    """Record a run problem once in run.json's problems, and its key in told() (status reads both, #392). Never raises
-    after the record."""
+def same(p, kind, what=None, key=None):
+    """Whether the problem row p is of kind and, for each one given, has this what and this key. A row is never found by
+    its text: those are words for a person (docs/decisions/2026-12-13-facts-in-fields.md)."""
+    return p["kind"] == kind and (what is None or p.get("what") == what) and (key is None or p.get("key") == key)
+
+
+def problem(card, kind, text, redo=None, key=None, what=None):
+    """Record a run problem once in run.json's problems, and its key in told() (status reads both, #392). Every row
+    keeps its key: key, or one made from the kind and what or else the text. what: the outside command a failing row
+    names (failed), "move" for a move's (finish), OUTSIDE_ROW for outside()'s. A row is found by its kind with its what,
+    or else with its key: the same problem keeps one row, its text replaced in place. Never raises after the record."""
     assert kind in PROBLEMS, kind
     with lock(card):
         found = record(card).get("problems") or []
-        k = key or f"problem:{kind}:{text}"
-        mine = next((p for p in found if p["kind"] == kind and p["text"] == text), None)
+        k = key or f"problem:{kind}:{what or text}"
+        mine = next((p for p in found if same(p, kind, what, None if what else k)), None)
         if mine is None:
-            save_record(card, "problems", [*found, {"kind": kind, "text": text, "at": time.time(),
-                                                    **({"redo": redo} if redo else {}), **({"key": key} if key else {})}])
-        elif (mine.get("key") or k) in told(card):
-            return  # recorded and told; the key of a recorded row that could not be written is written again
+            save_record(card, "problems", [*found, {"kind": kind, "text": text, "at": time.time(), "key": k,
+                                                    **({"what": what} if what else {}),
+                                                    **({"redo": redo} if redo else {})}])
+        else:
+            if mine["text"] != text:  # the same problem, said anew: one row
+                save_record(card, "problems", [{**p, "text": text} if p is mine else p for p in found])
+            k = mine.get("key", k)
+            if k in told(card):
+                return  # recorded and told; the key of a recorded row that could not be written is written again
     try:
         if k not in told(card):
             with open(told_path(card), "a") as out:
@@ -892,13 +897,14 @@ def problem(card, kind, text, redo=None, key=None):
 record_problem = problem  # notify() has a parameter named problem
 
 
-def clear(card, kind, part="", start=""):
-    """Remove the run problems of one kind (whose text holds part), and their keys from told(): the same problem
-    again is told again (start: the text must also begin with it). A card with a run.json also loses the rows an earlier problems.json held."""
+def clear(card, kind, what=None, key=None):
+    """Remove the run problems of one kind (with this what, and this key, for each one given: same), and their keys
+    from told(): the same problem again is told again. A run with a run.json also loses the rows an earlier
+    problems.json held."""
     from . import core, runs  # lazy: see told_path
 
     def drop(found):
-        hit = [p for p in found if p["kind"] == kind and part in p["text"] and p["text"].startswith(start)]
+        hit = [p for p in found if same(p, kind, what, key)]
         return hit, [p for p in found if p not in hit]
 
     with lock(card):
@@ -917,7 +923,7 @@ def clear(card, kind, part="", start=""):
                 hit += more
             except (OSError, ValueError, AttributeError):  # one bad file must not fail a flush
                 pass
-        if gone := {p.get("key") or f"problem:{kind}:{p['text']}" for p in hit}:
+        if gone := {p["key"] for p in hit if p.get("key")}:
             if kept := told(card) - gone:
                 told_path(card).write_text("".join(k + "\n" for k in sorted(kept)))
             else:
@@ -947,7 +953,8 @@ def settle(card):
 
 ASKS = ("recommended", "finished", "finished-skipped", "revising")  # stored states whose pull request outside() reads
 ENDED_ASKS = ("stopped",)  # end states whose pull request can still merge by hand: read at the slow cadence only (#499)
-OUTSIDE = "outside muster"  # in the text of each problem outside() records
+OUTSIDE = "outside muster"  # words in the text of each problem outside() records
+OUTSIDE_ROW = "pull request"  # the what of each refused row outside() records: clear() finds the rows by it
 
 
 def outside(card):
@@ -993,18 +1000,19 @@ def outside(card):
         if mine["state"] == "MERGED":
             if move(card, "merged", {"url": mine["url"], "head": mine.get("headRefOid"), "base": mine.get("baseRefName")},
                     ["note_merged"]):
-                clear(card, "refused", OUTSIDE)
+                clear(card, "refused", what=OUTSIDE_ROW)
         elif queued:
             queue_ended(card, mine)
         elif ended:
             return  # a stopped run's draft closed, or a newer pull request: the run is meant to end
         elif newest["number"] != number:
             problem(card, "refused", f"pull request {newest['number']} {newest['state']} {OUTSIDE}: a newer pull request is "
-                                     "on the branch; archive the run")
+                                     "on the branch; archive the run", what=OUTSIDE_ROW)
         elif mine["state"] == "CLOSED":
-            problem(card, "refused", f"pull request {number} CLOSED {OUTSIDE}: reopen the pull request or archive the run")
+            problem(card, "refused", f"pull request {number} CLOSED {OUTSIDE}: reopen the pull request or archive the run",
+                    what=OUTSIDE_ROW)
         else:
-            clear(card, "refused", OUTSIDE)
+            clear(card, "refused", what=OUTSIDE_ROW)
 
 
 def queue_ended(card, pr):

@@ -50,3 +50,18 @@ def test_no_other_code_reads_a_questions_header():
     found = {path.relative_to(ROOT).as_posix(): len(HEADER_READ.findall(path.read_text()))
              for path in sorted(ROOT.rglob("*.py"))}
     assert {name: n for name, n in found.items() if n} == HEADER_READERS
+
+
+# Words for a person that the engine read as a fact, where no walk with other words reaches the reader: each pattern,
+# with the files that may still name it. Those are only the one-time readers that issue #585 deletes.
+WORDS_READ = {
+    "a problem row's text": (re.compile(r"""\[["']text["']\]\.startswith|in p\[["']text["']\]"""), {}),  # what or key
+}
+
+
+@pytest.mark.parametrize("words", WORDS_READ)
+def test_no_code_reads_these_words(words):
+    pattern, allowed = WORDS_READ[words]
+    found = {path.relative_to(ROOT).as_posix(): len(pattern.findall(path.read_text()))
+             for path in sorted(ROOT.rglob("*.py"))}
+    assert {name: n for name, n in found.items() if n} == allowed

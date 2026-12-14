@@ -10,6 +10,7 @@ import muster.decisions as decisions
 import muster.orchestrator as orchestrator
 import muster.release as release
 import muster.sendback as sendback
+import muster.states as states
 from tests.test_state_walk import *  # noqa: F403 - every walk and its fixtures, run again with other words
 
 OTHER = "Other words"
@@ -26,6 +27,7 @@ def other_words(monkeypatch):
     monkeypatch.setattr(decisions, "LEADS", {k: OTHER + ": {who} on " + k + "." for k in decisions.LEADS})
     monkeypatch.setattr(decisions, "HEADERS", {k: f"{OTHER}: {k}" for k in decisions.HEADERS})
     monkeypatch.setattr(orchestrator, "HANDED_UP", f"{OTHER}, handed up: ")
+    monkeypatch.setattr(states, "OUTSIDE", f"{OTHER}: outside")  # the words of a problem outside muster
 
 
 def test_the_words_are_other_words():

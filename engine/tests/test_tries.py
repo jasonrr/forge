@@ -52,7 +52,8 @@ def test_a_move_that_works_keeps_a_gh_row(run):
 
 def test_worked_clears_the_row_the_tries_and_the_told_key(run):
     fail(5)
-    key = f"problem:failing:{failing()[0]['text']}"
+    key = failing()[0]["key"]
+    assert key == "problem:failing:gh tick"  # made from its what: a new error text changes the text, never the key
     assert key in states.told(CARD)
     states.worked(CARD, "gh tick")
     assert failing() == [] and states.due(CARD, "gh tick")
@@ -182,3 +183,40 @@ def test_a_gh_row_ends_with_the_run(run):
     assert len(failing()) == 1
     assert states.move(CARD, "gone", {}, ()) is True
     assert failing() == [] and "gh tick" not in (runs.load(CARD).get("tries") or {})
+
+
+def test_every_row_keeps_a_key_and_a_failing_row_its_what(run):
+    states.problem(CARD, "refused", "x")
+    fail(1, tries=1)
+    rows = {p["kind"]: p for p in states.record(CARD)["problems"]}
+    assert rows["refused"]["key"] == "problem:refused:x" and "what" not in rows["refused"]
+    assert rows["failing"]["what"] == "gh tick" and rows["failing"]["key"] == "problem:failing:gh tick"
+    assert states.told(CARD) == {"problem:refused:x", "problem:failing:gh tick"}
+
+
+def test_a_row_is_found_by_its_what_never_by_its_text(run):
+    """The text of "gh tick two"'s row starts with "gh tick ": a reading of the words took it for "gh tick"'s."""
+    fail(1, what="gh tick", tries=1)
+    fail(1, what="gh tick two", tries=1)
+    states.worked(CARD, "gh tick")
+    assert [p["what"] for p in failing()] == ["gh tick two"]
+
+
+def test_clear_finds_rows_by_what_or_key(run):
+    fail(1, what="gh tick", tries=1)
+    fail(1, what="gh ready", tries=1)
+    states.problem(CARD, "orphan", "gone", key="state:X:orphan")
+    states.clear(CARD, "failing", what="gh ready")
+    assert [p["what"] for p in failing()] == ["gh tick"]
+    states.clear(CARD, "orphan", key="state:Y:orphan")
+    assert [p["kind"] for p in states.record(CARD)["problems"]] == ["failing", "orphan"]
+    states.clear(CARD, "orphan", key="state:X:orphan")
+    assert [p["kind"] for p in states.record(CARD)["problems"]] == ["failing"]
+    assert states.told(CARD) == {"problem:failing:gh tick"}
+
+
+def test_the_same_key_keeps_one_row_with_the_newer_text(run):
+    states.problem(CARD, "differs", "stored asking", key="state:X:differs")
+    states.problem(CARD, "differs", "stored working", key="state:X:differs")
+    [row] = [p for p in states.record(CARD)["problems"] if p["kind"] == "differs"]
+    assert row["text"] == "stored working" and states.told(CARD) == {"state:X:differs"}
