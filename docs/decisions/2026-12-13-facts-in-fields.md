@@ -59,3 +59,4 @@ The engine learns facts by reading words it wrote for a person. `states.build_fa
 Pull request 2 (#587):
 
 - T1 commit f52ce2a2 — deviation: none — not fixed: none
+- T2 commit b98d6f5d — deviation: none — not fixed: none
