@@ -474,8 +474,10 @@ def read_pr(run, now, force=False):
     path = runs.run_dir(card) / "pr.json"
     try:
         found = pulls.of_branch(run["repo"], run["branch"], timeout=decisions.CHECKS_WAIT)
+        end = next_made(card, run)
         ours = [p for p in found if p.get("headRefName") == run["branch"] and p.get("baseRefName") == run["base"]
-                and not p.get("isCrossRepository") and not closed_before(p, run.get("made"))]
+                and not p.get("isCrossRepository") and not closed_before(p, run.get("made"))
+                and (not end or closed_before(p, end))]
         # the newest open one, else the newest merged, else the newest
         pick = max(ours, key=lambda p: ({"OPEN": 2, "MERGED": 1}.get(p["state"], 0), p["number"]), default=None)
         if pick is None:
@@ -500,14 +502,15 @@ def read_pr(run, now, force=False):
     return saved, 1
 
 
-def records():
-    """(card, run) of every Full access run record whose retirement, if any, is not finished (a failed end is retried)."""
+def records(retired=False):
+    """(card, run) of every Full access run record whose retirement, if any, is not finished (a failed end is retried);
+    with `retired`, of every one."""
     for file in sorted(runs.runs_dir().glob("*/run.json")):
         try:
             run = json.loads(file.read_text())
         except (OSError, ValueError):
             continue
-        if isinstance(run, dict) and is_ours(run) and not (run.get("retired") or {}).get("archived"):
+        if isinstance(run, dict) and is_ours(run) and (retired or not (run.get("retired") or {}).get("archived")):
             yield file.parent.name, run
 
 
@@ -609,11 +612,13 @@ def carry(card, run):
         runs.patch(card, carried=True)
 
 
-def younger(card, run):
-    """Whether another run of the same repository and branch was made after this one (records(): its retirement is not
-    finished)."""
-    return any(other != card and (r.get("repo") or "").lower() == run["repo"].lower()
-               and r.get("branch") == run["branch"] and (r.get("made") or 0) > (run.get("made") or 0) for other, r in records())
+def next_made(card, run):
+    """When the next run of the same repository and branch was made (a worktree added again), retired or not, or None. A
+    pull request that closed before then is this run's, and a later or an open one is the next run's: without this both
+    runs take in one pull request (one commit, two changes, two rows), or neither does."""
+    return min((r["made"] for other, r in records(retired=True)
+                if other != card and (r.get("repo") or "").lower() == run["repo"].lower() and r.get("branch") == run["branch"]
+                and (r.get("made") or 0) > (run.get("made") or 0)), default=None)
 
 
 def unsettled(card, run, now):
@@ -621,8 +626,7 @@ def unsettled(card, run, now):
     or the last one is merged and not taken in yet (release.awaited). When its reading says neither, a run in a
     repository that releases (release.follows) waits for one read of GitHub before it is retired: a pull request can
     open and merge, and the worktree go, after the last reading (#592). While GitHub cannot be read the run stays, as a
-    row in Done, and the next sweep reads again. A run with a younger one on its branch is not read again: without this
-    guard the older run takes in the pull request that the younger run merged (one commit, two changes, two rows)."""
+    row in Done, and the next sweep reads again."""
     from . import release  # lazy: release imports status, which imports this module
 
     def waits(pr):
@@ -632,7 +636,7 @@ def unsettled(card, run, now):
     pr = pr_of(card)
     if waits(pr):
         return True
-    if not release.follows(run["repo"]) or pr.get("at") == now or younger(card, run):
+    if not release.follows(run["repo"]) or pr.get("at") == now:
         return False
     pr, asked = read_pr(run, now, force=True)
     return bool(asked and pr.get("at") != now) or waits(pr)

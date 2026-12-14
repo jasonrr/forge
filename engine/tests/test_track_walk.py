@@ -10,6 +10,7 @@ import signal
 import subprocess
 import threading
 import time
+from datetime import datetime, timezone
 
 import pytest
 
@@ -546,6 +547,30 @@ def test_a_younger_run_on_the_branch_takes_the_pull_request_and_the_older_run_ne
     [req] = [r for r in decisions.open_requests() if r["kind"] == "question"]
     assert req["run_card"] == younger and "PR #9 is merged into main." in req["questions"][0]["text"]
     assert "PR #9" in seen(younger, "merged", "human")["text"]
+
+
+def test_a_merge_before_the_worktree_was_made_again_is_the_older_run_s(ships):
+    """PR #3 merges and the worktree is made again on the branch before the next read: the older run asks about it."""
+    s, card = ships, ships["card"]
+    s["gh"].merge(3, "Change 3")
+    s["gh"].prs[URL]["closedAt"] = datetime.fromtimestamp(s["clock"][0] + 10, timezone.utc).isoformat()
+    remove(s)
+    again = s["wt"].parent / "wt-again"
+    sh("git", "-C", str(s["main"]), "worktree", "add", str(again), "feat/x")
+    s["clock"][0] += 60  # the older run's reading is fresh still
+    younger = track.make(again)
+    assert younger and younger != card
+    passes(s, 0)
+    passes(s)
+    assert [(c["card"], c["number"], c["state"]) for c in release.load("o/r")["changes"]] == [(card, 3, "asked")]
+    assert track.pr_of(younger) == {"at": s["clock"][0], "state": "none"}
+    asked(card, release.NOW)
+    passes(s, 0)
+    s["gh"].runs["c3"] = [deploy_run()]
+    release.tick()
+    passes(s)
+    assert (runs.load(card).get("retired") or {}).get("archived")
+    assert [c["number"] for c in release.load("o/r")["changes"]] == [3]
 
 
 def test_a_pull_request_opened_and_merged_after_the_last_read_is_released_when_the_worktree_is_gone(ships):

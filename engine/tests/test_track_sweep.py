@@ -1,5 +1,6 @@
 """track.read_pr and track.sweep: what the engine reads of a Full access run's pull request and sessions."""
 import json
+from datetime import datetime, timezone
 
 import pytest
 
@@ -351,12 +352,33 @@ def two_runs(home, other, branch="feat/x", repo="o/r"):
     core.save_json(runs.run_dir("t_fa2") / "pr.json", {"at": NOW, "state": "none"})
 
 
+def stamp(at):
+    return datetime.fromtimestamp(at, timezone.utc).isoformat().replace("+00:00", "Z")
+
+
 @pytest.mark.parametrize("reading", ["merged", "draft"])
-def test_a_younger_run_of_the_branch_retires_the_older_one_with_no_read(home, request, monkeypatch, reading):
+@pytest.mark.parametrize("archived", [False, True], ids=["younger-lives", "younger-archived"])
+@pytest.mark.parametrize("at, older", [(150, True), (200, False), (250, False)])
+def test_a_pull_request_is_the_run_s_that_the_branch_had_when_it_merged(home, request, monkeypatch, reading, archived, at, older):
+    """Two runs of one branch, made at 100 and 200: #9 merged `at`, and one of them takes it in, never both (#595)."""
     request.getfixturevalue("settled" if reading == "merged" else "deploys")
     two_runs(home, 200, repo="O/R")
-    gh = asks(monkeypatch, [pull(3, "MERGED"), pull(9, "MERGED")])  # #9 is the younger run's
-    assert ended() and gh.calls == 0 and saved_pr()["state"] == reading
+    if archived:
+        core.save_json(runs.run_dir("t_fa2") / "run.json",
+                       {**runs.load("t_fa2"), "retired": {"reason": "worktree gone", "archived": True}})
+    asks(monkeypatch, [pull(3, "MERGED", closedAt=stamp(120), mergedAt=stamp(120)),
+                       pull(9, "MERGED", closedAt=stamp(at), mergedAt=stamp(at))])
+    ended()
+    assert saved_pr()["number"] == saved_pr()["last_merged"]["number"] == (9 if older else 3)
+    young = {**runs.load("t_fa2"), "repo": "o/r"}  # the fake GitHub knows the repository by this name only
+    assert track.read_pr(young, NOW + 900, force=True)[0].get("number") == (None if older else 9)
+
+
+def test_an_open_pull_request_is_the_youngest_run_s(home, deploys, monkeypatch):
+    two_runs(home, 200)
+    asks(monkeypatch, [pull(9)])
+    assert track.read_pr(runs.load(CARD), NOW, force=True)[0]["state"] == "none"
+    assert track.read_pr(runs.load("t_fa2"), NOW + 900, force=True)[0]["number"] == 9
 
 
 @pytest.mark.parametrize("other, branch, repo", [(50, "feat/x", "o/r"), (100, "feat/x", "o/r"), (200, "feat/y", "o/r"),
