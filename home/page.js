@@ -1,4 +1,4 @@
-// Web Home's HTML: the loader core's lanes as one server-made page that fits a phone. No script: every button is a form.
+// Web Home's HTML: the loader core's lanes as one server-made page that fits a phone. One script, home/chat.js, on the Chat tab only: every button is a form.
 // The look is native Home's (herdr/mods/forge/main.js, and the kit in ui.js): the same sizes, rows, buttons and icons.
 import { readFileSync } from "node:fs";
 import { WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, labelCounts, pausedBranch, planTasks } from "../herdr/mods/forge/model.js";
