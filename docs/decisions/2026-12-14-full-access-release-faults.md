@@ -44,3 +44,4 @@ No new record, no new state and no new step in the flush. Four small changes, on
 - T2 commit 38b7f90f — deviation: none in code; the renamed test also has rows for `merged` and `deploying` — not fixed: none
 - T3 commit 2c993b44 — deviation: `merged_own` keeps the clause of T2 (a held change with a saved decision stays), which step 3 of the plan left out of its list — not fixed: none
 - T4 commit 77c0197d — deviation: none — not fixed: https://github.com/jasonrr/forge/issues/595
+- T5 commit 936b5cb5 — deviation: none — not fixed: none
