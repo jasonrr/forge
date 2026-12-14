@@ -37,11 +37,11 @@ export const digest = (text) => createHash("sha1").update(text).digest("hex");
 
 export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux = herdrApp(exec, env), also = null } = {}) {
   const store = new Map();
-  let last = { up: false, agents: [], folders: [], spaces: [] };
+  let last = { up: false, agents: [], folders: [], spaces: [] }, first = []; // first: the last good agents of the first multiplexer
   const look = async () => {
     const [now, more] = await Promise.all([mux.look(), also ? also.look().catch(() => null) : null]); // a second multiplexer that cannot be read adds nothing
-    const agents = now.agents === null ? null : [...now.agents, ...(more?.agents ?? [])];
-    last = { ...now, agents: agents ?? last.agents, relays: now.relays ?? more?.relays ?? [] }; // a list that could not be read keeps the last one
+    first = now.agents ?? first;
+    last = { ...now, agents: [...first, ...(more?.agents ?? [])], relays: now.relays ?? more?.relays ?? [] }; // a list that could not be read keeps the last one
   };
   return {
     exec,

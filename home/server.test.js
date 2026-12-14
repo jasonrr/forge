@@ -327,8 +327,24 @@ test("closing the reader stops the watch; a watch that ends first writes gone an
   const b = chatSetup({ lines: [said(1, "x")], end: true });
   const d = await open(b.app);
   await wait(30);
-  assert.deepEqual(d.out.at(-1), ["event: gone\ndata: {}\n\n", true]);
+  assert.deepEqual(d.out.at(-1), ["", true]); // the relay still runs (muster serve stopped): no gone, so the browser connects again
   d.close();
+  const g = chatSetup({ relays: [{ ...RELAY, state: "gone" }], lines: [said(1, "x")], end: true });
+  const e = await open(g.app);
+  await wait(30);
+  assert.deepEqual(e.out.at(-1), ["event: gone\ndata: {}\n\n", true]);
+  e.close();
+});
+
+test("a reader that left before the stream started starts no watch and keeps no place", async () => {
+  const { st, app } = chatSetup();
+  for (let i = 0; i < 6; i++) {
+    const r = await app(EQ()), closers = [];
+    r.stream(() => {}, (fn) => closers.push(fn), () => true);
+    closers.forEach((fn) => fn());
+  }
+  assert.equal(st.made.length, 0);
+  assert.ok((await open(app)).r.stream);
 });
 
 test("a piece of an id is sent at once, a quick second one is held, only the newest is kept, and another id sends the held ones first", async () => {
@@ -360,6 +376,7 @@ test("the chat routes run the relay command for the relay the server finds, and 
     ["/chat/unqueue", { q: "3" }, ["relay", "unqueue", "ab12cd34", "--q", "3"]],
     ["/chat/answer", { request: "1700-2", answer: "allow" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--allow"]],
     ["/chat/answer", { request: "1700-2", answer: "deny" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--deny"]],
+    ["/chat/answer", { request: "1700-2", answer: "choice", choice: "2" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--choice", "2"]],
     ["/chat/restart", {}, ["relay", "restart", "ab12cd34"]],
     ["/chat/end", { confirmed: "1" }, ["relay", "end", "ab12cd34"]],
   ];
@@ -373,7 +390,7 @@ test("the chat routes run the relay command for the relay the server finds, and 
 });
 
 test("the chat routes refuse a bad value with 400 and run nothing; an empty text says so", async () => {
-  const bad = [["/chat/unqueue", { q: "x" }], ["/chat/unqueue", { q: "-1" }], ["/chat/answer", { request: "1;rm", answer: "allow" }], ["/chat/answer", { request: "1-2", answer: "maybe" }]];
+  const bad = [["/chat/unqueue", { q: "x" }], ["/chat/unqueue", { q: "-1" }], ["/chat/answer", { request: "1;rm", answer: "allow" }], ["/chat/answer", { request: "1-2", answer: "maybe" }], ["/chat/answer", { request: "1-2", answer: "choice" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "-1" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "1;x" }]];
   for (const [path, body] of bad) {
     const { f, app } = chatSetup();
     assert.equal((await app(CHAT(path, body))).status, 400, path + JSON.stringify(body));

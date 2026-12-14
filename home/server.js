@@ -57,7 +57,12 @@ const CHAT = {
   "/chat/send": (f, id) => (f.get("text")?.trim() ? { args: ["relay", "send", id, `--text=${f.get("text")}`] } : { empty: true }),
   "/chat/stop": (f, id) => ({ args: ["relay", "cancel", id] }),
   "/chat/unqueue": (f, id) => (/^\d+$/.test(f.get("q") ?? "") ? { args: ["relay", "unqueue", id, "--q", f.get("q")] } : "Bad message number."),
-  "/chat/answer": (f, id) => (/^\d+-\d+$/.test(f.get("request") ?? "") && ["allow", "deny"].includes(f.get("answer")) ? { args: ["relay", "answer", id, "--request", f.get("request"), `--${f.get("answer")}`] } : "Bad answer."),
+  "/chat/answer": (f, id) => {
+    const request = f.get("request") ?? "", how = f.get("answer"), pick = ["relay", "answer", id, "--request", request];
+    if (!/^\d+-\d+$/.test(request)) return "Bad answer.";
+    if (["allow", "deny"].includes(how)) return { args: [...pick, `--${how}`] };
+    return how === "choice" && /^\d+$/.test(f.get("choice") ?? "") ? { args: [...pick, "--choice", f.get("choice")] } : "Bad answer.";
+  },
   "/chat/restart": (f, id) => ({ args: ["relay", "restart", id] }),
   "/chat/end": (f, id) => ({ ask: "End this session? The agent stops and its chat is closed.", args: ["relay", "end", id] }),
 };
@@ -153,11 +158,12 @@ export function createApp({ core, A, auto = true, script }) {
       const here = hereOf(query), found = trackOf(here, query.get("path")), relay = found && relayOf(found.row);
       if (!relay) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "No chat here." };
       if ((streams.get(relay.id) ?? 0) >= 4) return { status: 429, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Too many open chats." };
-      streams.set(relay.id, (streams.get(relay.id) ?? 0) + 1);
       const at = { repo: here.root, track: found.row.item.path };
-      return { stream: (write, onClose) => {
+      return { stream: (write, onClose, closed = () => false) => {
         let timer = null, child = null;
         onClose(() => { clearTimeout(timer); child?.stop(); streams.set(relay.id, streams.get(relay.id) - 1); }); // first: a start that fails still gives back its place
+        streams.set(relay.id, (streams.get(relay.id) ?? 0) + 1); // counted here, after the handler: a reader that left while Home looked never runs its handlers
+        if (closed()) return; // the server runs the handlers at once
         const state = chatState(), sent = new Map(), held = new Map();
         child = A.stream("muster", ["relay", "watch", relay.id]);
         const out = (p) => { write(`event: piece\ndata: ${JSON.stringify(p)}\n\n`); sent.set(p.id, Date.now()); };
@@ -173,7 +179,13 @@ export function createApp({ core, A, auto = true, script }) {
           let ev; try { ev = JSON.parse(line); } catch { return; }
           pieces(state, ev, at).forEach(push);
         });
-        child.onEnd(() => { flush(); write("event: gone\ndata: {}\n\n", true); });
+        // The watch ends when the relay ends, and also when muster serve stops. Only a relay that is gone says gone: else the browser connects again by itself.
+        child.onEnd(async () => {
+          flush();
+          await A.look().catch(() => null);
+          const row = trackOf(hereOf(query), query.get("path")), now = row && relayOf(row.row);
+          write(!now || now.state === "gone" ? "event: gone\ndata: {}\n\n" : "", true);
+        });
       } };
     }
     // The chat's buttons. Not through act: its one busy flag would refuse an Allow tap while a slow Start work runs, and a second tap is safe (the relay refuses a token that has ended).
@@ -372,10 +384,12 @@ function handler(app, opts) {
       if (r.stream) {
         response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", "content-security-policy": CSP });
         response.flushHeaders();
-        const closers = [];
-        response.on("close", () => closers.forEach((fn) => fn()));
-        try { return r.stream((text, end = false) => { if (!response.writableEnded) { response.write(text); if (end) response.end(); } }, (fn) => closers.push(fn)); }
+        const closers = [], closeAll = () => closers.splice(0).forEach((fn) => fn());
+        response.on("close", closeAll);
+        try { r.stream((text, end = false) => { if (!response.writableEnded) { response.write(text); if (end) response.end(); } }, (fn) => closers.push(fn), () => response.destroyed); }
         catch { return response.end(); } // the head is out: send() would throw; ending the answer runs the close handlers
+        if (response.destroyed) closeAll(); // the reader left while the app worked: its close event came before the listener
+        return;
       }
       send(r.status, r.headers ?? {}, r.body ?? "");
     } catch (e) { send(500, {}, esc(e?.message ?? e)); }

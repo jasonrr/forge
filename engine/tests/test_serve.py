@@ -228,7 +228,8 @@ def test_a_restarted_server_answers_for_a_relay_started_before(world, repo):
 
 
 @pytest.mark.parametrize("name", ["MUSTER_RELAY", "MUSTER_PANE"])
-@pytest.mark.parametrize("verb", [["send", "--text=hi"], ["answer", "--request", "1-1", "--allow"]])
+@pytest.mark.parametrize("verb", [["send", "--text=hi"], ["answer", "--request", "1-1", "--allow"], ["answer", "--request", "1-1", "--choice", "2"],
+                                  ["unqueue", "--q", "1"], ["cancel"], ["end"], ["restart"]])
 def test_an_agent_cannot_answer_or_send(name, verb, monkeypatch, capsys):
     monkeypatch.setenv(name, "1")
     monkeypatch.setattr(relay, "call", lambda *a, **k: pytest.fail("sent a request"))
@@ -309,3 +310,48 @@ def test_a_stale_socket_file_starts_the_server(world):
     stale.bind(str(path))
     stale.close()
     assert relay.call({"op": "ping"}) == {"ok": True}
+
+
+def test_the_answer_command_sends_a_choice_or_a_boolean(monkeypatch):
+    sent = []
+    monkeypatch.setattr(relay, "call", lambda request, timeout=10: sent.append(request) or {"ok": True})
+    assert cli.standalone(["relay", "answer", "abc", "--request", "1-1", "--choice", "2"]) == 0
+    assert cli.standalone(["relay", "answer", "abc", "--request", "1-1", "--deny"]) == 0
+    assert sent == [{"op": "answer", "id": "abc", "request": "1-1", "choice": 2},
+                    {"op": "answer", "id": "abc", "request": "1-1", "allow": False}]
+
+
+def test_the_list_hides_secrets(world, repo, capsys):
+    id = started(repo)
+    entry = relay.registry(id)
+    core.save_json(relay.folder() / (id + ".json"), {**entry, "why": "died with " + TOKEN, "agent_info": {"name": TOKEN}})
+    assert cli.standalone(["relay", "list", "--json"]) == 0
+    out = capsys.readouterr().out
+    assert TOKEN not in out and "[redacted]" in out
+
+
+def test_end_removes_the_file_of_a_relay_that_is_still_exiting(world, repo):
+    id = started(repo)
+    assert relay.call({"op": "end", "id": id}) == {"ok": True}
+    assert relay.registry(id) is None
+
+
+def test_end_reaps_the_child_it_waits_for(world, repo, monkeypatch):
+    id = started(repo)
+    child = subprocess.Popen(["true"])
+    serve.children.append(child)
+    time.sleep(0.3)
+    reaped = []
+    monkeypatch.setattr(serve, "reap", lambda: reaped.append(1))
+    serve.end(relay.registry(id))
+    assert reaped
+
+
+def test_a_launch_waits_for_the_registry_file(monkeypatch):
+    seen = iter([None, None, {"id": "x"}])
+    calls = []
+    monkeypatch.setattr(relay, "ask", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(relay, "registry", lambda id: calls.append(1) or next(seen))
+    monkeypatch.setattr(serve, "sleep", lambda s: None)
+    assert serve.wait_socket("x", Stub()) is None
+    assert len(calls) == 3

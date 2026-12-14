@@ -61,7 +61,7 @@ def wait_socket(id, proc):
         if proc.poll() is not None:
             return f"the relay ended at once (exit {proc.returncode})" + log_tail(id)
         try:
-            if relay.ask(sock(id), {"op": "status"}, 1).get("ok"):
+            if relay.ask(sock(id), {"op": "status"}, 1).get("ok") and relay.registry(id):  # the file is the relay's second write
                 return None
         except core.CommandError:
             pass
@@ -72,6 +72,11 @@ def wait_socket(id, proc):
                 pass
             return f"the relay did not answer within {SOCKET_WAIT:g} seconds" + log_tail(id)
         sleep(0.05)
+
+
+def reap():
+    with children_lock:
+        children[:] = [p for p in children if p.poll() is None]
 
 
 def launch(id, kind, cwd, load=None):
@@ -194,8 +199,9 @@ def end(entry):
         return answer
     stop = clock() + END_WAIT
     while clock() < stop and track.alive(entry.get("pid"), entry.get("started")) and sock(id).exists():
+        reap()  # a relay that is our child stays a zombie, and so alive, until it is polled
         sleep(0.05)
-    if not track.alive(entry.get("pid"), entry.get("started")):
+    if not sock(id).exists() or not track.alive(entry.get("pid"), entry.get("started")):  # the file is written before the socket goes
         (relay.folder() / (id + ".json")).unlink(missing_ok=True)
     return {"ok": True}
 
@@ -223,8 +229,7 @@ def pipe(client, id, request):
 
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
-        with children_lock:
-            children[:] = [p for p in children if p.poll() is None]
+        reap()
         try:
             self.connection.settimeout(relay.REQUEST_WAIT)
             request = json.loads(self.rfile.readline(1 << 20))

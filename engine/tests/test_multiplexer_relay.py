@@ -74,6 +74,9 @@ def test_quiet(regs):
     regs["r1"]["state"] = "blocked"
     with pytest.raises(NotReady):
         mux.quiet("/w")
+    regs["r1"]["state"] = "starting"
+    with pytest.raises(NotReady, match="relay-starting"):
+        mux.quiet("/w")
     regs["r1"]["state"] = "idle"
     assert mux.quiet("/w") == [{"pane_id": "r1", "agent_status": "idle"}]
 

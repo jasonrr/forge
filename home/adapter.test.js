@@ -68,6 +68,15 @@ test("a terminal list that cannot be read keeps the last agents", async () => {
   agents = []; await A.look(); assert.deepEqual(A.agents(null), []);
 });
 
+test("a first multiplexer that cannot be read keeps its last agents, and the second's are added once", async () => {
+  const a = { address: "t9", status: "working", key: "claude", cwd: "/w" }, b = { address: "r1", status: "idle", key: "pi", cwd: "/v", mux: "relay" };
+  let agents = null;
+  const A = nodeAdapter({ env: { HOME: "/h" }, mux: { look: async () => ({ up: true, agents, folders: [], spaces: [] }) }, also: { look: async () => ({ up: true, agents: [b], relays: [], folders: [], spaces: [] }) }, fs: { readText: async () => "", readdir: async () => [] } });
+  await A.look(); assert.deepEqual(A.agents(null), [b]);
+  agents = [a]; await A.look(); agents = null; await A.look(); await A.look();
+  assert.deepEqual(A.agents(null), [a, b]);
+});
+
 test("digest: sha1 in hex, the token of a confirm page", () => {
   assert.equal(nodeAdapter({ exec: async () => ({ code: 0, stdout: "", stderr: "" }) }).digest("a"), "86f7e437faa5a7fce15d1ddcb9eaeaea377667b8");
 });

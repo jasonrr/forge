@@ -61,7 +61,7 @@ def quiet(workspace):
     found = [{"pane_id": p["pane_id"], "agent_status": (agent(p["pane_id"]) or {}).get("agent_status")}
              for p in panes(workspace)]
     for evidence in found:
-        if evidence["agent_status"] in ("working", "blocked"):
+        if evidence["agent_status"] in ("working", "blocked", "relay-starting"):
             raise NotReady(f"relay {evidence['pane_id']} is {evidence['agent_status']}")
     return found
 
