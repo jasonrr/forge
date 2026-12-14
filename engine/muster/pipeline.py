@@ -2278,6 +2278,8 @@ def retry(run, state):
         allowed = state.get("plan_rounds_allowed", MAX_ROUNDS)
         if state.pop("plan_at_limit", False) or state.get("plan_rounds", 0) > allowed:  # as for a task, above
             state["plan_rounds"] = state["plan_rounds_allowed"] = allowed + 1
+    # A one-time reader of an older muster's record, which has no field for this: it reads the words (kept by
+    # docs/decisions/2026-12-13-facts-in-fields.md, "Cut and why"). New code saves a field and reads that.
     refused = state["code"] == "publish" if "code" in state else (  # absent: stopped by a muster that saved no code
         (state["why"] or "").startswith("publishing failed") and "nothing to publish" not in state["why"])
     if chosen(state) == "retry" and step in ("coder", "branch-fix") and refused:
