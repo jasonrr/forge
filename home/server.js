@@ -156,8 +156,10 @@ export function createApp({ core, A, auto = true, script }) {
       streams.set(relay.id, (streams.get(relay.id) ?? 0) + 1);
       const at = { repo: here.root, track: found.row.item.path };
       return { stream: (write, onClose) => {
-        const state = chatState(), child = A.stream("muster", ["relay", "watch", relay.id]), sent = new Map(), held = new Map();
-        let timer = null;
+        let timer = null, child = null;
+        onClose(() => { clearTimeout(timer); child?.stop(); streams.set(relay.id, streams.get(relay.id) - 1); }); // first: a start that fails still gives back its place
+        const state = chatState(), sent = new Map(), held = new Map();
+        child = A.stream("muster", ["relay", "watch", relay.id]);
         const out = (p) => { write(`event: piece\ndata: ${JSON.stringify(p)}\n\n`); sent.set(p.id, Date.now()); };
         // A piece of an id goes at once when none went in the last 100 ms. Else it is held (the newest per id) and goes after 100 ms,
         // or at once and first when a piece of another id goes out: the page never shows a tool row above the message that came before it.
@@ -172,7 +174,6 @@ export function createApp({ core, A, auto = true, script }) {
           pieces(state, ev, at).forEach(push);
         });
         child.onEnd(() => { flush(); write("event: gone\ndata: {}\n\n", true); });
-        onClose(() => { clearTimeout(timer); child.stop(); streams.set(relay.id, streams.get(relay.id) - 1); });
       } };
     }
     // The chat's buttons. Not through act: its one busy flag would refuse an Allow tap while a slow Start work runs, and a second tap is safe (the relay refuses a token that has ended).
@@ -373,7 +374,8 @@ function handler(app, opts) {
         response.flushHeaders();
         const closers = [];
         response.on("close", () => closers.forEach((fn) => fn()));
-        return r.stream((text, end = false) => { if (!response.writableEnded) { response.write(text); if (end) response.end(); } }, (fn) => closers.push(fn));
+        try { return r.stream((text, end = false) => { if (!response.writableEnded) { response.write(text); if (end) response.end(); } }, (fn) => closers.push(fn)); }
+        catch { return response.end(); } // the head is out: send() would throw; ending the answer runs the close handlers
       }
       send(r.status, r.headers ?? {}, r.body ?? "");
     } catch (e) { send(500, {}, esc(e?.message ?? e)); }

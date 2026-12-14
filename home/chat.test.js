@@ -15,14 +15,14 @@ const page = ({ top = 0, height = 1000, client = 500 } = {}) => {
   const document = { scrollingElement: sc, getElementById: (id) => byId.get(id) ?? null,
     createElement: () => ({ set innerHTML(h) { this.firstElementChild = el(/id="([^"]*)"/.exec(h)[1], h); } }),
     addEventListener: (t, fn) => { listeners[t] = fn; } };
-  const sources = [], posts = [];
-  class EventSource { constructor(url) { this.url = url; this.on = {}; sources.push(this); } addEventListener(t, fn) { this.on[t] = fn; } }
+  const sources = [], posts = [], reloads = { n: 0 };
+  class EventSource { constructor(url) { this.url = url; this.on = {}; this.readyState = 0; sources.push(this); } addEventListener(t, fn) { this.on[t] = fn; } close() { this.readyState = 2; } }
   const fetch = async (url, init) => { posts.push([url, init]); return { json: async () => fetch.answer }; };
   fetch.answer = { ok: true };
   function FormData(f) { return f.fields; }
-  vm.runInNewContext(SRC, { document, EventSource, location: { search: "?repo=%2Fr&path=%2Fw&tab=chat" }, fetch, FormData, URLSearchParams });
+  vm.runInNewContext(SRC, { document, EventSource, location: { search: "?repo=%2Fr&path=%2Fw&tab=chat", reload: () => { reloads.n++; } }, fetch, FormData, URLSearchParams });
   const es = sources[0], send = (p) => es.on.piece({ data: JSON.stringify(p) });
-  return { byId, sc, es, send, listeners, posts, fetch };
+  return { byId, sc, es, send, listeners, posts, fetch, reloads };
 };
 
 test("it opens the stream on the page's own query", () => {
@@ -87,4 +87,35 @@ test("a chat form is sent with fetch and clears its text; a refusal shows its wo
   await submit(form("http://h/chat/end"));
   assert.equal(prevented, 2);
   assert.equal(p.posts.length, 2);
+});
+
+test("gone closes the stream and hides Reconnecting, so the browser stops asking", () => {
+  const p = page();
+  p.es.on.error();
+  p.es.on.gone({ data: "{}" });
+  assert.equal(p.es.readyState, 2);
+  assert.equal(p.byId.get("reconnecting").hidden, true);
+});
+
+test("an error that leaves the stream closed says so in true words; one that is still connecting says Reconnecting", () => {
+  const p = page(), r = p.byId.get("reconnecting");
+  p.es.readyState = 0;
+  p.es.on.error();
+  assert.match(r.textContent, /Reconnecting/);
+  p.es.readyState = 2; // a 403, 404 or 429 answer closes the source for good
+  p.es.on.error();
+  assert.equal(r.hidden, false);
+  assert.match(r.textContent, /not connected\. Load the page again/);
+});
+
+test("a Restart that worked loads the page again; one that failed, or another form, does not", async () => {
+  const p = page(), box = { value: "" };
+  const submit = (action) => p.listeners.submit({ target: { action, fields: [], querySelector: () => box }, preventDefault() {} });
+  await submit("http://h/chat/send");
+  p.fetch.answer = { ok: false, said: "No." };
+  await submit("http://h/chat/restart");
+  assert.equal(p.reloads.n, 0);
+  p.fetch.answer = { ok: true };
+  await submit("http://h/chat/restart");
+  assert.equal(p.reloads.n, 1);
 });

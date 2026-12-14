@@ -440,3 +440,29 @@ test("serve: the stream head, the pieces, and the end when the reader leaves", p
     assert.equal(closed, true);
   } finally { await s.close(); }
 });
+
+test("a stream that fails to start still gives back its place: the close handler is registered first", async () => {
+  const bad = chatSetup(); bad.f.A.stream = () => { throw new Error("no spawn"); };
+  const app2 = mk(bad.f);
+  for (let i = 0; i < 6; i++) {
+    const r = await app2(EQ()), closers = [];
+    assert.ok(r.stream, "try " + i); // a leaked count would answer 429 from the fifth try
+    assert.throws(() => r.stream(() => {}, (fn) => closers.push(fn)), /no spawn/);
+    closers.forEach((fn) => fn()); // the handler runs these when the answer ends
+  }
+});
+
+test("serve: a stream that throws after the head ends the answer and runs the close handlers", portless, async () => {
+  let closed = false;
+  const app = async () => ({ stream: (write, onClose) => { onClose(() => { closed = true; }); throw new Error("boom"); } });
+  const s = await serve({ port: 0, allow: [], origin: "", app });
+  const seen = []; const on = (e) => seen.push(e); process.on("unhandledRejection", on);
+  try {
+    const r = await fetch(`http://127.0.0.1:${s.servers[0].address().port}/s`);
+    assert.equal(r.headers.get("content-type"), "text/event-stream");
+    assert.equal(await r.text(), "");
+    await wait(50);
+    assert.equal(closed, true);
+    assert.equal(seen.length, 0);
+  } finally { process.off("unhandledRejection", on); await s.close(); }
+});

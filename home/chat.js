@@ -22,7 +22,9 @@ events.addEventListener("piece", (e) => {
   draw(JSON.parse(e.data));
   if (stay) toBottom(); else latest.hidden = false;
 });
-events.addEventListener("error", () => { reconnecting.hidden = false; }); // the browser reconnects; a reconnect replays every piece, and a piece replaces the element with its id
+// The browser reconnects by itself, and a reconnect replays every piece (a piece replaces the element with its id). A source it closed for good (a 403, 404 or 429) does not.
+events.addEventListener("error", () => { reconnecting.textContent = events.readyState === 2 ? "The chat is not connected. Load the page again." : "Reconnecting…"; reconnecting.hidden = false; });
+events.addEventListener("gone", () => { events.close(); reconnecting.hidden = true; }); // the relay ended: the status piece says so; asking again would only start a watch that ends at once
 latest.onclick = toBottom;
 
 document.addEventListener("submit", async (e) => {
@@ -34,5 +36,6 @@ document.addEventListener("submit", async (e) => {
     r = await (await fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form)), headers: { accept: "application/json" } })).json();
   } catch { r = { ok: false, said: "Not sent: the connection failed." }; }
   said.hidden = r.ok;
+  if (r.ok && form.action.endsWith("/chat/restart")) location.reload(); // the page gets a stream again
   if (r.ok) { const box = form.querySelector("textarea"); if (box) box.value = ""; } else said.textContent = r.said;
 });
