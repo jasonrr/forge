@@ -1010,3 +1010,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A change that takes the place of an older one was removed from the deploy's card list → the list could be empty, which no code before it met, and a late change read the default "deploying" without end. When a list can now become empty, read each place that takes its first entry.
 - A general fix ("the branch holds it, so it is released") broke two tests that keep the opposite on purpose → read the tests and the manual of a shared function before a rule is added to it.
 - `gh pr view` can print a hint on stderr, and a shell tool that merges stderr into stdout put that hint into the pull request body → read the body with `2>/dev/null` before it is written back.
+
+## full-access-release-faults (PR #594, 2026-12-14)
+
+- A guard that asks "is there another run" through `track.records()` does not see a run whose retirement is finished → name in the plan whether an archived run counts, and test the guard with the other run archived first (issue #595).
