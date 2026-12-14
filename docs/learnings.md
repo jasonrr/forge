@@ -1022,3 +1022,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - a scratch repository for a hook test had no `origin` → `muster track` makes no run without a GitHub-shaped remote and the hook looks dead; the recipe for a scratch repository adds `git remote add origin https://github.com/<owner>/<name>.git`
 - a gate cell had three values (`pass`, `fail`, `n/a`) and `n/a` meant one thing → omp's "the agent asks, but nothing is held for Home" fitted none and stopped the build for a decision; a gate's values cover "the order does not exist for this kind"
 - a helper said a result with log names and the logs were not there (it had deleted them in a reset) → the row had no proof; read the evidence folder before a helper's table is believed
+- a task that adds a subcommand named `cli.py` and not `tests/test_cli.py` → the `WIRED` table there lists every subcommand and failed; a plan that adds a `SUBCOMMANDS` entry names that test file
