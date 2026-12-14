@@ -60,6 +60,7 @@ WORDS_READ = {
     "a lens in a summary": (re.compile(r"\[recheck\]"), {}),  # pipeline.lens_of
     "the mark of a note": (re.compile(r"\\u2063|\u2063"), {"pipeline.py": 1}),  # pipeline.note_by; OLD_BY_ORCH
     "the advice in a pick": (re.compile(r"\bAGAIN in\b"), {"decisions.py": 1}),  # a question's again; old_question
+    "a refusal's words": (re.compile(r"""["'] is CLOSED["']"""), {}),  # decisions.closed reads refusal's code
 }
 
 

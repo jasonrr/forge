@@ -27,6 +27,7 @@ def other_words(monkeypatch):
                          (adhoc, "STOPPED"), (release, "HEADER"), (release, "NOT_LIVE")):
         monkeypatch.setattr(module, name, f"{OTHER}: {module.__name__}.{name}")
     monkeypatch.setattr(decisions, "MERGED_OUTSIDE", OTHER + ": merged outside muster, {url}")
+    monkeypatch.setattr(decisions, "NOT_OPEN", OTHER + ": {url} {state}")  # why a pull request that is not open is refused
     monkeypatch.setattr(decisions, "merged", lambda req, kind, text, head: f"{OTHER}: merged at {head}")
     monkeypatch.setattr(decisions, "LEADS", {k: OTHER + ": {who} on " + k + "." for k in decisions.LEADS})
     monkeypatch.setattr(decisions, "HEADERS", {k: f"{OTHER}: {k}" for k in decisions.HEADERS})

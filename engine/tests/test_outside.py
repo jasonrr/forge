@@ -114,6 +114,21 @@ def test_a_closed_pull_request_keeps_the_request_open(ship, tmp_path):
     assert _read(card) == "recommended"
 
 
+def test_a_closed_pull_request_keeps_the_request_open_with_other_words(ship, tmp_path, monkeypatch):
+    monkeypatch.setattr(decisions, "NOT_OPEN", "Other words {url} {state}")
+    finished_run(ship)
+    req = recommend(ship, tmp_path)
+    card = ship["card"]
+    ship["gh"].prs[PR].update(state="CLOSED")
+    flush()
+    assert decisions.obsolete(decisions.load(req["id"])) is None
+    assert decisions.load(req["id"])["status"] == "open"
+    assert _read(card) == "recommended"
+    req = decisions.load(req["id"])
+    pr = decisions.view(req["pr"], decisions.PR_FIELDS)
+    assert decisions.refusal(req["run"], req["pr"], pr, req["head"])[0] == "closed"
+
+
 def test_a_pull_request_closed_then_merged_leaves_no_closed_problem(ship, tmp_path):
     finished_run(ship)
     recommend(ship, tmp_path)
