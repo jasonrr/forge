@@ -94,7 +94,7 @@ test("a request with no answer the person may pick draws the plain card with Den
 test("an answer button wraps, has no fixed height, fills the card and keeps the hover highlight", () => {
   const rule = (sel) => CHAT_CSS.split("\n").find((l) => l.startsWith(sel + "{")) ?? "";
   const base = rule(".chat button.opt2");
-  assert.ok(base && /white-space:normal/.test(base) && !/nowrap/.test(base) && !/(^|[;{])height:(?!auto)/.test(base) && /width:100%/.test(base) && /text-align:start/.test(base) && /overflow-wrap:anywhere/.test(base));
+  assert.ok(base && /white-space:normal/.test(base) && !/nowrap/.test(base) && !/(^|[;{])height:(?!auto)/.test(base) && /width:100%/.test(base) && /text-align:start/.test(base) && /overflow-wrap:anywhere/.test(base) && /align-items:flex-start/.test(base) && /justify-content:flex-start/.test(base));
   assert.ok(/background:var\(--f6\)/.test(rule(".chat button.opt2:hover")));
 });
 

@@ -458,3 +458,12 @@ def test_the_socket_folder_ignores_tmpdir(monkeypatch, tmp_path):
     monkeypatch.setattr(relay, "SOCKET_BASE", tmp_path)
     monkeypatch.setenv("TMPDIR", str(tmp_path / "other"))
     assert relay.sockets().parent == tmp_path
+
+
+def test_an_option_with_no_id_is_not_listed():
+    r = relay.Relay("x", "fake", "/", [], None, ())
+    r.permission(5, {"toolCall": {"title": "t"}, "options": [{}, {"name": "a", "kind": "allow_once", "optionId": ""},
+                                                           {"name": "b", "kind": "reject_once", "optionId": "b1"}]})
+    event = r.events[0]
+    assert event["options"] == [{"name": "b", "kind": "reject_once"}]
+    assert list(r.open.values())[0]["options"] == [("reject_once", "b1")]

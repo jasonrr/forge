@@ -319,7 +319,7 @@ class Relay:
 
     def permission(self, rpc, params):
         tool = params.get("toolCall") or {}
-        options = [o for o in params.get("options") or [] if isinstance(o, dict)]
+        options = [o for o in params.get("options") or [] if isinstance(o, dict) and isinstance(o.get("optionId"), str) and o["optionId"]]
         with self.lock:
             self.requests += 1
             token = f"{self.epoch}-{self.requests}"
