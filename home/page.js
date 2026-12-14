@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, labelCounts, pausedBranch, planTasks } from "../herdr/mods/forge/model.js";
 import { markdown } from "./markdown.js";
+import { chatTab, CHAT_CSS } from "./chat-page.js";
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
@@ -215,16 +216,18 @@ export function homePage(view) {
 }
 
 // One track as a page: what native Home's track pane shows, without what needs a Herdr window. place: { repo, track, tab }. acts, under: HTML, as on its Home row.
-export const TABS = ["design", "plan", "pr", "issues"];
-export function trackPage({ place, row, detail, acts, under, framed, refreshing, said }) {
-  const { repo, track, tab } = place, it = row.item, done = it.progress?.total ? ` ${it.progress.done}/${it.progress.total}` : "";
-  const label = { design: "Design", plan: "Plan" + done, pr: it.pr ? `PR #${it.pr.number}${it.pr.isDraft ? " (draft)" : ""}` : "PR", issues: `Issues (${tab === "issues" ? detail.issues.length : it.issues.length})` }; // a number can be a pull request: known only when the tab has loaded them
+export const TABS = ["chat", "design", "plan", "pr", "issues"];
+// relay: the registry entry of the track's relay (id, state, why, kind, cwd), or null: with none there is no Chat tab, and tab=chat is the design.
+export function trackPage({ place, row, detail, acts, under, framed, refreshing, said, relay = null }) {
+  const { repo, track } = place, tab = place.tab === "chat" && !relay ? "design" : place.tab, it = row.item, done = it.progress?.total ? ` ${it.progress.done}/${it.progress.total}` : "";
+  const label = { design: "Design", plan: "Plan" + done, pr: it.pr ? `PR #${it.pr.number}${it.pr.isDraft ? " (draft)" : ""}` : "PR", chat: "Chat", issues: `Issues (${tab === "issues" ? detail.issues.length : it.issues.length})` }; // a number can be a pull request: known only when the tab has loaded them
   const part = (title, html) => `<div class="sec">${esc(title)}</div>${html}`, text = detail.text === null ? "" : `<div class="doc">${markdown(detail.text)}</div>`;
   const line = (ref, title, meta, right = "") => `<div class="row dense"><span class="ref">${esc(ref)}</span><span class="t">${esc(title)}</span><span class="meta">${esc(meta)}</span>${right}</div>`;
   const shown = {
     design: () => (it.design ? text : note("no design on this branch yet")),
     plan: () => (it.plan ? planTasks(detail.text, it.pr?.body).map((k) => line(`${k.done ? "✓" : "○"} T${k.n}`, k.title, "")).join("") + text : note("no plan on this branch yet")),
     pr: () => (it.pr ? line(`#${it.pr.number}`, it.pr.title, it.merged ? "merged" : String(it.pr.state ?? "").toLowerCase(), out(it.pr.url, "Open on GitHub")) + text : note("no PR yet")),
+    chat: () => chatTab({ place, relay }),
     issues: () => detail.issues.map((i) => line(`#${i.number}`, i.failed ? "couldn't load" : i.title, String(i.state ?? "").toLowerCase(), out(i.url, "Open on GitHub"))).join("") || note("no linked issues"),
   }[tab]();
   const html = [
@@ -234,11 +237,11 @@ export function trackPage({ place, row, detail, acts, under, framed, refreshing,
     part("Waiting on", `<p class="said">${esc(it.reason)}</p>`),
     under ? part(row.requests?.length ? "Requests" : "Reply", under) : "",
     acts ? part("Next", `<div class="acts">${acts}</div>`) : "",
-    `<nav class="tabs">${TABS.map((k) => link(trackHref(repo, track, k), label[k], k === tab ? "on" : "")).join("")}</nav>`,
+    `<nav class="tabs">${TABS.filter((k) => k !== "chat" || relay).map((k) => link(trackHref(repo, track, k), label[k], k === tab ? "on" : "")).join("")}</nav>`,
     detail.error ? note(detail.error) : "", shown,
     part("Agents on this track", it.agents.map((a) => line(a.address, a.status, "")).join("") || note("none")),
     part("Activity", detail.log === null ? note("couldn't read the commits") : detail.log.map((c) => line(c.hash, c.subject, c.when)).join("") || note("no commits yet")),
     "</main>",
   ].join("");
-  return layout(row.title, html, framed || typing(html) ? "" : again(trackHref(repo, track, tab) + "&auto=1"));
+  return layout(row.title, html, (tab === "chat" ? `<style>${CHAT_CSS}</style>` : "") + (framed || typing(html) ? "" : again(trackHref(repo, track, tab) + "&auto=1")));
 }
