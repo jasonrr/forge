@@ -840,7 +840,8 @@ def test_round_findings_stops_or_keeps_and_returns_the_findings(pipe, monkeypatc
     assert not kept.exists()
     findings(pipe, "p3")
     assert [f["summary"] for f in pipeline.round_findings(run(pipe), s)] == ["finding p3"]
-    assert [f["summary"] for f in pipeline.round_findings(run(pipe), s, [["simplicity", ""]])] == ["[simplicity] finding p3"]
+    lensed = pipeline.round_findings(run(pipe), s, [["simplicity", ""]])
+    assert [(f["summary"], pipeline.lens_of(f)) for f in lensed] == [("[simplicity] finding p3", "simplicity")]
     assert [(k["step"], k["task"]) for k in map(json.loads, kept.read_text().splitlines())] == [("review", 1)] * 2
     note = Path(pipeline.contract(run(pipe), "reviewer")["blocked"])
     note.parent.mkdir(parents=True, exist_ok=True)

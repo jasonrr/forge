@@ -1193,7 +1193,7 @@ def plan_notes(run, state, found):
         if not blocking(kept["findings"]):  # a full review came after it, and its record was lost
             break
         rounds.insert(0, kept["findings"])
-        if any(not f["summary"].startswith("[recheck] ") for f in kept["findings"]):  # the last full review
+        if any(lens_of(f) != "recheck" for f in kept["findings"]):  # the last full review
             break
     notes = []
     for f in (f for each in rounds for f in each):
@@ -1361,16 +1361,21 @@ def branch_review_step(run, state):
 
 
 def lens_findings(lenses, sessions):
-    """(every session's findings in lens order, each summary prefixed with its lens, None), or (None, why)."""
+    """(every session's findings in lens order, each with its lens and a summary that names it, None), or (None, why)."""
     found = []
     for (name, _), rec in zip(lenses, sessions):
         some, why = read_findings(rec["out"])
         if why:
             return None, f"the {name} reviewer left no usable findings: {why}"
         # p1, p2, p3 sort as text, so max is the lower rank: a capped lens never ranks above its cap
-        found += [{**f, "severity": max(f["severity"], CAPPED.get(name, "p1")), "summary": f"[{name}] {f['summary']}"}
-                  for f in some]
+        found += [{**f, "severity": max(f["severity"], CAPPED.get(name, "p1")), "summary": f"[{name}] {f['summary']}",
+                   "lens": name} for f in some]
     return found, None
+
+
+def lens_of(finding):
+    """The lens a finding was made through (lens_findings saves it with the summary that names it), or None."""
+    return finding.get("lens")
 
 
 def branch_fix_step(run, state):

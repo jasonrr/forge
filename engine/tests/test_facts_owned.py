@@ -1,6 +1,6 @@
 """The module that owns a record owns its facts (docs/decisions/2026-12-13-facts-in-fields.md, item 2). A key whose name
-is its own is named in quotes only in decisions.py, where one function saves it and one reads it. OTHER_RECORDS counts
-the places where another record has a key of the same name, so a new use fails."""
+is its own is named in quotes only in its owner (KEYS), where one function saves it and one reads it. OTHER_RECORDS
+counts the places where another record has a key of the same name, so a new use fails."""
 import re
 from pathlib import Path
 
@@ -9,7 +9,8 @@ import pytest
 import muster
 
 ROOT = Path(muster.__file__).parent
-KEYS = ("handed_up", "advised_by", "verdict")
+KEYS = {"handed_up": "decisions.py", "advised_by": "decisions.py", "verdict": "decisions.py",
+        "lens": "pipeline.py"}  # key: the file of the module that owns it
 # pipeline.py: each orchestrator.jsonl line keeps "handed_up" (3), and the steps record and a finding keep "verdict"
 # (9); release.py reads the steps record's "verdict" (1).
 OTHER_RECORDS = {("pipeline.py", "handed_up"): 3, ("pipeline.py", "verdict"): 9, ("release.py", "verdict"): 1}
@@ -31,10 +32,10 @@ def test_the_pattern_sees_both_quotes_and_no_other_word():
 
 
 @pytest.mark.parametrize("key", KEYS)
-def test_only_decisions_names_the_key(key):
+def test_only_the_owner_names_the_key(key):
     got = named(key)
-    assert "decisions.py" in got  # its owner saves and reads it
-    assert {name: n for name, n in got.items() if name != "decisions.py"} == {
+    assert KEYS[key] in got  # its owner saves and reads it
+    assert {name: n for name, n in got.items() if name != KEYS[key]} == {
         name: n for (name, k), n in OTHER_RECORDS.items() if k == key}
 
 
@@ -56,6 +57,7 @@ def test_no_other_code_reads_a_questions_header():
 # with the files that may still name it. Those are only the one-time readers that issue #585 deletes.
 WORDS_READ = {
     "a problem row's text": (re.compile(r"""\[["']text["']\]\.startswith|in p\[["']text["']\]"""), {}),  # what or key
+    "a lens in a summary": (re.compile(r"\[recheck\]"), {}),  # pipeline.lens_of
 }
 
 
