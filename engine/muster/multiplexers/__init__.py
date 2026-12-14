@@ -39,8 +39,7 @@ What needs a terminal. A multiplexer whose agents are not processes in a termina
 as T3 Code: `t3 thread start|send|show`) could meet `worktree_path`, `worktrees`, `create_worktree`, `open_worktree`,
 `agent`, `prompt`, `queue` and `remove_argv`. It could not meet `open_tab`, `close_tab`, `screen`, `start_agent` with muster's own
 command line (a role's sandbox wrapper, `clean`), the process half of `quiet`, or the analysis workspace members. So
-such a multiplexer can carry plain runs only when its own agent starter is enough, and no role run. No such multiplexer exists yet;
-this note is where its design starts.
+such a multiplexer can carry plain runs only when its own agent starter is enough, and no role run. The relay (muster.multiplexers.relay, docs/decisions/2026-12-14-acp-relay.md) is such a multiplexer: it leaves out open_tab, close_tab, screen, start_agent, remove_argv and the analysis members, and carries Full access sessions only.
 """
 
 import importlib
@@ -50,7 +49,7 @@ import shlex
 from .. import config, core
 from ..config import ConfigError
 
-NAMES = ("herdr", "orca", "herdr-core")
+NAMES = ("herdr", "orca", "herdr-core", "relay")
 READY = ("idle", "done")
 DELIVERED = ("working", "blocked", "done")
 SHELLS = {"zsh", "bash", "sh", "fish"}
