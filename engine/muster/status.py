@@ -44,14 +44,19 @@ def moved_at(rec):
 
 def ours(card, rec, file, now):
     """A Full access run's entry: its state, actor and why come from track.answer, not from the Sandboxed table."""
+    from . import release  # lazy, as in entry
+
     a, launch, pr = track.answer(rec, now), rec["launch"], track.pr_of(card)
     last = track.newest(rec, track.sessions(card))
+    change = track.change_of(rec, pr)
+    rel = release.public(card) if change else None
     return {"card": card, "repo": rec["repo"], "clone": launch.get("clone"), "branch": launch.get("branch"),
             "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"), "pane": None,
             "multiplexer": None, "agent": last.get("agent"), "locked_in": False, "role": None, "state": a["state"],
             "text": a["text"], "step": None, "tasks": {"done": pr.get("done"), "total": pr["total"]} if (pr.get("total") or 0) > 0 else None,
-            "pr": pr.get("url"), "title": rec.get("title") or "",
-            "updated_at": int(max(track.seen(last), file.stat().st_mtime, moved_at(rec))), "release": None, "run_state": a["state"],
+            "pr": (change or {}).get("pr") or pr.get("url"), "title": rec.get("title") or "",
+            "updated_at": int(max(track.seen(last), file.stat().st_mtime, moved_at(rec), (rel or {}).get("live_at") or 0)),
+            "release": rel, "run_state": a["state"],
             "problem": None, "actor": a["actor"], "why": a["why"], "kind": "full-access",
             "reply": track.reply_to(rec, now) is not None}
 

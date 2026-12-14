@@ -13,13 +13,15 @@ import time
 
 import pytest
 
-from muster import adhoc, cli, config, core, decisions, events, multiplexers, runs, status, track
+from muster import adhoc, cli, config, core, decisions, events, multiplexers, release, runs, status, track
 from tests.test_events import ns
+from tests.test_release import FakeGh, deploy_run
 from tests.test_runs import board, clone, srt  # noqa: F401 - fixtures
+from tests.test_track_merge import URL
 from tests.test_track_merge import Gh as MergeGh
 from tests.test_track_sessions import QUESTION
 
-SEEN = set()  # the states seen(): one per row of track.ROWS
+SEEN = set()  # the (state, actor) pairs seen(): one per row of track.ROWS
 LABEL = "Merge PR #3"
 ADDRESS = {"multiplexer": "herdr-core", "pane": "t1"}
 
@@ -69,7 +71,7 @@ def seen(card, state, actor):
     [run] = [r for r in status.snapshot()["runs"] if r["card"] == card]
     assert run["kind"] == "full-access" and run["run_state"] == state and run["actor"] == actor, run
     assert (run["run_state"], run["actor"]) in track.ROWS and run["why"] and run["text"], run
-    SEEN.add(state)
+    SEEN.add((state, actor))
     return run
 
 
@@ -221,7 +223,7 @@ def test_a_removed_worktree_ends_and_a_sandboxed_launch_takes_the_branch(board, 
     sh("git", "-C", str(main), "worktree", "remove", "--force", str(wt))
     got = track.answer(runs.load(card), time.time())
     assert got["state"] == "ended" and got["actor"] is None
-    SEEN.add("ended")
+    SEEN.add(("ended", None))
 
     launched = adhoc.launch_run(clone["path"], "feat/y", "Fix the thing", clone["brief"], role="coder", verify="true")
     assert runs.load(card)["retired"]["reason"] == "a Sandboxed run took the branch"
@@ -250,7 +252,170 @@ def test_muster_archive_ends_a_full_access_run(standalone_home, board, clone, sr
     assert adhoc.branch_holder(rec["repo"], rec["branch"]) is None
 
 
+class ReleaseGh(FakeGh):
+    """The release tests' GitHub, with the pull request of the run's branch, which `gh pr merge` merges."""
+
+    def __init__(self):
+        super().__init__()
+        self.opens(3)
+
+    def opens(self, number):
+        url = URL.replace("/3", f"/{number}")
+        self.prs[url] = {**MergeGh().pr, "number": number, "url": url, "title": f"Change {number}"}
+
+    def merge(self, number, title):
+        url = URL.replace("/3", f"/{number}")
+        old = self.prs[url]
+        super().merge(number, title)
+        self.prs[url] = {**old, **self.prs[url]}
+
+    def __call__(self, argv, env=None, **kw):
+        if argv[:3] == ["gh", "pr", "merge"]:
+            self.merge(self.prs[argv[3]]["number"], self.prs[argv[3]]["title"])
+            return ""
+        return super().__call__(argv, env=env, **kw)
+
+
+@pytest.fixture
+def ships(standalone_home, tmp_path, monkeypatch, capsys):
+    """A Full access run with a ready pull request, in a repository that deploys from production and asks first."""
+    main, wt = tmp_path / "clone", tmp_path / "wt"
+    sh("git", "init", "-b", "main", str(main))
+    sh("git", "-C", str(main), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "i")
+    sh("git", "-C", str(main), "worktree", "add", "-b", "feat/x", str(wt))
+    path = standalone_home / "config.toml"
+    kept = [line for line in path.read_text().splitlines() if not line.startswith("repos ")]
+    path.write_text("\n".join([*kept, f'repos = ["o/r={main}@main"]', 'deploy_branch = ["o/r=production"]',
+                               'live_check = ["o/r=true"]', ""]))
+    config.load_file()
+    gh, clock = ReleaseGh(), [time.time()]
+    monkeypatch.setattr(core, "run", lambda argv, env=None, **kw: real_git(argv) if argv[0] == "git" else gh(argv, env=env))
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    monkeypatch.setattr(decisions, "READBACK_WAIT", 0)
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+
+    def no_debugger(*a, **k):
+        raise core.LaunchError("no srt")
+
+    monkeypatch.setattr(adhoc, "launch_run", no_debugger)  # so a failed deploy asks Roll back or Leave it
+    card = track.make(wt)
+    runs.flush()  # the release record starts here: a merge before it is not asked about
+    assert builds(card)[0]["status"] == "open"
+    return {"gh": gh, "clock": clock, "card": card, "main": main, "wt": wt}
+
+
+def passes(s, seconds=180):
+    s["clock"][0] += seconds
+    runs.flush()
+
+
+def asked(card, choice):
+    """Answer the run's one open release question, as Home does."""
+    [req] = [r for r in decisions.for_run_card(card, "question") if r["status"] == "open"]
+    cli.standalone(["decisions", "answer", req["id"], "--choice", choice])
+
+
+def remove(s):
+    sh("git", "-C", str(s["main"]), "worktree", "remove", "--force", str(s["wt"]))
+
+
+def ends(s, gone):
+    """The release is settled: a run whose worktree is gone is retired by the next sweep, any other keeps its row."""
+    passes(s)
+    assert (s["card"] in [r["card"] for r in status.snapshot()["runs"]]) is not gone
+    assert bool((runs.load(s["card"]).get("retired") or {}).get("archived")) is gone
+
+
+@pytest.mark.parametrize("gone", [False, True], ids=["worktree-stays", "worktree-gone"])
+@pytest.mark.parametrize("by", ["tap", "github"])
+@pytest.mark.parametrize("end", ["live", "not-live", "not-released"])
+def test_the_walk_of_a_release(ships, end, by, gone):
+    s, card = ships, ships["card"]
+    if by == "tap":
+        assert tap(builds(card)[0])["status"] == "done"
+    else:  # the agent's own `gh pr merge`, or a person on GitHub
+        s["gh"].merge(3, "Change 3")
+    if gone:
+        remove(s)
+    passes(s, 1 if by == "tap" or gone else 180)  # the tap and the lost worktree need no wait for an old reading
+    run = seen(card, "merged", "human")
+    assert run["text"] == "PR #3 merged · the release is your decision" and run["release"]["state"] == "merged"
+    assert [r["run_card"] for r in status.snapshot()["requests"] if r["release"]] == [card]
+
+    if end == "not-released":
+        asked(card, release.DONT)
+        release.tick()
+        assert seen(card, "not-released", None)["text"] == "⏸ PR #3 merged · not released"
+        ends(s, gone)
+        return
+    asked(card, release.NOW)
+    passes(s, 0)
+    assert s["gh"].branches["production"][-1] == "c3"
+    assert "following the deploy" in seen(card, "releasing", "engine")["text"]
+    if end == "live":
+        s["gh"].runs["c3"] = [deploy_run()]
+        release.tick()
+        run = seen(card, "live", "cleanup")
+        assert run["text"].startswith("✅ Live · PR #3 on production · checked ") and run["release"]["state"] == "live"
+        assert run["updated_at"] == int(s["clock"][0])
+    else:
+        s["gh"].runs["c3"] = [deploy_run(conclusion="failure", n=55)]  # FakeGh has the log of run 55
+        passes(s, 0)
+        passes(s, 0)
+        assert seen(card, "not-live", "human")["text"].startswith("⚠️ Not live · PR #3 on production")
+        asked(card, release.LEAVE)
+        release.tick()
+        seen(card, "not-live", None)
+    ends(s, gone)
+
+
+def test_a_second_pull_request_of_the_worktree_is_released_after_the_first(ships):
+    s, card = ships, ships["card"]
+    tap(builds(card)[0])
+    passes(s)
+    s["gh"].opens(5)  # the agent goes on in the same worktree while PR #3 waits for its answer
+    passes(s)
+    run = seen(card, "ready", "human")
+    assert run["release"] is None and run["pr"].endswith("/5")
+    s["gh"].merge(5, "Change 5")
+    remove(s)
+    passes(s)
+    run = seen(card, "merged", "human")  # the first one's Release request is still open
+    assert "PR #3" in run["text"] and run["pr"].endswith("/3")
+    assert [c["number"] for c in release.load("o/r")["changes"]] == [3]
+    asked(card, release.NOW)
+    passes(s)
+    s["gh"].runs["c3"] = [deploy_run()]
+    passes(s)
+    passes(s)
+    assert [(c["number"], c["state"]) for c in release.load("o/r")["changes"]] == [(5, "asked")]
+    assert release.load("o/r")["deploy"]["cards"] == []
+    assert "PR #5" in seen(card, "merged", "human")["text"]
+    asked(card, release.NOW)
+    passes(s, 0)
+    s["gh"].runs["c5"] = [deploy_run(n=2)]
+    release.tick()
+    assert "PR #5" in seen(card, "live", "cleanup")["text"]
+
+
+def test_a_release_outlives_a_worktree_that_went_with_a_second_pull_request_open(ships):
+    s, card = ships, ships["card"]
+    tap(builds(card)[0])
+    passes(s)
+    s["gh"].opens(5)
+    passes(s)
+    remove(s)
+    passes(s)
+    assert "PR #3" in seen(card, "merged", "human")["text"]
+    asked(card, release.NOW)
+    passes(s, 0)
+    s["gh"].runs["c3"] = [deploy_run()]
+    release.tick()
+    assert status.snapshot()["runs"][0]["pr"].endswith("/5")  # settled: the row is the open pull request's, and ends
+    ends(s, True)
+
+
 def test_every_row_was_walked():
     if os.environ.get("PYTEST_XDIST_WORKER"):  # each worker fills its own SEEN; the serial run (scripts/test-engine.sh) checks it
         pytest.skip("SEEN is per process under pytest-xdist")
-    assert SEEN == {state for state, _ in track.ROWS}
+    assert SEEN == set(track.ROWS)

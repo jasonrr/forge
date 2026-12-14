@@ -195,10 +195,15 @@ def release_world(monkeypatch):
         "t_rel1": change("t_rel1", 7, "held"),
         "t_rel2": change("t_rel2", 9, "deploying", deploy={
             "state": "following", "sha": "c9", "run": {"url": "https://github.com/o/r/actions/runs/55"}}),
-        "t_rel3": change("t_rel3", 5, "live", live_at=time.time())}
+        "t_rel3": change("t_rel3", 5, "live", live_at=time.time()),
+        "t_rel4": change("t_rel4", 12, "deploying", deploy={
+            "state": "following", "sha": "c12", "run": {"url": "https://github.com/o/r/actions/runs/56"}})}
     monkeypatch.setattr(release, "of", changes.get)
     for cid, branch in (("t_rel1", "feat/export"), ("t_rel2", "feat/fast"), ("t_rel3", "feat/list")):
         adhoc_run(cid, branch=branch)
+    full_access_run("t_rel4")
+    core.save_json(runs.run_dir("t_rel4") / "pr.json", {"at": 1, "state": "merged", "number": 12, "done": 4, "total": 4,
+                                                        "url": "https://github.com/jasonrr/forge/pull/12", "head": "h"})
 
     def held(cid, header, text, labels, ask, sha, entries):
         decisions.create(
