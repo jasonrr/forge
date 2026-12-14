@@ -138,6 +138,20 @@ does not start and the issue gets a `blocked` row with the reason.
 - **Multiplexers.** herdr TUI, herdr-core and Orca can hold plain runs (Orca: a Claude run's checkout, start, state and removal, and a Codex start, were proven live on 2026-12-02; pi and omp are not, https://github.com/jasonrr/forge/issues/104); pi and omp roles need herdr-core.
 - **macOS permission dialog.** The first time Codex runs in a new place, macOS may show a permission dialog that blocks every Codex process until a person answers it (seen 2026-11-29: all Codex commands hung for 15 minutes). If Codex runs hang, look for the dialog and answer it.
 
+### The relay
+
+The relay holds a Full access agent over ACP with no terminal, and web Home's Chat tab shows it. It needs one adapter for each agent kind, at the version forge was tested with:
+
+```
+npm i -g @agentclientprotocol/claude-agent-acp@0.117.1
+npm i -g @agentclientprotocol/codex-acp@2.15.0
+npm i -g pi-acp@0.0.36
+```
+
+omp needs none: the relay runs `omp --mode acp`. Codex is left out of the relay's kinds in web Home, because its hooks do not fire there.
+
+On a machine with no Herdr and no Orca, set `multiplexer = "relay"`; Sandboxed runs are then refused, because the relay holds Full access sessions only. Run `scripts/install-home.sh --multiplexer relay` so web Home's Start work opens agents on the relay.
+
 ### Using Orca
 
 The herdr TUI stays the default. Set `multiplexer: orca` to run new work in Orca instead.

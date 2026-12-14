@@ -169,8 +169,11 @@ One group of work on Home: Needs you, In progress, Up next or Done this week.
 A surface that is a chat with buttons.
 
 **Multiplexer**:
-A terminal program that holds the terminals of many agents, such as Herdr or Orca.
+A program that holds many agents: in terminals (Herdr, Orca) or over ACP (the relay).
 _Avoid_: host
+
+**Relay**:
+The multiplexer that holds an agent over ACP with no terminal: one `muster relay run` process for each session, started and found through `muster serve`. Only Full access sessions run on it, and web Home's Chat tab shows them.
 
 **Adapter**:
 What connects forge to one multiplexer: its file under `multiplexers/`, which the skills read, the object that Home's loader core is given, and web Home's file for that multiplexer in `home/`.

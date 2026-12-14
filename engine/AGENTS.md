@@ -11,6 +11,12 @@
 - `muster/carries.py` reads the card files an older muster left, once; nothing writes a card. `muster/inbox.py` lists and answers requests; it exists by decision `docs/decisions/2026-11-21-standalone-muster.md`.
 - `muster/redact.py` is muster's own secret redaction, by decision `docs/decisions/2026-12-04-own-secret-redaction.md`: what muster shows must be safe. Nobody keeps its secret shapes current on a schedule. `engine/THIRD_PARTY_NOTICES.md` says how to replace the rule file.
 
+## The relay
+
+- The socket protocol is private to `muster/relay.py` and `muster/serve.py`. Every other caller uses `relay.call` or a `muster relay` command.
+- Sockets live in `relay.sockets()`, a short folder of its own, because a Unix socket path is at most 104 bytes on macOS and a data dir can be longer. Registry files stay in the data dir.
+- The session lives in the relay's memory, and on disk only in the agent's own session file. Design: `docs/decisions/2026-12-14-acp-relay.md`.
+
 ## Tests inside a sandbox
 
 - A test that binds a Unix socket or a local port skips when the bind is refused with a permission error.
