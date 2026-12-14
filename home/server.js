@@ -2,7 +2,9 @@
 import http from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE } from "../herdr/mods/forge/load.js";
-import { nodeAdapter } from "./adapter.js";
+import { nodeAdapter, run } from "./adapter.js";
+import { herdrApp } from "./herdr-app.js";
+import { relayMux } from "./relay.js";
 import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, TABS } from "./page.js";
 import { archivable, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, withLabels, slugify } from "../herdr/mods/forge/model.js";
@@ -308,9 +310,16 @@ function handler(app, opts) {
 
 const listen = (server, port) => new Promise((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", () => resolve(server.address().port)); });
 
-export async function serve({ port, allow = [], origin, app }) {
+// Which multiplexer Start work opens agents in: the other one still lists its agents.
+export function muxes(multiplexer, exec, env) {
+  if (multiplexer !== undefined && multiplexer !== "herdr-app" && multiplexer !== "relay") throw new Error("--multiplexer is herdr-app or relay");
+  const app = herdrApp(exec, env), relay = relayMux(exec);
+  return multiplexer === "relay" ? { mux: relay, also: app } : { mux: app, also: relay };
+}
+
+export async function serve({ port, allow = [], origin, app, multiplexer }) {
   if (!app) {
-    const A = nodeAdapter(); const core = createLoader(A);
+    const A = nodeAdapter(muxes(multiplexer, run, process.env)); const core = createLoader(A);
     app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)) });
   }
   const local = { tailnet: false, allow: [], names: [], origins: [] };
@@ -334,6 +343,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!/^\d+$/.test(portText) || port < 1 || port > 65534) fail("--port must be 1 to 65534");
   const allow = (arg("--allow") ?? "").split(",").map((s) => s.trim()).filter(Boolean), origin = arg("--origin");
   if (allow.length && !origin) fail("--origin is required with --allow");
-  const s = await serve({ port, allow, origin });
+  const multiplexer = arg("--multiplexer");
+  if (multiplexer !== undefined && multiplexer !== "herdr-app" && multiplexer !== "relay") fail("--multiplexer is herdr-app or relay");
+  const s = await serve({ port, allow, origin, multiplexer });
   process.stdout.write(`Web Home on http://127.0.0.1:${s.servers[0].address().port}${allow.length ? ` and the tailnet port ${s.servers[1].address().port}` : ""}\n`);
 }

@@ -22,10 +22,15 @@ export function run(cmd, args, { cwd, on = null, timeout = 30000 } = {}) {
 // The token of a confirm page (load.js answer): short enough for a hidden field. It tells a changed request from the one shown; the lock is what stops another sender.
 export const digest = (text) => createHash("sha1").update(text).digest("hex");
 
-export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux = herdrApp(exec, env) } = {}) {
+export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux = herdrApp(exec, env), also = null } = {}) {
   const store = new Map();
   let last = { up: false, agents: [], folders: [], spaces: [] };
-  const look = async () => { const now = await mux.look(); last = { ...now, agents: now.agents ?? last.agents }; }; // a list that could not be read keeps the last one
+  const look = async () => {
+    const now = await mux.look();
+    const more = also ? await also.look().catch(() => null) : null; // a second multiplexer that cannot be read adds nothing
+    const agents = now.agents === null ? null : [...now.agents, ...(more?.agents ?? [])];
+    last = { ...now, agents: agents ?? last.agents, relays: now.relays ?? more?.relays ?? [] }; // a list that could not be read keeps the last one
+  };
   return {
     exec,
     digest,
@@ -41,5 +46,6 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
     agentKinds: (on) => (on ? Promise.resolve(null) : mux.kinds()),
     openAgent: ({ folder, on, argv, task }) => on ? Promise.reject(new Error("web Home starts agents on its own machine only")) : mux.open({ folder, argv, task }),
     up: () => last.up,
+    relays: () => last.relays ?? [],
   };
 }

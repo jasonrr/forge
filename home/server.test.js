@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
 import { readFileSync } from "node:fs";
-import { createApp, gate, serve } from "./server.js";
+import { createApp, gate, serve, muxes } from "./server.js";
 import { esc, link, post, matchQ, homePage } from "./page.js";
 import { fakeCore, seed } from "./fake.js";
 import { tracks, homeRow } from "../herdr/mods/forge/model.js";
@@ -247,4 +247,19 @@ test("web Home keeps no rule of its own for a row's step: actOf and POST /next m
   assert.match(text, /rowAction\(/);
   assert.doesNotMatch(text, /ownsTree\(|--show-current|skill: "pause"|loadMuster\(/); // Pause and a row's step run in the loader core, with its checks
   for (const re of [/core\.pause\(/, /core\.step\(/]) assert.match(text, re);
+});
+
+test("muxes: the relay or the Herdr app opens agents, the other one lists", async () => {
+  const seen = [];
+  const exec = async (cmd, args) => { seen.push(cmd); return { code: 1, stdout: "", stderr: "" }; };
+  for (const [v, opener] of [["relay", "muster"], [undefined, "herdr-app"], ["herdr-app", "herdr-app"]]) {
+    seen.length = 0;
+    const { mux, also } = muxes(v, exec, {});
+    await assert.rejects(mux.open({ folder: "/w", argv: ["claude"], task: "" }));
+    assert.equal(seen[0], opener);
+    seen.length = 0;
+    await also.look();
+    assert.equal(seen.includes("muster"), opener !== "muster");
+  }
+  assert.throws(() => muxes("orca", exec, {}), /--multiplexer is herdr-app or relay/);
 });

@@ -71,3 +71,23 @@ test("a terminal list that cannot be read keeps the last agents", async () => {
 test("digest: sha1 in hex, the token of a confirm page", () => {
   assert.equal(nodeAdapter({ exec: async () => ({ code: 0, stdout: "", stderr: "" }) }).digest("a"), "86f7e437faa5a7fce15d1ddcb9eaeaea377667b8");
 });
+
+test("also: its agents are appended, and mux alone speaks for up, kinds and openAgent", async () => {
+  const a = { address: "t9", status: "working", key: "claude", cwd: "/w" }, b = { address: "r1", status: "idle", key: "pi", cwd: "/v", mux: "relay" };
+  const relays = [{ id: "r1" }];
+  let alsoLook = async () => ({ up: false, agents: [b], relays, folders: [], spaces: [] });
+  const mux = { look: async () => ({ up: true, agents: [a], folders: ["/f"], spaces: [] }), kinds: async () => [{ key: "k" }], open: async () => ({ address: "m" }) };
+  const A = nodeAdapter({ env: { HOME: "/h" }, mux, also: { look: () => alsoLook() }, fs: { readText: async () => "", readdir: async () => [] } });
+  assert.deepEqual(A.relays(), []);
+  await A.look();
+  assert.deepEqual(A.agents(null), [a, b]);
+  assert.deepEqual(A.relays(), relays);
+  assert.equal(A.up(), true);
+  assert.deepEqual(await A.agentKinds(null), [{ key: "k" }]);
+  assert.deepEqual(await A.openAgent({ folder: "/w", on: null, argv: [], task: "" }), { address: "m" });
+  for (const f of [async () => { throw new Error("x"); }, async () => ({ up: true, agents: null, relays: null, folders: [], spaces: [] })]) {
+    alsoLook = f; await A.look();
+    assert.deepEqual(A.agents(null), [a]);
+    assert.deepEqual(A.relays(), []);
+  }
+});

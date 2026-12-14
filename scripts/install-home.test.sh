@@ -21,6 +21,12 @@ if command -v plutil >/dev/null; then plutil -lint "$plist" >/dev/null || fail "
 has "$t/launchctl.log" bootstrap; has "$t/out" http://127.0.0.1:8801
 ! grep -q 'tailscale serve' "$t/out" || fail "no-flag run printed tailscale serve"
 
+! grep -q -- --multiplexer "$plist" || fail "plist has --multiplexer"
+run --multiplexer relay || fail "multiplexer: exit $?"
+has "$plist" '<string>--multiplexer</string>'; has "$plist" '<string>relay</string>'
+run || fail "rerun: exit $?"
+! grep -q -- --multiplexer "$plist" || fail "plist kept --multiplexer"
+
 run --allow me@example.com --port 9000 || fail "allow: exit $?"
 has "$plist" '<string>9000</string>'; has "$plist" '<string>me@example.com</string>'; has "$plist" '<string>https://m.example.ts.net:9001</string>'
 has "$t/out" 'tailscale serve --bg --https=9001 http://127.0.0.1:9001'
@@ -36,7 +42,7 @@ has "$t/err" 'give --name'
 ROOT="$t/empty" run && fail "empty root should fail"
 has "$t/err" 'is not there yet'
 
-for bad in "--port 65535" "--port abc" "--bogus"; do
+for bad in "--port 65535" "--port abc" "--bogus" "--multiplexer orca"; do
   set +e; run $bad; rc=$?; set -e
   [ "$rc" = 2 ] || fail "$bad: exit $rc, want 2"
 done
