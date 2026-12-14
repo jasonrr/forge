@@ -152,6 +152,18 @@ def test_a_re_review_that_is_refused_logs_why(revised, monkeypatch):
     assert f"{CARD} revised: no re-review yet: the pull request is not ready" in said
 
 
+@pytest.mark.parametrize("code, why, clock", [("busy", "Other words", 0), ("wait", decisions.BUSY_RUN + ": x", 1)])
+def test_a_busy_re_review_leaves_the_idle_clock_alone(revised, monkeypatch, code, why, clock):
+    revised["agent"] = "idle"
+    stalls = []
+    monkeypatch.setattr(adhoc, "stall", lambda *a: stalls.append(a))
+    monkeypatch.setattr(decisions, "rereview", lambda card, run=None: (None, code, why))
+    closed_then_flushed(revised)
+    stalls.clear()
+    runs.flush()
+    assert len(stalls) == clock
+
+
 def stopped(board, monkeypatch, typed):
     """The agent of a sent-back run is idle with no new commit, and each flush is past the idle clock."""
     board["agent"], board["head"] = "idle", "old"

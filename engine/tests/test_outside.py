@@ -215,6 +215,27 @@ def test_a_merge_tap_on_a_closed_pull_request_is_refused_and_works_after_a_reope
     assert states.stored(card)["name"] == "merged"
 
 
+def test_a_pull_request_closed_while_a_merge_tap_waits_for_github_keeps_a_request(ship, tmp_path, monkeypatch):
+    """The refusal's code comes from the newest read: UNKNOWN at the tap, closed at the next read."""
+    finished_run(ship)
+    recommend(ship, tmp_path)
+    monkeypatch.setattr(decisions, "READBACK_WAIT", 0)
+    real, reads = decisions.view, []
+
+    def view(url, fields, env=None, timeout=None):
+        got = real(url, fields, env, timeout)
+        if "autoMergeRequest" not in fields:  # not the merge's read
+            return got
+        reads.append(got["state"])
+        ship["gh"].prs[PR].update(state="CLOSED")
+        return {**got, "mergeStateStatus": "UNKNOWN"}
+    monkeypatch.setattr(decisions, "view", view)
+    req = tap(ship, "merge")
+    assert reads == ["OPEN", "CLOSED"]
+    assert req["status"] == "failed" and "reopen the pull request" in req["outcome"]
+    assert len(_open_builds(ship["card"])) == 1 and _read(ship["card"]) == "recommended"
+
+
 def test_a_tap_on_an_archived_run_does_nothing(ship, tmp_path):
     finished_run(ship)
     req = recommend(ship, tmp_path)
