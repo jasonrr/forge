@@ -73,3 +73,4 @@ Pull request 3 (#588):
 - T1 commit 12c4f04c — deviation: none — not fixed: none
 - T2 commit e2b7e489 — deviation: none — not fixed: none
 - T3 commit d3d1d5ba — deviation: this task's two places (`cleanup.ask`, `pipeline.blocked_note`) are not in item 5 of "Chosen approach"; they are the same fault, found by the review of the plan, and the human's rule is the same treatment in the same design. One test more than the plan names: the second path to `cleanup.ask`, a request made later for a saved warning — not fixed: none
+- T4 commit 58aceb55 — deviation: none (three comments, written with no coder of their own) — not fixed: none
