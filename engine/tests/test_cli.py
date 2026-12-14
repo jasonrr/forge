@@ -93,7 +93,7 @@ WIRED = {"tick": "intake.tick", "recover": "intake.recover", "launch": "adhoc.la
          "decisions": "inbox.main", "card": "inbox.card_cmd", "archive": "inbox.archive",
          "activated": "decisions.activated", "plan": "pipeline.check",
          "status": "status.main", "track": "track.track", "reply": "track.reply",
-         "relay": "relay.main"}
+         "relay": "relay.main", "serve": "serve.serve"}
 
 
 def test_every_subcommand_is_wired_to_its_own_function():

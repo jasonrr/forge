@@ -24,7 +24,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, core, track
+from . import config, core, redact, track
 
 ADAPTERS = {"claude": ["claude-agent-acp"], "codex": ["codex-acp"], "pi": ["pi-acp"], "omp": ["omp", "--mode", "acp"]}
 PINNED = {"claude-agent-acp": "0.117.1", "codex-acp": "2.15.0", "pi-acp": "0.0.36"}
@@ -104,12 +104,12 @@ def ask(path, request, timeout=10):
         raise core.CommandError(f"the relay at {path} gave no answer line") from error
 
 
-def watch(path):
+def watch(path, request=None):
     """Every stored event, then each new one, until the relay ends or the generator is closed."""
     try:
         conn = socket.socket(socket.AF_UNIX)
         conn.connect(str(path))
-        conn.sendall(b'{"op":"watch"}\n')
+        conn.sendall((json.dumps(request or {"op": "watch"}) + "\n").encode())
     except OSError as error:
         raise core.CommandError(f"the relay at {path} did not answer ({error})") from error
     try:
@@ -117,6 +117,27 @@ def watch(path):
             yield json.loads(line)
     finally:
         conn.close()
+
+
+def call(request, timeout=10):
+    """One request to the server, which is started first when it is not up."""
+    from . import serve
+
+    path = sockets() / "serve.sock"
+    try:
+        return ask(path, request, timeout)
+    except core.CommandError:
+        serve.children.append(serve.spawn([*core.muster_cmd(), "serve"], "serve"))
+    end = serve.clock() + 5
+    while True:
+        try:
+            ask(path, {"op": "ping"}, 1)
+            break
+        except core.CommandError:
+            if serve.clock() >= end:
+                raise
+            serve.sleep(0.05)
+    return ask(path, request, timeout)
 
 
 def no(why):
@@ -540,5 +561,75 @@ def run(args):
     return serve_one(args.id, args.kind, args.cwd, argv, args.load, STRIP.get(args.kind, ()))
 
 
+def redacted(value):
+    if isinstance(value, str):
+        return redact.secrets(value)
+    if isinstance(value, list):
+        return [redacted(v) for v in value]
+    if isinstance(value, dict):
+        return {k: redacted(v) for k, v in value.items()}
+    return value
+
+
+def watch_command(args):
+    call({"op": "ping"})
+    for event in watch(sockets() / "serve.sock", {"op": "watch", "id": args.id}):
+        if event.get("ok") is False:
+            print(event.get("why"))
+            return 1
+        print(json.dumps(redacted(event)), flush=True)
+    return 0
+
+
+def person_only(args):
+    if os.environ.get("MUSTER_RELAY") or os.environ.get("MUSTER_PANE"):
+        print("refused: an agent cannot answer for the person")
+        return 1
+    return None
+
+
+def verb(args):
+    """Every verb that sends one request to the server: print the answer's why on a refusal."""
+    command = args.relay_command
+    request = {"op": command}
+    if command in ("send", "answer"):
+        if person_only(args):
+            return 1
+    if command == "start":
+        request.update(kind=args.kind, cwd=str(Path(args.cwd).expanduser().resolve()))
+    else:
+        request["id"] = args.id
+    if command == "send":
+        request["text"] = clean(args.text)
+        if not request["text"].strip():
+            print("a message needs some text")
+            return 1
+    elif command == "answer":
+        request.update(request=args.request, allow=args.allow)
+    elif command == "unqueue":
+        request["q"] = args.q
+    answer = call(request, timeout=30)
+    if not answer.get("ok"):
+        print(answer.get("why"))
+        return 1
+    if command == "start":
+        print(answer["id"])
+    return 0
+
+
+def list_command(args):
+    print(json.dumps({"relays": listing()}))
+    return 0
+
+
+def serve_command(args):
+    from . import serve
+
+    return serve.serve()
+
+
 def main(args):
-    return {"run": run}[args.relay_command](args)
+    command = args.relay_command
+    if command == "run":
+        return run(args)
+    return {"list": list_command, "watch": watch_command}.get(command, verb)(args)
