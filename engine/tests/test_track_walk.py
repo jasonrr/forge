@@ -449,6 +449,33 @@ def test_a_second_pull_request_takes_the_place_of_a_first_whose_release_was_refu
     ends(s, gone)
 
 
+def test_a_pull_request_opened_and_merged_after_the_last_read_is_released_when_the_worktree_is_gone(ships):
+    """Issue #592: PR #3 is live, and PR #9 opens and merges and the worktree goes before the next read."""
+    s, card = ships, ships["card"]
+    tap(builds(card)[0])
+    passes(s)
+    asked(card, release.NOW)
+    passes(s, 0)
+    s["gh"].runs["c3"] = [deploy_run()]
+    release.tick()
+    assert "PR #3" in seen(card, "live", "cleanup")["text"]
+    s["gh"].opens(9)
+    s["gh"].merge(9, "Change 9")
+    remove(s)
+    passes(s)
+    assert not (runs.load(card).get("retired") or {}).get("archived")
+    passes(s)
+    assert [(c["number"], c["state"]) for c in release.load("o/r")["changes"]] == [(9, "asked")]
+    assert "PR #9" in seen(card, "merged", "human")["text"]
+    asked(card, release.NOW)
+    passes(s, 0)
+    assert s["gh"].branches["production"][-1] == "c9"
+    s["gh"].runs["c9"] = [deploy_run(n=2)]
+    release.tick()
+    assert "PR #9" in seen(card, "live", "cleanup")["text"]
+    ends(s, True)
+
+
 def test_a_release_outlives_a_worktree_that_went_with_a_second_pull_request_open(ships):
     s, card = ships, ships["card"]
     tap(builds(card)[0])

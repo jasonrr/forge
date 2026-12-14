@@ -216,13 +216,18 @@ def owns(run_card):
                             and (change["deploy"] or {}).get("state") in (*FOLLOWED, "failed")))
 
 
+def follows(repo):
+    """True for a repo that names a deploy branch and asks about releases or makes them: one whose merges are followed."""
+    return any(slug.lower() == repo.lower() and config.repo_value("release_rule", slug) != "never" for slug, _ in every())
+
+
 def awaited(run_card, repo, number=None):
     """True for a run in a repo that names a deploy branch and asks about releases while the pass has not enrolled it:
     cleanup asks this of a merged run, whose release is not settled until the pass makes it a change. `number`: that
     pull request of the run, for a Full access run, which can merge more than one from its worktree."""
     for slug, rec in every():
         if slug.lower() == repo.lower():
-            return (config.repo_value("release_rule", slug) != "never"
+            return (follows(slug)
                     and all(c["card"] != run_card or number not in (None, c["number"]) for c in rec["changes"]))
     return False
 

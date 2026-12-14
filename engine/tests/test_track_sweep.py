@@ -268,7 +268,7 @@ def test_a_merge_directly_before_the_worktree_went_is_read_and_keeps_the_run(dep
     rec = release.load("o/r")
     rec["changes"] = [{"card": CARD, "number": 3, "sha": "c3", "state": "unreleased"}]
     core.save_json(release.path("o/r"), rec)
-    assert ended(NOW + 120)
+    assert ended(NOW + 120) and gh.calls == 2  # settled: GitHub is read once more before the run is retired
 
 
 def test_a_read_that_fails_keeps_the_run_until_one_works(deploys, monkeypatch):
@@ -284,6 +284,87 @@ def test_a_repository_that_never_releases_asks_github_nothing_more(deploys, monk
     gh = Gh(fail=True)
     monkeypatch.setattr(core, "run", gh)
     assert ended() and gh.calls == 0
+
+
+def change(state, number=3):
+    rec = release.load("o/r")
+    rec["changes"] = [{"card": CARD, "number": number, "sha": f"c{number}", "state": state}]
+    core.save_json(release.path("o/r"), rec)
+
+
+@pytest.fixture
+def settled(deploys, monkeypatch):
+    """The same run, with merged #3 as its reading and the release of #3 settled."""
+    monkeypatch.setattr(core, "run", Gh([pull(3, "MERGED")]))
+    track.read_pr(runs.load(CARD), NOW - 1, force=True)
+    assert saved_pr()["number"] == 3
+    change("unreleased")
+
+
+def asks(monkeypatch, *args, **kw):
+    gh = Gh(*args, **kw)
+    monkeypatch.setattr(core, "run", gh)
+    return gh
+
+
+def test_a_pull_request_merged_after_the_last_read_keeps_the_run(settled, monkeypatch):
+    """Issue #592: #9 opened and merged after the reading that says #3 is merged, and then the worktree went."""
+    gh = asks(monkeypatch, [pull(3, "MERGED"), pull(9, "MERGED")])
+    assert not ended() and saved_pr()["number"] == 9 and gh.calls == 1
+
+
+def test_a_settled_run_is_retired_after_one_more_read(settled, monkeypatch):
+    gh = asks(monkeypatch, [pull(3, "MERGED")])
+    assert ended() and gh.calls == 1
+
+
+def test_a_settled_run_stays_while_github_cannot_be_read(settled, monkeypatch):
+    asks(monkeypatch, fail=True)
+    assert not ended() and saved_pr()["number"] == 3
+    asks(monkeypatch, [pull(3, "MERGED")])
+    assert ended(NOW + 60)
+
+
+@pytest.mark.parametrize("settings", [{"deploy_branch": []}, {"release_rule": ["o/r=never"]}])
+def test_a_merged_run_of_a_repository_that_never_releases_asks_github_nothing_more(settled, monkeypatch, settings):
+    config.settings.update(settings)
+    gh = asks(monkeypatch, fail=True)
+    assert ended() and gh.calls == 0
+
+
+def test_a_run_whose_release_is_not_settled_asks_github_nothing(settled, monkeypatch):
+    change("asked")
+    gh = asks(monkeypatch, fail=True)
+    assert not ended() and gh.calls == 0
+
+
+def test_with_github_off_a_settled_run_is_retired_by_its_reading(settled, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", False)
+    gh = asks(monkeypatch, fail=True)
+    assert ended() and gh.calls == 0
+
+
+def two_runs(home, other, branch="feat/x", repo="o/r"):
+    """CARD made at 100, and a second run with its worktree and a fresh reading, made at `other`."""
+    make(CARD, home / "nowhere", made=100)
+    make("t_fa2", home, branch, made=other, repo=repo)
+    core.save_json(runs.run_dir("t_fa2") / "pr.json", {"at": NOW, "state": "none"})
+
+
+@pytest.mark.parametrize("reading", ["merged", "draft"])
+def test_a_younger_run_of_the_branch_retires_the_older_one_with_no_read(home, request, monkeypatch, reading):
+    request.getfixturevalue("settled" if reading == "merged" else "deploys")
+    two_runs(home, 200, repo="O/R")
+    gh = asks(monkeypatch, [pull(3, "MERGED"), pull(9, "MERGED")])  # #9 is the younger run's
+    assert ended() and gh.calls == 0 and saved_pr()["state"] == reading
+
+
+@pytest.mark.parametrize("other, branch, repo", [(50, "feat/x", "o/r"), (100, "feat/x", "o/r"), (200, "feat/y", "o/r"),
+                                                 (200, "feat/x", "o/other")])
+def test_a_run_that_is_not_a_younger_one_of_the_branch_changes_nothing(home, settled, monkeypatch, other, branch, repo):
+    two_runs(home, other, branch, repo)
+    gh = asks(monkeypatch, [pull(3, "MERGED"), pull(9, "MERGED")])
+    assert not ended() and gh.calls == 1 and saved_pr()["number"] == 9
 
 
 def test_a_failed_end_is_tried_again(home, monkeypatch):
