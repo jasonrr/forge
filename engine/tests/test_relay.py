@@ -1,3 +1,4 @@
+import argparse
 import json
 import os
 import signal
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import core, relay
+from muster import core, relay, track
 
 FAKE = str(Path(__file__).with_name("fake_acp.py"))
 ARGV = [sys.executable, FAKE]
@@ -326,3 +327,58 @@ def test_a_request_ends_when_the_adapter_dies(start):
     kinds = [e["kind"] for e in seen]
     assert kinds.index("request-ended") < kinds.index("state", kinds.index("request-ended"))
     assert [e for e in seen if e["kind"] == "request-ended"][0]["how"] == "elsewhere"
+
+
+def test_an_id_stays_short_enough_for_a_socket_path(tmp_path):
+    assert relay.ID.fullmatch("a" * 24) and not relay.ID.fullmatch("a" * 25)
+    args = argparse.Namespace(id="a" * 25, kind="claude", cwd=str(tmp_path), load=None)
+    assert relay.run(args) == 1
+    assert relay.registry("a" * 25) is None
+
+
+def test_an_answer_needs_a_real_boolean(start):
+    run = idle(start)
+    run.ask(op="send", text="ASK")
+    token = events(run, lambda e: e["kind"] == "request")[-1]["request"]
+    wait_state(run.id, "blocked")
+    for bad in ("false", "true", 1, None):
+        answer = run.ask(op="answer", request=token, allow=bad)
+        assert answer["ok"] is False and "true or false" in answer["why"]
+    assert wait_state(run.id, "blocked")
+    assert run.ask(op="answer", request=token, allow=False)["ok"]
+
+
+def test_a_silent_client_is_dropped_but_a_watch_is_not(start, monkeypatch):
+    monkeypatch.setattr(relay, "REQUEST_WAIT", 0.3)
+    run = idle(start)
+    with socket.socket(socket.AF_UNIX) as silent:
+        silent.settimeout(3)
+        silent.connect(run.path)
+        assert b"not a request line" in silent.makefile("rb").read()  # the relay answers and closes
+    gen = relay.watch(run.path)
+    next(gen)
+    time.sleep(0.6)
+    run.ask(op="send", text="hi")
+    assert any(e["kind"] == "turn" for e in gen)
+
+
+def test_waiting_messages_are_closed_when_the_relay_ends(start):
+    run = idle(start)
+    run.ask(op="send", text="SLOW")
+    run.ask(op="send", text="waits")
+    gen = relay.watch(run.path)
+    seen = [next(gen)]
+    os.killpg(relay.registry(run.id)["agent_pgid"], signal.SIGKILL)
+    seen += list(gen)
+    kinds = [e["kind"] for e in seen]
+    waiting = [e["q"] for e in seen if e["kind"] == "said" and e["queued"]]
+    assert waiting and [e["q"] for e in seen if e["kind"] == "unqueued"] == waiting
+    assert kinds.index("unqueued") < max(i for i, e in enumerate(seen) if e.get("state") == "gone")
+
+
+def test_a_missing_adapter_does_not_overwrite_a_live_relay(tmp_path, monkeypatch):
+    live = {"id": "live", "pid": os.getpid(), "started": track.start_time(os.getpid()), "state": "idle"}
+    core.save_json(relay.folder() / "live.json", live)
+    monkeypatch.setattr(relay.shutil, "which", lambda name: None)
+    assert relay.run(argparse.Namespace(id="live", kind="claude", cwd=str(tmp_path), load=None)) == 1
+    assert relay.registry("live") == live

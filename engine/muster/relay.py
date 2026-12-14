@@ -36,7 +36,9 @@ STRIP = {  # a provider key in the environment would put the agent on metered bi
 TERMINAL_VARS = ("HC_TERMINAL_ID", "HERDR_ENV", "HERDR_PANE_ID", "ORCA_TERMINAL_HANDLE", "MUSTER_PANE")
 EVENT_KINDS = ("state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice")
 START_WAIT = 60  # seconds initialize and the session call may take together
-ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
+REQUEST_WAIT = 10  # seconds a client has to send its request line
+# 24: the socket path (<temp dir>/muster-<uid>-<hash>/<id>.sock) must stay under 104 bytes on macOS
+ID = re.compile(r"[A-Za-z0-9_-]{1,24}")
 CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
@@ -129,10 +131,13 @@ class Handler(socketserver.StreamRequestHandler):
     def handle(self):
         relay = self.server.relay
         try:
-            request = json.loads(self.rfile.readline(1 << 20))
+            self.connection.settimeout(REQUEST_WAIT)
+            line = self.rfile.readline(1 << 20)
+            self.connection.settimeout(None)
+            request = json.loads(line)
             if not isinstance(request, dict):
                 raise ValueError
-        except ValueError:
+        except (OSError, ValueError):
             return self.reply(no("not a request line"))
         if request.get("op") == "watch":
             return relay.watch(self.connection)
@@ -199,6 +204,8 @@ class Relay:
             if self.state == "gone":
                 return
             self.end_requests("elsewhere")
+            for q, _ in self.queue:
+                self.emit("unqueued", q=q)
             self.queue.clear()
             self.state, self.why = "gone", why
             self.emit("state", state="gone", why=why)
@@ -381,6 +388,8 @@ class Relay:
         entry = self.open.get(token)
         if entry is None:
             return no("that request is not open")
+        if not isinstance(allow, bool):
+            return no("allow must be true or false")
         option = entry["allow" if allow else "deny"]
         if option is None and allow:
             return no("the agent offered no allow-once option")
@@ -512,10 +521,14 @@ def serve_one(id, kind, cwd, argv, load=None, strip=()):
 
 def run(args):
     if not ID.fullmatch(args.id):
-        print("muster relay: a relay id is letters, digits, - and _ (at most 32)")
+        print("muster relay: a relay id is letters, digits, - and _ (at most 24)")
         return 1
     argv = ADAPTERS[args.kind]
     if shutil.which(argv[0]) is None:
+        old = registry(args.id)
+        if old and track.alive(old.get("pid"), old.get("started")):  # a live relay owns the file
+            print(f"muster relay: {args.id} runs already")
+            return 1
         pin = PINNED.get(argv[0])
         why = f"{argv[0]}{' ' + pin if pin else ''} is not installed"
         core.save_json(folder() / (args.id + ".json"), {
