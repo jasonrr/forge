@@ -72,6 +72,13 @@ test("digest: sha1 in hex, the token of a confirm page", () => {
   assert.equal(nodeAdapter({ exec: async () => ({ code: 0, stdout: "", stderr: "" }) }).digest("a"), "86f7e437faa5a7fce15d1ddcb9eaeaea377667b8");
 });
 
+test("look asks both multiplexers at once", async () => {
+  let release; const gate = new Promise((r) => { release = r; }); let asked = false;
+  const A = nodeAdapter({ env: {}, mux: { look: async () => { await gate; return { up: true, agents: [], folders: [], spaces: [] }; } }, also: { look: async () => { asked = true; release(); return { agents: [] }; } }, fs: { readText: async () => "", readdir: async () => [] } });
+  await Promise.race([A.look(), new Promise((r) => setTimeout(r, 500))]);
+  assert.equal(asked, true);
+});
+
 test("also: its agents are appended, and mux alone speaks for up, kinds and openAgent", async () => {
   const a = { address: "t9", status: "working", key: "claude", cwd: "/w" }, b = { address: "r1", status: "idle", key: "pi", cwd: "/v", mux: "relay" };
   const relays = [{ id: "r1" }];

@@ -40,7 +40,10 @@ export function relayMux(exec) {
       const id = s.stdout.trim();
       if (task) {
         const m = await exec("muster", ["relay", "send", id, `--text=${task}`]);
-        if (m.code !== 0) throw new Error(text(m));
+        if (m.code !== 0) {
+          await exec("muster", ["relay", "end", id]).catch(() => null); // a relay with no task would hold the folder against a second try
+          throw new Error(text(m));
+        }
       }
       return { folder, address: id };
     },

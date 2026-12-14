@@ -344,7 +344,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const allow = (arg("--allow") ?? "").split(",").map((s) => s.trim()).filter(Boolean), origin = arg("--origin");
   if (allow.length && !origin) fail("--origin is required with --allow");
   const multiplexer = arg("--multiplexer");
-  if (multiplexer !== undefined && multiplexer !== "herdr-app" && multiplexer !== "relay") fail("--multiplexer is herdr-app or relay");
+  try { muxes(multiplexer, run, process.env); } catch (e) { fail(e.message); }
   const s = await serve({ port, allow, origin, multiplexer });
   process.stdout.write(`Web Home on http://127.0.0.1:${s.servers[0].address().port}${allow.length ? ` and the tailnet port ${s.servers[1].address().port}` : ""}\n`);
 }

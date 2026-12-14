@@ -52,4 +52,7 @@ test("open throws with the output of a command that fails", async () => {
   await assert.rejects(relayMux(fx(() => ({ code: 1, stdout: "a relay is live here" })).exec).open({ folder: "/w", argv: ["claude"], task: "x" }), /a relay is live here/);
   const f = fx((l) => (l.startsWith("muster relay send") ? { code: 1, stdout: "refused" } : { stdout: "id1\n" }));
   await assert.rejects(relayMux(f.exec).open({ folder: "/w", argv: ["claude"], task: "x" }), /refused/);
+  assert.deepEqual(f.calls.at(-1), ["muster", "relay", "end", "id1"]); // a start without its message must not hold the folder
+  const h = fx((l) => (l.startsWith("muster relay send") ? { code: 1, stdout: "refused" } : l.startsWith("muster relay end") ? new Error("gone") : { stdout: "id1\n" }));
+  await assert.rejects(relayMux(h.exec).open({ folder: "/w", argv: ["claude"], task: "x" }), /refused/); // the end's own failure is ignored
 });
