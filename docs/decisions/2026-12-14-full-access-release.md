@@ -31,3 +31,7 @@ No new record, no stored state and no new step in the flush. The release record 
 ## Open questions
 
 - None. The four answers on issue #453 settle what is followed, which merge counts, how long the row stays, and the words.
+
+## Deviations
+
+- T1 commit 99e03137 — deviation: none — not fixed: none
