@@ -1014,3 +1014,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## full-access-release-faults (PR #594, 2026-12-14)
 
 - A guard that asks "is there another run" through `track.records()` does not see a run whose retirement is finished → name in the plan whether an archived run counts, and test the guard with the other run archived first (issue #595).
+- A guard that stops a read to prevent a double take-in can make a thing nobody's → when two runs share one branch, give each pull request to one run by a rule with no gap (here: time), and test the moment before, at and after the change of run.
+- The plan turned the design's "walk with a younger run" into unit tests, and only the branch review saw it → compare the plan's tests with the design's check list, line by line, before the build.
