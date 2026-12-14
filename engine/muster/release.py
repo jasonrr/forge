@@ -22,6 +22,7 @@ from . import (
     runs,
     states,
     status,
+    track,
 )
 
 GREEN = ("SUCCESS", "NEUTRAL", "SKIPPED")  # a finished check that holds no merge
@@ -215,13 +216,14 @@ def owns(run_card):
                             and (change["deploy"] or {}).get("state") in (*FOLLOWED, "failed")))
 
 
-def awaited(run_card, repo):
+def awaited(run_card, repo, number=None):
     """True for a run in a repo that names a deploy branch and asks about releases while the pass has not enrolled it:
-    cleanup asks this of a merged run, whose release is not settled until the pass makes it a change."""
+    cleanup asks this of a merged run, whose release is not settled until the pass makes it a change. `number`: that
+    pull request of the run, for a Full access run, which can merge more than one from its worktree."""
     for slug, rec in every():
         if slug.lower() == repo.lower():
             return (config.repo_value("release_rule", slug) != "never"
-                    and all(c["card"] != run_card for c in rec["changes"]))
+                    and all(c["card"] != run_card or number not in (None, c["number"]) for c in rec["changes"]))
     return False
 
 
@@ -277,21 +279,38 @@ def by_branch(repo, branch):
     return max(found, key=lambda pr: pr["number"]) if found else None
 
 
+def merged_own(card, run, rec):
+    """The address of the merged pull request a Full access run waits to be enrolled for, or None. Its own reading of it
+    (track.read_pr) decides, whoever merged it. A run has one change at a time: a second pull request from the same
+    worktree waits until the first one's release is settled, and then takes its place (discover)."""
+    pr, old = track.pr_of(card), next((c for c in rec["changes"] if c["card"] == card), None)
+    if run.get("retired") or pr.get("state") != "merged":
+        return None
+    if old and (old["number"] == pr.get("number") or old["state"] == "held" or owns(card)):
+        return None
+    return pr.get("url")
+
+
 def discover(repo, rec):
     """Enroll each finished run of this repo whose pull request has settled: merged into the base since the record
     began (`merged`), or anything else (`closed`), a run with no pull request too. One still open is read again next
     pass. Every run that has ended is enrolled in the end, so release.awaited never holds cleanup for good. A
     stopped run, or one finished with skipped work, is never enrolled, merged by hand or not: its change goes out with
-    the next release (#395). One muster's Merge tap merged is (tapped), blocked or not (#378)."""
+    the next release (#395). One muster's Merge tap merged is (tapped), blocked or not (#378). A Full access run has no
+    standing: its merged pull request enrolls it (merged_own)."""
     known = {c["card"] for c in rec["changes"]}
     for card, run, _ in status.records():
-        if run["repo"].lower() != repo.lower() or card in known:
+        if run["repo"].lower() != repo.lower():
             continue
-        standing = states.standing(card)  # None: a Full access run, never enrolled
-        if not (standing == "ended" or standing == "blocked" and tapped(card)):
-            continue
+        own = merged_own(card, run, rec) if track.is_ours(run) else None
+        if not own:
+            if track.is_ours(run) or card in known:
+                continue
+            standing = states.standing(card)
+            if not (standing == "ended" or standing == "blocked" and tapped(card)):
+                continue
         try:  # one pull request that cannot be read must not stop the rest of the pass: it is read again next pass
-            url = pr_of(card, run)
+            url = own or pr_of(card, run)
             # ponytail: one gh call a pass per finished run still in review, in a repo that names a deploy branch
             pr = decisions.view(url, FIELDS) if url else by_branch(repo, run["launch"].get("branch"))
         except Exception as caught:  # noqa: BLE001 - a lost pull request or an unreadable pipeline state
@@ -302,6 +321,10 @@ def discover(repo, rec):
             continue
         merged = (pr["state"] == "MERGED" and pr.get("baseRefName") == rec["base"] and (pr.get("mergeCommit") or {})
                   .get("oid") and (pr.get("mergedAt") or "") >= rec["since"])
+        if card in known:  # a Full access run's next pull request: its settled change goes, from the last deploy too
+            rec["changes"] = [c for c in rec["changes"] if c["card"] != card]
+            if rec["deploy"]:
+                rec["deploy"]["cards"] = [c for c in rec["deploy"]["cards"] if c != card]
         rec["changes"].append({"card": card, "number": pr["number"], "pr": pr["url"],
                                "sha": (pr.get("mergeCommit") or {}).get("oid"), "title": pr["title"],
                                "run_branch": run["launch"].get("branch"), "merged_at": pr.get("mergedAt"),
@@ -323,6 +346,15 @@ def named(rec, commits):
     by_sha = {c["sha"]: c for c in rec["changes"] if c.get("sha")}
     return [{"number": by_sha[c["sha"]]["number"], "title": by_sha[c["sha"]]["title"], "sha": c["sha"]}
             if c["sha"] in by_sha else {"number": None, "title": c["title"], "sha": c["sha"]} for c in commits]
+
+
+def carries(repo, rec, change):
+    """What a release as of `change` carries, as entries. A branch that holds the commit already (a push by hand) leaves
+    GitHub no commit to list: then every change no release of muster's carried, up to it, so one request lists them all."""
+    state, commits, _ = waiting(repo, rec["branch"], change["sha"])
+    if state in ("identical", "behind"):
+        commits = [{"sha": c["sha"], "title": c["title"]} for c in upto(rec, change)]
+    return named(rec, commits)
 
 
 def lines(entries):
@@ -360,8 +392,7 @@ def ask(repo, rec, change):
         save(rec)
         return
     if req is None:
-        _, commits, _ = waiting(repo, rec["branch"], change["sha"])
-        entries = named(rec, commits)
+        entries = carries(repo, rec, change)
         n, base, branch = change["number"], rec["base"], rec["branch"]
         text = f"PR #{n} is merged into {base}. Release it to {branch} now?"
         others = [e for e in entries if e["sha"] != change["sha"]]
@@ -514,8 +545,7 @@ def standing(repo, rec, refused=None):
         return
     req = found(newest["card"], "waiting", newest["sha"])
     if req is None:
-        _, commits, _ = waiting(repo, rec["branch"], newest["sha"])
-        entries = named(rec, commits)
+        entries = carries(repo, rec, newest)
         text = (f"**Release what is waiting ({len(entries)} change{'s' * (len(entries) != 1)})**\n\n{lines(entries)}"
                 f"\n\nThis moves {rec['branch']} to {rec['base']} as of PR #{newest['number']}.")
         if refused:
@@ -917,7 +947,8 @@ def join(repo, rec, change):
         change.update(as_ended(after["state"]), decision=None)
         save(rec)
         return
-    peer = next((c for c in rec["changes"] if c["card"] in d["cards"]), {"state": "deploying"})
+    peer = next((c for c in rec["changes"] if c["card"] in d["cards"]),
+                {"state": "deploying"} if d["state"] in FOLLOWED else as_ended(d["state"]))
     change.update({k: peer[k] for k in ("state", "live_at") if k in peer}, decision=None)
     d["cards"].append(change["card"])
     if change["sha"] not in d["commits"]:

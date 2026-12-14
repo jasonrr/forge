@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from muster import config, core, progress, runs, track
+from muster import config, core, progress, release, runs, track
 
 NOW = 1_000_000.0
 CARD = "t_fa1"
@@ -138,6 +138,31 @@ def test_two_sessions(run):
     session("a", "stopped", age=1000)
     session("b", "asking", age=5, gone=True, ask={"kind": "question", "text": "Q"})
     assert got(run)[0] == "ended-session"
+
+
+@pytest.mark.parametrize("state, owned, row, text", [
+    ("merged", True, ("merged", "cleanup", "merged"), "Merged · PR #7"),  # no request of its own is open
+    ("held", False, ("merged", "cleanup", "merged"), "⏸ PR #7 merged · held for later"),
+    ("rolled-back", False, ("merged", "cleanup", "merged"), "↩️ Rolled back · PR #7 · reverted on production"),
+    ("unreleased", False, ("not-released", None, "merged, not released"), "⏸ PR #7 merged · not released"),
+    ("deploying", True, ("releasing", "engine", "releasing"), "🚀 PR #7 released to production · following the deploy"),
+    ("released", False, ("live", "cleanup", "live"), "✅ PR #7 released to production · not checked live"),
+    ("not-live", True, ("not-live", "human", "not live: your decision"), "⚠️ Not live · PR #7 on production"),
+    ("not-live", False, ("not-live", None, "not live"), "⚠️ Not live · PR #7 on production"),
+    ("never", False, ("merged", "cleanup", "merged · PR #7"), "Merged · PR #7"),
+    ("closed", False, ("merged", "cleanup", "merged · PR #7"), "Merged · PR #7")])
+def test_a_merged_pull_request_reads_its_release(run, monkeypatch, state, owned, row, text):
+    change = {"card": CARD, "number": 7, "sha": "c7", "state": state, "branch": "production", "base": "main", "deploy": None}
+    monkeypatch.setattr(release, "of", lambda card: change)
+    monkeypatch.setattr(release, "owns", lambda card: owned)
+    pr("merged")
+    assert got(run) == row and track.answer(run, NOW)["text"] == text
+    pr("merged", number=8)  # the worktree's next pull request: the change before it shows until it is settled
+    assert got(run) == (row if owned else ("merged", "cleanup", "merged · PR #8"))
+    pr("draft", number=8)
+    assert got(run)[0] == "waiting"
+    run["worktree"] = None
+    assert got(run) == (row if owned else ("ended", None, "ended"))
 
 
 def test_states_are_the_rows():

@@ -106,6 +106,44 @@
       "reply": false,
       "problems": [],
       "worktree_own": false
+    },
+    {
+      "card": "t_rel4",
+      "repo": "jasonrr/forge",
+      "clone": "/Users/j/Code/forge",
+      "branch": "feat/full",
+      "base": "main",
+      "worktree": "/Users/j/Code/forge/.claude/worktrees/full",
+      "pane": null,
+      "multiplexer": null,
+      "agent": "claude",
+      "locked_in": false,
+      "role": null,
+      "state": "releasing",
+      "text": "🚀 PR #12 released to production · following the deploy",
+      "step": null,
+      "tasks": {
+        "done": 4,
+        "total": 4
+      },
+      "pr": "https://github.com/jasonrr/forge/pull/12",
+      "title": "Status JSON",
+      "updated_at": 1796039224,
+      "release": {
+        "branch": "production",
+        "sha": "c12",
+        "state": "deploying",
+        "deploy": "https://github.com/o/r/actions/runs/56",
+        "live_at": null
+      },
+      "run_state": "releasing",
+      "problem": null,
+      "actor": "engine",
+      "why": "releasing",
+      "kind": "full-access",
+      "reply": false,
+      "problems": [],
+      "worktree_own": false
     }
   ],
   "requests": [

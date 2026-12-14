@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from muster import adhoc, carries, cleanup, config, core, decisions, multiplexers, runs, status, track
+from muster import adhoc, carries, cleanup, config, core, decisions, multiplexers, release, runs, status, track
 from tests import stored
 
 NOW = 1_000_000.0
@@ -201,6 +201,46 @@ def test_a_run_whose_worktree_is_gone_is_archived(home, monkeypatch):
     track.sweep(NOW)
     assert runs.load(card)["retired"] == {"reason": "worktree gone", "at": runs.load(card)["retired"]["at"], "archived": True}
     assert status.snapshot(NOW)["runs"] == []
+
+
+@pytest.fixture
+def deploys(home, monkeypatch):
+    """A run whose worktree is gone and whose draft was read a moment ago, in a repository that deploys from production."""
+    config.settings.update(repos=["o/r=/c@main"], deploy_branch=["o/r=production"])
+    make(CARD, home / "nowhere")
+    monkeypatch.setattr(core, "run", Gh([pull(3, isDraft=True)]))
+    track.read_pr(runs.load(CARD), NOW - 1)
+
+
+def ended(now=NOW):
+    track.sweep(now)
+    return bool((runs.load(CARD).get("retired") or {}).get("archived"))
+
+
+def test_a_merge_directly_before_the_worktree_went_is_read_and_keeps_the_run(deploys, monkeypatch):
+    gh = Gh([pull(3, "MERGED")])
+    monkeypatch.setattr(core, "run", gh)
+    assert not ended() and saved_pr()["state"] == "merged" and gh.calls == 1
+    assert not ended(NOW + 60) and gh.calls == 1  # merged is final: it waits for the release pass, and asks GitHub nothing
+    rec = release.load("o/r")
+    rec["changes"] = [{"card": CARD, "number": 3, "sha": "c3", "state": "unreleased"}]
+    core.save_json(release.path("o/r"), rec)
+    assert ended(NOW + 120)
+
+
+def test_a_read_that_fails_keeps_the_run_until_one_works(deploys, monkeypatch):
+    monkeypatch.setattr(core, "run", Gh(fail=True))
+    assert not ended() and not ended(NOW + 60)
+    monkeypatch.setattr(core, "run", Gh([pull(3, isDraft=True)]))
+    assert ended(NOW + 120)  # it is a draft still: the run ends as before
+
+
+@pytest.mark.parametrize("settings", [{"deploy_branch": []}, {"release_rule": ["o/r=never"]}])
+def test_a_repository_that_never_releases_asks_github_nothing_more(deploys, monkeypatch, settings):
+    config.settings.update(settings)
+    gh = Gh(fail=True)
+    monkeypatch.setattr(core, "run", gh)
+    assert ended() and gh.calls == 0
 
 
 def test_a_failed_end_is_tried_again(home, monkeypatch):

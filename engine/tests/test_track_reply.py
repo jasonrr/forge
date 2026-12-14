@@ -233,6 +233,15 @@ def test_an_open_request_wins_over_the_session_file(card, fake, monkeypatch, kin
     assert send(card) == 1 and fake.calls == []
 
 
+def test_a_release_request_does_not_stop_a_reply(card, fake, monkeypatch):
+    """The run's first pull request merged and its Release request is open; the agent goes on in the same worktree."""
+    waiting(monkeypatch, card, address=ADDRESS)
+    decisions.create("question", card["card"], held=True, wait=None, run={"repo": "o/r", "kind": "adhoc"},
+                     release={"ask": "release", "repo": "o/r", "branch": "production", "sha": "c3", "changes": []},
+                     questions=[{"text": "Release it?", "header": "Release", "multi": False, "options": []}], choices=[[]])
+    assert snap(card)["reply"] is True and send(card) == 0
+
+
 def test_a_merge_request_does_not_stop_a_reply(card, fake, monkeypatch):
     waiting(monkeypatch, card, address=ADDRESS)
     decisions.create("build", card["card"], questions=[], choices=[])

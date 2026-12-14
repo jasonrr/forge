@@ -36,7 +36,10 @@ def sessions(card):
 
 QUIET = 900
 IDLE = 86400
-ROWS = (("merged", "cleanup"), ("ended", None), ("asking", "human"), ("working", "session"), ("ready", "human"),
+# the first seven are a merged pull request's, by its change in the release record (released); ("merged", "cleanup") is also
+# the row of one with no change there
+ROWS = (("merged", "human"), ("merged", "cleanup"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
+        ("not-live", "human"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("ready", "human"),
         ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
 ACTORS = dict(ROWS)
 
@@ -71,6 +74,35 @@ def worktree_gone(run):
     return not ((w := run.get("worktree")) and Path(w).is_dir())
 
 
+def change_of(run, pr):
+    """The release record's change (release.of) that a run's row shows, or None: with its work over (the pull request
+    read last is merged, or the worktree is gone), the change of that pull request, or an earlier one of the same
+    worktree whose release is not settled."""
+    from . import release  # lazy: release imports status, which imports this module
+
+    change = release.of(run["card"]) if pr.get("state") == "merged" or worktree_gone(run) else None
+    return change if change and (change["number"] == pr.get("number") or release.owns(run["card"])) else None
+
+
+def released(run, pr):
+    """{state, actor, why, text} of a run whose row shows a change of the release record, by the tables a Sandboxed run
+    uses; None with no such change, or one that nothing releases (never, closed)."""
+    from . import progress, release, states  # lazy: see change_of
+
+    card, change = run["card"], change_of(run, pr)
+    state = change and release.AS_STATE.get(states.CHANGE.get(change["state"]))
+    if not state:
+        return None
+    actor = next(s["actor"] for s in states.STATES if s["name"] == state)
+    actor = progress.who_acts((state, actor, None, {}), [], card)  # merged: the human only while a request asks
+    if state == "not-live" and not release.owns(card):
+        actor = None  # answered (Leave it), or a newer release took its place: nobody acts
+    said = release.words(change)  # None while nothing is released
+    text = said[1] if said else (f"PR #{change['number']} merged · the release is your decision" if actor == "human"
+                                 else f"Merged · PR #{change['number']}")
+    return {"state": state, "actor": actor, "why": states.why(state, actor) or "not live", "text": text}
+
+
 def answer(run, now):
     """{state, actor, why, text} of a Full access run, worked out from its files each time it is asked."""
     from . import progress  # lazy: progress imports runs at the top of the module
@@ -82,8 +114,10 @@ def answer(run, now):
     n, age = pr.get("number"), now - seen(last)
     tasks = f" · {pr.get('done')} of {pr['total']} tasks done" if pr.get("state") == "draft" and (pr.get("total") or 0) > 0 else ""
     asking = next((s for s in live if s.get("state") == "asking"), None)
+    if got := released(run, pr):
+        return got
     if pr.get("state") == "merged":
-        state, why = "merged", f"merged · PR #{n}"
+        return {"state": "merged", "actor": "cleanup", "why": f"merged · PR #{n}", "text": f"Merged · PR #{n}"}
     elif worktree_gone(run):
         state, why = "ended", "ended"
     elif asking:
@@ -119,8 +153,8 @@ def reply_to(run, now):
     decides, never the multiplexer's status: with a dialog open, typed text picks an option (spike, 2026-12-09)."""
     from . import decisions  # lazy: decisions imports runs
 
-    if any(r.get("run_card") == run["card"] and r.get("kind") in ("question", "permission")
-           for r in decisions.open_requests(orchestrated=True)):
+    if any(r.get("run_card") == run["card"] and r.get("kind") in ("question", "permission") and not r.get("release")
+           for r in decisions.open_requests(orchestrated=True)):  # a Release request is no dialog of the agent
         return None  # a held dialog is open, whatever a parallel tool's event made the session file say
     state = answer(run, now)["state"]
     live = [s for s in sessions(run["card"]) if not s.get("gone")]
@@ -561,9 +595,24 @@ def carry(card, run):
         runs.patch(card, carried=True)
 
 
+def unsettled(card, run, now):
+    """Whether a run whose worktree is gone stays: the release of a pull request it merged is not settled (release.owns),
+    or the last one is merged and not taken in yet (release.awaited). In a repository that releases, a pull request not
+    read as merged is read once more first: the worktree can go directly after the merge. While that read fails the run
+    stays, and the next sweep reads again."""
+    from . import release  # lazy: release imports status, which imports this module
+
+    pr = pr_of(card)
+    if pr.get("state") != "merged" and pr.get("at") != now and release.awaited(card, run["repo"], pr.get("number")):
+        pr, asked = read_pr(run, now, force=True)
+        if asked and pr.get("at") != now:
+            return True
+    return release.owns(card) or pr.get("state") == "merged" and release.awaited(card, run["repo"], pr.get("number"))
+
+
 def sweep(now=None):
     """For each live Full access run: read its pull request, ask whether a quiet agent is gone, and end the run
-    when its worktree is gone. One broken run never stops the next."""
+    when its worktree is gone and no release of it is on its way (unsettled). One broken run never stops the next."""
     now = time.time() if now is None else now
     for card, run in records():
         try:
@@ -575,7 +624,7 @@ def sweep(now=None):
                     runs.log(f"{card} session {path.name}: {error}")
             if answer(run, now)["state"] == "ready":
                 ask_merge(card, run, pr_of(card))
-            if worktree_gone(run):
+            if worktree_gone(run) and not unsettled(card, run, now):
                 with launcher.launch_lock(runs.run_dir(card)):
                     end(card, "worktree gone")
         except Exception as error:  # noqa: BLE001 - a hook-fed record can be anything

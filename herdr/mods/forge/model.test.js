@@ -991,10 +991,19 @@ test("design needed: the design is asked to name its issue, in the form that lat
 const REL = fx("status/release.json");
 test("release: runs keeps the release of a run and of a request, and null when there is none", () => {
   const st = runs(REL, "files");
-  assert.deepEqual(st.runs.map((r) => r.release?.state ?? null), ["held", "deploying", "live"]);
+  assert.deepEqual(st.runs.map((r) => r.release?.state ?? null), ["held", "deploying", "live", "deploying"]);
   assert.equal(st.runs[1].release.deploy, "https://github.com/o/r/actions/runs/55");
   assert.deepEqual(st.requests.map((q) => q.release?.ask ?? null), ["waiting", "not-live"]);
   assert.equal(runs({ api: 3, runs: [{ ...REL.runs[0], release: undefined }], requests: [] }, "files").runs[0].release, null);
+});
+test("release: a Full access run's merged pull request is drawn by its release, in the engine's words", () => {
+  const run = runs(REL, "files").runs.find((r) => r.kind === "full-access");
+  assert.deepEqual(runLine({ run }), ["full access", "🚀 PR #12 released to production · following the deploy"]);
+  for (const [runState, actor, lane] of [["merged", "human", "needs"], ["releasing", "engine", "flight"], ["live", "cleanup", "done"], ["not-live", "human", "needs"], ["not-live", null, "done"], ["not-released", null, "done"]]) {
+    const muster = { "": { runs: [{ ...run, runState, actor, at: Date.now() / 1000 }], requests: [] } };
+    const { items } = homeGroups({ muster }).find((g) => g.key === lane);
+    assert.deepEqual(items.map((t) => t.run.card), [run.card], `${runState} ${actor}`);
+  }
 });
 test("release: a merged track with an open request needs you, a deploying one is in progress, a live one is done and says so", () => {
   const tr = (over) => tracks(input({ root: "/r", nwo: "me/r", prs: [{ ...input().prs[0], state: "MERGED" }], ...over })).find((t) => t.branch === "feat/ring");
