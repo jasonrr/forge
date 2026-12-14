@@ -119,3 +119,55 @@ test("the tab: send form, empty chat, script tag, noscript, End session, and a r
   assert.ok(g.includes('action="/chat/restart"') && g.includes("it exited"));
   assert.ok(CHAT_CSS.includes(".chat"));
 });
+
+test("a hostile q is never drawn, and ids of a person's message and an unknown update differ", () => {
+  const s = chatState();
+  for (const q of ['1" onclick="x', -1, 1.5, null, {}, "1"]) {
+    for (const ev of [{ kind: "said", q, text: "a", queued: true }, { kind: "said", q, text: "a", queued: false }, { kind: "sent", q }, { kind: "unqueued", q }]) assert.deepEqual(pieces(s, ev, place), [], JSON.stringify(ev));
+  }
+  const u = pieces(s, upd({ sessionUpdate: "weird" }), place)[0], said = pieces(s, { kind: "said", q: 1, text: "a", queued: false }, place)[0];
+  assert.notEqual(u.id, said.id);
+  assert.ok(!u.id.startsWith("u-"));
+});
+
+test("message, thought, message are three pieces in order", () => {
+  const s = chatState(), a = pieces(s, chunk("A"), place)[0], t = pieces(s, chunk("T", "agent_thought_chunk"), place)[0], b = pieces(s, chunk("B"), place)[0];
+  assert.equal(new Set([a.id, t.id, b.id]).size, 3);
+  assert.ok(!b.html.includes("A") || !b.html.includes("AB"));
+  const t2 = pieces(s, chunk("U", "agent_thought_chunk"), place)[0];
+  assert.notEqual(t2.id, t.id);
+});
+
+test("pieces never throws on any JSON value, and draws no [object Object] or Infinity", () => {
+  const vals = [null, 1, "abc", [], {}, [null, 1, "x"], { a: 1 }, true];
+  const kinds = ["state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice", "nope"];
+  const ups = ["agent_message_chunk", "agent_thought_chunk", "plan", "tool_call", "tool_call_update", "usage_update", "session_info_update", "available_commands_update", "zzz"];
+  const s = chatState();
+  for (const v of vals) {
+    for (const k of kinds) for (const f of ["q", "text", "queued", "request", "tool", "how", "stop", "state", "why", "update"]) {
+      const out = pieces(s, { kind: k, [f]: v }, place);
+      for (const p of out) assert.ok(!p.html.includes("[object"), k + f);
+    }
+    for (const k of ups) for (const f of ["content", "entries", "toolCallId", "title", "status", "kind", "used", "size", "model"]) {
+      const out = pieces(s, upd({ sessionUpdate: k, [f]: v }), place);
+      for (const p of out) assert.ok(!p.html.includes("[object") && !p.html.includes("Infinity") && !p.html.includes("NaN"), k + f);
+    }
+  }
+  for (const bad of [null, 1, "x", []]) pieces(s, bad, place);
+  assert.ok(!pieces(s, upd({ sessionUpdate: "usage_update", used: 1, size: 1e-300 }), place)[0].html.includes("Infinity"));
+  assert.ok(!pieces(s, upd({ sessionUpdate: "usage_update", used: 5, size: 1 }), place)[0].html.includes("500%"));
+});
+
+test("a receipt's how is a fixed check, not a property lookup", () => {
+  const s = chatState();
+  pieces(s, { kind: "request", request: "1-1", tool: { title: "ls" } }, place);
+  const e = pieces(s, { kind: "request-ended", request: "1-1", how: "constructor" }, place)[0].html;
+  assert.ok(!e.includes("function") && !e.includes("native code"));
+});
+
+test("CHAT_CSS declares each selector once, and holds no rule of an unused piece", () => {
+  const sels = [...CHAT_CSS.replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*\}/g, "").matchAll(/(?:^|\})([^{}@]+)\{/g)].map((m) => m[1].trim());
+  assert.equal(sels.length, new Set(sels).size, sels.filter((x, i) => sels.indexOf(x) !== i).join(" | "));
+  for (const dead of [".diff", ".dl", ".term", ".blk", ".quota", ".bar4", ".subag", ".opts", ".opt2", ".cap2", ".grid2"]) assert.ok(!CHAT_CSS.includes(dead), dead);
+  assert.ok(CHAT_CSS.includes(".jump"));
+});
