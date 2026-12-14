@@ -70,7 +70,7 @@ Mockup (Home):
 - An engine read of the terminal for working/asking: the hooks give it on every multiplexer and on none. The multiplexer is asked one thing only: is the agent gone.
 - Chat messages for a Full access run: the multiplexer notifies already, and one at each turn end is noise.
 - Keys pressed in a terminal to answer a dialog: it worked 3 of 3 for pi, but text sent to an open dialog picked a wrong option or approved a command in three agents, so nothing is ever typed into an open dialog.
-- Release tracking after a Full access merge: the run ends at merged; a Sandboxed run keeps its Release request.
+- Release tracking after a Full access merge: the run ends at merged; a Sandboxed run keeps its Release request. (No longer so since `docs/decisions/2026-12-14-full-access-release.md`: the release is followed, and the run stays until it is settled.)
 - A review gate on Merge: the engine cannot see /forge:review-branch, and a guess would be a second decider.
 - The mode in the record: ready + working covers yolo without it.
 
