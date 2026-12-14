@@ -1025,3 +1025,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - a task that adds a subcommand named `cli.py` and not `tests/test_cli.py` → the `WIRED` table there lists every subcommand and failed; a plan that adds a `SUBCOMMANDS` entry names that test file
 - the plan said "`start` in a folder that has a live relay is refused" and named no lock → two starts at once both passed the check; a plan's "only one" rule names the lock that holds across the check and the act
 - a client helper asked again after any failed request → a send or an answer the server had acted on could be done twice; a retry is written only for the failure that proves nothing was sent
+- the plan's tests for the chat named `esc` for text fields and not for numbers → a count from an event (`q`) went raw into an id attribute; a rule "every value passes through `esc`" gets one test that feeds a hostile value to every field, numbers too
+- the mockups showed diff and terminal pieces and the plan's tests asked only for a tool's title and status → those pieces were not built and their copied CSS was dead; a plan that copies a mockup lists which of its pieces ship
