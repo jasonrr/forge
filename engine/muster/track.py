@@ -53,6 +53,14 @@ def pr_of(card):
         return {"state": "none"}
 
 
+def merged_of(pr):
+    """The newest merged pull request {"number", "url"} of a reading, or None; a reading saved before last_merged
+    existed names it only when the reading itself is the merged one."""
+    if pr.get("last_merged"):
+        return pr["last_merged"]
+    return {"number": pr["number"], "url": pr["url"]} if pr.get("state") == "merged" else None
+
+
 def seen(session):
     """When the session last did something: its last event, or the denial that track.closed saw (#487)."""
     return max(session.get("at") or 0, session.get("closed") or 0)
@@ -475,6 +483,10 @@ def read_pr(run, now, force=False):
             got = {"at": now, "state": "merged" if pick["state"] == "MERGED" else "closed" if pick["state"] == "CLOSED"
                    else "draft" if pick.get("isDraft") else "ready", "number": pick["number"], "url": pick["url"],
                    "head": pick.get("headRefOid"), "done": sum("[ ]" not in x for x in lines), "total": len(lines)}
+        done = max((p for p in ours if p["state"] == "MERGED"), key=lambda p: (p.get("mergedAt") or "", p["number"]),
+                   default=None)
+        if done:
+            got["last_merged"] = {"number": done["number"], "url": done["url"]}
         core.save_json(path, got)
         return got, 1
     except (OSError, ValueError, KeyError, TypeError, AttributeError, core.CommandError) as error:

@@ -149,6 +149,49 @@ def test_a_failed_read_keeps_the_old_reading(run, monkeypatch):
     assert track.read_pr(run, NOW + 600)[1] == 0 and gh.calls == 1
 
 
+def merged(number):
+    return {"number": number, "url": f"https://github.com/o/r/pull/{number}"}
+
+
+@pytest.mark.parametrize("prs,state,last", [
+    ([pull(5), pull(3, "MERGED")], "ready", 3),
+    ([pull(3, "MERGED")], "merged", 3),
+    ([pull(3, "MERGED", mergedAt="2026-01-02T00:00:00Z"), pull(7, "MERGED", mergedAt="2026-01-01T00:00:00Z")], "merged", 3),
+    ([pull(3, "MERGED", mergedAt="2026-01-01T00:00:00Z"), pull(7, "MERGED", mergedAt="2026-01-02T00:00:00Z")], "merged", 7)])
+def test_the_reading_names_the_newest_merged_pull_request(run, monkeypatch, prs, state, last):
+    monkeypatch.setattr(core, "run", Gh(prs))
+    got = track.read_pr(run, NOW)[0]
+    assert got["state"] == state and got["last_merged"] == merged(last)
+
+
+@pytest.mark.parametrize("prs", [[], [pull(4, isDraft=True)], [pull(3, "CLOSED")]])
+def test_no_merged_pull_request_leaves_out_last_merged(run, monkeypatch, prs):
+    monkeypatch.setattr(core, "run", Gh(prs))
+    assert "last_merged" not in track.read_pr(run, NOW)[0]
+
+
+def test_a_merged_pull_request_from_before_the_run_is_not_last_merged(home, monkeypatch):
+    run = make(CARD, home, made=NOW)
+    monkeypatch.setattr(core, "run", Gh([pull(3, "MERGED", closedAt="1970-01-01T00:00:00Z")]))
+    assert "last_merged" not in track.read_pr(run, NOW)[0]
+
+
+def test_a_failed_read_and_reread_keep_last_merged(run, monkeypatch):
+    monkeypatch.setattr(core, "run", Gh([pull(5), pull(3, "MERGED")]))
+    track.read_pr(run, NOW)
+    monkeypatch.setattr(core, "run", Gh(fail=True))
+    assert track.read_pr(run, NOW + 500)[0]["last_merged"] == merged(3)
+    track.reread(CARD)
+    assert saved_pr()["last_merged"] == merged(3)
+
+
+def test_merged_of(home):
+    assert track.merged_of({"state": "ready", "number": 5, "last_merged": merged(3)}) == merged(3)
+    assert track.merged_of({"state": "merged", "number": 3, "url": "u"}) == {"number": 3, "url": "u"}
+    assert track.merged_of({"state": "ready", "number": 5, "url": "u"}) is None
+    assert track.merged_of({"state": "none"}) is None
+
+
 class Mux:
     def __init__(self, answer=None, fail=False):
         self.answer, self.fail, self.calls = answer, fail, []
