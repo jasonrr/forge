@@ -56,7 +56,8 @@ class Live:
         self.thread.start()
         self.path = relay.sockets() / (id + ".sock")
         until(lambda: self.path.exists() or not self.thread.is_alive(), "the relay's socket", 30)
-        if self.code is not None:  # the relay ended at once: the adapter did not start or died
+        if self.code is not None or not self.path.exists():  # the relay ended at once: the adapter did not start or died
+            self.end()
             log = core.log_path("relay-" + id)
             raise AssertionError(f"the relay ended with {self.code}: {log.read_text() if log.exists() else (relay.registry(id) or {})}")
         threading.Thread(target=self.read, daemon=True).start()
@@ -80,6 +81,7 @@ class Live:
         except Exception:
             pass
         self.thread.join(30)
+        assert not self.thread.is_alive(), f"relay {self.id} did not end"
 
 
 @pytest.fixture
@@ -96,13 +98,18 @@ def worktree(tmp_path):
     return path
 
 
+REPLAYED = ("agent_message_chunk", "user_message_chunk")
+BAD_KEY = {"claude": "ANTHROPIC_API_KEY", "codex": "OPENAI_API_KEY"}  # the keys relay.STRIP removes
+
+
 def run_kind(kind, worktree, monkeypatch):
     if shutil.which(relay.ADAPTERS[kind][0]) is None:
         pytest.skip(f"{relay.ADAPTERS[kind][0]} is not installed")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "bad")
-    monkeypatch.setenv("OPENAI_API_KEY", "bad")
+    if kind in BAD_KEY:
+        monkeypatch.setenv(BAD_KEY[kind], "bad")
+    env_file = worktree / "relay-env.txt"
+    assert not env_file.exists()
     first = Live("live1", kind, worktree)
-    session = None
     try:
         until(lambda: first.state() == "idle", "idle", 90)
         session = relay.registry("live1")["session"]
@@ -117,21 +124,24 @@ def run_kind(kind, worktree, monkeypatch):
     assert [e["stop"] for e in events if e["kind"] == "turn"][-1] == "end_turn", events
     notices = [e["text"] for e in events if e["kind"] == "notice" and "forge was tested with" in e["text"]]
     assert not notices, notices
-    # a second relay loads the session and replays it
+    if kind in ("pi", "omp"):  # read before the second relay runs: only the first relay's agent can have written it
+        assert env_file.read_text() == "live1"
+    # a second relay loads the session and replays its history
     second = Live("live2", kind, worktree, load=session)
     try:
         until(lambda: second.state() == "idle", "idle after load", 90)
-        until(lambda: any(e["kind"] == "update" for e in second.events), "the replay", 30)
+        assert relay.registry("live2")["session"] == session
+        until(lambda: any(e["kind"] == "update" and e["update"].get("sessionUpdate") in REPLAYED for e in second.events),
+              "the replayed history", 30)
     finally:
         second.end()
 
 
 @pytest.mark.parametrize("kind", ["claude", "codex"])
 def test_live_plan_login_adapters(kind, worktree, monkeypatch):
-    run_kind(kind, worktree, monkeypatch)  # the "bad" key never reached the agent, or the turn would not end with end_turn
+    run_kind(kind, worktree, monkeypatch)  # proves the turn ends with end_turn while a bad key is in the test's environment
 
 
 @pytest.mark.parametrize("kind", ["pi", "omp"])
 def test_live_pi_family_adapters_get_the_relay_id(kind, worktree, monkeypatch):
     run_kind(kind, worktree, monkeypatch)
-    assert (worktree / "relay-env.txt").read_text() == "live2" or (worktree / "relay-env.txt").read_text() == "live1"
