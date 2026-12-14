@@ -1003,3 +1003,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## facts-in-fields-3 (PR #588, 2026-12-13)
 
 - The new tests held the first reader of each code, and a check broken on purpose at a second reader (`adhoc.revised`, the merge's read after `UNKNOWN`) left every test green → when a function returns a code, list the places that take it, break each one once, and add a test where nothing fails.
+
+## full-access-release (PR #589, 2026-12-14)
+
+- A plan said that a run "can ask once" for a release that is already out, and its tests had one run → with three runs there were three requests, because GitHub lists no commits for a branch that holds them already and the roll-up reads that list. Test a "one request" rule with three runs.
+- A change that takes the place of an older one was removed from the deploy's card list → the list could be empty, which no code before it met, and a late change read the default "deploying" without end. When a list can now become empty, read each place that takes its first entry.
+- A general fix ("the branch holds it, so it is released") broke two tests that keep the opposite on purpose → read the tests and the manual of a shared function before a rule is added to it.
+- `gh pr view` can print a hint on stderr, and a shell tool that merges stderr into stdout put that hint into the pull request body → read the body with `2>/dev/null` before it is written back.
