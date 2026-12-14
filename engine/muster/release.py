@@ -348,6 +348,15 @@ def named(rec, commits):
             if c["sha"] in by_sha else {"number": None, "title": c["title"], "sha": c["sha"]} for c in commits]
 
 
+def carries(repo, rec, change):
+    """What a release as of `change` carries, as entries. A branch that holds the commit already (a push by hand) leaves
+    GitHub no commit to list: then every change no release of muster's carried, up to it, so one request lists them all."""
+    state, commits, _ = waiting(repo, rec["branch"], change["sha"])
+    if state in ("identical", "behind"):
+        commits = [{"sha": c["sha"], "title": c["title"]} for c in upto(rec, change)]
+    return named(rec, commits)
+
+
 def lines(entries):
     shown = [f"• PR #{e['number']} {e['title']}" if e["number"] is not None else f"• {e['sha'][:7]} {e['title']}"
              for e in entries[:SHOWN]]
@@ -383,8 +392,7 @@ def ask(repo, rec, change):
         save(rec)
         return
     if req is None:
-        _, commits, _ = waiting(repo, rec["branch"], change["sha"])
-        entries = named(rec, commits)
+        entries = carries(repo, rec, change)
         n, base, branch = change["number"], rec["base"], rec["branch"]
         text = f"PR #{n} is merged into {base}. Release it to {branch} now?"
         others = [e for e in entries if e["sha"] != change["sha"]]
@@ -537,8 +545,7 @@ def standing(repo, rec, refused=None):
         return
     req = found(newest["card"], "waiting", newest["sha"])
     if req is None:
-        _, commits, _ = waiting(repo, rec["branch"], newest["sha"])
-        entries = named(rec, commits)
+        entries = carries(repo, rec, newest)
         text = (f"**Release what is waiting ({len(entries)} change{'s' * (len(entries) != 1)})**\n\n{lines(entries)}"
                 f"\n\nThis moves {rec['branch']} to {rec['base']} as of PR #{newest['number']}.")
         if refused:
@@ -940,7 +947,8 @@ def join(repo, rec, change):
         change.update(as_ended(after["state"]), decision=None)
         save(rec)
         return
-    peer = next((c for c in rec["changes"] if c["card"] in d["cards"]), {"state": "deploying"})
+    peer = next((c for c in rec["changes"] if c["card"] in d["cards"]),
+                {"state": "deploying"} if d["state"] in FOLLOWED else as_ended(d["state"]))
     change.update({k: peer[k] for k in ("state", "live_at") if k in peer}, decision=None)
     d["cards"].append(change["card"])
     if change["sha"] not in d["commits"]:

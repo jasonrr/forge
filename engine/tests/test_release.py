@@ -3281,3 +3281,38 @@ def test_a_listed_change_whose_run_ends_after_the_deploy_branch_changed_is_asked
     release.releases()
     assert changes()[7]["state"] == "asked"
     assert decisions.load(changes()[7]["request"])["release"]["branch"] == "staging"
+
+
+@pytest.mark.parametrize("choice, state", [(release.NOW, "deploying"), (release.DONT, "unreleased")])
+def test_changes_the_deploy_branch_already_holds_are_asked_about_once(shipped, choice, state):
+    release.releases()
+    for n in (3, 4, 5):
+        full_access(shipped, f"t_{n}", n)
+        shipped.merge(n, f"Change {n}")
+    shipped.branches["production"] = list(shipped.branches["main"])  # scripts/publish.sh, before the pass read the merges
+    release.releases()
+    [req] = opened()
+    assert req["run_card"] == "t_5" and [e["number"] for e in req["release"]["changes"]] == [3, 4, 5]
+    release.releases()
+    assert [r["id"] for r in opened()] == [req["id"]]
+    answer(req["id"], choice)
+    release.releases()
+    assert {n: c["state"] for n, c in changes().items()} == dict.fromkeys((3, 4, 5), state) and opened() == []
+
+
+def test_a_change_that_joins_a_deploy_whose_cards_were_replaced_reads_as_the_deploy_ended(shipped):
+    full_access(shipped, "t_a", 7)
+    shipped.merge(8, "B, merged first, its run ends late")
+    shipped.merge(7, "A")
+    release.releases()
+    answer(changes()[7]["request"], release.NOW)
+    release.releases()
+    shipped.runs[release.load("o/r")["deploy"]["sha"]] = [deploy_run()]
+    release.deploys()
+    release.deploys()
+    assert changes()[7]["state"] == "released"
+    full_access(shipped, "t_a", 9)
+    shipped.merge(9, "A second")
+    finished(shipped, "t_b", 8)
+    release.releases()
+    assert changes()[8]["state"] == "released" and not release.owns("t_b")
