@@ -54,7 +54,10 @@ TASK_STEPS = ("coder", "review")
 PLAN_STEPS = ("plan", "plan-review")
 BRANCH_STEPS = ("branch-review", "branch-fix", "branch-rereview")
 NO_SESSION = ("build", "root-cause", "land")  # steps with no session: advance runs them while the run is active
-CHOICES = ["Retry", "Skip", "Stop the pipeline"]
+# Each choice of a Pipeline or Root cause question -> its option's label. Code reads the choice (choice_of, chosen); a
+# person reads the label made from it.
+LABELS = {"retry": "Retry", "skip": "Skip", "stop": "Stop the pipeline", "fix": "Fix it", "leave": "Leave it",
+          "roll-back": "Roll back"}
 OUTCOMES = {"skip": "Skipped", "stop": "Stopped", "retry": "Retrying", "note": "Retrying with your note"}
 SKIP_SAYS = {  # what Skip does differs in the two plan steps (skip)
     None: "Leave this task undone and go on to the next one. What this step changed is saved as a patch file in the "
@@ -71,7 +74,7 @@ ROLE_WORDS = {"coder": "the agent writing the code", "reviewer": "the agent revi
               "planner": "the agent writing the plan", "debugger": "the agent looking for the cause"}
 BLOCKED = {f"{role}-blocked": role for role in ROLE_WORDS}
 # run state: recorded or dismissed (muster/states.py); the code has one answer, Leave it, issue #385
-ROOT_CHOICES = ["Fix it", "Leave it"]
+ROOT_CHOICES = ("fix", "leave", "roll-back")  # the choices of a Root cause question; the others are a Pipeline question's
 ROOT_OUTCOMES = {"fix": "Fixing it", "leave": "Left as it is", "note": "Fixing it, with your note",
                  "rollback": "Rolling back", "unrolled": "Not rolled back\nThat release is no longer one that can be "
                                                          "rolled back. You are asked again: fix it or leave it."}
@@ -674,7 +677,7 @@ def new_state(tasks, design=None, bug=None):
     return {"tasks": [{**t, "state": "pending", "rounds": 0, "base": None, "p3": []} for t in tasks],
             "at": 0, "step": "debug" if bug else "plan" if design else "coder", "sessions": [], "seq": 0, "feedback": None,
             "note": None, "note_by": None,
-            "request": None, "why": None, "code": None, "decision": None, "idle_since": None, "rereview_base": None,
+            "request": None, "why": None, "code": None, "decision": None, "choice": None, "idle_since": None, "rereview_base": None,
             "lenses": [], "lenses_left": [], "branch_skipped": False, "pr": None, "design": design, "plan_rounds": 0, "plan_skipped": False,
             "fix_head": None, "bug": bug, "blocking": None, "verdict": None,
             "reviewed_head": None}
@@ -1675,21 +1678,21 @@ def ask_root_cause(run, state):
             text = (f"{decide}\n\n{found}\n\n{cause}\n\n"
                     f"The script that shows the failure is {directory / 'repro.sh'}. An agent wrote it, so read it "
                     f"before you run it.\n\n{pick}")
-            options = [{"label": "Roll back", "description": (
+            options = [{"label": LABELS["roll-back"], "description": (
                 "Undo what that release changed, in one pull request. Muster merges it when its checks pass, releases "
                 f"it the same way and checks that it is live. The cause stays in {directory / 'root-cause.md'}: hand "
                 "it off as a bug when you want it fixed.")}] if back else []
-            options += [{"label": "Fix it", "description": "Muster plans a fix from this cause, builds it and opens a "
+            options += [{"label": LABELS["fix"], "description": "Muster plans a fix from this cause, builds it and opens a "
                                                           "pull request. You approve the cause, not the plan. To add "
                                                           "a note for the fix, type it instead of tapping."},
-                        {"label": "Leave it", "description": "End here. Nothing is built."}]
+                        {"label": LABELS["leave"], "description": "End here. Nothing is built."}]
             released = {"release": {"ask": "not-live", "repo": deploy["repo"], "branch": deploy["branch"],
                                     "sha": deploy["sha"], "changes": []}} if deploy else {}
             args = {"save_as": "request", "request": {
                 "kind": "question", "held": True, "wait": None, **({"holder": "orchestrator"} if held else {}),
                 "run": {"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
                 **decisions.asked("root-cause", text, options, own_pick=pick),
-                "choices": [(["Roll back"] if back else []) + ROOT_CHOICES], **released}}
+                "choices": [[o["label"] for o in options]], **released}}
             names, quiet = ["save_step", "make_request"], held
         else:
             args = {"patch": {"request": req["id"]}}
@@ -1740,7 +1743,7 @@ def fix_it(run, state):
     """The human approved the root cause: it becomes the design, and the run goes on as a --design run. Every write
     is the same on a replay, and the step moves last."""
     directory, name = runs.run_dir(run["card"]), state["bug"]
-    note = adhoc.said(state["decision"], 2000) if root_kind(state["decision"]) == "note" else None
+    note = adhoc.said(state["decision"], 2000) if chosen(state) == "note" else None
     heading = f"{run['repo']}#{run['issue']}" if run.get("issue") else adhoc.said(run["title"], 120)
     (directory / "design.md").write_text(root_design(heading, (directory / "root-cause.md").read_text(),
                                                      (directory / "repro.sh").read_text(), note, _who(state)))
@@ -1967,7 +1970,8 @@ def stop(run, state, why, code=None, unpushed=False):
         spent = state.get("retried") or []  # get: a run started before this key existed
         if mark not in spent:
             runs.log(f"{card} pipeline: retried once without asking at {where(state)}: {adhoc.said(why)}")
-            state.update(why=why, code=code, unpushed=unpushed, decision="Retry", retried=[*spent, mark])
+            state.update(why=why, code=code, unpushed=unpushed, decision=LABELS["retry"], choice="retry",
+                         retried=[*spent, mark])
             save(card, state)  # the decision is saved first, as a human's is: a crash here repeats the retry, once
             return act(run, state)
         why, again = why + " (muster already retried this step once)", True
@@ -1984,11 +1988,11 @@ def stop(run, state, why, code=None, unpushed=False):
             decide += "\n\n" + orchestrator.lines(note)
         text = (f"{decide}\n\nThe run for {adhoc.said(run['title'], 120)} stopped.\n\n"
                 f"{what_stopped(run, state, why, code)}\n\n{pick}")
-        options = [{"label": "Retry", "description": RETRY_SAYS},
-                   {"label": "Skip",
+        options = [{"label": LABELS["retry"], "description": RETRY_SAYS},
+                   {"label": LABELS["skip"],
                     "description": SKIP_SAYS["unpushed"].format(what=unpushed) if unpushed else
                     SKIP_SAYS.get(state["step"], SKIP_SAYS[None])},
-                   {"label": "Stop the pipeline", "description": lands.stop_says(run, STOP_SAYS)}]
+                   {"label": LABELS["stop"], "description": lands.stop_says(run, STOP_SAYS)}]
         if not lands.can_skip(run):
             del options[1]  # half a merge is no merge
         # No core.display: the request keeps the raw text.
@@ -2034,7 +2038,7 @@ def applied(req, asking):
     reason = next((e.get("reason") for e in req["audit"] if e["step"] == "part" and e.get("by") == "orchestrator"), None)
     if chosen:
         return {"choice": value, "reason": reason}
-    return {"choice": "Fix it" if asking["ask"] == "root-cause" else "Retry", "note": value, "reason": reason}
+    return {"choice": LABELS["fix"] if asking["ask"] == "root-cause" else LABELS["retry"], "note": value, "reason": reason}
 
 
 def answer(run, state, ans=None):
@@ -2077,7 +2081,7 @@ def answer(run, state, ans=None):
     if len(values) != 1 or not isinstance(values[0], str):
         runs.log(f"{card} pipeline: request {req['id']} has an answer of the wrong shape")
         return False
-    state.update(decision=values[0], by=req.get("answered_by"))
+    state.update(decision=values[0], choice=choice_of(run, state, values[0]), by=req.get("answered_by"))
     save(card, state)  # from here a crash replays the action, never the question
     act(run, state)
     return False
@@ -2088,12 +2092,30 @@ def kind(decision):
     return {"skip": "skip", "stop": "stop", "stop the pipeline": "stop", "retry": "retry"}.get(word, "note")
 
 
+def choice_of(run, state, value):
+    """The choice an answer is, worked out once where the answer comes in (answer saves it beside decision): a tapped
+    option by its label (LABELS), else the words typed in its place, read as kind and root_kind read them. note: typed
+    words that are no choice, a retry or a fix with that note. roll-back only for a run that looks into a failed
+    release, the only one that offers it: elsewhere the words are a note."""
+    root = state["step"] == "root-cause"
+    got = next((c for c, label in LABELS.items() if label == value and (c in ROOT_CHOICES) == root), None)
+    if got is None:
+        word = value.strip().lower().rstrip(".!? ")
+        got = "roll-back" if root and word in ("roll back", "rollback") else root_kind(value) if root else kind(value)
+    return "note" if got == "roll-back" and not run.get("deploy") else got
+
+
+def chosen(state):
+    """The choice of the answer the steps record holds (choice_of saved it with decision): a key of LABELS, or note."""
+    return state["choice"]
+
+
 def act(run, state):
     """Perform the human's saved decision. Safe to repeat: the request is closed first, so a crash after the decision
     was saved never leaves it answered for a later stop to adopt."""
     root = state["step"] == "root-cause"
-    word = root_kind(state["decision"]) if root else kind(state["decision"])
-    if root and run.get("deploy") and state["decision"].strip().lower().rstrip(".!? ") in ("roll back", "rollback"):
+    word = chosen(state)
+    if word == "roll-back":  # choice_of gives it only to a run that looks into a failed release
         from . import release  # lazy: release imports adhoc
 
         # before the outcome, which says whether it rolls back: a newer release, or a choice made on the release's
@@ -2189,7 +2211,7 @@ def halt(run, state):
 
 def retry(run, state):
     decision = state["decision"]
-    if kind(decision) != "retry":
+    if chosen(state) != "retry":
         state["note"] = adhoc.said(decision, 2000)
         state["note_by"] = "orchestrator" if state.get("by") == "orchestrator" else "human"  # saved with the note
     step = state["step"]
@@ -2210,7 +2232,7 @@ def retry(run, state):
             state["plan_rounds"] = state["plan_rounds_allowed"] = allowed + 1
     refused = state["code"] == "publish" if "code" in state else (  # absent: stopped by a muster that saved no code
         (state["why"] or "").startswith("publishing failed") and "nothing to publish" not in state["why"])
-    if kind(decision) == "retry" and step in ("coder", "branch-fix") and refused:
+    if chosen(state) == "retry" and step in ("coder", "branch-fix") and refused:
         return answered(run, state)  # the work is in the worktree: publish it again
     if step in ("coder", "plan"):
         state["feedback"] = state["feedback"] or "> " + adhoc.said(state["why"] or "")  # why the last attempt stopped
@@ -2415,8 +2437,8 @@ def apply_answer(run, state, req, ans):
     request now holds: a human who answered first wins (answer_part keeps the first answer). answer() alone logs and
     counts it, from the request's answered_by, so a crash after the save changes neither."""
     asking, value, note = state["asking"], ans["choice"], ans["note"]
-    if note and ((asking["ask"] == "pipeline" and value == "Retry" and kind(note) == "note")
-                 or (asking["ask"] == "root-cause" and value == "Fix it" and root_kind(note) == "note")):
+    if note and ((asking["ask"] == "pipeline" and value == LABELS["retry"] and kind(note) == "note")
+                 or (asking["ask"] == "root-cause" and value == LABELS["fix"] and root_kind(note) == "note")):
         value = note  # typed words are a retry, or a fix, with that note (kind, root_kind)
     decisions.answer_part(req["id"], 0, decisions.shape(req, 0, value), 1,
                           lambda parts: decisions.compose(req, parts), by="orchestrator", reason=ans["reason"])

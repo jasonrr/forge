@@ -388,8 +388,9 @@ def test_a_fourth_failure_asks_the_human_once(pipe):
     s = state(pipe)
     seq = s["seq"]
     [req] = requests(pipe)
-    assert req["held"] and req["status"] == "open" and req["choices"] == [pipeline.CHOICES]
-    assert [o["label"] for o in req["questions"][0]["options"]] == pipeline.CHOICES
+    labels = [pipeline.LABELS[c] for c in ("retry", "skip", "stop")]
+    assert req["held"] and req["status"] == "open" and req["choices"] == [labels]
+    assert [o["label"] for o in req["questions"][0]["options"]] == labels
     assert decisions.ask_of(req) == "pipeline" and req["questions"][0]["header"] == decisions.HEADERS["pipeline"]
     assert "Task 1 of 2, *Do part one*" in req["questions"][0]["text"]
     assert "still failing after 3 fix rounds" in req["questions"][0]["text"]
@@ -513,7 +514,7 @@ def test_a_saved_decision_is_replayed_without_asking_again(pipe):
     rid = answer(pipe, "Retry")
     decisions.transition(rid, ("answered",), "done", outcome="Retrying")
     s = state(pipe)
-    s["decision"] = "Retry"
+    s["decision"], s["choice"] = "Retry", "retry"  # answer saves both in one write
     steps.save(pipe["card"], s)
     seq = s["seq"]
     advance(pipe)
@@ -678,7 +679,7 @@ def test_a_crash_before_the_answer_was_closed_closes_it_and_a_later_stop_asks_an
     stuck(pipe)
     rid = answer(pipe, "Retry")
     s = state(pipe)
-    s["decision"] = "Retry"  # saved, then a crash before decisions.transition
+    s["decision"], s["choice"] = "Retry", "retry"  # saved, then a crash before decisions.transition
     steps.save(pipe["card"], s)
     advance(pipe)
     assert decisions.load(rid)["status"] == "done" and decisions.load(rid)["outcome"] == "Retrying"
@@ -701,7 +702,7 @@ def test_a_stop_that_blocked_the_run_then_crashed_finishes(pipe):
     stuck(pipe)
     answer(pipe, "Stop the pipeline")
     s = state(pipe)
-    s["decision"] = "Stop the pipeline"
+    s["decision"], s["choice"] = "Stop the pipeline", "stop"
     steps.save(pipe["card"], s)
     states.block(pipe["card"], {"kind": "needs_input", "text": "stopped"})  # then a crash before step="stopped"
     advance(pipe)
