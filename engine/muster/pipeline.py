@@ -2115,19 +2115,20 @@ def chosen(state):
 OLD_BY_ORCH = "\u2063"  # led a note the run's orchestrator wrote (an invisible separator), before note_by was saved
 
 
-def old_steps(record, run, step=None):
-    """note_by and choice of an older steps record (run.json "pipeline_state"), or of a saved patch of one (step: the
-    step of the record it patches), for each key it lacks: a note led by OLD_BY_ORCH loses that mark and is the run's
-    orchestrator's, any other note is the human's; a saved decision gets the choice choice_of reads in it, which is
+def old_steps(record, run, patched=None):
+    """note_by and choice of an older steps record (run.json "pipeline_state"), or of a saved patch of one (patched: the
+    record it patches), for each key it lacks: a note led by OLD_BY_ORCH loses that mark and is the run's
+    orchestrator's, any other note is the human's, but not when the patched record has a note_by: newer code saved
+    that patch, with no note_by because it did not change; a saved decision gets the choice choice_of reads in it, which is
     what act read in it then. {} when it lacks none."""
-    out, note, decision = {}, record.get("note"), record.get("decision")
+    out, note, decision, patched = {}, record.get("note"), record.get("decision"), patched or {}
     if isinstance(note, str) and "note_by" not in record:
         if note.startswith(OLD_BY_ORCH):
             out.update(note=note[len(OLD_BY_ORCH):], note_by="orchestrator")
-        else:
+        elif "note_by" not in patched:
             out["note_by"] = "human"
     if isinstance(decision, str) and decision and "choice" not in record:
-        out["choice"] = choice_of(run, {"step": record.get("step", step)}, decision)
+        out["choice"] = choice_of(run, {"step": record.get("step", patched.get("step"))}, decision)
     return out
 
 

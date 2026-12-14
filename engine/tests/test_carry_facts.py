@@ -288,6 +288,65 @@ def test_a_move_cut_off_before_the_update_ends_with_note_by_choice_and_again():
     assert [r["questions"][0]["again"] for r in decisions.for_run_card("t_1", "question")] == [True]
 
 
+def test_a_note_of_a_move_cut_off_after_the_update_keeps_its_author():
+    """Newer code saves only the changed keys in a patch: a second note of the orchestrator has no note_by there, because
+    the steps record holds it already. It is not the human's."""
+    run_with("t_1", {"n": 1})
+    saved = {"name": "working", "since": 1, "count": 1, "next": {
+        "to": "working", "args": {"patch": {"note": "the second note"}}, "effects": ["save_step"], "n": 2, "done": [],
+        "tries": 0, "error": None}}
+    core.save_json(runs.run_dir("t_1") / "run.json", {**runs.load("t_1"), "state": saved, "pipeline_state": {
+        "step": "coder", "note": "the first note", "note_by": "orchestrator"}})
+    decisions.carry_facts_2()
+    assert states.stored("t_1")["next"] == saved["next"]
+    states.settle("t_1")
+    steps = pipeline.load("t_1")
+    assert steps["note"] == "the second note" and pipeline.note_by(steps) == "orchestrator"
+
+
+def test_a_crash_between_the_move_and_the_steps_record_keeps_each_notes_author(monkeypatch):
+    """The move gets its fields before the steps record it patches: a step that stops between the two writes reads the
+    human's note in the patch as the human's when it runs again."""
+    run_with("t_1")
+    saved = {"name": "working", "since": 1, "count": 1, "next": {
+        "to": "working", "args": {"patch": {"note": "typed by a person"}}, "effects": ["save_step"], "n": 2, "done": [],
+        "tries": 0, "error": None}}
+    core.save_json(runs.run_dir("t_1") / "run.json", {**runs.load("t_1"), "state": saved, "pipeline_state": {
+        "step": "coder", "note": pipeline.OLD_BY_ORCH + "use it"}})
+
+    def full(*_, **__):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as one_write_fails:
+        one_write_fails.setattr(states, "write_state", full)
+        decisions.carry_facts_2()
+    assert not marker_2().exists()
+    decisions.carry_facts_2()
+    assert states.stored("t_1")["next"]["args"]["patch"] == {"note": "typed by a person", "note_by": "human"}
+    assert pipeline.note_by(pipeline.load("t_1")) == "orchestrator" and marker_2().exists()
+
+
+def test_a_row_that_is_no_row_stops_no_other_fact_of_its_run():
+    with_rows("t_1", [{"kind": "refused", "text": "x", "at": 1}, None])
+    core.save_json(runs.run_dir("t_1") / "run.json", {**runs.load("t_1"), "pipeline_state": {"step": "coder", "decision": "Retry"}})
+    runs.run_dir("t_2").mkdir(parents=True)
+    core.save_json(runs.run_dir("t_2") / "problems.json", {"problems": [None, {"kind": "refused", "text": "y", "at": 1}]})
+    decisions.carry_facts_2()
+    assert [p and p["key"] for p in runs.load("t_1")["problems"]] == ["problem:refused:x", None]
+    assert runs.load("t_1")["pipeline_state"]["choice"] == "retry"
+    assert [p and p["key"] for p in read(runs.run_dir("t_2") / "problems.json")["problems"]] == [None, "problem:refused:y"]
+
+
+def test_the_new_findings_file_is_on_the_disk_before_it_replaces_the_old(monkeypatch):
+    run_with("t_1")
+    path, synced = runs.run_dir("t_1") / "findings.jsonl", []
+    path.write_text(json.dumps({"at": 1, "step": "plan-review", "task": None, "findings": [{"summary": "[recheck] a"}]}) + "\n")
+    fsync = core.os.fsync
+    monkeypatch.setattr(core.os, "fsync", lambda fd: (synced.append("lens" in path.read_text()), fsync(fd)))
+    decisions.carry_facts_2()
+    assert synced == [False] and pipeline.lens_of(json.loads(path.read_text())["findings"][0]) == "recheck"
+
+
 def test_old_findings_get_their_lens_and_a_cut_record_is_kept():
     run_with("t_1")
 

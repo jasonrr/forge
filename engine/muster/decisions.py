@@ -720,29 +720,29 @@ def carry_facts_2():
                     with states.lock(card):
                         got = json.loads(extra.read_text())
                         rows = got.get("problems") or []
-                        more = [{**p, **states.old_problem(p)} for p in rows]
+                        more = [{**p, **states.old_problem(p)} if isinstance(p, dict) else p for p in rows]
                         if more != rows:
                             core.save_json(extra, {**got, "problems": more})
                 elif name == "run.json" and (folder / name).is_file():
                     with states.lock(card):
                         run = runs.load(card)
                         rows = run.get("problems") or []
-                        more = [{**p, **states.old_problem(p)} for p in rows]
+                        more = [{**p, **states.old_problem(p)} if isinstance(p, dict) else p for p in rows]
                         if more != rows:
                             states.save_record(card, "problems", more)
                         steps = run.get("pipeline_state") if isinstance(run.get("pipeline_state"), dict) else {}
-                        if steps and pipeline.old_steps(steps, run):
-                            runs.save_steps(card, {**steps, **pipeline.old_steps(steps, run)})
+                        # the move before the record it patches: old_steps reads in the record whose a note with no
+                        # mark is, and a crash between the two writes must not change what it reads there
                         pending = old_move_2((states.stored(card) or {}).get("next"), run, steps)
                         if pending:
                             states.write_state(card, next=pending)
+                        if steps and pipeline.old_steps(steps, run):
+                            runs.save_steps(card, {**steps, **pipeline.old_steps(steps, run)})
                 elif name == "findings.jsonl" and found.is_file():
                     with states.lock(card):  # keep() appends to it under this lock
                         text = pipeline.old_findings(found.read_text())
                         if text is not None:
-                            temp = found.with_name("findings.jsonl.carry")
-                            temp.write_text(text)
-                            temp.replace(found)  # whole or not at all, as save_json writes
+                            core.save_text(found, text)  # whole or not at all
             except (ValueError, TypeError, AttributeError) as caught:  # it does not parse: skipped for good
                 core.log("decisions", f"carry_facts_2: {card}/{name}: {caught}")
             except (OSError, launcher.LaunchFailure) as caught:
@@ -775,7 +775,7 @@ def old_move_2(pending, run, steps):
     if isinstance(args.get("request"), dict):
         more["request"] = {**args["request"], **old_question(args["request"])}
     if isinstance(args.get("patch"), dict):
-        more["patch"] = {**args["patch"], **pipeline.old_steps(args["patch"], run, steps.get("step"))}
+        more["patch"] = {**args["patch"], **pipeline.old_steps(args["patch"], run, steps)}
     return None if more == args else {**pending, "args": more}
 
 
