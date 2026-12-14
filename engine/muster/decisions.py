@@ -306,7 +306,9 @@ def run_of(run_card):
 
 
 def rereview(run_card, run=None, again=False):
-    """(the head whose review is due, None) once a verified revision follows a delivered send-back, else (None, why or None).
+    """(the head whose review is due, None, None) once a verified revision follows a delivered send-back, else
+    (None, code, why) or (None, None, None). The code is one of REREVIEWS: "busy" when the run's lock is held or its move is
+    not finished, "wait" for every other reason.
 
     The run still stands ended. The cheap local check comes first: no delivered send-back, no git or gh call.
     The review that is due names the head, so a repeated call, retry or replay changes nothing.
@@ -317,18 +319,18 @@ def rereview(run_card, run=None, again=False):
 
     sent = sendback.delivered(for_run_card(run_card, "feedback"))
     if not sent:  # an outside push with no send-back gets its review from obsolete()
-        return None, None
+        return None, None, None
     run = run or run_of(run_card)
     if not Path(run.get("worktree") or "/nonexistent").is_dir():
         core.log("decisions", f"rereview {run_card}: worktree gone")
-        return None, "worktree gone"
+        return None, "wait", "worktree gone"
     pr, why = adhoc.verify(run)
     if why:
-        return None, why
+        return None, "wait", why
     head = pr["headRefOid"]
     if head == sent[0].get("head"):
         if not again:
-            return None, f"no new commits since the reviewed head {head[:7]}"
+            return None, "wait", f"no new commits since the reviewed head {head[:7]}"
         more = {"again": True}
     else:
         more = {}
@@ -339,10 +341,10 @@ def rereview(run_card, run=None, again=False):
                     events.moved(run_card, ("asking",), "revising", {"event": "review"}, ["close_wait"])
             except core.CommandError as caught:  # the move is not finished: the next flush finishes a saved one
                 raise core.LaunchError(f"the stalled question is not closed yet: {caught}") from caught
-        return review_card(run_card, pr["url"], head, 1 + len(sent), **more), None
+        return review_card(run_card, pr["url"], head, 1 + len(sent), **more), None, None
     except core.LaunchError as caught:  # the run's lock is busy, or its move is not finished: the next pass looks again
         core.log("decisions", f"rereview {run_card}: {caught}")
-        return None, f"{BUSY_RUN}: {caught}"
+        return None, "busy", f"{BUSY_RUN}: {caught}"
 
 
 def review_card(run_card, url, head, cycle, again=False):
@@ -418,24 +420,29 @@ def view(url, fields, env=None, timeout=None):
     return json.loads(core.run(["gh", "pr", "view", url, "--json", fields], env=env, **kw))
 
 
+REFUSALS = ("closed", "other")  # refusal's codes: the pull request's state is CLOSED; every other reason
+NOT_OPEN = "{url} is {state}, not OPEN"
+
+
 def refusal(run, url, pr, head, draft_ok=False):
-    """Why `pr` (read from GitHub) is not the run's own open pull request at `head`, else None."""
+    """(code, why) when `pr` (read from GitHub) is not the run's own open pull request at `head`, else (None, None):
+    code is one of REFUSALS, why is the sentence for a person. The pair is always true: test one of its values."""
     match = events.PR_URL.fullmatch(url or "")
     if not match or match.group(1).lower() != run["repo"].lower():
-        return f"{url} is not a pull request of {run['repo']}"
+        return "other", f"{url} is not a pull request of {run['repo']}"
     if pr.get("headRefName") != run["branch"]:
-        return f"{url} is from branch {pr.get('headRefName')}, not {run['branch']}"
+        return "other", f"{url} is from branch {pr.get('headRefName')}, not {run['branch']}"
     if pr.get("baseRefName") != run["base"]:
-        return f"{url} targets {pr.get('baseRefName')}, not {run['base']}"
+        return "other", f"{url} targets {pr.get('baseRefName')}, not {run['base']}"
     if pr.get("isCrossRepository"):
-        return f"{url} is from a fork"
+        return "other", f"{url} is from a fork"
     if pr.get("isDraft") and not draft_ok:
-        return f"{url} is still a draft"
+        return "other", f"{url} is still a draft"
     if pr.get("state") != "OPEN":
-        return f"{url} is {pr.get('state')}, not OPEN"
+        return "closed" if pr.get("state") == "CLOSED" else "other", NOT_OPEN.format(url=url, state=pr.get("state"))
     if pr.get("headRefOid") != head:
-        return f"stale: PR moved to {str(pr.get('headRefOid'))[:7]}"
-    return None
+        return "other", f"stale: PR moved to {str(pr.get('headRefOid'))[:7]}"
+    return None, None
 
 
 def obsolete(req):
@@ -454,9 +461,9 @@ def obsolete(req):
             return None
     if req["kind"] == "build":
         draft_ok = bool(skipped_pipeline(req["run_card"]))
-        why = refusal(req["run"], req["pr"], pr, req["head"], draft_ok=draft_ok)
+        code, why = refusal(req["run"], req["pr"], pr, req["head"], draft_ok=draft_ok)
         if (why and req["run"].get("kind") != "full-access"
-                and not refusal(req["run"], req["pr"], pr, pr.get("headRefOid"), draft_ok=draft_ok)):
+                and refusal(req["run"], req["pr"], pr, pr.get("headRefOid"), draft_ok=draft_ok)[1] is None):
             try:  # the run's own pull request at a head pushed from outside: the coordinator reviews that head
                 sent = sendback.delivered(for_run_card(req["run_card"], "feedback"))
                 review_card(req["run_card"], req["pr"], pr["headRefOid"], 1 + len(sent))
@@ -474,13 +481,13 @@ def obsolete(req):
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as caught:  # an unsaved reading must not end the request
                 core.log("decisions", f"{req['id']}: checks not saved: {caught}")
 
-        if why and closed(req, why):
+        if closed(req, code):
             # the human's decision (2026-12-10, closed: A): states.outside tells the human; a reopened pull request makes
             # the card work again, and a tap meanwhile is refused with a fresh card (merging > recommended)
             core.log("decisions", f"{req['id']}: pull request closed, build card kept open")
             return None
         return why
-    return None if pr.get("state") == "OPEN" else f"{req['pr']} is {pr.get('state')}, not OPEN"
+    return None if pr.get("state") == "OPEN" else NOT_OPEN.format(url=req["pr"], state=pr.get("state"))
 
 
 def checks_path(req):
@@ -905,7 +912,7 @@ def recommend(args):
         if sendback.state(progress.mtimes(args.run_card)) is not None:  # states.py: revising, or asking during it
             raise ValueError("a revision is due: the work was sent back and no new head has been reviewed since; "
                              "recommend on the review for the agent's new head")
-        why = refusal(run, args.pr, view(args.pr, PR_FIELDS), args.head, draft_ok=bool(skipped))
+        _, why = refusal(run, args.pr, view(args.pr, PR_FIELDS), args.head, draft_ok=bool(skipped))
         if why:
             raise ValueError(why)
     except (ValueError, OSError, core.CommandError) as caught:
@@ -1040,7 +1047,8 @@ def fail(rid, why, to="failed"):
 TAP_WAIT = 10  # s a tap waits for its run's launch lock before it is refused busy
 SETTLE_WAIT = 60  # s a move after GitHub merged waits: the request stays executing when it cannot move
 BUSY_TAP = "busy: another step of this run is running; tap again in a minute"
-BUSY_RUN = "busy: the run's lock is held"  # rereview's why: no answer yet, the next pass looks again
+BUSY_RUN = "busy: the run's lock is held"  # the words of rereview's busy why; code "busy" is the fact
+REREVIEWS = ("busy", "wait")  # rereview's codes: busy, the next pass looks again; wait, nothing to review yet
 
 
 def run_lock(card, wait=0):
@@ -1231,13 +1239,13 @@ def _feedback_from_build(req, boot=""):
         # As a merge, and fail closed: only the pull request reviewed, read now and still open at the reviewed head.
         # (obsolete() shows a card when GitHub is unreadable; that is no proof here.)
         try:
-            why = refusal(req["run"], req["pr"], view(req["pr"], PR_FIELDS), req["head"])
+            code, why = refusal(req["run"], req["pr"], view(req["pr"], PR_FIELDS), req["head"])
         except (OSError, ValueError, core.CommandError) as caught:
             fresh(req)  # unchanged as far as anyone knows: the human may tap again once GitHub answers
             fail(req["id"], f"GitHub could not confirm the pull request ({caught}). Nothing was sent; a fresh card "
                             "follows below to try again")
             return
-        if closed(req, why) and (states.stored(req["run_card"]) or {}).get("name") == "recommended":
+        if closed(req, code) and (states.stored(req["run_card"]) or {}).get("name") == "recommended":
             # closed: A, as a merge: the card stays, and works again when it is reopened (a run that moved on: as before)
             fresh(req)
             fail(req["id"], f"{why}: reopen the pull request or archive the run. Nothing was sent; a fresh card "
@@ -1260,10 +1268,10 @@ def _feedback_from_build(req, boot=""):
     settled(req, ("executing",), "done", {**ended_as(result, outcome), "resolved": text}, "finished", ("recommended",))
 
 
-def closed(req, why):
-    """True when a refusal says the run's pull request is CLOSED and the run has a stored state: the human's decision
+def closed(req, code):
+    """True when a refusal's code says the run's pull request is closed and the run has a stored state: the human's decision
     (closed: A) keeps its build card, and a tap meanwhile is refused with a fresh card."""
-    return " is CLOSED" in str(why) and (states.stored(req["run_card"]) or {}).get("name") is not None
+    return code == "closed" and (states.stored(req["run_card"]) or {}).get("name") is not None
 
 
 def given_up(req, why):
@@ -1301,10 +1309,12 @@ def _merge(req, boot):
     by = (req.get("answer") or {}).get("by")
     by_rule = by in BY_ITSELF
 
-    def stop(why, refused=False):  # nobody saw a request the rule answered: its failure comes back as a fresh card
-        if closed(req, why):
+    # code: refusal's, given only with refusal's own sentence
+    def stop(why, refused=False, code=None):  # nobody saw a request the rule answered: its failure comes back as a fresh card
+        shut = closed(req, code)
+        if shut:
             why = f"{why}: reopen the pull request or archive the run"
-        if by_rule or refused or closed(req, why):  # GitHub refusing a tap, its answer unread, or a run's own pull request closed outside muster (closed: A): merging -> recommended. A Full access run (no stored state) whose pull request is dead (not open, moved, draft) gets no card
+        if by_rule or refused or shut:  # GitHub refusing a tap, its answer unread, or a run's own pull request closed outside muster (closed: A): merging -> recommended. A Full access run (no stored state) whose pull request is dead (not open, moved, draft) gets no card
             handed_back(req, why, "Not merged by itself" if by_rule else "Not merged")
         else:  # a tap the refusal check stopped: merging > finished
             not_merged(req, why)
@@ -1325,7 +1335,7 @@ def _merge(req, boot):
         stop(caught, refused=True)  # the answer could not be read
         return
     draft_ok = bool(skipped_pipeline(req["run_card"]))
-    why = refusal(run, req["pr"], pr, head, draft_ok=draft_ok)  # before anything is changed: still the run's own?
+    code, why = refusal(run, req["pr"], pr, head, draft_ok=draft_ok)  # before anything is changed: still the run's own?
     if not why and draft_ok and pr.get("isDraft"):  # a pipeline with skipped work left its pull request a draft
         from . import publish, runs
 
@@ -1349,7 +1359,7 @@ def _merge(req, boot):
         if read_error:  # when every read failed, that failure, not the stale first read
             stop(f"could not read the pull request after marking it ready: {read_error}", refused=True)
             return
-        why = refusal(run, req["pr"], pr, head)  # a fresh read: still ours, and no longer a draft
+        code, why = refusal(run, req["pr"], pr, head)  # a fresh read: still ours, and no longer a draft
     from . import release  # lazy: release imports decisions
 
     waits = by_rule or (req.get("rule") or {}).get("state") == "wait"  # a card that said it merges once checks pass
@@ -1361,7 +1371,7 @@ def _merge(req, boot):
             pr = view(req["pr"], fields, env)
         except (OSError, ValueError, core.CommandError):
             continue  # still unknown: the card comes back below
-        why = refusal(run, req["pr"], pr, head)  # a fresh read: still the run's own?
+        code, why = refusal(run, req["pr"], pr, head)  # a fresh read: still the run's own?
     if not why and not waits and pr.get("mergeStateStatus") == "UNKNOWN":
         retap(req)
         return
@@ -1382,7 +1392,7 @@ def _merge(req, boot):
         if word != "merge":
             why = reason if word == "ask" else "this repo no longer merges by itself"
     if why:
-        stop(why)
+        stop(why, code=code)
         return
     if own:  # a Full access run merges only on passed checks
         got = reading(req, pr)

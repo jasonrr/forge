@@ -251,9 +251,9 @@ def test_a_stalled_question_that_does_not_close_is_tried_again(ship, tmp_path, m
             raise launcher.LaunchFailure("busy", "another launch or recover of this card is running")
         return real(card, *a, **k)
     monkeypatch.setattr(states, "move", busy_once)
-    card, why = decisions.rereview(ship["card"], run(ship))
+    card, code, why = decisions.rereview(ship["card"], run(ship))
     assert raised == [ship["card"]]
-    assert card is None and why.startswith(decisions.BUSY_RUN)
+    assert card is None and code == "busy"
     assert states.stored(ship["card"])["name"] == "asking" and listed(ship["card"]) == []
     states.settle(ship["card"])  # the next flush: a saved move first, then the look at the revision
     adhoc.revised(run(ship))

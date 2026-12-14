@@ -67,3 +67,11 @@ Pull request 2 (#587):
 - T7 commit none (no file changes) — deviation: none; the proof ran on this machine's records at 22f46914 and printed only what the plan allows, with no "logged in" line — not fixed: none
 - T8 commit 34709881 — deviation: none — not fixed: none
 - review commit c397d2a1 — deviation: four changes in the one-time step that the plan does not name. `old_move_2` adds no `note_by` to a patch with an unmarked note when the steps record has one (newer code saved that patch), and the move is written before the steps record, so a crash between the two writes reads the same again. A problem row that is not an object is kept as it is and stops no other fact of its run. `findings.jsonl` is written by the new `core.save_text`, which `save_json` uses too, so it is on the disk before it replaces the old file. The manual says which rows keep `what` — not fixed: none
+
+Pull request 3 (#588):
+
+- T1 commit 12c4f04c — deviation: none — not fixed: none
+- T2 commit e2b7e489 — deviation: none — not fixed: none
+- T3 commit d3d1d5ba — deviation: this task's two places (`cleanup.ask`, `pipeline.blocked_note`) are not in item 5 of "Chosen approach"; they are the same fault, found by the review of the plan, and the human's rule is the same treatment in the same design. One test more than the plan names: the second path to `cleanup.ask`, a request made later for a saved warning — not fixed: none
+- T4 commit 58aceb55 — deviation: none (three comments, written with no coder of their own) — not fixed: none
+- review commit 7a40ba59 — deviation: two tests that the plan does not name, for two readers of a code that no test held (the merge's second read of the pull request, and `adhoc.revised` on a busy re-review); no code changed — not fixed: none

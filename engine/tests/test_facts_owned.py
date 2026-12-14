@@ -60,6 +60,10 @@ WORDS_READ = {
     "a lens in a summary": (re.compile(r"\[recheck\]"), {}),  # pipeline.lens_of
     "the mark of a note": (re.compile(r"\\u2063|\u2063"), {"pipeline.py": 1}),  # pipeline.note_by; OLD_BY_ORCH
     "the advice in a pick": (re.compile(r"\bAGAIN in\b"), {"decisions.py": 1}),  # a question's again; old_question
+    "the busy words of a re-review": (re.compile(r"startswith\((?:decisions\.)?BUSY_RUN"), {}),
+    "a refusal's words": (re.compile(r"""["'] is CLOSED["']"""), {}),  # decisions.closed reads refusal's code
+    "the words of a checkout that cannot be kept": (re.compile(r"""["']cannot preserve["'] (?:not )?in """), {}),  # preservable
+    "the first word of a file's reason": (re.compile(r"""why\.startswith\(["']no ["']\)"""), {}),  # pipeline._read_file's code
 }
 
 

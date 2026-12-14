@@ -129,6 +129,16 @@ def test_blocked_note_none_for_no_file_link_or_fifo(walls, tmp_path):
     assert pipeline.blocked_note(walls) is None
 
 
+def test_blocked_note_reads_the_code_of_a_missing_file_not_its_words(walls, monkeypatch):
+    monkeypatch.setattr(pipeline, "_read_file", lambda *a: (None, "missing", "Other words"))
+    assert pipeline.blocked_note(walls) is None
+
+
+def test_blocked_note_says_why_a_file_that_is_too_big_was_not_read(walls, monkeypatch):
+    monkeypatch.setattr(pipeline, "_read_file", lambda *a: (None, "big", "no words"))
+    assert pipeline.blocked_note(walls) == "no words"
+
+
 def test_a_secret_in_a_blocked_note_is_redacted(walls):
     """Issue 181: the note reaches the question a human reads, and its chat card."""
     token = "ghp_" + "a1B2c3" * 6

@@ -3,6 +3,8 @@
 
 import time
 
+import pytest
+
 import muster.adhoc as adhoc
 import muster.core as core
 import muster.decisions as decisions
@@ -145,9 +147,21 @@ def test_a_re_review_that_is_refused_logs_why(revised, monkeypatch):
     closed_then_flushed(revised)  # the run is closed
     said = []
     monkeypatch.setattr(runs, "log", said.append)
-    monkeypatch.setattr(decisions, "rereview", lambda card, run=None: (None, "the pull request is not ready"))
+    monkeypatch.setattr(decisions, "rereview", lambda card, run=None: (None, "wait", "the pull request is not ready"))
     runs.flush()
     assert f"{CARD} revised: no re-review yet: the pull request is not ready" in said
+
+
+@pytest.mark.parametrize("code, why, clock", [("busy", "Other words", 0), ("wait", decisions.BUSY_RUN + ": x", 1)])
+def test_a_busy_re_review_leaves_the_idle_clock_alone(revised, monkeypatch, code, why, clock):
+    revised["agent"] = "idle"
+    stalls = []
+    monkeypatch.setattr(adhoc, "stall", lambda *a: stalls.append(a))
+    monkeypatch.setattr(decisions, "rereview", lambda card, run=None: (None, code, why))
+    closed_then_flushed(revised)
+    stalls.clear()
+    runs.flush()
+    assert len(stalls) == clock
 
 
 def stopped(board, monkeypatch, typed):
@@ -283,11 +297,21 @@ def test_a_finished_revision_closes_its_stalled_wait_with_no_prompt(revised, mon
 def test_a_secret_in_the_reason_is_redacted_on_the_card(revised, monkeypatch):
     token = "ghp_" + "a" * 36
     stopped(revised, monkeypatch, [])
-    monkeypatch.setattr(decisions, "rereview", lambda card, run=None, again=False: (None, f"refused with {token}"))
+    monkeypatch.setattr(decisions, "rereview", lambda card, run=None, again=False: (None, "wait", f"refused with {token}"))
     closed_then_flushed(revised)
     for _ in range(3):
         runs.flush()
     assert token not in decisions.wait(CARD)["detail"] and "refused with" in decisions.wait(CARD)["detail"]
+
+
+@pytest.mark.parametrize("code, why, asked", [("busy", "Other words", False), ("wait", decisions.BUSY_RUN + ": x", True)])
+def test_a_stalled_revision_asks_by_the_code_not_the_words(revised, monkeypatch, code, why, asked):
+    stopped(revised, monkeypatch, [])
+    monkeypatch.setattr(decisions, "rereview", lambda card, run=None, again=False: (None, code, why))
+    closed_then_flushed(revised)
+    for _ in range(3):
+        runs.flush()
+    assert (decisions.wait(CARD) is not None) == asked
 
 
 def test_a_merge_does_not_close_an_unfinished_runs_question(board, run1, monkeypatch):

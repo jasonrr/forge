@@ -234,19 +234,19 @@ def lenses(text):
 
 
 def _read_file(path, cap, what):
-    """(bytes, None), or (None, why) for anything but a regular file of at most cap bytes. Never reads through a
-    symlink."""
+    """(bytes, None, None), or (None, code, why) for anything but a regular file of at most cap bytes: code is
+    "missing" (no regular file) or "big" (over the cap), and why is words for a person. Never reads through a symlink."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)  # a FIFO must not block the flush
     except OSError:
-        return None, f"no {what} file was written"
+        return None, "missing", f"no {what} file was written"
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
-            return None, f"no {what} file was written"
+            return None, "missing", f"no {what} file was written"
         if info.st_size > cap:
-            return None, f"the {what} file is over {cap // 1024} KB"
-        return os.read(fd, cap), None
+            return None, "big", f"the {what} file is over {cap // 1024} KB"
+        return os.read(fd, cap), None, None
     finally:
         os.close(fd)
 
@@ -259,9 +259,9 @@ NOTE_MAX = 64 * 1024  # bytes of a role's BLOCKED.md muster will open; the first
 def blocked_note(contract):
     """The role's whole blocked note for a person: its labelled lines (Doing, Stuck on, Need, Tried), in that order,
     when it has any, else every line of the note. None without a note, as adhoc.blocked_reason."""
-    raw, why = _read_file(contract["blocked"], NOTE_MAX, "blocked note")
+    raw, code, why = _read_file(contract["blocked"], NOTE_MAX, "blocked note")
     if why:
-        return None if why.startswith("no ") else why  # no file, a link or a FIFO: no note; too big: says so
+        return None if code == "missing" else why  # no file, a link or a FIFO: no note; too big: says so
     text = decisions.redact(raw[:4096].decode(errors="replace"))  # issue 181: this text reaches a chat
     found = {}
     for line in text.splitlines():
@@ -276,7 +276,7 @@ def blocked_note(contract):
 
 def read_plan(path):
     """(text, None), or (None, why). Never reads through a symlink."""
-    raw, why = _read_file(path, PLAN_MAX, "plan")
+    raw, _, why = _read_file(path, PLAN_MAX, "plan")
     if why:
         return None, why
     try:
@@ -307,7 +307,7 @@ def check(args):
 
 def read_findings(path):
     """(findings, None), or (None, why). Never reads through a symlink."""
-    raw, why = _read_file(path, FINDINGS_MAX, "findings")
+    raw, _, why = _read_file(path, FINDINGS_MAX, "findings")
     if why:
         return None, why
     bad = (None, "the findings file is not in the asked shape")
@@ -361,7 +361,7 @@ def _choice(text, choices):
 def read_answer(path, choices):
     """(answer, None), or (None, why): the orchestrator's answer file, read as read_findings reads findings. Every key
     of ANSWER_KEYS is text, cleaned and capped; choice is one of choices or "ask" (_choice says which text names one)."""
-    raw, why = _read_file(path, ANSWER_MAX, "answer")
+    raw, _, why = _read_file(path, ANSWER_MAX, "answer")
     if why:
         return None, why
     try:
@@ -1635,7 +1635,7 @@ def debug_step(run, state):
         return stop(run, state, f"the debugger is blocked: {reason}", "debugger-blocked")
     texts = []
     for out in walls["outputs"]:  # root-cause.md, then repro.sh (roles.ROLES)
-        raw, why = _read_file(out, FINDINGS_MAX, Path(out).name)
+        raw, _, why = _read_file(out, FINDINGS_MAX, Path(out).name)
         text = _data(raw.decode("utf-8", "replace"), FINDINGS_MAX) if raw is not None else ""
         if why or not text.strip():
             return stop(run, state, f"the debugger did not finish: {why or Path(out).name + ' is empty'}", "report")
@@ -2278,6 +2278,8 @@ def retry(run, state):
         allowed = state.get("plan_rounds_allowed", MAX_ROUNDS)
         if state.pop("plan_at_limit", False) or state.get("plan_rounds", 0) > allowed:  # as for a task, above
             state["plan_rounds"] = state["plan_rounds_allowed"] = allowed + 1
+    # A one-time reader of an older muster's record, which has no field for this: it reads the words (kept by
+    # docs/decisions/2026-12-13-facts-in-fields.md, "Cut and why"). New code saves a field and reads that.
     refused = state["code"] == "publish" if "code" in state else (  # absent: stopped by a muster that saved no code
         (state["why"] or "").startswith("publishing failed") and "nothing to publish" not in state["why"])
     if chosen(state) == "retry" and step in ("coder", "branch-fix") and refused:

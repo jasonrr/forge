@@ -503,9 +503,10 @@ def owner_free(run_card):
 
 
 def coding(link, wt, now, clone, run_card=None, multiplexer=None):
-    """(fingerprint, warning, gate, copies, keep) of a quiet tracked worktree. warning is (reason, signature) when the
-    human must decide; gate says why the pull requests do not allow removal yet; copies are the scaffolding files to
-    delete before removal; keep: preserve() it, then remove it with --force."""
+    """(fingerprint, warning, gate, copies, keep) of a quiet tracked worktree. warning is (reason, signature,
+    preservable) when the human must decide, preservable False when preserve() could not keep the checkout; gate says
+    why the pull requests do not allow removal yet; copies are the scaffolding files to delete before removal; keep:
+    preserve() it, then remove it with --force."""
     multiplexer = multiplexer or multiplexers.get("herdr")
     path, workspace = wt["path"], wt.get("open_workspace_id")
     if not workspace or (link["worktree"], link["workspace"], link["branch"]) != (path, workspace, wt.get("branch")):
@@ -532,7 +533,7 @@ def coding(link, wt, now, clone, run_card=None, multiplexer=None):
     under_way = any(pr.get("state") == "open" for pr in prs)
     # `hard` too: an index flag shows in neither HEAD nor status, and it takes away the choice Back up and remove
     signature = digest([link, head, status, *([hard] if hard else [])])
-    warning = ("; ".join(problems), signature) if problems and not under_way else None
+    warning = ("; ".join(problems), signature, not hard) if problems and not under_way else None
     prs_seen = [[pr["number"], pr["merged_at"], pr["head"]["sha"]] for pr in prs]
     gate, standing = merged_gate(link, prs, head, now), None
     if gate and run_card and not under_way:
@@ -589,13 +590,13 @@ def removable(run_card):
         return False
 
 
-def ask(link, reason, signature, run_card=None):
+def ask(link, reason, signature, run_card=None, preservable=True):
     """The request of a warning, made or found (its id is request_id). It offers Keep it, and Back up and
-    remove for a warning of a Sandboxed run whose work cleanup can preserve. Its id."""
+    remove for a warning of a Sandboxed run whose work cleanup can preserve (preservable). Its id."""
     options = [{"label": KEEP_IT, "description": "Nothing is removed now, and cleanup does not ask about this workspace "
                                                  "again while it has unsaved work."}]
     actions = ["keep"]
-    if "cannot preserve" not in reason and removable(run_card):
+    if preservable and removable(run_card):
         options.insert(0, {"label": REMOVE, "description": "Archives the run. When nothing runs in the workspace any "
                                                            "more, cleanup backs up the unsaved work and removes "
                                                            "it. The branch is kept."})
@@ -742,20 +743,21 @@ def step(target, state, dry):
         say(f"{name}: kept, quiet {int(now - since) // 60} of {IDLE // 60} min")
         return False
     if warning:
-        reason, signature = warning
+        reason, signature, preservable = warning
         if stays:
             return False
         if alive:  # it keeps the worktree and asks no one
             say(f"{name}: kept, {reason}; its run is live")
             return False
         if sent(warned, key, signature):
-            return given(warned, key, dry, lambda: ask(target["link"], reason, signature, target.get("run_card")))
+            return given(warned, key, dry, lambda: ask(target["link"], reason, signature, target.get("run_card"),
+                                                       preservable))
         if dry:
             say(f"{name}: would warn the human: {reason}")
             return False
         try:
             begin(warned, key, {"sig": signature})
-            rid = ask(target["link"], reason, signature, target.get("run_card"))
+            rid = ask(target["link"], reason, signature, target.get("run_card"), preservable)
         except FAILURES as error:
             say(f"{name}: kept, {reason}; warning failed: {error}")
             trace(error)

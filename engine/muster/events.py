@@ -107,6 +107,8 @@ def carry_wait(card):
         old = carries.left(copy)  # OSError: the marker file stays for the next flush
         said = [c.get("body") or "" for c in old.get("comments") or []] if old else None
         text = "\n".join(said or [])
+        # A one-time reader of an older muster's record, which has no field for this: it reads the words (kept by
+        # docs/decisions/2026-12-13-facts-in-fields.md, "Cut and why"). New code saves a field and reads that.
         opened = ("stalled" if adhoc.STALLED in text else "conflicts" if conflicts.CANNOT in text
                   else "note" if run.get("role") and adhoc.note_text(run["role"]) in text else "asked")
         # conflicts.tell compares the key: without the head in it, the same conflict would be told twice

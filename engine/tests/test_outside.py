@@ -114,6 +114,21 @@ def test_a_closed_pull_request_keeps_the_request_open(ship, tmp_path):
     assert _read(card) == "recommended"
 
 
+def test_a_closed_pull_request_keeps_the_request_open_with_other_words(ship, tmp_path, monkeypatch):
+    monkeypatch.setattr(decisions, "NOT_OPEN", "Other words {url} {state}")
+    finished_run(ship)
+    req = recommend(ship, tmp_path)
+    card = ship["card"]
+    ship["gh"].prs[PR].update(state="CLOSED")
+    flush()
+    assert decisions.obsolete(decisions.load(req["id"])) is None
+    assert decisions.load(req["id"])["status"] == "open"
+    assert _read(card) == "recommended"
+    req = decisions.load(req["id"])
+    pr = decisions.view(req["pr"], decisions.PR_FIELDS)
+    assert decisions.refusal(req["run"], req["pr"], pr, req["head"])[0] == "closed"
+
+
 def test_a_pull_request_closed_then_merged_leaves_no_closed_problem(ship, tmp_path):
     finished_run(ship)
     recommend(ship, tmp_path)
@@ -198,6 +213,27 @@ def test_a_merge_tap_on_a_closed_pull_request_is_refused_and_works_after_a_reope
     ship["gh"].prs[PR].update(state="OPEN")
     assert tap(ship, "merge")["status"] == "done"
     assert states.stored(card)["name"] == "merged"
+
+
+def test_a_pull_request_closed_while_a_merge_tap_waits_for_github_keeps_a_request(ship, tmp_path, monkeypatch):
+    """The refusal's code comes from the newest read: UNKNOWN at the tap, closed at the next read."""
+    finished_run(ship)
+    recommend(ship, tmp_path)
+    monkeypatch.setattr(decisions, "READBACK_WAIT", 0)
+    real, reads = decisions.view, []
+
+    def view(url, fields, env=None, timeout=None):
+        got = real(url, fields, env, timeout)
+        if "autoMergeRequest" not in fields:  # not the merge's read
+            return got
+        reads.append(got["state"])
+        ship["gh"].prs[PR].update(state="CLOSED")
+        return {**got, "mergeStateStatus": "UNKNOWN"}
+    monkeypatch.setattr(decisions, "view", view)
+    req = tap(ship, "merge")
+    assert reads == ["OPEN", "CLOSED"]
+    assert req["status"] == "failed" and "reopen the pull request" in req["outcome"]
+    assert len(_open_builds(ship["card"])) == 1 and _read(ship["card"]) == "recommended"
 
 
 def test_a_tap_on_an_archived_run_does_nothing(ship, tmp_path):

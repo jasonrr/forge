@@ -75,6 +75,8 @@ def carry():
     for c in live:
         key = c.get("key") or ""
         parts, review = key.split(":"), review_key(key)
+        # A one-time reader of an older muster's record, which has no field for this: it reads the words (kept by
+        # docs/decisions/2026-12-13-facts-in-fields.md, "Cut and why"). New code saves a field and reads that.
         if key.startswith("muster-activate:") and len(parts) == 3 and c.get("status") == "blocked":
             reason = c["comments"][-1]["body"] if c.get("comments") else ""
             found[parts[1], "activation"] = {
