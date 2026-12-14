@@ -62,3 +62,4 @@ Pull request 2 (#587):
 - T2 commit b98d6f5d — deviation: none — not fixed: none
 - T3 commit 88df7e0c — deviation: none — not fixed: none
 - T4 commit 1b0f2c97 — deviation: none (the review repeated two things the plan accepts: `answered()` does not clear `choice`, and `orchestrator.py` holds the labels as input words) — not fixed: none
+- T5 commit 23bf9a2c — deviation: none — not fixed: none
