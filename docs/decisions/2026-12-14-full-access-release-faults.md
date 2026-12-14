@@ -37,3 +37,7 @@ No new record, no new state and no new step in the flush. Four small changes, on
 ## Open questions
 
 - None. The human's answers of 2026-12-14 settle #590 (the newer one replaces the held one), #593 (refuse) and that #591 and #592 are fixed the small way.
+
+## Deviations
+
+- T1 commit 6ddd32c9 — deviation: none — not fixed: none
