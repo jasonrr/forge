@@ -1023,3 +1023,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - a gate cell had three values (`pass`, `fail`, `n/a`) and `n/a` meant one thing → omp's "the agent asks, but nothing is held for Home" fitted none and stopped the build for a decision; a gate's values cover "the order does not exist for this kind"
 - a helper said a result with log names and the logs were not there (it had deleted them in a reset) → the row had no proof; read the evidence folder before a helper's table is believed
 - a task that adds a subcommand named `cli.py` and not `tests/test_cli.py` → the `WIRED` table there lists every subcommand and failed; a plan that adds a `SUBCOMMANDS` entry names that test file
+- the plan said "`start` in a folder that has a live relay is refused" and named no lock → two starts at once both passed the check; a plan's "only one" rule names the lock that holds across the check and the act
+- a client helper asked again after any failed request → a send or an answer the server had acted on could be done twice; a retry is written only for the failure that proves nothing was sent
