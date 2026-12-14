@@ -37,3 +37,4 @@ No new record, no stored state and no new step in the flush. The release record 
 - T1 commit 99e03137 — deviation: none — not fixed: none
 - T2 commit 7e907a70 — deviation: none; review p3 left as is: when GitHub does not answer, the sweep of a run with a lost worktree asks it twice, and the run stays as it must — not fixed: none
 - T3 commit 1b8ed9ca — deviation: none — not fixed: none
+- T4 commit 28a19b34 — deviation: none — not fixed: none
