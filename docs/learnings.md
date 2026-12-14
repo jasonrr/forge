@@ -999,3 +999,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - The one-time step called a note with no mark and no `note_by` in a saved patch the human's → a patch holds only the keys that changed, so newer code leaves `note_by` out when the author is the same. When a one-time step reads a patch, read the record it patches too: a key that is missing there can mean "unchanged", not "old".
 - The step wrote the steps record and then the move that patches it, and the move's reading looks at the steps record → a crash between the two writes would have changed what the next run reads. Write the record that is read last, and test the step with each write failing once.
 - A comment said "whole or not at all, as save_json writes", but the code had no fsync → a power cut could have left an empty `findings.jsonl` beside a written marker. Call the shared writer; do not copy its idea.
+
+## facts-in-fields-3 (PR #588, 2026-12-13)
+
+- The new tests held the first reader of each code, and a check broken on purpose at a second reader (`adhoc.revised`, the merge's read after `UNKNOWN`) left every test green → when a function returns a code, list the places that take it, break each one once, and add a test where nothing fails.
