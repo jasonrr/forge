@@ -33,15 +33,24 @@ def read_until(match):
             return message
 
 
-def ask(request_id):
+PLAIN = [
+    {"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"},
+    {"optionId": "allow_always", "name": "Always allow", "kind": "allow_always"},
+    {"optionId": "reject_once", "name": "Deny", "kind": "reject_once"},
+]
+QUESTION = [  # what pi's forge_ask and omp's ask send: every answer is an allow_once option
+    {"optionId": "red", "name": "red", "kind": "allow_once"},
+    {"optionId": "blue", "name": "blue", "kind": "allow_once"},
+    {"optionId": "green", "name": "green", "kind": "allow_once"},
+    {"optionId": "none", "name": "neither", "kind": "reject_once"},
+]
+
+
+def ask(request_id, options=PLAIN):
     send({"id": request_id, "method": "session/request_permission", "params": {
         "sessionId": "s1",
         "toolCall": {"toolCallId": "t1", "title": "touch x", "kind": "execute", "status": "pending"},
-        "options": [
-            {"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"},
-            {"optionId": "allow_always", "name": "Always allow", "kind": "allow_always"},
-            {"optionId": "reject_once", "name": "Deny", "kind": "reject_once"},
-        ]}})
+        "options": options}})
 
 
 def done(status, option=None):
@@ -52,11 +61,12 @@ def prompt(message):
     text = message["params"]["prompt"][0]["text"]
     if "DIE" in text:
         sys.exit(3)
-    if "ASK" in text:
-        ask(100)
-        answer = read_until(lambda m: m.get("id") == 100 and "method" not in m)
-        option = answer["result"]["outcome"].get("optionId")
-        done("completed" if option == "allow_once" else "failed", option)
+    for word, options in (("ASK", PLAIN), ("CHOOSE", QUESTION)):
+        if word in text:
+            ask(100, options)
+            answer = read_until(lambda m: m.get("id") == 100 and "method" not in m)
+            option = answer["result"]["outcome"].get("optionId")
+            done("failed" if option in (None, "reject_once", "none") else "completed", option)
     if "WITHDRAW" in text:
         ask(101)
         time.sleep(0.2)
@@ -85,6 +95,9 @@ def main():
         elif method == "session/new":
             send({"id": message["id"], "result": {"sessionId": "s1"}})
         elif method == "session/load":
+            if message["params"]["sessionId"] == "bad":
+                send({"id": message["id"], "error": {"code": -32602, "message": "no such session"}})
+                continue
             chunk("earlier")
             send({"id": message["id"], "result": {}})
         elif method == "session/set_mode":

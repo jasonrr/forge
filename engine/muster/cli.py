@@ -105,6 +105,7 @@ def setup(parser):
             how = p.add_mutually_exclusive_group(required=True)
             how.add_argument("--allow", action="store_true")
             how.add_argument("--deny", action="store_true")
+            how.add_argument("--choice", type=int, help="the number of one answer in the request event's options")
         if name == "unqueue":
             p.add_argument("--q", type=int, required=True)
     sub.add_parser("serve", help="the process that starts relays and carries requests to them")

@@ -68,6 +68,38 @@ test("a request is a card with an Allow form and a Deny form, and request-ended 
   }
 });
 
+const QUESTION = [{ name: "red", kind: "allow_once" }, { name: "<b>blue</b>", kind: "allow_once" }, { name: "Always", kind: "allow_always" }, { name: "neither", kind: "reject_once" }];
+test("a request with several answers is a question: one form for each option that is not always, and no option id", () => {
+  const s = chatState(), ev = (options, request = "9-1") => ({ n: 1, at: 1, kind: "request", request, tool: { title: "red or <i>blue</i>?" }, options });
+  const q = pieces(s, ev(QUESTION), place)[0];
+  assert.ok(q.html.includes('class="paper opts"') && q.html.includes("red or &lt;i&gt;blue&lt;/i&gt;?") && !q.html.includes("<i>"));
+  assert.equal(forms(q.html).length, 3);
+  for (const x of ['name="answer" value="choice"', 'name="choice" value="0"', 'name="choice" value="1"', 'name="choice" value="3"', 'name="request" value="9-1"', 'name="repo" value="/r/forge"', 'name="track" value="/w/feat-x"', 'name="tab" value="chat"', "&lt;b&gt;blue&lt;/b&gt;"]) assert.ok(q.html.includes(x), x);
+  assert.ok(!q.html.includes('value="2"') && !q.html.includes("Always") && !q.html.includes("<b>blue"));
+  const e = pieces(s, { kind: "request-ended", request: "9-1", how: "allowed" }, place)[0];
+  assert.equal(e.id, q.id);
+  assert.ok(e.html.includes("Answered") && !e.html.includes("elsewhere") && !e.html.includes("<form"));
+  pieces(s, ev(QUESTION, "9-2"), place);
+  assert.ok(pieces(s, { kind: "request-ended", request: "9-2", how: "elsewhere" }, place)[0].html.includes("Answered elsewhere"));
+});
+
+test("a plain permission keeps its card, with or without options; an old event has none", () => {
+  const s = chatState(), plain = [{ name: "Allow once", kind: "allow_once" }, { name: "Always", kind: "allow_always" }, { name: "Deny", kind: "reject_once" }];
+  for (const options of [plain, undefined, [{ name: "Allow once", kind: "allow_once" }]]) {
+    const r = pieces(s, { kind: "request", request: "9-1", tool: { title: "ls" }, options }, place)[0];
+    assert.ok(r.html.includes('name="answer" value="allow"') && !r.html.includes("opts"), JSON.stringify(options));
+  }
+});
+
+test("a replayed message of the person is a bubble of escaped text, grown by chunks and ended by another piece", () => {
+  const s = chatState(), a = pieces(s, chunk("hi <b>", "user_message_chunk"), place)[0], b = pieces(s, chunk("**x**", "user_message_chunk"), place)[0];
+  assert.equal(a.id, b.id);
+  assert.ok(b.html.includes('class="user"') && b.html.includes("hi &lt;b&gt;**x**") && !b.html.includes("<strong>") && !b.html.includes("user_message_chunk"));
+  pieces(s, chunk("answer"), place);
+  assert.notEqual(pieces(s, chunk("again", "user_message_chunk"), place)[0].id, a.id);
+  assert.deepEqual(pieces(s, upd({ sessionUpdate: "current_mode_update", currentModeId: "x" }), place), []);
+});
+
 test("said is a user bubble, queued is a form to remove it, sent moves it, unqueued drops it", () => {
   const s = chatState();
   const u = pieces(s, { kind: "said", q: 1, text: "<b>hi</b> **no**", queued: false }, place)[0].html;
@@ -170,6 +202,6 @@ test("a receipt's how is a fixed check, not a property lookup", () => {
 test("CHAT_CSS declares each selector once, and holds no rule of an unused piece", () => {
   const sels = [...CHAT_CSS.replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*\}/g, "").matchAll(/(?:^|\})([^{}@]+)\{/g)].map((m) => m[1].trim());
   assert.equal(sels.length, new Set(sels).size, sels.filter((x, i) => sels.indexOf(x) !== i).join(" | "));
-  for (const dead of [".diff", ".dl", ".term", ".blk", ".quota", ".bar4", ".subag", ".opts", ".opt2", ".cap2", ".grid2"]) assert.ok(!CHAT_CSS.includes(dead), dead);
+  for (const dead of [".diff", ".dl", ".term", ".blk", ".quota", ".bar4", ".subag", ".cap2", ".grid2"]) assert.ok(!CHAT_CSS.includes(dead), dead);
   assert.ok(CHAT_CSS.includes(".jump"));
 });

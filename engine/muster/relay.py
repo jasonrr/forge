@@ -19,7 +19,6 @@ import socket
 import socketserver
 import stat
 import subprocess
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -37,8 +36,11 @@ TERMINAL_VARS = ("HC_TERMINAL_ID", "HERDR_ENV", "HERDR_PANE_ID", "ORCA_TERMINAL_
 EVENT_KINDS = ("state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice")
 START_WAIT = 60  # seconds initialize and the session call may take together
 REQUEST_WAIT = 10  # seconds a client has to send its request line
-# 24: the socket path (<temp dir>/muster-<uid>-<hash>/<id>.sock) must stay under 104 bytes on macOS
+# 24: the socket path (<SOCKET_BASE>/muster-<uid>-<hash>/<id>.sock) must stay under 104 bytes on macOS
 ID = re.compile(r"[A-Za-z0-9_-]{1,24}")
+SOCKET_BASE = Path("/tmp")  # not tempfile.gettempdir(): TMPDIR differs between shells, and every client must find the same folder (tests patch it)
+ALWAYS = ("allow_always", "reject_always")
+CHUNKS = ("agent_message_chunk", "agent_thought_chunk", "user_message_chunk")
 CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
@@ -52,7 +54,7 @@ def folder():
 def sockets():
     """A short folder of its own: a Unix socket path is at most 104 bytes on macOS and a data dir can be longer."""
     digest = hashlib.sha1(str(config.data_dir()).encode()).hexdigest()[:8]
-    path = Path(tempfile.gettempdir()) / f"muster-{os.getuid()}-{digest}"
+    path = SOCKET_BASE / f"muster-{os.getuid()}-{digest}"
     try:
         path.mkdir(mode=0o700)
     except FileExistsError:
@@ -218,7 +220,7 @@ class Relay:
     def save(self):
         core.save_json(folder() / (self.id + ".json"), {
             "id": self.id, "pid": os.getpid(), "started": self.started, "kind": self.kind, "cwd": self.cwd,
-            "session": self.session, "state": self.state, "why": self.why, "seq": len(self.events),
+            "session": self.session or self.load, "state": self.state, "why": self.why, "seq": len(self.events),
             "turns": self.turns, "queued": len(self.queue), "agent_info": self.agent_info, "at": time.time(),
             "agent_pgid": self.proc.pid if self.proc else None})
 
@@ -318,13 +320,15 @@ class Relay:
 
     def permission(self, rpc, params):
         tool = params.get("toolCall") or {}
-        options = {o.get("kind"): o.get("optionId") for o in params.get("options") or [] if isinstance(o, dict)}
+        options = [o for o in params.get("options") or [] if isinstance(o, dict)]
         with self.lock:
             self.requests += 1
             token = f"{self.epoch}-{self.requests}"
-            self.open[token] = {"rpc": rpc, "allow": options.get("allow_once"), "deny": options.get("reject_once"),
+            # the option ids stay here, by index: a client picks an index and never sees an id
+            self.open[token] = {"rpc": rpc, "options": [(o.get("kind"), o.get("optionId")) for o in options],
                                 "tool": tool.get("toolCallId")}
-            self.emit("request", request=token, tool=tool)
+            self.emit("request", request=token, tool=tool, options=[
+                {"name": o["name"] if isinstance(o.get("name"), str) else "", "kind": o.get("kind")} for o in options])
             self.refresh()
 
     def start_turn(self, text):  # lock held
@@ -383,6 +387,10 @@ class Relay:
             if op == "cancel":
                 if not self.turn:
                     return no("no turn is running")
+                for entry in self.open.values():  # ACP: a cancelled turn answers each open request as cancelled
+                    self.send_rpc({"id": entry["rpc"], "result": {"outcome": {"outcome": "cancelled"}}})
+                self.end_requests("denied")
+                self.refresh()
                 self.send_rpc({"method": "session/cancel", "params": {"sessionId": self.session}})
                 return {"ok": True}
             if op == "unqueue":
@@ -394,7 +402,7 @@ class Relay:
                         return {"ok": True}
                 return no("that message is not waiting")
             if op == "answer":
-                return self.op_answer(request.get("request"), request.get("allow"))
+                return self.op_answer(request.get("request"), request)
         return no(f"unknown op {op!r}")
 
     def op_send(self, text):  # lock held
@@ -416,19 +424,34 @@ class Relay:
         self.save()
         return {"ok": True, "state": "queued"}
 
-    def op_answer(self, token, allow):  # lock held
+    def op_answer(self, token, request):  # lock held
         entry = self.open.get(token)
         if entry is None:
             return no("that request is not open")
-        if not isinstance(allow, bool):
-            return no("allow must be true or false")
-        option = entry["allow" if allow else "deny"]
-        if option is None and allow:
-            return no("the agent offered no allow-once option")
-        outcome = {"outcome": "selected", "optionId": option} if option else {"outcome": "cancelled"}
+        options = entry["options"]
+        kinds = [kind for kind, _ in options]
+        if "choice" in request:
+            n = request["choice"]
+            if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n < len(options):
+                return no("choice must be the number of one of the answers")
+            if kinds[n] in ALWAYS:
+                return no("that answer is not offered")
+            kind, option = options[n]
+        else:
+            allow = request.get("allow")
+            if not isinstance(allow, bool):
+                return no("allow must be true or false")
+            if allow and kinds.count("allow_once") != 1:
+                return no("the agent offered no allow-once option" if "allow_once" not in kinds
+                          else "this request has several answers: pick one")
+            if allow and kinds.count("reject_once") > 1:
+                return no("this request has several answers: pick one")
+            kind = "allow_once" if allow else "reject_once"
+            option = next((o for k, o in options if k == kind), None) if allow or kinds.count("reject_once") == 1 else None
+        outcome = {"outcome": "selected", "optionId": option} if option is not None else {"outcome": "cancelled"}
         self.send_rpc({"id": entry["rpc"], "result": {"outcome": outcome}})
         del self.open[token]
-        self.emit("request-ended", request=token, how="allowed" if allow else "denied")
+        self.emit("request-ended", request=token, how="denied" if kind == "reject_once" else "allowed")
         self.refresh()
         return {"ok": True}
 
@@ -582,13 +605,36 @@ def redacted(value):
     return value
 
 
+def shown(events):
+    """Each event with its secrets removed. A token can be split over chunks of one message, so the text of a run of
+    chunks is redacted as a whole, and a chunk shows only what the redacted run adds to the redacted run before it.
+    ponytail: the first half of a split token is shown (it is not yet a token); the whole run is redacted again for each
+    chunk, so a message of n chunks costs n redactions of its text so far. A bound on the run if one gets huge."""
+    run, built, before = None, "", ""
+    for event in events:
+        out, update = redacted(event), event.get("update")
+        kind = update.get("sessionUpdate") if event.get("kind") == "update" and isinstance(update, dict) else None
+        content = update.get("content") if kind in CHUNKS else None
+        if not isinstance(content, dict) or not isinstance(content.get("text"), str):
+            run = None
+            yield out
+            continue
+        if kind != run:
+            run, built, before = kind, "", ""
+        built += content["text"]
+        now = redact.secrets(built)
+        out["update"]["content"]["text"] = now[len(os.path.commonprefix([before, now])):]
+        before = now
+        yield out
+
+
 def watch_command(args):
     call({"op": "ping"})
-    for event in watch(sockets() / "serve.sock", {"op": "watch", "id": args.id}):
+    for event in shown(watch(sockets() / "serve.sock", {"op": "watch", "id": args.id})):
         if event.get("ok") is False:
             print(event.get("why"))
             return 1
-        print(json.dumps(redacted(event)), flush=True)
+        print(json.dumps(event), flush=True)
     return 0
 
 
@@ -603,7 +649,7 @@ def verb(args):
     """Every verb that sends one request to the server: print the answer's why on a refusal."""
     command = args.relay_command
     request = {"op": command}
-    if command in ("send", "answer"):
+    if command in ("send", "answer", "unqueue", "cancel", "end", "restart"):
         if person_only(args):
             return 1
     if command == "start":
@@ -616,7 +662,7 @@ def verb(args):
             print("a message needs some text")
             return 1
     elif command == "answer":
-        request.update(request=args.request, allow=args.allow)
+        request.update(request=args.request, **({"choice": args.choice} if args.choice is not None else {"allow": args.allow}))
     elif command == "unqueue":
         request["q"] = args.q
     answer = call(request, timeout=30)
@@ -629,7 +675,7 @@ def verb(args):
 
 
 def list_command(args):
-    print(json.dumps({"relays": listing()}))
+    print(json.dumps({"relays": redacted(listing())}))
     return 0
 
 

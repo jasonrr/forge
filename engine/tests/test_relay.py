@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import core, relay, track
+from muster import core, redact, relay, track
 
 FAKE = str(Path(__file__).with_name("fake_acp.py"))
 ARGV = [sys.executable, FAKE]
@@ -382,3 +382,88 @@ def test_a_missing_adapter_does_not_overwrite_a_live_relay(tmp_path, monkeypatch
     monkeypatch.setattr(relay.shutil, "which", lambda name: None)
     assert relay.run(argparse.Namespace(id="live", kind="claude", cwd=str(tmp_path), load=None)) == 1
     assert relay.registry("live") == live
+
+
+def request_event(run, word):
+    run.ask(op="send", text=word)
+    event = events(run, lambda e: e["kind"] == "request")[-1]
+    wait_state(run.id, "blocked")
+    return event
+
+
+def test_a_request_lists_its_options_without_their_ids(start):
+    run = idle(start)
+    event = request_event(run, "CHOOSE")
+    assert event["options"] == [{"name": "red", "kind": "allow_once"}, {"name": "blue", "kind": "allow_once"},
+                                {"name": "green", "kind": "allow_once"}, {"name": "neither", "kind": "reject_once"}]
+    assert "optionId" not in json.dumps(event["options"])
+
+
+def test_a_question_is_answered_by_the_option_picked(start):
+    run = idle(start)
+    token = request_event(run, "CHOOSE")["request"]
+    for bad in (True, 4, -1, "1", None, 1.0):
+        answer = run.ask(op="answer", request=token, choice=bad)
+        assert answer["ok"] is False and "choice" in answer["why"]
+    answer = run.ask(op="answer", request=token, allow=True)
+    assert answer["ok"] is False and "several answers: pick one" in answer["why"]
+    assert run.ask(op="answer", request=token, choice=1)["ok"]
+    seen = events(run, turn_done)
+    assert [e["how"] for e in seen if e["kind"] == "request-ended"] == ["allowed"]
+    assert [e["update"]["rawOutput"] for e in seen if e["kind"] == "update" and e["update"].get("rawOutput")] == ["blue"]
+
+
+def test_the_reject_option_of_a_question_is_a_denial(start):
+    run = idle(start)
+    token = request_event(run, "CHOOSE")["request"]
+    assert run.ask(op="answer", request=token, choice=3)["ok"]
+    seen = events(run, turn_done)
+    assert [e["how"] for e in seen if e["kind"] == "request-ended"] == ["denied"]
+
+
+def test_an_always_option_cannot_be_picked(start):
+    run = idle(start)
+    token = request_event(run, "ASK")["request"]
+    assert run.ask(op="answer", request=token, choice=1)["ok"] is False
+    assert run.ask(op="answer", request=token, choice=0)["ok"]
+
+
+def test_a_failed_load_keeps_the_session_to_load_again(start):
+    run = start(load="bad")
+    entry = wait_state(run.id, "gone")
+    assert entry["session"] == "bad" and "no such session" in entry["why"]
+    run.thread.join(5)
+
+
+def test_a_token_split_over_chunks_is_never_shown_whole():
+    token = "AKIAQYLPMN5HHHFPZAM2"
+    assert redact.secrets(token) != token and redact.secrets(token[:12]) == token[:12]
+
+    def chunk(text, kind="agent_message_chunk"):
+        return {"kind": "update", "update": {"sessionUpdate": kind, "content": {"type": "text", "text": text}}}
+
+    def joined(parts, kind="agent_message_chunk"):
+        return "".join(e["update"]["content"]["text"] for e in relay.shown(chunk(p, kind) for p in parts))
+
+    assert token not in joined(["key ", token[:12], token[12:], " end"])
+    assert "[redacted]" in joined(["key ", token[:12], token[12:], " end"])
+    assert joined(["one ", "two ", "three"]) == "one two three"
+    assert token not in joined([token[:12], token[12:]], "user_message_chunk")
+    other = [chunk(token[:12]), {"kind": "turn", "stop": "end_turn"}, chunk(token[12:])]
+    assert [e["update"]["content"]["text"] for e in relay.shown(other) if e["kind"] == "update"] == [token[:12], token[12:]]
+
+
+def test_cancel_answers_every_open_request_as_cancelled(start):
+    run = idle(start)
+    token = request_event(run, "ASK")["request"]
+    assert run.ask(op="cancel")["ok"]
+    seen = events(run, turn_done)
+    assert [(e["request"], e["how"]) for e in seen if e["kind"] == "request-ended"] == [(token, "denied")]
+    assert [e["update"]["rawOutput"] for e in seen if e["kind"] == "update" and "rawOutput" in e["update"]] == [None]
+    wait_state(run.id, "idle")
+
+
+def test_the_socket_folder_ignores_tmpdir(monkeypatch, tmp_path):
+    monkeypatch.setattr(relay, "SOCKET_BASE", tmp_path)
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "other"))
+    assert relay.sockets().parent == tmp_path
