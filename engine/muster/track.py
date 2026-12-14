@@ -561,9 +561,24 @@ def carry(card, run):
         runs.patch(card, carried=True)
 
 
+def unsettled(card, run, now):
+    """Whether a run whose worktree is gone stays: the release of a pull request it merged is not settled (release.owns),
+    or the last one is merged and not taken in yet (release.awaited). In a repository that releases, a pull request not
+    read as merged is read once more first: the worktree can go directly after the merge. While that read fails the run
+    stays, and the next sweep reads again."""
+    from . import release  # lazy: release imports status, which imports this module
+
+    pr = pr_of(card)
+    if pr.get("state") != "merged" and pr.get("at") != now and release.awaited(card, run["repo"], pr.get("number")):
+        pr, asked = read_pr(run, now, force=True)
+        if asked and pr.get("at") != now:
+            return True
+    return release.owns(card) or pr.get("state") == "merged" and release.awaited(card, run["repo"], pr.get("number"))
+
+
 def sweep(now=None):
     """For each live Full access run: read its pull request, ask whether a quiet agent is gone, and end the run
-    when its worktree is gone. One broken run never stops the next."""
+    when its worktree is gone and no release of it is on its way (unsettled). One broken run never stops the next."""
     now = time.time() if now is None else now
     for card, run in records():
         try:
@@ -575,7 +590,7 @@ def sweep(now=None):
                     runs.log(f"{card} session {path.name}: {error}")
             if answer(run, now)["state"] == "ready":
                 ask_merge(card, run, pr_of(card))
-            if worktree_gone(run):
+            if worktree_gone(run) and not unsettled(card, run, now):
                 with launcher.launch_lock(runs.run_dir(card)):
                     end(card, "worktree gone")
         except Exception as error:  # noqa: BLE001 - a hook-fed record can be anything

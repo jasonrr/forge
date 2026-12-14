@@ -1419,6 +1419,9 @@ def _merge(req, boot):
             head = state.get("headRefOid")
             if own:
                 transition(rid, ("executing",), "done", **ended_as("merged", f"Merged {progress.pr_name(req['pr'])}"))
+                from . import track  # lazy: track imports decisions lazily too
+
+                track.reread(req["run_card"])  # the next sweep reads the merge, and its release is followed at once
                 return
             settled(req, ("executing",), "done", ended_as("merged", merged(req, *activate(req, head, run["repo"]), head)),
                     "merged", merging(req["run_card"]))
