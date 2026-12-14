@@ -53,6 +53,14 @@ def pr_of(card):
         return {"state": "none"}
 
 
+def merged_of(pr):
+    """The newest merged pull request {"number", "url"} of a reading, or None; a reading saved before last_merged
+    existed names it only when the reading itself is the merged one."""
+    if pr.get("last_merged"):
+        return pr["last_merged"]
+    return {"number": pr["number"], "url": pr["url"]} if pr.get("state") == "merged" else None
+
+
 def seen(session):
     """When the session last did something: its last event, or the denial that track.closed saw (#487)."""
     return max(session.get("at") or 0, session.get("closed") or 0)
@@ -458,14 +466,18 @@ def read_pr(run, now, force=False):
 
     card, saved = run["card"], pr_of(run["card"])
     fresh = now - max(saved.get("at") or 0, saved.get("tried") or 0) < decisions.CHECKS_OLD
-    # a merged run is read again only while its worktree stays: the agent may open a new pull request there (#458)
-    if not decisions.ASK_GITHUB or (fresh and not force) or (saved.get("state") == "merged" and worktree_gone(run)):
+    # a merged run is read again only while its worktree stays: the agent may open a new pull request there (#458); and
+    # once more, with force, before it is retired (unsettled, #592)
+    if (not decisions.ASK_GITHUB or (fresh and not force)
+            or (saved.get("state") == "merged" and worktree_gone(run) and not force)):
         return saved, 0
     path = runs.run_dir(card) / "pr.json"
     try:
         found = pulls.of_branch(run["repo"], run["branch"], timeout=decisions.CHECKS_WAIT)
+        end = next_made(card, run)
         ours = [p for p in found if p.get("headRefName") == run["branch"] and p.get("baseRefName") == run["base"]
-                and not p.get("isCrossRepository") and not closed_before(p, run.get("made"))]
+                and not p.get("isCrossRepository") and not closed_before(p, run.get("made"))
+                and (not end or closed_before(p, end))]
         # the newest open one, else the newest merged, else the newest
         pick = max(ours, key=lambda p: ({"OPEN": 2, "MERGED": 1}.get(p["state"], 0), p["number"]), default=None)
         if pick is None:
@@ -475,6 +487,10 @@ def read_pr(run, now, force=False):
             got = {"at": now, "state": "merged" if pick["state"] == "MERGED" else "closed" if pick["state"] == "CLOSED"
                    else "draft" if pick.get("isDraft") else "ready", "number": pick["number"], "url": pick["url"],
                    "head": pick.get("headRefOid"), "done": sum("[ ]" not in x for x in lines), "total": len(lines)}
+        done = max((p for p in ours if p["state"] == "MERGED"), key=lambda p: (p.get("mergedAt") or "", p["number"]),
+                   default=None)
+        if done:
+            got["last_merged"] = {"number": done["number"], "url": done["url"]}
         core.save_json(path, got)
         return got, 1
     except (OSError, ValueError, KeyError, TypeError, AttributeError, core.CommandError) as error:
@@ -486,14 +502,15 @@ def read_pr(run, now, force=False):
     return saved, 1
 
 
-def records():
-    """(card, run) of every Full access run record whose retirement, if any, is not finished (a failed end is retried)."""
+def records(retired=False):
+    """(card, run) of every Full access run record whose retirement, if any, is not finished (a failed end is retried);
+    with `retired`, of every one."""
     for file in sorted(runs.runs_dir().glob("*/run.json")):
         try:
             run = json.loads(file.read_text())
         except (OSError, ValueError):
             continue
-        if isinstance(run, dict) and is_ours(run) and not (run.get("retired") or {}).get("archived"):
+        if isinstance(run, dict) and is_ours(run) and (retired or not (run.get("retired") or {}).get("archived")):
             yield file.parent.name, run
 
 
@@ -595,19 +612,34 @@ def carry(card, run):
         runs.patch(card, carried=True)
 
 
+def next_made(card, run):
+    """When the next run of the same repository and branch was made (a worktree added again), retired or not, or None. A
+    pull request that closed before then is this run's, and a later or an open one is the next run's: without this both
+    runs take in one pull request (one commit, two changes, two rows), or neither does."""
+    return min((r["made"] for other, r in records(retired=True)
+                if other != card and (r.get("repo") or "").lower() == run["repo"].lower() and r.get("branch") == run["branch"]
+                and (r.get("made") or 0) > (run.get("made") or 0)), default=None)
+
+
 def unsettled(card, run, now):
     """Whether a run whose worktree is gone stays: the release of a pull request it merged is not settled (release.owns),
-    or the last one is merged and not taken in yet (release.awaited). In a repository that releases, a pull request not
-    read as merged is read once more first: the worktree can go directly after the merge. While that read fails the run
-    stays, and the next sweep reads again."""
+    or the last one is merged and not taken in yet (release.awaited). When its reading says neither, a run in a
+    repository that releases (release.follows) waits for one read of GitHub before it is retired: a pull request can
+    open and merge, and the worktree go, after the last reading (#592). While GitHub cannot be read the run stays, as a
+    row in Done, and the next sweep reads again."""
     from . import release  # lazy: release imports status, which imports this module
 
+    def waits(pr):
+        merged = merged_of(pr)
+        return release.owns(card) or bool(merged and release.awaited(card, run["repo"], merged["number"]))
+
     pr = pr_of(card)
-    if pr.get("state") != "merged" and pr.get("at") != now and release.awaited(card, run["repo"], pr.get("number")):
-        pr, asked = read_pr(run, now, force=True)
-        if asked and pr.get("at") != now:
-            return True
-    return release.owns(card) or pr.get("state") == "merged" and release.awaited(card, run["repo"], pr.get("number"))
+    if waits(pr):
+        return True
+    if not release.follows(run["repo"]) or pr.get("at") == now:
+        return False
+    pr, asked = read_pr(run, now, force=True)
+    return bool(asked and pr.get("at") != now) or waits(pr)
 
 
 def sweep(now=None):

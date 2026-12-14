@@ -477,6 +477,18 @@ def test_discover_enrolls_a_full_access_run_whose_pull_request_merged(shipped):
     assert [r["run_card"] for r in opened()] == ["t_1"]
 
 
+def test_discover_enrolls_a_merged_pull_request_while_an_open_one_is_the_reading(shipped):
+    full_access(shipped, "t_1", 5, state="ready")
+    core.save_json(runs.run_dir("t_1") / "pr.json", {"at": 1, "state": "ready", "number": 5, "url": "https://github.com/o/r/pull/5",
+                                                     "last_merged": {"number": 3, "url": "https://github.com/o/r/pull/3"}})
+    shipped.merge(3, "Change 3")
+    release.releases()
+    assert set(changes()) == {3} and changes()[3]["state"] == "asked"
+    assert [r["run_card"] for r in opened()] == ["t_1"]
+    release.releases()
+    assert set(changes()) == {3} and len(opened()) == 1
+
+
 def test_a_full_access_run_s_pull_request_merged_before_the_record_began_is_closed(shipped):
     full_access(shipped, "t_1", 7)
     shipped.merge(7, "Export CSV")
@@ -494,8 +506,9 @@ def test_the_release_pass_writes_nothing_into_a_run_with_no_stored_state(shipped
     assert path.read_bytes() == before and sorted(p.name for p in path.parent.iterdir()) == ["pr.json", "run.json"]
 
 
-@pytest.mark.parametrize("state, taken", [("asked", False), ("held", False), ("live", True), ("unreleased", True)])
-def test_a_second_pull_request_of_a_full_access_run_waits_until_the_first_is_settled(shipped, state, taken):
+@pytest.mark.parametrize("state, taken", [("merged", False), ("asked", False), ("deploying", False),
+                                          ("held", True), ("live", True), ("unreleased", True)])
+def test_a_second_pull_request_of_a_full_access_run_waits_while_the_first_is_merged_asked_about_or_deploying(shipped, state, taken):
     full_access(shipped, "t_1", 9)
     rec = release.load("o/r")
     rec.update(base="main", since="2020-01-01T00:00:00Z", branch="production",
@@ -544,6 +557,57 @@ def answer_later(rid):
 def held(gh, card, number, title="Export CSV"):
     answer_later(merged_and_asked(gh, card, number, title))
     release.releases()
+
+
+def refused_then_merged_again(gh, *others):
+    """The Full access run t_1: CI failed on its merged #7, so Release now was refused and #7 is held. Each of `others`
+    (card, number) is held after it. Then #9 of t_1 merges, and no pass has read that."""
+    full_access(gh, "t_1", 7)
+    gh.merge(7, "Export CSV")
+    release.releases()
+    gh.ci["c7"] = [deploy_run(conclusion="failure")]
+    answer(changes()[7]["request"], release.NOW)
+    release.releases()
+    assert (changes()[7]["state"], changes()[7]["decision"]) == ("held", None)
+    for card, number in others:
+        held(gh, card, number, f"Change {number}")
+    core.save_json(runs.run_dir("t_1") / "pr.json", {"at": 2, "state": "merged", "number": 9,
+                                                     "url": "https://github.com/o/r/pull/9"})
+    gh.merge(9, "Import CSV")
+
+
+def test_a_held_change_gives_way_to_the_newer_merged_pull_request_of_its_run(shipped):
+    """Issue #590. Three runs wait, and one release request is open after it."""
+    refused_then_merged_again(shipped, ("t_2", 8), ("t_3", 11))
+    assert {n: c["state"] for n, c in changes().items()} == {7: "held", 8: "held", 11: "held"}
+    release.releases()
+    assert [c["number"] for c in release.load("o/r")["changes"] if c["card"] == "t_1"] == [9]
+    [req] = opened()  # so none that names only #7
+    assert req["run_card"] == "t_1" and req["release"]["sha"] == "c9"
+    assert [c["sha"] for c in req["release"]["changes"]] == ["c7", "c8", "c11", "c9"]
+    release.releases()
+    assert [r["id"] for r in opened()] == [req["id"]] and patches(shipped) == []
+
+
+def test_a_tap_on_a_held_change_that_a_newer_pull_request_replaces_releases_nothing(shipped):
+    refused_then_merged_again(shipped)
+    shipped.ci["c7"] = [deploy_run()]  # it would be released now
+    old = release.load("o/r")["standing"]
+    answer(old, release.NOW)
+    release.releases()
+    assert patches(shipped) == []
+    req = decisions.load(old)
+    assert req["status"] == "done" and req["outcome"].startswith("Out of date\nWhat is waiting changed.")
+    assert [(r["run_card"], r["release"]["sha"]) for r in opened()] == [("t_1", "c9")]
+
+
+def test_a_held_change_whose_release_is_being_performed_is_not_replaced(shipped):
+    refused_then_merged_again(shipped)
+    rec = release.load("o/r")
+    rec["changes"][0]["decision"] = "release"  # settle_standing saved the tap, and a crash cut the move short
+    release.save(rec)
+    release.discover("o/r", rec)
+    assert [(c["number"], c["decision"]) for c in rec["changes"]] == [(7, "release")]
 
 
 def gh_calls(gh):

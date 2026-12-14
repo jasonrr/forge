@@ -216,13 +216,18 @@ def owns(run_card):
                             and (change["deploy"] or {}).get("state") in (*FOLLOWED, "failed")))
 
 
+def follows(repo):
+    """True for a repo that names a deploy branch and asks about releases or makes them: one whose merges are followed."""
+    return any(slug.lower() == repo.lower() and config.repo_value("release_rule", slug) != "never" for slug, _ in every())
+
+
 def awaited(run_card, repo, number=None):
     """True for a run in a repo that names a deploy branch and asks about releases while the pass has not enrolled it:
     cleanup asks this of a merged run, whose release is not settled until the pass makes it a change. `number`: that
     pull request of the run, for a Full access run, which can merge more than one from its worktree."""
     for slug, rec in every():
         if slug.lower() == repo.lower():
-            return (config.repo_value("release_rule", slug) != "never"
+            return (follows(slug)
                     and all(c["card"] != run_card or number not in (None, c["number"]) for c in rec["changes"]))
     return False
 
@@ -282,13 +287,15 @@ def by_branch(repo, branch):
 def merged_own(card, run, rec):
     """The address of the merged pull request a Full access run waits to be enrolled for, or None. Its own reading of it
     (track.read_pr) decides, whoever merged it. A run has one change at a time: a second pull request from the same
-    worktree waits until the first one's release is settled, and then takes its place (discover)."""
-    pr, old = track.pr_of(card), next((c for c in rec["changes"] if c["card"] == card), None)
-    if run.get("retired") or pr.get("state") != "merged":
+    worktree waits while the first is merged, asked about, deploying, or not live and not answered, and takes the place
+    (discover) of one that is settled or held. A held one with a saved decision is being released, so it stays."""
+    merged = track.merged_of(track.pr_of(card))
+    old = next((c for c in rec["changes"] if c["card"] == card), None)
+    if run.get("retired") or not merged:
         return None
-    if old and (old["number"] == pr.get("number") or old["state"] == "held" or owns(card)):
+    if old and (old["number"] == merged["number"] or old["state"] == "held" and old["decision"] or owns(card)):
         return None
-    return pr.get("url")
+    return merged["url"]
 
 
 def discover(repo, rec):

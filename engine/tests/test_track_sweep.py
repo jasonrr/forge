@@ -1,5 +1,6 @@
 """track.read_pr and track.sweep: what the engine reads of a Full access run's pull request and sessions."""
 import json
+from datetime import datetime, timezone
 
 import pytest
 
@@ -149,6 +150,49 @@ def test_a_failed_read_keeps_the_old_reading(run, monkeypatch):
     assert track.read_pr(run, NOW + 600)[1] == 0 and gh.calls == 1
 
 
+def merged(number):
+    return {"number": number, "url": f"https://github.com/o/r/pull/{number}"}
+
+
+@pytest.mark.parametrize("prs,state,last", [
+    ([pull(5), pull(3, "MERGED")], "ready", 3),
+    ([pull(3, "MERGED")], "merged", 3),
+    ([pull(3, "MERGED", mergedAt="2026-01-02T00:00:00Z"), pull(7, "MERGED", mergedAt="2026-01-01T00:00:00Z")], "merged", 3),
+    ([pull(3, "MERGED", mergedAt="2026-01-01T00:00:00Z"), pull(7, "MERGED", mergedAt="2026-01-02T00:00:00Z")], "merged", 7)])
+def test_the_reading_names_the_newest_merged_pull_request(run, monkeypatch, prs, state, last):
+    monkeypatch.setattr(core, "run", Gh(prs))
+    got = track.read_pr(run, NOW)[0]
+    assert got["state"] == state and got["last_merged"] == merged(last)
+
+
+@pytest.mark.parametrize("prs", [[], [pull(4, isDraft=True)], [pull(3, "CLOSED")]])
+def test_no_merged_pull_request_leaves_out_last_merged(run, monkeypatch, prs):
+    monkeypatch.setattr(core, "run", Gh(prs))
+    assert "last_merged" not in track.read_pr(run, NOW)[0]
+
+
+def test_a_merged_pull_request_from_before_the_run_is_not_last_merged(home, monkeypatch):
+    run = make(CARD, home, made=NOW)
+    monkeypatch.setattr(core, "run", Gh([pull(3, "MERGED", closedAt="1970-01-01T00:00:00Z")]))
+    assert "last_merged" not in track.read_pr(run, NOW)[0]
+
+
+def test_a_failed_read_and_reread_keep_last_merged(run, monkeypatch):
+    monkeypatch.setattr(core, "run", Gh([pull(5), pull(3, "MERGED")]))
+    track.read_pr(run, NOW)
+    monkeypatch.setattr(core, "run", Gh(fail=True))
+    assert track.read_pr(run, NOW + 500)[0]["last_merged"] == merged(3)
+    track.reread(CARD)
+    assert saved_pr()["last_merged"] == merged(3)
+
+
+def test_merged_of(home):
+    assert track.merged_of({"state": "ready", "number": 5, "last_merged": merged(3)}) == merged(3)
+    assert track.merged_of({"state": "merged", "number": 3, "url": "u"}) == {"number": 3, "url": "u"}
+    assert track.merged_of({"state": "ready", "number": 5, "url": "u"}) is None
+    assert track.merged_of({"state": "none"}) is None
+
+
 class Mux:
     def __init__(self, answer=None, fail=False):
         self.answer, self.fail, self.calls = answer, fail, []
@@ -225,7 +269,7 @@ def test_a_merge_directly_before_the_worktree_went_is_read_and_keeps_the_run(dep
     rec = release.load("o/r")
     rec["changes"] = [{"card": CARD, "number": 3, "sha": "c3", "state": "unreleased"}]
     core.save_json(release.path("o/r"), rec)
-    assert ended(NOW + 120)
+    assert ended(NOW + 120) and gh.calls == 2  # settled: GitHub is read once more before the run is retired
 
 
 def test_a_read_that_fails_keeps_the_run_until_one_works(deploys, monkeypatch):
@@ -241,6 +285,108 @@ def test_a_repository_that_never_releases_asks_github_nothing_more(deploys, monk
     gh = Gh(fail=True)
     monkeypatch.setattr(core, "run", gh)
     assert ended() and gh.calls == 0
+
+
+def change(state, number=3):
+    rec = release.load("o/r")
+    rec["changes"] = [{"card": CARD, "number": number, "sha": f"c{number}", "state": state}]
+    core.save_json(release.path("o/r"), rec)
+
+
+@pytest.fixture
+def settled(deploys, monkeypatch):
+    """The same run, with merged #3 as its reading and the release of #3 settled."""
+    monkeypatch.setattr(core, "run", Gh([pull(3, "MERGED")]))
+    track.read_pr(runs.load(CARD), NOW - 1, force=True)
+    assert saved_pr()["number"] == 3
+    change("unreleased")
+
+
+def asks(monkeypatch, *args, **kw):
+    gh = Gh(*args, **kw)
+    monkeypatch.setattr(core, "run", gh)
+    return gh
+
+
+def test_a_pull_request_merged_after_the_last_read_keeps_the_run(settled, monkeypatch):
+    """Issue #592: #9 opened and merged after the reading that says #3 is merged, and then the worktree went."""
+    gh = asks(monkeypatch, [pull(3, "MERGED"), pull(9, "MERGED")])
+    assert not ended() and saved_pr()["number"] == 9 and gh.calls == 1
+
+
+def test_a_settled_run_is_retired_after_one_more_read(settled, monkeypatch):
+    gh = asks(monkeypatch, [pull(3, "MERGED")])
+    assert ended() and gh.calls == 1
+
+
+def test_a_settled_run_stays_while_github_cannot_be_read(settled, monkeypatch):
+    asks(monkeypatch, fail=True)
+    assert not ended() and saved_pr()["number"] == 3
+    asks(monkeypatch, [pull(3, "MERGED")])
+    assert ended(NOW + 60)
+
+
+@pytest.mark.parametrize("settings", [{"deploy_branch": []}, {"release_rule": ["o/r=never"]}])
+def test_a_merged_run_of_a_repository_that_never_releases_asks_github_nothing_more(settled, monkeypatch, settings):
+    config.settings.update(settings)
+    gh = asks(monkeypatch, fail=True)
+    assert ended() and gh.calls == 0
+
+
+def test_a_run_whose_release_is_not_settled_asks_github_nothing(settled, monkeypatch):
+    change("asked")
+    gh = asks(monkeypatch, fail=True)
+    assert not ended() and gh.calls == 0
+
+
+def test_with_github_off_a_settled_run_is_retired_by_its_reading(settled, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", False)
+    gh = asks(monkeypatch, fail=True)
+    assert ended() and gh.calls == 0
+
+
+def two_runs(home, other, branch="feat/x", repo="o/r"):
+    """CARD made at 100, and a second run with its worktree and a fresh reading, made at `other`."""
+    make(CARD, home / "nowhere", made=100)
+    make("t_fa2", home, branch, made=other, repo=repo)
+    core.save_json(runs.run_dir("t_fa2") / "pr.json", {"at": NOW, "state": "none"})
+
+
+def stamp(at):
+    return datetime.fromtimestamp(at, timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+@pytest.mark.parametrize("reading", ["merged", "draft"])
+@pytest.mark.parametrize("archived", [False, True], ids=["younger-lives", "younger-archived"])
+@pytest.mark.parametrize("at, older", [(150, True), (200, False), (250, False)])
+def test_a_pull_request_is_the_run_s_that_the_branch_had_when_it_merged(home, request, monkeypatch, reading, archived, at, older):
+    """Two runs of one branch, made at 100 and 200: #9 merged `at`, and one of them takes it in, never both (#595)."""
+    request.getfixturevalue("settled" if reading == "merged" else "deploys")
+    two_runs(home, 200, repo="O/R")
+    if archived:
+        core.save_json(runs.run_dir("t_fa2") / "run.json",
+                       {**runs.load("t_fa2"), "retired": {"reason": "worktree gone", "archived": True}})
+    asks(monkeypatch, [pull(3, "MERGED", closedAt=stamp(120), mergedAt=stamp(120)),
+                       pull(9, "MERGED", closedAt=stamp(at), mergedAt=stamp(at))])
+    ended()
+    assert saved_pr()["number"] == saved_pr()["last_merged"]["number"] == (9 if older else 3)
+    young = {**runs.load("t_fa2"), "repo": "o/r"}  # the fake GitHub knows the repository by this name only
+    assert track.read_pr(young, NOW + 900, force=True)[0].get("number") == (None if older else 9)
+
+
+def test_an_open_pull_request_is_the_youngest_run_s(home, deploys, monkeypatch):
+    two_runs(home, 200)
+    asks(monkeypatch, [pull(9)])
+    assert track.read_pr(runs.load(CARD), NOW, force=True)[0]["state"] == "none"
+    assert track.read_pr(runs.load("t_fa2"), NOW + 900, force=True)[0]["number"] == 9
+
+
+@pytest.mark.parametrize("other, branch, repo", [(50, "feat/x", "o/r"), (100, "feat/x", "o/r"), (200, "feat/y", "o/r"),
+                                                 (200, "feat/x", "o/other")])
+def test_a_run_that_is_not_a_younger_one_of_the_branch_changes_nothing(home, settled, monkeypatch, other, branch, repo):
+    two_runs(home, other, branch, repo)
+    gh = asks(monkeypatch, [pull(3, "MERGED"), pull(9, "MERGED")])
+    assert not ended() and gh.calls == 1 and saved_pr()["number"] == 9
 
 
 def test_a_failed_end_is_tried_again(home, monkeypatch):
