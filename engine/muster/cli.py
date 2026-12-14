@@ -21,6 +21,7 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "status": ("status", "main"),
     "track": ("track", "track"),
     "reply": ("track", "reply"),
+    "relay": ("relay", "main"),
 }
 
 
@@ -80,6 +81,13 @@ def setup(parser):
     p = sub.add_parser("reply", help="send the human's text to the agent of a Full access run")
     p.add_argument("card")
     p.add_argument("--text", required=True)
+    p = sub.add_parser("relay", help="an ACP agent held by a process, its events on a socket")
+    relay = p.add_subparsers(dest="relay_command", required=True)
+    p = relay.add_parser("run", help="hold one agent and serve its events until it ends")
+    p.add_argument("--id", required=True)
+    p.add_argument("--kind", required=True, choices=["claude", "codex", "pi", "omp"])
+    p.add_argument("--cwd", required=True)
+    p.add_argument("--load", default=None, help="an ACP session id to load instead of a new session")
     p = sub.add_parser("open", help="open an analysis workspace muster owns")
     p.add_argument("--cwd", required=True)
     p.add_argument("--label", required=True)

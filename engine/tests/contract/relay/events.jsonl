@@ -1,0 +1,26 @@
+{"n":1,"at":1797286800,"kind":"state","state":"starting","why":null}
+{"n":2,"at":1797286801.5,"kind":"notice","text":"claude-agent-acp is 0.118.0; forge was tested with 0.117.1"}
+{"n":3,"at":1797286802,"kind":"state","state":"idle","why":null}
+{"n":4,"at":1797286810,"kind":"said","q":1,"text":"touch x in this folder","queued":false}
+{"n":5,"at":1797286810.1,"kind":"state","state":"working","why":null}
+{"n":6,"at":1797286811,"kind":"said","q":2,"text":"then list the folder","queued":true}
+{"n":7,"at":1797286812,"kind":"update","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"I will make the file first."}}}
+{"n":8,"at":1797286812.5,"kind":"update","update":{"sessionUpdate":"plan","entries":[{"content":"Make the file","priority":"high","status":"in_progress"},{"content":"List the folder","priority":"medium","status":"pending"}]}}
+{"n":9,"at":1797286813,"kind":"update","update":{"sessionUpdate":"tool_call","toolCallId":"toolu_01","title":"touch x","kind":"execute","status":"pending"}}
+{"n":10,"at":1797286813.1,"kind":"request","request":"1797286800-1","tool":{"toolCallId":"toolu_01","title":"touch x","kind":"execute","status":"pending"}}
+{"n":11,"at":1797286813.1,"kind":"state","state":"blocked","why":null}
+{"n":12,"at":1797286820,"kind":"request-ended","request":"1797286800-1","how":"allowed"}
+{"n":13,"at":1797286820.1,"kind":"state","state":"working","why":null}
+{"n":14,"at":1797286821,"kind":"update","update":{"sessionUpdate":"tool_call_update","toolCallId":"toolu_01","status":"completed"}}
+{"n":15,"at":1797286822,"kind":"update","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Done: x exists."}}}
+{"n":16,"at":1797286822.2,"kind":"update","update":{"sessionUpdate":"usage_update","used":12034,"size":200000}}
+{"n":17,"at":1797286822.5,"kind":"turn","stop":"end_turn"}
+{"n":18,"at":1797286822.6,"kind":"sent","q":2}
+{"n":19,"at":1797286823,"kind":"said","q":3,"text":"never mind","queued":true}
+{"n":20,"at":1797286824,"kind":"unqueued","q":3}
+{"n":21,"at":1797286830,"kind":"request","request":"1797286800-2","tool":{"toolCallId":"toolu_02","title":"rm x","kind":"execute","status":"pending"}}
+{"n":22,"at":1797286831,"kind":"request-ended","request":"1797286800-2","how":"denied"}
+{"n":23,"at":1797286832,"kind":"request","request":"1797286800-3","tool":{"toolCallId":"toolu_03","title":"ls","kind":"execute","status":"pending"}}
+{"n":24,"at":1797286833,"kind":"request-ended","request":"1797286800-3","how":"elsewhere"}
+{"n":25,"at":1797286840,"kind":"turn","stop":"cancelled"}
+{"n":26,"at":1797286841,"kind":"state","state":"gone","why":"the agent exited with code 3"}
