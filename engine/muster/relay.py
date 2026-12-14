@@ -40,7 +40,6 @@ REQUEST_WAIT = 10  # seconds a client has to send its request line
 ID = re.compile(r"[A-Za-z0-9_-]{1,24}")
 SOCKET_BASE = Path("/tmp")  # not tempfile.gettempdir(): TMPDIR differs between shells, and every client must find the same folder (tests patch it)
 ALWAYS = ("allow_always", "reject_always")
-CHUNKS = ("agent_message_chunk", "agent_thought_chunk", "user_message_chunk")
 CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
@@ -437,6 +436,8 @@ class Relay:
             if kinds[n] in ALWAYS:
                 return no("that answer is not offered")
             kind, option = options[n]
+            if option is None:
+                return no("that answer has no id, so it cannot be sent")
         else:
             allow = request.get("allow")
             if not isinstance(allow, bool):
@@ -448,6 +449,8 @@ class Relay:
                 return no("this request has several answers: pick one")
             kind = "allow_once" if allow else "reject_once"
             option = next((o for k, o in options if k == kind), None) if allow or kinds.count("reject_once") == 1 else None
+            if allow and option is None:
+                return no("the allow-once answer has no id, so it cannot be sent")
         outcome = {"outcome": "selected", "optionId": option} if option is not None else {"outcome": "cancelled"}
         self.send_rpc({"id": entry["rpc"], "result": {"outcome": outcome}})
         del self.open[token]
@@ -605,36 +608,13 @@ def redacted(value):
     return value
 
 
-def shown(events):
-    """Each event with its secrets removed. A token can be split over chunks of one message, so the text of a run of
-    chunks is redacted as a whole, and a chunk shows only what the redacted run adds to the redacted run before it.
-    ponytail: the first half of a split token is shown (it is not yet a token); the whole run is redacted again for each
-    chunk, so a message of n chunks costs n redactions of its text so far. A bound on the run if one gets huge."""
-    run, built, before = None, "", ""
-    for event in events:
-        out, update = redacted(event), event.get("update")
-        kind = update.get("sessionUpdate") if event.get("kind") == "update" and isinstance(update, dict) else None
-        content = update.get("content") if kind in CHUNKS else None
-        if not isinstance(content, dict) or not isinstance(content.get("text"), str):
-            run = None
-            yield out
-            continue
-        if kind != run:
-            run, built, before = kind, "", ""
-        built += content["text"]
-        now = redact.secrets(built)
-        out["update"]["content"]["text"] = now[len(os.path.commonprefix([before, now])):]
-        before = now
-        yield out
-
-
 def watch_command(args):
     call({"op": "ping"})
-    for event in shown(watch(sockets() / "serve.sock", {"op": "watch", "id": args.id})):
+    for event in watch(sockets() / "serve.sock", {"op": "watch", "id": args.id}):
         if event.get("ok") is False:
             print(event.get("why"))
             return 1
-        print(json.dumps(event), flush=True)
+        print(json.dumps(redacted(event)), flush=True)
     return 0
 
 

@@ -41,7 +41,7 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
   const look = async () => {
     const [now, more] = await Promise.all([mux.look(), also ? also.look().catch(() => null) : null]); // a second multiplexer that cannot be read adds nothing
     first = now.agents ?? first;
-    last = { ...now, agents: [...first, ...(more?.agents ?? [])], relays: now.relays ?? more?.relays ?? [] }; // a list that could not be read keeps the last one
+    last = { ...now, agents: [...first, ...(more?.agents ?? [])], relays: now.relays ?? more?.relays ?? last.relays }; // a list that could not be read keeps the last one
   };
   return {
     exec,

@@ -77,6 +77,13 @@ test("a first multiplexer that cannot be read keeps its last agents, and the sec
   assert.deepEqual(A.agents(null), [a, b]);
 });
 
+test("a relay list that cannot be read keeps the last one", async () => {
+  const relays = [{ id: "r1", state: "idle" }]; let now = relays;
+  const A = nodeAdapter({ env: { HOME: "/h" }, mux: { look: async () => ({ up: true, agents: [], folders: [], spaces: [] }) }, also: { look: async () => ({ up: now !== null, agents: now && [], relays: now, folders: [], spaces: [] }) }, fs: { readText: async () => "", readdir: async () => [] } });
+  await A.look(); now = null; await A.look();
+  assert.deepEqual(A.relays(), relays);
+});
+
 test("digest: sha1 in hex, the token of a confirm page", () => {
   assert.equal(nodeAdapter({ exec: async () => ({ code: 0, stdout: "", stderr: "" }) }).digest("a"), "86f7e437faa5a7fce15d1ddcb9eaeaea377667b8");
 });
@@ -104,6 +111,6 @@ test("also: its agents are appended, and mux alone speaks for up, kinds and open
   for (const f of [async () => { throw new Error("x"); }, async () => ({ up: true, agents: null, relays: null, folders: [], spaces: [] })]) {
     alsoLook = f; await A.look();
     assert.deepEqual(A.agents(null), [a]);
-    assert.deepEqual(A.relays(), []);
+    assert.deepEqual(A.relays(), relays);
   }
 });

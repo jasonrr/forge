@@ -348,10 +348,11 @@ def test_end_reaps_the_child_it_waits_for(world, repo, monkeypatch):
 
 
 def test_a_launch_waits_for_the_registry_file(monkeypatch):
-    seen = iter([None, None, {"id": "x"}])
+    seen = iter([None, {"id": "x", "at": 90, "state": "idle"}, {"id": "x", "at": 99, "state": "gone"}, {"id": "x", "at": 101, "state": "idle"}])
     calls = []
     monkeypatch.setattr(relay, "ask", lambda *a, **k: {"ok": True})
     monkeypatch.setattr(relay, "registry", lambda id: calls.append(1) or next(seen))
     monkeypatch.setattr(serve, "sleep", lambda s: None)
-    assert serve.wait_socket("x", Stub()) is None
-    assert len(calls) == 3
+    monkeypatch.setattr(serve, "clock", lambda: 100)
+    assert serve.wait_socket("x", Stub(), 100) is None  # an old file (a Restart) and a gone file are not the new relay's
+    assert len(calls) == 4

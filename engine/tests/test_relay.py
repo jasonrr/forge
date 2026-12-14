@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import core, redact, relay, track
+from muster import core, relay, track
 
 FAKE = str(Path(__file__).with_name("fake_acp.py"))
 ARGV = [sys.executable, FAKE]
@@ -435,22 +435,13 @@ def test_a_failed_load_keeps_the_session_to_load_again(start):
     run.thread.join(5)
 
 
-def test_a_token_split_over_chunks_is_never_shown_whole():
-    token = "AKIAQYLPMN5HHHFPZAM2"
-    assert redact.secrets(token) != token and redact.secrets(token[:12]) == token[:12]
-
-    def chunk(text, kind="agent_message_chunk"):
-        return {"kind": "update", "update": {"sessionUpdate": kind, "content": {"type": "text", "text": text}}}
-
-    def joined(parts, kind="agent_message_chunk"):
-        return "".join(e["update"]["content"]["text"] for e in relay.shown(chunk(p, kind) for p in parts))
-
-    assert token not in joined(["key ", token[:12], token[12:], " end"])
-    assert "[redacted]" in joined(["key ", token[:12], token[12:], " end"])
-    assert joined(["one ", "two ", "three"]) == "one two three"
-    assert token not in joined([token[:12], token[12:]], "user_message_chunk")
-    other = [chunk(token[:12]), {"kind": "turn", "stop": "end_turn"}, chunk(token[12:])]
-    assert [e["update"]["content"]["text"] for e in relay.shown(other) if e["kind"] == "update"] == [token[:12], token[12:]]
+def test_an_answer_with_no_usable_option_id_is_refused_not_sent_as_cancelled():
+    r = relay.Relay("x", "fake", "/", [], None, ())
+    r.open["1-1"] = {"rpc": 1, "options": [("allow_once", None), ("reject_once", "n")], "tool": None}
+    for request in ({"allow": True}, {"choice": 0}):
+        answer = r.op_answer("1-1", request)
+        assert answer["ok"] is False and "no id" in answer["why"]
+    assert "1-1" in r.open and not r.events
 
 
 def test_cancel_answers_every_open_request_as_cancelled(start):

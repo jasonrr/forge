@@ -83,6 +83,21 @@ test("a request with several answers is a question: one form for each option tha
   assert.ok(pieces(s, { kind: "request-ended", request: "9-2", how: "elsewhere" }, place)[0].html.includes("Answered elsewhere"));
 });
 
+test("a request with no answer the person may pick draws the plain card with Deny only", () => {
+  for (const options of [[], [{ name: "Always", kind: "allow_always" }, { name: "Never", kind: "reject_always" }]]) {
+    const r = pieces(chatState(), { kind: "request", request: "9-1", tool: { title: "ls" }, options }, place)[0];
+    assert.deepEqual(forms(r.html).length, 1);
+    assert.ok(r.html.includes('name="answer" value="deny"') && !r.html.includes('value="allow"') && !r.html.includes("opts"), JSON.stringify(options));
+  }
+});
+
+test("an answer button wraps, has no fixed height, fills the card and keeps the hover highlight", () => {
+  const rule = (sel) => CHAT_CSS.split("\n").find((l) => l.startsWith(sel + "{")) ?? "";
+  const base = rule(".chat button.opt2");
+  assert.ok(base && /white-space:normal/.test(base) && !/nowrap/.test(base) && !/(^|[;{])height:(?!auto)/.test(base) && /width:100%/.test(base) && /text-align:start/.test(base) && /overflow-wrap:anywhere/.test(base));
+  assert.ok(/background:var\(--f6\)/.test(rule(".chat button.opt2:hover")));
+});
+
 test("a plain permission keeps its card, with or without options; an old event has none", () => {
   const s = chatState(), plain = [{ name: "Allow once", kind: "allow_once" }, { name: "Always", kind: "allow_always" }, { name: "Deny", kind: "reject_once" }];
   for (const options of [plain, undefined, [{ name: "Allow once", kind: "allow_once" }]]) {

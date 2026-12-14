@@ -54,15 +54,18 @@ def log_tail(id):
     return "; " + " | ".join(lines[-5:]) if lines else ""
 
 
-def wait_socket(id, proc):
-    """None when the relay's socket answers; else why not (and the spawned process group is ended on a timeout)."""
+def wait_socket(id, proc, began):
+    """None when the relay's socket answers and the relay has written its registry file since began (a Restart leaves the
+    old relay's file there); else why not (and the spawned process group is ended on a timeout)."""
     end = clock() + SOCKET_WAIT
     while True:
         if proc.poll() is not None:
             return f"the relay ended at once (exit {proc.returncode})" + log_tail(id)
         try:
-            if relay.ask(sock(id), {"op": "status"}, 1).get("ok") and relay.registry(id):  # the file is the relay's second write
-                return None
+            if relay.ask(sock(id), {"op": "status"}, 1).get("ok"):
+                entry = relay.registry(id) or {}
+                if entry.get("at", 0) >= began and entry.get("state") != "gone":
+                    return None
         except core.CommandError:
             pass
         if clock() >= end:
@@ -83,10 +86,11 @@ def launch(id, kind, cwd, load=None):
     argv = [*core.muster_cmd(), "relay", "run", "--id", id, "--kind", kind, "--cwd", cwd]
     if load:
         argv += ["--load", load]
+    began = clock()
     proc = spawn(argv, "relay-" + id)
     with children_lock:
         children.append(proc)
-    why = wait_socket(id, proc)
+    why = wait_socket(id, proc, began)
     return no(why) if why else {"ok": True, "id": id}
 
 
