@@ -398,6 +398,40 @@ def test_a_second_pull_request_of_the_worktree_is_released_after_the_first(ships
     assert "PR #5" in seen(card, "live", "cleanup")["text"]
 
 
+@pytest.mark.parametrize("gone", [False, True], ids=["worktree-stays", "worktree-gone"])
+def test_a_second_pull_request_takes_the_place_of_a_first_whose_release_was_refused(ships, gone):
+    """Issue #590: CI failed on PR #3's commit, and the agent fixes it with PR #5 from the same worktree."""
+    s, card = ships, ships["card"]
+    tap(builds(card)[0])
+    passes(s)
+    s["gh"].ci["c3"] = [deploy_run(conclusion="failure")]
+    asked(card, release.NOW)
+    passes(s)
+    assert s["gh"].branches["production"] == ["c0"]
+    [run] = status.snapshot()["runs"]
+    assert run["text"] == "⏸ PR #3 merged · held for later"
+    s["gh"].opens(5)
+    passes(s)
+    s["gh"].merge(5, "Change 5")
+    s["gh"].ci["c5"] = [deploy_run(n=2)]
+    if gone:
+        remove(s)
+    for _ in range(3):
+        passes(s)
+    assert [(c["number"], c["state"]) for c in release.load("o/r")["changes"]] == [(5, "asked")]
+    [req] = [r for r in decisions.open_requests() if r["kind"] == "question"]
+    assert req["run_card"] == card and "PR #5 is merged into main." in req["questions"][0]["text"]
+    assert "PR #5" in seen(card, "merged", "human")["text"]
+    asked(card, release.NOW)
+    passes(s, 0)
+    assert s["gh"].branches["production"][-1] == "c5"
+    assert "PR #5" in seen(card, "releasing", "engine")["text"]
+    s["gh"].runs["c5"] = [deploy_run()]
+    release.tick()
+    assert "PR #5" in seen(card, "live", "cleanup")["text"]
+    ends(s, gone)
+
+
 def test_a_release_outlives_a_worktree_that_went_with_a_second_pull_request_open(ships):
     s, card = ships, ships["card"]
     tap(builds(card)[0])

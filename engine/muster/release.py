@@ -282,11 +282,12 @@ def by_branch(repo, branch):
 def merged_own(card, run, rec):
     """The address of the merged pull request a Full access run waits to be enrolled for, or None. Its own reading of it
     (track.read_pr) decides, whoever merged it. A run has one change at a time: a second pull request from the same
-    worktree waits until the first one's release is settled, and then takes its place (discover)."""
+    worktree waits while the first is merged, asked about, deploying, or not live and not answered, and takes the place
+    (discover) of one that is settled or held. A held one with a saved decision is being released, so it stays."""
     pr, old = track.pr_of(card), next((c for c in rec["changes"] if c["card"] == card), None)
     if run.get("retired") or pr.get("state") != "merged":
         return None
-    if old and (old["number"] == pr.get("number") or old["state"] == "held" or owns(card)):
+    if old and (old["number"] == pr.get("number") or old["state"] == "held" and old["decision"] or owns(card)):
         return None
     return pr.get("url")
 
