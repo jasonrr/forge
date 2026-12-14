@@ -173,7 +173,7 @@ def dead_entry(id, repo, **kw):
 
 def test_restart_loads_the_old_session_and_ends_a_live_agent_group(world, repo):
     sleeper = subprocess.Popen(["sleep", "60"], start_new_session=True)
-    dead_entry("r1", repo, agent_pgid=sleeper.pid)
+    dead_entry("r1", repo, agent_pgid=sleeper.pid, at=time.time() + 2)
     assert relay.call({"op": "restart", "id": "r1"}) == {"ok": True, "id": "r1"}
     assert sleeper.wait(5) is not None
     argv = world.argvs[0]
@@ -259,3 +259,53 @@ def test_an_ended_child_is_reaped_at_the_next_request(world):
     time.sleep(0.3)
     relay.call({"op": "ping"})
     assert child.returncode is not None and child not in serve.children
+
+
+def test_two_starts_for_one_folder_at_once_give_one_relay(world, repo):
+    relay.call({"op": "ping"})
+    answers = []
+    threads = [threading.Thread(target=lambda: answers.append(relay.call({"op": "start", "kind": "claude", "cwd": repo})))
+               for _ in range(2)]
+    [t.start() for t in threads]
+    [t.join(15) for t in threads]
+    assert sum(a["ok"] for a in answers) == 1 and len(world.argvs) == 1
+    assert all("folder" in a["why"] for a in answers if not a["ok"])
+
+
+def test_restart_refuses_a_folder_another_relay_took(world, repo):
+    dead_entry("r4", repo)
+    id = started(repo)
+    assert relay.call({"op": "restart", "id": "r4"}) == {"ok": False, "why": f"a relay already runs in this folder: {id}"}
+
+
+def test_restart_leaves_a_group_that_started_after_the_file_was_written(world, repo):
+    sleeper = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    try:
+        dead_entry("r5", repo, agent_pgid=sleeper.pid, at=time.time() - 3600)
+        assert relay.call({"op": "restart", "id": "r5"})["ok"]
+        assert sleeper.poll() is None
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+
+
+def test_a_request_that_may_have_been_acted_on_is_not_sent_again(world, monkeypatch):
+    path = relay.sockets() / "serve.sock"
+    listener = socket.socket(socket.AF_UNIX)
+    listener.bind(str(path))
+    listener.listen(1)
+    try:
+        with pytest.raises(core.CommandError):
+            relay.call({"op": "send", "id": "x", "text": "hi"}, timeout=0.3)
+        assert world.server == []
+    finally:
+        listener.close()
+        path.unlink()
+
+
+def test_a_stale_socket_file_starts_the_server(world):
+    path = relay.sockets() / "serve.sock"
+    stale = socket.socket(socket.AF_UNIX)
+    stale.bind(str(path))
+    stale.close()
+    assert relay.call({"op": "ping"}) == {"ok": True}

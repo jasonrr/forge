@@ -88,14 +88,23 @@ def listing():
     return out
 
 
+class NoSocket(core.CommandError):
+    """The connect failed, so nothing was sent: the only failure a caller may answer by asking again."""
+
+
 def ask(path, request, timeout=10):
     """One request line to the socket at path, one answer line."""
     try:
         with socket.socket(socket.AF_UNIX) as conn:
             conn.settimeout(timeout)
-            conn.connect(str(path))
+            try:
+                conn.connect(str(path))
+            except (FileNotFoundError, ConnectionRefusedError) as error:
+                raise NoSocket(f"nothing listens at {path} ({error})") from error
             conn.sendall((json.dumps(request) + "\n").encode())
             line = conn.makefile("rb").readline()
+    except NoSocket:
+        raise
     except OSError as error:
         raise core.CommandError(f"the relay at {path} did not answer ({error})") from error
     try:
@@ -126,8 +135,8 @@ def call(request, timeout=10):
     path = sockets() / "serve.sock"
     try:
         return ask(path, request, timeout)
-    except core.CommandError:
-        serve.children.append(serve.spawn([*core.muster_cmd(), "serve"], "serve"))
+    except NoSocket:
+        serve.spawn([*core.muster_cmd(), "serve"], "serve")  # a lost answer is never asked again: it may have been acted on
     end = serve.clock() + 5
     while True:
         try:
@@ -620,12 +629,6 @@ def verb(args):
 def list_command(args):
     print(json.dumps({"relays": listing()}))
     return 0
-
-
-def serve_command(args):
-    from . import serve
-
-    return serve.serve()
 
 
 def main(args):

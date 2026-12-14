@@ -1,7 +1,9 @@
 """muster serve: the one process that starts relays and carries a client's request to one. Design:
 docs/decisions/2026-12-14-acp-relay.md. It keeps no state between requests: every fact is in the registry files."""
 
+import calendar
 import fcntl
+import hashlib
 import json
 import os
 import secrets
@@ -11,6 +13,7 @@ import signal
 import socket
 import socketserver
 import subprocess
+import threading
 import time
 
 from . import core, relay, track
@@ -20,9 +23,10 @@ which = shutil.which
 SOCKET_WAIT = 10  # seconds a new relay's socket may take to answer (the agent's own start is the relay's to time)
 END_WAIT = 5  # seconds a relay may take to go after `end`
 clock, sleep = time.time, time.sleep  # tests replace both
-PACKAGES = {"claude-agent-acp": "@agentclientprotocol/claude-agent-acp", "codex-acp": "@zed-industries/codex-acp",
+PACKAGES = {"claude-agent-acp": "@agentclientprotocol/claude-agent-acp", "codex-acp": "@agentclientprotocol/codex-acp",
             "pi-acp": "pi-acp"}
-children = []  # every Popen spawn made: polled at each request, so an ended relay leaves no zombie
+children = []  # every Popen launch made: polled at each request, so an ended relay leaves no zombie
+children_lock = threading.Lock()  # handler threads poll and launch appends
 current = None  # the running server, for a test to stop
 
 
@@ -75,7 +79,8 @@ def launch(id, kind, cwd, load=None):
     if load:
         argv += ["--load", load]
     proc = spawn(argv, "relay-" + id)
-    children.append(proc)
+    with children_lock:
+        children.append(proc)
     why = wait_socket(id, proc)
     return no(why) if why else {"ok": True, "id": id}
 
@@ -97,15 +102,51 @@ def check_folder(kind, cwd):
     return None
 
 
+def folder_busy(cwd, own=None):
+    for entry in relay.listing():
+        if entry.get("cwd") == cwd and entry.get("state") != "gone" and entry.get("id") != own:
+            return f"a relay already runs in this folder: {entry['id']}"
+    return None
+
+
+def locked(name, busy):
+    """Hold the lock file core.lock_path(name) without waiting; the refusal in words when someone else holds it."""
+    lock = os.open(core.lock_path(name), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(lock)
+        return None, no(busy)
+    return lock, None
+
+
 def start(request):
     kind, cwd = request.get("kind"), request.get("cwd")
     why = check_folder(kind, cwd)
     if why:
         return no(why)
-    for entry in relay.listing():
-        if entry.get("cwd") == cwd and entry.get("state") != "gone":
-            return no(f"a relay already runs in this folder: {entry['id']}")
-    return launch(secrets.token_hex(4), kind, cwd)
+    lock, refused = locked("relay-folder-" + hashlib.sha1(cwd.encode()).hexdigest()[:16],
+                           "a relay is being started in this folder")
+    if refused:
+        return refused
+    try:  # held across the check and the launch: a double tap never puts two agents in one worktree
+        why = folder_busy(cwd)
+        return no(why) if why else launch(secrets.token_hex(4), kind, cwd)
+    finally:
+        os.close(lock)
+
+
+def ours(pgid, at):
+    """Whether the process group can still be the relay's own adapter: its leader runs and started no later than the
+    registry file's last write (after a reboot the number may belong to another group)."""
+    if not isinstance(pgid, int) or pgid <= 1 or not isinstance(at, (int, float)):
+        return False
+    try:
+        os.kill(pgid, 0)
+        began = calendar.timegm(time.strptime(track.start_time(pgid), "%a %b %d %H:%M:%S %Y"))  # UTC: start_time sets TZ=UTC0
+    except (OSError, TypeError, ValueError):
+        return False
+    return began <= at + 1
 
 
 def restart(entry):
@@ -121,13 +162,22 @@ def restart(entry):
         why = check_folder(entry.get("kind"), entry.get("cwd"))
         if why:
             return no(why)
-        pgid = entry.get("agent_pgid")
-        if isinstance(pgid, int) and pgid > 1:
-            try:
-                os.killpg(pgid, signal.SIGTERM)
-            except (ProcessLookupError, PermissionError):
-                pass
-        return launch(entry["id"], entry["kind"], entry["cwd"], entry.get("session"))
+        folder, refused = locked("relay-folder-" + hashlib.sha1(entry["cwd"].encode()).hexdigest()[:16],
+                                 "a relay is being started in this folder")
+        if refused:
+            return refused
+        try:
+            why = folder_busy(entry["cwd"], entry["id"])
+            if why:
+                return no(why)
+            if ours(entry.get("agent_pgid"), entry.get("at")):
+                try:
+                    os.killpg(entry["agent_pgid"], signal.SIGTERM)
+                except (ProcessLookupError, PermissionError):
+                    pass
+            return launch(entry["id"], entry["kind"], entry["cwd"], entry.get("session"))
+        finally:
+            os.close(folder)
     finally:
         os.close(lock)
 
@@ -173,7 +223,8 @@ def pipe(client, id, request):
 
 class Handler(socketserver.StreamRequestHandler):
     def handle(self):
-        children[:] = [p for p in children if p.poll() is None]
+        with children_lock:
+            children[:] = [p for p in children if p.poll() is None]
         try:
             self.connection.settimeout(relay.REQUEST_WAIT)
             request = json.loads(self.rfile.readline(1 << 20))
