@@ -5,7 +5,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { askKey, chip, lead, kind, planTasks, tracks, trackState, tabStep, EMPTY, agentsOn, takenIssues, isAgentIssue, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, rowAction, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, pausable, draftStep, backlogCells, BACKLOG_FILTERS, backlogPass, toastOf } from "./model.js";
+import { askKey, chip, lead, kind, planTasks, tracks, trackState, tabStep, EMPTY, agentsOn, takenIssues, isAgentIssue, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, rowAction, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, pausable, draftStep, backlogCells, BACKLOG_FILTERS, backlogPass, toastOf, rowCard, HOME_GROUPS } from "./model.js";
 import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
 import { RAIL, TOAST_MS } from "./design.js";
 import { RADIUS, TEXT, tokens, Tone, Segments, toneColor, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio, Toast } from "./ui.js";
@@ -646,6 +646,20 @@ export default class Forge extends View {
       const el = h_flex().id(`r-${r.key}`).px(8).gap(10).min_w(0).flex_none().items_center().rounded(RADIUS.md).cursor_pointer()
         .bg(on ? k.selected : NONE).hover((s) => s.bg(on ? k.selected : k.accent))
         .on_click((_e, cx) => { this.cur = r.key; cx.notify(); if (r.jump) r.jump(); });
+      const card = r.lane === "needs" || r.lane === "flight" ? rowCard({ key: r.lane }, r) : null; // the same card web Home draws; backlog and done rows stay rows
+      if (card) return h_flex().id(`r-${r.key}`).p(12).gap(10).min_w(0).flex_none().items_center().rounded(RADIUS.lg).cursor_pointer().border(1)
+        .border_color(card.tone === "you" ? alpha(k.warning, "73") : k.border)
+        .bg(on ? k.selected : NONE).hover((s) => s.bg(on ? k.selected : k.accent))
+        .on_click((_e, cx) => { this.cur = r.key; cx.notify(); if (r.jump) r.jump(); })
+        .child(v_flex().flex_1().min_w(0).gap(4)
+          .child(Tone(card.tone, card.label))
+          .child(div().min_w(0).truncate().font_medium().child(card.title))
+          .when(card.text, (e) => e.child(div().min_w(0).truncate().text_size(TEXT.sm).text_color(k.mutedFg).child(card.text)))
+          .when(card.facts.length, (e) => e.child(h_flex().min_w(0).gap(10).items_center().text_size(TEXT.xs).text_color(k.mutedFg)
+            .children(card.facts.map((f) => h_flex().flex_none().gap(4).items_center().text_color(f.tone ? toneColor(f.tone) : k.mutedFg)
+              .when(f.progress, (x) => x.child(div().w(48).child(Segments(f.progress.done, f.progress.total))))
+              .child(f.text))))))
+        .child(actions);
       return r.dense
         ? el.h(30)
           .child(div().w(48).flex_none().child(Mono(r.ref ?? "")))
@@ -663,13 +677,22 @@ export default class Forge extends View {
     const kids = [], at = {}; // the scroll area's direct children, and each row's index among them (scroll_to_item counts direct children)
     const said = this.ask.said, saidRow = said && order.find((r) => r.run?.card === said.card); // order holds exactly the rows drawn below
     if (said && !saidRow && !order.some((r) => r.key === this.ask.open)) kids.push(this.askSaid()); // the run left the lists: its line still shows, but never beside another run's open block (Escape closes it)
-    for (const l of lanes) {
+    const shown = [...lanes]; // the loader leaves an empty In progress or Done lane out; Home draws it, to say what to do (EMPTY)
+    if (this.core.loaded) for (const [key, title] of HOME_GROUPS) if ((key === "flight" || key === "done") && !shown.some((l) => l.key === key)) {
+      const ORDER = ["needs", "flight", "planned", "backlog", "done"], at = shown.findIndex((l) => ORDER.indexOf(l.key) > ORDER.indexOf(key));
+      shown.splice(at < 0 ? shown.length : at, 0, { key, title, count: 0, rows: [] });
+    }
+    for (const l of shown) {
       const folded = l.key === "done" && !this.doneOpen;
       const title = l.key === "backlog" && this.core.repos.length > 1 ? h_flex().min_w(0).gap(2).items_center().child(div().flex_none().child("Backlog ·")).child(this.repoMenu(l.here)) : div().min_w(0).truncate().child(l.title); // an element, so a long "Backlog · repo @ machine" truncates instead of wrapping (SectionHeader's own text cannot shrink)
       if (l.key === "done") kids.push(SectionHeader(title, { count: l.count, id: "lane-done", action: Icon(folded ? "chevron-right" : "chevron-down", { size: 14, color: k.dim }) }).mt(10).min_w(0).flex_none().cursor_pointer().on_click((_e, cx) => { this.doneOpen = !this.doneOpen; cx.notify(); }));
       else kids.push(SectionHeader(title, { count: l.key === "backlog" && l.loading ? undefined : l.count, action: l.key === "backlog" ? Button("h-bo", { label: "Open backlog", size: "sm", variant: "ghost", onClick: () => openBacklog(l.here) }) : undefined }).mt(10).min_w(0).flex_none());
-      if (l.key === "needs" && !l.rows.length) kids.push(note(!this.core.loaded ? "Loading…" : errs.length ? `Can't tell: ${errs[0]}` : "All clear. Nothing is waiting on you.")); // a failed fetch is never "all clear"
-      if (l.key !== "needs" && l.key !== "backlog" && !l.rows.length) kids.push(note("Nothing loaded. A source failed, see the warning above.")); // only drawn when errs is non-empty (homeView)
+      if (l.key === "needs" && !l.rows.length) kids.push(note(!this.core.loaded ? "Loading…" : errs.length ? `Can't tell: ${errs[0]}` : EMPTY.needs)); // a failed fetch is never "all clear"
+      if (l.key !== "needs" && l.key !== "backlog" && !l.rows.length && errs.length) kids.push(note("Nothing loaded. A source failed, see the warning above."));
+      else if (!errs.length && !l.rows.length && this.core.loaded && !folded && l.key === "done") kids.push(note(EMPTY.done));
+      else if (!errs.length && !l.rows.length && this.core.loaded && l.key === "flight") kids.push(v_flex().id("empty-flight").p(12).gap(4).rounded(RADIUS.lg).border(1).border_color(k.border)
+        .child(div().font_medium().child(EMPTY.flightTitle)).child(div().min_w(0).text_size(TEXT.sm).text_color(k.mutedFg).child(EMPTY.flightText))
+        .child(div().child(Button("empty-start", { label: "Start work", icon: "plus", size: "sm", onClick: () => this.openStart(null, null, null) }))));
       if (l.key === "backlog" && l.loading) kids.push(this.core.hereErr ? note(this.core.hereErr) : v_flex().px(8).py(4).gap(8).child(Skeleton({ h: 14 })).child(Skeleton({ h: 14, w: 320 })));
       if (l.key === "backlog" && !l.loading && !l.rows.length) kids.push(note("No open issues."));
       if (!folded) for (const r of l.rows) { at[r.key] = kids.length; kids.push(rowEl(r));
