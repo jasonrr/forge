@@ -147,3 +147,12 @@ test("two changed events during one slow fetch give two fetches, never three", a
   release(); await tick(); await tick(); await tick();
   assert.equal(p.fetches.length, 2);
 });
+
+test("typing that begins during the fetch holds the swap and shows the pill", async () => {
+  const f = el({ value: "" }); let p;
+  p = page({ fields: [f], respond: async () => { p.doc.activeElement = f; return { ok: true, url: "http://h/track?x=1", text: async () => "<html>" }; } });
+  await changed(p); await tick(); await tick();
+  assert.equal(p.fetches.length, 1);
+  assert.equal(p.main.innerHTML, "old");
+  assert.equal(p.newdata.hidden, false);
+});

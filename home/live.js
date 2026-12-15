@@ -8,11 +8,12 @@ if (tag && typeof EventSource !== "undefined") {
   const busy = () => !!document.querySelector("details.reply[open]") || [...document.querySelectorAll("input, textarea")].some((f) =>
     f === document.activeElement || (f.value && !["hidden", "radio", "checkbox", "submit"].includes(f.type) && !f.hasAttribute("hidden")));
   const SCROLLERS = ".tpane, .twork, [data-scroll]";
-  const once = async () => {
+  const once = async (force) => {
     const url = new URL(location.href);
     url.searchParams.set("auto", "1");
     const response = await fetch(url, { headers: { accept: "text/html" } });
     if (!response.ok || new URL(response.url).pathname !== location.pathname) return location.reload(); // a redirect: the track is gone
+    if (!force && busy()) { newdata.hidden = false; return; } // typing began during the fetch: hold, as on changed
     const fresh = new DOMParser().parseFromString(await response.text(), "text/html");
     const pairs = (new URLSearchParams(location.search).get("tab") === "chat" ? ["aside.rail", "nav.tabs"] : ["main"]).map((s) => [document.querySelector(s), fresh.querySelector(s)]);
     if (pairs.some(([a, b]) => !a || !b)) return location.reload();
@@ -29,16 +30,16 @@ if (tag && typeof EventSource !== "undefined") {
     newdata.hidden = true;
   };
   let swapping = false, more = false;
-  const swap = async () => {
+  const swap = async (force = false) => { // force: the person asked for it (the pill)
     if (swapping) { more = true; return; } // one more after this one, however many came
     swapping = true;
     try {
-      do { more = false; await once(); } while (more);
+      do { more = false; await once(force); } while (more);
     } catch { location.reload(); } finally { swapping = false; }
   };
   es.addEventListener("changed", () => { if (busy()) newdata.hidden = false; else swap(); });
   newdata.addEventListener("click", () => {
     if (document.querySelector("[data-keep]") && !confirm("Your text is not saved. Load the new data and lose it?")) return;
-    swap();
+    swap(true);
   });
 }
