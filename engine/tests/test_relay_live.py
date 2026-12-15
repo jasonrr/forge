@@ -101,17 +101,14 @@ def worktree(tmp_path):
 REPLAYED = ("agent_message_chunk", "user_message_chunk")
 BAD_KEY = {"claude": "ANTHROPIC_API_KEY", "codex": "OPENAI_API_KEY"}  # the keys relay.STRIP removes
 # Read at import, before conftest's sandbox points CODEX_HOME at a folder that does not exist: codex-acp then exits 1.
-OPERATOR_CODEX_HOME = os.environ.get("CODEX_HOME")
+REAL_CODEX_HOME = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")  # as in test_kinds_live.py
 
 
 def run_kind(kind, worktree, monkeypatch):
     if shutil.which(relay.ADAPTERS[kind][0]) is None:
         pytest.skip(f"{relay.ADAPTERS[kind][0]} is not installed")
     if kind == "codex":  # the adapters' own login, as for Claude's ~/.claude (issue #601)
-        if OPERATOR_CODEX_HOME:
-            monkeypatch.setenv("CODEX_HOME", OPERATOR_CODEX_HOME)
-        else:
-            monkeypatch.delenv("CODEX_HOME")
+        monkeypatch.setenv("CODEX_HOME", REAL_CODEX_HOME)
     if kind in BAD_KEY:
         monkeypatch.setenv(BAD_KEY[kind], "bad")
     env_file = worktree / "relay-env.txt"
