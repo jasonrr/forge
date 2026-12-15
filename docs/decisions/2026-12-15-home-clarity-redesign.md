@@ -67,3 +67,4 @@ None. Jason approved the design from the pictures on 2026-12-15.
 - T12 commit 4c035cc6 — deviation: new icons/x.svg; row-action and answer-block tests read toasts through lastToast; Escape closes a toast only in Home; the toast position in Herdr is not seen yet — not fixed: none
 - T13 commit ca5f4dff — deviation: main.js imports HOME_GROUPS to put back the empty lanes; cards not seen in a real Herdr window yet — not fixed: none
 - T14 commit 06e0c7db — deviation: none (no stale find=1 or one-script sentence was left to remove) — not fixed: none
+- review commit fe56fbde — deviation: native Backlog's Yours needs a known login; configure asks "Set the release code?" when only the code changed and says why a short code is refused — not fixed: https://github.com/jasonrr/forge/issues/628 https://github.com/jasonrr/forge/issues/629
