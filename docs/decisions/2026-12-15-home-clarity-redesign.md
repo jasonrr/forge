@@ -60,3 +60,4 @@ None. Jason approved the design from the pictures on 2026-12-15.
 - T6 commit 55a4f129 — deviation: chat test compares the event by JSON (vm objects fail deepEqual); /home.js is tested through the app function; the Start toast shows only on the pick-a-repo window — not fixed: none
 - T7 commit 3bcded70 — deviation: none in behaviour (cssVars and TONE_LABEL come from design.js); no browser screenshot yet, checked at the end — not fixed: none
 - T8 commit 4729eef3 — deviation: empty In progress and Done lanes are added back in page.js (withEmpty: load.js leaves them out); the reload is home.js's timer with the meta tag in <noscript> (removing the tag does not cancel a planned reload) — not fixed: none
+- T9 commit ff4fd690 — deviation: server.test.js tool-call ids changed t-2 to g-1 (same fault, outside the file list); .hint hides on touch screens too; .jump overlays the log with explicit grid placement (review p2: it was off the screen) — not fixed: none
