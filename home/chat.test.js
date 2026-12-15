@@ -6,13 +6,15 @@ import { readFileSync } from "node:fs";
 const SRC = readFileSync(new URL("./chat.js", import.meta.url), "utf8");
 
 // A small page: elements by id; innerHTML on a created div makes firstElementChild from the id in the html; append adds 100 to the page's height.
-const page = ({ top = 0, height = 1000, client = 500, toasts = false } = {}) => {
+const page = ({ top = 0, height = 1000, client = 500, toasts = false, extra = {}, log = false } = {}) => {
   const byId = new Map(), listeners = {}, sc = { scrollTop: top, scrollHeight: height, clientHeight: client };
+  const keys = [];
   const el = (id, html = "") => ({ id, outerHTML: html, hidden: false, textContent: "", value: "", children: [],
     append(c) { this.children.push(c); byId.set(c.id, c); sc.scrollHeight += 100; },
     remove() { byId.delete(this.id); } });
   for (const id of ["chat", "queued", "latest", "reconnecting", "said"]) byId.set(id, el(id));
-  const document = { scrollingElement: sc, getElementById: (id) => byId.get(id) ?? null,
+  if (log) byId.set("log", Object.assign(el("log"), sc, { scrollTop: top }));
+  const document = { scrollingElement: sc, querySelectorAll: () => keys, getElementById: (id) => byId.get(id) ?? null,
     createElement: () => ({ set innerHTML(h) { this.firstElementChild = el(/id="([^"]*)"/.exec(h)[1], h); } }),
     addEventListener: (t, fn) => { listeners[t] = fn; } };
   const events = [];
@@ -22,9 +24,9 @@ const page = ({ top = 0, height = 1000, client = 500, toasts = false } = {}) => 
   const fetch = async (url, init) => { posts.push([url, init]); return { json: async () => fetch.answer }; };
   fetch.answer = { ok: true };
   function FormData(f) { return f.fields; }
-  vm.runInNewContext(SRC, { document, EventSource, location: { search: "?repo=%2Fr&path=%2Fw&tab=chat", reload: () => { reloads.n++; } }, fetch, FormData, URLSearchParams, ...(toasts ? { CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } } } : {}) });
+  vm.runInNewContext(SRC, { document, ...extra, EventSource, location: { search: "?repo=%2Fr&path=%2Fw&tab=chat", reload: () => { reloads.n++; } }, fetch, FormData, URLSearchParams, ...(toasts ? { CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } } } : {}) });
   const es = sources[0], send = (p) => es.on.piece({ data: JSON.stringify(p) });
-  return { byId, sc, es, send, listeners, posts, fetch, reloads, events };
+  return { keys, byId, sc, es, send, listeners, posts, fetch, reloads, events };
 };
 
 test("it opens the stream on the page's own query", () => {
@@ -128,4 +130,64 @@ test("a Restart that worked loads the page again; one that failed, or another fo
   p.fetch.answer = { ok: true };
   await submit("http://h/chat/restart");
   assert.equal(p.reloads.n, 1);
+});
+
+test("the log box scrolls when it exists", () => {
+  const p = page({ log: true, top: 500, height: 1000, client: 500 });
+  const log = p.byId.get("log");
+  p.send({ id: "m-1", html: '<div id="m-1">x</div>' });
+  assert.equal(log.scrollTop, log.scrollHeight);
+  assert.equal(p.sc.scrollTop, 500);
+});
+
+const key = (p, o) => {
+  const sent = { n: 0 }, box = { tagName: "TEXTAREA", value: "hi", form: { requestSubmit: () => sent.n++ } };
+  let prevented = 0;
+  const ev = { key: "Enter", shiftKey: false, metaKey: false, ctrlKey: false, isComposing: false, target: box, preventDefault: () => prevented++, ...o };
+  Object.assign(box, o.box);
+  p.listeners.keydown(ev);
+  return { sent: sent.n, prevented };
+};
+const store = (v) => { const m = new Map(v ? [["forge.send", v]] : []); return { getItem: (k) => m.get(k) ?? null, setItem: (k, x) => m.set(k, x), m }; };
+
+test("Enter sends in enter mode, Shift Enter does not, and an empty box never sends", () => {
+  const p = page({ extra: { localStorage: store(), matchMedia: () => ({ matches: false }) } });
+  assert.deepEqual(key(p, {}), { sent: 1, prevented: 1 });
+  assert.deepEqual(key(p, { shiftKey: true }), { sent: 0, prevented: 0 });
+  assert.deepEqual(key(p, { isComposing: true }), { sent: 0, prevented: 0 });
+  assert.equal(key(p, { box: { value: "  \n " } }).sent, 0);
+  assert.equal(key(p, { key: "a" }).sent, 0);
+});
+
+test("in mod mode only Cmd or Ctrl Enter sends; a coarse pointer never sends", () => {
+  const p = page({ extra: { localStorage: store("mod"), matchMedia: () => ({ matches: false }) } });
+  assert.equal(key(p, {}).sent, 0);
+  assert.equal(key(p, { metaKey: true }).sent, 1);
+  assert.equal(key(p, { ctrlKey: true }).sent, 1);
+  const c = page({ extra: { localStorage: store(), matchMedia: () => ({ matches: true }) } });
+  assert.equal(key(c, {}).sent, 0);
+  assert.equal(key(page(), {}).sent, 1);
+});
+
+test("a click on a key button stores the mode and sets aria-pressed on both; the stored mode is read at start", () => {
+  const ls = store("mod"), mk = (m) => ({ dataset: { send: m }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, closest() { return this; } });
+  const enter = mk("enter"), mod = mk("mod");
+  const p = page({ extra: { localStorage: ls, matchMedia: () => ({ matches: false }) } });
+  p.keys.push(enter, mod);
+  p.listeners.click({ target: enter });
+  assert.equal(ls.m.get("forge.send"), "enter");
+  assert.deepEqual([enter.attrs["aria-pressed"], mod.attrs["aria-pressed"]], ["true", "false"]);
+  p.listeners.click({ target: { closest: () => null } });
+  assert.equal(key(p, {}).sent, 1);
+  p.listeners.click({ target: mod });
+  assert.equal(ls.m.get("forge.send"), "mod");
+  assert.equal(key(p, {}).sent, 0);
+});
+
+test("a redrawn group stays open", () => {
+  const p = page();
+  const old = { id: "g-1", open: true, set outerHTML(h) { p.byId.set("g-1", { id: "g-1", open: false, outerHTML: h }); } };
+  p.byId.set("g-1", old);
+  p.send({ id: "g-1", html: '<details id="g-1">x</details>' });
+  assert.equal(p.byId.get("g-1").open, true);
 });

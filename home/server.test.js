@@ -412,12 +412,12 @@ test("a piece of an id is sent at once, a quick second one is held, only the new
   await wait(30);
   const got = dataOf(c.texts());
   // m-1 "A" at once; B and C held (C kept); the tool is another id: the held m-1 goes first, then the tool; its update is held until 100 ms
-  assert.deepEqual(got.map((p) => p.id), ["m-1", "m-1", "t-2"]);
+  assert.deepEqual(got.map((p) => p.id), ["m-1", "m-1", "g-1"]);
   assert.ok(got[1].html.includes("ABC"));
   await wait(150);
   const all = dataOf(c.texts());
   assert.equal(all.length, 4);
-  assert.equal(all[3].id, "t-2");
+  assert.equal(all[3].id, "g-1");
   assert.ok(all[3].html.includes("completed"));
   c.close();
 });
