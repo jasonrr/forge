@@ -91,3 +91,4 @@ None!
 - T3 commit 815c2eb4 — deviation: none — not fixed: none
 - T4 commit 19ebad63 — deviation: none — not fixed: none
 - T5 commit 334c31c3 — deviation: none — not fixed: none
+- T6 commit 64f4074f — deviation: none — not fixed: none
