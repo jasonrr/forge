@@ -39,15 +39,47 @@ test("a thought is a closed details and a plan lists each status", () => {
   for (const x of ["Make it", "in_progress", "List it", "pending"]) assert.ok(p.includes(x), x);
 });
 
-test("a tool call and its update are one piece with a counted id, and nothing from the event is raw", () => {
+test("a tool call and its update are one piece with a counted group id, and nothing from the event is raw", () => {
   const s = chatState(), id = 'x" onload="y';
   const a = pieces(s, upd({ sessionUpdate: "tool_call", toolCallId: id, title: "touch x", kind: "execute", status: "pending" }), place)[0];
   const b = pieces(s, upd({ sessionUpdate: "tool_call_update", toolCallId: id, status: "<b>" }), place)[0];
   assert.equal(a.id, b.id);
-  assert.match(a.id, /^t-\d+$/);
+  assert.match(a.id, /^g-\d+$/);
   assert.ok(b.html.includes("touch x") && b.html.includes("&lt;b&gt;") && !b.html.includes("<b>") && !b.html.includes("onload"));
   const c = pieces(s, upd({ sessionUpdate: "tool_call", toolCallId: "z", title: "t", kind: 'x" y', status: "completed" }), place)[0].html;
   assert.ok(!c.includes('x" y') && c.includes("completed"));
+});
+
+const tool = (id, title, status = "pending", sessionUpdate = "tool_call") => upd({ sessionUpdate, toolCallId: id, title, status });
+test("tool calls in a row are one folded group; a message ends it; an update goes back to its own group", () => {
+  const s = chatState();
+  const a = pieces(s, tool("a", "ls"), place)[0], b = pieces(s, tool("b", "cat x"), place)[0];
+  assert.equal(a.id, "g-1");
+  assert.equal(b.id, "g-1");
+  assert.match(b.html, /^<details class="tools live" id="g-1">/);
+  assert.ok(!/<details[^>]* open/.test(b.html));
+  assert.ok(b.html.includes("<summary>Running cat x") || b.html.includes("<summary>Running ls"));
+  const done = (id, title) => pieces(s, tool(id, title, "completed", "tool_call_update"), place)[0];
+  done("a", "ls");
+  const d2 = done("b", "cat x");
+  assert.ok(!d2.html.includes("live") && d2.html.includes("<summary>2 tool calls") && d2.html.includes("ls, cat x"));
+  assert.equal((d2.html.match(/class="trow/g) || []).length, 2);
+  assert.ok(d2.html.includes("completed"));
+  pieces(s, chunk("said"), place);
+  assert.equal(pieces(s, tool("c", "rm"), place)[0].id, "g-2");
+  assert.equal(pieces(s, tool("a", "ls", "failed", "tool_call_update"), place)[0].id, "g-1");
+  assert.ok(!feed(chatState(), [tool("z", "t")]).some((p) => /^t-/.test(p.id)));
+});
+
+test("usage, session info and commands between tool calls do not split a group", () => {
+  const s = chatState();
+  pieces(s, tool("a", "ls", "completed"), place);
+  pieces(s, upd({ sessionUpdate: "usage_update", used: 1, size: 10 }), place);
+  pieces(s, upd({ sessionUpdate: "session_info_update", model: "m" }), place);
+  pieces(s, upd({ sessionUpdate: "available_commands_update", availableCommands: [] }), place);
+  const p = pieces(s, tool("b", "pwd", "completed"), place)[0];
+  assert.equal(p.id, "g-1");
+  assert.ok(p.html.includes("2 tool calls"));
 });
 
 const forms = (html) => [...html.matchAll(/<form[^>]*>/g)].map((m) => m[0]);
@@ -215,8 +247,21 @@ test("a receipt's how is a fixed check, not a property lookup", () => {
 });
 
 test("CHAT_CSS declares each selector once, and holds no rule of an unused piece", () => {
-  const sels = [...CHAT_CSS.replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*\}/g, "").matchAll(/(?:^|\})([^{}@]+)\{/g)].map((m) => m[1].trim());
+  const sels = [...CHAT_CSS.replace("@scope (.chatbox) {\n", "").replace(/\}\s*$/, "").replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*\}/g, "").matchAll(/(?:^|\})([^{}@]+)\{/g)].map((m) => m[1].trim());
   assert.equal(sels.length, new Set(sels).size, sels.filter((x, i) => sels.indexOf(x) !== i).join(" | "));
   for (const dead of [".diff", ".dl", ".term", ".blk", ".quota", ".bar4", ".subag", ".cap2", ".grid2"]) assert.ok(!CHAT_CSS.includes(dead), dead);
   assert.ok(CHAT_CSS.includes(".jump"));
+  assert.ok(CHAT_CSS.includes(".clog{grid-area:1/1;"), ".clog is placed in row 1 explicitly");
+  assert.ok(CHAT_CSS.includes(".compose{grid-row:2;"), ".compose is placed in row 2 explicitly");
+});
+
+test("the tab: the log scrolls in its own box, with an empty invite, the key switch and a scoped stylesheet", () => {
+  const h = chatTab({ place, relay: { id: "a", state: "idle", why: null, kind: "claude", cwd: "/w" } });
+  assert.ok(h.includes('<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>No message yet</h3><p>Tell claude what to do on this track.</p></div><div id="chat" class="chat"></div></div>'));
+  assert.ok(h.includes('<button type="button" class="keys" id="keys" data-send-toggle title="Change the key that sends"><span data-k="enter"><kbd>Enter</kbd> sends</span><span data-k="mod" hidden>'), "one toggle, one choice shown");
+  assert.ok(h.includes("<kbd>Shift</kbd> <kbd>Enter</kbd> new line") && !h.includes("Enter sends</button>"));
+  assert.ok(/<div class="keyrow">.*<span class="mono" id="meta">claude<\/span><button class="round" title="Send">/s.test(h), "hint left, agent and send right in one row");
+  assert.ok(!CHAT_CSS.includes(".shell .acts"));
+  assert.ok(CHAT_CSS.includes("@scope (.chatbox) {") && /^:root\{/.test(CHAT_CSS) && !CHAT_CSS.includes("position:sticky;bottom:0"));
+  assert.ok(CHAT_CSS.includes("field-sizing:content") && CHAT_CSS.includes("#nomsg:has(+ .chat:not(:empty)){display:none}"));
 });

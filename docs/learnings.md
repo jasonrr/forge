@@ -1057,6 +1057,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A test that waits for a state that lasts only milliseconds (`wait_state(id, "working")` on a turn that ends at once) fails on a busy machine → wait on the event that ends it (`events(run, turn_done)`), not on a state seen by polling.
 
+## home-clarity-redesign (PR #626, 2026-12-15)
+- A plan that gives a call with units (`age(sec, now / 1000)`) without reading the callee → the coder must check the real signature; `age` takes `now` in ms. And a plan field that needs data the listed options do not carry (`plan.current` needs task titles) → add the input to the interface in the plan.
+- A plan that holds back a reload by removing the `meta[http-equiv=refresh]` element → the browser keeps the reload it already planned; put the tag in `<noscript>` and let the page script run the reload (home/home.js `refreshPlan`).
+- A task's Verify command that runs only some of the folder's test files (task 11 left out `row-action.test.js`) → a broken old test slips past the task; run `node --test herdr/mods/forge/*.test.js home/*.test.js` after any change to `main.js`.
+- Coders and reviewers that read only strings never see layout → a browser screenshot from a seeded server (createApp + fakeCore, headless Chrome with `--virtual-time-budget`) found a centred chat composer, a doubled empty lane and an off-screen button that every test passed.
 ## install-script (PR #621, 2026-12-15)
 
 - A check that parses a command's JSON through a run that joins stdout and stderr (`Machine.run`) fails when the tool also writes to stderr (`omp auth export` does, ~17 KB) → parse only the leading JSON value, and prove each JSON check once against the real command with `--check`.

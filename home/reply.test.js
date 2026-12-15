@@ -40,7 +40,7 @@ test("a failing command shows as a failure", async () => {
   const { app } = setup({}, (cmd) => (cmd === "muster" ? { code: 1, stderr: "no pane" } : {}));
   await app(POST("/reply", "card=f1&text=hi"));
   const b = (await app(rq())).body;
-  assert.ok(b.includes('<p class="said bad">no pane</p>'));
+  assert.ok(b.includes('class="toast t-stop"') && b.includes('data-sticky="1"') && b.includes("no pane"));
 });
 
 test("an empty text runs nothing", async () => {

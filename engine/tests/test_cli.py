@@ -22,6 +22,7 @@ def parse(argv):
     "argv",
     [
         ["tick", "--dry-run"],
+        ["release-code", "check"],
         ["recover", "c1", "--adopt"],
         ["hook", "notification"],
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--brief", "b"],
@@ -91,7 +92,7 @@ WIRED = {"tick": "intake.tick", "recover": "intake.recover", "launch": "adhoc.la
          "hook": "events.hook", "cleanup": "cleanup.cleanup", "open": "cleanup.open_workspace",
          "recommend": "decisions.recommend",
          "decisions": "inbox.main", "card": "inbox.card_cmd", "archive": "inbox.archive",
-         "activated": "decisions.activated", "plan": "pipeline.check",
+         "activated": "decisions.activated", "plan": "pipeline.check", "release-code": "release_code.check",
          "status": "status.main", "track": "track.track", "reply": "track.reply",
          "relay": "relay.main", "serve": "serve.serve"}
 

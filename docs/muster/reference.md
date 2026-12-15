@@ -20,6 +20,7 @@ You run few of these by hand. Your timer runs `tick`, `cleanup` and `flush`; the
 
 | Command | Run by | What it does |
 |---|---|---|
+| `muster release-code check` | web Home | Reads a code on stdin and checks it against the release code `muster configure` set. Exit 0 it matches, 1 it does not, 2 none is set (or stdin is a terminal), 3 the check itself failed. |
 | `muster serve` | started by the first `muster relay` command that needs it, or by you | The one engine process that stays up: it starts, restarts and ends relays and carries a client's `watch`, `send`, `answer`, `cancel` and `unqueue` to one. It keeps no state between requests: every fact is in the registry files, so a restart of it loses nothing. |
 | `muster relay start --kind claude\|codex\|pi\|omp --cwd <dir>` | Home, you | Starts a relay (an ACP agent with no terminal) in a folder and prints its id. Refused when a relay already runs in the same git worktree, in any of its folders. |
 | `muster relay list [--json]` | Home | Prints every relay from its registry file as JSON; wakes no process. |

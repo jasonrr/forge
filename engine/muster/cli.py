@@ -18,6 +18,7 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "archive": ("inbox", "archive"),
     "activated": ("decisions", "activated"),
     "plan": ("pipeline", "check"),
+    "release-code": ("release_code", "check"),
     "status": ("status", "main"),
     "track": ("track", "track"),
     "reply": ("track", "reply"),
@@ -129,6 +130,9 @@ def setup(parser):
     p = plan.add_parser("check", help="exit 0 when `launch --plan` would accept the file, 1 with the reason when not")
     p.add_argument("file")
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("release-code", help="the release code web Home asks for")
+    code = p.add_subparsers(dest="release_code_command", required=True)
+    code.add_parser("check", help="read a code on stdin: exit 0 when it matches, 1 when not, 2 when none is set, 3 on a failure")
     sub.add_parser("status", help="every live run and what waits on a person, as one JSON object").add_argument(
         "--json", action="store_true")
     sub.add_parser("archive", help="end a run for good: a Sandboxed run moves to gone and its sessions close").add_argument("card")
@@ -152,6 +156,10 @@ def standalone(argv=None):
         from . import configure
 
         return configure.main(args)
+    if args.muster_command == "release-code":  # also before load_file: no config.toml needed
+        from . import release_code
+
+        return release_code.check(args)
     return main(args)
 
 

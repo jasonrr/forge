@@ -1,15 +1,16 @@
 // The Chat tab's one script: the event stream draws the chat, and the chat's forms are sent without leaving the page. Without it every form still works as a plain form.
 const chat = document.getElementById("chat"), queued = document.getElementById("queued"), latest = document.getElementById("latest");
-const reconnecting = document.getElementById("reconnecting"), said = document.getElementById("said"), page = document.scrollingElement;
+const reconnecting = document.getElementById("reconnecting"), said = document.getElementById("said");
+const page = () => document.getElementById("log") ?? document.scrollingElement;
 
-const atBottom = () => page.scrollHeight - page.scrollTop - page.clientHeight < 40;
-const toBottom = () => { page.scrollTop = page.scrollHeight; latest.hidden = true; };
+const atBottom = () => { const p = page(); return p.scrollHeight - p.scrollTop - p.clientHeight < 40; };
+const toBottom = () => { const p = page(); p.scrollTop = p.scrollHeight; latest.hidden = true; };
 
 // A known id replaces its element, empty html removes it, a new id goes at the end of #chat (a queued message, "q-", at the end of #queued).
 function draw({ id, html }) {
   const old = document.getElementById(id);
   if (html === "") { if (old) old.remove(); return; }
-  if (old) { old.outerHTML = html; return; }
+  if (old) { const open = old.open === true; old.outerHTML = html; if (open) document.getElementById(id).open = true; return; } // a group the reader opened stays open
   const box = document.createElement("div");
   box.innerHTML = html;
   (id.startsWith("q-") ? queued : chat).append(box.firstElementChild);
@@ -37,5 +38,28 @@ document.addEventListener("submit", async (e) => {
   } catch { r = { ok: false, said: "Not sent: the connection failed." }; }
   said.hidden = r.ok;
   if (r.ok && form.action.endsWith("/chat/restart")) location.reload(); // the page gets a stream again
-  if (r.ok) { const box = form.querySelector("textarea"); if (box) box.value = ""; } else said.textContent = r.said;
+  if (r.ok) { const box = form.querySelector("textarea"); if (box) box.value = ""; return; }
+  said.textContent = r.said;
+  // home.js (when it loaded) sets data-toasts and draws the toast; without it the line in #said is the message.
+  if (typeof CustomEvent !== "undefined") document.dispatchEvent?.(new CustomEvent("forge-toast", { detail: { tone: "stop", title: "That did not run", text: r.said, sticky: true } }));
+  said.hidden = document.documentElement?.dataset?.toasts === "1";
+});
+
+// Which key sends: Enter (Shift Enter is a new line) or Cmd/Ctrl Enter. A touch screen never sends on a key.
+let mode = (typeof localStorage !== "undefined" && localStorage.getItem("forge.send")) === "mod" ? "mod" : "enter";
+const showMode = () => { for (const k of document.querySelectorAll?.("[data-k]") ?? []) k.hidden = k.dataset.k !== mode; };
+showMode();
+document.addEventListener("click", (e) => {
+  if (!e.target.closest?.("[data-send-toggle]")) return;
+  mode = mode === "mod" ? "enter" : "mod";
+  if (typeof localStorage !== "undefined") localStorage.setItem("forge.send", mode);
+  showMode();
+});
+document.addEventListener("keydown", (e) => {
+  const box = e.target;
+  if (box.tagName !== "TEXTAREA" || e.key !== "Enter" || e.shiftKey || e.isComposing || !box.form || !box.value.trim()) return;
+  if (mode === "mod" && !e.metaKey && !e.ctrlKey) return;
+  if (typeof matchMedia !== "undefined" && matchMedia("(pointer:coarse)").matches) return;
+  e.preventDefault();
+  box.form.requestSubmit();
 });

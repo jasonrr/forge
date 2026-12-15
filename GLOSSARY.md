@@ -107,6 +107,15 @@ _Avoid_: wait card
 **Action**:
 What a tap on a row of Home does: an answer, a Reply, an archive, a Pause or the start of an agent.
 
+**Rail**:
+The column of a track's state beside its tab on Home's track page.
+
+**Toast**:
+A message that comes up over the page. A refusal stays until closed.
+
+**Tone**:
+One of you, work, stop, done or idle: whose move a piece of work is.
+
 ### Agents
 
 **Role**:
@@ -207,6 +216,9 @@ _Avoid_: ship, publish
 **Release request**:
 The request that asks a person whether to release merged changes.
 _Avoid_: Release card
+
+**Release code**:
+The code a person types before a Release on web Home.
 
 **Live**:
 The state of a release that reached the installs.

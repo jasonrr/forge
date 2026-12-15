@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { trackPage } from "./page.js";
+import { EMPTY } from "../herdr/mods/forge/model.js";
+import { TONE_LABEL } from "../herdr/mods/forge/design.js";
 
 const PLAN = "# Plan\n\n## Task 1\n**First <b>thing</b>**\n\n## Task 2\n**Second thing**\n";
 const FILES = { "/w/feat-x/docs/decisions/x.md": "# The design\n\n<script>alert(1)</script>", "/w/feat-x/docs/plans/x.md": PLAN };
@@ -36,8 +38,8 @@ test("the page shows the design, the agents and the commits, and escapes them", 
   const { app } = setup({ agents: [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] });
   const r = await app(GET("/track", at)), b = r.body;
   assert.equal(r.status, 200);
-  for (const s of ["<h1>The design</h1>", "&lt;script&gt;", "forge · feat/x", "t3", "a1b2c3d", "Add &lt;i&gt;it&lt;/i&gt;", "2 hours ago", "Plan 1/2", "PR #12 (draft)", "Issues (1)", 'action="/pause"', 'action="/next"']) assert.ok(b.includes(s), s);
-  assert.ok(!b.includes("<script"));
+  for (const s of ['<button class="secondary">Pause → issue</button>', "<h1>The design</h1>", "&lt;script&gt;", "feat/x", "t3", "a1b2c3d", "Add &lt;i&gt;it&lt;/i&gt;", "2 hours ago", 'action="/pause"', 'action="/next"']) assert.ok(b.includes(s), s);
+  assert.ok(!/<script(?![^>]*src=)/.test(b));
   assert.ok(b.includes('http-equiv="refresh" content="60;url=/track?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x&amp;tab=design&amp;auto=1"'));
 });
 
@@ -61,7 +63,7 @@ test("a path that is no track of the server reads nothing and goes Home", async 
 test("a missing file says so", async () => {
   const { f, app } = setup();
   f.core.repos[0].data.docs["/w/feat-x"] = { design: null, plan: "docs/plans/gone.md", designText: "" };
-  assert.ok((await app(GET("/track", at))).body.includes("no design on this branch yet"));
+  assert.ok((await app(GET("/track", at))).body.includes(EMPTY.tab.design[0]));
   assert.ok((await app(GET("/track", { ...at, tab: "plan" }))).body.includes("can&#39;t read docs/plans/gone.md"));
 });
 
@@ -258,4 +260,51 @@ test("the Chat tab shows only with a relay, and tab=chat without one is the desi
     const off = page(null, tab);
     assert.ok(!off.includes("tab=chat") && !off.includes("/chat/send") && off.includes("<h1>The design</h1>"), tab);
   }
+});
+
+const railOf = (b) => b.slice(b.indexOf('<aside class="rail"'), b.indexOf("</aside>"));
+const noDesign = (f) => { f.core.repos[0].data.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; };
+
+test("the rail holds the state of the track, in order", async () => {
+  const { app } = setup({ agents: [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] });
+  const b = (await app(GET("/track", { ...at, tab: "chat" }))).body, rail = railOf(b);
+  const m = /<section class="rstate"><span class="rtone t-\w+">([^<]+)<\/span><h2>([^<]+)<\/h2><p>([^<]+)<\/p>/.exec(rail);
+  assert.ok(m && Object.values(TONE_LABEL).includes(m[1]), rail.slice(0, 300));
+  let at0 = m.index;
+  for (const s of [m[3], 'action="/next"', 'action="/pause"', "Plan", "Pull request", "Agents", "Latest commit"]) { const i = rail.indexOf(s, at0); assert.ok(i >= 0, s); at0 = i; }
+});
+
+test("the rail follows the tab content, both in one split", async () => {
+  const { app } = setup(), b = (await app(GET("/track", at))).body;
+  assert.equal(b.split('<div class="split">').length, 2);
+  const s = b.indexOf('<div class="split">'), p = b.indexOf('class="tpane"'), r = b.indexOf('<aside class="rail"');
+  assert.ok(s < p && p < r && r < b.indexOf("</main>"));
+});
+
+test("an empty rail says what is missing", () => {
+  const row = { title: "T", item: { repo: "o/forge", branch: "feat/x", path: "/w/x", reason: "r", agents: [], issues: [] }, requests: [] };
+  const rail = railOf(trackPage({ place: { repo: "/r/forge", track: "/w/x", tab: "design" }, row, detail: { text: null, issues: [], log: [], error: null } }));
+  for (const s of [EMPTY.plan, EMPTY.pr, "No agent is on this track.", EMPTY.commit]) assert.ok(rail.includes('class="rnone">' + s), s);
+});
+
+test("the pull request shows its checks", () => {
+  const row = { title: "T", item: { repo: "o/forge", branch: "feat/x", path: "/w/x", reason: "r", agents: [], issues: [], pr: { number: 3, title: "t", checks: { passed: 14, failed: 0, running: 1 } } }, requests: [] };
+  const rail = railOf(trackPage({ place: { repo: "/r/forge", track: "/w/x", tab: "design" }, row, detail: { text: null, issues: [], log: [], error: null } }));
+  assert.ok(rail.includes("14 passed") && rail.includes("1 running") && !rail.includes("failed"));
+});
+
+test("an empty design tab offers the step again, an empty pr or issues tab does not, and a working agent takes it away", async () => {
+  const nexts = (b) => b.slice(0, b.indexOf('<aside class="rail"')).split('action="/next"').length - 1;
+  const { f, app } = setup(); noDesign(f);
+  assert.equal(nexts((await app(GET("/track", at))).body), 1);
+  for (const tab of ["pr", "issues"]) assert.equal(nexts((await app(GET("/track", { ...at, tab }))).body), 0, tab);
+  const w = setup({ agents: [{ address: "t3", status: "working", key: "claude", cwd: "/w/feat-x" }] }); noDesign(w.f);
+  assert.equal(nexts((await w.app(GET("/track", at))).body), 0);
+});
+
+test("every form still sends id, repo, track and tab in that order", async () => {
+  const { app } = setup({ run: {}, request: true }), b = (await app(GET("/track", { ...at, tab: "plan" }))).body;
+  const forms = b.match(/<form[^>]*>.*?<\/form>/g);
+  assert.ok(forms.length > 2);
+  for (const form of forms) assert.deepEqual([...form.matchAll(/name="(id|repo|track|tab)"/g)].map((x) => x[1]), form.includes('name="id"') ? ["id", "repo", "track", "tab"] : ["repo", "track", "tab"]);
 });

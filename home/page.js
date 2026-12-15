@@ -1,8 +1,9 @@
-// Web Home's HTML: the loader core's lanes as one server-made page that fits a phone. One script, home/chat.js, on the Chat tab only: every button is a form.
+// Web Home's HTML: the loader core's lanes as one server-made page that fits a phone. Scripts: home/home.js on every page (toasts) and home/chat.js on the Chat tab: every button is still a form.
 // The look is native Home's (herdr/mods/forge/main.js, and the kit in ui.js): the same sizes, rows, buttons and icons.
 import { readFileSync } from "node:fs";
-import { WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, labelCounts, pausedBranch, planTasks } from "../herdr/mods/forge/model.js";
+import { toastOf, rowCard, HOME_GROUPS, trackState, tabStep, EMPTY, WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, backlogCells, BACKLOG_FILTERS, labelCounts, pausedBranch, planTasks } from "../herdr/mods/forge/model.js";
 import { markdown } from "./markdown.js";
+import { cssVars } from "../herdr/mods/forge/design.js";
 import { chatTab, CHAT_CSS } from "./chat-page.js";
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
@@ -24,7 +25,7 @@ export const matchQ = (issue, q) => {
 };
 
 // The kit's rhythm (ui.js): 13px body, 12px secondary, 11px captions, radius 6, 28px controls, color only for state. A touch screen gets bigger controls.
-const CSS = `:root{color-scheme:light dark;--bg:#fff;--fg:#18181b;--muted:#71717a;--dim:#a1a1aa;--border:#e4e4e7;--input:#d4d4d8;--raised:#f4f4f5;--hover:#f4f4f5;--sel:#e4e4e7;--primary:#18181b;--primary-fg:#fafafa;--blocked:#dc2626;--working:#b45309;--done:#16a34a;--link:#2563eb;--surface:#fafafa}
+const CSS = `:root{${cssVars()};color-scheme:light dark;--bg:#fff;--fg:#18181b;--muted:#71717a;--dim:#a1a1aa;--border:#e4e4e7;--input:#d4d4d8;--raised:#f4f4f5;--hover:#f4f4f5;--sel:#e4e4e7;--primary:#18181b;--primary-fg:#fafafa;--you:light-dark(#a16207,#f5c542);--blocked:#dc2626;--working:#b45309;--done:#16a34a;--link:#2563eb;--surface:#fafafa}
 @media(prefers-color-scheme:dark){:root{--bg:#161618;--fg:#e4e4e7;--muted:#a1a1aa;--dim:#71717a;--border:#2a2a2e;--input:#3f3f46;--raised:#27272a;--hover:#222226;--sel:#303036;--primary:#fafafa;--primary-fg:#18181b;--blocked:#f87171;--working:#e5c07b;--done:#86d38a;--link:#7ab7ff;--surface:#1e1e21}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.4 system-ui,-apple-system,sans-serif}
 a{color:inherit}.grow{flex:1;min-width:0}.i{width:14px;height:14px;flex:none}.spin{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
@@ -38,9 +39,9 @@ button:hover,.btn:hover{background:var(--hover)}.icon{width:28px;padding:0}
 .primary,.rec{background:var(--primary);color:var(--primary-fg)}.primary:hover,.rec:hover{background:var(--primary);opacity:.9}
 .outline{border-color:var(--input)}.secondary,.bl .btn{background:var(--raised)}.danger{background:var(--blocked);color:var(--bg)}.danger:hover{background:var(--blocked);opacity:.9}
 .menu{position:relative}.menu summary{list-style:none}.menu summary::-webkit-details-marker{display:none}.menu summary span{display:none}
-.pop{position:absolute;right:0;bottom:calc(100% + 4px);z-index:2;display:flex;flex-direction:column;min-width:160px;padding:4px;border:1px solid var(--border);border-radius:6px;background:var(--surface);box-shadow:0 8px 24px #0006}.pop .opt{align-items:center;padding:5px 8px;border-radius:4px;font-size:12px}.pop .opt:hover{background:var(--hover)}.pop.down{top:calc(100% + 4px);bottom:auto;left:0;right:auto}.pop a.opt{color:var(--fg);text-decoration:none}.pop .on{font-weight:600}.sec .menu .btn{margin-left:-6px;padding:0 6px;color:inherit}
-input[type=text],textarea{height:28px;min-width:0;padding:0 8px;border:1px solid var(--input);border-radius:6px;background:var(--bg);color:inherit;font:12px system-ui,-apple-system,sans-serif}
-input[type=text]{flex:1}textarea{display:block;width:100%;height:auto;padding:8px}input[type=radio],input[type=checkbox]{accent-color:var(--link);margin:0;flex:none}
+.pop{position:absolute;right:0;bottom:calc(100% + 4px);z-index:2;display:flex;flex-direction:column;min-width:160px;padding:4px;border:1px solid var(--border);border-radius:6px;background:var(--surface);box-shadow:0 8px 24px #0006}.pop .opt{align-items:center;padding:5px 8px;border-radius:4px;font-size:12px}.pop .opt:hover{background:var(--hover)}@supports (anchor-name:--a){.menu>summary{anchor-name:--menu}.menu>.pop:not(.down){position-anchor:--menu;inset:auto;position-area:block-start span-inline-end;position-try-fallbacks:flip-block;margin:4px 0}}.pop.down{top:calc(100% + 4px);bottom:auto;left:0;right:auto}.pop a.opt{color:var(--fg);text-decoration:none}.pop .on{font-weight:600}.sec .menu .btn{margin-left:-6px;padding:0 6px;color:inherit}
+input[type=text],input[type=search],textarea{height:28px;min-width:0;padding:0 8px;border:1px solid var(--input);border-radius:6px;background:var(--bg);color:inherit;font:12px system-ui,-apple-system,sans-serif}
+input[type=text],input[type=search]{flex:1}textarea{display:block;width:100%;height:auto;padding:8px}input[type=radio],input[type=checkbox]{accent-color:var(--link);margin:0;flex:none}
 .sec{display:flex;align-items:center;gap:6px;height:28px;margin-top:10px;padding:0 8px;font-size:12px;font-weight:500;color:var(--muted);list-style:none}.sec::-webkit-details-marker{display:none}
 .sec .n{color:var(--dim)}summary.sec{cursor:pointer}details[open]>summary .chev{transform:rotate(90deg)}details.done>.row,details.done>.note{margin-top:2px}
 .row{display:flex;align-items:center;gap:10px;min-width:0;padding:7px 8px;border-radius:6px}.row:hover{background:var(--hover)}.row.dense{min-height:30px;padding:0 8px}
@@ -52,14 +53,21 @@ input[type=text]{flex:1}textarea{display:block;width:100%;height:auto;padding:8p
 .tabs a{padding:8px 12px;border-bottom:2px solid transparent;color:var(--muted);text-decoration:none}.tabs a.on{border-bottom-color:var(--link);color:var(--fg);font-weight:600}.track .tabs{margin-top:10px;padding:0;overflow-x:auto;white-space:nowrap}.track .acts{flex-wrap:wrap;padding:0 8px}
 .doc{padding:4px 8px;line-height:1.55;overflow-wrap:anywhere}.doc h1{font-size:18px}.doc h2{font-size:15px}.doc h3{font-size:13px}.doc a{color:var(--link)}.doc pre{padding:8px;overflow-x:auto;border-radius:6px;background:var(--raised);overflow-wrap:normal}.doc table{display:block;overflow-x:auto;border-collapse:collapse;overflow-wrap:normal}.doc th,.doc td{padding:4px 8px;border:1px solid var(--border);text-align:left}
 .note{margin:0;padding:4px 8px;font-size:12px;color:var(--dim)}.said{margin:0;padding:6px 8px;font-size:12px;color:var(--muted)}.bad{color:var(--blocked)}
+.toasts{position:fixed;left:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;width:min(400px,calc(100vw - 24px));z-index:9}
+.toast{--t:var(--done);display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:11px 12px 11px 14px;border:1px solid var(--border);border-left:3px solid var(--t);border-radius:6px;background:var(--surface);box-shadow:0 10px 30px #0006;transition:opacity .25s,translate .25s;transition-delay:calc(sibling-index()*60ms)}
+@starting-style{.toast{opacity:0;translate:0 12px}}
+.toast.t-stop{--t:var(--blocked)}.toast b{font-weight:650}.toast p{margin:0;grid-column:1;font-size:12px;color:var(--muted)}.toast p:empty{display:none}.toast .x{grid-row:1/3;grid-column:2;align-self:start;color:var(--dim);font-size:16px;line-height:1;text-decoration:none}
 .ask,.rq{display:flex;flex-direction:column;gap:6px;min-width:0}.ask{padding:6px 8px 6px 32px}.rq form{flex-wrap:wrap}.rq .note{padding:0;color:var(--muted)}
 .cap{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted)}.cap b{font-weight:500}code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}.q{white-space:pre-wrap}
 .chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--border)}.caps{font-size:10.5px;font-weight:600;color:var(--muted)}
 .chip{padding:3px 8px;border:1px solid transparent;border-radius:6px;background:var(--raised);font-size:11.5px;text-decoration:none}.chip.on{background:var(--sel);border-color:var(--fg)}
+.seg{display:flex;border:1px solid var(--input);border-radius:6px;background:var(--bg);overflow:hidden}.seg label{flex:1;position:relative;text-align:center;padding:6px 10px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent}.seg input{position:absolute;opacity:0;pointer-events:none}.seg label:has(:checked){background:var(--raised);color:var(--fg);font-weight:600;border-bottom-color:var(--link)}.seg label:has(:focus-visible){outline:1px solid var(--link);outline-offset:-2px}
+.seg-hint{display:none;margin:0;font-size:12px;color:var(--muted)}
 .sect{display:flex;flex-direction:column;gap:6px;flex:none;padding:10px 16px;border-top:1px solid var(--border)}.sect h2{margin:0;font-size:13px;font-weight:500}.sect.line{flex-direction:row;padding:12px 16px}.hint{font-size:12px;color:var(--muted)}
 .back{position:fixed;inset:0;width:100%;height:100%;border:0;pointer-events:none}.shade{position:fixed;inset:0;background:#0008}
-.dlg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;width:min(720px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:hidden;border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:0 20px 60px #0008}
-.dlg.wide{width:min(980px,calc(100vw - 24px));height:min(820px,calc(100dvh - 24px))}.dlg.small{width:min(440px,calc(100vw - 24px));height:auto}.dlg .chips{flex:none}.dlg .bar{position:static;flex:none;padding:8px 12px;background:none}.dlg .bar h1{font-size:14px}.dlg input[type=text],.dlg textarea{background:var(--bg)}
+.dlg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;width:min(720px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:hidden;border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:0 20px 60px #0008;transition:opacity .15s,translate .15s}
+@starting-style{.dlg{opacity:0;translate:0 8px}}.dlg .list,.dlg .doc{overscroll-behavior:contain}
+.dlg.wide{width:min(980px,calc(100vw - 24px));height:min(820px,calc(100dvh - 24px))}.dlg.small{width:min(440px,calc(100vw - 24px));height:auto}.dlg .chips{flex:none}.dlg .bar{position:static;flex:none;padding:8px 12px;background:none}.dlg .bar h1{font-size:14px}.dlg input[type=text],.dlg input[type=search],.dlg textarea{background:var(--bg)}
 .fill{display:flex;flex-direction:column;flex:1;min-height:0}.list{gap:2px;padding:0 8px 8px;overflow-y:auto}.pad2{flex:none;padding:10px 16px}
 .tabr{position:absolute;opacity:0;pointer-events:none}.tabs{display:flex;flex:none;padding:0 16px;border-bottom:1px solid var(--border)}.tabs label{padding:8px 12px;border-bottom:2px solid transparent;color:var(--muted);cursor:pointer}
 #from-issue:checked~.tabs label[for=from-issue],#from-scratch:checked~.tabs label[for=from-scratch]{border-bottom-color:var(--link);color:var(--fg);font-weight:600}.tabr:focus-visible~.tabs{outline:1px solid var(--link)}
@@ -67,13 +75,46 @@ input[type=text]{flex:1}textarea{display:block;width:100%;height:auto;padding:8p
 .opt{display:flex;align-items:baseline;gap:8px;min-width:0;cursor:pointer}.opt .lb{width:140px;flex:none}.opt .hint{flex:1;min-width:0;font-size:12px;color:var(--muted)}.opt b{font-weight:500}
 .list .opt{align-items:center;flex:none;padding:7px 10px;border-radius:6px;text-decoration:none}.list .opt .meta{flex:none}.list .opt:hover{background:var(--hover)}.list .opt:has(:checked){background:var(--sel)}.list .ref{width:auto}
 form.start{display:flex;flex-direction:column;align-items:stretch;gap:0;flex:1;min-height:0}.line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.pad{padding:12px 20px}.pad p{margin:0 0 10px}
+body:has(.track){display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh;overflow:hidden}
+main.track{display:grid;min-height:0;padding:0;container:track/inline-size}
+.split{display:grid;grid-template-columns:minmax(0,1fr) var(--rail);min-height:0}
+.twork{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;min-width:0}
+.tpane{overflow:auto;overscroll-behavior:contain;min-height:0;min-width:0}
+.rail{display:flex;flex-direction:column;gap:20px;padding:18px 18px 28px;border-left:1px solid var(--border);background:var(--surface);overflow:auto;overscroll-behavior:contain}
+.rail h3{margin:0 0 7px;font-size:12px;font-weight:600;color:var(--dim)}.rail p{margin:0}.rail .meta{white-space:normal}.rail dd{margin:0}
+.rstate h2{margin:8px 0 6px;font-size:20px;line-height:1.2;font-weight:680}.rstate>p{color:var(--muted)}.rstate .acts{padding:0;margin-top:14px}
+.rtone{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--c,var(--muted))}.rtone::before{content:"";width:8px;height:8px;border-radius:99px;background:var(--c,var(--muted))}
+.wcard{container:wcard/inline-size;position:relative;z-index:0;margin-bottom:8px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}.wcard.t-you{border-color:color-mix(in oklab,var(--you) 45%,var(--border))}
+.wtop{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;padding:13px 16px}.wbody{flex:1 1 280px;min-width:0}.wbody h3{margin:4px 0 0;font-size:15px;font-weight:620}.wcard .t{flex:none;overflow:visible;white-space:normal}.wcard .why{margin:3px 0 0;color:var(--muted)}
+.facts{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:8px;font-size:12px;color:var(--dim)}.fact{color:var(--c,var(--dim))}.mini{display:inline-flex;gap:2px;margin-right:6px;vertical-align:middle}.mini i{width:12px;height:5px;border-radius:2px;background:var(--border)}.mini .d{background:var(--done)}.mini .n{background:var(--link)}
+.wcard .acts,.wcard .reply,.wask{position:relative;z-index:1}.wcard .acts{padding:0}.wask{padding:12px 16px;border-top:1px solid var(--border)}.wask .ask{padding:0}
+.reply:not([open]){flex:none}.reply[open]{order:9;flex:1 0 100%}.reply summary{list-style:none;color:var(--muted)}.reply summary::-webkit-details-marker{display:none}.reply form{display:flex;margin-top:8px}.reply input[type=text]{flex:1}
+button.you,.btn.you,.wcard.t-you .rec{background:var(--you);color:#161618}button.you:hover,.btn.you:hover{background:var(--you);opacity:.9}
+.wempty{display:grid;gap:4px;justify-items:start;margin:0 0 8px;padding:20px;border:1px dashed var(--border);border-radius:10px}.wempty h3{margin:0;font-size:15px;font-weight:650}.wempty p{margin:0 0 8px;color:var(--muted)}
+@container wcard (max-width:520px){.wtop{flex-direction:column;align-items:stretch}.wcard .acts{flex-wrap:wrap}}
+.t-you{--c:var(--you)}.t-work{--c:var(--link)}.t-stop{--c:var(--blocked)}.t-done{--c:var(--done)}.t-idle{--c:var(--muted)}
+.rsegs{display:flex;gap:3px;margin-bottom:8px}.rsegs i{flex:1;height:6px;border-radius:3px;background:var(--border)}.rsegs .d{background:var(--done)}.rsegs .n{background:var(--link)}
+.rkv{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;margin:0}.rkv dt{color:var(--dim)}.rnone{color:var(--muted)}
+.invite{display:grid;gap:4px;justify-items:center;margin:auto;padding:40px 20px;text-align:center}.invite h3{margin:0;font-size:16px;font-weight:650}.invite p{margin:0 0 10px;color:var(--muted)}
+[hidden]{display:none!important}
+.bsearch{flex:0 1 300px;min-width:140px}.bsearch input{flex:1}
+.bl{container:bl/inline-size}.bl .ref{width:64px}.bh{display:flex;gap:10px;padding:0 8px 4px;font-size:10.5px;font-weight:600;color:var(--muted)}.bh .t{font-weight:600}
+.c-labels{display:flex;gap:4px;width:220px;flex:none;overflow:hidden}.c-from{width:150px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--muted)}.c-by{width:90px;flex:none;overflow:hidden}.c-age{width:32px;flex:none;font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}
+.bl .acts{width:56px;justify-content:flex-end}.tag,.by{flex:none;padding:0 6px;border-radius:9px;font-size:10.5px;background:var(--border);color:var(--muted)}.by.agent{background:color-mix(in oklab,var(--link) 20%,transparent);color:var(--link)}
+@container bl (max-width:900px){.c-from{display:none}}@container bl (max-width:640px){.c-labels,.c-by{display:none}}
+@view-transition{navigation:auto}
+@container track (max-width:820px){.split{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.rail{order:-1;padding:10px 14px;gap:0;border-left:0;border-bottom:1px solid var(--border);overflow:visible}.rail>:not(.rstate){display:none}
+.rstate{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px}.rstate h2{margin:2px 0 0;font-size:15px}.rstate>p,.rstate>.rq{display:none}.rstate .acts{margin:0;grid-column:2;grid-row:1/3}.rstate .acts>:not(:first-child){display:none}
+.tabs{overflow-x:auto;scroll-snap-type:x proximity}.tabs a{scroll-snap-align:start}}
+@supports (container-type:scroll-state){@container track (max-width:820px){.twork{container-type:scroll-state;overflow:auto}.tpane{overflow:visible}.tabs{position:sticky;top:0;z-index:1;background:var(--bg);transition:translate .2s}@container scroll-state(scrolled:bottom){.tabs{translate:0 -100%}}}}
 @media(max-width:520px){.dlg{inset:0;transform:none;width:auto;height:auto;border:0;border-radius:0;overflow-y:auto}.dlg .fill{flex:none}.dlg .list{max-height:45dvh}.list .opt .meta{display:none}.dense>.meta{display:none}.track .dense>.meta{display:block}.row.dense{padding:6px 8px}.t{white-space:normal}.bar{padding:10px 12px}.opt{flex-wrap:wrap}.opt .hint{flex-basis:100%;padding-left:21px}}
 @media(pointer:coarse){body{font-size:15px}button,.btn{height:36px;padding:0 12px;font-size:14px}.icon{width:36px;padding:0}.row.dense{min-height:44px}.meta,.sub,.ref,.cap,code{font-size:12px}.sec,.note,.said,.foot,.opt .hint{font-size:13px}input[type=text],textarea{height:36px;font-size:16px}textarea{height:auto}.pop .opt{padding:9px 10px;font-size:14px}.chip{padding:6px 10px;font-size:13px}}`;
 
 // The tag that loads a page again after a minute (no script). A page where the person types or ticks must not have it: the new page is empty.
-const again = (url = "") => `<meta http-equiv="refresh" content="60${url ? `;url=${esc(url)}` : ""}">`;
-export const layout = (title, body, head = "") =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${head}<title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
+// With a script, home.js reloads on its own timer (a meta tag taken out of the page does not cancel a refresh the browser has set); with none, the noscript tag does.
+const again = (url = "") => { const c = `60${url ? `;url=${esc(url)}` : ""}`; return `<noscript><meta http-equiv="refresh" content="${c}"></noscript><meta name="forge-refresh" content="${c}">`; };
+export const layout = (title, body, head = "", framed = false) =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${framed ? "" : '<script type="module" src="/home.js"></script>'}${head}<title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
 // The bar at the top of every page: the title, a small line beside it, and its buttons at the right (right is HTML).
 const bar = (title, sub, right = "", left = "") => `<header class="bar">${left}<h1>${esc(title)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${right}</header>`;
 const note = (text) => `<p class="note">${esc(text)}</p>`;
@@ -84,8 +125,10 @@ const hid = (id) => `<input type="hidden" name="id" value="${esc(id)}">`;
 // Where a tap goes back to: the repository Home shows, or on the Track page { repo, track, tab }.
 const repoField = (place) => Object.entries(typeof place === "string" ? { repo: place } : place).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("");
 const trackHref = (repo, path, tab = "") => `/track?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}${tab ? `&tab=${tab}` : ""}`;
-// A page with a field to type or tick in must not load itself again (again).
-const typing = (html) => /<textarea|<input type="(?:text|radio|checkbox)"/.test(html);
+// A page with a field to type or tick in must not load itself again (again). Backlog's search box counts.
+// A text input inside a details.reply does not count: the Reply form is in the page, closed. home.js reloads on its own timer and skips a tick while one is open or has text (holdReload).
+// With no script (the noscript tag) the reload can still close an open Reply.
+const typing = (html) => /<textarea|<input type="(?:text|search|radio|checkbox)"/.test(html.replace(/<details class="reply">.*?<\/details>/gs, ""));
 
 // One request under its row: the same things native Home shows (main.js requestBlock), as forms. Every answer is POST /answer with the request's id.
 // repo: the repository Home shows now, so that the answer comes back to it; on the Track page, its place (repoField).
@@ -106,7 +149,7 @@ export function requestBlock(q, repo = "") {
   } else {
     main = form(`${q.questions.map((x, i) => `<div class="q">${esc(x.text)}</div>${(q.choices[i] ?? []).map((label) => `<label class="opt"><input type="${x.multi ? "checkbox" : "radio"}" name="q${i}" value="${esc(label)}"> ${esc(label)}</label> `).join("")}`).join("")}<button class="primary">Answer</button>`);
   }
-  const typed = q.kind !== "permission" && q.kind !== "cleanup" && one ? form(`<input type="text" name="text" placeholder="${q.kind === "question" ? "or type an answer" : "or type what to change: it is sent back"}"><button>Send note</button>`) : "";
+  const typed = q.kind !== "permission" && q.kind !== "cleanup" && one && !q.release ? form(`<input type="text" name="text" placeholder="${q.kind === "question" ? "or type an answer" : "or type what to change: it is sent back"}"><button>Send note</button>`) : "";
   return box(`${main}${typed}`);
 }
 
@@ -114,21 +157,46 @@ export function requestBlock(q, repo = "") {
 const dialog = (title, head, sub, back, inner, right = "", cls = "", meta = "") => layout(title, `<iframe class="back" src="${esc(back + (back.includes("?") ? "&" : "?") + "frame=1")}" tabindex="-1" aria-hidden="true"></iframe><a class="shade" href="${esc(back)}" aria-label="Cancel"></a><div class="dlg${cls ? " " + cls : ""}"><header class="bar"><h1>${esc(head)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${right}${link(back, "✕", "btn secondary")}</header>${inner}</div>`, meta);
 
 // The page that asks before an answer that cannot be taken back. Nothing has run when it is drawn.
-export const confirmPage = ({ text, action, fields, label, back }) =>
-  dialog("Confirm", "Confirm", "", back, `<div class="pad"><p>${esc(text)}</p><div class="line"><span class="grow"></span>${link(back, "Cancel", "btn secondary")}${post(action, fields, label, "danger")}</div></div>`, "", "small");
+export const confirmPage = ({ text, action, fields, label, back, code = false }) => {
+  const submit = code // a Release: the same form as post makes, with the release code to type
+    ? `<form method="post" action="${esc(action)}">${Object.entries(fields).flatMap(([k, v]) => [v].flat().map((x) => `<input type="hidden" name="${esc(k)}" value="${esc(x)}">`)).join("")}<label>Release code <input type="password" name="code" autocomplete="off" required autofocus></label><p class="hint">Only you know this code. A tap without it releases nothing.</p><button class="danger">${esc(label)}</button></form>`
+    : post(action, fields, label, "danger");
+  return dialog("Confirm", "Confirm", "", back, `<div class="pad"><p>${esc(text)}</p><div class="line"><span class="grow"></span>${link(back, "Cancel", "btn secondary")}${submit}</div></div>`, "", "small");
+};
 
 // Native Home opens this block with the row's Answer button. A page with no script shows it open.
 export const askUnder = (lane, row, repo = "") => (row.requests?.length ? `<div class="ask">${row.requests.map((q) => requestBlock(q, repo)).join("")}</div>`
-  : row.reply ? `<div class="ask"><form method="post" action="/reply"><input type="hidden" name="card" value="${esc(row.reply)}">${repoField(repo)}<input type="text" name="text" placeholder="message to the agent"><button>Reply</button></form></div>` : "");
+  : row.reply ? `<details class="reply"><summary class="btn">Reply</summary><form method="post" action="/reply"><input type="hidden" name="card" value="${esc(row.reply)}">${repoField(repo)}<input type="text" name="text" placeholder="message to the agent"><button>Send</button></form></details>` : "");
+
+// The first button of a card whose tone is you is the yellow one.
+const youify = (h) => h.replace(/<button(?![^>]*\bclass=)|class="btn"/, (m) => (m === 'class="btn"' ? 'class="btn you"' : '<button class="you"'));
+const factHtml = (f) => `<span class="fact${f.tone ? " t-" + esc(f.tone) : ""}">${f.progress ? `<span class="mini">${Array.from({ length: f.progress.total }, (_, i) => `<i${i < f.progress.done ? ' class="d"' : i === f.progress.done ? ' class="n"' : ""}></i>`).join("")}</span>` : ""}${esc(f.text)}</span>`;
 
 function rowHtml(view, lane, row) {
   const acts = `<span class="acts">${view.actions ? view.actions(lane, row) : ""}${out(row.url, row.urlLabel ?? "Open on GitHub")}</span>`, under = view.under ? view.under(lane, row) : "";
   const glyph = row.tone === "working" ? icon("loader", "spin tone-working") : icon(row.icon ?? "circle", { blocked: "tone-blocked", done: "tone-done" }[row.tone] ?? "tone-idle");
   const title = row.item?.path && view.here ? link(trackHref(view.here.root, row.item.path), row.title, "t") : `<span class="t">${esc(row.title)}</span>`; // a row with a worktree is a track: it opens the Track page
+  const card = lane.key === "backlog" || lane.key === "done" ? null : rowCard(lane, row);
+  if (card) {
+    const reply = under.startsWith('<details class="reply"');
+    const you = card.tone === "you", a = you ? youify(acts) : acts;
+    return `<article class="wcard t-${esc(card.tone)}"><div class="wtop"><div class="wbody"><span class="rtone">${esc(card.label)}</span><h3>${title}</h3>${card.text ? `<p class="why">${esc(card.text)}</p>` : ""}${card.facts.length ? `<div class="facts">${card.facts.map(factHtml).join("")}</div>` : ""}</div>${reply ? under : ""}${a}</div>${under && !reply ? `<div class="wask">${under}</div>` : ""}</article>`;
+  }
   return row.dense
     ? `<div class="row dense"><span class="ref">${esc(row.ref ?? "")}</span>${title}<span class="meta">${esc(row.meta)}</span>${acts}</div>${under}`
     : `<div class="row">${glyph}<span class="two">${title}<span class="meta">${esc(row.meta)}</span></span>${acts}</div>${under}`;
 }
+
+// The loader core leaves an empty In progress or Done lane out; Home draws it, to say what to do (EMPTY).
+const ORDER = ["needs", "flight", "planned", "backlog", "done"];
+const withEmpty = (view) => {
+  const lanes = [...view.lanes];
+  if (view.loaded) for (const [key, title] of HOME_GROUPS) if ((key === "flight" || key === "done") && !lanes.some((l) => l.key === key)) {
+    const at = lanes.findIndex((l) => ORDER.indexOf(l.key) > ORDER.indexOf(key));
+    lanes.splice(at < 0 ? lanes.length : at, 0, { key, title, count: 0, rows: [] });
+  }
+  return lanes;
+};
 
 function laneHtml(view, lane) {
   const backlog = lane.key === "backlog", done = lane.key === "done";
@@ -141,8 +209,9 @@ function laneHtml(view, lane) {
     : `<span>${esc(lane.title)}</span>`;
   const head = `<${done ? "summary" : "div"} class="sec">${title}${count}${right}</${done ? "summary" : "div"}>`, rows = [];
   if (!lane.rows.length) {
-    if (lane.key === "needs") rows.push(note(!view.loaded ? "Loading…" : view.errs.length ? `Can't tell: ${view.errs[0]}` : "All clear. Nothing is waiting on you."));
-    else if (!backlog) rows.push(note("Nothing loaded. A source failed, see the warning above."));
+    if (lane.key === "needs") rows.push(note(!view.loaded ? "Loading…" : view.errs.length ? `Can't tell: ${view.errs[0]}` : EMPTY.needs));
+    else if (done) rows.push(note(EMPTY.done));
+    else if (lane.key === "flight") rows.push(`<div class="wempty"><h3>${esc(EMPTY.flightTitle)}</h3><p>${esc(EMPTY.flightText)}</p>${view.up ? link("/start" + (view.here ? "?repo=" + encodeURIComponent(view.here.root) : ""), "+ Start work", "btn primary") : ""}</div>`);
   }
   if (backlog && lane.loading) rows.push(note("Loading…"));
   if (backlog && !lane.loading && !lane.rows.length) rows.push(note("No open issues."));
@@ -152,13 +221,16 @@ function laneHtml(view, lane) {
 }
 
 const radio = (name, value, checked, label) => `<label class="opt"><input type="radio" name="${esc(name)}" value="${esc(value)}"${checked ? " checked" : ""}> ${label}</label>`;
-const saidLine = (said) => (said ? `<p class="said${said.bad ? " bad" : ""}">${esc(said.text)}</p>` : "");
-const pick = ([k, label, text], name, on) => radio(name, k, k === on, `<span class="lb">${esc(label)}</span><span class="hint">${esc(text)}</span>`);
+// What a tap said, as toasts at the bottom left. The close link loads this page again: the toast was shown once. home.js keeps a sticky one until it is closed.
+export const toasts = (list) => `<div class="toasts" id="toasts" aria-live="polite">${list.map((t) => `<output class="toast t-${t.tone === "stop" ? "stop" : "done"}" data-sticky="${t.sticky ? 1 : 0}" data-key="${esc(t.title + t.text)}"><b>${esc(t.title)}</b><p>${esc(t.text)}</p><a class="x" href="" aria-label="Close">×</a></output>`).join("")}</div>`;
+const saidToast = (said) => toasts([toastOf(said)].filter(Boolean));
+// One question as segments: the radios keep their names, and CSS shows only the picked answer's hint.
+const segs = (list, name, on) => `<div class="seg">${list.map(([k, label]) => `<label><input type="radio" name="${esc(name)}" value="${esc(k)}"${k === on ? " checked" : ""}><span>${esc(label)}</span></label>`).join("")}</div>${list.map(([k, , text]) => `<p class="seg-hint" data-for="${esc(k)}">${esc(text)}</p>`).join("")}<style>${list.map(([k]) => `.seg:has(input[value="${esc(k)}"]:checked) ~ .seg-hint[data-for="${esc(k)}"]{display:block}`).join("")}</style>`;
 
 // Start work as a page: the questions of native Home's Start dialog, one POST form. No repo: the list of repositories to pick from.
 export function startPage(view) {
   const { repo, draft, issues, q = "", picked, kinds, def, offer, way, mode, said, repos = [], typed = {} } = view; // typed: what a start that failed sent
-  if (!repo) return dialog("Start work", "Start work", "pick a repo", "/", `${saidLine(said)}<div class="list fill"><p class="note">Start work in…</p>${repos.map((r) => `<a class="opt" href="${esc("/start?repo=" + encodeURIComponent(r.root))}"><b>${esc(r.root.split("/").pop())}</b><span class="meta">${esc(r.root)}</span></a>`).join("")}</div>`);
+  if (!repo) return dialog("Start work", "Start work", "pick a repo", "/", `<div class="list fill"><p class="note">Start work in…</p>${repos.map((r) => `<a class="opt" href="${esc("/start?repo=" + encodeURIComponent(r.root))}"><b>${esc(r.root.split("/").pop())}</b><span class="meta">${esc(r.root)}</span></a>`).join("")}</div>${saidToast(said)}`);
   const name = repo.root.split("/").pop(), hid = (k, v) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`, back = "/?repo=" + encodeURIComponent(repo.root);
   let what, search = "";
   if (draft) what = `<div class="sect fill" style="border:0"><h2>${esc(humanize(draft.slug))}</h2><span class="hint">${esc(sandboxedLine({ draft }))}</span>${hid("draft", draft.slug)}</div>`;
@@ -173,29 +245,31 @@ export function startPage(view) {
 <div class="p-scratch fill sect" style="border:0"><span class="hint">What is it? One line — this becomes the slug</span><div class="line"><input type="text" name="title" value="${esc(typed.title)}"></div><span class="hint">Anything the agent should know (optional)</span><textarea name="brief" rows="5">\n${esc(typed.brief)}</textarea>
 <label class="opt"><input type="checkbox" name="also"${typed.also === "on" ? " checked" : ""}> Also open an issue so it shows in the backlog if this stalls</label></div>`;
   }
-  const ways = WAYS.filter(([k]) => k !== "sandboxed" || offer).map((w) => pick(w, "way", way)).join("");
-  const modes = MODES.map((m) => pick(m, "mode", mode)).join("");
+  const ways = segs(WAYS.filter(([k]) => k !== "sandboxed" || offer), "way", way), modes = segs(MODES, "mode", mode);
   // The agent menu of native Home's Start button, with no script and no <select> (each browser draws its own arrow on one): radios in a <details>, and the picked name shows through :has().
   const agents = `<details class="menu"><summary class="btn" title="Run with another agent">${kinds.map((a, i) => `<span class="s${i}">${esc(a.name)}</span>`).join("")}${icon("chevron-down")}</summary><div class="pop">${kinds.map((a, i) => `<label class="opt"><input type="radio" name="agent" id="ag${i}" value="${esc(a.key)}"${a.key === def.key ? " checked" : ""}> ${esc(a.name)}</label>`).join("")}</div></details><style>${kinds.map((_, i) => `.menu:has(#ag${i}:checked) .s${i}{display:inline}`).join("")}</style>`;
   return dialog(`Start work · ${name}`, "Start work", name, back, `${search}<form method="post" action="/start" class="start">${hid("repo", repo.root)}${what}<div class="sect"><h2>${esc(WHERE)}</h2>${ways}</div><div class="sect"><h2>${esc(MODE_Q)}</h2>${modes}</div><div class="sect line"><span class="grow said${said?.bad ? " bad" : ""}" style="padding:0">${esc(said?.text ?? "")}</span>${link(back, "Cancel", "btn secondary")}<button class="primary">Start</button>${agents}</div></form>`);
 }
 
-// The Backlog view: every open issue of one repository, with search, label chips and Start.
-// find: the page with the search box, which must not load itself again. The plain page has a link to it in place of the box.
-export function backlogPage({ here, issues, shown, picked, q, up, now, stale = false, find = false }) {
+// The Backlog view: every open issue of one repository, with search, filters, label chips and Start. The columns are native Home's.
+// The search box is always in the page, so this page has no reload tag (typing() sees it): new issues show after a search, a filter tap or a reload by hand.
+export function backlogPage({ here, issues, shown, picked, q, by = "all", me = null, up, now, stale = false }) {
   const name = here.root.split("/").pop(), hid = (k, v) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`;
-  const href = (labels) => "/backlog?" + [["repo", here.root], ...(q ? [["q", q]] : []), ...labels.map((l) => ["label", l])].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
-  const chips = labelCounts(issues).map(([n, c]) => link(href(picked.includes(n) ? picked.filter((p) => p !== n) : [...picked, n]), `${n} ${c}`, picked.includes(n) ? "chip on" : "chip")).join(" ");
+  const href = (labels, b = by, query = q) => "/backlog?" + [["repo", here.root], ...(query ? [["q", query]] : []), ...(b !== "all" ? [["by", b]] : []), ...labels.map((l) => ["label", l])].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+  const chips = labelCounts(issues).map(([n, c]) => { const on = picked.includes(n); return `<a href="${esc(href(on ? picked.filter((x) => x !== n) : [...picked, n]))}" class="chip${on ? " on" : ""}"${on ? ' aria-current="true"' : ""}>${esc(`${n} ${c}`)}</a>`; }).join(" ");
+  const filters = BACKLOG_FILTERS.filter(([k]) => k !== "yours" || me).map(([k, l]) => `<a href="${esc(href(picked, k))}" class="chip${k === by ? " on" : ""}"${k === by ? ' aria-current="true"' : ""}>${esc(l)}</a>`).join(" ");
   const rows = shown.map((i) => {
-    const r = backlogRow(i, now), ok = typeof r.url === "string" && r.url.startsWith("https://");
-    const ref = ok ? `<a class="ref" href="${esc(r.url)}" target="_blank" rel="noreferrer">${esc(r.ref)} ↗</a>` : `<span class="ref">${esc(r.ref)}</span>`;
-    const start = up ? " " + link(`/start?repo=${encodeURIComponent(here.root)}&issue=${i.number}`, pausedBranch(i) !== null ? "Resume" : "Start", "btn") : "";
-    return `<div class="row">${ref}<span class="two"><span class="t">${esc(r.title)}</span><span class="meta">${esc(r.meta)}</span></span><span class="acts">${start}</span></div>`;
+    const c = backlogCells(i, { me, now }), ok = typeof c.url === "string" && c.url.startsWith("https://");
+    const ref = ok ? `<a class="ref" href="${esc(c.url)}" target="_blank" rel="noreferrer">${esc(c.ref)} ↗</a>` : `<span class="ref">${esc(c.ref)}</span>`;
+    const start = up ? link(`/start?repo=${encodeURIComponent(here.root)}&issue=${i.number}`, pausedBranch(i) !== null ? "Resume" : "Start", "btn") : "";
+    const text = `${i.number} ${c.title} ${c.sub} ${c.labels.join(" ")}`.toLowerCase();
+    return `<div class="row" data-text="${esc(text)}">${ref}<span class="two"><span class="t">${esc(c.title)}</span><span class="meta">${esc(c.sub)}</span></span><span class="c-labels">${c.labels.map((l) => `<span class="tag">${esc(l)}</span>`).join("")}</span><span class="c-from">${esc(c.from ?? "")}</span><span class="c-by">${c.by ? `<span class="by${c.by === "agent" ? " agent" : ""}">${esc(c.by)}</span>` : ""}</span><span class="c-age">${esc(c.age)}</span><span class="acts">${start}</span></div>`;
   }).join("");
-  const empty = !issues.length ? note("No open issues.") : !shown.length ? note("No issue matches.") : "";
-  const search = !find ? link(href(picked) + "&find=1", q ? `Search: ${q}` : "Search", "btn secondary") : `<form method="get" action="/backlog" style="flex:0 1 300px;min-width:140px">${hid("repo", here.root)}${picked.map((l) => hid("label", l)).join("")}<input type="text" name="q" value="${esc(q)}" placeholder="search issues" autofocus><button class="secondary">Search</button></form>`;
+  const header = `<div class="bh"><span class="ref">Issue</span><span class="t">Title</span><span class="c-labels">Labels</span><span class="c-from">From</span><span class="c-by">By</span><span class="c-age">Age</span><span class="acts"></span></div>`;
+  const invite = issues.length ? `<div class="invite"${shown.length ? " hidden" : ""}><h3>${esc(EMPTY.backlog(q, picked.join(" + ")))}</h3><p>${link(href([], by, ""), "Clear the search")}${up ? " · " + link("/start?repo=" + encodeURIComponent(here.root), "Start from a brief") : ""}</p></div>` : note("No open issues.");
+  const search = `<form method="get" action="/backlog" class="bsearch">${hid("repo", here.root)}${by !== "all" ? hid("by", by) : ""}${picked.map((l) => hid("label", l)).join("")}<input type="search" name="q" value="${esc(q)}" placeholder="Search issues" data-filter="#bl"><button class="secondary">Search</button></form>`;
   return dialog(`Backlog · ${name}`, "Backlog", name, "/?repo=" + encodeURIComponent(here.root), `
-${chips ? `<div class="chips"><span class="caps">LABELS</span>${chips}</div>` : ""}<main class="bl list fill" style="padding-top:8px">${stale ? note("gh unavailable — the backlog may be stale") : ""}${rows}${empty}</main>`, search, "wide", find ? "" : again());
+<div class="chips"><span class="caps">SHOW</span>${filters}</div>${chips ? `<div class="chips"><span class="caps">LABELS</span>${chips}</div>` : ""}<main id="bl" class="bl list fill" style="padding-top:8px">${stale ? note("gh unavailable — the backlog may be stale") : ""}${header}${rows}${invite}</main>`, search, "wide");
 }
 
 export function homePage(view) {
@@ -205,43 +279,55 @@ export function homePage(view) {
   const body = [
     bar("Forge", "", warn + post("/refresh", { repo: here?.root ?? "" }, "Refresh", "icon", icon("refresh-cw")) + start),
     "<main>",
-    saidLine(said),
     view.refreshing ? `<p class="note">Showing the last data. New data is loading. ${link(here ? "/?repo=" + encodeURIComponent(here.root) : "/", "Reload")}</p>` : "",
     view.up ? "" : note("No multiplexer answers on this machine. Buttons that start an agent are hidden."),
-    ...view.lanes.map((lane) => laneHtml(view, lane)),
+    ...withEmpty(view).map((lane) => laneHtml(view, lane)),
     "</main>",
+    saidToast(said),
   ];
   const html = body.join("");
-  return layout("Forge", html, view.framed || typing(html) ? "" : again("/?" + (here ? `repo=${encodeURIComponent(here.root)}&` : "") + "auto=1"));
+  return layout("Forge", html, view.framed || typing(html) ? "" : again("/?" + (here ? `repo=${encodeURIComponent(here.root)}&` : "") + "auto=1"), view.framed);
 }
 
 // One track as a page: what native Home's track pane shows, without what needs a Herdr window. place: { repo, track, tab }. acts, under: HTML, as on its Home row.
 export const TABS = ["chat", "design", "plan", "pr", "issues"];
 // relay: the registry entry of the track's relay (id, state, why, kind, cwd), or null: with none there is no Chat tab, and tab=chat is the design.
-export function trackPage({ place, row, detail, acts, under, framed, refreshing, said, relay = null }) {
+export function trackPage({ place, row, detail, acts, under, framed, refreshing, said, relay = null, stepForm = "", step }) {
   const { repo, track } = place, tab = place.tab === "chat" && !relay ? "design" : place.tab, it = row.item, done = it.progress?.total ? ` ${it.progress.done}/${it.progress.total}` : "";
   const label = { design: "Design", plan: "Plan" + done, pr: it.pr ? `PR #${it.pr.number}${it.pr.isDraft ? " (draft)" : ""}` : "PR", chat: "Chat", issues: `Issues (${tab === "issues" ? detail.issues.length : it.issues.length})` }; // a number can be a pull request: known only when the tab has loaded them
-  const part = (title, html) => `<div class="sec">${esc(title)}</div>${html}`, text = detail.text === null ? "" : `<div class="doc">${markdown(detail.text)}</div>`;
+  const text = detail.text === null ? "" : `<div class="doc">${markdown(detail.text)}</div>`;
   const line = (ref, title, meta, right = "") => `<div class="row dense"><span class="ref">${esc(ref)}</span><span class="t">${esc(title)}</span><span class="meta">${esc(meta)}</span>${right}</div>`;
+  // An empty tab: what it waits for, and the step's own form when that step is what fills it.
+  const invite = () => `<div class="invite"><h3>${esc(EMPTY.tab[tab][0])}</h3><p>${esc(EMPTY.tab[tab][1])}</p>${tabStep(it, tab, step) ? stepForm : ""}</div>`;
+  const tasks = tab === "plan" ? planTasks(detail.text, it.pr?.body) : null;
   const shown = {
-    design: () => (it.design ? text : note("no design on this branch yet")),
-    plan: () => (it.plan ? planTasks(detail.text, it.pr?.body).map((k) => line(`${k.done ? "✓" : "○"} T${k.n}`, k.title, "")).join("") + text : note("no plan on this branch yet")),
-    pr: () => (it.pr ? line(`#${it.pr.number}`, it.pr.title, it.merged ? "merged" : String(it.pr.state ?? "").toLowerCase(), out(it.pr.url, "Open on GitHub")) + text : note("no PR yet")),
+    design: () => (it.design ? text : invite()),
+    plan: () => (it.plan ? tasks.map((k) => line(`${k.done ? "✓" : "○"} T${k.n}`, k.title, "")).join("") + text : invite()),
+    pr: () => (it.pr ? line(`#${it.pr.number}`, it.pr.title, it.merged ? "merged" : String(it.pr.state ?? "").toLowerCase(), out(it.pr.url, "Open on GitHub")) + text : invite()),
     chat: () => chatTab({ place, relay }),
-    issues: () => detail.issues.map((i) => line(`#${i.number}`, i.failed ? "couldn't load" : i.title, String(i.state ?? "").toLowerCase(), out(i.url, "Open on GitHub"))).join("") || note("no linked issues"),
+    issues: () => detail.issues.map((i) => line(`#${i.number}`, i.failed ? "couldn't load" : i.title, String(i.state ?? "").toLowerCase(), out(i.url, "Open on GitHub"))).join("") || invite(),
   }[tab]();
+  // The rail: the state of the track, drawn from trackState, the same words as native Home.
+  const s = trackState(it, { log: detail.log, step, tasks });
+  const none = (t) => `<p class="rnone">${esc(t)}</p>`, sec = (title, html) => `<section><h3>${title}</h3>${html}</section>`;
+  const kv = (k, v) => (v == null ? "" : `<dt>${k}</dt><dd>${v}</dd>`);
+  const c = s.pr.checks, checks = c && [c.passed > 0 ? `<span class="t-done">${esc(c.passed)} passed</span>` : "", c.failed > 0 ? `<span class="t-stop">${esc(c.failed)} failed</span>` : "", c.running > 0 ? `<span class="t-work">${esc(c.running)} running</span>` : ""].filter(Boolean).join(", ");
+  const pl = s.plan, segs = pl.empty ? "" : Array.from({ length: pl.total }, (_, i) => `<i${i < pl.done ? ' class="d"' : i === pl.done ? ' class="n"' : ""}></i>`).join("");
+  const rail = `<aside class="rail"><section class="rstate"><span class="rtone t-${s.tone}">${esc(s.label)}</span><h2>${esc(s.headline)}</h2><p>${esc(s.text)}</p>${s.since ? `<p class="meta">${esc(s.since)}</p>` : ""}${under ?? ""}${acts ? `<div class="acts">${acts}</div>` : ""}</section>`
+    + sec("Plan", pl.empty ? none(pl.empty) : `<div class="rsegs">${segs}</div>` + (pl.current ? `<p>${esc(pl.done + 1)}. ${esc(pl.current)}</p>` : ""))
+    + sec("Pull request", s.pr.empty ? none(s.pr.empty) : `<dl class="rkv">${kv("#" + esc(s.pr.number), esc(s.pr.state) + (typeof s.pr.ahead === "number" ? `, ${esc(s.pr.ahead)} commits ahead of main` : ""))}${kv("Checks", checks || null)}${kv("Review", s.pr.review && esc(s.pr.review))}</dl>`)
+    + sec("Agents", s.agents.map((a) => `<p><span class="rtone t-${a.tone}"></span> <b>${esc(a.address)}</b> ${esc(a.status)}</p>`).join("") || none(s.emptyAgents))
+    + sec("Latest commit", s.commit.empty ? none(s.commit.empty) : `<p>${esc(s.commit.subject)}</p><p class="meta">${esc(s.commit.when)}, <code>${esc(s.commit.hash)}</code></p>${s.commit.more ? `<details><summary>All ${esc(s.commit.more + 1)} commits</summary>${detail.log.slice(1).map((x) => line(x.hash, x.subject, x.when)).join("")}</details>` : ""}`)
+    + "</aside>";
   const html = [
     bar(row.title, `${it.repo} · ${it.branch}`, post("/refresh", place, "Refresh", "icon", icon("refresh-cw")), link("/?repo=" + encodeURIComponent(repo), "← Home", "btn secondary")),
-    '<main class="track">', saidLine(said),
-    refreshing ? `<p class="note">Showing the last data. New data is loading. ${link(trackHref(repo, track, tab), "Reload")}</p>` : "",
-    part("Waiting on", `<p class="said">${esc(it.reason)}</p>`),
-    under ? part(row.requests?.length ? "Requests" : "Reply", under) : "",
-    acts ? part("Next", `<div class="acts">${acts}</div>`) : "",
+    '<main class="track"><div class="split"><div class="twork">',
     `<nav class="tabs">${TABS.filter((k) => k !== "chat" || relay).map((k) => link(trackHref(repo, track, k), label[k], k === tab ? "on" : "")).join("")}</nav>`,
+    '<div class="tpane">',
+    refreshing ? `<p class="note">Showing the last data. New data is loading. ${link(trackHref(repo, track, tab), "Reload")}</p>` : "",
     detail.error ? note(detail.error) : "", shown,
-    part("Agents on this track", it.agents.map((a) => line(a.address, a.status, "")).join("") || note("none")),
-    part("Activity", detail.log === null ? note("couldn't read the commits") : detail.log.map((c) => line(c.hash, c.subject, c.when)).join("") || note("no commits yet")),
-    "</main>",
+    "</div></div>", rail, "</div></main>",
+    saidToast(said),
   ].join("");
-  return layout(row.title, html, (tab === "chat" ? `<style>${CHAT_CSS}</style>` : "") + (framed || typing(html) ? "" : again(trackHref(repo, track, tab) + "&auto=1")));
+  return layout(row.title, html, (tab === "chat" ? `<style>${CHAT_CSS}</style>` : "") + (framed || typing(html) ? "" : again(trackHref(repo, track, tab) + "&auto=1")), framed);
 }

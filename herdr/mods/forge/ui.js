@@ -2,11 +2,11 @@
 // shadcn/ui proportions drawn with GPUI elements, colored from Herdr's theme(). Changed here: Icon's path, Mono's font.
 // Rhythm: a 4px grid, 13px body, 12px secondary, 11px captions; radius 6 (controls), 4 (kbd); color only for state.
 import { div, svg } from "gpui-kit";
-import { h_flex, Input } from "gpui-base";
+import { h_flex, v_flex, Input } from "gpui-base";
 import { theme, settings } from "herdr";
 
-export const RADIUS = { sm: 4, md: 6, lg: 8, xl: 12 };
-export const TEXT = { xs: 11, sm: 12, base: 13, lg: 15, xl: 18 };
+import { RADIUS, TEXT } from "./design.js";
+export { RADIUS, TEXT } from "./design.js";
 
 /** The kit's color tokens, shadcn's names on Herdr's theme. */
 export function tokens() {
@@ -160,6 +160,24 @@ export function Skeleton({ w, h = 16, radius = RADIUS.md } = {}) {
   return w ? el.w(w) : el.w_full();
 }
 
+const TONE_KEY = { you: "warning", work: "info", stop: "destructive", done: "success", idle: "mutedFg" };
+/** The color of a tone (design.js TONES). */
+export const toneColor = (tone) => tokens()[TONE_KEY[tone] ?? "mutedFg"];
+
+/** A tone as a 9 px dot and its label in the tone's color. */
+export function Tone(tone, label) {
+  const c = toneColor(tone);
+  return h_flex().gap(6).items_center().min_w(0).child(div().w(9).h(9).flex_none().rounded(5).bg(c)).child(div().min_w(0).truncate().text_size(TEXT.sm).font_medium().text_color(c).child(label));
+}
+
+/** done of total tasks: one bar a task (the next one in info), or one bar filled in proportion when total is over 12. */
+export function Segments(done, total) {
+  const k = tokens(), row = h_flex().w_full().gap(total > 12 ? 0 : 2);
+  if (!(total > 0)) return row;
+  if (total > 12) return row.h(6).rounded(3).overflow_hidden().child(div().h(6).flex_grow(done).bg(k.success)).child(div().h(6).flex_grow(total - done).bg(k.border));
+  return row.children(Array.from({ length: total }, (_, i) => div().flex_1().h(6).rounded(3).bg(i < done ? k.success : i === done ? k.info : k.border)));
+}
+
 /** A section label above a group: small, medium weight, muted; a count and an action at the right. */
 export function SectionHeader(text, { count, action, id } = {}) {
   const k = tokens();
@@ -167,6 +185,17 @@ export function SectionHeader(text, { count, action, id } = {}) {
   if (count !== undefined) el = el.child(div().text_color(k.dim).child(String(count)));
   if (action) el = el.child(div().flex_1()).child(action);
   return id ? el.id(id) : el;
+}
+
+/** A message that stays on the view: a 3 px edge in the tone's colour (stop or done), a title, wrapping text and a close button. */
+export function Toast(id, { tone = "stop", title, text, onClose }) {
+  const k = tokens();
+  return h_flex().id(id).w(360).flex_none().items_stretch().rounded(RADIUS.md).border(1).border_color(k.border).bg(k.popover).overflow_hidden()
+    .child(div().w(3).flex_none().bg(toneColor(tone)))
+    .child(v_flex().flex_1().min_w(0).px(10).py(8).gap(2)
+      .child(div().font_semibold().text_size(TEXT.base).text_color(k.foreground).child(title))
+      .when(text, (e) => e.child(div().min_w(0).text_size(TEXT.sm).text_color(k.mutedFg).child(text))))
+    .child(div().p(4).child(Button(id.replace("toast-", "toast-x-"), { icon: "x", size: "icon-sm", variant: "ghost", tooltip: "Close", onClick: (e, cx) => onClose?.(e, cx) })));
 }
 
 /** A footer line of key hints: [["⏎", "edit"], ["x", "done"], ...]. */

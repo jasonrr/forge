@@ -9,7 +9,7 @@ import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
 import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, TABS } from "./page.js";
 import { archivable, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, REFUSED, withLabels, slugify } from "../herdr/mods/forge/model.js";
+  MODES, WAYS, REFUSED, withLabels, slugify, BACKLOG_FILTERS, backlogPass } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -28,7 +28,7 @@ export function gate(req, { tailnet, allow, origins, names }) {
   return origins.includes(String(req.headers.origin ?? "")) ? null : { status: 403, body: "Wrong origin." };
 }
 
-// Every answer's policy: no other site frames Home (frame-ancestors), and only Home's own script runs (the Chat tab's chat.js; no inline script anywhere).
+// Every answer's policy: no other site frames Home (frame-ancestors), and only Home's own scripts run (home.js on every page, chat.js on the Chat tab; no inline script anywhere).
 const CSP = "frame-ancestors 'self'; script-src 'self'";
 
 // tapKey: what a tap on a row is remembered by. A track's is its worktree, never the row's key, which changes when an engine run for its branch appears.
@@ -145,11 +145,12 @@ export function createApp({ core, A, auto = true, script }) {
       const { lane, row } = found, it = row.item, tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design", extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
       const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
       const relay = relayOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
-      const acts = actions(here, extra)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (acts.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue");
-      const body = trackPage({ place: at, row, detail, acts: acts + pause, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay });
+      const stepForm = actions(here, extra)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary");
+      const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay });
       if (!quiet) said = null;
       return { status: 200, body };
     }
+    if (method === "GET" && path === "/home.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./home.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/chat.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./chat.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/chat/events") {
       const site = req.headers["sec-fetch-site"];
@@ -231,13 +232,13 @@ export function createApp({ core, A, auto = true, script }) {
       const shape = (q) => (input = what === "allow" ? { allow: true } : what === "deny" ? { deny: true, message: form.get("message") ?? "" }
         : form.has("text") ? { text: form.get("text") } : form.has("pick") ? { picks: [form.get("pick")] }
         : { picks: q.questions.map((x, i) => (x.multi ? form.getAll("q" + i) : form.get("q" + i))) });
-      const r = await core.answer(form.get("id"), shape, { on: null, call, confirmed: form.get("confirmed") });
+      const r = await core.answer(form.get("id"), shape, { on: null, call, confirmed: form.get("confirmed"), code: form.get("code") });
       if (r.refused) return gone(r.refused);
       if (r.confirm) {
         // The confirm page sends back the token of what it asked about: a yes counts only for that. A request that changed since is asked again, or runs nothing.
         const named = form.has("pick") ? [["pick", input.picks[0]]] : input.picks.map((p, i) => ["q" + i, p]);
         const fields = { id: form.get("id"), repo: form.get("repo") ?? "", ...place, ...Object.fromEntries(named.filter(([, v]) => v != null)), confirmed: r.confirm.token };
-        return { status: 200, body: confirmPage({ text: r.confirm.again ? `This request changed. Nothing ran yet. ${r.confirm.text}` : r.confirm.text, action: "/answer", fields, label: r.confirm.label, back: home.headers.location }) };
+        return { status: 200, body: confirmPage({ text: r.confirm.again ? `This request changed. Nothing ran yet. ${r.confirm.text}` : r.confirm.text, action: "/answer", fields, label: r.confirm.label, back: home.headers.location, code: r.confirm.code === true }) };
       }
       said = r.done;
       return home;
@@ -280,7 +281,8 @@ export function createApp({ core, A, auto = true, script }) {
       let all = A.cache.get(core.issuesKey(null, here.root))?.data;
       if (all === undefined) { await core.loadIssues(here.root, null); all = A.cache.get(core.issuesKey(null, here.root))?.data; }
       const issues = all ?? [], picked = query.getAll("label"), q = query.get("q") ?? "";
-      const body = backlogPage({ here, issues, shown: withLabels(issues, picked).filter((i) => matchQ(i, q)), picked, q, up: A.up(), now: Date.now(), stale: !all, find: query.get("find") === "1" });
+      const me = core.snap(here.root, null)?.data?.me ?? null, asked = query.get("by"), by = BACKLOG_FILTERS.some(([k]) => k === asked) && (asked !== "yours" || me) ? asked : "all";
+      const body = backlogPage({ here, issues, shown: withLabels(issues.filter((i) => backlogPass(i, by, me)), picked).filter((i) => matchQ(i, q)), picked, q, by, me, up: A.up(), now: Date.now(), stale: !all });
       return { status: 200, body };
     }
     if (method === "GET" && path === "/start") {

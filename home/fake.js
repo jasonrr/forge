@@ -44,7 +44,7 @@ export function fakeStream(lines = [], { end = false } = {}) {
 // review request (rq1, run c1), one run the engine marked blocked (run c2, it can be archived), the engine answering, two agent kinds,
 // and one open issue #7. Checked against load.js and model.js on 2026-12-06: homeLanes({ root: "/r/forge", on: null }) gives the lanes needs (2 run rows,
 // keys "run::c1:/r/forge" and "run::c2:/r/forge"), flight (the draft "draft::/r/forge:web-home" and the track "t::/w/feat-x") and backlog ("backlog:#7").
-export function seed({ core, store }) {
+export function seed({ core, store }, { release = false } = {}) {
   const now = Math.floor(Date.now() / 1000);
   core.repos = [{ root: "/r/forge", on: null, error: null, data: { ...emptyData(), nwo: "o/forge",
     worktrees: [{ path: "/r/forge", branch: "main", main: true }, { path: "/w/feat-x", branch: "feat/x", main: false }],
@@ -54,7 +54,8 @@ export function seed({ core, store }) {
   const req = { id: "rq1", kind: "build", backend: "files", run_card: "c1", questions: [{ text: "Merge <b>it</b>?" }], choices: [["Merge", "Send back"]], actions: ["merge", "send-back"], recommended: "merge" };
   const run = { card: "c1", backend: "files", state: "reviewed", title: "Backlog shows every label", repo: "o/forge", clone: "/r/forge", branch: "feat/labels", base: "main", pr: "https://github.com/o/forge/pull/9" };
   const stuck = { card: "c2", backend: "files", state: "blocked", blocked: true, title: "Stuck run", repo: "o/forge", clone: "/r/forge", branch: "feat/stuck", base: "main" };
-  store.set("forge.muster.", { at: Date.now(), files: { ok: true, has: ["mode"], runs: [run, stuck], requests: [req] } });
+  const rel1 = { id: "rel1", kind: "question", run_card: "c1", questions: [{ text: "Release?" }], choices: [["Release now", "Don't release"]], release: { ask: "waiting", branch: "production", changes: [] } };
+  store.set("forge.muster.", { at: Date.now(), files: { ok: true, has: ["mode"], runs: [run, stuck], requests: release ? [req, rel1] : [req] } });
   store.set("forge.agents", { "": [{ key: "claude", name: "Claude Code", run: ["claude"], installed: true }, { key: "codex", name: "Codex", run: ["codex", "--no-daemon"], installed: true }] });
   store.set(core.issuesKey(null, "/r/forge"), { at: Date.now(), data: [{ number: 7, title: "Seven", url: "https://github.com/o/forge/issues/7", createdAt: "2026-12-01T00:00:00Z", labels: [], author: null, body: "" }] });
   return { req, run, stuck };

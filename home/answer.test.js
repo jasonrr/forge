@@ -140,6 +140,46 @@ test("a hand-made q0 Release now asks first", async () => {
   assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq3", "--choice=Release now"]]);
 });
 
+// A Release needs the release code: the page asks for it, the adapter's checkCode says if it is right.
+const relSetup = (verdict) => {
+  const f = fakeCore({ checkCode: async () => verdict }, (cmd) => (cmd === "muster" ? { code: 0, stdout: "Released." } : {}));
+  seed(f, { release: true });
+  return { f, app: createApp({ core: f.core, A: f.A, auto: false, script: "/x" }) };
+};
+
+test("a Release asks for the code, and runs once it is right", async () => {
+  const { f, app } = relSetup("ok");
+  const r = await app(POST("/answer", "id=rel1&pick=Release+now"));
+  assert.equal(r.status, 200);
+  assert.ok(r.body.includes('name="code"') && r.body.includes('autocomplete="off"'));
+  assert.equal(musters(f).length, 0);
+  const r2 = await app(POST("/answer", plus(hidden(r.body, "/answer"), { code: "orchid-7" })));
+  assert.equal(r2.status, 303);
+  assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rel1", "--choice=Release now"]]);
+});
+
+test("a wrong release code runs nothing and says so", async () => {
+  const { f, app } = relSetup("wrong");
+  const r = await app(POST("/answer", "id=rel1&pick=Release+now"));
+  await app(POST("/answer", plus(hidden(r.body, "/answer"), { code: "nope" })));
+  assert.equal(musters(f).length, 0);
+  assert.ok((await app(rq())).body.includes("Wrong release code. Nothing was released."));
+});
+
+test("a Merge asks for no code", async () => {
+  const { app } = relSetup("ok");
+  assert.ok(!(await app(POST("/answer", "id=rq1&pick=Merge"))).body.includes('name="code"'));
+});
+
+test("a typed note never answers a Release", async () => {
+  const { f, app } = relSetup("ok");
+  await app(POST("/answer", "id=rel1&text=Release+now"));
+  assert.equal(musters(f).length, 0);
+  const b = (await app(rq())).body;
+  assert.ok(b.includes("A release request takes a choice, not a note."));
+  assert.ok(!requestBlock(f.core.musterOf(null).requests.find((q) => q.id === "rel1")).includes('name="text"'));
+});
+
 // #422: an answer, Archive and Cancel go back to the repository Home showed.
 const HOME = "/?repo=%2Fr%2Fforge";
 // The hidden fields of the first form that posts to `action`, as a browser sends them.

@@ -114,3 +114,11 @@ test("also: its agents are appended, and mux alone speaks for up, kinds and open
     assert.deepEqual(A.relays(), relays);
   }
 });
+
+test("run passes input on stdin", async () => {
+  assert.equal((await run("cat", [], { input: "abc" })).stdout, "abc");
+});
+
+test("web Home's adapter keeps checkCode", () => {
+  assert.equal(typeof nodeAdapter({ exec: async () => ({ code: 0, stdout: "", stderr: "" }) }).checkCode, "function");
+});

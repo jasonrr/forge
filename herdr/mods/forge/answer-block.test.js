@@ -2,7 +2,7 @@
 // Design: docs/decisions/2026-12-11-home-answer-block-follows-its-request.md.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { herdr, cx, runRow, question, find, home, FIELD, REPLY, walk } from "./fake-herdr.js";
+import { herdr, cx, runRow, question, find, home, FIELD, REPLY, walk, lastToast } from "./fake-herdr.js";
 
 const LINE = "PRINTED LINE";
 const one = (...ids) => ({ runs: [runRow("t_1")], requests: ids.map((id) => question(id, "t_1")) });
@@ -123,10 +123,10 @@ test("Archive: the second tap runs it through the loader core, and a refusal sho
   const v = home({ runs: [runRow("t_1", { state: "ended" })], blocked: [{ card: "t_1", reason: "the session ended" }], requests: [] }); v.draw(); // model.js runs() reads a run's blocked reason from the status's blocked list
   const seen = []; herdr.exec = async (_cmd, args) => { seen.push(args); return { code: 0, stdout: "", stderr: "" }; };
   await v.h.archive({ card: "t_1" }, null, cx); assert.deepEqual(seen, []); // the first tap arms
-  await v.h.archive({ card: "t_1" }, null, cx); assert.deepEqual(seen, [["archive", "t_1"]]); assert.equal(v.h.archiveErr, null);
+  await v.h.archive({ card: "t_1" }, null, cx); assert.deepEqual(seen, [["archive", "t_1"]]); assert.equal(lastToast(v.h), null);
   v.box.status = { runs: [runRow("t_1", { state: "working" })], requests: [] };
   await v.h.archive({ card: "t_1" }, null, cx); await v.h.archive({ card: "t_1" }, null, cx);
-  assert.equal(v.h.archiveErr, "That run cannot be archived now."); assert.equal(seen.length, 1);
+  assert.equal(lastToast(v.h), "That run cannot be archived now."); assert.equal(seen.length, 1);
 });
 
 test("two taps before the block is drawn again send one answer, and one Reply", async () => {
