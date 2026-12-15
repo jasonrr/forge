@@ -1,0 +1,40 @@
+{
+  "claude": {
+    "chat-allows-first": "pass",
+    "chat-denies": "pass",
+    "home-answers-first": "pass",
+    "hooks-fire": "pass",
+    "cancel": {
+      "jsonrpc": "2.0",
+      "method": "$/cancel_request",
+      "params": {
+        "requestId": 0
+      }
+    },
+    "notes": "claude-agent-acp 0.117.1, SET_MODE=default, plan login (no provider key in the environment). Chat allows: the file was made and no request stayed open. Chat denies: the tool call update said failed after the reject, the turn ended, no request stayed open (the missing file was not listed in that run). Home first: the held hook's request was answered with `muster decisions answer --allow`, the file was made, the adapter withdrew its own request with the cancel line above (requestId is the JSON-RPC id of its session/request_permission) and the turn ended. After a quick chat answer the hook's request never shows in `muster decisions list`."
+  },
+  "codex": {
+    "chat-allows-first": "n/a",
+    "chat-denies": "n/a",
+    "home-answers-first": "n/a",
+    "hooks-fire": "fail",
+    "cancel": null,
+    "notes": "codex-acp 2.15.0, run with SET_MODE=agent-full-access (the client does not log its set_mode call), plan login (no provider key in the environment). The file was made with no session/request_permission and no muster request. No run showed in `muster status` after the turn, so the hooks did not fire. The cause was not found; the parse warning of issue #599 was looked for in the client's output and ~/.codex/log and not seen."
+  },
+  "pi": {
+    "chat-allows-first": "pass",
+    "chat-denies": "n/a",
+    "home-answers-first": "pass",
+    "hooks-fire": "pass",
+    "cancel": null,
+    "notes": "pi-acp 0.0.36 with the forge_ask prompt. This machine's forge copy for pi had no track.ts, so the probe loaded the worktree's pi/extensions/track.ts through PI_ACP_PI_COMMAND (a wrapper that adds -e). pi-acp picked google/gemini-4-argon, which the provider has ended; the probe selected google/gemini-4-carbon with session/set_config_option (configId model). Chat first: the option was picked in the chat, the tool result said red, the turn ended, no request stayed open. Home first: a question request showed in `muster decisions list`, `--choice red` answered it, the tool result said red and the turn ended. The adapter sent no $/cancel_request: its session/request_permission got no answer and ended with the tool call."
+  },
+  "omp": {
+    "chat-allows-first": "pass",
+    "chat-denies": "pass",
+    "home-answers-first": "n/a",
+    "hooks-fire": "pass",
+    "cancel": null,
+    "notes": "omp --mode acp. forge is not installed as an omp plugin on this machine; the track extension was loaded with -e for the probe. Chat allows: the file was made. Chat denies: no file and the turn ended. Home first is n/a by the person's decision of 2026-12-14. Seen: the run shows as asking in `muster status`, `muster decisions list` stays empty for 50 seconds, and the adapter's session/request_permission got no answer until the probe was stopped. Read from the code, not seen in a log: pi/extensions/track.ts only reports an omp approval that is not answerable and holds no request for it. So an omp permission is answered in the chat only, and no cancel line was seen."
+  }
+}

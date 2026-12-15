@@ -1,0 +1,298 @@
+"""muster serve: the one process that starts relays and carries a client's request to one. Design:
+docs/decisions/2026-12-14-acp-relay.md. It keeps no state between requests: every fact is in the registry files."""
+
+import calendar
+import fcntl
+import hashlib
+import json
+import os
+import secrets
+import select
+import shutil
+import signal
+import socket
+import socketserver
+import subprocess
+import threading
+import time
+
+from . import core, relay, track
+from .relay import ADAPTERS, ID, PINNED
+
+which = shutil.which
+SOCKET_WAIT = 10  # seconds a new relay's socket may take to answer (the agent's own start is the relay's to time)
+END_WAIT = 5  # seconds a relay may take to go after `end`
+clock, sleep = time.time, time.sleep  # tests replace both
+PACKAGES = {"claude-agent-acp": "@agentclientprotocol/claude-agent-acp", "codex-acp": "@agentclientprotocol/codex-acp",
+            "pi-acp": "pi-acp"}
+children = []  # every Popen launch made: polled at each request, so an ended relay leaves no zombie
+children_lock = threading.Lock()  # handler threads poll and launch appends
+current = None  # the running server, for a test to stop
+
+
+def spawn(argv, name):
+    """Start a process detached from this one, its output in the log <name>."""
+    path = core.log_path(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "ab") as log:
+        return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+
+
+def no(why):
+    return {"ok": False, "why": why}
+
+
+def sock(id):
+    return relay.sockets() / (id + ".sock")
+
+
+def log_tail(id):
+    try:
+        lines = core.log_path("relay-" + id).read_text(errors="replace").splitlines()
+    except OSError:
+        return ""
+    return "; " + " | ".join(lines[-5:]) if lines else ""
+
+
+def wait_socket(id, proc, began):
+    """None when the relay's socket answers and the relay has written its registry file since began (a Restart leaves the
+    old relay's file there); else why not (and the spawned process group is ended on a timeout)."""
+    end = clock() + SOCKET_WAIT
+    while True:
+        if proc.poll() is not None:
+            return f"the relay ended at once (exit {proc.returncode})" + log_tail(id)
+        try:
+            if relay.ask(sock(id), {"op": "status"}, 1).get("ok"):
+                entry = relay.registry(id) or {}
+                if entry.get("at", 0) >= began and entry.get("state") != "gone":
+                    return None
+        except core.CommandError:
+            pass
+        if clock() >= end:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except (ProcessLookupError, PermissionError):
+                pass
+            return f"the relay did not answer within {SOCKET_WAIT:g} seconds" + log_tail(id)
+        sleep(0.05)
+
+
+def reap():
+    with children_lock:
+        children[:] = [p for p in children if p.poll() is None]
+
+
+def launch(id, kind, cwd, load=None):
+    argv = [*core.muster_cmd(), "relay", "run", "--id", id, "--kind", kind, "--cwd", cwd]
+    if load:
+        argv += ["--load", load]
+    began = clock()
+    proc = spawn(argv, "relay-" + id)
+    with children_lock:
+        children.append(proc)
+    why = wait_socket(id, proc, began)
+    return no(why) if why else {"ok": True, "id": id}
+
+
+def check_folder(kind, cwd):
+    """A reason this kind cannot run in this folder, or None."""
+    if kind not in ADAPTERS:
+        return f"unknown kind {kind!r}"
+    command = ADAPTERS[kind][0]
+    if which(command) is None:
+        pin = PINNED.get(command)
+        return f"{command} is not installed" + (f": npm i -g {PACKAGES.get(command, command)}@{pin}" if pin else "")
+    if not isinstance(cwd, str) or not os.path.isabs(cwd) or not os.path.isdir(cwd):
+        return "the folder must be an absolute path of a folder that exists"
+    try:
+        core.run(["git", "-C", cwd, "rev-parse", "--is-inside-work-tree"], timeout=10)
+    except (core.CommandError, OSError):
+        return "the folder is not inside a git work tree"
+    return None
+
+
+def folder_busy(cwd, own=None):
+    for entry in relay.listing():
+        if entry.get("cwd") == cwd and entry.get("state") != "gone" and entry.get("id") != own:
+            return f"a relay already runs in this folder: {entry['id']}"
+    return None
+
+
+def locked(name, busy):
+    """Hold the lock file core.lock_path(name) without waiting; the refusal in words when someone else holds it."""
+    lock = os.open(core.lock_path(name), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(lock)
+        return None, no(busy)
+    return lock, None
+
+
+def start(request):
+    kind, cwd = request.get("kind"), request.get("cwd")
+    why = check_folder(kind, cwd)
+    if why:
+        return no(why)
+    lock, refused = locked("relay-folder-" + hashlib.sha1(cwd.encode()).hexdigest()[:16],
+                           "a relay is being started in this folder")
+    if refused:
+        return refused
+    try:  # held across the check and the launch: a double tap never puts two agents in one worktree
+        why = folder_busy(cwd)
+        return no(why) if why else launch(secrets.token_hex(4), kind, cwd)
+    finally:
+        os.close(lock)
+
+
+def ours(pgid, at):
+    """Whether the process group can still be the relay's own adapter: its leader runs and started no later than the
+    registry file's last write (after a reboot the number may belong to another group)."""
+    if not isinstance(pgid, int) or pgid <= 1 or not isinstance(at, (int, float)):
+        return False
+    try:
+        os.kill(pgid, 0)
+        began = calendar.timegm(time.strptime(track.start_time(pgid), "%a %b %d %H:%M:%S %Y"))  # UTC: start_time sets TZ=UTC0
+    except (OSError, TypeError, ValueError):
+        return False
+    return began <= at + 1
+
+
+def restart(entry):
+    lock = os.open(core.lock_path("relay-restart-" + entry["id"]), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return no("a restart of this relay is already running")
+        entry = relay.registry(entry["id"]) or entry
+        if track.alive(entry.get("pid"), entry.get("started")):
+            return no("still running: end it first")
+        why = check_folder(entry.get("kind"), entry.get("cwd"))
+        if why:
+            return no(why)
+        folder, refused = locked("relay-folder-" + hashlib.sha1(entry["cwd"].encode()).hexdigest()[:16],
+                                 "a relay is being started in this folder")
+        if refused:
+            return refused
+        try:
+            why = folder_busy(entry["cwd"], entry["id"])
+            if why:
+                return no(why)
+            if ours(entry.get("agent_pgid"), entry.get("at")):
+                try:
+                    os.killpg(entry["agent_pgid"], signal.SIGTERM)
+                except (ProcessLookupError, PermissionError):
+                    pass
+            return launch(entry["id"], entry["kind"], entry["cwd"], entry.get("session"))
+        finally:
+            os.close(folder)
+    finally:
+        os.close(lock)
+
+
+def end(entry):
+    id = entry["id"]
+    try:
+        answer = relay.ask(sock(id), {"op": "end"})
+    except core.CommandError as error:
+        if track.alive(entry.get("pid"), entry.get("started")):
+            return no(str(error))
+        answer = {"ok": True}
+    if not answer.get("ok"):
+        return answer
+    stop = clock() + END_WAIT
+    while clock() < stop and track.alive(entry.get("pid"), entry.get("started")) and sock(id).exists():
+        reap()  # a relay that is our child stays a zombie, and so alive, until it is polled
+        sleep(0.05)
+    if not sock(id).exists() or not track.alive(entry.get("pid"), entry.get("started")):  # the file is written before the socket goes
+        (relay.folder() / (id + ".json")).unlink(missing_ok=True)
+    return {"ok": True}
+
+
+def pipe(client, id, request):
+    """watch: the relay's lines to the client until either side closes."""
+    up = socket.socket(socket.AF_UNIX)
+    try:
+        up.connect(str(sock(id)))
+        up.sendall((json.dumps(request) + "\n").encode())
+        while True:
+            ready = select.select([up, client], [], [], 1)[0]
+            if up in ready:
+                data = up.recv(65536)
+                if not data:
+                    return
+                client.sendall(data)
+            if client in ready and not client.recv(1, socket.MSG_PEEK):
+                return
+    except OSError:
+        return
+    finally:
+        up.close()
+
+
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        reap()
+        try:
+            self.connection.settimeout(relay.REQUEST_WAIT)
+            request = json.loads(self.rfile.readline(1 << 20))
+            self.connection.settimeout(None)
+            if not isinstance(request, dict):
+                raise ValueError
+        except (OSError, ValueError):
+            return self.reply(no("not a request line"))
+        op, id = request.get("op"), request.pop("id", None)
+        if op == "ping":
+            return self.reply({"ok": True})
+        if op == "start":
+            return self.reply(start(request))
+        if not isinstance(id, str) or not ID.fullmatch(id) or (entry := relay.registry(id)) is None:
+            return self.reply(no("no such relay"))
+        if op == "watch":
+            return pipe(self.connection, id, request)
+        if op == "restart":
+            return self.reply(restart(entry))
+        if op == "end":
+            return self.reply(end(entry))
+        try:
+            self.reply(relay.ask(sock(id), request))
+        except core.CommandError as error:
+            self.reply(no(str(error)))
+
+    def reply(self, answer):
+        try:
+            self.wfile.write((json.dumps(answer) + "\n").encode())
+            self.wfile.flush()
+        except OSError:
+            pass
+
+
+class Server(socketserver.ThreadingUnixStreamServer):
+    daemon_threads = True
+
+
+def serve(args=None):
+    """Serve until stopped; 0 at once when another server holds the lock. Sets no signal handler: SIG_IGN for SIGCHLD
+    would be inherited by every agent and break their exit codes."""
+    global current
+    core.lock_path("serve").parent.mkdir(parents=True, exist_ok=True)
+    lock = os.open(core.lock_path("serve"), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(lock)
+        return 0
+    path = relay.sockets() / "serve.sock"
+    try:
+        path.unlink(missing_ok=True)  # the lock is held: a killed server left it
+        current = Server(str(path), Handler)
+        path.chmod(0o600)
+        current.serve_forever()
+    finally:
+        if current:
+            current.server_close()
+            current = None
+        path.unlink(missing_ok=True)
+        os.close(lock)
+    return 0

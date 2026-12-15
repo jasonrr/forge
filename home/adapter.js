@@ -1,5 +1,6 @@
 // Web Home's adapter for the loader core (herdr/mods/forge/load.js): commands through node:child_process, a cache in memory, one machine.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { herdrApp } from "./herdr-app.js";
@@ -19,13 +20,29 @@ export function run(cmd, args, { cwd, on = null, timeout = 30000 } = {}) {
   });
 }
 
+// A command that prints for a long time (muster relay watch): its stdout by line, its end, and stop(). stderr is ignored.
+export function stream(cmd, args, env = process.env) {
+  const lines = [], ends = [];
+  let ended = false;
+  const child = spawn(cmd, args, { env, stdio: ["ignore", "pipe", "ignore"] });
+  const end = () => { if (!ended) { ended = true; ends.forEach((fn) => fn()); } }; // a command that cannot start ends the stream too
+  createInterface({ input: child.stdout }).on("line", (l) => lines.forEach((fn) => fn(l)));
+  child.once("close", end);
+  child.once("error", end);
+  return { onLine: (fn) => lines.push(fn), onEnd: (fn) => ends.push(fn), stop: () => { child.kill("SIGTERM"); } };
+}
+
 // The token of a confirm page (load.js answer): short enough for a hidden field. It tells a changed request from the one shown; the lock is what stops another sender.
 export const digest = (text) => createHash("sha1").update(text).digest("hex");
 
-export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux = herdrApp(exec, env) } = {}) {
+export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux = herdrApp(exec, env), also = null } = {}) {
   const store = new Map();
-  let last = { up: false, agents: [], folders: [], spaces: [] };
-  const look = async () => { const now = await mux.look(); last = { ...now, agents: now.agents ?? last.agents }; }; // a list that could not be read keeps the last one
+  let last = { up: false, agents: [], folders: [], spaces: [] }, first = []; // first: the last good agents of the first multiplexer
+  const look = async () => {
+    const [now, more] = await Promise.all([mux.look(), also ? also.look().catch(() => null) : null]); // a second multiplexer that cannot be read adds nothing
+    first = now.agents ?? first;
+    last = { ...now, agents: [...first, ...(more?.agents ?? [])], relays: now.relays ?? more?.relays ?? last.relays }; // a list that could not be read keeps the last one
+  };
   return {
     exec,
     digest,
@@ -40,6 +57,8 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
     agents: (on) => (on ? [] : last.agents),
     agentKinds: (on) => (on ? Promise.resolve(null) : mux.kinds()),
     openAgent: ({ folder, on, argv, task }) => on ? Promise.reject(new Error("web Home starts agents on its own machine only")) : mux.open({ folder, argv, task }),
+    stream: (cmd, args) => stream(cmd, args, env),
     up: () => last.up,
+    relays: () => last.relays ?? [],
   };
 }

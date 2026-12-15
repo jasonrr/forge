@@ -68,6 +68,49 @@ test("a terminal list that cannot be read keeps the last agents", async () => {
   agents = []; await A.look(); assert.deepEqual(A.agents(null), []);
 });
 
+test("a first multiplexer that cannot be read keeps its last agents, and the second's are added once", async () => {
+  const a = { address: "t9", status: "working", key: "claude", cwd: "/w" }, b = { address: "r1", status: "idle", key: "pi", cwd: "/v", mux: "relay" };
+  let agents = null;
+  const A = nodeAdapter({ env: { HOME: "/h" }, mux: { look: async () => ({ up: true, agents, folders: [], spaces: [] }) }, also: { look: async () => ({ up: true, agents: [b], relays: [], folders: [], spaces: [] }) }, fs: { readText: async () => "", readdir: async () => [] } });
+  await A.look(); assert.deepEqual(A.agents(null), [b]);
+  agents = [a]; await A.look(); agents = null; await A.look(); await A.look();
+  assert.deepEqual(A.agents(null), [a, b]);
+});
+
+test("a relay list that cannot be read keeps the last one", async () => {
+  const relays = [{ id: "r1", state: "idle" }]; let now = relays;
+  const A = nodeAdapter({ env: { HOME: "/h" }, mux: { look: async () => ({ up: true, agents: [], folders: [], spaces: [] }) }, also: { look: async () => ({ up: now !== null, agents: now && [], relays: now, folders: [], spaces: [] }) }, fs: { readText: async () => "", readdir: async () => [] } });
+  await A.look(); now = null; await A.look();
+  assert.deepEqual(A.relays(), relays);
+});
+
 test("digest: sha1 in hex, the token of a confirm page", () => {
   assert.equal(nodeAdapter({ exec: async () => ({ code: 0, stdout: "", stderr: "" }) }).digest("a"), "86f7e437faa5a7fce15d1ddcb9eaeaea377667b8");
+});
+
+test("look asks both multiplexers at once", async () => {
+  let release; const gate = new Promise((r) => { release = r; }); let asked = false;
+  const A = nodeAdapter({ env: {}, mux: { look: async () => { await gate; return { up: true, agents: [], folders: [], spaces: [] }; } }, also: { look: async () => { asked = true; release(); return { agents: [] }; } }, fs: { readText: async () => "", readdir: async () => [] } });
+  await Promise.race([A.look(), new Promise((r) => setTimeout(r, 500))]);
+  assert.equal(asked, true);
+});
+
+test("also: its agents are appended, and mux alone speaks for up, kinds and openAgent", async () => {
+  const a = { address: "t9", status: "working", key: "claude", cwd: "/w" }, b = { address: "r1", status: "idle", key: "pi", cwd: "/v", mux: "relay" };
+  const relays = [{ id: "r1" }];
+  let alsoLook = async () => ({ up: false, agents: [b], relays, folders: [], spaces: [] });
+  const mux = { look: async () => ({ up: true, agents: [a], folders: ["/f"], spaces: [] }), kinds: async () => [{ key: "k" }], open: async () => ({ address: "m" }) };
+  const A = nodeAdapter({ env: { HOME: "/h" }, mux, also: { look: () => alsoLook() }, fs: { readText: async () => "", readdir: async () => [] } });
+  assert.deepEqual(A.relays(), []);
+  await A.look();
+  assert.deepEqual(A.agents(null), [a, b]);
+  assert.deepEqual(A.relays(), relays);
+  assert.equal(A.up(), true);
+  assert.deepEqual(await A.agentKinds(null), [{ key: "k" }]);
+  assert.deepEqual(await A.openAgent({ folder: "/w", on: null, argv: [], task: "" }), { address: "m" });
+  for (const f of [async () => { throw new Error("x"); }, async () => ({ up: true, agents: null, relays: null, folders: [], spaces: [] })]) {
+    alsoLook = f; await A.look();
+    assert.deepEqual(A.agents(null), [a]);
+    assert.deepEqual(A.relays(), relays);
+  }
 });

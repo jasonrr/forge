@@ -98,6 +98,9 @@ def multiplexer_refusal(kind):
     herdr-core types as given: the herdr TUI starts the kind's own executable (https://github.com/jasonrr/forge/issues/105), and Orca's view of an
     agent under srt is not measured (https://github.com/jasonrr/forge/issues/104). adhoc.launch_run refuses with this; intake.unwalled_reason reads it."""
     multiplexer = config.settings["multiplexer"]
+    if multiplexer == "relay":
+        return ("a Sandboxed run needs a terminal for its sandbox, and the relay multiplexer has none: "
+                "set multiplexer to herdr, orca or herdr-core")
     allowed = core.adapter(kind).ROLE_MULTIPLEXERS
     if allowed is None or multiplexer in allowed:
         return None

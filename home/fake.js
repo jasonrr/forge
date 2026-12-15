@@ -17,6 +17,8 @@ export function fakeCore(over = {}, run = () => ({})) {
     agentKinds: async () => null,
     openAgent: async (o) => { opened.push(o); return { folder: o.folder }; },
     up: () => true,
+    relays: () => [],
+    stream: (cmd, args) => fakeStream().make(cmd, args),
     look: async () => {},
     digest,
     ...over,
@@ -24,6 +26,18 @@ export function fakeCore(over = {}, run = () => ({})) {
   const core = createLoader(A), load = core.loadMuster.bind(core);
   core.loadMuster = async (...a) => { await load(...a); }; // the default command fails, and Pause and the next step refuse after a failed read: a test of that gives its own loadMuster
   return { core, A, store, calls, opened };
+}
+
+// A fake of the adapter's stream(cmd, args): make(cmd, args) plays the given lines to onLine (then calls onEnd when end is true) and records the stream in made.
+export function fakeStream(lines = [], { end = false } = {}) {
+  const made = [];
+  const make = (cmd, args) => {
+    const fns = { line: [], end: [] }, s = { cmd, args, stopped: false, onLine: (fn) => fns.line.push(fn), onEnd: (fn) => fns.end.push(fn), stop() { s.stopped = true; } };
+    setTimeout(() => { for (const l of lines) fns.line.forEach((fn) => fn(l)); if (end) fns.end.forEach((fn) => fn()); }, 0);
+    made.push(s);
+    return s;
+  };
+  return { make, made };
 }
 
 // One repository /r/forge with: a linked worktree /w/feat-x (a track with no agent: its next step is "Start"), a draft "web-home", one run that waits on a

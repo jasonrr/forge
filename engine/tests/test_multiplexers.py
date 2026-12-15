@@ -19,7 +19,7 @@ def test_a_record_names_its_multiplexer_itself_or_through_its_launch():
 
 
 def test_an_unknown_multiplexer_is_a_config_error():
-    with pytest.raises(config.ConfigError, match="multiplexer 'tmux' is not one of herdr, orca, herdr-core"):
+    with pytest.raises(config.ConfigError, match="multiplexer 'tmux' is not one of herdr, orca, herdr-core, relay"):
         multiplexers.get("tmux")
 
 

@@ -1,0 +1,109 @@
+"""A fake ACP agent on stdio, so relay tests need no real agent (tests/test_relay.py)."""
+
+import json
+import os
+import sys
+import time
+
+
+def send(message):
+    sys.stdout.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+    sys.stdout.flush()
+
+
+def update(body):
+    send({"method": "session/update", "params": {"sessionId": "s1", "update": body}})
+
+
+def chunk(text):
+    update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+
+
+def read():
+    line = sys.stdin.readline()
+    if not line:
+        sys.exit(0)
+    return json.loads(line)
+
+
+def read_until(match):
+    while True:
+        message = read()
+        if match(message):
+            return message
+
+
+PLAIN = [
+    {"optionId": "allow_once", "name": "Allow once", "kind": "allow_once"},
+    {"optionId": "allow_always", "name": "Always allow", "kind": "allow_always"},
+    {"optionId": "reject_once", "name": "Deny", "kind": "reject_once"},
+]
+QUESTION = [  # what pi's forge_ask and omp's ask send: every answer is an allow_once option
+    {"optionId": "red", "name": "red", "kind": "allow_once"},
+    {"optionId": "blue", "name": "blue", "kind": "allow_once"},
+    {"optionId": "green", "name": "green", "kind": "allow_once"},
+    {"optionId": "none", "name": "neither", "kind": "reject_once"},
+]
+
+
+def ask(request_id, options=PLAIN):
+    send({"id": request_id, "method": "session/request_permission", "params": {
+        "sessionId": "s1",
+        "toolCall": {"toolCallId": "t1", "title": "touch x", "kind": "execute", "status": "pending"},
+        "options": options}})
+
+
+def done(status, option=None):
+    update({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": status, "rawOutput": option})
+
+
+def prompt(message):
+    text = message["params"]["prompt"][0]["text"]
+    if "DIE" in text:
+        sys.exit(3)
+    for word, options in (("ASK", PLAIN), ("CHOOSE", QUESTION)):
+        if word in text:
+            ask(100, options)
+            answer = read_until(lambda m: m.get("id") == 100 and "method" not in m)
+            option = answer["result"]["outcome"].get("optionId")
+            done("failed" if option in (None, "reject_once", "none") else "completed", option)
+    if "WITHDRAW" in text:
+        ask(101)
+        time.sleep(0.2)
+        send({"method": "$/cancel_request", "params": {"requestId": 101}})
+        done("completed")
+    if "ENV" in text:
+        chunk(" ".join(f"{name}={os.environ.get(name)}" for name in
+                       ("MUSTER_RELAY", "HC_TERMINAL_ID", "MUSTER_PANE", "ANTHROPIC_API_KEY")))
+    else:
+        chunk("got: ")
+    chunk(text)
+    stop = "end_turn"
+    if "SLOW" in text:
+        read_until(lambda m: m.get("method") == "session/cancel")
+        stop = "cancelled"
+    send({"id": message["id"], "result": {"stopReason": stop}})
+
+
+def main():
+    while True:
+        message = read()
+        method = message.get("method")
+        if method == "initialize":
+            send({"id": message["id"], "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True},
+                                                  "agentInfo": {"name": "fake", "version": "1"}}})
+        elif method == "session/new":
+            send({"id": message["id"], "result": {"sessionId": "s1"}})
+        elif method == "session/load":
+            if message["params"]["sessionId"] == "bad":
+                send({"id": message["id"], "error": {"code": -32602, "message": "no such session"}})
+                continue
+            chunk("earlier")
+            send({"id": message["id"], "result": {}})
+        elif method == "session/set_mode":
+            send({"id": message["id"], "result": {}})
+        elif method == "session/prompt":
+            prompt(message)
+
+
+main()

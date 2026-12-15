@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
 import { readFileSync } from "node:fs";
-import { createApp, gate, serve } from "./server.js";
+import { createApp, gate, serve, muxes } from "./server.js";
 import { esc, link, post, matchQ, homePage } from "./page.js";
-import { fakeCore, seed } from "./fake.js";
+import { fakeCore, seed, fakeStream } from "./fake.js";
 import { tracks, homeRow } from "../herdr/mods/forge/model.js";
 
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
@@ -159,7 +159,9 @@ test("serve: a target that is not a URL answers 400 and the server stays up", po
     assert.match(answer, /^HTTP\/1\.1 400 /);
     const nope = await fetch(`http://127.0.0.1:${p}/nope`);
     assert.equal(nope.status, 404);
-    assert.equal(nope.headers.get("content-security-policy"), "frame-ancestors 'self'"); // no other site frames Home
+    const CSP = "frame-ancestors 'self'; script-src 'self'"; // no other site frames Home, and only Home's own script runs
+    assert.equal(nope.headers.get("content-security-policy"), CSP);
+    assert.equal((await fetch(`http://127.0.0.1:${p}/`)).headers.get("content-security-policy"), CSP);
   } finally { await s.close(); }
 });
 
@@ -247,4 +249,237 @@ test("web Home keeps no rule of its own for a row's step: actOf and POST /next m
   assert.match(text, /rowAction\(/);
   assert.doesNotMatch(text, /ownsTree\(|--show-current|skill: "pause"|loadMuster\(/); // Pause and a row's step run in the loader core, with its checks
   for (const re of [/core\.pause\(/, /core\.step\(/]) assert.match(text, re);
+});
+
+test("muxes: the relay or the Herdr app opens agents, the other one lists", async () => {
+  const seen = [];
+  const exec = async (cmd, args) => { seen.push(cmd); return { code: 1, stdout: "", stderr: "" }; };
+  for (const [v, opener] of [["relay", "muster"], [undefined, "herdr-app"], ["herdr-app", "herdr-app"]]) {
+    seen.length = 0;
+    const { mux, also } = muxes(v, exec, {});
+    await assert.rejects(mux.open({ folder: "/w", argv: ["claude"], task: "" }));
+    assert.equal(seen[0], opener);
+    seen.length = 0;
+    await also.look();
+    assert.equal(seen.includes("muster"), opener !== "muster");
+  }
+  assert.throws(() => muxes("orca", exec, {}), /--multiplexer is herdr-app or relay/);
+});
+
+// --- the Chat tab: the event stream and the forms' routes ---
+const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
+const chatSetup = ({ relays = [RELAY], lines = [], end = false, run = () => ({ code: 0, stdout: "", stderr: "" }) } = {}) => {
+  const st = fakeStream(lines, { end });
+  const f = fakeCore({ relays: () => relays, stream: st.make }, (cmd, args) => (cmd === "muster" ? run(cmd, args) : {})); seed(f);
+  return { f, st, app: mk(f) };
+};
+const ev = (e) => JSON.stringify({ n: 1, at: 1, ...e });
+const said = (n, text) => ev({ kind: "said", q: n, text, queued: false });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const EQ = () => rq({ path: "/chat/events", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat") });
+const open = async (app, req = EQ()) => {
+  const r = await app(req), out = [], closers = [];
+  if (r.stream) r.stream((t, end) => out.push([t, !!end]), (fn) => closers.push(fn));
+  return { r, out, texts: () => out.map((o) => o[0]).join(""), close: () => closers.forEach((fn) => fn()) };
+};
+const dataOf = (text) => [...text.matchAll(/^event: piece\ndata: (.*)$/gm)].map((m) => JSON.parse(m[1]));
+
+test("GET /chat.js answers the script", async () => {
+  const r = await mk(fakeCore())(rq({ path: "/chat.js" }));
+  assert.equal(r.status, 200);
+  assert.equal(r.headers["content-type"], "text/javascript; charset=utf-8");
+  assert.equal(r.body, readFileSync(new URL("./chat.js", import.meta.url), "utf8"));
+});
+
+test("GET /chat/events streams one piece event for each piece, and starts the watch of the track's relay", async () => {
+  const { st, app } = chatSetup({ lines: [said(1, "hi <b>"), ev({ kind: "state", state: "working", why: null })] });
+  const c = await open(app);
+  await wait(30);
+  assert.deepEqual([st.made[0].cmd, st.made[0].args], ["muster", ["relay", "watch", "ab12cd34"]]);
+  const got = dataOf(c.texts());
+  assert.deepEqual(got.map((p) => p.id), ["u-1", "status"]);
+  assert.ok(got[0].html.includes("hi &lt;b&gt;") && !got[0].html.includes("<b>"));
+  c.close();
+});
+
+test("GET /chat/events: no track or no relay is 404 and starts nothing; another site is 403; a fifth stream is 429", async () => {
+  const none = chatSetup({ relays: [] });
+  assert.equal((await none.app(EQ())).status, 404);
+  const lost = chatSetup();
+  assert.equal((await lost.app(rq({ path: "/chat/events", query: new URLSearchParams("repo=/r/forge&path=/elsewhere") }))).status, 404);
+  assert.equal(none.st.made.length + lost.st.made.length, 0);
+  const { st, app } = chatSetup();
+  for (const site of ["cross-site", "same-site", "none"]) assert.equal((await app(rq({ ...EQ(), headers: { "sec-fetch-site": site } }))).status, 403, site);
+  assert.equal(st.made.length, 0);
+  const cs = [];
+  for (let i = 0; i < 4; i++) cs.push(await open(app, rq({ ...EQ(), headers: { "sec-fetch-site": "same-origin" } })));
+  assert.equal((await app(EQ())).status, 429);
+  cs[0].close();
+  assert.ok((await open(app)).r.stream);
+});
+
+test("closing the reader stops the watch; a watch that ends first writes gone and ends the answer", async () => {
+  const a = chatSetup();
+  const c = await open(a.app);
+  await wait(10);
+  c.close();
+  assert.equal(a.st.made[0].stopped, true);
+  const b = chatSetup({ lines: [said(1, "x")], end: true });
+  const d = await open(b.app);
+  await wait(30);
+  assert.deepEqual(d.out.at(-1), ["", true]); // the relay still runs (muster serve stopped): no gone, so the browser connects again
+  d.close();
+  const g = chatSetup({ relays: [{ ...RELAY, state: "gone" }], lines: [said(1, "x")], end: true });
+  const e = await open(g.app);
+  await wait(30);
+  assert.deepEqual(e.out.at(-1), ["event: gone\ndata: {}\n\n", true]);
+  e.close();
+});
+
+test("a reader that left before the stream started starts no watch and keeps no place", async () => {
+  const { st, app } = chatSetup();
+  for (let i = 0; i < 6; i++) {
+    const r = await app(EQ()), closers = [];
+    r.stream(() => {}, (fn) => closers.push(fn), () => true);
+    closers.forEach((fn) => fn());
+  }
+  assert.equal(st.made.length, 0);
+  assert.ok((await open(app)).r.stream);
+});
+
+test("a piece of an id is sent at once, a quick second one is held, only the newest is kept, and another id sends the held ones first", async () => {
+  const chunk = (t) => ev({ kind: "update", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: t } } });
+  const tool = ev({ kind: "update", update: { sessionUpdate: "tool_call", toolCallId: "a", title: "ls", status: "pending" } });
+  const done = ev({ kind: "update", update: { sessionUpdate: "tool_call_update", toolCallId: "a", status: "completed" } });
+  const { app } = chatSetup({ lines: [chunk("A"), chunk("B"), chunk("C"), tool, done] });
+  const c = await open(app);
+  await wait(30);
+  const got = dataOf(c.texts());
+  // m-1 "A" at once; B and C held (C kept); the tool is another id: the held m-1 goes first, then the tool; its update is held until 100 ms
+  assert.deepEqual(got.map((p) => p.id), ["m-1", "m-1", "t-2"]);
+  assert.ok(got[1].html.includes("ABC"));
+  await wait(150);
+  const all = dataOf(c.texts());
+  assert.equal(all.length, 4);
+  assert.equal(all[3].id, "t-2");
+  assert.ok(all[3].html.includes("completed"));
+  c.close();
+});
+
+const CHAT = (path, body, over = {}) => rq({ method: "POST", path, form: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "chat", ...body }), ...over });
+const LOCATION = "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat";
+
+test("the chat routes run the relay command for the relay the server finds, and go back to the Chat tab", async () => {
+  const cases = [
+    ["/chat/send", { text: "hello there" }, ["relay", "send", "ab12cd34", "--text=hello there"]],
+    ["/chat/stop", {}, ["relay", "cancel", "ab12cd34"]],
+    ["/chat/unqueue", { q: "3" }, ["relay", "unqueue", "ab12cd34", "--q", "3"]],
+    ["/chat/answer", { request: "1700-2", answer: "allow" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--allow"]],
+    ["/chat/answer", { request: "1700-2", answer: "deny" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--deny"]],
+    ["/chat/answer", { request: "1700-2", answer: "choice", choice: "2" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--choice", "2"]],
+    ["/chat/restart", {}, ["relay", "restart", "ab12cd34"]],
+    ["/chat/end", { confirmed: "1" }, ["relay", "end", "ab12cd34"]],
+  ];
+  for (const [path, body, args] of cases) {
+    const { f, app } = chatSetup({ relays: [{ ...RELAY, id: "old00000", at: 1 }, RELAY, { ...RELAY, id: "other000", cwd: "/w/else", at: 9 }] });
+    const r = await app(CHAT(path, { ...body, relay: "evil" }));
+    assert.equal(r.status, 303, path);
+    assert.equal(r.headers.location, LOCATION);
+    assert.deepEqual(f.calls.filter((c) => c.cmd === "muster").map((c) => c.args), [args], path + JSON.stringify(body));
+  }
+});
+
+test("the chat routes refuse a bad value with 400 and run nothing; an empty text says so", async () => {
+  const bad = [["/chat/unqueue", { q: "x" }], ["/chat/unqueue", { q: "-1" }], ["/chat/answer", { request: "1;rm", answer: "allow" }], ["/chat/answer", { request: "1-2", answer: "maybe" }], ["/chat/answer", { request: "1-2", answer: "choice" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "-1" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "1;x" }]];
+  for (const [path, body] of bad) {
+    const { f, app } = chatSetup();
+    assert.equal((await app(CHAT(path, body))).status, 400, path + JSON.stringify(body));
+    assert.equal(f.calls.filter((c) => c.cmd === "muster").length, 0);
+  }
+  const { f, app } = chatSetup();
+  const r = await app(CHAT("/chat/send", { text: "  \n" }));
+  assert.equal(r.status, 303);
+  assert.equal(f.calls.filter((c) => c.cmd === "muster").length, 0);
+  assert.ok((await app(GET_TRACK())).body.includes("Not sent: the message is empty"));
+});
+
+const GET_TRACK = () => rq({ path: "/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat") });
+
+test("a command that fails puts its first line in the one-time line; a track with no relay runs nothing", async () => {
+  const { app } = chatSetup({ run: () => ({ code: 1, stdout: "That request has ended.\nmore", stderr: "" }) });
+  assert.equal((await app(CHAT("/chat/answer", { request: "1-1", answer: "allow" }))).status, 303);
+  const page = (await app(GET_TRACK())).body;
+  assert.ok(page.includes("That request has ended.") && !page.includes("more"));
+  const none = chatSetup({ relays: [] });
+  await none.app(CHAT("/chat/stop", {}));
+  assert.equal(none.f.calls.filter((c) => c.cmd === "muster").length, 0);
+});
+
+test("End session asks first; the chat routes do not use the busy flag; JSON for the script", async () => {
+  const { f, app } = chatSetup();
+  const ask = await app(CHAT("/chat/end", {}));
+  assert.equal(ask.status, 200);
+  assert.ok(ask.body.includes('action="/chat/end"') && ask.body.includes('name="confirmed"'));
+  assert.equal(f.calls.filter((c) => c.cmd === "muster").length, 0);
+  const json = { headers: { accept: "application/json" } };
+  const ok = await app(CHAT("/chat/send", { text: "hi" }, json));
+  assert.equal(ok.status, 200);
+  assert.deepEqual(JSON.parse(ok.body), { ok: true });
+  const empty = await app(CHAT("/chat/send", { text: "" }, json));
+  assert.deepEqual(JSON.parse(empty.body), { ok: false, said: "Not sent: the message is empty" });
+  const failing = chatSetup({ run: () => ({ code: 1, stdout: "No.", stderr: "" }) });
+  assert.deepEqual(JSON.parse((await failing.app(CHAT("/chat/stop", {}, json))).body), { ok: false, said: "No." });
+  // a slow Start work holds the busy flag; an Allow tap still runs
+  let release; const held = new Promise((r) => { release = r; });
+  const s = chatSetup({ run: (cmd, args) => (args[1] === "start" ? held.then(() => ({ code: 0 })) : { code: 0, stdout: "" }) });
+  const slow = s.app(rq({ method: "POST", path: "/refresh", form: new URLSearchParams("repo=/r/forge") }));
+  const r = await s.app(CHAT("/chat/answer", { request: "1-1", answer: "allow" }));
+  assert.equal(r.status, 303);
+  assert.ok(s.f.calls.some((c) => c.args?.[1] === "answer"));
+  release(); await slow;
+});
+
+test("serve: the stream head, the pieces, and the end when the reader leaves", portless, async () => {
+  let closed = false, push;
+  const app = async (req) => (req.path === "/s" ? { stream: (write, onClose) => { push = write; onClose(() => { closed = true; }); } } : { status: 404, body: "no" });
+  const s = await serve({ port: 0, allow: [], origin: "", app });
+  try {
+    const p = s.servers[0].address().port, ac = new AbortController();
+    const r = await fetch(`http://127.0.0.1:${p}/s`, { signal: ac.signal });
+    assert.equal(r.headers.get("content-type"), "text/event-stream");
+    assert.equal(r.headers.get("cache-control"), "no-store");
+    assert.equal(r.headers.get("content-security-policy"), "frame-ancestors 'self'; script-src 'self'");
+    push("event: piece\ndata: {}\n\n");
+    const reader = r.body.getReader();
+    assert.match(new TextDecoder().decode((await reader.read()).value), /event: piece/);
+    ac.abort();
+    await wait(100);
+    assert.equal(closed, true);
+  } finally { await s.close(); }
+});
+
+test("a stream that fails to start still gives back its place: the close handler is registered first", async () => {
+  const bad = chatSetup(); bad.f.A.stream = () => { throw new Error("no spawn"); };
+  const app2 = mk(bad.f);
+  for (let i = 0; i < 6; i++) {
+    const r = await app2(EQ()), closers = [];
+    assert.ok(r.stream, "try " + i); // a leaked count would answer 429 from the fifth try
+    assert.throws(() => r.stream(() => {}, (fn) => closers.push(fn)), /no spawn/);
+    closers.forEach((fn) => fn()); // the handler runs these when the answer ends
+  }
+});
+
+test("serve: a stream that throws after the head ends the answer and runs the close handlers", portless, async () => {
+  let closed = false;
+  const app = async () => ({ stream: (write, onClose) => { onClose(() => { closed = true; }); throw new Error("boom"); } });
+  const s = await serve({ port: 0, allow: [], origin: "", app });
+  const seen = []; const on = (e) => seen.push(e); process.on("unhandledRejection", on);
+  try {
+    const r = await fetch(`http://127.0.0.1:${s.servers[0].address().port}/s`);
+    assert.equal(r.headers.get("content-type"), "text/event-stream");
+    assert.equal(await r.text(), "");
+    await wait(50);
+    assert.equal(closed, true);
+    assert.equal(seen.length, 0);
+  } finally { process.off("unhandledRejection", on); await s.close(); }
 });

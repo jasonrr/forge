@@ -1,0 +1,358 @@
+"""muster serve and the muster relay verbs, with fake agents run in threads (tests/fake_acp.py)."""
+
+import json
+import socket
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from muster import cli, core, relay, serve
+
+FAKE = str(Path(__file__).with_name("fake_acp.py"))
+FIXTURE = Path(__file__).parent / "contract" / "relay" / "list.json"
+TOKEN = "ghp_" + "abcdefghij" * 3 + "abcdef"
+
+
+@pytest.fixture(autouse=True)
+def needs_socket():
+    try:
+        probe = socket.socket(socket.AF_UNIX)
+        probe.bind(str(relay.sockets() / "probe.sock"))
+        probe.close()
+        (relay.sockets() / "probe.sock").unlink()
+    except PermissionError:
+        pytest.skip("this sandbox refuses a Unix socket bind")
+
+
+@pytest.fixture(autouse=True)
+def no_settings_file(monkeypatch):
+    monkeypatch.setattr(cli.config, "load_file", lambda: None)
+
+
+class World:
+    def __init__(self):
+        self.threads, self.argvs, self.server = [], [], []
+        self.relay_spawn = self.thread_relay
+
+    def spawn(self, argv, name):
+        if argv[-1] == "serve":
+            thread = threading.Thread(target=serve.serve, daemon=True)
+            self.server.append(thread)
+        else:
+            return self.relay_spawn(argv, name)
+        thread.start()
+        return Stub()
+
+    def thread_relay(self, argv, name):
+        self.argvs.append(argv)
+        opts = dict(zip(argv[argv.index("run") + 1::2], argv[argv.index("run") + 2::2]))
+        thread = threading.Thread(target=relay.serve_one, daemon=True, args=(opts["--id"], opts["--kind"], opts["--cwd"]),
+                                  kwargs={"argv": [sys.executable, FAKE], "load": opts.get("--load")})
+        thread.start()
+        self.threads.append(thread)
+        return Stub()
+
+    def stop_server(self):
+        if serve.current:
+            serve.current.shutdown()
+        for thread in self.server:
+            thread.join(5)
+        self.server.clear()
+
+
+class Stub:
+    pid, returncode = None, None
+
+    def poll(self):
+        return None
+
+
+@pytest.fixture
+def world(monkeypatch):
+    w = World()
+    monkeypatch.setattr(serve, "spawn", w.spawn)
+    monkeypatch.setattr(serve, "which", lambda command: "/bin/" + command)
+    monkeypatch.setattr(serve, "children", [])
+    yield w
+    for entry in relay.listing():
+        try:
+            relay.ask(serve.sock(entry["id"]), {"op": "end"})
+        except core.CommandError:
+            pass
+    for thread in w.threads:
+        thread.join(10)
+    w.stop_server()
+
+
+@pytest.fixture
+def repo(tmp_path):
+    return make_repo(tmp_path / "repo")
+
+
+def make_repo(path):
+    path.mkdir()
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    return str(path)
+
+
+def wait_state(id, state, within=5):
+    end = time.time() + within
+    while time.time() < end:
+        entry = relay.registry(id)
+        if entry and entry["state"] == state:
+            return entry
+        time.sleep(0.02)
+    raise AssertionError(f"{id} never reached {state}: {relay.registry(id)}")
+
+
+def started(repo, kind="claude"):
+    answer = relay.call({"op": "start", "kind": kind, "cwd": repo})
+    assert answer["ok"], answer
+    wait_state(answer["id"], "idle")
+    return answer["id"]
+
+
+def test_call_starts_the_server_and_a_second_server_returns_at_once(world):
+    assert relay.call({"op": "ping"}) == {"ok": True}
+    assert len(world.server) == 1
+    assert serve.serve() == 0
+
+
+def test_start_gives_an_id_and_list_matches_the_contract(world, repo, capsys):
+    id = started(repo)
+    assert cli.standalone(["relay", "list", "--json"]) == 0
+    listed = json.loads(capsys.readouterr().out)["relays"]
+    assert [e["id"] for e in listed] == [id]
+    fixture = json.loads(FIXTURE.read_text())["relays"]
+    assert {e["state"] for e in fixture} == {"starting", "idle", "working", "blocked", "gone"}
+    assert all(set(e) == set(listed[0]) for e in fixture)
+
+
+def test_ops_reach_their_relay_and_an_unknown_id_is_refused(world, repo):
+    id = started(repo)
+    assert relay.call({"op": "send", "id": id, "text": "hi"})["ok"]
+    wait_state(id, "idle")
+    assert relay.call({"op": "cancel", "id": id}) == {"ok": False, "why": "no turn is running"}
+    assert relay.call({"op": "unqueue", "id": id, "q": 9})["why"] == "that message is not waiting"
+    assert relay.call({"op": "answer", "id": id, "request": "x-1", "allow": True})["why"] == "that request is not open"
+    for op in ("send", "answer", "cancel", "unqueue", "end"):
+        assert relay.call({"op": op, "id": "nope", "text": "x"}) == {"ok": False, "why": "no such relay"}
+    assert relay.call({"op": "end", "id": id}) == {"ok": True}
+
+
+def test_watch_prints_json_lines_with_secrets_redacted(world, repo, capsys):
+    id = started(repo)
+    relay.call({"op": "send", "id": id, "text": TOKEN})
+    end = time.time() + 5
+    while relay.registry(id)["turns"] < 1 and time.time() < end:
+        time.sleep(0.02)
+    thread = threading.Thread(target=lambda: cli.standalone(["relay", "watch", id]), daemon=True)
+    thread.start()
+    out = ""
+    while '"turn"' not in out and time.time() < end:
+        time.sleep(0.05)
+        out += capsys.readouterr().out
+    relay.call({"op": "end", "id": id})
+    thread.join(10)
+    out += capsys.readouterr().out
+    lines = [json.loads(line) for line in out.splitlines()]
+    assert lines[0]["n"] == 1 and "[redacted]" in out and TOKEN not in out
+
+
+def dead_entry(id, repo, **kw):
+    done = subprocess.Popen(["true"])
+    done.wait()
+    entry = {"id": id, "pid": done.pid, "started": None, "kind": "claude", "cwd": repo, "session": "old", "state": "gone",
+             "why": "x", "seq": 1, "turns": 0, "queued": 0, "agent_info": None, "at": 0, "agent_pgid": None, **kw}
+    core.save_json(relay.folder() / (id + ".json"), entry)
+
+
+def test_restart_loads_the_old_session_and_ends_a_live_agent_group(world, repo):
+    sleeper = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    dead_entry("r1", repo, agent_pgid=sleeper.pid, at=time.time() + 2)
+    assert relay.call({"op": "restart", "id": "r1"}) == {"ok": True, "id": "r1"}
+    assert sleeper.wait(5) is not None
+    argv = world.argvs[0]
+    assert argv[argv.index("--load") + 1] == "old" and argv[argv.index("--id") + 1] == "r1"
+    wait_state("r1", "idle")
+    assert relay.call({"op": "restart", "id": "r1"}) == {"ok": False, "why": "still running: end it first"}
+
+
+def test_two_restarts_at_once_leave_one_relay(world, repo):
+    dead_entry("r2", repo)
+    relay.call({"op": "ping"})
+    answers = []
+    threads = [threading.Thread(target=lambda: answers.append(relay.call({"op": "restart", "id": "r2"}))) for _ in range(2)]
+    [t.start() for t in threads]
+    [t.join(15) for t in threads]
+    assert sum(a["ok"] for a in answers) == 1 and len(world.argvs) == 1
+
+
+def test_end_of_a_gone_relay_removes_its_file(world, repo):
+    dead_entry("r3", repo)
+    assert relay.call({"op": "end", "id": "r3"}) == {"ok": True}
+    assert relay.registry("r3") is None
+
+
+def test_start_refuses_a_bad_folder_a_busy_folder_and_a_missing_adapter(world, repo, tmp_path, monkeypatch):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    for cwd in ("relative/dir", str(tmp_path / "nothing"), str(plain)):
+        assert relay.call({"op": "start", "kind": "claude", "cwd": cwd})["ok"] is False
+    id = started(repo)
+    assert relay.call({"op": "start", "kind": "claude", "cwd": repo}) == {
+        "ok": False, "why": f"a relay already runs in this folder: {id}"}
+    monkeypatch.setattr(serve, "which", lambda c: None if c == "claude-agent-acp" else "/bin/" + c)
+    other = make_repo(tmp_path / "other")
+    assert relay.call({"op": "start", "kind": "claude", "cwd": other})["why"] == (
+        "claude-agent-acp is not installed: npm i -g @agentclientprotocol/claude-agent-acp@0.117.1")
+
+
+def test_the_start_command_sends_the_resolved_path(repo, monkeypatch, capsys):
+    sent = []
+    monkeypatch.setattr(relay, "call", lambda request, timeout=10: sent.append(request) or {"ok": True, "id": "abc"})
+    monkeypatch.chdir(repo)
+    assert cli.standalone(["relay", "start", "--kind", "claude", "--cwd", "."]) == 0
+    assert sent[0]["cwd"] == str(Path(repo).resolve()) and capsys.readouterr().out == "abc\n"
+
+
+def test_a_restarted_server_answers_for_a_relay_started_before(world, repo):
+    id = started(repo)
+    world.stop_server()
+    assert relay.call({"op": "send", "id": id, "text": "hi"})["ok"]
+    assert len(world.server) == 1
+
+
+@pytest.mark.parametrize("name", ["MUSTER_RELAY", "MUSTER_PANE"])
+@pytest.mark.parametrize("verb", [["send", "--text=hi"], ["answer", "--request", "1-1", "--allow"], ["answer", "--request", "1-1", "--choice", "2"],
+                                  ["unqueue", "--q", "1"], ["cancel"], ["end"], ["restart"]])
+def test_an_agent_cannot_answer_or_send(name, verb, monkeypatch, capsys):
+    monkeypatch.setenv(name, "1")
+    monkeypatch.setattr(relay, "call", lambda *a, **k: pytest.fail("sent a request"))
+    assert cli.standalone(["relay", verb[0], "abc", *verb[1:]]) == 1
+    assert capsys.readouterr().out == "refused: an agent cannot answer for the person\n"
+
+
+def test_a_relay_whose_socket_stays_silent_is_ended_by_its_group(world, repo, monkeypatch):
+    monkeypatch.setattr(serve, "SOCKET_WAIT", 0.5)
+    procs = []
+
+    def silent(argv, name):
+        core.log_path(name).parent.mkdir(parents=True, exist_ok=True)
+        core.log_path(name).write_text("the last words\n")
+        procs.append(subprocess.Popen(["sleep", "60"], start_new_session=True))
+        return procs[0]
+
+    world.relay_spawn = silent
+    answer = relay.call({"op": "start", "kind": "claude", "cwd": repo})
+    assert answer["ok"] is False and "the last words" in answer["why"]
+    assert procs[0].wait(5) is not None
+
+
+def test_an_ended_child_is_reaped_at_the_next_request(world):
+    relay.call({"op": "ping"})
+    child = subprocess.Popen(["true"])
+    serve.children.append(child)
+    time.sleep(0.3)
+    relay.call({"op": "ping"})
+    assert child.returncode is not None and child not in serve.children
+
+
+def test_two_starts_for_one_folder_at_once_give_one_relay(world, repo):
+    relay.call({"op": "ping"})
+    answers = []
+    threads = [threading.Thread(target=lambda: answers.append(relay.call({"op": "start", "kind": "claude", "cwd": repo})))
+               for _ in range(2)]
+    [t.start() for t in threads]
+    [t.join(15) for t in threads]
+    assert sum(a["ok"] for a in answers) == 1 and len(world.argvs) == 1
+    assert all("folder" in a["why"] for a in answers if not a["ok"])
+
+
+def test_restart_refuses_a_folder_another_relay_took(world, repo):
+    dead_entry("r4", repo)
+    id = started(repo)
+    assert relay.call({"op": "restart", "id": "r4"}) == {"ok": False, "why": f"a relay already runs in this folder: {id}"}
+
+
+def test_restart_leaves_a_group_that_started_after_the_file_was_written(world, repo):
+    sleeper = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    try:
+        dead_entry("r5", repo, agent_pgid=sleeper.pid, at=time.time() - 3600)
+        assert relay.call({"op": "restart", "id": "r5"})["ok"]
+        assert sleeper.poll() is None
+    finally:
+        sleeper.kill()
+        sleeper.wait()
+
+
+def test_a_request_that_may_have_been_acted_on_is_not_sent_again(world, monkeypatch):
+    path = relay.sockets() / "serve.sock"
+    listener = socket.socket(socket.AF_UNIX)
+    listener.bind(str(path))
+    listener.listen(1)
+    try:
+        with pytest.raises(core.CommandError):
+            relay.call({"op": "send", "id": "x", "text": "hi"}, timeout=0.3)
+        assert world.server == []
+    finally:
+        listener.close()
+        path.unlink()
+
+
+def test_a_stale_socket_file_starts_the_server(world):
+    path = relay.sockets() / "serve.sock"
+    stale = socket.socket(socket.AF_UNIX)
+    stale.bind(str(path))
+    stale.close()
+    assert relay.call({"op": "ping"}) == {"ok": True}
+
+
+def test_the_answer_command_sends_a_choice_or_a_boolean(monkeypatch):
+    sent = []
+    monkeypatch.setattr(relay, "call", lambda request, timeout=10: sent.append(request) or {"ok": True})
+    assert cli.standalone(["relay", "answer", "abc", "--request", "1-1", "--choice", "2"]) == 0
+    assert cli.standalone(["relay", "answer", "abc", "--request", "1-1", "--deny"]) == 0
+    assert sent == [{"op": "answer", "id": "abc", "request": "1-1", "choice": 2},
+                    {"op": "answer", "id": "abc", "request": "1-1", "allow": False}]
+
+
+def test_the_list_hides_secrets(world, repo, capsys):
+    id = started(repo)
+    entry = relay.registry(id)
+    core.save_json(relay.folder() / (id + ".json"), {**entry, "why": "died with " + TOKEN, "agent_info": {"name": TOKEN}})
+    assert cli.standalone(["relay", "list", "--json"]) == 0
+    out = capsys.readouterr().out
+    assert TOKEN not in out and "[redacted]" in out
+
+
+def test_end_removes_the_file_of_a_relay_that_is_still_exiting(world, repo):
+    id = started(repo)
+    assert relay.call({"op": "end", "id": id}) == {"ok": True}
+    assert relay.registry(id) is None
+
+
+def test_end_reaps_the_child_it_waits_for(world, repo, monkeypatch):
+    id = started(repo)
+    child = subprocess.Popen(["true"])
+    serve.children.append(child)
+    time.sleep(0.3)
+    reaped = []
+    monkeypatch.setattr(serve, "reap", lambda: reaped.append(1))
+    serve.end(relay.registry(id))
+    assert reaped
+
+
+def test_a_launch_waits_for_the_registry_file(monkeypatch):
+    seen = iter([None, {"id": "x", "at": 90, "state": "idle"}, {"id": "x", "at": 99, "state": "gone"}, {"id": "x", "at": 101, "state": "idle"}])
+    calls = []
+    monkeypatch.setattr(relay, "ask", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(relay, "registry", lambda id: calls.append(1) or next(seen))
+    monkeypatch.setattr(serve, "sleep", lambda s: None)
+    monkeypatch.setattr(serve, "clock", lambda: 100)
+    assert serve.wait_socket("x", Stub(), 100) is None  # an old file (a Restart) and a gone file are not the new relay's
+    assert len(calls) == 4

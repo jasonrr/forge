@@ -1,8 +1,12 @@
 // Web Home: Home in a browser. A node:http server on 127.0.0.1 that draws the loader core's lanes as HTML. Design: docs/decisions/2026-12-06-web-home.md.
 import http from "node:http";
+import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE } from "../herdr/mods/forge/load.js";
-import { nodeAdapter } from "./adapter.js";
+import { nodeAdapter, run } from "./adapter.js";
+import { herdrApp } from "./herdr-app.js";
+import { relayMux } from "./relay.js";
+import { chatState, pieces } from "./chat-page.js";
 import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, TABS } from "./page.js";
 import { archivable, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, withLabels, slugify } from "../herdr/mods/forge/model.js";
@@ -24,6 +28,9 @@ export function gate(req, { tailnet, allow, origins, names }) {
   return origins.includes(String(req.headers.origin ?? "")) ? null : { status: 403, body: "Wrong origin." };
 }
 
+// Every answer's policy: no other site frames Home (frame-ancestors), and only Home's own script runs (the Chat tab's chat.js; no inline script anywhere).
+const CSP = "frame-ancestors 'self'; script-src 'self'";
+
 // tapKey: what a tap on a row is remembered by. A track's is its worktree, never the row's key, which changes when an engine run for its branch appears.
 const tapKey = (row) => (row.item.path ? `track:${row.item.path}` : row.key);
 
@@ -44,6 +51,21 @@ export function actOf(lane, row, { here, up, started = () => false }) {
   const it = row.item;
   return once(tapKey(row), { label: s.label, post: "/next", fields: { key: row.key, repo: here?.root ?? "", ...(it.path ? { branch: it.branch } : {}), step: s.label } }, s.label);
 }
+
+// The chat's routes: each gives { args } to run, { empty }, { ask, args } (asks first), or a string (a bad value: 400).
+const CHAT = {
+  "/chat/send": (f, id) => (f.get("text")?.trim() ? { args: ["relay", "send", id, `--text=${f.get("text")}`] } : { empty: true }),
+  "/chat/stop": (f, id) => ({ args: ["relay", "cancel", id] }),
+  "/chat/unqueue": (f, id) => (/^\d+$/.test(f.get("q") ?? "") ? { args: ["relay", "unqueue", id, "--q", f.get("q")] } : "Bad message number."),
+  "/chat/answer": (f, id) => {
+    const request = f.get("request") ?? "", how = f.get("answer"), pick = ["relay", "answer", id, "--request", request];
+    if (!/^\d+-\d+$/.test(request)) return "Bad answer.";
+    if (["allow", "deny"].includes(how)) return { args: [...pick, `--${how}`] };
+    return how === "choice" && /^\d+$/.test(f.get("choice") ?? "") ? { args: [...pick, "--choice", f.get("choice")] } : "Bad answer.";
+  },
+  "/chat/restart": (f, id) => ({ args: ["relay", "restart", id] }),
+  "/chat/end": (f, id) => ({ ask: "End this session? The agent stops and its chat is closed.", args: ["relay", "end", id] }),
+};
 
 export function createApp({ core, A, auto = true, script }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
@@ -81,6 +103,9 @@ export function createApp({ core, A, auto = true, script }) {
     for (const lane of core.homeLanes(here).lanes) for (const row of lane.rows) if (path && row.item?.path === path) return { lane, row };
     return null;
   };
+  // The relay in a track's worktree: the server's own find, never a form's id. The newest when there are several.
+  const relayOf = (row) => A.relays().filter((r) => r.cwd === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
+  const streams = new Map(); // relay id -> open event streams (at most 4: one person's tabs, not a flood)
   const canPause = (it) => A.up() && pausable(it); // the Pause button is drawn only when the multiplexer answers; the rule is model.js pausable
   // What each page that shows the rows does first: look at the multiplexer, and load when the data is old. Gives the shown repository.
   const open = async (query) => {
@@ -119,11 +144,66 @@ export function createApp({ core, A, auto = true, script }) {
       if (!found) return go("/", { repo: query.get("repo"), auto: query.get("auto"), frame: query.get("frame"), gone: "1" }); // auto, frame: maybe nobody reads Home either
       const { lane, row } = found, it = row.item, tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design", extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
       const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
-      const detail = await core.trackDetail(it, tab);
+      const relay = relayOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
       const acts = actions(here, extra)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (acts.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue");
-      const body = trackPage({ place: at, row, detail, acts: acts + pause, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said });
+      const body = trackPage({ place: at, row, detail, acts: acts + pause, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay });
       if (!quiet) said = null;
       return { status: 200, body };
+    }
+    if (method === "GET" && path === "/chat.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./chat.js", import.meta.url), "utf8") };
+    if (method === "GET" && path === "/chat/events") {
+      const site = req.headers["sec-fetch-site"];
+      if (site !== undefined && site !== "same-origin") return { status: 403, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Wrong site." };
+      await A.look();
+      const here = hereOf(query), found = trackOf(here, query.get("path")), relay = found && relayOf(found.row);
+      if (!relay) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "No chat here." };
+      if ((streams.get(relay.id) ?? 0) >= 4) return { status: 429, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Too many open chats." };
+      const at = { repo: here.root, track: found.row.item.path };
+      return { stream: (write, onClose, closed = () => false) => {
+        let timer = null, child = null;
+        onClose(() => { clearTimeout(timer); child?.stop(); streams.set(relay.id, streams.get(relay.id) - 1); }); // first: a start that fails still gives back its place
+        streams.set(relay.id, (streams.get(relay.id) ?? 0) + 1); // counted here, after the handler: a reader that left while Home looked never runs its handlers
+        if (closed()) return; // the server runs the handlers at once
+        const state = chatState(), sent = new Map(), held = new Map();
+        child = A.stream("muster", ["relay", "watch", relay.id]);
+        const out = (p) => { write(`event: piece\ndata: ${JSON.stringify(p)}\n\n`); sent.set(p.id, Date.now()); };
+        // A piece of an id goes at once when none went in the last 100 ms. Else it is held (the newest per id) and goes after 100 ms,
+        // or at once and first when a piece of another id goes out: the page never shows a tool row above the message that came before it.
+        const flush = () => { clearTimeout(timer); timer = null; const list = [...held.values()]; held.clear(); list.forEach(out); };
+        const push = (p) => {
+          if (held.has(p.id) || Date.now() - (sent.get(p.id) ?? -1e9) < 100) { held.set(p.id, p); timer ??= setTimeout(flush, 100); return; }
+          flush();
+          out(p);
+        };
+        child.onLine((line) => {
+          let ev; try { ev = JSON.parse(line); } catch { return; }
+          pieces(state, ev, at).forEach(push);
+        });
+        // The watch ends when the relay ends, and also when muster serve stops. Only a relay that is gone says gone: else the browser connects again by itself.
+        child.onEnd(async () => {
+          flush();
+          await A.look().catch(() => null);
+          const row = trackOf(hereOf(query), query.get("path")), now = row && relayOf(row.row);
+          write(!now || now.state === "gone" ? "event: gone\ndata: {}\n\n" : "", true);
+        });
+      } };
+    }
+    // The chat's buttons. Not through act: its one busy flag would refuse an Allow tap while a slow Start work runs, and a second tap is safe (the relay refuses a token that has ended).
+    // The relay is the server's own find (relayOf), never the form's.
+    if (method === "POST" && CHAT[path]) {
+      const json = String(req.headers.accept ?? "").includes("application/json");
+      const answer = (text, status = 200) => (json ? { status, headers: { "content-type": "application/json" }, body: JSON.stringify(text ? { ok: false, said: text } : { ok: true }) }
+        : text ? (said = { text, bad: true }, status === 200 ? back : { status, headers: { "content-type": "text/plain; charset=utf-8" }, body: text }) : back);
+      const back = go("/track", { repo: form.get("repo"), path: place.track, tab: "chat" });
+      await A.look();
+      const here = hereOf(form), found = trackOf(here, form.get("track")), relay = found && relayOf(found.row);
+      if (!relay) return answer("That chat is gone.");
+      const a = CHAT[path](form, relay.id);
+      if (typeof a === "string") return answer(a, 400);
+      if (a.empty) return answer("Not sent: the message is empty");
+      if (a.ask && form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: a.ask, action: path, fields: { repo: form.get("repo") ?? "", ...place, tab: "chat", confirmed: "1" }, label: "End session", back: back.headers.location }) };
+      const r = await A.exec("muster", a.args);
+      return answer(r.code === 0 ? "" : ((r.stdout || r.stderr || "").split("\n").find((l) => l.trim()) ?? "The relay refused."));
     }
     if (method === "POST" && path === "/pause") return act(async () => {
       await A.look();
@@ -282,7 +362,7 @@ const MAX_BODY = 65536, MAX_LINK = 8000;
 
 function handler(app, opts) {
   return async (request, response) => {
-    const send = (status, headers, body) => { response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers, "cache-control": "no-store", "content-security-policy": "frame-ancestors 'self'" }); response.end(body); };
+    const send = (status, headers, body) => { response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers, "cache-control": "no-store", "content-security-policy": CSP }); response.end(body); };
     let url;
     try { url = new URL(request.url, "http://x"); } catch { return send(400, { "content-type": "text/plain; charset=utf-8" }, "Bad address."); }
     const req = { method: request.method, path: url.pathname, query: url.searchParams, form: new URLSearchParams(""), headers: request.headers };
@@ -301,6 +381,16 @@ function handler(app, opts) {
     }
     try {
       const r = await app(req);
+      if (r.stream) {
+        response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", "content-security-policy": CSP });
+        response.flushHeaders();
+        const closers = [], closeAll = () => closers.splice(0).forEach((fn) => fn());
+        response.on("close", closeAll);
+        try { r.stream((text, end = false) => { if (!response.writableEnded) { response.write(text); if (end) response.end(); } }, (fn) => closers.push(fn), () => response.destroyed); }
+        catch { return response.end(); } // the head is out: send() would throw; ending the answer runs the close handlers
+        if (response.destroyed) closeAll(); // the reader left while the app worked: its close event came before the listener
+        return;
+      }
       send(r.status, r.headers ?? {}, r.body ?? "");
     } catch (e) { send(500, {}, esc(e?.message ?? e)); }
   };
@@ -308,9 +398,16 @@ function handler(app, opts) {
 
 const listen = (server, port) => new Promise((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", () => resolve(server.address().port)); });
 
-export async function serve({ port, allow = [], origin, app }) {
+// Which multiplexer Start work opens agents in: the other one still lists its agents.
+export function muxes(multiplexer, exec, env) {
+  if (multiplexer !== undefined && multiplexer !== "herdr-app" && multiplexer !== "relay") throw new Error("--multiplexer is herdr-app or relay");
+  const app = herdrApp(exec, env), relay = relayMux(exec);
+  return multiplexer === "relay" ? { mux: relay, also: app } : { mux: app, also: relay };
+}
+
+export async function serve({ port, allow = [], origin, app, multiplexer }) {
   if (!app) {
-    const A = nodeAdapter(); const core = createLoader(A);
+    const A = nodeAdapter(muxes(multiplexer, run, process.env)); const core = createLoader(A);
     app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)) });
   }
   const local = { tailnet: false, allow: [], names: [], origins: [] };
@@ -334,6 +431,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!/^\d+$/.test(portText) || port < 1 || port > 65534) fail("--port must be 1 to 65534");
   const allow = (arg("--allow") ?? "").split(",").map((s) => s.trim()).filter(Boolean), origin = arg("--origin");
   if (allow.length && !origin) fail("--origin is required with --allow");
-  const s = await serve({ port, allow, origin });
+  const multiplexer = arg("--multiplexer");
+  try { muxes(multiplexer, run, process.env); } catch (e) { fail(e.message); }
+  const s = await serve({ port, allow, origin, multiplexer });
   process.stdout.write(`Web Home on http://127.0.0.1:${s.servers[0].address().port}${allow.length ? ` and the tailnet port ${s.servers[1].address().port}` : ""}\n`);
 }

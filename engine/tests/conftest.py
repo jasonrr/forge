@@ -2,6 +2,8 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -53,6 +55,18 @@ def sandbox(tmp_path, monkeypatch, clone_template):
     # A mistake here would write test records into the machine's live runs, under ~/.muster/data
     assert config.home().is_relative_to(tmp_path) and config.data_dir().is_relative_to(tmp_path)
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def socket_base(monkeypatch):
+    """A relay's sockets go to /tmp, whatever TMPDIR says; a test must leave nothing there. The folder is short: a
+    socket path is at most 104 bytes on macOS."""
+    from muster import relay
+
+    base = Path(tempfile.mkdtemp(prefix="m"))
+    monkeypatch.setattr(relay, "SOCKET_BASE", base)
+    yield base
+    shutil.rmtree(base, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)

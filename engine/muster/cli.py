@@ -21,6 +21,8 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "status": ("status", "main"),
     "track": ("track", "track"),
     "reply": ("track", "reply"),
+    "relay": ("relay", "main"),
+    "serve": ("serve", "serve"),
 }
 
 
@@ -80,6 +82,33 @@ def setup(parser):
     p = sub.add_parser("reply", help="send the human's text to the agent of a Full access run")
     p.add_argument("card")
     p.add_argument("--text", required=True)
+    p = sub.add_parser("relay", help="an ACP agent held by a process, its events on a socket")
+    relay = p.add_subparsers(dest="relay_command", required=True)
+    p = relay.add_parser("run", help="hold one agent and serve its events until it ends")
+    p.add_argument("--id", required=True)
+    p.add_argument("--kind", required=True, choices=["claude", "codex", "pi", "omp"])
+    p.add_argument("--cwd", required=True)
+    p.add_argument("--load", default=None, help="an ACP session id to load instead of a new session")
+    p = relay.add_parser("start", help="start a relay in a folder and print its id")
+    p.add_argument("--kind", required=True, choices=["claude", "codex", "pi", "omp"])
+    p.add_argument("--cwd", required=True)
+    relay.add_parser("list", help="every relay, from the registry files").add_argument("--json", action="store_true")
+    for name, text in (("watch", "print the relay's events, one JSON object a line"), ("send", "send the agent a message"),
+                       ("answer", "answer one of the agent's requests"), ("cancel", "cancel the running turn"),
+                       ("unqueue", "remove a waiting message"), ("end", "end the relay"), ("restart", "start an ended relay again")):
+        p = relay.add_parser(name, help=text)
+        p.add_argument("id")
+        if name == "send":
+            p.add_argument("--text", required=True, help="write --text=<words> when they start with -")
+        if name == "answer":
+            p.add_argument("--request", required=True)
+            how = p.add_mutually_exclusive_group(required=True)
+            how.add_argument("--allow", action="store_true")
+            how.add_argument("--deny", action="store_true")
+            how.add_argument("--choice", type=int, help="the number of one answer in the request event's options")
+        if name == "unqueue":
+            p.add_argument("--q", type=int, required=True)
+    sub.add_parser("serve", help="the process that starts relays and carries requests to them")
     p = sub.add_parser("open", help="open an analysis workspace muster owns")
     p.add_argument("--cwd", required=True)
     p.add_argument("--label", required=True)

@@ -1,0 +1,222 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { chatState, pieces, chatTab, CHAT_CSS } from "./chat-page.js";
+
+const place = { repo: "/r/forge", track: "/w/feat-x" };
+const EVENTS = readFileSync(new URL("../engine/tests/contract/relay/events.jsonl", import.meta.url), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+const upd = (update, n = 1) => ({ n, at: 1, kind: "update", update });
+const chunk = (text, kind = "agent_message_chunk") => upd({ sessionUpdate: kind, content: { type: "text", text } });
+const feed = (state, evs) => evs.flatMap((e) => pieces(state, e, place));
+const last = (ps, id) => ps.filter((p) => p.id === id).at(-1);
+
+test("every event of the fixture draws, and an unknown update is one plain escaped row", () => {
+  const s = chatState(), all = feed(s, EVENTS);
+  assert.ok(all.length > 10);
+  const u = pieces(s, upd({ sessionUpdate: "<i>weird" }), place);
+  assert.equal(u.length, 1);
+  assert.ok(u[0].html.includes("&lt;i&gt;weird") && !u[0].html.includes("<i>weird"));
+});
+
+test("message chunks replace one piece, drawn by markdown, and no script gets through", () => {
+  const s = chatState(), a = pieces(s, chunk("hello "), place), b = pieces(s, chunk("**b**"), place);
+  assert.equal(a[0].id, b[0].id);
+  assert.ok(b[0].html.includes("<strong>b</strong>") && b[0].html.includes("hello"));
+  assert.ok(!pieces(s, chunk("<script>alert(1)</script>"), place)[0].html.includes("<script"));
+});
+
+test("a message after a tool call is a new piece: message, tool, message", () => {
+  const s = chatState();
+  const m1 = pieces(s, chunk("one"), place)[0], t = pieces(s, upd({ sessionUpdate: "tool_call", toolCallId: "a", title: "ls", status: "pending" }), place)[0], m2 = pieces(s, chunk("two"), place)[0];
+  assert.equal(new Set([m1.id, t.id, m2.id]).size, 3);
+  assert.ok(m2.html.includes("two") && !m2.html.includes("one"));
+});
+
+test("a thought is a closed details and a plan lists each status", () => {
+  const s = chatState(), th = pieces(s, chunk("hmm", "agent_thought_chunk"), place)[0];
+  assert.ok(th.html.includes("<details") && !/<details[^>]* open/.test(th.html) && th.html.includes("hmm"));
+  const p = pieces(s, upd({ sessionUpdate: "plan", entries: [{ content: "Make it", priority: "high", status: "in_progress" }, { content: "List it", priority: "low", status: "pending" }] }), place)[0].html;
+  for (const x of ["Make it", "in_progress", "List it", "pending"]) assert.ok(p.includes(x), x);
+});
+
+test("a tool call and its update are one piece with a counted id, and nothing from the event is raw", () => {
+  const s = chatState(), id = 'x" onload="y';
+  const a = pieces(s, upd({ sessionUpdate: "tool_call", toolCallId: id, title: "touch x", kind: "execute", status: "pending" }), place)[0];
+  const b = pieces(s, upd({ sessionUpdate: "tool_call_update", toolCallId: id, status: "<b>" }), place)[0];
+  assert.equal(a.id, b.id);
+  assert.match(a.id, /^t-\d+$/);
+  assert.ok(b.html.includes("touch x") && b.html.includes("&lt;b&gt;") && !b.html.includes("<b>") && !b.html.includes("onload"));
+  const c = pieces(s, upd({ sessionUpdate: "tool_call", toolCallId: "z", title: "t", kind: 'x" y', status: "completed" }), place)[0].html;
+  assert.ok(!c.includes('x" y') && c.includes("completed"));
+});
+
+const forms = (html) => [...html.matchAll(/<form[^>]*>/g)].map((m) => m[0]);
+test("a request is a card with an Allow form and a Deny form, and request-ended closes it", () => {
+  const s = chatState(), ev = (tool, request = "9-1") => ({ n: 1, at: 1, kind: "request", request, tool });
+  const r = pieces(s, ev({ toolCallId: "t", title: "touch x", kind: "execute" }), place)[0];
+  assert.match(r.id, /^r-\d+$/);
+  assert.deepEqual(forms(r.html), ['<form method="post" action="/chat/answer">', '<form method="post" action="/chat/answer">']);
+  for (const x of ['name="repo" value="/r/forge"', 'name="track" value="/w/feat-x"', 'name="tab" value="chat"', 'name="request" value="9-1"', 'name="answer" value="allow"', 'name="answer" value="deny"']) assert.ok(r.html.includes(x), x);
+  assert.ok(!r.html.includes('name="relay"') && !r.html.includes('name="id"'));
+  assert.ok(!r.html.includes("chipi d"));
+  for (const t of [{ title: "rm x" }, { title: "git push -f" }, { title: "git reset --hard" }, { title: "x", kind: "delete" }]) assert.ok(pieces(s, ev(t, "9-2"), place)[0].html.includes("chipi d"), t.title);
+  for (const [how, words] of [["allowed", "Allowed"], ["denied", "Denied"], ["elsewhere", "Answered elsewhere"]]) {
+    const r2 = pieces(s, ev({ title: "ls" }, "8-" + how), place)[0];
+    const e = pieces(s, { n: 2, at: 1, kind: "request-ended", request: "8-" + how, how }, place)[0];
+    assert.equal(e.id, r2.id);
+    assert.ok(e.html.includes(words) && !e.html.includes("<form"), how);
+  }
+});
+
+const QUESTION = [{ name: "red", kind: "allow_once" }, { name: "<b>blue</b>", kind: "allow_once" }, { name: "Always", kind: "allow_always" }, { name: "neither", kind: "reject_once" }];
+test("a request with several answers is a question: one form for each option that is not always, and no option id", () => {
+  const s = chatState(), ev = (options, request = "9-1") => ({ n: 1, at: 1, kind: "request", request, tool: { title: "red or <i>blue</i>?" }, options });
+  const q = pieces(s, ev(QUESTION), place)[0];
+  assert.ok(q.html.includes('class="paper opts"') && q.html.includes("red or &lt;i&gt;blue&lt;/i&gt;?") && !q.html.includes("<i>"));
+  assert.equal(forms(q.html).length, 3);
+  for (const x of ['name="answer" value="choice"', 'name="choice" value="0"', 'name="choice" value="1"', 'name="choice" value="3"', 'name="request" value="9-1"', 'name="repo" value="/r/forge"', 'name="track" value="/w/feat-x"', 'name="tab" value="chat"', "&lt;b&gt;blue&lt;/b&gt;"]) assert.ok(q.html.includes(x), x);
+  assert.ok(!q.html.includes('value="2"') && !q.html.includes("Always") && !q.html.includes("<b>blue"));
+  const e = pieces(s, { kind: "request-ended", request: "9-1", how: "allowed" }, place)[0];
+  assert.equal(e.id, q.id);
+  assert.ok(e.html.includes("Answered") && !e.html.includes("elsewhere") && !e.html.includes("<form"));
+  pieces(s, ev(QUESTION, "9-2"), place);
+  assert.ok(pieces(s, { kind: "request-ended", request: "9-2", how: "elsewhere" }, place)[0].html.includes("Answered elsewhere"));
+});
+
+test("a request with no answer the person may pick draws the plain card with Deny only", () => {
+  for (const options of [[], [{ name: "Always", kind: "allow_always" }, { name: "Never", kind: "reject_always" }]]) {
+    const r = pieces(chatState(), { kind: "request", request: "9-1", tool: { title: "ls" }, options }, place)[0];
+    assert.deepEqual(forms(r.html).length, 1);
+    assert.ok(r.html.includes('name="answer" value="deny"') && !r.html.includes('value="allow"') && !r.html.includes("opts"), JSON.stringify(options));
+  }
+});
+
+test("an answer button wraps, has no fixed height, fills the card and keeps the hover highlight", () => {
+  const rule = (sel) => CHAT_CSS.split("\n").find((l) => l.startsWith(sel + "{")) ?? "";
+  const base = rule(".chat button.opt2");
+  assert.ok(base && /white-space:normal/.test(base) && !/nowrap/.test(base) && !/(^|[;{])height:(?!auto)/.test(base) && /width:100%/.test(base) && /text-align:start/.test(base) && /overflow-wrap:anywhere/.test(base) && /align-items:flex-start/.test(base) && /justify-content:flex-start/.test(base));
+  assert.ok(/background:var\(--f6\)/.test(rule(".chat button.opt2:hover")));
+});
+
+test("a plain permission keeps its card, with or without options; an old event has none", () => {
+  const s = chatState(), plain = [{ name: "Allow once", kind: "allow_once" }, { name: "Always", kind: "allow_always" }, { name: "Deny", kind: "reject_once" }];
+  for (const options of [plain, undefined, [{ name: "Allow once", kind: "allow_once" }]]) {
+    const r = pieces(s, { kind: "request", request: "9-1", tool: { title: "ls" }, options }, place)[0];
+    assert.ok(r.html.includes('name="answer" value="allow"') && !r.html.includes("opts"), JSON.stringify(options));
+  }
+});
+
+test("a replayed message of the person is a bubble of escaped text, grown by chunks and ended by another piece", () => {
+  const s = chatState(), a = pieces(s, chunk("hi <b>", "user_message_chunk"), place)[0], b = pieces(s, chunk("**x**", "user_message_chunk"), place)[0];
+  assert.equal(a.id, b.id);
+  assert.ok(b.html.includes('class="user"') && b.html.includes("hi &lt;b&gt;**x**") && !b.html.includes("<strong>") && !b.html.includes("user_message_chunk"));
+  pieces(s, chunk("answer"), place);
+  assert.notEqual(pieces(s, chunk("again", "user_message_chunk"), place)[0].id, a.id);
+  assert.deepEqual(pieces(s, upd({ sessionUpdate: "current_mode_update", currentModeId: "x" }), place), []);
+});
+
+test("said is a user bubble, queued is a form to remove it, sent moves it, unqueued drops it", () => {
+  const s = chatState();
+  const u = pieces(s, { kind: "said", q: 1, text: "<b>hi</b> **no**", queued: false }, place)[0].html;
+  assert.ok(u.includes("&lt;b&gt;hi") && u.includes("**no**") && !u.includes("<strong>"));
+  const q = pieces(s, { kind: "said", q: 2, text: "later", queued: true }, place)[0];
+  assert.ok(q.html.includes('action="/chat/unqueue"') && q.html.includes('name="q" value="2"') && q.html.includes("later"));
+  const sent = pieces(s, { kind: "sent", q: 2 }, place);
+  assert.equal(sent.find((p) => p.id === q.id).html, "");
+  assert.ok(sent.some((p) => p.html.includes("later") && !p.html.includes("/chat/unqueue")));
+  pieces(s, { kind: "said", q: 3, text: "x", queued: true }, place);
+  assert.deepEqual(pieces(s, { kind: "unqueued", q: 3 }, place).map((p) => p.html), [""]);
+});
+
+test("state draws the status piece, and gone ends every open request", () => {
+  const s = chatState(), st = (state, why = null) => pieces(s, { kind: "state", state, why }, place);
+  const w = st("working")[0];
+  assert.equal(w.id, "status");
+  assert.ok(w.html.includes('action="/chat/stop"') && !w.html.includes("/chat/restart"));
+  const i = st("idle")[0].html;
+  assert.ok(!i.includes("/chat/stop") && !i.includes("/chat/restart"));
+  const r = pieces(s, { kind: "request", request: "1-1", tool: { title: "ls" } }, place)[0];
+  const g = st("gone", "exited with code <3>");
+  const status = g.find((p) => p.id === "status");
+  assert.ok(status.html.includes("exited with code &lt;3&gt;") && status.html.includes('action="/chat/restart"'));
+  assert.ok(!g.find((p) => p.id === r.id).html.includes("<form"));
+  assert.ok(pieces(s, { kind: "turn", stop: "cancelled" }, place)[0].html.includes("Stopped"));
+  assert.ok(pieces(s, { kind: "notice", text: "a <b>" }, place)[0].html.includes("a &lt;b&gt;"));
+});
+
+test("usage and session info change only meta, and the command list draws nothing", () => {
+  const s = chatState();
+  assert.deepEqual(pieces(s, upd({ sessionUpdate: "usage_update", used: 50, size: 200 }), place).map((p) => p.id), ["meta"]);
+  const m = pieces(s, upd({ sessionUpdate: "session_info_update", model: "Opus <5>" }), place);
+  assert.deepEqual(m.map((p) => p.id), ["meta"]);
+  assert.ok(m[0].html.includes("Opus &lt;5&gt;") && m[0].html.includes("25%"));
+  assert.deepEqual(pieces(s, upd({ sessionUpdate: "available_commands_update", availableCommands: [] }), place), []);
+});
+
+test("the tab: send form, empty chat, script tag, noscript, End session, and a reloaded gone relay still offers Restart", () => {
+  const relay = { id: "ab12cd34", state: "idle", why: null, kind: "claude", cwd: "/w/feat-x" };
+  const h = chatTab({ place, relay });
+  assert.ok(h.includes('<form method="post" action="/chat/send">') && h.includes('<textarea name="text"'));
+  assert.ok(h.includes('<div id="chat" class="chat"></div>') && h.includes('<script src="/chat.js" defer></script>'));
+  assert.ok(h.includes("<noscript>") && h.includes("The chat needs the page's script."));
+  assert.ok(h.includes('action="/chat/end"') && !h.includes("ab12cd34"));
+  assert.ok(!/<script(?![^>]*src=)/.test(h) && !/\son\w+=/.test(h));
+  assert.ok(!h.includes("/chat/restart"));
+  const g = chatTab({ place, relay: { ...relay, state: "gone", why: "it exited" } });
+  assert.ok(g.includes('action="/chat/restart"') && g.includes("it exited"));
+  assert.ok(CHAT_CSS.includes(".chat"));
+  for (const id of ["latest", "reconnecting", "said"]) assert.ok(h.includes(`id="${id}" `) || h.includes(`id="${id}"`), id);
+  assert.ok(CHAT_CSS.includes("[hidden]{display:none!important}"));
+});
+
+test("a hostile q is never drawn, and ids of a person's message and an unknown update differ", () => {
+  const s = chatState();
+  for (const q of ['1" onclick="x', -1, 1.5, null, {}, "1"]) {
+    for (const ev of [{ kind: "said", q, text: "a", queued: true }, { kind: "said", q, text: "a", queued: false }, { kind: "sent", q }, { kind: "unqueued", q }]) assert.deepEqual(pieces(s, ev, place), [], JSON.stringify(ev));
+  }
+  const u = pieces(s, upd({ sessionUpdate: "weird" }), place)[0], said = pieces(s, { kind: "said", q: 1, text: "a", queued: false }, place)[0];
+  assert.notEqual(u.id, said.id);
+  assert.ok(!u.id.startsWith("u-"));
+});
+
+test("message, thought, message are three pieces in order", () => {
+  const s = chatState(), a = pieces(s, chunk("A"), place)[0], t = pieces(s, chunk("T", "agent_thought_chunk"), place)[0], b = pieces(s, chunk("B"), place)[0];
+  assert.equal(new Set([a.id, t.id, b.id]).size, 3);
+  assert.ok(!b.html.includes("A") || !b.html.includes("AB"));
+  const t2 = pieces(s, chunk("U", "agent_thought_chunk"), place)[0];
+  assert.notEqual(t2.id, t.id);
+});
+
+test("pieces never throws on any JSON value, and draws no [object Object] or Infinity", () => {
+  const vals = [null, 1, "abc", [], {}, [null, 1, "x"], { a: 1 }, true];
+  const kinds = ["state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice", "nope"];
+  const ups = ["agent_message_chunk", "agent_thought_chunk", "plan", "tool_call", "tool_call_update", "usage_update", "session_info_update", "available_commands_update", "zzz"];
+  const s = chatState();
+  for (const v of vals) {
+    for (const k of kinds) for (const f of ["q", "text", "queued", "request", "tool", "how", "stop", "state", "why", "update"]) {
+      const out = pieces(s, { kind: k, [f]: v }, place);
+      for (const p of out) assert.ok(!p.html.includes("[object"), k + f);
+    }
+    for (const k of ups) for (const f of ["content", "entries", "toolCallId", "title", "status", "kind", "used", "size", "model"]) {
+      const out = pieces(s, upd({ sessionUpdate: k, [f]: v }), place);
+      for (const p of out) assert.ok(!p.html.includes("[object") && !p.html.includes("Infinity") && !p.html.includes("NaN"), k + f);
+    }
+  }
+  for (const bad of [null, 1, "x", []]) pieces(s, bad, place);
+  assert.ok(!pieces(s, upd({ sessionUpdate: "usage_update", used: 1, size: 1e-300 }), place)[0].html.includes("Infinity"));
+  assert.ok(!pieces(s, upd({ sessionUpdate: "usage_update", used: 5, size: 1 }), place)[0].html.includes("500%"));
+});
+
+test("a receipt's how is a fixed check, not a property lookup", () => {
+  const s = chatState();
+  pieces(s, { kind: "request", request: "1-1", tool: { title: "ls" } }, place);
+  const e = pieces(s, { kind: "request-ended", request: "1-1", how: "constructor" }, place)[0].html;
+  assert.ok(!e.includes("function") && !e.includes("native code"));
+});
+
+test("CHAT_CSS declares each selector once, and holds no rule of an unused piece", () => {
+  const sels = [...CHAT_CSS.replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*\}/g, "").matchAll(/(?:^|\})([^{}@]+)\{/g)].map((m) => m[1].trim());
+  assert.equal(sels.length, new Set(sels).size, sels.filter((x, i) => sels.indexOf(x) !== i).join(" | "));
+  for (const dead of [".diff", ".dl", ".term", ".blk", ".quota", ".bar4", ".subag", ".cap2", ".grid2"]) assert.ok(!CHAT_CSS.includes(dead), dead);
+  assert.ok(CHAT_CSS.includes(".jump"));
+});

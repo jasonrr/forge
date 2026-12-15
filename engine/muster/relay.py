@@ -1,0 +1,666 @@
+"""The relay: one ACP agent held by one process, its events served on a Unix socket.
+
+An ACP agent lives only as the child of a live process, and several clients (the engine, web Home) must see and drive
+one agent. `muster relay run` is that process. Design: docs/decisions/2026-12-14-acp-relay.md. Only this module and
+muster/serve.py speak the socket protocol; every other client runs `muster relay <verb>`.
+"""
+
+import fcntl
+import hashlib
+import itertools
+import json
+import os
+import queue
+import re
+import select
+import shutil
+import signal
+import socket
+import socketserver
+import stat
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+from . import config, core, redact, track
+
+ADAPTERS = {"claude": ["claude-agent-acp"], "codex": ["codex-acp"], "pi": ["pi-acp"], "omp": ["omp", "--mode", "acp"]}
+PINNED = {"claude-agent-acp": "0.117.1", "codex-acp": "2.15.0", "pi-acp": "0.0.36"}
+MODE = {"codex": "agent-full-access"}  # session/set_mode after the session exists: Codex starts read-only otherwise
+STRIP = {  # a provider key in the environment would put the agent on metered billing instead of the plan login
+    "claude": ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"),
+    "codex": ("OPENAI_API_KEY", "OPENAI_BASE_URL"),
+}
+TERMINAL_VARS = ("HC_TERMINAL_ID", "HERDR_ENV", "HERDR_PANE_ID", "ORCA_TERMINAL_HANDLE", "MUSTER_PANE")
+EVENT_KINDS = ("state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice")
+START_WAIT = 60  # seconds initialize and the session call may take together
+REQUEST_WAIT = 10  # seconds a client has to send its request line
+# 24: the socket path (<SOCKET_BASE>/muster-<uid>-<hash>/<id>.sock) must stay under 104 bytes on macOS
+ID = re.compile(r"[A-Za-z0-9_-]{1,24}")
+SOCKET_BASE = Path("/tmp")  # not tempfile.gettempdir(): TMPDIR differs between shells, and every client must find the same folder (tests patch it)
+ALWAYS = ("allow_always", "reject_always")
+CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def folder():
+    path = config.data_dir() / "relay"
+    path.mkdir(mode=0o700, exist_ok=True)
+    path.chmod(0o700)
+    return path
+
+
+def sockets():
+    """A short folder of its own: a Unix socket path is at most 104 bytes on macOS and a data dir can be longer."""
+    digest = hashlib.sha1(str(config.data_dir()).encode()).hexdigest()[:8]
+    path = SOCKET_BASE / f"muster-{os.getuid()}-{digest}"
+    try:
+        path.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        raise core.CommandError(f"{path} is not a folder of this user with mode 0700; remove it")
+    return path
+
+
+def clean(text):
+    """A text for an agent keeps its line breaks and tabs; every other control character goes."""
+    return CONTROL.sub("", text)
+
+
+def registry(id):
+    if not isinstance(id, str) or not ID.fullmatch(id):
+        return None
+    try:
+        data = json.loads((folder() / (id + ".json")).read_text())
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def listing():
+    out = []
+    for file in sorted(folder().glob("*.json")):
+        entry = registry(file.stem)
+        if entry is None:
+            continue
+        if not track.alive(entry.get("pid"), entry.get("started")):
+            entry["state"] = "gone"
+        out.append(entry)
+    return out
+
+
+class NoSocket(core.CommandError):
+    """The connect failed, so nothing was sent: the only failure a caller may answer by asking again."""
+
+
+def ask(path, request, timeout=10):
+    """One request line to the socket at path, one answer line."""
+    try:
+        with socket.socket(socket.AF_UNIX) as conn:
+            conn.settimeout(timeout)
+            try:
+                conn.connect(str(path))
+            except (FileNotFoundError, ConnectionRefusedError) as error:
+                raise NoSocket(f"nothing listens at {path} ({error})") from error
+            conn.sendall((json.dumps(request) + "\n").encode())
+            line = conn.makefile("rb").readline()
+    except NoSocket:
+        raise
+    except OSError as error:
+        raise core.CommandError(f"the relay at {path} did not answer ({error})") from error
+    try:
+        return json.loads(line)
+    except ValueError as error:
+        raise core.CommandError(f"the relay at {path} gave no answer line") from error
+
+
+def watch(path, request=None):
+    """Every stored event, then each new one, until the relay ends or the generator is closed."""
+    try:
+        conn = socket.socket(socket.AF_UNIX)
+        conn.connect(str(path))
+        conn.sendall((json.dumps(request or {"op": "watch"}) + "\n").encode())
+    except OSError as error:
+        raise core.CommandError(f"the relay at {path} did not answer ({error})") from error
+    try:
+        for line in conn.makefile("rb"):
+            yield json.loads(line)
+    finally:
+        conn.close()
+
+
+def call(request, timeout=10):
+    """One request to the server, which is started first when it is not up."""
+    from . import serve
+
+    path = sockets() / "serve.sock"
+    try:
+        return ask(path, request, timeout)
+    except NoSocket:
+        serve.spawn([*core.muster_cmd(), "serve"], "serve")  # a lost answer is never asked again: it may have been acted on
+    end = serve.clock() + 5
+    while True:
+        try:
+            ask(path, {"op": "ping"}, 1)
+            break
+        except core.CommandError:
+            if serve.clock() >= end:
+                raise
+            serve.sleep(0.05)
+    return ask(path, request, timeout)
+
+
+def no(why):
+    return {"ok": False, "why": why}
+
+
+class Server(socketserver.ThreadingUnixStreamServer):
+    daemon_threads = True
+
+
+class Handler(socketserver.StreamRequestHandler):
+    def handle(self):
+        relay = self.server.relay
+        try:
+            self.connection.settimeout(REQUEST_WAIT)
+            line = self.rfile.readline(1 << 20)
+            self.connection.settimeout(None)
+            request = json.loads(line)
+            if not isinstance(request, dict):
+                raise ValueError
+        except (OSError, ValueError):
+            return self.reply(no("not a request line"))
+        if request.get("op") == "watch":
+            return relay.watch(self.connection)
+        answer = relay.handle(request)
+        self.reply(answer)
+        if request.get("op") == "end" and answer["ok"]:
+            relay.end()
+
+    def reply(self, answer):
+        try:
+            self.wfile.write((json.dumps(answer) + "\n").encode())
+            self.wfile.flush()
+        except OSError:
+            pass
+
+
+class Relay:
+    def __init__(self, id, kind, cwd, argv, load, strip):
+        self.id, self.kind, self.cwd, self.argv, self.load, self.strip = id, kind, cwd, argv, load, strip
+        self.lock = threading.Lock()  # every field below but proc and pending
+        self.wlock = threading.Lock()  # writes to the adapter's stdin
+        # ponytail: the whole session in memory; drop the oldest updates once a session is too big to replay
+        self.events = []
+        self.watchers = []
+        self.queue = []  # (q, text) of messages that wait for the turn to end
+        self.open = {}  # token -> {"rpc", "allow", "deny", "tool"}
+        self.pending = {}  # JSON-RPC id -> callback(message or None)
+        self.ids = itertools.count(1)
+        self.epoch = int(time.time())
+        self.requests = self.messages = self.turns = 0
+        self.state = self.why = self.session = self.agent_info = None
+        self.turn = False
+        self.ending = False
+        self.gone_why = None
+        self.done = threading.Event()
+        self.proc = None
+        self.started = track.start_time(os.getpid())
+
+    # events and the registry file; callers hold the lock
+    def emit(self, kind, **fields):
+        event = {"n": len(self.events) + 1, "at": time.time(), "kind": kind, **fields}
+        self.events.append(event)
+        for watcher in self.watchers:
+            watcher.put(event)
+
+    def save(self):
+        core.save_json(folder() / (self.id + ".json"), {
+            "id": self.id, "pid": os.getpid(), "started": self.started, "kind": self.kind, "cwd": self.cwd,
+            "session": self.session or self.load, "state": self.state, "why": self.why, "seq": len(self.events),
+            "turns": self.turns, "queued": len(self.queue), "agent_info": self.agent_info, "at": time.time(),
+            "agent_pgid": self.proc.pid if self.proc else None})
+
+    def refresh(self):
+        if self.state == "gone":
+            return
+        new = ("blocked" if self.open else "working" if self.turn else "starting" if self.session is None else "idle")
+        if new != self.state:
+            self.state, self.why = new, None
+            self.emit("state", state=new, why=None)
+            self.save()
+
+    def finish(self, why):
+        with self.lock:
+            if self.state == "gone":
+                return
+            self.end_requests("elsewhere")
+            for q, _ in self.queue:
+                self.emit("unqueued", q=q)
+            self.queue.clear()
+            self.state, self.why = "gone", why
+            self.emit("state", state="gone", why=why)
+            self.save()
+
+    def end_requests(self, how, only=None):
+        for token in [t for t, r in self.open.items() if only is None or only(r)]:
+            del self.open[token]
+            self.emit("request-ended", request=token, how=how)
+
+    # the adapter
+    def send_rpc(self, message):
+        try:
+            with self.wlock:
+                self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+                self.proc.stdin.flush()
+        except (OSError, ValueError):
+            pass  # the adapter is gone: the reader sees its stdout close
+        # ponytail: a write under the lock can block on a full pipe if the adapter stops reading; no prompt is that big
+
+    def call(self, method, params, callback):
+        id = next(self.ids)
+        self.pending[id] = callback
+        self.send_rpc({"id": id, "method": method, "params": params})
+
+    def call_wait(self, method, params, deadline):
+        answer = queue.Queue()
+        self.call(method, params, answer.put)
+        try:
+            return answer.get(timeout=max(0.0, deadline - time.monotonic()))
+        except queue.Empty:
+            raise TimeoutError from None
+
+    def read_loop(self):
+        for line in self.proc.stdout:
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(message, dict):
+                self.dispatch(message)
+        try:
+            code = self.proc.wait(5)
+        except subprocess.TimeoutExpired:
+            self.kill()
+            code = self.proc.wait()
+        self.finish(self.gone_why or ("ended" if self.ending else f"the agent exited with code {code}"))
+        for callback in list(self.pending.values()):
+            callback(None)
+        self.done.set()
+
+    def dispatch(self, message):
+        method, params = message.get("method"), message.get("params") or {}
+        if method and "id" in message:
+            if method == "session/request_permission":
+                self.permission(message["id"], params)
+            else:
+                self.send_rpc({"id": message["id"], "error": {"code": -32601, "message": "method not found"}})
+        elif method == "session/update":
+            self.updated(params.get("update") or {})
+        elif method == "$/cancel_request":
+            rid = params.get("requestId", params.get("id"))
+            with self.lock:
+                self.end_requests("elsewhere", lambda r: r["rpc"] == rid)
+                self.refresh()
+        elif "id" in message:
+            callback = self.pending.pop(message["id"], None)
+            if callback:
+                callback(message)
+
+    def updated(self, update):
+        with self.lock:
+            self.emit("update", update=update)
+            done = update.get("toolCallId")
+            if done and update.get("status") in ("completed", "failed"):
+                self.end_requests("elsewhere", lambda r: r["tool"] == done)
+                self.refresh()
+
+    def permission(self, rpc, params):
+        tool = params.get("toolCall") or {}
+        options = [o for o in params.get("options") or [] if isinstance(o, dict) and isinstance(o.get("optionId"), str) and o["optionId"]]
+        with self.lock:
+            self.requests += 1
+            token = f"{self.epoch}-{self.requests}"
+            # the option ids stay here, by index: a client picks an index and never sees an id
+            self.open[token] = {"rpc": rpc, "options": [(o.get("kind"), o.get("optionId")) for o in options],
+                                "tool": tool.get("toolCallId")}
+            self.emit("request", request=token, tool=tool, options=[
+                {"name": o["name"] if isinstance(o.get("name"), str) else "", "kind": o.get("kind")} for o in options])
+            self.refresh()
+
+    def start_turn(self, text):  # lock held
+        self.turn = True
+        self.call("session/prompt", {"sessionId": self.session, "prompt": [{"type": "text", "text": text}]}, self.turn_ended)
+
+    def turn_ended(self, message):
+        if message is None:
+            return
+        with self.lock:
+            if "error" in message:
+                self.emit("notice", text=f"the agent's turn failed: {(message['error'] or {}).get('message')}")
+            stop = "error" if "error" in message else (message.get("result") or {}).get("stopReason", "end_turn")
+            self.emit("turn", stop=stop)
+            self.turn = False
+            self.turns += 1
+            self.end_requests("elsewhere")
+            self.next_queued()
+            self.refresh()
+
+    def next_queued(self):  # lock held
+        if self.queue and self.session and not self.turn and self.state != "gone":
+            q, text = self.queue.pop(0)
+            self.emit("sent", q=q)
+            self.start_turn(text)
+
+    def kill(self):
+        for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, None)):
+            try:
+                os.killpg(self.proc.pid, sig)
+            except (ProcessLookupError, PermissionError):
+                return
+            try:
+                self.proc.wait(wait)
+                return
+            except subprocess.TimeoutExpired:
+                continue
+
+    def end(self):
+        self.ending = True
+        threading.Thread(target=self.kill, daemon=True).start()
+
+    # clients
+    def handle(self, request):
+        op = request.get("op")
+        with self.lock:
+            if op == "status":
+                return {"ok": True, "state": self.state, "why": self.why, "session": self.session, "queued": len(self.queue),
+                        "seq": len(self.events), "turns": self.turns}
+            if op == "end":
+                return {"ok": True}
+            if self.state == "gone":
+                return no("the agent has ended")
+            if op == "send":
+                return self.op_send(request.get("text"))
+            if op == "cancel":
+                if not self.turn:
+                    return no("no turn is running")
+                for entry in self.open.values():  # ACP: a cancelled turn answers each open request as cancelled
+                    self.send_rpc({"id": entry["rpc"], "result": {"outcome": {"outcome": "cancelled"}}})
+                self.end_requests("denied")
+                self.refresh()
+                self.send_rpc({"method": "session/cancel", "params": {"sessionId": self.session}})
+                return {"ok": True}
+            if op == "unqueue":
+                for i, (q, _) in enumerate(self.queue):
+                    if q == request.get("q"):
+                        del self.queue[i]
+                        self.emit("unqueued", q=q)
+                        self.save()
+                        return {"ok": True}
+                return no("that message is not waiting")
+            if op == "answer":
+                return self.op_answer(request.get("request"), request)
+        return no(f"unknown op {op!r}")
+
+    def op_send(self, text):  # lock held
+        text = clean(text) if isinstance(text, str) else ""
+        if not text.strip():
+            return no("a message needs some text")
+        if not os.path.isdir(self.cwd):
+            self.gone_why = "its folder is gone"
+            threading.Thread(target=self.kill, daemon=True).start()
+            return no("its folder is gone")
+        self.messages += 1
+        free = self.state == "idle" and not self.queue
+        self.emit("said", q=self.messages, text=text, queued=not free)
+        if free:
+            self.start_turn(text)
+            self.refresh()
+            return {"ok": True, "state": "working"}
+        self.queue.append((self.messages, text))
+        self.save()
+        return {"ok": True, "state": "queued"}
+
+    def op_answer(self, token, request):  # lock held
+        entry = self.open.get(token)
+        if entry is None:
+            return no("that request is not open")
+        options = entry["options"]
+        kinds = [kind for kind, _ in options]
+        if "choice" in request:
+            n = request["choice"]
+            if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n < len(options):
+                return no("choice must be the number of one of the answers")
+            if kinds[n] in ALWAYS:
+                return no("that answer is not offered")
+            kind, option = options[n]
+            if option is None:
+                return no("that answer has no id, so it cannot be sent")
+        else:
+            allow = request.get("allow")
+            if not isinstance(allow, bool):
+                return no("allow must be true or false")
+            if allow and kinds.count("allow_once") != 1:
+                return no("the agent offered no allow-once option" if "allow_once" not in kinds
+                          else "this request has several answers: pick one")
+            if allow and kinds.count("reject_once") > 1:
+                return no("this request has several answers: pick one")
+            kind = "allow_once" if allow else "reject_once"
+            option = next((o for k, o in options if k == kind), None) if allow or kinds.count("reject_once") == 1 else None
+            if allow and option is None:
+                return no("the allow-once answer has no id, so it cannot be sent")
+        outcome = {"outcome": "selected", "optionId": option} if option is not None else {"outcome": "cancelled"}
+        self.send_rpc({"id": entry["rpc"], "result": {"outcome": outcome}})
+        del self.open[token]
+        self.emit("request-ended", request=token, how="denied" if kind == "reject_once" else "allowed")
+        self.refresh()
+        return {"ok": True}
+
+    def watch(self, conn):
+        mine = queue.Queue()
+        with self.lock:
+            for event in self.events:
+                mine.put(event)
+            self.watchers.append(mine)
+        try:
+            while True:
+                try:
+                    event = mine.get(timeout=1)
+                except queue.Empty:
+                    if select.select([conn], [], [], 0)[0] and not conn.recv(1, socket.MSG_PEEK):
+                        return
+                    continue
+                if event is None:
+                    return
+                conn.sendall((json.dumps(event) + "\n").encode())
+        except OSError:
+            return
+        finally:
+            with self.lock:
+                self.watchers.remove(mine)
+
+    # life
+    def start(self, log):
+        env = {k: v for k, v in os.environ.items() if k not in TERMINAL_VARS and k not in self.strip}
+        env["MUSTER_RELAY"] = self.id
+        if self.kind == "claude" and shutil.which("claude"):
+            env["CLAUDE_CODE_EXECUTABLE"] = shutil.which("claude")
+        try:
+            self.proc = subprocess.Popen(self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, cwd=self.cwd,
+                                         env=env, start_new_session=True, text=True, encoding="utf-8", errors="replace")
+        except OSError as error:
+            self.finish(f"the agent could not start ({error})")
+            return False
+        threading.Thread(target=self.read_loop, daemon=True).start()
+        with self.lock:
+            self.refresh()
+        return True
+
+    def open_session(self):
+        deadline = time.monotonic() + START_WAIT
+        try:
+            init = self.call_wait("initialize", {"protocolVersion": 1, "clientCapabilities": {
+                "fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}}, deadline)
+            if init is None:
+                return
+            if "error" in init:
+                raise RuntimeError(f"the agent refused to start: {(init['error'] or {}).get('message')}")
+            info = (init.get("result") or {}).get("agentInfo") or {}
+            command = os.path.basename(self.argv[0])
+            with self.lock:
+                self.agent_info = info
+                if PINNED.get(command) and info.get("version") != PINNED[command]:
+                    self.emit("notice", text=f"{command} is {info.get('version')}; forge was tested with {PINNED[command]}")
+            params = {"cwd": self.cwd, "mcpServers": []}
+            if self.load:
+                reply = self.call_wait("session/load", {"sessionId": self.load, **params}, deadline)
+                session = self.load
+            else:
+                reply = self.call_wait("session/new", params, deadline)
+                session = ((reply or {}).get("result") or {}).get("sessionId")
+            if reply is None:
+                return
+            if "error" in reply or not session:
+                raise RuntimeError(f"the agent gave no session: {(reply.get('error') or {}).get('message')}")
+            if self.kind in MODE:
+                mode = self.call_wait("session/set_mode", {"sessionId": session, "modeId": MODE[self.kind]}, deadline)
+                if mode and "error" in mode:
+                    with self.lock:
+                        self.emit("notice", text=f"the agent kept its own mode: {(mode['error'] or {}).get('message')}")
+        except TimeoutError:
+            self.gone_why = f"the agent did not start within {START_WAIT:g} seconds"
+            self.kill()
+            return
+        except RuntimeError as error:
+            self.gone_why = str(error)
+            self.kill()
+            return
+        with self.lock:
+            self.session = session
+            self.next_queued()
+            self.refresh()
+
+
+def serve_one(id, kind, cwd, argv, load=None, strip=()):
+    """Run one relay in the calling thread until it ends: 0 after `end`, 1 when the adapter died or never started."""
+    lock = os.open(folder() / (id + ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(lock)
+        return 1
+    path = sockets() / (id + ".sock")
+    server = None
+    try:
+        path.unlink(missing_ok=True)  # the lock is held: no live process owns it
+        server = Server(str(path), Handler)
+        path.chmod(0o600)
+        relay = server.relay = Relay(id, kind, str(cwd), argv, load, strip)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        core.log_path("relay-" + id).parent.mkdir(parents=True, exist_ok=True)
+        with open(core.log_path("relay-" + id), "ab") as log:
+            if relay.start(log):
+                relay.open_session()
+                relay.done.wait()
+        relay.kill() if relay.proc else None
+        with relay.lock:
+            for watcher in relay.watchers:
+                watcher.put(None)
+        return 0 if relay.ending else 1
+    finally:
+        if server:
+            server.shutdown()
+            server.server_close()
+        path.unlink(missing_ok=True)
+        os.close(lock)
+
+
+def run(args):
+    if not ID.fullmatch(args.id):
+        print("muster relay: a relay id is letters, digits, - and _ (at most 24)")
+        return 1
+    argv = ADAPTERS[args.kind]
+    if shutil.which(argv[0]) is None:
+        old = registry(args.id)
+        if old and track.alive(old.get("pid"), old.get("started")):  # a live relay owns the file
+            print(f"muster relay: {args.id} runs already")
+            return 1
+        pin = PINNED.get(argv[0])
+        why = f"{argv[0]}{' ' + pin if pin else ''} is not installed"
+        core.save_json(folder() / (args.id + ".json"), {
+            "id": args.id, "pid": os.getpid(), "started": track.start_time(os.getpid()), "kind": args.kind, "cwd": args.cwd,
+            "session": None, "state": "gone", "why": why, "seq": 0, "turns": 0, "queued": 0, "agent_info": None,
+            "at": time.time(), "agent_pgid": None})
+        print(f"muster relay: {why}")
+        return 1
+    return serve_one(args.id, args.kind, args.cwd, argv, args.load, STRIP.get(args.kind, ()))
+
+
+def redacted(value):
+    if isinstance(value, str):
+        return redact.secrets(value)
+    if isinstance(value, list):
+        return [redacted(v) for v in value]
+    if isinstance(value, dict):
+        return {k: redacted(v) for k, v in value.items()}
+    return value
+
+
+def watch_command(args):
+    call({"op": "ping"})
+    for event in watch(sockets() / "serve.sock", {"op": "watch", "id": args.id}):
+        if event.get("ok") is False:
+            print(event.get("why"))
+            return 1
+        print(json.dumps(redacted(event)), flush=True)
+    return 0
+
+
+def person_only(args):
+    if os.environ.get("MUSTER_RELAY") or os.environ.get("MUSTER_PANE"):
+        print("refused: an agent cannot answer for the person")
+        return 1
+    return None
+
+
+def verb(args):
+    """Every verb that sends one request to the server: print the answer's why on a refusal."""
+    command = args.relay_command
+    request = {"op": command}
+    if command in ("send", "answer", "unqueue", "cancel", "end", "restart"):
+        if person_only(args):
+            return 1
+    if command == "start":
+        request.update(kind=args.kind, cwd=str(Path(args.cwd).expanduser().resolve()))
+    else:
+        request["id"] = args.id
+    if command == "send":
+        request["text"] = clean(args.text)
+        if not request["text"].strip():
+            print("a message needs some text")
+            return 1
+    elif command == "answer":
+        request.update(request=args.request, **({"choice": args.choice} if args.choice is not None else {"allow": args.allow}))
+    elif command == "unqueue":
+        request["q"] = args.q
+    answer = call(request, timeout=30)
+    if not answer.get("ok"):
+        print(answer.get("why"))
+        return 1
+    if command == "start":
+        print(answer["id"])
+    return 0
+
+
+def list_command(args):
+    print(json.dumps({"relays": redacted(listing())}))
+    return 0
+
+
+def main(args):
+    command = args.relay_command
+    if command == "run":
+        return run(args)
+    return {"list": list_command, "watch": watch_command}.get(command, verb)(args)

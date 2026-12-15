@@ -1,0 +1,51 @@
+// Web Home's adapter for the relay (muster relay): every relay command line that home/ uses is in this file. Same three functions as herdr-app.js (look, kinds, open).
+const STATUS = { working: "working", blocked: "blocked", idle: "idle", starting: "idle" };
+
+// Kinds the relay offers, with the adapter command each needs (omp speaks ACP itself).
+// Codex is left out: engine/tests/contract/relay/gate.json has hooks-fire "fail" for it (its run did not report to muster). Put it back when that entry passes.
+const KINDS = [
+  { key: "claude", name: "Claude Code", adapter: "claude-agent-acp" },
+  { key: "pi", name: "Pi", adapter: "pi-acp" },
+  { key: "omp", name: "omp", adapter: null },
+];
+
+const text = (r) => (r.stderr || r.stdout || "the relay refused").trim();
+
+export function relayMux(exec) {
+  return {
+    async look() {
+      let relays = null;
+      try {
+        const r = await exec("muster", ["relay", "list", "--json"]);
+        if (r.code === 0) relays = JSON.parse(r.stdout).relays;
+      } catch { /* unread */ }
+      if (!Array.isArray(relays)) return { up: false, agents: null, relays: null, folders: [], spaces: [] };
+      const agents = relays.filter((x) => x.state !== "gone").map((x) => ({ address: x.id, status: STATUS[x.state] ?? "idle", key: x.kind, cwd: x.cwd, mux: "relay" }));
+      return { up: true, agents, relays, folders: [], spaces: [] };
+    },
+    async kinds() {
+      let r;
+      try {
+        const names = KINDS.flatMap((k) => [k.key, k.adapter]).filter(Boolean).join(" ");
+        r = await exec("sh", ["-c", `for k in ${names}; do command -v "$k" >/dev/null 2>&1 && echo "$k"; done; true`]);
+      } catch { return null; }
+      if (r.code !== 0) return null;
+      const have = new Set(r.stdout.split("\n").map((l) => l.trim()));
+      return KINDS.map((k) => ({ key: k.key, name: k.name, run: [k.key], installed: have.has(k.key) && (!k.adapter || have.has(k.adapter)) }));
+    },
+    // The model flags of argv are dropped: the agent's own default is used.
+    async open({ folder, argv, task }) {
+      const s = await exec("muster", ["relay", "start", "--kind", argv[0], "--cwd", folder]);
+      if (s.code !== 0) throw new Error(text(s));
+      const id = s.stdout.trim();
+      if (task) {
+        const m = await exec("muster", ["relay", "send", id, `--text=${task}`]);
+        if (m.code !== 0) {
+          await exec("muster", ["relay", "end", id]).catch(() => null); // a relay with no task would hold the folder against a second try
+          throw new Error(text(m));
+        }
+      }
+      return { folder, address: id };
+    },
+  };
+}

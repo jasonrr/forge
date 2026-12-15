@@ -91,7 +91,7 @@ does not start and the issue gets a `blocked` row with the reason.
 | Key | Default | Meaning |
 |---|---|---|
 | `agent_kind` | `claude` | The coding agent for new runs: `claude`, `codex`, `pi` or `omp`. A run keeps the kind it started with; `muster launch --agent <kind>` picks another for one run. Roles (`--role`, `--plan`, `--design`, `--bug`) run on every kind; `pi` and `omp` roles need `multiplexer: herdr-core` (see [Codex, pi and omp](#codex-pi-and-omp)). |
-| `multiplexer` | `herdr` | Multiplexer for new runs: `herdr` (the herdr TUI), `orca` or `herdr-core`. A run keeps the multiplexer it started on, so changing this never moves a running job. |
+| `multiplexer` | `herdr` | Multiplexer for new runs: `herdr` (the herdr TUI), `orca`, `herdr-core` or `relay` (Full access sessions only; see The relay below). A run keeps the multiplexer it started on, so changing this never moves a running job. |
 | `agent_model` | empty | The model passed to the `agent_kind` agent's CLI (`--model`; Codex `-m`). Empty: that agent's own default (Claude Code: `opus`). A run on another kind (`--agent`) gets `--model` if given, else its own default. |
 | `coordinator_name` | `Coordinator` | The name Muster's messages give your coordinator agent ("Ella is reviewing design v2"). |
 | `gh_config_dir` | `""` | Empty: the pane uses your own `gh` login. Set it to a `GH_CONFIG_DIR` holding another login, such as a bot's, and the pane's `gh` and `git push` act as that login. The directory must contain `hosts.yml`. That login must be able to push to every repository muster publishes to: a plan, design or coder launch is refused when it cannot. It must also be able to open issues and comment on them: findings not fixed at a task's round limit go into an issue. |
@@ -137,6 +137,20 @@ does not start and the issue gets a `blocked` row with the reason.
 - **No permission bridge** for these kinds.
 - **Multiplexers.** herdr TUI, herdr-core and Orca can hold plain runs (Orca: a Claude run's checkout, start, state and removal, and a Codex start, were proven live on 2026-12-02; pi and omp are not, https://github.com/jasonrr/forge/issues/104); pi and omp roles need herdr-core.
 - **macOS permission dialog.** The first time Codex runs in a new place, macOS may show a permission dialog that blocks every Codex process until a person answers it (seen 2026-11-29: all Codex commands hung for 15 minutes). If Codex runs hang, look for the dialog and answer it.
+
+### The relay
+
+The relay holds a Full access agent over ACP with no terminal, and web Home's Chat tab shows it. It needs one adapter for each agent kind, at the version forge was tested with:
+
+```
+npm i -g @agentclientprotocol/claude-agent-acp@0.117.1
+npm i -g @agentclientprotocol/codex-acp@2.15.0
+npm i -g pi-acp@0.0.36
+```
+
+omp needs none: the relay runs `omp --mode acp`. Codex is left out of the relay's kinds in web Home, because its hooks do not fire there.
+
+On a machine with no Herdr and no Orca, set `multiplexer = "relay"`; Sandboxed runs are then refused, because the relay holds Full access sessions only. Run `scripts/install-home.sh --multiplexer relay` so web Home's Start work opens agents on the relay.
 
 ### Using Orca
 

@@ -1,0 +1,469 @@
+import argparse
+import json
+import os
+import signal
+import socket
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from muster import core, relay, track
+
+FAKE = str(Path(__file__).with_name("fake_acp.py"))
+ARGV = [sys.executable, FAKE]
+CONTRACT = Path(__file__).parent / "contract" / "relay" / "events.jsonl"
+_n = iter(range(1, 10_000))
+
+
+@pytest.fixture(autouse=True)
+def needs_socket():
+    try:
+        probe = socket.socket(socket.AF_UNIX)
+        probe.bind(str(relay.sockets() / "probe.sock"))
+        probe.close()
+        (relay.sockets() / "probe.sock").unlink()
+    except PermissionError:
+        pytest.skip("this sandbox refuses a Unix socket bind")
+
+
+class Running:
+    def __init__(self, id, **kw):
+        self.id, self.result = id, []
+        args = {"kind": "fake", "cwd": kw.pop("cwd"), "argv": kw.pop("argv", ARGV)}
+        self.thread = threading.Thread(target=lambda: self.result.append(relay.serve_one(id, **args, **kw)), daemon=True)
+        self.thread.start()
+
+    @property
+    def path(self):
+        return str(relay.sockets() / (self.id + ".sock"))
+
+    def ask(self, **request):
+        return relay.ask(self.path, request)
+
+    def end(self):
+        if self.thread.is_alive():
+            try:
+                self.ask(op="end")
+            except core.CommandError:
+                pass
+            self.thread.join(10)
+
+
+@pytest.fixture
+def start(tmp_path):
+    made = []
+
+    def make(**kw):
+        run = Running(f"t{next(_n)}", cwd=str(kw.pop("cwd", tmp_path)), **kw)
+        made.append(run)
+        return run
+
+    yield make
+    for run in made:
+        run.end()
+
+
+def wait_state(id, state, within=5):
+    end = time.time() + within
+    while time.time() < end:
+        entry = relay.registry(id)
+        if entry and entry["state"] == state:
+            return entry
+        time.sleep(0.02)
+    raise AssertionError(f"{id} never reached {state}: {relay.registry(id)}")
+
+
+def events(run, until):
+    seen = []
+    gen = relay.watch(run.path)
+    try:
+        for event in gen:
+            seen.append(event)
+            if until(event):
+                return seen
+    finally:
+        gen.close()
+    raise AssertionError(f"the events ended first: {seen}")
+
+
+def idle(start, **kw):
+    run = start(**kw)
+    wait_state(run.id, "idle")
+    return run
+
+
+def turn_done(event):
+    return event["kind"] == "turn"
+
+
+def texts(seen):
+    return "".join(e["update"]["content"]["text"] for e in seen
+                   if e["kind"] == "update" and e["update"]["sessionUpdate"] == "agent_message_chunk")
+
+
+def test_send_when_idle_runs_a_turn(start):
+    run = idle(start)
+    assert run.ask(op="send", text="hi") == {"ok": True, "state": "working"}
+    seen = events(run, lambda e: e["kind"] == "state" and e["state"] == "idle" and e["n"] > 4)
+    kinds = [(e["kind"], e.get("state") or e.get("stop")) for e in seen if e["kind"] != "update"]
+    assert kinds[-6:] == [("state", "idle"), ("said", None), ("state", "working"), ("turn", "end_turn"), ("state", "idle")][-6:] or \
+        kinds[1:] == [("state", "idle"), ("said", None), ("state", "working"), ("turn", "end_turn"), ("state", "idle")]
+    assert [e["queued"] for e in seen if e["kind"] == "said"] == [False]
+    assert len([e for e in seen if e["kind"] == "update"]) == 2
+    assert texts(seen) == "got: hi"
+
+
+def test_a_late_watch_replays_the_history(start):
+    run = idle(start)
+    run.ask(op="send", text="hi")
+    first = events(run, lambda e: e["kind"] == "state" and e["n"] > 4 and e["state"] == "idle")
+    second = events(run, lambda e: e["n"] == first[-1]["n"])
+    assert second == first and second[0]["n"] == 1
+
+
+def test_a_message_during_a_turn_waits_and_goes_out_after_cancel(start):
+    run = idle(start)
+    run.ask(op="send", text="SLOW")
+    assert run.ask(op="send", text="second") == {"ok": True, "state": "queued"}
+    assert run.ask(op="cancel")["ok"]
+    seen = events(run, lambda e: e["kind"] == "turn" and e["stop"] == "end_turn")
+    assert [e["queued"] for e in seen if e["kind"] == "said"] == [False, True]
+    kinds = [e["kind"] for e in seen]
+    cancelled = next(i for i, e in enumerate(seen) if e["kind"] == "turn")
+    assert seen[cancelled]["stop"] == "cancelled" and "sent" in kinds[cancelled:]
+    assert "got: second" in texts(seen)
+
+
+def test_unqueue(start):
+    run = idle(start)
+    run.ask(op="send", text="SLOW")
+    run.ask(op="send", text="never")
+    q = next(e["q"] for e in events(run, lambda e: e["kind"] == "said" and e["queued"]) if e["kind"] == "said" and e["queued"])
+    assert run.ask(op="unqueue", q=q)["ok"]
+    assert run.ask(op="unqueue", q=q)["ok"] is False
+    assert run.ask(op="unqueue", q=99)["ok"] is False
+    run.ask(op="cancel")
+    seen = events(run, lambda e: e["kind"] == "state" and e["state"] == "idle" and e["n"] > 8)
+    assert "unqueued" in [e["kind"] for e in seen] and "never" not in texts(seen)
+
+
+@pytest.mark.parametrize("allow,option,how", [(True, "allow_once", "allowed"), (False, "reject_once", "denied")])
+def test_a_request_is_answered_with_the_once_option(start, allow, option, how):
+    run = idle(start)
+    run.ask(op="send", text="ASK")
+    seen = events(run, lambda e: e["kind"] == "request")
+    request = seen[-1]
+    assert request["tool"]["title"] == "touch x" and "-" in request["request"]
+    wait_state(run.id, "blocked")
+    assert run.ask(op="answer", request=request["request"], allow=allow)["ok"]
+    seen = events(run, turn_done)
+    ended = [e for e in seen if e["kind"] == "request-ended"]
+    assert [e["how"] for e in ended] == [how]
+    sent = [e["update"]["rawOutput"] for e in seen if e["kind"] == "update" and e["update"].get("rawOutput")]
+    assert sent == [option]
+
+
+def test_a_withdrawn_request_ends_elsewhere(start):
+    run = idle(start)
+    run.ask(op="send", text="WITHDRAW")
+    seen = events(run, turn_done)
+    request = next(e for e in seen if e["kind"] == "request")
+    assert [e["how"] for e in seen if e["kind"] == "request-ended"] == ["elsewhere"]
+    assert run.ask(op="answer", request=request["request"], allow=True)["ok"] is False
+
+
+def test_an_answer_for_a_token_not_open_is_refused(start):
+    run = idle(start)
+    run.ask(op="send", text="ASK")
+    token = events(run, lambda e: e["kind"] == "request")[-1]["request"]
+    for bad in ("999-1", "nonsense", token.split("-")[0] + "-77"):
+        assert run.ask(op="answer", request=bad, allow=True)["ok"] is False
+    wait_state(run.id, "blocked")
+    run.ask(op="answer", request=token, allow=True)
+    events(run, turn_done)
+    assert run.ask(op="answer", request=token, allow=True)["ok"] is False
+
+
+def test_a_send_waits_for_the_session_and_for_a_request(start):
+    slow = ["-c", "import time, runpy, sys; time.sleep(1); runpy.run_path(sys.argv[1], run_name='__main__')", FAKE]
+    run = start(argv=[sys.executable, *slow])
+    wait_state(run.id, "starting")
+    assert run.ask(op="send", text="early") == {"ok": True, "state": "queued"}
+    seen = events(run, turn_done)
+    assert texts(seen) == "got: early"
+    assert "sent" in [e["kind"] for e in seen]
+    run.ask(op="send", text="ASK")
+    events(run, lambda e: e["kind"] == "request")
+    assert run.ask(op="send", text="later") == {"ok": True, "state": "queued"}
+
+
+def test_the_adapter_dies(start):
+    run = idle(start)
+    run.ask(op="send", text="DIE")
+    entry = wait_state(run.id, "gone")
+    assert "3" in entry["why"]
+    run.thread.join(5)
+    assert run.result == [1]
+
+
+def test_end_stops_the_adapter(start):
+    run = idle(start)
+    pgid = relay.registry(run.id)["agent_pgid"]
+    assert run.ask(op="end")["ok"]
+    run.thread.join(5)
+    assert run.result == [0]
+    with pytest.raises(ProcessLookupError):
+        os.killpg(pgid, 0)
+
+
+def test_the_adapter_environment(start, monkeypatch):
+    monkeypatch.setenv("HC_TERMINAL_ID", "t1")
+    monkeypatch.setenv("MUSTER_PANE", "p1")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    run = idle(start, strip=relay.STRIP["claude"])
+    run.ask(op="send", text="ENV")
+    first = texts(events(run, turn_done))
+    assert f"MUSTER_RELAY={run.id} HC_TERMINAL_ID=None MUSTER_PANE=None ANTHROPIC_API_KEY=None" in first
+    other = idle(start)
+    other.ask(op="send", text="ENV")
+    assert "ANTHROPIC_API_KEY=k" in texts(events(other, turn_done))
+
+
+def test_load_replays_the_old_session(start):
+    run = idle(start, load="s9")
+    seen = events(run, lambda e: e["kind"] == "state" and e["state"] == "idle")
+    assert texts(seen) == "earlier"
+    assert relay.registry(run.id)["session"] == "s9"
+
+
+def test_registry_and_folders(start):
+    run = idle(start)
+    run.ask(op="send", text="hi")
+    events(run, turn_done)
+    entry = wait_state(run.id, "idle")
+    for key in ("id", "pid", "kind", "cwd", "session", "state", "seq", "turns"):
+        assert key in entry
+    assert entry["session"] == "s1" and entry["turns"] == 1 and entry["seq"] >= 8
+    assert relay.folder().stat().st_mode & 0o777 == 0o700
+    assert relay.sockets().stat().st_mode & 0o777 == 0o700
+    assert Path(run.path).stat().st_mode & 0o777 == 0o600
+    folder = Path(run.path).parent
+    folder.chmod(0o755)
+    with pytest.raises(core.CommandError):
+        relay.sockets()
+    folder.chmod(0o700)
+
+
+def test_a_text_loses_its_control_characters(start):
+    run = idle(start)
+    assert relay.clean("a\x1b[31m\nb\tc\x03\x7f\x85") == "a[31m\nb\tc"
+    run.ask(op="send", text="a\x1b[31m\nb\tc\x03")
+    assert texts(events(run, turn_done)) == "got: a[31m\nb\tc"
+    assert run.ask(op="send", text="\x1b\x03")["ok"] is False
+
+
+def test_the_contract_events_cover_every_kind():
+    found = [json.loads(line) for line in CONTRACT.read_text().splitlines()]
+    assert {e["kind"] for e in found} == set(relay.EVENT_KINDS)
+    assert all(isinstance(e["n"], int) and isinstance(e["at"], (int, float)) for e in found)
+    assert {e["update"]["sessionUpdate"] for e in found if e["kind"] == "update"} >= {
+        "tool_call", "tool_call_update", "plan", "agent_thought_chunk", "usage_update"}
+
+
+def test_one_relay_for_an_id_and_a_stale_socket_is_replaced(start, tmp_path):
+    run = idle(start)
+    assert relay.serve_one(run.id, "fake", str(tmp_path), ARGV) == 1
+    assert relay.registry(run.id)["state"] == "idle"
+    run.end()
+    stale = "t-stale"
+    sock = socket.socket(socket.AF_UNIX)
+    sock.bind(str(relay.sockets() / (stale + ".sock")))
+    sock.close()
+    core.save_json(relay.folder() / (stale + ".json"), {"id": stale, "state": "idle"})
+    again = Running(stale, cwd=str(tmp_path))
+    try:
+        wait_state(stale, "idle")
+    finally:
+        again.end()
+
+
+def test_an_agent_that_never_starts(start, monkeypatch):
+    monkeypatch.setattr(relay, "START_WAIT", 0.5)
+    run = start(argv=[sys.executable, "-c", "import time; time.sleep(60)"])
+    time.sleep(0.2)
+    entry = wait_state(run.id, "gone")
+    assert entry["why"].startswith("the agent did not start within")
+    run.thread.join(5)
+    assert run.result == [1]
+    with pytest.raises(ProcessLookupError):
+        os.killpg(entry["agent_pgid"], 0)
+
+
+def test_a_removed_folder_ends_the_relay(start, tmp_path):
+    folder = tmp_path / "work"
+    folder.mkdir()
+    run = idle(start, cwd=folder)
+    folder.rmdir()
+    answer = run.ask(op="send", text="hi")
+    assert answer["ok"] is False
+    assert wait_state(run.id, "gone")["why"] == "its folder is gone"
+    run.thread.join(5)
+    assert run.result == [1]
+
+
+def test_a_request_ends_when_the_adapter_dies(start):
+    run = idle(start)
+    run.ask(op="send", text="ASK")
+    events(run, lambda e: e["kind"] == "request")
+    wait_state(run.id, "blocked")
+    gen = relay.watch(run.path)
+    seen = [next(gen)]
+    os.killpg(relay.registry(run.id)["agent_pgid"], signal.SIGKILL)
+    for event in gen:
+        seen.append(event)
+    kinds = [e["kind"] for e in seen]
+    assert kinds.index("request-ended") < kinds.index("state", kinds.index("request-ended"))
+    assert [e for e in seen if e["kind"] == "request-ended"][0]["how"] == "elsewhere"
+
+
+def test_an_id_stays_short_enough_for_a_socket_path(tmp_path):
+    assert relay.ID.fullmatch("a" * 24) and not relay.ID.fullmatch("a" * 25)
+    args = argparse.Namespace(id="a" * 25, kind="claude", cwd=str(tmp_path), load=None)
+    assert relay.run(args) == 1
+    assert relay.registry("a" * 25) is None
+
+
+def test_an_answer_needs_a_real_boolean(start):
+    run = idle(start)
+    run.ask(op="send", text="ASK")
+    token = events(run, lambda e: e["kind"] == "request")[-1]["request"]
+    wait_state(run.id, "blocked")
+    for bad in ("false", "true", 1, None):
+        answer = run.ask(op="answer", request=token, allow=bad)
+        assert answer["ok"] is False and "true or false" in answer["why"]
+    assert wait_state(run.id, "blocked")
+    assert run.ask(op="answer", request=token, allow=False)["ok"]
+
+
+def test_a_silent_client_is_dropped_but_a_watch_is_not(start, monkeypatch):
+    monkeypatch.setattr(relay, "REQUEST_WAIT", 0.3)
+    run = idle(start)
+    with socket.socket(socket.AF_UNIX) as silent:
+        silent.settimeout(3)
+        silent.connect(run.path)
+        assert b"not a request line" in silent.makefile("rb").read()  # the relay answers and closes
+    gen = relay.watch(run.path)
+    next(gen)
+    time.sleep(0.6)
+    run.ask(op="send", text="hi")
+    assert any(e["kind"] == "turn" for e in gen)
+
+
+def test_waiting_messages_are_closed_when_the_relay_ends(start):
+    run = idle(start)
+    run.ask(op="send", text="SLOW")
+    run.ask(op="send", text="waits")
+    gen = relay.watch(run.path)
+    seen = [next(gen)]
+    os.killpg(relay.registry(run.id)["agent_pgid"], signal.SIGKILL)
+    seen += list(gen)
+    kinds = [e["kind"] for e in seen]
+    waiting = [e["q"] for e in seen if e["kind"] == "said" and e["queued"]]
+    assert waiting and [e["q"] for e in seen if e["kind"] == "unqueued"] == waiting
+    assert kinds.index("unqueued") < max(i for i, e in enumerate(seen) if e.get("state") == "gone")
+
+
+def test_a_missing_adapter_does_not_overwrite_a_live_relay(tmp_path, monkeypatch):
+    live = {"id": "live", "pid": os.getpid(), "started": track.start_time(os.getpid()), "state": "idle"}
+    core.save_json(relay.folder() / "live.json", live)
+    monkeypatch.setattr(relay.shutil, "which", lambda name: None)
+    assert relay.run(argparse.Namespace(id="live", kind="claude", cwd=str(tmp_path), load=None)) == 1
+    assert relay.registry("live") == live
+
+
+def request_event(run, word):
+    run.ask(op="send", text=word)
+    event = events(run, lambda e: e["kind"] == "request")[-1]
+    wait_state(run.id, "blocked")
+    return event
+
+
+def test_a_request_lists_its_options_without_their_ids(start):
+    run = idle(start)
+    event = request_event(run, "CHOOSE")
+    assert event["options"] == [{"name": "red", "kind": "allow_once"}, {"name": "blue", "kind": "allow_once"},
+                                {"name": "green", "kind": "allow_once"}, {"name": "neither", "kind": "reject_once"}]
+    assert "optionId" not in json.dumps(event["options"])
+
+
+def test_a_question_is_answered_by_the_option_picked(start):
+    run = idle(start)
+    token = request_event(run, "CHOOSE")["request"]
+    for bad in (True, 4, -1, "1", None, 1.0):
+        answer = run.ask(op="answer", request=token, choice=bad)
+        assert answer["ok"] is False and "choice" in answer["why"]
+    answer = run.ask(op="answer", request=token, allow=True)
+    assert answer["ok"] is False and "several answers: pick one" in answer["why"]
+    assert run.ask(op="answer", request=token, choice=1)["ok"]
+    seen = events(run, turn_done)
+    assert [e["how"] for e in seen if e["kind"] == "request-ended"] == ["allowed"]
+    assert [e["update"]["rawOutput"] for e in seen if e["kind"] == "update" and e["update"].get("rawOutput")] == ["blue"]
+
+
+def test_the_reject_option_of_a_question_is_a_denial(start):
+    run = idle(start)
+    token = request_event(run, "CHOOSE")["request"]
+    assert run.ask(op="answer", request=token, choice=3)["ok"]
+    seen = events(run, turn_done)
+    assert [e["how"] for e in seen if e["kind"] == "request-ended"] == ["denied"]
+
+
+def test_an_always_option_cannot_be_picked(start):
+    run = idle(start)
+    token = request_event(run, "ASK")["request"]
+    assert run.ask(op="answer", request=token, choice=1)["ok"] is False
+    assert run.ask(op="answer", request=token, choice=0)["ok"]
+
+
+def test_a_failed_load_keeps_the_session_to_load_again(start):
+    run = start(load="bad")
+    entry = wait_state(run.id, "gone")
+    assert entry["session"] == "bad" and "no such session" in entry["why"]
+    run.thread.join(5)
+
+
+def test_an_answer_with_no_usable_option_id_is_refused_not_sent_as_cancelled():
+    r = relay.Relay("x", "fake", "/", [], None, ())
+    r.open["1-1"] = {"rpc": 1, "options": [("allow_once", None), ("reject_once", "n")], "tool": None}
+    for request in ({"allow": True}, {"choice": 0}):
+        answer = r.op_answer("1-1", request)
+        assert answer["ok"] is False and "no id" in answer["why"]
+    assert "1-1" in r.open and not r.events
+
+
+def test_cancel_answers_every_open_request_as_cancelled(start):
+    run = idle(start)
+    token = request_event(run, "ASK")["request"]
+    assert run.ask(op="cancel")["ok"]
+    seen = events(run, turn_done)
+    assert [(e["request"], e["how"]) for e in seen if e["kind"] == "request-ended"] == [(token, "denied")]
+    assert [e["update"]["rawOutput"] for e in seen if e["kind"] == "update" and "rawOutput" in e["update"]] == [None]
+    wait_state(run.id, "idle")
+
+
+def test_the_socket_folder_ignores_tmpdir(monkeypatch, tmp_path):
+    monkeypatch.setattr(relay, "SOCKET_BASE", tmp_path)
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "other"))
+    assert relay.sockets().parent == tmp_path
+
+
+def test_an_option_with_no_id_is_not_listed():
+    r = relay.Relay("x", "fake", "/", [], None, ())
+    r.permission(5, {"toolCall": {"title": "t"}, "options": [{}, {"name": "a", "kind": "allow_once", "optionId": ""},
+                                                           {"name": "b", "kind": "reject_once", "optionId": "b1"}]})
+    event = r.events[0]
+    assert event["options"] == [{"name": "b", "kind": "reject_once"}]
+    assert list(r.open.values())[0]["options"] == [("reject_once", "b1")]

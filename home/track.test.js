@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
+import { trackPage } from "./page.js";
 
 const PLAN = "# Plan\n\n## Task 1\n**First <b>thing</b>**\n\n## Task 2\n**Second thing**\n";
 const FILES = { "/w/feat-x/docs/decisions/x.md": "# The design\n\n<script>alert(1)</script>", "/w/feat-x/docs/plans/x.md": PLAN };
@@ -243,4 +244,18 @@ test("Pause comes back after the minute while the step's agent works in a place 
   later(t, 10 * 60000);
   const b = (await app(GET("/track", at))).body;
   assert.ok(b.includes("Started") && pauses(b));
+});
+
+test("the Chat tab shows only with a relay, and tab=chat without one is the design", () => {
+  const row = { title: "Feature x", item: { repo: "o/forge", branch: "feat/x", reason: "r", agents: [], issues: [], design: "d.md" }, requests: [] };
+  const detail = { text: "# The design", issues: [], log: [], error: null };
+  const relay = { id: "ab12cd34", state: "idle", why: null, kind: "claude", cwd: "/w/feat-x" };
+  const page = (r, tab) => trackPage({ place: { repo: "/r/forge", track: "/w/feat-x", tab }, row, detail, relay: r });
+  const on = page(relay, "chat");
+  assert.ok(on.includes("tab=chat") && on.includes('action="/chat/send"') && on.includes(".compose") && !on.includes("http-equiv"));
+  assert.ok(page(relay, "design").includes("tab=chat") && !page(relay, "design").includes("/chat/send"));
+  for (const tab of ["design", "chat"]) {
+    const off = page(null, tab);
+    assert.ok(!off.includes("tab=chat") && !off.includes("/chat/send") && off.includes("<h1>The design</h1>"), tab);
+  }
 });

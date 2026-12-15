@@ -1,0 +1,99 @@
+{
+ "relays": [
+  {
+   "id": "a1b2c3d0",
+   "pid": 4000,
+   "started": "Mon Dec 14 09:00:00 2026",
+   "kind": "claude",
+   "cwd": "/work/forge",
+   "session": null,
+   "state": "starting",
+   "why": null,
+   "seq": 0,
+   "turns": 0,
+   "queued": 0,
+   "agent_info": {
+    "name": "claude-agent-acp",
+    "version": "0.117.1"
+   },
+   "at": 1797286800,
+   "agent_pgid": 4100
+  },
+  {
+   "id": "a1b2c3d1",
+   "pid": 4001,
+   "started": "Mon Dec 14 09:00:00 2026",
+   "kind": "claude",
+   "cwd": "/work/forge",
+   "session": "sess-1",
+   "state": "idle",
+   "why": null,
+   "seq": 10,
+   "turns": 1,
+   "queued": 0,
+   "agent_info": {
+    "name": "claude-agent-acp",
+    "version": "0.117.1"
+   },
+   "at": 1797286801,
+   "agent_pgid": 4101
+  },
+  {
+   "id": "a1b2c3d2",
+   "pid": 4002,
+   "started": "Mon Dec 14 09:00:00 2026",
+   "kind": "claude",
+   "cwd": "/work/forge",
+   "session": "sess-2",
+   "state": "working",
+   "why": null,
+   "seq": 20,
+   "turns": 2,
+   "queued": 1,
+   "agent_info": {
+    "name": "claude-agent-acp",
+    "version": "0.117.1"
+   },
+   "at": 1797286802,
+   "agent_pgid": 4102
+  },
+  {
+   "id": "a1b2c3d3",
+   "pid": 4003,
+   "started": "Mon Dec 14 09:00:00 2026",
+   "kind": "claude",
+   "cwd": "/work/forge",
+   "session": "sess-3",
+   "state": "blocked",
+   "why": null,
+   "seq": 30,
+   "turns": 3,
+   "queued": 0,
+   "agent_info": {
+    "name": "claude-agent-acp",
+    "version": "0.117.1"
+   },
+   "at": 1797286803,
+   "agent_pgid": 4103
+  },
+  {
+   "id": "a1b2c3d4",
+   "pid": 4004,
+   "started": "Mon Dec 14 09:00:00 2026",
+   "kind": "claude",
+   "cwd": "/work/forge",
+   "session": "sess-4",
+   "state": "gone",
+   "why": "the agent exited with code 1",
+   "seq": 40,
+   "turns": 4,
+   "queued": 0,
+   "agent_info": {
+    "name": "claude-agent-acp",
+    "version": "0.117.1"
+   },
+   "at": 1797286804,
+   "agent_pgid": 4104
+  }
+ ]
+}
