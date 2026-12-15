@@ -12,5 +12,5 @@ if ! { [ -x "$py" ] && "$py" -c 'import pytest' 2>/dev/null; }; then
   if [ -n "$skip_ok" ]; then echo "test-engine: $why; skipping the engine suite"; exit 0; fi
   echo "test-engine: $why; run: cd engine && uv sync" >&2; exit 1
 fi
-# MUSTER_PANE makes tests/test_standalone_e2e.py fail inside a muster pane.
-exec env -u MUSTER_PANE "$py" -m pytest -q ${1+"$@"}
+# MUSTER_PANE and MUSTER_RELAY make muster decisions answer refuse an agent, and tests answer as the person.
+exec env -u MUSTER_PANE -u MUSTER_RELAY "$py" -m pytest -q ${1+"$@"}

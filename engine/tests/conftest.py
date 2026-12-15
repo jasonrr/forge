@@ -10,9 +10,10 @@ import pytest
 import muster.multiplexers.orca as orca
 from muster import config
 
-# A muster pane sets MUSTER_PANE, and with it `muster decisions answer` refuses: the suite hung when an agent ran
-# pytest directly. scripts/test-engine.sh removes it too.
+# A muster pane sets MUSTER_PANE and a relay sets MUSTER_RELAY; with either, muster decisions answer refuses an agent:
+# the suite hung (pane) or failed (relay) when an agent ran pytest directly. scripts/test-engine.sh removes both too.
 os.environ.pop("MUSTER_PANE", None)
+os.environ.pop("MUSTER_RELAY", None)
 
 
 REPO_NAMES = ("radicalcandorai", "radicalcandorwebsite", "RC-Data-Tools", "hermes-rc-engineering-intake")

@@ -60,6 +60,11 @@ def hook_cmd():
     return [*muster_cmd(), "hook"]
 
 
+def agent_calling():
+    """Whether an agent runs this command: a Sandboxed pane (MUSTER_PANE) or a relay's agent (MUSTER_RELAY)."""
+    return bool(os.environ.get("MUSTER_PANE") or os.environ.get("MUSTER_RELAY"))
+
+
 def intake_dir():
     """One directory per intake card: launch.json (the launch record), launch.lock, prompt-seen.jsonl."""
     return config.data_dir() / "intake"
