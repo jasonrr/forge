@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./server.js";
-import { requestBlock } from "./page.js";
+import { requestBlock, confirmPage } from "./page.js";
 import { fakeCore, seed } from "./fake.js";
 
 const setup = (run) => {
@@ -178,6 +178,17 @@ test("a typed note never answers a Release", async () => {
   const b = (await app(rq())).body;
   assert.ok(b.includes("A release request takes a choice, not a note."));
   assert.ok(!requestBlock(f.core.musterOf(null).requests.find((q) => q.id === "rel1")).includes('name="text"'));
+});
+
+test("the confirm window is one column: text, code, hint, then Cancel and the button", () => {
+  const order = (h, xs) => { const ix = xs.map((x) => h.indexOf(x)); assert.ok(ix.every((i) => i >= 0), JSON.stringify(ix)); assert.deepEqual(ix, [...ix].sort((a, b) => a - b)); return ix; };
+  const base = { text: "Release now?", action: "/answer", fields: { id: "r1", repo: "/r" }, back: "/?repo=%2Fr" };
+  const a = confirmPage({ ...base, label: "Release now", code: true });
+  order(a, ['<form method="post" action="/answer">', "Release now?", "Release code", 'name="code"', "Only you know this code.", ">Cancel</a>", '<button class="danger">Release now</button>', "</form>"]);
+  assert.equal(a.split("<form").length, 2);
+  const b = confirmPage({ ...base, label: "Archive" });
+  assert.ok(!b.includes('name="code"'));
+  order(b, ['<form method="post" action="/answer">', "Release now?", ">Cancel</a>", '<button class="danger">Archive</button>']);
 });
 
 // #422: an answer, Archive and Cancel go back to the repository Home showed.
