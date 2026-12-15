@@ -5,8 +5,8 @@ import { div, svg } from "gpui-kit";
 import { h_flex, Input } from "gpui-base";
 import { theme, settings } from "herdr";
 
-export const RADIUS = { sm: 4, md: 6, lg: 8, xl: 12 };
-export const TEXT = { xs: 11, sm: 12, base: 13, lg: 15, xl: 18 };
+import { RADIUS, TEXT } from "./design.js";
+export { RADIUS, TEXT } from "./design.js";
 
 /** The kit's color tokens, shadcn's names on Herdr's theme. */
 export function tokens() {
