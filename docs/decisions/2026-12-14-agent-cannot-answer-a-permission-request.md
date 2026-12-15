@@ -30,3 +30,4 @@ A Full access agent must still answer other requests: Release now (`AGENTS.md`, 
 ## Deviations
 
 - T1 commit 6e510557 — deviation: added after plan review; the suite clears MUSTER_RELAY too, since this build runs in a relay — not fixed: none
+- T2 commit b5303c96 — deviation: none — not fixed: none
