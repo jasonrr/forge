@@ -9,6 +9,7 @@ It checks each part, shows what is done and what is missing, and does the missin
 Every part is a command it runs: it imports nothing from engine/. questionary is imported only inside Questions.
 """
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -185,10 +186,19 @@ def labelled(pairs, found):
     return [(key, name + "   " + ("installed" if key in found else "not installed")) for key, name in pairs]
 
 
-def pick(ask, message, pairs, found):
+def agent_labels(m):
+    """(agent, label) pairs whose label says whether each is installed and signed in."""
+    def state(key):
+        if not installed(m, key):
+            return "not installed"
+        return "installed, signed in" if signed_in(m, key) else "installed"
+    return [(key, name + "   " + state(key)) for key, name in AGENTS]
+
+
+def pick(ask, message, choices, found):
     """A checkbox that asks again until at least one is ticked."""
     while True:
-        picked = ask.checkbox(message, labelled(pairs, found), found)
+        picked = ask.checkbox(message, choices, found)
         if picked:
             return picked
         print("Pick at least one.")
@@ -196,8 +206,9 @@ def pick(ask, message, pairs, found):
 
 def ask_answers(m, ask, found):
     """The five questions, each starting from what is on the machine."""
-    agents = pick(ask, "Which agents will you use?", AGENTS, found["agents"])
-    multiplexers = pick(ask, "Which multiplexers will you use?", MULTIPLEXERS, found["multiplexers"])
+    agents = pick(ask, "Which agents will you use?", agent_labels(m), found["agents"])
+    multiplexers = pick(ask, "Which multiplexers will you use?", labelled(MULTIPLEXERS, found["multiplexers"]),
+                        found["multiplexers"])
     picked = [(key, name) for key, name in MULTIPLEXERS if key in multiplexers]
     if len(picked) == 1:
         starts = picked[0][0]
@@ -256,6 +267,239 @@ def settled(row):
     """Whether a row needs nothing more: done, or an optional part that cannot be done here."""
     part, state, _ = row
     return state == "done" or (part.optional and state == "cannot")
+
+
+def version(text):
+    """The first version number in text as a tuple of ints, or ()."""
+    found = re.search(r"\d+(\.\d+)*", text or "")
+    return tuple(int(n) for n in found.group(0).split(".")) if found else ()
+
+
+JSON = json.JSONDecoder()
+
+
+def parsed(text):
+    """The JSON value text starts with, or None. Machine.run puts stderr after stdout, so the rest is ignored."""
+    try:
+        return JSON.raw_decode(text.lstrip())[0]
+    except (AttributeError, ValueError):
+        return None
+
+
+def installer(m, url):
+    """Download an install script and run it; a failed download runs nothing."""
+    dest = Path(m.tmp()) / "install.sh"
+    return m.fetch(url, dest) and m.hand(["sh", str(dest)]) == 0
+
+
+def linked(m, name, src):
+    """Link src into m.bin as name; false, with a message, when a real file is there."""
+    if not m.link(src, m.bin / name):
+        print("%s is a real file, not a link: move it away and run this again" % (m.bin / name))
+        return False
+    return True
+
+
+def checked(m, sums, path):
+    """Whether the sums file names path's file with the file's sha256."""
+    for line in (m.read(sums) or "").splitlines():
+        words = line.split()
+        if len(words) == 2 and words[1] == path.name:
+            return words[0] == m.sha256(path)
+    return False
+
+
+def node_check(m, a):
+    """node 22 or later, with npm."""
+    if not m.which("node"):
+        return "missing", "node"
+    found = version(m.run(["node", "--version"])[1])
+    detail = "node " + ".".join(str(n) for n in found) if found else "node"
+    if found < (22,):
+        return "old", detail
+    return ("done" if m.which("npm") else "missing"), detail
+
+
+def node_act(m, a, ask):
+    """Install the latest LTS node from nodejs.org, checked against its sums, and link node, npm and npx."""
+    tmp = Path(m.tmp())
+    index = tmp / "index.json"
+    if not m.fetch("https://nodejs.org/dist/index.json", index):
+        return False
+    try:
+        release = next(entry["version"] for entry in json.loads(m.read(index)) if entry.get("lts"))
+    except (TypeError, ValueError, KeyError, AttributeError, StopIteration):
+        return False
+    name = "node-%s-darwin-%s" % (release, m.arch)
+    base = "https://nodejs.org/dist/%s/" % release
+    tarball, sums = tmp / (name + ".tar.gz"), tmp / "SHASUMS256.txt"
+    if not (m.fetch(base + tarball.name, tarball) and m.fetch(base + sums.name, sums) and checked(m, sums, tarball)):
+        return False
+    if m.run(["mkdir", "-p", str(m.share)])[0] != 0:
+        return False
+    m.run(["rm", "-rf", str(m.share / name)])
+    if m.run(["tar", "-xzf", str(tarball), "-C", str(m.share)], timeout=300)[0] != 0:
+        return False
+    m.run(["rm", "-rf", str(m.share / "node")])
+    if m.run(["mv", str(m.share / name), str(m.share / "node")])[0] != 0:
+        return False
+    return all(linked(m, n, m.share / "node" / "bin" / n) for n in ("node", "npm", "npx"))
+
+
+def gh_act(m, a, ask):
+    """Install the latest gh from GitHub, checked against its sums, and link it."""
+    out = m.run(["curl", "-sI", "-o", "/dev/null", "-w", "%{redirect_url}",
+                 "https://github.com/cli/cli/releases/latest"])[1]
+    found = re.search(r"/tag/v([0-9][0-9.]*)$", out.strip())
+    if not found:
+        return False
+    release = found.group(1)
+    name = "gh_%s_macOS_%s" % (release, "arm64" if m.arch == "arm64" else "amd64")
+    base = "https://github.com/cli/cli/releases/download/v%s/" % release
+    tmp = Path(m.tmp())
+    zipped, sums = tmp / (name + ".zip"), tmp / ("gh_%s_checksums.txt" % release)
+    if not (m.fetch(base + zipped.name, zipped) and m.fetch(base + sums.name, sums) and checked(m, sums, zipped)):
+        return False
+    if m.run(["unzip", "-q", "-o", str(zipped), "-d", str(m.share)])[0] != 0:
+        return False
+    m.run(["rm", "-rf", str(m.share / "gh")])
+    if m.run(["mv", str(m.share / name), str(m.share / "gh")])[0] != 0:
+        return False
+    return linked(m, "gh", m.share / "gh" / "bin" / "gh")
+
+
+def always(a):
+    """Every answer calls for it."""
+    return True
+
+
+PARTS += [
+    Part("node", "Install node", always, node_check, node_act),
+    Part("gh", "Install gh", always, lambda m, a: ("done" if m.which("gh") else "missing", "gh"), gh_act),
+    Part("gh-signin", "Sign in to GitHub", always,
+         lambda m, a: ("done" if m.run(["gh", "auth", "status"])[0] == 0 else "missing", "gh, signed in"),
+         lambda m, a, ask: m.hand(["gh", "auth", "login"]) == 0, needs=("gh",)),
+]
+
+INSTALLERS = {"claude": "https://claude.ai/install.sh", "codex": "https://chatgpt.com/codex/install.sh",
+              "pi": "https://pi.dev/install.sh", "omp": "https://omp.sh/install"}
+NAMES = dict(AGENTS)
+
+
+def installed(m, agent):
+    """Whether the agent is on the PATH."""
+    return bool(m.which(agent))
+
+
+def signed_in(m, agent):
+    """Whether the agent is signed in. omp's export holds every credential: only a bool is kept."""
+    if agent == "claude":
+        code, out = m.run(["claude", "auth", "status"])
+        answer = parsed(out)
+        return code == 0 and (answer.get("loggedIn") is True if isinstance(answer, dict) else True)
+    if agent == "codex":
+        return m.run(["codex", "login", "status"])[0] == 0
+    if agent == "omp":
+        if "omp-signed-in" not in m.memo:
+            code, text = m.run(["omp", "auth", "export"])
+            try:  # stderr follows the JSON in text: read only the leading value
+                m.memo["omp-signed-in"] = code == 0 and len(JSON.raw_decode(text.lstrip())[0]["credentials"]) > 0
+            except (TypeError, ValueError, KeyError):
+                m.memo["omp-signed-in"] = False
+        return m.memo["omp-signed-in"]
+    answer = parsed(m.read(m.home / ".pi/agent/auth.json"))
+    return isinstance(answer, dict) and bool(answer)
+
+
+def sign_in(m, agent, ask):
+    """Give the terminal to the agent's sign-in."""
+    if agent == "claude":
+        return m.hand(["claude", "auth", "login"]) == 0
+    if agent == "codex":
+        return m.hand(["codex", "login"]) == 0
+    if agent == "omp":
+        m.memo.pop("omp-signed-in", None)
+        return m.hand(["omp", "login"]) == 0
+    provider = ask.text("Which provider does pi sign in to? (for example anthropic)").strip()
+    return bool(provider) and m.hand(["pi", "auth", "login", provider]) == 0
+
+
+def signin_check(m, agent):
+    """The sign-in row; none of the commands run when the agent is not on the PATH."""
+    if installed(m, agent) and signed_in(m, agent):
+        return "done", NAMES[agent] + ", signed in"
+    return "missing", NAMES[agent] + ", not signed in"
+
+
+PLUGIN_INSTALL = {
+    "claude": (["claude", "plugin", "marketplace", "add", "jasonrr/forge"],
+               [["claude", "plugin", "install", "forge@forge"]]),
+    "codex": (["codex", "plugin", "marketplace", "add", "jasonrr/forge@production"],
+              [["codex", "plugin", "add", "forge@forge"]]),
+    "omp": (["omp", "plugin", "marketplace", "add", "jasonrr/forge"], [["omp", "plugin", "install", "forge@forge"]]),
+    "pi": (None, [["pi", "install", "git:github.com/jasonrr/forge"]]),
+}
+CLAUDE_UPDATE = [["claude", "plugin", "marketplace", "update", "forge"], ["claude", "plugin", "update", "forge@forge"]]
+
+
+def claude_plugin(m):
+    """Claude Code's forge plugin: missing, old when it is behind production, or done."""
+    detail = "Forge plugin in Claude Code"
+    out = m.run(["claude", "plugin", "list"], timeout=60)[1]
+    if "forge@forge" not in out:
+        return "missing", detail
+    entry = re.split(r"\n\s*\n", out.split("forge@forge", 1)[1], 1)[0]
+    found = re.search(r"Version:\s*([0-9a-f]{7,40})", entry)
+    code, refs = m.run(["git", "ls-remote", "https://github.com/jasonrr/forge", "refs/heads/production"])
+    if not found or code != 0 or not refs.split():
+        return "done", detail
+    hexv, commit = found.group(1), refs.split()[0]
+    if commit[:len(hexv)] == hexv:
+        return "done", detail
+    return "old", "%s (%s, production is %s)" % (detail, hexv, commit[:8])
+
+
+def plugin_check(m, agent):
+    """The forge plugin row for the agent."""
+    if agent == "claude":
+        return claude_plugin(m)
+    if agent == "codex":
+        there = re.search(r"^forge@forge\s+installed", m.run(["codex", "plugin", "list", "-m", "forge"])[1], re.M)
+    elif agent == "omp":
+        listed = parsed(m.run(["omp", "plugin", "list", "--json"])[1])
+        entries = listed.get("marketplace") if isinstance(listed, dict) else None
+        there = isinstance(entries, list) and any(isinstance(e, dict) and e.get("id") == "forge@forge" for e in entries)
+    else:
+        there = "git:github.com/jasonrr/forge" in (m.read(m.home / ".pi/agent/settings.json") or "")
+    return ("done" if there else "missing"), "Forge plugin in " + NAMES[agent]
+
+
+def plugin_act(m, agent):
+    """Update the plugin when it is old, else install it; whether the last command exited 0."""
+    if plugin_check(m, agent)[0] == "old":
+        first, steps = None, CLAUDE_UPDATE
+    else:
+        first, steps = PLUGIN_INSTALL[agent]
+    if first:
+        m.run(first, timeout=300)  # fails when the marketplace is already added
+    return all(m.run(argv, timeout=300)[0] == 0 for argv in steps)
+
+
+def agent_parts(key, name):
+    """The install, sign-in and forge plugin parts of one agent."""
+    def picked(a):
+        return key in a["agents"]
+    return [
+        Part(key, "Install " + name, picked, lambda m, a: ("done" if installed(m, key) else "missing", name),
+             lambda m, a, ask: installer(m, INSTALLERS[key])),
+        Part(key + "-signin", "Sign in to " + name, picked, lambda m, a: signin_check(m, key),
+             lambda m, a, ask: sign_in(m, key, ask), needs=(key,)),
+        Part(key + "-plugin", "Install the forge plugin in " + name, picked, lambda m, a: plugin_check(m, key),
+             lambda m, a, ask: plugin_act(m, key), needs=(key,)),
+    ]
+
+
+PARTS += [part for key, name in AGENTS for part in agent_parts(key, name)]
 
 
 def main(argv, ask=None, m=None):
