@@ -23,7 +23,8 @@ const str = (v) => (typeof v === "string" ? v : "");
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
 const qn = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
 const HOW = ["allowed", "denied", "elsewhere"];
-const fields = (place, more = {}) => ({ repo: place.repo, track: place.track, tab: "chat", ...more });
+// chat: the relay the page was drawn for. The server only compares it with its own find (#603).
+const fields = (place, more = {}) => ({ repo: place.repo, track: place.track, tab: "chat", chat: place.chat, ...more });
 const piece = (id, html) => ({ id, html });
 const row = (id, html, cls = "") => piece(id, `<div class="row2${cls}" id="${id}">${html}</div>`);
 
@@ -150,7 +151,7 @@ function update(s, u, kind) {
 
 const hidden = (place) => Object.entries(fields(place)).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("");
 
-export const chatTab = ({ place, relay }) => `<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>${esc(EMPTY.chatTitle)}</h3><p>${esc(EMPTY.chatText(relay.kind))}</p></div><div id="chat" class="chat"></div></div>
+export const chatTab = ({ place, relay }) => `<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>${esc(EMPTY.chatTitle)}</h3><p>${esc(EMPTY.chatText(relay.kind))}</p></div><div id="chat" class="chat" data-chat="${esc(relay.id)}"></div></div>
 <button type="button" id="latest" class="jump" hidden>Jump to latest</button>
 <div class="compose"><span class="mono" id="reconnecting" hidden>Reconnecting…</span><p class="said bad" id="said" hidden></p><div id="queued" class="qlist"></div>${statusHtml(relay.state, relay.why, place)}
 <div class="shell"><form method="post" action="/chat/send">${hidden(place)}<textarea name="text" rows="2" placeholder="Message ${esc(relay.kind)}…"></textarea><div class="keyrow"><button type="button" class="keys" id="keys" data-send-toggle title="Change the key that sends"><span data-k="enter"><kbd>Enter</kbd> sends</span><span data-k="mod" hidden><kbd>⌘</kbd> <kbd>Enter</kbd> sends</span></button><span class="hint"><kbd>Shift</kbd> <kbd>Enter</kbd> new line</span><span class="sp"></span><span class="mono" id="meta">${esc(relay.kind)}</span><button class="round" title="Send">${I.up}</button></div></form></div>

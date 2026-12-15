@@ -1081,3 +1081,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## roll-back-asks-release-code (PR #631, 2026-12-15)
 
 - A lock named for one answer (Release now) left the other answer that moves the deploy branch (Roll back) open → name a lock by what it protects (the deploy branch), and list every label the engine has that moves it.
+
+## chat-relay-id-check (PR #632, 2026-12-15)
+
+- web Home finds a track's relay by its worktree (newest first) → a page drawn for an older relay in that worktree acts on the newer one unless each form carries the drawn relay's id as a check (compared, never acted on); `muster relay restart` keeps the id, so a restart is the same chat.

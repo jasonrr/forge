@@ -16,7 +16,9 @@ function draw({ id, html }) {
   (id.startsWith("q-") ? queued : chat).append(box.firstElementChild);
 }
 
-const events = new EventSource("/chat/events" + location.search);
+const q = new URLSearchParams(location.search);
+q.set("chat", chat.dataset.chat); // the relay this page was drawn for: a newer one in the same worktree is not this chat
+const events = new EventSource("/chat/events?" + q);
 events.addEventListener("piece", (e) => {
   reconnecting.hidden = true;
   const stay = atBottom();
@@ -25,7 +27,14 @@ events.addEventListener("piece", (e) => {
 });
 // The browser reconnects by itself, and a reconnect replays every piece (a piece replaces the element with its id). A source it closed for good (a 403, 404 or 429) does not.
 events.addEventListener("error", () => { reconnecting.textContent = events.readyState === 2 ? "The chat is not connected. Load the page again." : "Reconnecting…"; reconnecting.hidden = false; });
-events.addEventListener("gone", () => { events.close(); reconnecting.hidden = true; }); // the relay ended: the status piece says so; asking again would only start a watch that ends at once
+// The relay ended: the status piece says so; asking again would only start a watch that ends at once.
+// changed: a newer relay took the folder, and no piece says so: this page's forms would only be refused (#603).
+events.addEventListener("gone", (e) => {
+  events.close();
+  const changed = JSON.parse(e.data || "{}").changed === true;
+  reconnecting.textContent = changed ? "A new chat started on this track. Load the page again." : "";
+  reconnecting.hidden = !changed;
+});
 latest.onclick = toBottom;
 
 document.addEventListener("submit", async (e) => {

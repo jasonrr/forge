@@ -304,7 +304,7 @@ export function trackPage({ place, row, detail, acts, under, framed, refreshing,
     design: () => (it.design ? text : invite()),
     plan: () => (it.plan ? tasks.map((k) => line(`${k.done ? "✓" : "○"} T${k.n}`, k.title, "")).join("") + text : invite()),
     pr: () => (it.pr ? line(`#${it.pr.number}`, it.pr.title, it.merged ? "merged" : String(it.pr.state ?? "").toLowerCase(), out(it.pr.url, "Open on GitHub")) + text : invite()),
-    chat: () => chatTab({ place, relay }),
+    chat: () => chatTab({ place: { ...place, chat: relay.id }, relay }),
     issues: () => detail.issues.map((i) => line(`#${i.number}`, i.failed ? "couldn't load" : i.title, String(i.state ?? "").toLowerCase(), out(i.url, "Open on GitHub"))).join("") || invite(),
   }[tab]();
   // The rail: the state of the track, drawn from trackState, the same words as native Home.

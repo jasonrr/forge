@@ -157,9 +157,9 @@ export function createApp({ core, A, auto = true, script }) {
       if (site !== undefined && site !== "same-origin") return { status: 403, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Wrong site." };
       await A.look();
       const here = hereOf(query), found = trackOf(here, query.get("path")), relay = found && relayOf(found.row);
-      if (!relay) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "No chat here." };
+      if (!relay || query.get("chat") !== relay.id) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "No chat here." };
       if ((streams.get(relay.id) ?? 0) >= 4) return { status: 429, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Too many open chats." };
-      const at = { repo: here.root, track: found.row.item.path };
+      const at = { repo: here.root, track: found.row.item.path, chat: relay.id };
       return { stream: (write, onClose, closed = () => false) => {
         let timer = null, child = null;
         onClose(() => { clearTimeout(timer); child?.stop(); streams.set(relay.id, streams.get(relay.id) - 1); }); // first: a start that fails still gives back its place
@@ -185,12 +185,14 @@ export function createApp({ core, A, auto = true, script }) {
           flush();
           await A.look().catch(() => null);
           const row = trackOf(hereOf(query), query.get("path")), now = row && relayOf(row.row);
-          write(!now || now.state === "gone" ? "event: gone\ndata: {}\n\n" : "", true);
+          // A newer relay in the folder is another chat: gone, and the page says to load again (#603).
+          write(now && now.id !== relay.id ? 'event: gone\ndata: {"changed":true}\n\n' : !now || now.state === "gone" ? "event: gone\ndata: {}\n\n" : "", true);
         });
       } };
     }
     // The chat's buttons. Not through act: its one busy flag would refuse an Allow tap while a slow Start work runs, and a second tap is safe (the relay refuses a token that has ended).
-    // The relay is the server's own find (relayOf), never the form's.
+    // The relay is the server's own find (relayOf), never the form's. The form's chat (the relay the page was drawn for) is only compared with it:
+    // a newer relay in the same worktree is another chat, and a tap meant for the old one runs nothing (#603).
     if (method === "POST" && CHAT[path]) {
       const json = String(req.headers.accept ?? "").includes("application/json");
       const answer = (text, status = 200) => (json ? { status, headers: { "content-type": "application/json" }, body: JSON.stringify(text ? { ok: false, said: text } : { ok: true }) }
@@ -199,10 +201,11 @@ export function createApp({ core, A, auto = true, script }) {
       await A.look();
       const here = hereOf(form), found = trackOf(here, form.get("track")), relay = found && relayOf(found.row);
       if (!relay) return answer("That chat is gone.");
+      if (form.get("chat") !== relay.id) return answer("This chat changed since the page was drawn. Nothing ran. Look at it again.");
       const a = CHAT[path](form, relay.id);
       if (typeof a === "string") return answer(a, 400);
       if (a.empty) return answer("Not sent: the message is empty");
-      if (a.ask && form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: a.ask, action: path, fields: { repo: form.get("repo") ?? "", ...place, tab: "chat", confirmed: "1" }, label: "End session", back: back.headers.location }) };
+      if (a.ask && form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: a.ask, action: path, fields: { repo: form.get("repo") ?? "", ...place, tab: "chat", chat: relay.id, confirmed: "1" }, label: "End session", back: back.headers.location }) };
       const r = await A.exec("muster", a.args);
       return answer(r.code === 0 ? "" : ((r.stdout || r.stderr || "").split("\n").find((l) => l.trim()) ?? "The relay refused."));
     }
