@@ -5,10 +5,10 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { askKey, chip, lead, kind, planTasks, tracks, trackState, tabStep, EMPTY, agentsOn, takenIssues, isAgentIssue, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, rowAction, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, pausable, draftStep, backlogCells, BACKLOG_FILTERS, backlogPass } from "./model.js";
+import { askKey, chip, lead, kind, planTasks, tracks, trackState, tabStep, EMPTY, agentsOn, takenIssues, isAgentIssue, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, rowAction, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, pausable, draftStep, backlogCells, BACKLOG_FILTERS, backlogPass, toastOf } from "./model.js";
 import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
-import { RAIL } from "./design.js";
-import { RADIUS, TEXT, tokens, Tone, Segments, toneColor, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
+import { RAIL, TOAST_MS } from "./design.js";
+import { RADIUS, TEXT, tokens, Tone, Segments, toneColor, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio, Toast } from "./ui.js";
 
 const TAPS = "forge.taps", TAP_MS = 60000, START_MS = 300000; // shared(): what starts an agent (startOnce's key) -> until when a tap on the same thing starts nothing: TAP_MS after the start, and at most START_MS while it runs
 const BACKLOG = [980, 720]; // the Backlog window, px wide and high
@@ -131,7 +131,7 @@ export default class Forge extends View {
   refresh(cx) {
     cx.spawn(async (cx) => {
       const seq = ++this.seq; // a newer refresh (or a repo change) supersedes this one: it must not write its data
-      this.refreshing = true; this.stepErr = null; // a stale refusal goes away on the next refresh, as in refreshHome
+      this.refreshing = true;
       try {
         if (!props()?.root && this.here) { // only the key-opened Start overlay and track pane: they resolve the repo from where the person was when they opened them (this.here), then stay put; every other view is pinned to props().root and props().on
           const { cwd, machine } = this.here;
@@ -182,7 +182,6 @@ export default class Forge extends View {
   refreshHome(cx) {
     cx.spawn(async (cx) => {
       const running = this.core.refreshing; // a call while a refresh runs only asks for the backlog (the core returns null): no badge, no redraw, no re-run, as before
-      if (!running) { this.archiveErr = null; this.stepErr = null; } // a stale failure line goes away on the next refresh
       let r = null;
       try { r = await this.core.refreshHome(callOf(cx), () => this.hereRepo()); }
       finally { if (!running) { this.syncBadge(null, true); cx.notify(); if (this.core.force) this.refreshHome(cx); } } // on every exit, a throw too: a Refresh pressed during this run is honoured now, not at the next tick (the button is a spinner until then)
@@ -373,10 +372,10 @@ export default class Forge extends View {
   // Archive button: the first tap arms that run (10 s), the second runs `muster archive <card>` and rereads status. A failure shows in Home's warnings.
   archive(run, on, cx) {
     if (!(this.armed?.card === run.card && Date.now() - this.armed.at < 10000)) { this.armed = { card: run.card, at: Date.now() }; cx.notify(); return; } // an arm older than 10 s needs a fresh tap
-    this.armed = null; this.archiveErr = null; cx.notify();
+    this.armed = null; cx.notify();
     return cx.spawn(async (cx) => {
-      try { const r = await this.core.archive(run.card, { on, call: callOf(cx) }); this.archiveErr = r.refused ?? (r.done.bad ? r.done.text : null); }
-      catch (e) { this.archiveErr = `Archive failed: ${e?.message ?? e}`; }
+      try { const r = await this.core.archive(run.card, { on, call: callOf(cx) }); if (r.refused || r.done.bad) this.toast(r, cx); }
+      catch (e) { this.toast({ refused: `Archive failed: ${e?.message ?? e}` }, cx); }
       cx.notify();
     });
   }
@@ -456,7 +455,7 @@ export default class Forge extends View {
     const tabs = new Set((this.spaceAt(it.run.worktree, on)?.tabs ?? []).map((t) => t.id)), p = panes().find((x) => tabs.has(x.tab) && x.cwd === it.run.worktree);
     return p ? { label: "Open tab", go: () => run("pane.focus", { pane: p.pane }) } : null;
   }
-  // Runs one agent start (act(call): a step or Pause of the loader core). Its refusal or failure is stepErr: one of Home's warnings, or the track pane's line.
+  // Runs one agent start (act(call): a step or Pause of the loader core). Its refusal or failure is a toast.
   // The tap memory (TAPS) is one for every view, and it is written before the first await: a second tap for the same worktree (or the same issue or draft, for
   // a row with none), in Home or in a track pane, starts nothing while the first one runs and for a minute after. The core
   // reads the engine and git first, and a new agent takes time to show on the row. A start that did not happen frees its button: refused, failed, or a removal that Herdr's own dialog took over (opened is null then; a start gives
@@ -466,14 +465,14 @@ export default class Forge extends View {
     const key = `${on ?? ""}:${it.path ?? (it.needed ? `${it.root}#${it.needed.issue}` : `${it.root}:${it.slug}`)}`;
     const taps = () => Object.entries(shared(TAPS) ?? {}).filter(([, until]) => until > Date.now() && until - Date.now() <= START_MS); // a mark further ahead: the clock was set back, and it must not hold a button
     const mark = (ms) => setShared(TAPS, Object.fromEntries([...taps().filter(([k]) => k !== key), ...(ms ? [[key, Date.now() + ms]] : [])]));
-    if (taps().some(([k]) => k === key)) { this.stepErr = "An agent is starting there, or started less than a minute ago. Nothing ran. Look for its tab, or try again in a minute."; cx.notify(); return; }
+    if (taps().some(([k]) => k === key)) { this.toast({ refused: "An agent is starting there, or started less than a minute ago. Nothing ran. Look for its tab, or try again in a minute." }, cx); return; }
     mark(START_MS); // longer than every read and check of a start together; a view that was closed in the middle of one leaves a mark that ends by itself
     return cx.spawn(async (cx) => {
       let r;
       try { r = await act(callOf(cx)); }
       catch (e) { r = { refused: `${what} did not start: ${e?.message ?? e}` }; }
       mark(!r.refused && !r.done.bad && r.done.opened !== null ? TAP_MS : 0);
-      this.stepErr = r.refused ?? (r.done.bad ? r.done.text : null); cx.notify();
+      if (r.refused || r.done.bad) this.toast(r, cx); cx.notify();
     });
   }
   // A step that starts an agent (model.js rowAction: design, remove, agent), as this surface's button. The loader core does it (step in load.js): it reads
@@ -513,13 +512,29 @@ export default class Forge extends View {
   }
 
   // --- shared pieces ---
-  // The track pane's line: a refused or failed agent start (stepErr, until the next refresh) and what a save said (saveMsg). Each text can be long, so it has
-  // the full width and wraps. [] when there is none.
+  // The track pane's line: what a save said (saveMsg). It has the full width and wraps. [] when there is none.
   paneMsg(t) {
-    if (!this.stepErr && !this.saveMsg) return [];
+    if (!this.saveMsg) return [];
     return [v_flex().id("pane-msg").flex_none().px(12).py(6).gap(2).border_b(1).border_color(t.border).text_size(12)
-      .when(this.stepErr, (e) => e.child(div().text_color(t.blocked).child(this.stepErr)))
-      .when(this.saveMsg, (e) => e.child(div().text_color(t.muted).child(this.saveMsg)))];
+      .child(div().text_color(t.muted).child(this.saveMsg))];
+  }
+  // A refusal or a done line is a toast on this view (toasts belong to the view: each view is its own copy of the mod). A refusal stays until closed;
+  // a done line goes after TOAST_MS. The same title and text is never shown twice.
+  toast(result, cx) { this.addToast(toastOf(result), cx); }
+  addToast(t, cx) {
+    if (!t) return;
+    this.toasts ??= [];
+    if (this.toasts.some((x) => x.title === t.title && x.text === t.text)) return;
+    const id = (this.toastSeq = (this.toastSeq ?? 0) + 1);
+    this.toasts.push({ ...t, id });
+    if (!t.sticky) cx.spawn(async (cx) => { await cx.sleep(TOAST_MS); this.closeToast(id); cx.notify(); });
+    cx.notify();
+  }
+  closeToast(id) { this.toasts = (this.toasts ?? []).filter((x) => x.id !== id); }
+  // The stack, bottom left of the view, newest last, at most 3.
+  toastsEl() {
+    const shown = (this.toasts ?? []).slice(-3);
+    return v_flex().id("toasts").absolute().left(16).bottom(16).gap(8).children(shown.map((x) => Toast(`toast-${x.id}`, { tone: x.tone, title: x.title, text: x.text, onClose: (_e, cx) => { this.closeToast(x.id); cx.notify(); } })));
   }
   button(t, id, label, fn, primary = false) {
     return div().id(id).px(8).py(3).rounded(6).text_size(11.5).cursor_pointer()
@@ -561,6 +576,7 @@ export default class Forge extends View {
     if (this.menu) return false; // an open launch menu has the keyboard: Enter must not run the selected row's action behind it
     if (this.ask.typing) return false; // a note field has the keyboard
     if ((this.ask.open || this.ask.said) && e.keystroke === "escape") { this.toggleAsk(this.ask.open, [], this.ask.on, cx); this.keys.focus(); return true; }
+    if (this.toasts?.length && e.keystroke === "escape") { this.closeToast(this.toasts.at(-1).id); cx.notify(); return true; }
     const order = this.order ?? [], i = Math.max(0, order.findIndex((r) => r.key === this.cur)), r = order[i];
     const move = (n) => { const to = order[Math.max(0, Math.min(order.length - 1, n))]; if (to) { this.cur = to.key; this.reveal = true; } };
     if (e.is_held && !["j", "k", "up", "down"].includes(e.keystroke)) return true; // key repeat moves the selection, never re-runs an action or opens a second browser tab
@@ -611,7 +627,7 @@ export default class Forge extends View {
   }
 
   renderHome(cx) {
-    const k = tokens(), { lanes, order, errs, musterErrs } = this.homeView(), warns = [...errs, ...musterErrs, ...(this.archiveErr ? [this.archiveErr] : []), ...(this.stepErr ? [this.stepErr] : [])];
+    const k = tokens(), { lanes, order, errs, musterErrs } = this.homeView(), warns = [...errs, ...musterErrs];
     this.order = order;
     this.ask.open = askKey(this.ask.open, this.ask.card, order); // the run's row has a new key (its worktree went): the block stays under it
     this.syncAsk(order.find((r) => r.key === this.ask.open));
@@ -671,7 +687,7 @@ export default class Forge extends View {
       .child(h_flex().px(20).py(10).gap(10).items_center().flex_none().border_b(1).border_color(k.border)
         .child(div().flex_none().font_semibold().text_size(TEXT.lg).child("Forge"))
         .child(div().flex_1().min_w(0))
-        .when(warns.length, (e) => e.child(h_flex().id("health").min_w(0).flex_shrink(1).gap(6).items_center().text_size(TEXT.xs).text_color(k.warning).tooltip(warns.join(" · "))
+        .when(warns.length, (e) => e.child(h_flex().id("health").min_w(0).flex_shrink(1).gap(6).items_center().text_size(TEXT.xs).text_color(k.warning).cursor_pointer().on_click((_e, cx) => this.addToast({ tone: "stop", title: "Home could not read everything", text: warns.join("\n"), sticky: true }, cx))
           .child(Icon("triangle-alert", { size: 14, color: k.warning }))
           .child(div().truncate().min_w(0).child(warns.length === 1 ? warns[0] : `${warns.length} sources are stale`))))
         .child(this.core.force ? h_flex().w(28).h(28).flex_none().items_center().justify_center().child(Spinner({ size: 14, color: k.mutedFg }))
@@ -679,7 +695,8 @@ export default class Forge extends View {
         .child(Button("start", { label: "Start work", icon: "plus", size: "sm", onClick: () => this.openStart(null, null, null) })))
       .when(first, (el) => el.child(v_flex().px(20).py(16).gap(10).child(Skeleton({ h: 14, w: 120 })).child(Skeleton({ h: 30 })).child(Skeleton({ h: 30 })).child(Skeleton({ h: 30 }))))
       .when(!first, (el) => el.child(v_flex().id("home-body").flex_1().min_h(0).overflow_y_scroll().track_scroll(this.scroll).px(12).pb(12).gap(2).children(kids)))
-      .when(!first && !this.narrow(560), (el) => el.child(KeyHints([["j", "down"], ["k", "up"], ["⏎", "run the row's action"], ["o", "open on GitHub"], ["r", "refresh"]])));
+      .when(!first && !this.narrow(560), (el) => el.child(KeyHints([["j", "down"], ["k", "up"], ["⏎", "run the row's action"], ["o", "open on GitHub"], ["r", "refresh"]])))
+      .child(this.toastsEl());
   }
 
   renderBacklog(cx) {
@@ -731,7 +748,8 @@ export default class Forge extends View {
         .children(rows.length ? rows.slice(0, this.shown).map(row) : [this.empty(t, this.data.issues.length ? "nothing matches" : this.issuesAt ? "no open issues" : this.error ? "couldn't load the issues" : "loading…")]) // a failed fetch is never "no open issues"
         .child(h_flex().px(8).py(10).gap(12).items_center().text_size(11.5).text_color(t.muted)
           .child(div().child(`showing ${Math.min(this.shown, rows.length)} of ${rows.length}${this.labels.length ? ` · filter: ${this.labels.join(" + ")}` : ""}`))
-          .when(rows.length > this.shown, (e) => e.child(this.button(t, "more", "Load 50 more", (cx) => { this.shown += 50; cx.notify(); })))));
+          .when(rows.length > this.shown, (e) => e.child(this.button(t, "more", "Load 50 more", (cx) => { this.shown += 50; cx.notify(); })))))
+      .child(this.toastsEl());
   }
   initDetail(cx) {
     this.initAsk();
@@ -786,13 +804,13 @@ export default class Forge extends View {
         await Promise.all([writeFile(`${tmp}.base`, this.editBase), writeFile(`${tmp}.ours`, ours), writeFile(`${tmp}.theirs`, theirs)]);
         const r = await exec("git", ["merge-file", "-p", "-L", "yours", "-L", "before", "-L", "agent", `${tmp}.ours`, `${tmp}.base`, `${tmp}.theirs`]);
         // merge-file exits with the conflict count (0..127); anything else (a null code from a kill, 255) is an error with empty stdout — never write that over the file.
-        if (!(r.code >= 0 && r.code <= 127)) { this.saveMsg = `merge failed: ${(r.stderr || "git merge-file error").trim()} — your text is still in the editor`; cx.notify(); return; }
+        if (!(r.code >= 0 && r.code <= 127)) { this.toast({ refused: `merge failed: ${(r.stderr || "git merge-file error").trim()} — your text is still in the editor` }, cx); return; }
         await writeTextFile(path, r.stdout, raw);
         if (r.code === 0) this.saveMsg = "merged with an agent's edit and saved";
         else { this.saveMsg = "conflict — an agent tab is resolving it"; this.openAgent(tr.path, `Resolve the conflict markers in ${d.rel} (yours = the person's edit, agent = your earlier write); keep both intents, then stop.`, { track: tr }); }
       }
       this.docs = {}; this.editing = false; this.editor = null; this.editBase = null; this.loadDoc(cx); cx.notify();
-    } catch (e) { this.saveMsg = `save failed: ${e?.message ?? e} — your text is still in the editor`; cx.notify(); }
+    } catch (e) { this.toast({ refused: `save failed: ${e?.message ?? e} — your text is still in the editor` }, cx); }
     finally { this.saving = false; if (tmp) exec("rm", ["-f", `${tmp}.base`, `${tmp}.ours`, `${tmp}.theirs`]).catch(() => {}); }
   }
   renderDetail(cx) {
@@ -910,7 +928,8 @@ export default class Forge extends View {
               .when(this.editing, (e) => e.child(this.button(t, "cancel", "Cancel", (cx) => { this.editing = false; this.editor = null; this.saveMsg = null; this.docs = {}; this.loadDoc(cx); cx.notify(); })).child(this.button(t, "save", "Save", (cx) => cx.spawn((cx) => this.save(cx)), true)))))
           .children(this.paneMsg(t))
           .child(this.tab === "design" ? doc("design") : this.tab === "plan" ? doc("plan") : this.tab === "pr" ? prTab() : issuesTab()))
-        .when(!slim, (el) => el.child(rail)));
+        .when(!slim, (el) => el.child(rail)))
+      .child(this.toastsEl());
   }
   initStart(cx) {
     this.pickRepos = null; this.finding = false; // repos to choose from when no repo is focused; null until discovered
@@ -1067,7 +1086,8 @@ export default class Forge extends View {
         .child(div().id("msg").flex_1().min_w(0).truncate().tooltip(this.busy ?? footer).text_size(12).text_color(this.busy && !this.busy.endsWith("…") ? t.blocked : t.muted).child(this.busy ?? footer)) // shrinks and truncates (full text on hover), so a long issue line never pushes Start and its agent ▾ out of the dialog
         .child(this.button(t, "cancel", "Cancel", () => this.dismiss()))
         .when(!picking, (e) => e.child(this.button(t, "go", this.startFrom === "issue" ? (sel ? `Start from #${sel.number}` : "Start") : "Start", (cx) => { if (!this.launching && !this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx)); }, true))
-          .children(this.agentMenu("m-go", { on: this.on, track: null }, (cx, a) => { if (!this.launching && !this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx, a)); }))));
+          .children(this.agentMenu("m-go", { on: this.on, track: null }, (cx, a) => { if (!this.launching && !this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx, a)); }))))
+      .child(this.toastsEl());
   }
 
   // Which view this copy is. mod.open:forge (the ⌘⇧N key) opens the overlay with props {overlay} only — verified live 2026-11-06.

@@ -2,7 +2,7 @@
 // shadcn/ui proportions drawn with GPUI elements, colored from Herdr's theme(). Changed here: Icon's path, Mono's font.
 // Rhythm: a 4px grid, 13px body, 12px secondary, 11px captions; radius 6 (controls), 4 (kbd); color only for state.
 import { div, svg } from "gpui-kit";
-import { h_flex, Input } from "gpui-base";
+import { h_flex, v_flex, Input } from "gpui-base";
 import { theme, settings } from "herdr";
 
 import { RADIUS, TEXT } from "./design.js";
@@ -185,6 +185,17 @@ export function SectionHeader(text, { count, action, id } = {}) {
   if (count !== undefined) el = el.child(div().text_color(k.dim).child(String(count)));
   if (action) el = el.child(div().flex_1()).child(action);
   return id ? el.id(id) : el;
+}
+
+/** A message that stays on the view: a 3 px edge in the tone's colour (stop or done), a title, wrapping text and a close button. */
+export function Toast(id, { tone = "stop", title, text, onClose }) {
+  const k = tokens();
+  return h_flex().id(id).w(360).flex_none().items_stretch().rounded(RADIUS.md).border(1).border_color(k.border).bg(k.popover).overflow_hidden()
+    .child(div().w(3).flex_none().bg(toneColor(tone)))
+    .child(v_flex().flex_1().min_w(0).px(10).py(8).gap(2)
+      .child(div().font_semibold().text_size(TEXT.base).text_color(k.foreground).child(title))
+      .when(text, (e) => e.child(div().min_w(0).text_size(TEXT.sm).text_color(k.mutedFg).child(text))))
+    .child(div().p(4).child(Button(id.replace("toast-", "toast-x-"), { icon: "x", size: "icon-sm", variant: "ghost", tooltip: "Close", onClick: (e, cx) => onClose?.(e, cx) })));
 }
 
 /** A footer line of key hints: [["⏎", "edit"], ["x", "done"], ...]. */

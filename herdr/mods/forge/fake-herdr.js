@@ -38,18 +38,21 @@ registerHooks({
 const { default: Forge } = await import("./main.js"), M = await import("./model.js"); // after the hooks: a static import would load first
 const { createLoader } = await import("./load.js");
 
-export const cx = { notify() {}, stop_propagation() {}, spawn: (f) => f(cx) };
+const sleep = (ms) => new Promise((r) => (globalThis.FAKE_HERDR.sleeps ??= []).push({ ms, go: r })); // a test decides when a wait ends
+export const cx = { notify() {}, stop_propagation() {}, sleep, spawn: (f) => f(cx) };
 // One tap as Herdr makes it: the cx of a handler works only until the handler returns, and only spawn gives one that lives across an await. The plain cx above
 // never ends, so a handler that uses its own cx after an await fails only through this.
 export const tap = (handler) => {
   let live = true; const here = () => { if (!live) throw new Error("stale cx: used after its handler returned"); };
-  try { return handler({ notify: here, stop_propagation: here, spawn: (f) => { here(); return f(cx); } }); } finally { live = false; }
+  try { return handler({ notify: here, stop_propagation: here, sleep, spawn: (f) => { here(); return f(cx); } }); } finally { live = false; }
 };
 export const FIELD = "[field or type an answer]", REPLY = "[field message to the agent]";
 export const runRow = (card, over = {}) => ({ card, branch: `fix/${card}`, repo: "o/forge", worktree: null, state: "waiting", text: "waits", title: `Run ${card}`, updated_at: 1, ...over });
 export const question = (id, card, n = 1) => ({ id, kind: "question", run_card: card, questions: Array.from({ length: n }, (_, i) => ({ text: `${id} text ${i}` })), choices: Array.from({ length: n }, () => ["A", "B"]) });
 // A command that ends when the test says so: `const end = slowExec(); const p = v.h.sendAnswer(…); end("printed"); await p;`
 export const slowExec = () => { let done; herdr.exec = () => new Promise((r) => { done = r; }); return (stdout, code = 0) => done({ code, stdout, stderr: "" }); };
+// The text of the newest toast on a view, or null.
+export const lastToast = (h) => h.toasts?.at(-1)?.text ?? null;
 // Runs one render of a view: every test that calls a render method calls it through this.
 export const drawing = (render) => { herdr.drawing = true; try { return render(); } finally { herdr.drawing = false; } };
 // Every string and field in an element, top to bottom.
