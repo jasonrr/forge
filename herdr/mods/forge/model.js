@@ -490,11 +490,11 @@ export function toastOf(result) {
 export const tabStep = (t, tab, step) => (step?.kind === "agent" && ((tab === "design" && !t.design) || (tab === "plan" && !t.plan && t.design)) ? step : null);
 // The Backlog's filters and cells, the same on both Homes.
 export const BACKLOG_FILTERS = [["all", "All"], ["agent", "Created by agents"], ["yours", "Yours"]];
-export const backlogPass = (i, filter, me) => filter === "all" || (filter === "agent" && isAgentIssue(i)) || (filter === "yours" && i.author?.login === me);
+export const backlogPass = (i, filter, me) => filter === "all" || (filter === "agent" && isAgentIssue(i)) || (filter === "yours" && me != null && i.author?.login === me);
 export function backlogCells(i, { me = null, now = Date.now() } = {}) {
   const d = Math.max(0, now / 1000 - Date.parse(i.createdAt) / 1000);
   return { ref: `#${i.number}`, url: i.url ?? null, title: i.title, sub: (i.body ?? "").split("\n").find(Boolean) ?? "", labels: labelNames(i), from: issueFrom(i) || null,
-    by: isAgentIssue(i) ? "agent" : i.author?.login === me ? "you" : i.author?.login ?? "",
+    by: isAgentIssue(i) ? "agent" : me != null && i.author?.login === me ? "you" : i.author?.login ?? "",
     age: d < 3600 ? `${Math.floor(d / 60)}m` : d < 86400 ? `${Math.floor(d / 3600)}h` : `${Math.floor(d / 86400)}d` }; // main.js ago(): minutes from the first, unlike age()
 }
 // A track can be paused: it has a worktree, it is not merged, and no run of the engine owns that worktree (a second agent must never start there).

@@ -1423,6 +1423,8 @@ test("backlogCells: the cells of an agent's issue, my issue and another person's
   const theirs = { number: 2, title: "Theirs", body: "Line one\nLine two", labels: [], author: { login: "kim" }, createdAt: "2026-11-02T22:00:00Z" };
   assert.deepEqual(backlogCells(theirs, { me: "jr", now }), { ref: "#2", url: null, title: "Theirs", sub: "Line one", labels: [], from: null, by: "kim", age: "2h" });
   assert.equal(backlogCells({ ...theirs, author: null }, { now }).by, "");
+  assert.equal(backlogCells({ ...theirs, author: null }, { me: undefined, now }).by, ""); // an unknown me matches no one
+  assert.equal(backlogPass({ ...theirs, author: null }, "yours", undefined), false);
   assert.deepEqual(BACKLOG_FILTERS, [["all", "All"], ["agent", "Created by agents"], ["yours", "Yours"]]);
   assert.deepEqual([agent, mine, theirs].map((i) => BACKLOG_FILTERS.map(([f]) => backlogPass(i, f, "jr"))), [[true, true, false], [true, false, true], [true, false, false]]);
 });

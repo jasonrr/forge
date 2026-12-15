@@ -157,6 +157,18 @@ def test_a_release_code_is_stored_hashed_and_not_in_config_toml(home):
     assert not list(home.glob("config.toml.bak-*"))  # only the code changed
 
 
+def test_only_the_code_changed_the_confirm_does_not_name_config_toml(home):
+    (home / "config.toml").write_text(GOOD)
+    ask = Script(*KEEP, "orchid-7", True)
+    assert configure.main(None, ask) == 0
+    assert ask.asked[-1] == "Set the release code?"
+
+
+def test_a_short_code_says_why_before_asking_again(home, capsys):
+    configure.ask_all(Script(*KEEP, "abc", "orchid-7"), {"approver_login": "me", "approver_id": 7, "repos": ["o/a"]})
+    assert "6 characters or more" in capsys.readouterr().out
+
+
 def test_a_short_code_is_asked_again(home):
     ask = Script(*KEEP, "abc", "orchid-7")
     assert configure.ask_all(ask, {"approver_login": "me", "approver_id": 7, "repos": ["o/a"]})["release_code"] == "orchid-7"

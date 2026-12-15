@@ -139,7 +139,7 @@ def main(args, ask=None):
         if why and not ask.confirm(f"{why}. Save anyway?", False):
             print("muster configure: nothing written")
             return 1
-        if not ask.confirm(f"Write {path}?" + ("\nrelease code: (changed)" if code else ""), True):
+        if not ask.confirm((f"Write {path}?" if values else "Set the release code?") + ("\nrelease code: (changed)" if code and values else ""), True):
             print("muster configure: nothing written")
             return 0
     except KeyboardInterrupt:
@@ -198,6 +198,7 @@ def ask_all(ask, current):
         code = ask.password("release code for web Home's Release (6 characters or more): blank keeps the one there is")
         if not code or len(code) >= 6:
             break
+        print("muster configure: the release code needs 6 characters or more")
     if code:
         values["release_code"] = code
     return values
