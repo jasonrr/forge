@@ -19,8 +19,8 @@ for f in skills/pause/SKILL.md skills/plan/SKILL.md; do
   grep -qF -- "$CLEAR" "$f" || fail "$f does not clear the Track label"
 done
 # Plan's Dispatch leaves the worktree: a session that stays on the track shows beside the build agent it started, not above it.
-dispatch=$(grep -F -- '- **Dispatch:**' skills/plan/SKILL.md)
-case "$dispatch" in *"$FALLBACK"*"$CLEAR"*) ;; *) fail "skills/plan/SKILL.md: Dispatch does not move the session back to the main checkout and clear the Track label" ;; esac
+dispatch=$(grep -F -- '- **Dispatch:**' skills/plan/SKILL.md || true)
+case "$dispatch" in *"only after the agent started and only when this session was moved into the worktree in this conversation"*"$FALLBACK"*"$CLEAR"*) ;; *) fail "skills/plan/SKILL.md: Dispatch does not move a session it moved in back to the main checkout, after the agent started, and clear the Track label" ;; esac
 
 # The delete line: one form in all three skills, proved in a scratch repo.
 line=""
