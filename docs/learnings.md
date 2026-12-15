@@ -1077,3 +1077,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## design-tab-shows-picture (PR #630, 2026-12-15)
 
 - Home took the first new file under docs/decisions as the design → a folder of pictures beside the design sorts before it (- is before .), and the Design tab drew a PNG as text. The repository read now lists only the .md files directly in the folder.
+
+## roll-back-asks-release-code (PR #631, 2026-12-15)
+
+- A lock named for one answer (Release now) left the other answer that moves the deploy branch (Roll back) open → name a lock by what it protects (the deploy branch), and list every label the engine has that moves it.

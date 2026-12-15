@@ -279,7 +279,7 @@ export function answerArgv(req, input) {
 export const RELEASE_CODE = {
   wrong: "Wrong release code. Nothing was released.",
   unset: "No release code is set. Run muster configure to set one. Nothing was released.",
-  locked: "Release is stopped for 15 minutes after 5 wrong codes. Nothing was released.",
+  locked: "Release and roll back are stopped for 15 minutes after 5 wrong codes. Nothing was released.",
   failed: "Could not check the release code. Nothing was released.",
 };
 // Merge is the one answer that cannot be taken back: Home asks before it runs.
