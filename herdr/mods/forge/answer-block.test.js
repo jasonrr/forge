@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { herdr, cx, runRow, question, find, home, FIELD, REPLY, walk, lastToast } from "./fake-herdr.js";
 
-const LINE = "PRINTED LINE";
+const LINE = "PRINTED LINE", SAID = `Answered: A · ${LINE}`; // what the fake prints, and the line Home draws for a pick of A
 const one = (...ids) => ({ runs: [runRow("t_1")], requests: ids.map((id) => question(id, "t_1")) });
 const opened = (...ids) => { const v = home(one(...ids)); v.draw(); v.open("t_1"); v.draw(); return v; };
 const answer = async (v, id) => { herdr.exec = async () => ({ code: 0, stdout: LINE, stderr: "" }); await v.h.sendAnswer(v.q(id), null, { picks: ["A"] }, cx); };
@@ -13,16 +13,16 @@ const fields = (d) => d.filter((x) => x === FIELD).length;
 test("#448: the row left the lists: the block is closed, its line stays, and a later request of the run does not open by itself", async () => {
   const v = opened("q1"), field = v.h.ask.notes.q1; await answer(v, "q1");
   v.box.status = { runs: [], requests: [] };
-  assert.ok(v.draw().includes(LINE)); assert.equal(v.h.ask.open, null); assert.equal(v.h.ask.card, null); assert.equal(field.released, false); // a render releases nothing
+  assert.ok(v.draw().includes(SAID)); assert.equal(v.h.ask.open, null); assert.equal(v.h.ask.card, null); assert.equal(field.released, false); // a render releases nothing
   v.box.status = one("q2"); const d = v.draw();
-  assert.ok(!d.includes("q2 text 0")); assert.ok(d.indexOf(LINE) > d.indexOf("Run t_1")); // the old line, under its run's row
-  v.open("t_1"); const e = v.draw(); assert.ok(e.includes("q2 text 0")); assert.equal(fields(e), 1); assert.ok(!e.includes(LINE));
+  assert.ok(!d.includes("q2 text 0")); assert.ok(d.indexOf(SAID) > d.indexOf("Run t_1")); // the old line, under its run's row
+  v.open("t_1"); const e = v.draw(); assert.ok(e.includes("q2 text 0")); assert.equal(fields(e), 1); assert.ok(!e.includes(SAID));
   assert.equal(field.released, true); // the next tap does
 });
 test("#448: the same when the row stays with no request for a while", async () => {
   const v = opened("q1"); await answer(v, "q1");
   v.box.status = { runs: [runRow("t_1", { state: "working" })], requests: [] };
-  assert.ok(v.draw().includes(LINE)); assert.ok(v.row("t_1")); assert.equal(v.h.ask.open, null);
+  assert.ok(v.draw().includes(SAID)); assert.ok(v.row("t_1")); assert.equal(v.h.ask.open, null);
   v.box.status = one("q2"); assert.ok(!v.draw().includes("q2 text 0"));
 });
 test("#448: the same when the next status has a new request in place of the old one", () => {

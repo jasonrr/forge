@@ -413,7 +413,7 @@ test("answer: the exact decisions answer arguments per kind, the printed line, a
   const send = async (q, input) => { const e = engineOf([q]); return { r: await e.L.answer(q.id, input, e.o), sent: e.sent(), e }; };
   const base = (q) => ["decisions", "answer", q.id];
   const first = await send(perm, { allow: true });
-  assert.deepEqual(first.sent, [[...base(perm), "--allow"]]); assert.deepEqual(first.r, { done: { text: "done", bad: false } }); assert.equal(first.e.reads(), 1);
+  assert.deepEqual(first.sent, [[...base(perm), "--allow"]]); assert.deepEqual(first.r, { done: { text: "Answered: Allowed", bad: false } }); assert.equal(first.e.reads(), 1);
   assert.deepEqual(first.e.f.calls.find((c) => c.cmd === "muster").opts, { on: null, timeout: 120000 });
   assert.deepEqual((await send(perm, { deny: true, message: " no " })).sent, [[...base(perm), "--deny", "--message=no"]]);
   assert.deepEqual((await send(perm, { deny: true })).sent, [[...base(perm), "--deny"]]);
@@ -428,7 +428,7 @@ test("answer: the exact decisions answer arguments per kind, the printed line, a
   let e = engineOf([qn(1)], [], (cmd) => (cmd === "muster" ? { code: 1, stdout: " a ", stderr: " b\n" } : bad));
   assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { done: { text: "a · b", bad: true } });
   e = engineOf([qn(1)], [], (cmd) => (cmd === "muster" ? { code: 0, stdout: "", stderr: "" } : bad));
-  assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { done: { text: "the answer command exited 0", bad: false } });
+  assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { done: { text: "Answered: A · the answer command exited 0", bad: false } });
   e = engineOf([qn(1)], [], (cmd) => { if (cmd === "muster") throw new Error("no"); return bad; });
   assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { done: { text: "The answer could not be sent: no", bad: true } }); assert.equal(e.reads(), 1);
 });
@@ -466,12 +466,12 @@ test("answer: a Release asks for the code when the adapter can check one", async
   const pick = { picks: ["Release now"] };
   let e = engineOf([rel()], [c1]);
   const first = await e.L.answer("rel1", pick, e.o); assert.equal(first.confirm.code, undefined);
-  assert.deepEqual(await e.L.answer("rel1", pick, { ...e.o, confirmed: first.confirm.token }), { done: { text: "done", bad: false } });
+  assert.deepEqual(await e.L.answer("rel1", pick, { ...e.o, confirmed: first.confirm.token }), { done: { text: "Answered: Release now", bad: false } });
   let got = [], verdict = "ok";
   const check = async (code) => { got.push(code); return verdict; };
   e = engineOf([rel()], [c1], undefined, { checkCode: check });
   const t = (await e.L.answer("rel1", pick, e.o)).confirm; assert.equal(t.code, true); assert.deepEqual(got, []);
-  assert.deepEqual(await e.L.answer("rel1", pick, { ...e.o, confirmed: t.token, code: "orchid-7" }), { done: { text: "done", bad: false } });
+  assert.deepEqual(await e.L.answer("rel1", pick, { ...e.o, confirmed: t.token, code: "orchid-7" }), { done: { text: "Answered: Release now", bad: false } });
   assert.deepEqual(got, ["orchid-7"]); assert.equal(e.sent().length, 1);
   for (const v of ["wrong", "unset", "locked", "failed"]) {
     verdict = v; e = engineOf([rel()], [c1], undefined, { checkCode: check });
@@ -511,7 +511,7 @@ test("answer: a yes counts only for the request as it was shown", async () => {
   assert.equal(e.reads(), 1); // a yes reads the engine first
   assert.deepEqual({ text: second.confirm.text, again: second.confirm.again, label: second.confirm.label }, { text: "Merge now, as it stands? Nothing is deployed. Checks: the check lint did not pass.", again: true, label: "Merge PR #7" });
   assert.deepEqual(e.sent(), []);
-  assert.deepEqual(await e.L.answer("b1", pick, { ...e.o, confirmed: second.confirm.token }), { done: { text: "done", bad: false } });
+  assert.deepEqual(await e.L.answer("b1", pick, { ...e.o, confirmed: second.confirm.token }), { done: { text: "Answered: Merge PR #7", bad: false } });
   assert.deepEqual(e.sent(), [["decisions", "answer", "b1", "--choice=Merge PR #7"]]);
   e = engineOf([build()], [c1]);
   const made = await e.L.answer("b1", pick, { ...e.o, confirmed: "1" }); assert.equal(made.confirm.again, true); assert.deepEqual(e.sent(), []); // a made-up token

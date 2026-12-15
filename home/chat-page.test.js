@@ -58,17 +58,32 @@ test("tool calls in a row are one folded group; a message ends it; an update goe
   assert.equal(b.id, "g-1");
   assert.match(b.html, /^<details class="tools live" id="g-1">/);
   assert.ok(!/<details[^>]* open/.test(b.html));
-  assert.ok(b.html.includes("<summary>Running cat x") || b.html.includes("<summary>Running ls"));
+  assert.ok(b.html.includes('<summary><span class="t1">Running cat x</span>') || b.html.includes('<summary><span class="t1">Running ls</span>'));
   const done = (id, title) => pieces(s, tool(id, title, "completed", "tool_call_update"), place)[0];
   done("a", "ls");
   const d2 = done("b", "cat x");
-  assert.ok(!d2.html.includes("live") && d2.html.includes("<summary>2 tool calls") && d2.html.includes("ls, cat x"));
+  assert.ok(!d2.html.includes("live") && d2.html.includes('<summary><span class="t1">2 tool calls · cat x</span>') && !d2.html.includes("ls, cat x"));
   assert.equal((d2.html.match(/class="trow/g) || []).length, 2);
   assert.ok(d2.html.includes("completed"));
   pieces(s, chunk("said"), place);
   assert.equal(pieces(s, tool("c", "rm"), place)[0].id, "g-2");
   assert.equal(pieces(s, tool("a", "ls", "failed", "tool_call_update"), place)[0].id, "g-1");
   assert.ok(!feed(chatState(), [tool("z", "t")]).some((p) => /^t-/.test(p.id)));
+});
+
+test("a long command is one line when closed and whole when its row is open", () => {
+  const title = "python3 - <<'EOF'\nprint(1)\nEOF";
+  const h = pieces(chatState(), tool("a", title, "completed"), place)[0].html;
+  assert.ok(h.includes('<summary><span class="t1">1 tool call · python3 - &lt;&lt;&#39;EOF&#39;</span>'));
+  assert.equal((h.match(/<details class="trow/g) || []).length, 1);
+  assert.ok(h.includes('<summary><span class="tg">python3 - &lt;&lt;&#39;EOF&#39;</span>'));
+  assert.ok(h.includes('<div class="field cmd">python3 - &lt;&lt;&#39;EOF&#39;\nprint(1)\nEOF</div>'));
+  assert.ok(!/<details[^>]* open/.test(h));
+});
+
+test("a tool with no title yet is the row \"tool\"", () => {
+  const h = pieces(chatState(), tool("a", "", "pending"), place)[0].html;
+  assert.ok(h.includes('<span class="tg">tool</span>') && h.includes('<summary><span class="t1">Running tool</span>'));
 });
 
 test("usage, session info and commands between tool calls do not split a group", () => {

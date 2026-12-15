@@ -258,6 +258,14 @@ export const archiveArgv = (r) => ["archive", r.card];
 export const replyArgv = (run, text) => (String(text ?? "").trim() ? { argv: ["reply", run.card, `--text=${String(text).trim()}`] } : { error: "Type a message first." });
 // The program and arguments of an engine subcommand.
 export const musterCmd = (args) => ["muster", args];
+// The line Home shows after an answer that worked: what was answered, then what the engine printed about it.
+// printed: `<status>: <outcome>`, or the status word alone, which says nothing to a person and is dropped.
+export function answeredLine(req, input, printed) {
+  const what = req.kind === "permission" ? (input.allow ? "Allowed" : "Denied") : input.text != null ? "a note" : (input.picks ?? []).flat().join(", ");
+  const rest = String(printed ?? "").replace(/^(?:answered|executing|done)(?:: | · |$)/, "").split(/\s*\n\s*/).filter(Boolean).join(" ");
+  return `Answered: ${what}${rest ? ` · ${rest}` : ""}`;
+}
+
 // The arguments of one answer (engine/muster/inbox.py answer): a permission takes --allow or --deny [--message]; any other kind takes --choice once per
 // listed question, in order (a multi-select's value is a JSON array of labels), or --text when it lists one question. `=` keeps a value that starts with "-".
 // input: { allow } | { deny, message? } | { text } | { picks: [label | [labels]] }. Returns { argv } or { error }: the words the row shows.

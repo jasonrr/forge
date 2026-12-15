@@ -34,6 +34,13 @@ test("edit=1 draws the form with the text escaped, the place, and no reload tag"
   assert.ok(!b.includes("forge-refresh") && !b.includes('http-equiv="refresh"'));
 });
 
+test("the edit form has Cancel and Save in a bar above the text", async () => {
+  const { app } = setup();
+  const b = (await app(GET({ edit: "1" }))).body;
+  const at = ['action="/doc"', '<div class="line dbar">', ">Cancel</a>", '<button class="primary">Save</button>', '<textarea name="base" hidden>', '<textarea name="text"'].map((s) => b.indexOf(s));
+  assert.ok(at.every((i) => i >= 0) && at.every((v, i) => !i || v > at[i - 1]), at.join());
+});
+
 test("edit=1 on a tab that is not a design or a plan draws no form", async () => {
   const { app } = setup();
   assert.ok(!(await app(GET({ edit: "1", tab: "pr" }))).body.includes('action="/doc"'));

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./server.js";
-import { requestBlock } from "./page.js";
+import { requestBlock, confirmPage } from "./page.js";
 import { fakeCore, seed } from "./fake.js";
 
 const setup = (run) => {
@@ -180,6 +180,17 @@ test("a typed note never answers a Release", async () => {
   assert.ok(!requestBlock(f.core.musterOf(null).requests.find((q) => q.id === "rel1")).includes('name="text"'));
 });
 
+test("the confirm window is one column: text, code, hint, then Cancel and the button", () => {
+  const order = (h, xs) => { const ix = xs.map((x) => h.indexOf(x)); assert.ok(ix.every((i) => i >= 0), JSON.stringify(ix)); assert.deepEqual(ix, [...ix].sort((a, b) => a - b)); return ix; };
+  const base = { text: "Release now?", action: "/answer", fields: { id: "r1", repo: "/r" }, back: "/?repo=%2Fr" };
+  const a = confirmPage({ ...base, label: "Release now", code: true });
+  order(a, ['<form method="post" action="/answer">', "Release now?", "Release code", 'name="code"', "Only you know this code.", ">Cancel</a>", '<button class="danger">Release now</button>', "</form>"]);
+  assert.equal(a.split("<form").length, 2);
+  const b = confirmPage({ ...base, label: "Archive" });
+  assert.ok(!b.includes('name="code"'));
+  order(b, ['<form method="post" action="/answer">', "Release now?", ">Cancel</a>", '<button class="danger">Archive</button>']);
+});
+
 // #422: an answer, Archive and Cancel go back to the repository Home showed.
 const HOME = "/?repo=%2Fr%2Fforge";
 // The hidden fields of the first form that posts to `action`, as a browser sends them.
@@ -290,4 +301,23 @@ test("a cleanup request has no field to type in", async () => {
   setReq(f, KEPT);
   const b = (await app(rq())).body;
   assert.ok(b.includes('value="kp1"')); assert.ok(!b.includes('name="text"'));
+});
+
+const Q = (questions, choices) => ({ id: "a".repeat(16), kind: "question", questions, choices, actions: null, recommended: null, card: null, tool: null, note: null, release: null });
+
+test("several questions are a column: each question a block, each choice a line with its hint, Answer last", () => {
+  const h = requestBlock(Q([{ text: "First?", multi: false, hints: ["why A", ""] }, { text: "Second?", multi: true, hints: [] }], [["A", "B"], ["C <x>"]]), "/r");
+  assert.equal(h.split('<fieldset class="qb">').length - 1, 2);
+  const at = ["First?", 'name="q0" value="A"', "why A", 'name="q0" value="B"', "Second?", 'type="checkbox" name="q1" value="C &lt;x&gt;"', '<button class="primary">Answer</button>'].map((s) => h.indexOf(s));
+  assert.ok(at.every((n) => n >= 0) && at.every((n, i) => i === 0 || n > at[i - 1]), String(at));
+  assert.ok(h.includes('<small class="hint">why A</small>'));
+  assert.equal(h.split('<small class="hint">').length - 1, 1);
+  assert.equal(h.split('<form method="post" action="/answer">').length - 1, 1);
+});
+
+test("one question keeps its buttons and shows each hint under them", () => {
+  const h = requestBlock(Q([{ text: "Go?", multi: false, hints: ["now", ""] }], [["Yes", "No"]]), "/r");
+  assert.ok(h.includes('<button class="outline" name="pick" value="Yes"'));
+  assert.ok(h.includes('<p class="hints"><b>Yes</b>: now</p>'));
+  assert.ok(!h.includes("<b>No</b>"));
 });
