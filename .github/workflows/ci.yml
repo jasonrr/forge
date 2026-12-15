@@ -36,6 +36,7 @@ jobs:
       - run: bash scripts/publish.test.sh
       - run: bash scripts/install-home.test.sh
       - run: bash scripts/install-herdr-mod.test.sh
+      - run: python3 scripts/install.test.py
   engine:
     runs-on: ubuntu-latest
     timeout-minutes: 15
