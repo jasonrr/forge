@@ -220,7 +220,7 @@ test("the track pane: an empty doc tab shows the track's next step, with its che
   await p.tap("mk-design"); assert.deepEqual(p.opened, []); assert.match(p.h.stepErr, /^That worktree is now on feat\/other/);
   herdr.exec = branchIs("feat/x"); await p.tap("mk-design"); assert.deepEqual(p.opened, [["/w/x", "start"]]);
   p.tr = { ...p.tr, design: "docs/decisions/x.md" }; p.h.tab = "plan"; assert.deepEqual(label(), ["Plan"]);
-  p.tr = { ...p.tr, agents: [{ address: "t2", status: "working" }] }; assert.deepEqual(label(), ["Open tab"]); // no second agent beside one that works
+  p.tr = { ...p.tr, agents: [{ address: "t2", status: "working" }] }; assert.deepEqual(label(), []); // no second agent beside one that works: tabStep gives no step, so the tab draws no button (task 11)
   p.tr = { ...p.tr, agents: [], merged: true }; assert.deepEqual(label(), []); assert.deepEqual(walk(find(p.el, "rnx")), ["Remove worktree"]);
   p.tr = { ...p.tr, merged: false, run: { card: "t_own", state: "working" } }; assert.deepEqual(label(), []); // a run owns the worktree
 });
