@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, answerArgv, replyArgv, archiveArgv, archivable, asks, confirmOf, isMerge, rowAction, pausable } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, answerArgv, replyArgv, archiveArgv, archivable, asks, confirmOf, isMerge, RELEASE_CODE, rowAction, pausable } from "./model.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 export const PR_FIELDS = "id,number,title,body,url,isDraft,state,headRefName,mergedAt,updatedAt,author";
@@ -372,20 +372,37 @@ export function createLoader(A) {
     // the engine has it now (web Home reads its form by that request's questions). confirmed: the token of the confirm the person said yes to, or null.
     // A pick must be one of its question's choices. A pick that confirmOf asks about gives confirm first; a yes counts only when the token is that of the
     // request as it is now (the engine is read first: a confirm can be open for long). The token covers the words shown, the pick, the questions, the choices and the release.
-    async answer(id, input, { on = null, call, confirmed = null } = {}) {
+    async answer(id, input, { on = null, call, confirmed = null, code = null } = {}) {
       if (confirmed !== null) { const no = this.unread(on, await this.loadMuster(on, call, true)); if (no) return { refused: no }; } // #571: a yes over a failed read could count for a request that changed
       const m = this.musterOf(on), q = (m?.requests ?? []).find((x) => x.id === id);
       if (!q) return { refused: "That request is gone: it was answered or it ended." };
       if (typeof input === "function") input = input(q);
+      if (q.release && input.text != null) return { refused: "A release request takes a choice, not a note." }; // a note equal to a choice's label counts as that choice and skips the confirm and the code
       if (input.picks) {
         if (input.picks.some((p, i) => [p ?? []].flat().some((v) => !(q.choices[i] ?? []).includes(v)))) return { refused: "That choice is not one of this request's." };
         const of = (m.runs ?? []).find((r) => r.card === q.run_card) ?? null; // the request's run, for its base branch
-        const label = [input.picks[0] ?? []].flat().find((v) => confirmOf(q, q.choices[0].indexOf(v), of)); // confirmOf reads question 0's choices and actions, so only its picks can ask
-        const j = label == null ? -1 : q.choices[0].indexOf(label), checks = isMerge(q, j) && q.checks ? ` Checks: ${q.checks}.` : "";
-        const text = label == null ? null : confirmOf(q, j, of) + checks;
-        const token = (A.digest ?? ((s) => s))(JSON.stringify([text, label ?? null, q.questions, q.choices, q.release ?? null])); // the pick too: a yes for one choice is never a yes for another
-        if (confirmed !== null && confirmed !== token && text === null) return { refused: "That request changed. Nothing ran. Read it again, then answer." };
-        if (text !== null && confirmed !== token) return { confirm: { text, token, label, again: confirmed !== null } };
+        const look = (q, mm) => {
+          const of = (mm.runs ?? []).find((r) => r.card === q.run_card) ?? null; // the request's run, for its base branch
+          const label = [input.picks[0] ?? []].flat().find((v) => confirmOf(q, q.choices[0].indexOf(v), of)); // confirmOf reads question 0's choices and actions, so only its picks can ask
+          const j = label == null ? -1 : q.choices[0].indexOf(label), checks = isMerge(q, j) && q.checks ? ` Checks: ${q.checks}.` : "";
+          const text = label == null ? null : confirmOf(q, j, of) + checks;
+          const token = (A.digest ?? ((s) => s))(JSON.stringify([text, label ?? null, q.questions, q.choices, q.release ?? null])); // the pick too: a yes for one choice is never a yes for another
+          const ask = !!(q.release && label === "Release now" && A.checkCode); // a Release asks for the release code when this surface can check one
+          const stop = confirmed !== null && confirmed !== token && text === null ? { refused: "That request changed. Nothing ran. Read it again, then answer." }
+            : text !== null && confirmed !== token ? { confirm: { text, token, label, again: confirmed !== null, ...(ask ? { code: true } : {}) } } : null;
+          return { token, ask, stop };
+        };
+        const first = look(q, m);
+        if (first.stop) return first.stop;
+        if (first.ask) {
+          const c = await A.checkCode(code);
+          if (c !== "ok") return { refused: RELEASE_CODE[c] ?? RELEASE_CODE.failed };
+          const no = this.unread(on, await this.loadMuster(on, call, true)); if (no) return { refused: no }; // the check took time: read the engine again
+          const m2 = this.musterOf(on), q2 = (m2?.requests ?? []).find((x) => x.id === id);
+          if (!q2) return { refused: "That request is gone: it was answered or it ended." };
+          const again = look(q2, m2);
+          if (again.token !== first.token) return again.stop;
+        }
       }
       const a = answerArgv(q, input);
       if (a.error) return { refused: a.error };

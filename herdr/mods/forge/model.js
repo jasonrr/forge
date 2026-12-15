@@ -274,6 +274,13 @@ export function answerArgv(req, input) {
   if (picks.some((p) => p == null || (Array.isArray(p) && !p.length))) return { error: n === 1 ? "Pick a choice." : `Pick a choice for each of the ${n} questions.` };
   return { argv: [...base, ...picks.map((p) => `--choice=${Array.isArray(p) ? JSON.stringify(p) : p}`)] };
 }
+// What Home says when the release code does not let a Release through (the adapter's checkCode gives the key).
+export const RELEASE_CODE = {
+  wrong: "Wrong release code. Nothing was released.",
+  unset: "No release code is set. Run muster configure to set one. Nothing was released.",
+  locked: "Release is stopped for 15 minutes after 5 wrong codes. Nothing was released.",
+  failed: "Could not check the release code. Nothing was released.",
+};
 // Merge is the one answer that cannot be taken back: Home asks before it runs.
 export const isMerge = (req, j) => req.kind === "build" && req.actions?.[j] === "merge";
 

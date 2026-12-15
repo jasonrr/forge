@@ -231,13 +231,13 @@ export function createApp({ core, A, auto = true, script }) {
       const shape = (q) => (input = what === "allow" ? { allow: true } : what === "deny" ? { deny: true, message: form.get("message") ?? "" }
         : form.has("text") ? { text: form.get("text") } : form.has("pick") ? { picks: [form.get("pick")] }
         : { picks: q.questions.map((x, i) => (x.multi ? form.getAll("q" + i) : form.get("q" + i))) });
-      const r = await core.answer(form.get("id"), shape, { on: null, call, confirmed: form.get("confirmed") });
+      const r = await core.answer(form.get("id"), shape, { on: null, call, confirmed: form.get("confirmed"), code: form.get("code") });
       if (r.refused) return gone(r.refused);
       if (r.confirm) {
         // The confirm page sends back the token of what it asked about: a yes counts only for that. A request that changed since is asked again, or runs nothing.
         const named = form.has("pick") ? [["pick", input.picks[0]]] : input.picks.map((p, i) => ["q" + i, p]);
         const fields = { id: form.get("id"), repo: form.get("repo") ?? "", ...place, ...Object.fromEntries(named.filter(([, v]) => v != null)), confirmed: r.confirm.token };
-        return { status: 200, body: confirmPage({ text: r.confirm.again ? `This request changed. Nothing ran yet. ${r.confirm.text}` : r.confirm.text, action: "/answer", fields, label: r.confirm.label, back: home.headers.location }) };
+        return { status: 200, body: confirmPage({ text: r.confirm.again ? `This request changed. Nothing ran yet. ${r.confirm.text}` : r.confirm.text, action: "/answer", fields, label: r.confirm.label, back: home.headers.location, code: r.confirm.code === true }) };
       }
       said = r.done;
       return home;

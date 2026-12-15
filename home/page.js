@@ -106,7 +106,7 @@ export function requestBlock(q, repo = "") {
   } else {
     main = form(`${q.questions.map((x, i) => `<div class="q">${esc(x.text)}</div>${(q.choices[i] ?? []).map((label) => `<label class="opt"><input type="${x.multi ? "checkbox" : "radio"}" name="q${i}" value="${esc(label)}"> ${esc(label)}</label> `).join("")}`).join("")}<button class="primary">Answer</button>`);
   }
-  const typed = q.kind !== "permission" && q.kind !== "cleanup" && one ? form(`<input type="text" name="text" placeholder="${q.kind === "question" ? "or type an answer" : "or type what to change: it is sent back"}"><button>Send note</button>`) : "";
+  const typed = q.kind !== "permission" && q.kind !== "cleanup" && one && !q.release ? form(`<input type="text" name="text" placeholder="${q.kind === "question" ? "or type an answer" : "or type what to change: it is sent back"}"><button>Send note</button>`) : "";
   return box(`${main}${typed}`);
 }
 
@@ -114,8 +114,12 @@ export function requestBlock(q, repo = "") {
 const dialog = (title, head, sub, back, inner, right = "", cls = "", meta = "") => layout(title, `<iframe class="back" src="${esc(back + (back.includes("?") ? "&" : "?") + "frame=1")}" tabindex="-1" aria-hidden="true"></iframe><a class="shade" href="${esc(back)}" aria-label="Cancel"></a><div class="dlg${cls ? " " + cls : ""}"><header class="bar"><h1>${esc(head)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${right}${link(back, "✕", "btn secondary")}</header>${inner}</div>`, meta);
 
 // The page that asks before an answer that cannot be taken back. Nothing has run when it is drawn.
-export const confirmPage = ({ text, action, fields, label, back }) =>
-  dialog("Confirm", "Confirm", "", back, `<div class="pad"><p>${esc(text)}</p><div class="line"><span class="grow"></span>${link(back, "Cancel", "btn secondary")}${post(action, fields, label, "danger")}</div></div>`, "", "small");
+export const confirmPage = ({ text, action, fields, label, back, code = false }) => {
+  const submit = code // a Release: the same form as post makes, with the release code to type
+    ? `<form method="post" action="${esc(action)}">${Object.entries(fields).flatMap(([k, v]) => [v].flat().map((x) => `<input type="hidden" name="${esc(k)}" value="${esc(x)}">`)).join("")}<label>Release code <input type="password" name="code" autocomplete="off" required autofocus></label><p class="hint">Only you know this code. A tap without it releases nothing.</p><button class="danger">${esc(label)}</button></form>`
+    : post(action, fields, label, "danger");
+  return dialog("Confirm", "Confirm", "", back, `<div class="pad"><p>${esc(text)}</p><div class="line"><span class="grow"></span>${link(back, "Cancel", "btn secondary")}${submit}</div></div>`, "", "small");
+};
 
 // Native Home opens this block with the row's Answer button. A page with no script shows it open.
 export const askUnder = (lane, row, repo = "") => (row.requests?.length ? `<div class="ask">${row.requests.map((q) => requestBlock(q, repo)).join("")}</div>`
