@@ -47,3 +47,6 @@ Records followed: `2026-12-06-web-home.md` (the lock, the loader core), `2026-12
 ## Open questions
 
 - Does the terminal browser keep an `EventSource` open, and draw the swap clean? Only Jason can look: the pane must be a terminal that is local to the machine with the Herdr window, opened on the server's tailnet address. `docs/learnings.md` lines 121 to 123: a terminal browser on a remote machine's terminal can blank on each new frame, and a local one never does. The look is the last step before merge. If it fails, stop and come back to this design.
+
+## Deviations
+- T1 commit 49f6dae7 — deviation: the merge-file exit check also refuses a code that is not an integer (native Home's `r.code >= 0` let a null code through); one extra test for the file changing again during the merge — not fixed: none
