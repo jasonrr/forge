@@ -8,15 +8,17 @@ if (tag && typeof EventSource !== "undefined") {
   const busy = () => !!document.querySelector("details.reply[open]") || [...document.querySelectorAll("input, textarea")].some((f) =>
     f === document.activeElement || (f.value && !["hidden", "radio", "checkbox", "submit"].includes(f.type) && !f.hasAttribute("hidden")));
   const SCROLLERS = ".tpane, .twork, [data-scroll]";
+  // A reload would empty a field being typed in: hold and show the pill instead, unless the person asked for the new data.
+  const reload = (force) => { if (!force && busy()) newdata.hidden = false; else location.reload(); };
   const once = async (force) => {
     const url = new URL(location.href);
     url.searchParams.set("auto", "1");
     const response = await fetch(url, { headers: { accept: "text/html" } });
-    if (!response.ok || new URL(response.url).pathname !== location.pathname) return location.reload(); // a redirect: the track is gone
+    if (!response.ok || new URL(response.url).pathname !== location.pathname) return reload(force); // a redirect: the track is gone
     if (!force && busy()) { newdata.hidden = false; return; } // typing began during the fetch: hold, as on changed
     const fresh = new DOMParser().parseFromString(await response.text(), "text/html");
     const pairs = (new URLSearchParams(location.search).get("tab") === "chat" ? ["aside.rail", "nav.tabs"] : ["main"]).map((s) => [document.querySelector(s), fresh.querySelector(s)]);
-    if (pairs.some(([a, b]) => !a || !b)) return location.reload();
+    if (pairs.some(([a, b]) => !a || !b)) return reload(force);
     for (const [old, next] of pairs) {
       const top = old.scrollTop, scrolls = [...old.querySelectorAll(SCROLLERS)].map((e) => e.scrollTop);
       const opened = [...old.querySelectorAll("details")].flatMap((d, i) => (d.open ? [i] : []));
@@ -35,7 +37,7 @@ if (tag && typeof EventSource !== "undefined") {
     swapping = true;
     try {
       do { more = false; await once(force); } while (more);
-    } catch { location.reload(); } finally { swapping = false; }
+    } catch { reload(force); } finally { swapping = false; }
   };
   es.addEventListener("changed", () => { if (busy()) newdata.hidden = false; else swap(); });
   newdata.addEventListener("click", () => {

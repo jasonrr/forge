@@ -156,3 +156,11 @@ test("typing that begins during the fetch holds the swap and shows the pill", as
   assert.equal(p.main.innerHTML, "old");
   assert.equal(p.newdata.hidden, false);
 });
+
+test("a failed fetch while a field is being typed in shows the pill and does not reload", async () => {
+  const f = el({ value: "" }); let p;
+  p = page({ fields: [f], respond: async () => { p.doc.activeElement = f; return { ok: false, url: "http://h/track", text: async () => "" }; } });
+  await changed(p); await tick(); await tick();
+  assert.equal(p.reloads.n, 0);
+  assert.equal(p.newdata.hidden, false);
+});

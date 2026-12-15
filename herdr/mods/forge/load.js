@@ -476,6 +476,7 @@ export function createLoader(A) {
         try { await A.writeText(path, text, base); return saved; } catch { /* stale: merge below */ }
         const raw = await A.readText(path, on).catch(() => null), theirs = raw ?? "";
         if (raw === text) return saved; // a Save sent twice
+        if (raw?.includes("\n<<<<<<< yours\n") || raw?.startsWith("<<<<<<< yours\n")) return { refused: "The file still has conflict markers that an agent is resolving. Nothing was saved. Your text is still in the box." }; // a second Save after a conflict: no nested markers, no second agent
         tmp = `${await A.scratch()}/${Date.now()}-${Math.random().toString(36).slice(2)}`;
         await Promise.all([A.writeText(`${tmp}.base`, base, null), A.writeText(`${tmp}.ours`, text, null), A.writeText(`${tmp}.theirs`, theirs, null)]);
         const r = await A.exec("git", ["merge-file", "-p", "-L", "yours", "-L", "before", "-L", "agent", `${tmp}.ours`, `${tmp}.base`, `${tmp}.theirs`], { on });

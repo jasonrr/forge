@@ -118,3 +118,14 @@ test("saveDoc: a file that changed again during the merge refuses", async () => 
   assert.equal(r.refused, "The file changed again while it was saved. Nothing was saved. Your text is still in the box. Save again.");
   assert.equal(s.files.get(P), "agent again");
 });
+
+test("saveDoc: a Save while the file still holds conflict markers is refused: no merge, no write, no second agent", async () => {
+  const marked = "a\n<<<<<<< yours\nmine\n=======\ntheirs\n>>>>>>> agent\n";
+  const { f, files, writes, loader } = setup(undefined, marked);
+  const r = await loader.saveDoc(it, "design", "mine again", "a\n");
+  assert.match(r.refused, /conflict markers/);
+  assert.equal(files.get(P), marked);
+  assert.equal(writes.length, 0);
+  assert.equal(f.calls.filter((c) => c.cmd === "git").length, 0);
+  assert.equal(f.opened.length, 0);
+});
