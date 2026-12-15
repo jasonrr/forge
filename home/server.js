@@ -185,7 +185,8 @@ export function createApp({ core, A, auto = true, script }) {
           flush();
           await A.look().catch(() => null);
           const row = trackOf(hereOf(query), query.get("path")), now = row && relayOf(row.row);
-          write(!now || now.id !== relay.id || now.state === "gone" ? "event: gone\ndata: {}\n\n" : "", true);
+          // A newer relay in the folder is another chat: gone, and the page says to load again (#603).
+          write(now && now.id !== relay.id ? 'event: gone\ndata: {"changed":true}\n\n' : !now || now.state === "gone" ? "event: gone\ndata: {}\n\n" : "", true);
         });
       } };
     }

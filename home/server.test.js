@@ -486,7 +486,7 @@ test("the event stream of a page drawn for another relay is refused, and a watch
   const e = await open(s.app);
   relays.push({ ...RELAY, id: "new00000", at: 9 }); // the watch's relay is replaced while it runs
   await wait(20);
-  assert.deepEqual(e.out.at(-1), ["event: gone\ndata: {}\n\n", true]);
+  assert.deepEqual(e.out.at(-1), ['event: gone\ndata: {"changed":true}\n\n', true]);
 });
 
 const GET_TRACK = () => rq({ path: "/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat") });

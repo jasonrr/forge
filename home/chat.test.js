@@ -108,6 +108,11 @@ test("gone closes the stream and hides Reconnecting, so the browser stops asking
   p.es.on.gone({ data: "{}" });
   assert.equal(p.es.readyState, 2);
   assert.equal(p.byId.get("reconnecting").hidden, true);
+  const q = page();
+  q.es.on.gone({ data: '{"changed":true}' });
+  assert.equal(q.es.readyState, 2);
+  assert.equal(q.byId.get("reconnecting").hidden, false);
+  assert.equal(q.byId.get("reconnecting").textContent, "A new chat started on this track. Load the page again.");
 });
 
 test("an error that leaves the stream closed says so in true words; one that is still connecting says Reconnecting", () => {
