@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 AGENTS = (("claude", "Claude Code"), ("codex", "Codex"), ("pi", "pi"), ("omp", "omp"))
@@ -589,6 +590,136 @@ PARTS += [
 ]
 
 
+def muster_check(m, a):
+    """The muster command, installed from this checkout's engine/."""
+    if not m.which("muster"):
+        return "missing", "muster command"
+    py = Path(m.run(["uv", "tool", "dir"])[1].strip()) / "hermes-muster" / "bin" / "python"
+    prompts = m.run([str(py), "-c", "from muster import config; print(config.PROMPTS)"])[1].strip()
+    if prompts != str(m.root / "engine" / "prompts"):
+        return "old", "muster command (reads another checkout)"
+    return "done", "muster command"
+
+
+def muster_act(m, a, ask):
+    """Install muster from this checkout, again when another install is there."""
+    again = ["--reinstall"] if m.which("muster") else []
+    return m.run(["uv", "tool", "install", "--editable", str(m.root / "engine")] + again, timeout=600)[0] == 0
+
+
+def settings_match(m, a):
+    """Whether the settings name the multiplexer that starts work and one of the agents (missing lines: defaults)."""
+    starts, agent = setting(m, "multiplexer") or "herdr", setting(m, "agent_kind") or "claude"
+    return starts == a["starts"] and agent in a["agents"]
+
+
+def settings_check(m, a):
+    """muster's settings: readable by muster tick, and matching the answers."""
+    ok = a["starts"] is not None and m.run(["muster", "tick", "--dry-run"], timeout=180)[0] != 2
+    ok = ok and settings_match(m, a)
+    return ("done" if ok else "missing"), "muster settings (%s)" % settings_path(m)
+
+
+def settings_act(m, a, ask):
+    """Say what to pick, then give the terminal to muster configure."""
+    if not settings_match(m, a):
+        print('When it asks, pick multiplexer "%s" and agent_kind "%s".' % (a["starts"], a["agents"][0]))
+    return m.hand(["muster", "configure"]) == 0
+
+
+TIMERS = (("com.forge.muster-tick", "tick", 60), ("com.forge.muster-flush", "flush", 60),
+          ("com.forge.muster-cleanup", "cleanup", 300))
+
+
+def escaped(text):
+    """text with &, < and > escaped for XML."""
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def plist(label, args, env, extra):
+    """A launchd agent's plist, as scripts/install-home.sh writes one."""
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>',
+             '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+             '<plist version="1.0"><dict>',
+             "<key>Label</key><string>%s</string>" % escaped(label),
+             "<key>ProgramArguments</key><array>"]
+    lines += ["<string>%s</string>" % escaped(arg) for arg in args]
+    lines += ["</array>", "<key>EnvironmentVariables</key><dict>"]
+    lines += ["<key>%s</key><string>%s</string>" % (escaped(k), escaped(v)) for k, v in env.items()]
+    lines += ["</dict>", extra, "</dict></plist>"]
+    return "\n".join(lines) + "\n"
+
+
+def pause(seconds):
+    """Sleep; the test replaces it."""
+    time.sleep(seconds)
+
+
+def agent_plist(m, label):
+    """Where the launchd agent's plist is."""
+    return m.home / "Library/LaunchAgents" / (label + ".plist")
+
+
+def timers_check(m, a):
+    """The three timers: in the crontab, or all three loaded in launchd."""
+    lines = m.run(["crontab", "-l"])[1].splitlines()
+    if any("muster tick" in line for line in lines if not line.lstrip().startswith("#")):
+        return "done", "Timers: tick, flush, cleanup (in your crontab)"
+    there = all(m.run(["launchctl", "print", "gui/%d/%s" % (m.uid, label)])[0] == 0
+                and m.exists(agent_plist(m, label)) for label, _, _ in TIMERS)
+    return present("Timers: tick, flush, cleanup", there)
+
+
+def timer_plist(m, label, command, every):
+    """The plist of one timer, run from the home folder (docs/learnings.md:722)."""
+    env = {"PATH": os.environ["PATH"], "HOME": str(m.home)}
+    if m.env("MUSTER_HOME"):
+        env["MUSTER_HOME"] = m.env("MUSTER_HOME")
+    log = escaped(m.home / "Library/Logs" / ("forge-" + label.split(".")[-1] + ".log"))
+    extra = ("<key>StartInterval</key><integer>%d</integer><key>RunAtLoad</key><false/>"
+             "<key>WorkingDirectory</key><string>%s</string><key>StandardOutPath</key><string>%s</string>"
+             "<key>StandardErrorPath</key><string>%s</string>" % (every, escaped(m.home), log, log))
+    return plist(label, [m.which("muster"), command], env, extra)
+
+
+def timers_act(m, a, ask):
+    """Write and load the three timers, as scripts/install-home.sh loads com.forge.home."""
+    for label, command, every in TIMERS:
+        path, target = agent_plist(m, label), "gui/%d/%s" % (m.uid, label)
+        m.write(path, timer_plist(m, label, command, every))
+        m.run(["launchctl", "bootout", target])
+        for _ in range(10):
+            if m.run(["launchctl", "print", target])[0] != 0:
+                break
+            pause(0.3)
+        if m.run(["launchctl", "bootstrap", "gui/%d" % m.uid, str(path)])[0] != 0:
+            return False
+    return True
+
+
+PARTS += [
+    Part("muster", "Install muster", always, muster_check, muster_act),
+    Part("muster-settings", "Write muster's settings", always, settings_check, settings_act,
+         needs=("muster", "gh-signin")),
+    Part("timers", "Add the three timers", always, timers_check, timers_act, needs=("muster", "muster-settings")),
+]
+
+
+def last_check(m, out):
+    """Run muster tick --dry-run; false only when it does not run (exit 2: no or bad settings)."""
+    code, text = m.run(["muster", "tick", "--dry-run"], timeout=180)
+    if code == 0:
+        out("Check: muster tick --dry-run ... ok")
+        return True
+    if code == 1:
+        out("Check: muster tick --dry-run ... muster runs, with a problem to look at:")
+        out(text)
+        return True
+    out("Check: muster tick --dry-run ... failed")
+    out(text)
+    return False
+
+
 def main(argv, ask=None, m=None):
     """Check, ask, list, then do the missing parts after one yes. 0 fully running, 1 not, 2 usage, 130 stopped."""
     m = m or Machine()
@@ -616,9 +747,10 @@ def main(argv, ask=None, m=None):
         left = work(m, a, ask, print)
     except KeyboardInterrupt:
         return 130
-    if left:
-        titles = ", ".join(part.title for part in PARTS if part.key in left)
-        print("Not finished: " + titles + ". Run this again after fixing them.")
+    passed = "muster-settings" in left or last_check(m, print)
+    if left or not passed:
+        titles = [part.title for part in PARTS if part.key in left] + ([] if passed else ["the last check"])
+        print("Not finished: " + ", ".join(titles) + ". Run this again after fixing them.")
         return 1
     restart = " Restart Claude Code, or run /reload-plugins." if "claude" in a["agents"] else ""
     print("Forge is fully running." + restart)

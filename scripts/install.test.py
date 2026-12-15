@@ -416,7 +416,8 @@ def codex_plugin_available_is_missing():
 def listing_only_picked_agents():
     a = {"agents": ["claude"], "multiplexers": ["herdr"], "starts": "herdr", "home": False, "sandboxed": False}
     keys = [part.key for part, _, _ in install.listing(Fake(), a)]
-    assert keys == ["node", "gh", "gh-signin", "claude", "claude-signin", "claude-plugin", "herdr"], keys
+    assert keys == ["node", "gh", "gh-signin", "claude", "claude-signin", "claude-plugin", "herdr", "muster",
+                    "muster-settings", "timers"], keys
 
 
 @test
@@ -480,6 +481,138 @@ def listing_only_picked_multiplexers():
     a = {"agents": ["claude"], "multiplexers": ["herdr"], "starts": "herdr", "home": False, "sandboxed": False}
     keys = {part.key for part, _, _ in install.listing(Fake(), a)}
     assert not keys & {"orca", "orca-service", "herdr-core", "terminal-browser", "fzf", "herdr-mods"}, keys
+
+
+PROMPTS_RUN = ("/t/hermes-muster/bin/python",)
+
+
+def muster_machine(prompts, bins=("muster",)):
+    """A Fake whose uv tool dir is /t and whose muster reads prompts."""
+    return Fake(bins=bins, runs={("uv", "tool", "dir"): (0, "/t\n"), PROMPTS_RUN: (0, prompts + "\n")})
+
+
+@test
+def muster_check_reads_this_checkout():
+    assert find("muster").check(muster_machine("/repo/engine/prompts", bins=()), {})[0] == "missing"
+    state = find("muster").check(muster_machine("/other/engine/prompts"), {})
+    assert state == ("old", "muster command (reads another checkout)"), state
+    assert find("muster").check(muster_machine("/repo/engine/prompts"), {}) == ("done", "muster command")
+
+
+@test
+def muster_act_reinstalls_only_when_there():
+    m = muster_machine("/other/engine/prompts")
+    find("muster").act(m, {}, Script())
+    assert calls_of(m, "run", "uv", "tool", "install") == [
+        ("uv", "tool", "install", "--editable", "/repo/engine", "--reinstall")], m.calls
+    m = muster_machine("", bins=())
+    find("muster").act(m, {}, Script())
+    assert calls_of(m, "run", "uv", "tool", "install") == [("uv", "tool", "install", "--editable", "/repo/engine")]
+
+
+def settings_machine(code, text):
+    """A Fake whose muster tick --dry-run exits code and whose settings file holds text."""
+    return Fake(runs={("muster", "tick", "--dry-run"): (code, "")}, files={"/h/.muster/config.toml": text})
+
+
+@test
+def muster_settings_check():
+    a = {"starts": "herdr", "agents": ["claude"]}
+    both = 'multiplexer = "herdr"\nagent_kind = "claude"\n'
+    assert find("muster-settings").check(settings_machine(2, both), a)[0] == "missing"
+    core = dict(a, starts="herdr-core")
+    assert find("muster-settings").check(settings_machine(0, both), core)[0] == "missing"
+    state = find("muster-settings").check(settings_machine(1, both), a)
+    assert state == ("done", "muster settings (/h/.muster/config.toml)"), state
+    assert find("muster-settings").check(settings_machine(0, 'multiplexer = "herdr"\n'), a)[0] == "done"
+    assert find("muster-settings").check(settings_machine(0, 'agent_kind = "claude"\n'), a)[0] == "done"
+    assert find("muster-settings").check(settings_machine(0, both), dict(a, starts=None))[0] == "missing"
+
+
+@test
+def muster_settings_act_says_what_to_pick():
+    m = settings_machine(0, 'multiplexer = "herdr"\n')
+    result, out = printed(lambda: find("muster-settings").act(m, {"starts": "orca", "agents": ["codex", "pi"]},
+                                                              Script()))
+    assert result is True
+    assert 'When it asks, pick multiplexer "orca" and agent_kind "codex".' in out, out
+    assert calls_of(m, "hand") == [("muster", "configure")], m.calls
+
+
+@test
+def plist_escapes():
+    text = install.plist("a&b", ["/x/muster", "tick"], {"PATH": "/a:<b>"}, "")
+    assert "a&amp;b" in text and "<string>/x/muster</string>" in text and "/a:&lt;b&gt;" in text, text
+    assert text.endswith("</dict></plist>\n"), text
+
+
+LABELS = ("com.forge.muster-tick", "com.forge.muster-flush", "com.forge.muster-cleanup")
+
+
+@test
+def timers_check_crontab():
+    m = Fake(runs={("crontab", "-l"): (0, "* * * * * muster tick\n")})
+    state = find("timers").check(m, {})
+    assert state[0] == "done" and state[1].endswith("(in your crontab)"), state
+    m = Fake(runs={("crontab", "-l"): (0, "  # * * * * * muster tick\n")})
+    assert find("timers").check(m, {})[0] != "done"
+
+
+@test
+def timers_check_launchd():
+    files = {"/h/Library/LaunchAgents/%s.plist" % label: "" for label in LABELS}
+    m = Fake(files=files)
+    m.ok(*[("launchctl", "print", "gui/501/" + label) for label in LABELS])
+    assert find("timers").check(m, {}) == ("done", "Timers: tick, flush, cleanup")
+    m.runs[("launchctl", "print", "gui/501/com.forge.muster-flush")] = (1, "")
+    assert find("timers").check(m, {})[0] == "missing"
+
+
+@test
+def timers_act_writes_three():
+    m = Fake(bins=("muster",))
+    m.runs[("launchctl", "bootstrap")] = (0, "")
+    saved = install.pause
+    install.pause = lambda seconds: None
+    try:
+        assert find("timers").act(m, {}, Script()) is True
+    finally:
+        install.pause = saved
+    written = [path for path in m.files if path.startswith("/h/Library/LaunchAgents/")]
+    assert len(written) == 3, written
+    assert "<integer>300</integer>" in m.files["/h/Library/LaunchAgents/com.forge.muster-cleanup.plist"]
+    for path in written:
+        assert "<key>WorkingDirectory</key><string>/h</string>" in m.files[path], m.files[path]
+    booted = calls_of(m, "run", "launchctl", "bootstrap", "gui/501")
+    assert len(booted) == 3, m.calls
+
+
+@test
+def last_check_codes():
+    for code, want in ((0, True), (1, True), (2, False)):
+        m = Fake(runs={("muster", "tick", "--dry-run"): (code, "x: gh failed")})
+        result, out = printed(lambda: install.last_check(m, print))
+        assert result is want, (code, result)
+        assert code == 0 or "x: gh failed" in out, out
+
+
+def main_with_last_check(code, text):
+    """main over a done part and a missing part its act makes done, with tick --dry-run answering code, text."""
+    m = Fake(bins=("claude", "herdr"), runs={("muster", "tick", "--dry-run"): (code, text)})
+    done = install.Part("done", "Done", lambda a: True, lambda m, a: ("done", "here"), lambda m, a, ask: True)
+    made = []
+    late = install.Part("late", "Late", lambda a: True, lambda m, a: ("done" if made else "missing", "late"),
+                        lambda m, a, ask: made.append(1) or True)
+    with parts(done, late):
+        return printed(lambda: install.main([], Script(["claude"], ["herdr"], False, False, True), m))
+
+
+@test
+def main_runs_the_last_check():
+    code, out = main_with_last_check(2, "no settings")
+    assert code == 1 and "the last check" in out, out
+    code, out = main_with_last_check(1, "x: gh failed")
+    assert code == 0 and "x: gh failed" in out, out
 
 
 if __name__ == "__main__":
