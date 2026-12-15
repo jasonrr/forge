@@ -1042,6 +1042,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - a fix gave the page a rule for `event: gone` and the server sent `gone` whenever its watch command ended → a restart of `muster serve` closed every chat for good; an end event that stops a reader is sent only after the sender has checked the thing is really gone.
 - three reviewers in their own terminals found four p1 that ten per-task reviews had passed, each in the join between tasks (the relay's options and the chat's buttons, a restart and the registry, a load's replay and the chat's pieces) → per-task review does not replace the branch review; a plan lists the joins it wants probed.
 
+## relay-live-codex-home (PR #615, 2026-12-14)
+
+- muster: conftest's autouse sandbox points `CODEX_HOME` at a folder that does not exist → a live test that runs the real Codex must read the real home at import and set it back (`test_kinds_live.py`, `test_relay_live.py`), or codex-acp exits 1 before the agent starts.
 ## muster: relay-folder-is-the-worktree (PR #612, 2026-12-14)
 
 - `git rev-parse --is-inside-work-tree` exits 0 inside `.git` and prints `false` → a check on its exit code alone lets a folder through that has no toplevel; read its output.
