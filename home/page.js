@@ -60,6 +60,7 @@ input[type=text],input[type=search]{flex:1}textarea{display:block;width:100%;hei
 @starting-style{.toast{opacity:0;translate:0 12px}}
 .toast.t-stop{--t:var(--blocked)}.toast b{font-weight:650}.toast p{margin:0;grid-column:1;font-size:12px;color:var(--muted)}.toast p:empty{display:none}.toast .x{grid-row:1/3;grid-column:2;align-self:start;color:var(--dim);font-size:16px;line-height:1;text-decoration:none}
 .ask,.rq{display:flex;flex-direction:column;gap:6px;min-width:0}.ask{padding:6px 8px 6px 32px}.rq form{flex-wrap:wrap}.rq .note{padding:0;color:var(--muted)}
+.rq form:has(>.qs){display:block}.qs{display:flex;flex-direction:column;gap:14px}.qb{display:flex;flex-direction:column;gap:6px;min-width:0;margin:0;padding:0;border:0}.qb legend{padding:0;margin-bottom:4px}.qs .opt{align-items:flex-start;padding:4px 6px;border-radius:6px}.qs .opt:hover{background:var(--hover)}.qs .opt input{margin-top:3px}.qs .opt>span{display:flex;flex-direction:column;min-width:0}.qs .opt .hint{flex:none;padding:0}.rq .hints{margin:0;font-size:12px;color:var(--muted)}.rq .hints b{font-weight:500}
 .cap{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted)}.cap b{font-weight:500}code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}.q{white-space:pre-wrap}
 .chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--border)}.caps{font-size:10.5px;font-weight:600;color:var(--muted)}
 .chip{padding:3px 8px;border:1px solid transparent;border-radius:6px;background:var(--raised);font-size:11.5px;text-decoration:none}.chip.on{background:var(--sel);border-color:var(--fg)}
@@ -150,9 +151,9 @@ export function requestBlock(q, repo = "") {
     main = `<div class="q">${esc(x.text)}</div>${form((q.choices[0] ?? []).map((label, j) => {
       const rec = q.recommended && q.actions?.[j] === q.recommended, hint = x.hints?.[j];
       return `<button class="${rec ? "rec" : "outline"}" name="pick" value="${esc(label)}"${hint ? ` title="${esc(hint)}"` : ""}>${esc(label)}</button>`;
-    }).join(""))}`;
+    }).join(""))}${(q.choices[0] ?? []).map((label, j) => x.hints?.[j] ? `<p class="hints"><b>${esc(label)}</b>: ${esc(x.hints[j])}</p>` : "").join("")}`;
   } else {
-    main = form(`${q.questions.map((x, i) => `<div class="q">${esc(x.text)}</div>${(q.choices[i] ?? []).map((label) => `<label class="opt"><input type="${x.multi ? "checkbox" : "radio"}" name="q${i}" value="${esc(label)}"> ${esc(label)}</label> `).join("")}`).join("")}<button class="primary">Answer</button>`);
+    main = form(`<div class="qs">${q.questions.map((x, i) => `<fieldset class="qb"><legend class="q">${esc(x.text)}</legend>${(q.choices[i] ?? []).map((label, j) => `<label class="opt"><input type="${x.multi ? "checkbox" : "radio"}" name="q${i}" value="${esc(label)}"><span>${esc(label)}${x.hints?.[j] ? `<small class="hint">${esc(x.hints[j])}</small>` : ""}</span></label>`).join("")}</fieldset>`).join("")}<div class="line"><span class="grow"></span><button class="primary">Answer</button></div></div>`);
   }
   const typed = q.kind !== "permission" && q.kind !== "cleanup" && one && !q.release ? form(`<input type="text" name="text" placeholder="${q.kind === "question" ? "or type an answer" : "or type what to change: it is sent back"}"><button>Send note</button>`) : "";
   return box(`${main}${typed}`);

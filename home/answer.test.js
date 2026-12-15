@@ -302,3 +302,22 @@ test("a cleanup request has no field to type in", async () => {
   const b = (await app(rq())).body;
   assert.ok(b.includes('value="kp1"')); assert.ok(!b.includes('name="text"'));
 });
+
+const Q = (questions, choices) => ({ id: "a".repeat(16), kind: "question", questions, choices, actions: null, recommended: null, card: null, tool: null, note: null, release: null });
+
+test("several questions are a column: each question a block, each choice a line with its hint, Answer last", () => {
+  const h = requestBlock(Q([{ text: "First?", multi: false, hints: ["why A", ""] }, { text: "Second?", multi: true, hints: [] }], [["A", "B"], ["C <x>"]]), "/r");
+  assert.equal(h.split('<fieldset class="qb">').length - 1, 2);
+  const at = ["First?", 'name="q0" value="A"', "why A", 'name="q0" value="B"', "Second?", 'type="checkbox" name="q1" value="C &lt;x&gt;"', '<button class="primary">Answer</button>'].map((s) => h.indexOf(s));
+  assert.ok(at.every((n) => n >= 0) && at.every((n, i) => i === 0 || n > at[i - 1]), String(at));
+  assert.ok(h.includes('<small class="hint">why A</small>'));
+  assert.equal(h.split('<small class="hint">').length - 1, 1);
+  assert.equal(h.split('<form method="post" action="/answer">').length - 1, 1);
+});
+
+test("one question keeps its buttons and shows each hint under them", () => {
+  const h = requestBlock(Q([{ text: "Go?", multi: false, hints: ["now", ""] }], [["Yes", "No"]]), "/r");
+  assert.ok(h.includes('<button class="outline" name="pick" value="Yes"'));
+  assert.ok(h.includes('<p class="hints"><b>Yes</b>: now</p>'));
+  assert.ok(!h.includes("<b>No</b>"));
+});
