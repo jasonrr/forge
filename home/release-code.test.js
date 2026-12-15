@@ -62,3 +62,11 @@ test("an ok empties the count", async () => {
   for (let i = 0; i < 4; i++) assert.equal(await check("x"), "wrong");
   assert.equal(await check("x"), "ok");
 });
+
+test("a parallel burst of wrong codes lets at most five reach exec", async () => {
+  let n = 0;
+  const exec = async () => { n++; await new Promise((r) => setTimeout(r, 5)); return { code: 1, stdout: "", stderr: "" }; };
+  const check = makeCheck(exec);
+  await Promise.all(Array.from({ length: 50 }, () => check("x")));
+  assert.ok(n <= 5);
+});
