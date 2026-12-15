@@ -251,6 +251,8 @@ test("CHAT_CSS declares each selector once, and holds no rule of an unused piece
   assert.equal(sels.length, new Set(sels).size, sels.filter((x, i) => sels.indexOf(x) !== i).join(" | "));
   for (const dead of [".diff", ".dl", ".term", ".blk", ".quota", ".bar4", ".subag", ".cap2", ".grid2"]) assert.ok(!CHAT_CSS.includes(dead), dead);
   assert.ok(CHAT_CSS.includes(".jump"));
+  assert.ok(CHAT_CSS.includes(".clog{grid-area:1/1;"), ".clog is placed in row 1 explicitly");
+  assert.ok(CHAT_CSS.includes(".compose{grid-row:2;"), ".compose is placed in row 2 explicitly");
 });
 
 test("the tab: the log scrolls in its own box, with an empty invite, the key switch and a scoped stylesheet", () => {
