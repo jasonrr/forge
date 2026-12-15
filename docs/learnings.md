@@ -1068,3 +1068,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A session that plan moved into the track's worktree stayed there after Dispatch, with its `forge.track` label set → Herdr and both Homes join an agent to a track by that label, so the session showed beside the build agent it started instead of above it; a session leaves the worktree and clears the label once another agent owns the track.
 - A skill step that moves the session ("leave the worktree") makes every later sentence that assumes where the session is wrong ("that is already so unless a launch failed") → when a step changes where the session is, search the skill for each sentence that states or assumes the place, and fix them in the same change.
+
+## design-tab-shows-picture (PR #630, 2026-12-15)
+
+- Home took the first new file under docs/decisions as the design → a folder of pictures beside the design sorts before it (- is before .), and the Design tab drew a PNG as text. The repository read now lists only the .md files directly in the folder.
