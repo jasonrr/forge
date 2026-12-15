@@ -333,7 +333,7 @@ const chatSetup = ({ relays = [RELAY], lines = [], end = false, run = () => ({ c
 const ev = (e) => JSON.stringify({ n: 1, at: 1, ...e });
 const said = (n, text) => ev({ kind: "said", q: n, text, queued: false });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const EQ = () => rq({ path: "/chat/events", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat") });
+const EQ = () => rq({ path: "/chat/events", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat&chat=ab12cd34") });
 const open = async (app, req = EQ()) => {
   const r = await app(req), out = [], closers = [];
   if (r.stream) r.stream((t, end) => out.push([t, !!end]), (fn) => closers.push(fn));
@@ -423,7 +423,7 @@ test("a piece of an id is sent at once, a quick second one is held, only the new
   c.close();
 });
 
-const CHAT = (path, body, over = {}) => rq({ method: "POST", path, form: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "chat", ...body }), ...over });
+const CHAT = (path, body, over = {}) => rq({ method: "POST", path, form: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "chat", chat: "ab12cd34", ...body }), ...over });
 const LOCATION = "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat";
 
 test("the chat routes run the relay command for the relay the server finds, and go back to the Chat tab", async () => {
@@ -458,6 +458,35 @@ test("the chat routes refuse a bad value with 400 and run nothing; an empty text
   assert.equal(r.status, 303);
   assert.equal(f.calls.filter((c) => c.cmd === "muster").length, 0);
   assert.ok((await app(GET_TRACK())).body.includes("Not sent: the message is empty"));
+});
+
+test("a tap from a page drawn for another relay in the folder runs nothing and says the chat changed (#603)", async () => {
+  for (const [path, body] of [["/chat/send", { text: "hi" }], ["/chat/stop", {}], ["/chat/unqueue", { q: "1" }], ["/chat/answer", { request: "1-1", answer: "allow" }], ["/chat/restart", {}], ["/chat/end", {}], ["/chat/end", { confirmed: "1" }]]) {
+    for (const chat of ["old00000", null]) {
+      const { f, app } = chatSetup();
+      const form = new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "chat", ...body });
+      if (chat) form.set("chat", chat);
+      const r = await app(rq({ method: "POST", path, form }));
+      assert.equal(r.status, 303, path);
+      assert.equal(f.calls.filter((c) => c.cmd === "muster").length, 0, path);
+      assert.ok((await app(GET_TRACK())).body.includes("This chat changed"), path);
+    }
+  }
+  const { app } = chatSetup();
+  const ask = await app(CHAT("/chat/end", {}));
+  assert.ok(ask.body.includes('name="chat" value="ab12cd34"'), "the confirm page keeps the id");
+});
+
+test("the event stream of a page drawn for another relay is refused, and a watch whose relay was replaced says gone (#603)", async () => {
+  const { app } = chatSetup();
+  assert.equal((await app(rq({ path: "/chat/events", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&chat=old00000") }))).status, 404);
+  assert.equal((await app(rq({ path: "/chat/events", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x") }))).status, 404);
+  const relays = [RELAY];
+  const s = chatSetup({ relays, lines: [said(1, "x")], end: true });
+  const e = await open(s.app);
+  relays.push({ ...RELAY, id: "new00000", at: 9 }); // the watch's relay is replaced while it runs
+  await wait(20);
+  assert.deepEqual(e.out.at(-1), ["event: gone\ndata: {}\n\n", true]);
 });
 
 const GET_TRACK = () => rq({ path: "/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat") });

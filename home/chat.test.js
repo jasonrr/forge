@@ -13,6 +13,7 @@ const page = ({ top = 0, height = 1000, client = 500, toasts = false, extra = {}
     append(c) { this.children.push(c); byId.set(c.id, c); sc.scrollHeight += 100; },
     remove() { byId.delete(this.id); } });
   for (const id of ["chat", "queued", "latest", "reconnecting", "said"]) byId.set(id, el(id));
+  byId.get("chat").dataset = { chat: "ab12cd34" };
   if (log) byId.set("log", Object.assign(el("log"), sc, { scrollTop: top }));
   const document = { scrollingElement: sc, querySelectorAll: () => keys, getElementById: (id) => byId.get(id) ?? null,
     createElement: () => ({ set innerHTML(h) { this.firstElementChild = el(/id="([^"]*)"/.exec(h)[1], h); } }),
@@ -29,8 +30,8 @@ const page = ({ top = 0, height = 1000, client = 500, toasts = false, extra = {}
   return { keys, byId, sc, es, send, listeners, posts, fetch, reloads, events };
 };
 
-test("it opens the stream on the page's own query", () => {
-  assert.equal(page().es.url, "/chat/events?repo=%2Fr&path=%2Fw&tab=chat");
+test("it opens the stream on the page's own query and the relay the page was drawn for", () => {
+  assert.equal(page().es.url, "/chat/events?repo=%2Fr&path=%2Fw&tab=chat&chat=ab12cd34");
 });
 
 test("a new id is appended to #chat, a known id replaces its element, empty html removes it", () => {

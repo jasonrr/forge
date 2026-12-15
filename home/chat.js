@@ -16,7 +16,9 @@ function draw({ id, html }) {
   (id.startsWith("q-") ? queued : chat).append(box.firstElementChild);
 }
 
-const events = new EventSource("/chat/events" + location.search);
+const q = new URLSearchParams(location.search);
+q.set("chat", chat.dataset.chat); // the relay this page was drawn for: a newer one in the same worktree is not this chat
+const events = new EventSource("/chat/events?" + q);
 events.addEventListener("piece", (e) => {
   reconnecting.hidden = true;
   const stay = atBottom();

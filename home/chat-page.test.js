@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { chatState, pieces, chatTab, CHAT_CSS } from "./chat-page.js";
 
-const place = { repo: "/r/forge", track: "/w/feat-x" };
+const place = { repo: "/r/forge", track: "/w/feat-x", chat: "ab12cd34" };
 const EVENTS = readFileSync(new URL("../engine/tests/contract/relay/events.jsonl", import.meta.url), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 const upd = (update, n = 1) => ({ n, at: 1, kind: "update", update });
 const chunk = (text, kind = "agent_message_chunk") => upd({ sessionUpdate: kind, content: { type: "text", text } });
@@ -89,7 +89,7 @@ test("a request is a card with an Allow form and a Deny form, and request-ended 
   assert.match(r.id, /^r-\d+$/);
   assert.deepEqual(forms(r.html), ['<form method="post" action="/chat/answer">', '<form method="post" action="/chat/answer">']);
   for (const x of ['name="repo" value="/r/forge"', 'name="track" value="/w/feat-x"', 'name="tab" value="chat"', 'name="request" value="9-1"', 'name="answer" value="allow"', 'name="answer" value="deny"']) assert.ok(r.html.includes(x), x);
-  assert.ok(!r.html.includes('name="relay"') && !r.html.includes('name="id"'));
+  assert.ok(r.html.includes('name="chat" value="ab12cd34"') && !r.html.includes('name="relay"') && !r.html.includes('name="id"')); // chat: only a check against the server's own find (#603)
   assert.ok(!r.html.includes("chipi d"));
   for (const t of [{ title: "rm x" }, { title: "git push -f" }, { title: "git reset --hard" }, { title: "x", kind: "delete" }]) assert.ok(pieces(s, ev(t, "9-2"), place)[0].html.includes("chipi d"), t.title);
   for (const [how, words] of [["allowed", "Allowed"], ["denied", "Denied"], ["elsewhere", "Answered elsewhere"]]) {
@@ -189,9 +189,10 @@ test("the tab: send form, empty chat, script tag, noscript, End session, and a r
   const relay = { id: "ab12cd34", state: "idle", why: null, kind: "claude", cwd: "/w/feat-x" };
   const h = chatTab({ place, relay });
   assert.ok(h.includes('<form method="post" action="/chat/send">') && h.includes('<textarea name="text"'));
-  assert.ok(h.includes('<div id="chat" class="chat"></div>') && h.includes('<script src="/chat.js" defer></script>'));
+  assert.ok(h.includes('<div id="chat" class="chat" data-chat="ab12cd34"></div>') && h.includes('<script src="/chat.js" defer></script>'));
   assert.ok(h.includes("<noscript>") && h.includes("The chat needs the page's script."));
-  assert.ok(h.includes('action="/chat/end"') && !h.includes("ab12cd34"));
+  assert.ok(h.includes('action="/chat/end"') && h.includes('data-chat="ab12cd34"'));
+  for (const f of h.split("<form").slice(1)) assert.ok(f.includes('name="chat" value="ab12cd34"'), "every form carries the relay it was drawn for (#603)");
   assert.ok(!/<script(?![^>]*src=)/.test(h) && !/\son\w+=/.test(h));
   assert.ok(!h.includes("/chat/restart"));
   const g = chatTab({ place, relay: { ...relay, state: "gone", why: "it exited" } });
@@ -257,7 +258,7 @@ test("CHAT_CSS declares each selector once, and holds no rule of an unused piece
 
 test("the tab: the log scrolls in its own box, with an empty invite, the key switch and a scoped stylesheet", () => {
   const h = chatTab({ place, relay: { id: "a", state: "idle", why: null, kind: "claude", cwd: "/w" } });
-  assert.ok(h.includes('<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>No message yet</h3><p>Tell claude what to do on this track.</p></div><div id="chat" class="chat"></div></div>'));
+  assert.ok(h.includes('<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>No message yet</h3><p>Tell claude what to do on this track.</p></div><div id="chat" class="chat" data-chat="a"></div></div>'));
   assert.ok(h.includes('<button type="button" class="keys" id="keys" data-send-toggle title="Change the key that sends"><span data-k="enter"><kbd>Enter</kbd> sends</span><span data-k="mod" hidden>'), "one toggle, one choice shown");
   assert.ok(h.includes("<kbd>Shift</kbd> <kbd>Enter</kbd> new line") && !h.includes("Enter sends</button>"));
   assert.ok(/<div class="keyrow">.*<span class="mono" id="meta">claude<\/span><button class="round" title="Send">/s.test(h), "hint left, agent and send right in one row");
