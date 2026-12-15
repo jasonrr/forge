@@ -1,4 +1,5 @@
 """Tests for install.py: plain asserts, standard library only. Run: python3 scripts/install.test.py"""
+import ast
 import contextlib
 import importlib.util
 import io
@@ -615,11 +616,11 @@ def main_runs_the_last_check():
     assert code == 0 and "x: gh failed" in out, out
 
 
-def home_plist(*args):
+def home_plist(*args, node="/h/.local/bin/node"):
     """The plist text scripts/install-home.sh writes, one <string> per line."""
     lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<plist version="1.0"><dict>',
              "<key>Label</key><string>com.forge.home</string>", "<key>ProgramArguments</key><array>"]
-    lines += ["<string>%s</string>" % arg for arg in ("/h/.local/bin/node", "/repo/home/server.js") + args]
+    lines += ["<string>%s</string>" % arg for arg in (node, "/repo/home/server.js") + args]
     lines += ["</array>", "<key>EnvironmentVariables</key><dict>", "<key>PATH</key><string>/a:/b</string>",
               "</dict>", "<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>", "</dict></plist>"]
     return "\n".join(lines) + "\n"
@@ -731,6 +732,247 @@ def main_with_tailnet_cannot():
 @test
 def srt_part():
     assert find("srt").check(Fake(bins=("srt",)), {}) == ("done", "srt, for Sandboxed runs")
+
+
+ORCA_BIN = "/Applications/Orca.app/Contents/Resources/bin/orca"
+ORCA_DMG = "https://github.com/stablyai/orca/releases/latest/download/orca-macos-arm64.dmg"
+HERDR_APP_INSTALL = "https://releases.herdr.dev/app/install.sh"
+SCRIPTS = {
+    "https://claude.ai/install.sh": (("claude",), {}),
+    "https://chatgpt.com/codex/install.sh": (("codex",), {}),
+    "https://pi.dev/install.sh": (("pi",), {}),
+    "https://omp.sh/install": (("omp",), {}),
+    "https://herdr.dev/install.sh": (("herdr",), {("herdr", "--version"): (0, "herdr 0.9.5")}),
+    HERDR_APP_INSTALL: (("hc", "herdr-app"), {("hc", "--version"): (0, "hc 0.1.23")}),
+    "https://terminal-browser.sh/install": (("terminal-browser",), {}),
+}
+CLAUDE_FORGE = "  ❯ forge@forge\n    Version: e83191e6aaaa\n\n"
+OMP_SIGNED_IN = '{"credentials": [{"provider": "x"}]}'
+SIGNED_IN = {("gh", "auth", "status"): (0, ""), ("claude", "auth", "status"): (0, ""),
+             ("codex", "login", "status"): (0, ""), ("omp", "auth", "export"): (0, OMP_SIGNED_IN)}
+PI_AUTH, PI_SETTINGS = "/h/.pi/agent/auth.json", "/h/.pi/agent/settings.json"
+PI_PLUGIN = '{"packages": ["git:github.com/jasonrr/forge"]}'
+MODS = {"/h/.config/herdr-app/mods/" + mod: "/repo/herdr/mods/" + mod for mod in ("forge", "forge-show")}
+NO_SETTINGS = "muster: no settings file"
+ORCA_SERVICE = "/h/Library/LaunchAgents/com.stablyai.orca.serve.plist"
+CODEX_FORGE, OMP_FORGE = "forge@forge  installed, enabled\n", '{"marketplace": [{"id": "forge@forge"}]}'
+
+
+def sets(runs=None, files=None, links=None, bins=()):
+    """An effect that puts these runs, files, links and commands on the fake."""
+    def effect(fake, argv):
+        fake.runs.update(runs or {})
+        fake.files.update(files or {})
+        fake.links.update(links or {})
+        fake.bins.update(bins)
+    return effect
+
+
+def ran_script(fake, argv):
+    """What the install script just fetched puts on the machine."""
+    bins, runs = SCRIPTS[fake.fetched]
+    sets(runs=runs, bins=bins)(fake, argv)
+
+
+def signed(status):
+    """The effect of a sign-in: its own status command now reads as signed in."""
+    return sets(runs={status: SIGNED_IN[status]})
+
+
+def home_installed(fake, argv):
+    """install-home.sh's plist, with the port, multiplexer and login it was given, loaded."""
+    args = list(argv)
+    given = [args[args.index(flag) + 1] if flag in args else None for flag in ("--port", "--multiplexer", "--allow")]
+    extra = ("--port", given[0] or "8801")
+    for flag, value in zip(("--multiplexer", "--allow"), given[1:]):
+        extra += (flag, install.escaped(value)) if value else ()
+    fake.files[HOME_PLIST] = home_plist(*extra, node="/bin/node")
+    fake.runs[("launchctl", "print", "gui/501/com.forge.home")] = (0, "")
+
+
+def booted(fake, argv):
+    """launchctl bootstrap: the plist's label now prints."""
+    fake.runs[("launchctl", "print", "gui/501/" + Path(argv[-1]).name[:-len(".plist")])] = (0, "")
+
+
+def npm_installed(fake, argv):
+    """npm i -g: the package now shows in npm ls -g."""
+    fake.runs[("npm", "ls", "-g")] = (0, fake.runs[("npm", "ls", "-g")][1] + argv[-1] + "\n")
+
+
+def effects_for(fake, multiplexer, agent):
+    """Fill fake.effects and fake.runs so each command the script runs changes the fake as the real one would."""
+    fake.ok(("mkdir",), ("rm",), ("tar",), ("mv",), ("unzip",), ("hdiutil",), ("git", "clone"),
+            ("launchctl", "bootout"), ("/h/.local/share/forge/fzf/install",))
+    node, gh = "node-v26.15.0-darwin-arm64.tar.gz", "gh_2.107.0_macOS_arm64.zip"
+    fake.runs.update({("curl", "-sI"): (0, "https://github.com/cli/cli/releases/tag/v2.107.0"),
+                      ("npm", "prefix", "-g"): (0, "/h/.local/share/forge/node\n"), ("uv", "tool", "dir"): (0, "/t\n"),
+                      ("node", "--version"): (0, "v26.15.0"), ("npm", "ls", "-g"): (0, ""),
+                      ("git", "ls-remote"): (0, "e83191e6aaaa" + "0" * 28 + "\trefs/heads/production\n")})
+    fake.files.update({"/tmp/t/index.json": NODE_INDEX, "/tmp/t/SHASUMS256.txt": "ab" * 32 + "  " + node,
+                       "/tmp/t/gh_2.107.0_checksums.txt": "ab" * 32 + "  " + gh + "\n"})
+    fake.sums.update({"/tmp/t/" + node: "ab" * 32, "/tmp/t/" + gh: "ab" * 32})
+    settings = 'multiplexer = "%s"\nagent_kind = "%s"\n' % (multiplexer, agent)
+    claude_forge = sets(runs={("claude", "plugin", "list"): (0, CLAUDE_FORGE)})
+    effects = {
+        ("sh", "/tmp/t/install.sh"): ran_script,
+        ("gh", "auth", "login"): signed(("gh", "auth", "status")),
+        ("claude", "auth", "login"): signed(("claude", "auth", "status")),
+        ("codex", "login"): signed(("codex", "login", "status")),
+        ("omp", "login"): signed(("omp", "auth", "export")),
+        ("pi", "auth", "login"): sets(files={PI_AUTH: '{"x": {}}'}),
+        ("claude", "plugin", "install"): claude_forge,
+        ("claude", "plugin", "update"): claude_forge,
+        ("codex", "plugin", "add"): sets(runs={("codex", "plugin", "list"): (0, CODEX_FORGE)}),
+        ("omp", "plugin", "install"): sets(runs={("omp", "plugin", "list"): (0, OMP_FORGE)}),
+        ("pi", "install"): sets(files={PI_SETTINGS: PI_PLUGIN}),
+        ("cp", "-R"): sets(files={ORCA_BIN: ""}),
+        (ORCA_BIN, "serve", "service", "install"): sets(files={ORCA_SERVICE: ""}),
+        ("bash", "/repo/scripts/install-herdr-mod.sh"): sets(links=MODS),
+        ("uv", "tool", "install"): sets(bins=("muster",), runs={
+            PROMPTS_RUN: (0, "/repo/engine/prompts\n"), ("muster", "tick", "--dry-run"): (2, NO_SETTINGS)}),
+        ("muster", "configure"): sets(files={"/h/.muster/config.toml": settings},
+                                      runs={("muster", "tick", "--dry-run"): (0, "")}),
+        ("launchctl", "bootstrap"): booted,
+        ("bash", "/repo/scripts/install-home.sh"): home_installed,
+        ("npm", "i", "-g"): npm_installed,
+        ("tailscale", "serve", "--bg"): sets(runs={
+            ("tailscale", "serve", "status"): (0, "https://m.example.ts.net:8802 (tailnet only)\n")}),
+    }
+    fake.effects.update(effects)
+    fake.runs.update({prefix: (0, "") for prefix in effects if prefix not in fake.runs})
+
+
+@contextlib.contextmanager
+def no_pause():
+    """Replace install.pause with a function that does nothing, for the block."""
+    saved = install.pause
+    install.pause = lambda seconds: None
+    try:
+        yield
+    finally:
+        install.pause = saved
+
+
+def whole(m, ask, argv=()):
+    """main on m with ask, pausing nowhere: (exit code, what it printed)."""
+    with no_pause():
+        return printed(lambda: install.main(list(argv), ask, m))
+
+
+BARE_ANSWERS = (["claude", "omp"], ["herdr-core", "orca"], "herdr-core", True, True)
+
+
+def bare_machine():
+    """A Mac with only git, curl, uv, tar, unzip and tailscale, whose commands do what they say."""
+    m = Fake(bins=("git", "curl", "uv", "tar", "unzip", "tailscale"))
+    effects_for(m, "herdr-core", "claude")
+    return m
+
+
+def first(m, kind, *prefix):
+    """The index in m.calls of the first call of this kind: a fetch by its URL, a run or hand by an argv prefix."""
+    for i, (k, what) in enumerate(m.calls):
+        if k == kind and (what == prefix[0] if kind == "fetch" else what[:len(prefix)] == prefix):
+            return i
+    raise AssertionError("no %s %r in %r" % (kind, prefix, m.calls))
+
+
+@test
+def whole_bare_machine():
+    m = bare_machine()
+    code, out = whole(m, Script(*BARE_ANSWERS + (True, "me@example.com")))
+    assert code == 0, out
+    assert out.splitlines()[-1] == "Forge is fully running. Restart Claude Code, or run /reload-plugins.", out
+    order = [("fetch", "https://nodejs.org/dist/index.json"), ("run", "curl", "-sI"), ("hand", "gh", "auth", "login"),
+             ("fetch", "https://claude.ai/install.sh"), ("hand", "claude", "auth", "login"),
+             ("run", "claude", "plugin", "install"), ("fetch", "https://omp.sh/install"), ("fetch", ORCA_DMG),
+             ("run", ORCA_BIN, "serve", "service", "install"), ("fetch", HERDR_APP_INSTALL),
+             ("run", "bash", "/repo/scripts/install-herdr-mod.sh"), ("run", "uv", "tool", "install"),
+             ("hand", "muster", "configure"), ("run", "launchctl", "bootstrap"),
+             ("run", "bash", "/repo/scripts/install-home.sh"),
+             ("run", "npm", "i", "-g", "@agentclientprotocol/claude-agent-acp@0.117.1"),
+             ("run", "tailscale", "serve", "--bg"), ("run", "npm", "i", "-g", "@anthropic-ai/sandbox-runtime@0.0.83")]
+    found = [first(m, *step) for step in order]
+    assert found == sorted(found), list(zip(order, found))
+    words = [w for _, what in m.calls for w in ((what,) if isinstance(what, str) else what)]
+    assert not [w for w in words if "codex" in w or "pi-acp" in w or "herdr.dev/install.sh" in w], words
+
+
+def design_mac():
+    """The Mac of the design (2026-12-14): everything but muster, its settings and timers, the adapters, srt
+    and the tailnet share; Claude Code's plugin is old; web Home opens agents on the relay."""
+    m = Fake(bins=("git", "curl", "uv", "tar", "unzip", "tailscale", "node", "npm", "npx", "gh", "claude", "codex",
+                   "pi", "omp", "herdr", "hc", "herdr-app", "terminal-browser", "fzf"),
+             files={ORCA_BIN: "", ORCA_SERVICE: "", PI_AUTH: '{"x": {}}', PI_SETTINGS: PI_PLUGIN,
+                    HOME_PLIST: home_plist("--port", "8801", "--multiplexer", "relay", "--allow", "me@example.com")},
+             links=MODS)
+    effects_for(m, "herdr-core", "claude")
+    m.runs.update(SIGNED_IN)
+    m.runs.update({("herdr", "--version"): (0, "herdr 0.9.5"), ("hc", "--version"): (0, "hc 0.1.23"),
+                   ("claude", "plugin", "list"): (0, CLAUDE_FORGE.replace("e83191e6aaaa", "5b2c7ddcdbc9")),
+                   ("codex", "plugin", "list"): (0, CODEX_FORGE), ("omp", "plugin", "list"): (0, OMP_FORGE),
+                   ("launchctl", "print", "gui/501/com.forge.home"): (0, ""),
+                   ("tailscale", "serve", "status"): (0, "No serve config\n")})
+    return m
+
+
+@test
+def whole_design_mac():
+    m = design_mac()
+    a = {"agents": ["claude", "codex"], "multiplexers": ["herdr-core"], "starts": "herdr-core", "home": True,
+         "sandboxed": False}
+    rows = install.listing(m, a)
+    left = [(state, detail) for _, state, detail in rows if state != "done"]
+    want = ["Forge plugin in Claude Code", "muster command", "muster settings", "Timers",
+            "Relay adapter: claude-agent-acp", "Relay adapter: codex-acp", "Web Home on the tailnet"]
+    assert len(left) == len(want) and all(d.startswith(w) for (_, d), w in zip(left, want)), left
+    assert left[0][0] == "old", left
+    home = [detail for part, state, detail in rows if part.key == "home" and state == "done"]
+    assert home and home[0].endswith("opens agents on the relay)"), rows
+    ask = Script(["claude", "codex"], ["herdr-core"], True, False, False)
+    code, out = whole(m, ask)
+    assert code == 0, out
+    assert [q for q in ask.asked if q.startswith("Do these")] == ["Do these 7 things now?"], ask.asked
+
+
+@test
+def whole_complete_machine():
+    m = bare_machine()
+    whole(m, Script(*BARE_ANSWERS + (True, "me@example.com")))
+    m.calls = []
+    ask = Script(*BARE_ANSWERS)
+    code, out = whole(m, ask)
+    assert code == 0 and "Forge is fully running." in out, out
+    assert not [q for q in ask.asked if q.startswith("Do these")], ask.asked
+    assert calls_of(m, "hand") == [], m.calls
+    assert whole(m, Script(), ["--check"])[0] == 0
+    ask = Script()
+    assert whole(bare_machine(), ask, ["--check"])[0] == 1
+    assert ask.asked == [], ask.asked
+
+
+@test
+def whole_failure_does_not_stop_the_rest():
+    m = bare_machine()
+    m.broken.add(ORCA_DMG)
+    code, out = whole(m, Script(*BARE_ANSWERS + (True, "me@example.com")))
+    assert code == 1, out
+    assert "Install Orca ... failed" in out and "Install Orca's service ... skipped: needs Install Orca" in out, out
+    assert calls_of(m, "run", "uv", "tool", "install"), m.calls
+
+
+@test
+def versions_held_to_the_manual_and_the_relay():
+    here = Path(__file__).resolve().parent
+    manual = (here / "../docs/muster/setup.md").read_text()
+    for package, pinned, _ in install.ADAPTERS.values():
+        assert "npm i -g %s@%s" % (package, pinned) in manual, package
+    assert "npm install -g %s@%s" % install.SRT[:2] in manual, install.SRT
+    line = next(line for line in (here / "../engine/muster/relay.py").read_text().splitlines()
+                if line.startswith("PINNED = "))
+    pinned = ast.literal_eval(line[len("PINNED = "):])
+    assert pinned == {command: v for _, v, command in install.ADAPTERS.values()}, pinned
 
 
 if __name__ == "__main__":
