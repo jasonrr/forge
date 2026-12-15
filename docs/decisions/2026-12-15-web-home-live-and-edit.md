@@ -50,3 +50,4 @@ Records followed: `2026-12-06-web-home.md` (the lock, the loader core), `2026-12
 
 ## Deviations
 - T1 commit 49f6dae7 — deviation: the merge-file exit check also refuses a code that is not an integer (native Home's `r.code >= 0` let a null code through); one extra test for the file changing again during the merge — not fixed: none
+- T2 commit 358e812c — deviation: none (the AGENTS.md exception clause keeps its words "except the one that resolves a save conflict", now naming `saveDoc`) — not fixed: none
