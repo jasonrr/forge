@@ -1041,3 +1041,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - `end` waited for the pid to go and the relay was the server's own child → the ended child stayed a zombie, the wait ran out and the registry file stayed (10 of 10); a wait on a child's end polls the child, or waits on a file the child removes last.
 - a fix gave the page a rule for `event: gone` and the server sent `gone` whenever its watch command ended → a restart of `muster serve` closed every chat for good; an end event that stops a reader is sent only after the sender has checked the thing is really gone.
 - three reviewers in their own terminals found four p1 that ten per-task reviews had passed, each in the join between tasks (the relay's options and the chat's buttons, a restart and the registry, a load's replay and the chat's pieces) → per-task review does not replace the branch review; a plan lists the joins it wants probed.
+
+## muster: relay-folder-is-the-worktree (PR #612, 2026-12-14)
+
+- `git rev-parse --is-inside-work-tree` exits 0 inside `.git` and prints `false` → a check on its exit code alone lets a folder through that has no toplevel; read its output.
+- A session that itself runs on a relay has `MUSTER_RELAY` set → `muster relay answer` refuses it, and `test_the_answer_command_sends_a_choice_or_a_boolean` fails there; run the engine suite with `env -u MUSTER_RELAY -u MUSTER_PANE`.
