@@ -1011,6 +1011,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A general fix ("the branch holds it, so it is released") broke two tests that keep the opposite on purpose → read the tests and the manual of a shared function before a rule is added to it.
 - `gh pr view` can print a hint on stderr, and a shell tool that merges stderr into stdout put that hint into the pull request body → read the body with `2>/dev/null` before it is written back.
 
+## codex-hooks-modules (PR #608, 2026-12-14)
+
+- a key that only Claude Code reads (`modules`) was put in `hooks/hooks.json`, the file Codex reads too → Codex refused the whole file (it knows only `description` and `hooks`), so no forge hook ran in Codex from 2026-11-21, and nothing failed: `codex exec` printed one warning line and the ACP adapter showed nothing. A file two harnesses parse holds only what both know, and a change to it is checked in each harness, not only in the one it was made for. `hooks/list` of `codex app-server` lists what Codex loaded, with no model call.
+- the first text of this bullet said the warning showed "only" in `hooks/list`, from the one probe that had been run → two reviewers ran `codex exec` and saw it there too; a sentence with "only" or "never" in a record needs the probe that looked elsewhere.
+
 ## full-access-release-faults (PR #594, 2026-12-14)
 
 - A guard that asks "is there another run" through `track.records()` does not see a run whose retirement is finished → name in the plan whether an archived run counts, and test the guard with the other run archived first (issue #595).
