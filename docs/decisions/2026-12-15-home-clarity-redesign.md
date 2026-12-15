@@ -56,3 +56,4 @@ None. Jason approved the design from the pictures on 2026-12-15.
 - T2 commit e8544d06 — deviation: in-flight checks count toward the five-wrong lock (review p2: a parallel burst passed it); no exact 15-minute boundary assertion — not fixed: none
 - T3 commit ff3184ac — deviation: none (cases a-i folded into one load test; an unknown verdict falls back to the failed text) — not fixed: none
 - T4 commit 604e3227 — deviation: none — not fixed: none
+- T5 commit f33850a2 — deviation: trackState takes a tasks option (planTasks) for plan.current; since calls age(sec, now) in ms; a plan shows counts when progress.total > 0 too; backlogCells.age keeps main.js ago() words — not fixed: none
