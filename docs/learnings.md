@@ -1053,3 +1053,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## install-script (PR #621, 2026-12-15)
 
 - A check that parses a command's JSON through a run that joins stdout and stderr (`Machine.run`) fails when the tool also writes to stderr (`omp auth export` does, ~17 KB) → parse only the leading JSON value, and prove each JSON check once against the real command with `--check`.
+- A plan's general rule ("an installed web Home keeps its multiplexer") and the same plan's act and test for that part (`--multiplexer` from the answers) disagreed → when a plan settles a rule, check every task that touches it says the same, and write the test from the rule.
