@@ -5,9 +5,10 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { askKey, chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, rowAction, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, pausable, draftStep, backlogCells, BACKLOG_FILTERS, backlogPass } from "./model.js";
+import { askKey, chip, lead, kind, planTasks, tracks, trackState, tabStep, EMPTY, agentsOn, takenIssues, isAgentIssue, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, rowAction, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, pausable, draftStep, backlogCells, BACKLOG_FILTERS, backlogPass } from "./model.js";
 import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
-import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
+import { RAIL } from "./design.js";
+import { RADIUS, TEXT, tokens, Tone, Segments, toneColor, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
 const TAPS = "forge.taps", TAP_MS = 60000, START_MS = 300000; // shared(): what starts an agent (startOnce's key) -> until when a tap on the same thing starts nothing: TAP_MS after the start, and at most START_MS while it runs
 const BACKLOG = [980, 720]; // the Backlog window, px wide and high
@@ -827,9 +828,10 @@ export default class Forge extends View {
         if (k === "pr" && tr.pr) this.fetchPrBody(cx, tr.pr.number);
         cx.notify();
       });
+    const emptyTab = (key) => v_flex().p(12).gap(4).child(div().font_semibold().child(EMPTY.tab[key][0])).child(div().text_color(t.muted).child(EMPTY.tab[key][1])).when(tabStep(tr, key, act.step), (e) => e.child(nextButton(`mk-${key}`))); // the button only where the track's next step is an agent that writes this tab
     const doc = (key) => {
       const d = this.docs[key];
-      if (!tr[key]) return v_flex().p(12).gap(8).child(div().text_color(t.dim).child(`no ${key} on this branch yet`)).when(!live && act.step.kind !== "remove", (e) => e.child(nextButton(`mk-${key}`))); // the track's next step, as under NEXT STEP; a removal does not belong in an empty doc
+      if (!tr[key]) return emptyTab(key);
       if (!d) return this.empty(t, "loading…");
       if (d.text === null) return this.empty(t, `can't read ${d.rel}: ${d.err}`);
       if (this.editing) return Editor.new(this.editor).flex_1().min_h(0);
@@ -847,7 +849,7 @@ export default class Forge extends View {
           .child(div().flex_1().min_w(0).truncate().text_color(k.done ? t.muted : t.foreground).child(k.title)))))
         .child(body);
     };
-    const prTab = () => !tr.pr ? this.empty(t, "no PR yet — the build opens a draft PR as its first step")
+    const prTab = () => !tr.pr ? emptyTab("pr")
       : v_flex().flex_1().min_h(0).px(16).py(12).gap(8)
         .child(h_flex().gap(8).items_center().child(div().font_semibold().flex_1().min_w(0).truncate().child(tr.pr.title)).child(div().text_size(11).text_color(t.muted).child(tr.merged ? "merged" : tr.pr.state.toLowerCase())).child(this.link(t, "prgh", "Open on GitHub", tr.pr.url)))
         .when(this.prBody?.n === tr.pr.number && this.prBody.failed, (e) => e.child(div().text_size(11).text_color(t.muted).child("couldn't load the full description")))
@@ -858,23 +860,34 @@ export default class Forge extends View {
         .child(MONO(div()).text_size(11).text_color(t.muted).child(`#${n}`))
         .child(div().flex_1().min_w(0).truncate().text_color(i?.state === "CLOSED" || !i || i.failed ? t.dim : t.foreground).child(!i ? "loading…" : i.failed ? "couldn't load" : i.title))
         .child(this.link(t, `ligh-${n}`, "Open on GitHub", i?.url ?? `${gh}/issues/${n}`));
-    }) : [this.empty(t, "no linked issues")]);
+    }) : [emptyTab("issues")]);
     if (this.ask.open === "rail") this.syncAsk(tr);
     const said = this.ask.said?.card === tr.run?.card ? this.ask.said : null, railReqs = this.ask.open === "rail" ? tr.requests : []; // another run's line never shows in this pane
     const slim = this.narrow(720); // below this the rail goes: reason + Next move under the header
-    const rail = v_flex().id("rail").w(220).flex_none().overflow_y_scroll().p(12).gap(14).border_l(1).border_color(t.border).text_size(12)
-      .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("WAITING ON")).child(div().text_color(tr.group === "needs" ? t.blocked : t.foreground).child(tr.reason)))
-      .when(tr.requests.length || said, (el) => el.child(v_flex().gap(4)
-        .child(div().text_size(10.5).font_semibold().text_color(t.muted).child("REQUESTS"))
-        .child(h_flex().child(Button("rail-ask", { label: tr.requests.length ? "Answer" : "Close", size: "sm", onClick: (_e, cx) => this.toggleAsk("rail", tr.requests, this.on, cx) })))
-        .children(said && !railReqs.some((q) => q.id === said.id) ? [this.askSaid()] : []) // its request is gone or not drawn: the line stays under the button
-        .children(railReqs.flatMap((q) => [this.requestBlock(q, this.on), ...(q.id === said?.id ? [this.askSaid()] : [])]))))
-      .when(nx, (el) => el.child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("NEXT STEP")).child(nextButton("rnx"))))
-      .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("AGENTS ON THIS TRACK"))
-        .children(tr.agents.length ? tr.agents.map((a) => h_flex().id(`ag-${a.address}`).gap(6).items_center().cursor_pointer().hover((e) => e.text_color(t.accent)).on_click(() => run("agent.focus", { terminal: a.address }))
-          .child(div().w(7).h(7).rounded(4).bg(t[a.status] ?? t.idle)).child(MONO(div()).child(a.address)).child(div().text_color(t.muted).child(a.status))) : [div().text_color(t.dim).child("none")]))
-      .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("ACTIVITY"))
-        .children(this.log.length ? this.log.map(([h, s, when]) => v_flex().min_w(0).child(div().truncate().child(s)).child(MONO(div()).text_size(10.5).text_color(t.dim).child(`${h} · ${when}`))) : [div().text_color(t.dim).child("no commits yet")]));
+    const k = tokens(), label = (text) => div().text_size(TEXT.sm).text_color(k.mutedFg).child(text);
+    const log = this.log ? this.log.map(([hash, subject, when]) => ({ hash, subject, when })) : null; // [hash, subject, when] rows, or not read yet
+    const st = trackState(tr, { log, step: act.step }), ck = st.pr.checks;
+    const section = (title, ...kids) => v_flex().gap(4).min_w(0).child(label(title)).children(kids);
+    const note = (text, c = k.mutedFg) => div().min_w(0).text_size(TEXT.sm).text_color(c).child(text);
+    const rail = v_flex().id("rail").w(RAIL.native).flex_none().overflow_y_scroll().p(12).gap(14).border_l(1).border_color(t.border).text_size(TEXT.base)
+      .child(v_flex().gap(6).min_w(0).child(Tone(st.tone, st.label))
+        .child(div().min_w(0).font_semibold().child(st.headline)).child(div().min_w(0).text_color(k.mutedFg).child(st.text))
+        .when(st.since, (el) => el.child(note(st.since, k.dim)))
+        .when(tr.requests.length || said, (el) => el.child(v_flex().gap(4)
+          .child(h_flex().child(Button("rail-ask", { label: tr.requests.length ? "Answer" : "Close", size: "sm", onClick: (_e, cx) => this.toggleAsk("rail", tr.requests, this.on, cx) })))
+          .children(said && !railReqs.some((q) => q.id === said.id) ? [this.askSaid()] : []) // its request is gone or not drawn: the line stays under the button
+          .children(railReqs.flatMap((q) => [this.requestBlock(q, this.on), ...(q.id === said?.id ? [this.askSaid()] : [])]))))
+        .when(nx, (el) => el.child(nextButton("rnx"))))
+      .child(section("Plan", ...(st.plan.empty ? [note(st.plan.empty)] : [note(st.plan.total ? `${st.plan.done} of ${st.plan.total} tasks` : "Plan written", k.foreground), Segments(st.plan.done, st.plan.total), ...(st.plan.current ? [note(st.plan.current)] : [])])))
+      .child(section("Pull request", ...(st.pr.empty ? [note(st.pr.empty)] : [
+        note(`#${st.pr.number} · ${st.pr.state}${st.pr.ahead ? ` · ${st.pr.ahead} ahead` : ""}`, k.foreground),
+        ...(ck ? [h_flex().gap(8).flex_wrap().children([ck.failed ? note(`${ck.failed} failed`, k.destructive) : null, ck.running ? note(`${ck.running} running`, k.info) : null, ck.passed ? note(`${ck.passed} passed`, k.success) : null].filter(Boolean))] : []),
+        ...(st.pr.review ? [note(st.pr.review)] : [])])))
+      .child(section("Agents", ...(st.agents.length ? st.agents.map((a) => h_flex().id(`ag-${a.address}`).gap(6).items_center().min_w(0).cursor_pointer().hover((e) => e.text_color(t.accent)).on_click(() => run("agent.focus", { terminal: a.address }))
+        .child(div().w(7).h(7).flex_none().rounded(4).bg(toneColor(a.tone))).child(MONO(div()).min_w(0).truncate().child(a.address)).child(note(a.status))) : [note(st.emptyAgents)])))
+      .child(section("Latest commit", ...(st.commit.empty ? [note(st.commit.empty)] : [
+        div().min_w(0).truncate().child(st.commit.subject), MONO(div()).min_w(0).truncate().text_size(TEXT.xs).text_color(k.dim).child(`${st.commit.hash} · ${st.commit.when}`),
+        ...(st.commit.more ? [note(`All ${st.commit.more + 1} commits`)] : [])])));
     const canEdit = !this.on && (this.tab === "design" || this.tab === "plan") && this.docs[this.tab]?.text != null;
     return v_flex().id("root").size_full().bg(t.surface).text_size(13).text_color(t.foreground).on_size_change(this.onSize)
       .child(h_flex().px(12).py(8).gap(8).items_center().flex_wrap().border_b(1).border_color(t.border)
@@ -886,8 +899,7 @@ export default class Forge extends View {
           .child(div().px(6).py(1).rounded(9).text_size(10.5).bg(alpha(color, "22")).text_color(color).child(chip(tr)))
           .when(pausable(tr), (e) => e.child(this.button(t, "pause", "Pause → issue", (cx) => this.pause(tr, cx))).children(this.agentMenu("m-pause", { on: this.on, track: tr }, (cx, a) => this.pause(tr, cx, a))))))
       .when(slim, (el) => el.child(h_flex().px(12).py(6).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
-        .child(div().text_size(10.5).font_semibold().text_color(t.muted).flex_none().child("WAITING ON"))
-        .child(div().flex_1().min_w(0).truncate().text_color(tr.group === "needs" ? t.blocked : t.foreground).child(tr.reason))
+        .child(Tone(st.tone, st.label)).child(div().flex_1().min_w(0).truncate().font_semibold().child(st.headline))
         .when(nx, (e) => e.child(nextButton("rnx").flex_none()))))
       .child(h_flex().flex_1().min_h(0).items_stretch()
         .child(v_flex().flex_1().min_w(0)

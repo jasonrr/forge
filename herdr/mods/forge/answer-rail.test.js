@@ -2,6 +2,7 @@
 // Design: docs/decisions/2026-12-11-home-answer-block-follows-its-request.md.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { EMPTY } from "./model.js";
 import { herdr, cx, runRow, question, find, view, walk, drawing, FIELD, actions } from "./fake-herdr.js";
 
 const LINE = "PRINTED LINE";
@@ -36,4 +37,42 @@ test("the rail: another run's line does not show in this pane", () => {
   const v = rail(); v.h.ask.said = { id: "q9", card: "t_OTHER", text: LINE, bad: false };
   const d = v.draw();
   assert.ok(!d.includes(LINE)); assert.ok(!d.includes("REQUESTS"));
+});
+
+// The pane the rail test draws with the real button and next step; trOver and hOver change the track and the view.
+function pane(trOver = {}, hOver = {}) {
+  const tr = { slug: "x", branch: "fix/x", path: "/w/x", group: "needs", reason: "waits", design: null, plan: null, pr: null, merged: false, issues: [], agents: [], requests: [], run: null, ...trOver };
+  const h = view({ core: actions(() => ({ runs: [], requests: [] })), tab: "design", docs: {}, issueInfo: {}, log: [], data: { worktrees: [], drafts: [] }, base: "origin/main", track: () => tr, ...hOver });
+  const el = drawing(() => h.renderDetail(cx));
+  return { strings: walk(el), el };
+}
+const after = (s, from) => s.slice(s.indexOf(from));
+const inOrder = (s, words) => words.reduce((at, w) => { const i = s.indexOf(w, at); assert.ok(i >= at, `${w} is missing or out of order`); return i + 1; }, 0);
+
+test("the pane: the state, then plan, pull request, agents and latest commit", () => {
+  const ask = { ...question("q1", "t_1"), backend: "files" };
+  const { strings } = pane({ requests: [ask], run: { ...runRow("t_1"), backend: "files" } });
+  inOrder(after(strings, "Your move"), ["Your move", "Answer the request", "waits", "Plan", "Pull request", "Agents", "Latest commit"]);
+});
+test("the pane: a track with nothing yet says so in each section", () => {
+  const { strings } = pane();
+  for (const w of [EMPTY.plan, EMPTY.pr, "No agent is on this track.", EMPTY.commit]) assert.ok(strings.includes(w), w);
+});
+test("the pane: a failed check is named", () => {
+  const pr = { number: 7, isDraft: false, state: "OPEN", title: "t", body: "", url: "u", checks: { passed: 3, failed: 1, running: 0 } };
+  assert.ok(pane({ pr }).strings.includes("1 failed"));
+});
+test("the pane: the old section words are gone", () => {
+  const { strings } = pane({ agents: [{ address: "t1", status: "working" }] }, { log: [["abc", "a subject", "1h ago"]] });
+  for (const w of ["WAITING ON", "NEXT STEP", "AGENTS ON THIS TRACK", "ACTIVITY"]) assert.ok(!strings.includes(w), w);
+});
+test("the pane: an empty design tab with an agent step has the button, an empty pr tab has none", () => {
+  const d = pane();
+  assert.ok(find(d.el, "mk-design")); assert.ok(d.strings.includes(EMPTY.tab.design[0])); assert.ok(d.strings.includes(EMPTY.tab.design[1]));
+  const p = pane({}, { tab: "pr" });
+  assert.equal(find(p.el, "mk-pr"), undefined); assert.ok(p.strings.includes(EMPTY.tab.pr[0])); assert.ok(p.strings.includes(EMPTY.tab.pr[1]));
+});
+test("the pane: the latest commit and the count of all of them", () => {
+  const { strings } = pane({}, { log: [["abc", "first subject", "1h ago"], ["def", "second", "2h ago"]] });
+  assert.ok(strings.includes("first subject")); assert.ok(strings.includes("All 2 commits"));
 });

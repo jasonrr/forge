@@ -160,6 +160,24 @@ export function Skeleton({ w, h = 16, radius = RADIUS.md } = {}) {
   return w ? el.w(w) : el.w_full();
 }
 
+const TONE_KEY = { you: "warning", work: "info", stop: "destructive", done: "success", idle: "mutedFg" };
+/** The color of a tone (design.js TONES). */
+export const toneColor = (tone) => tokens()[TONE_KEY[tone] ?? "mutedFg"];
+
+/** A tone as a 9 px dot and its label in the tone's color. */
+export function Tone(tone, label) {
+  const c = toneColor(tone);
+  return h_flex().gap(6).items_center().min_w(0).child(div().w(9).h(9).flex_none().rounded(5).bg(c)).child(div().min_w(0).truncate().text_size(TEXT.sm).font_medium().text_color(c).child(label));
+}
+
+/** done of total tasks: one bar a task (the next one in info), or one bar filled in proportion when total is over 12. */
+export function Segments(done, total) {
+  const k = tokens(), row = h_flex().w_full().gap(total > 12 ? 0 : 2);
+  if (!(total > 0)) return row;
+  if (total > 12) return row.h(6).rounded(3).overflow_hidden().child(div().h(6).flex_grow(done).bg(k.success)).child(div().h(6).flex_grow(total - done).bg(k.border));
+  return row.children(Array.from({ length: total }, (_, i) => div().flex_1().h(6).rounded(3).bg(i < done ? k.success : i === done ? k.info : k.border)));
+}
+
 /** A section label above a group: small, medium weight, muted; a count and an action at the right. */
 export function SectionHeader(text, { count, action, id } = {}) {
   const k = tokens();
