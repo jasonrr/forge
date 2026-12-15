@@ -147,3 +147,11 @@ test("a Home stream starts no gh command, also when gh fails each time", async (
   assert.equal(s.f.calls.filter((x) => x.cmd === "gh").length, 0);
   c.close();
 });
+
+test("the 5 s tick syncs the follower, so a multiplexer that came up since is followed (#643)", async () => {
+  const s = setup(), c = await open(s.app);
+  const before = s.follows[0].synced;
+  await s.timers.find((t) => t.ms === 5000).fn();
+  assert.equal(s.follows[0].synced, before + 1);
+  c.close();
+});

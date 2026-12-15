@@ -32,7 +32,8 @@ export function stream(cmd, args, env = process.env) {
   createInterface({ input: child.stdout }).on("line", (l) => lines.forEach((fn) => fn(l)));
   child.once("close", end);
   child.once("error", end);
-  return { onLine: (fn) => lines.push(fn), onEnd: (fn) => ends.push(fn), stop: () => { child.kill("SIGTERM"); } };
+  // an onEnd added after the end still runs
+  return { onLine: (fn) => lines.push(fn), onEnd: (fn) => (ended ? fn() : ends.push(fn)), stop: () => { child.kill("SIGTERM"); } };
 }
 
 // The token of a confirm page (load.js answer): short enough for a hidden field. It tells a changed request from the one shown; the lock is what stops another sender.

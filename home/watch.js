@@ -10,7 +10,7 @@ export const nodeWatch = (path, onEvent, onGone = () => {}) => {
 
 // The agents (the multiplexer's events) and each folder of paths(). A burst of changes gives one onChange: a timer that restarts on each change would never fire.
 // events() gives the event stream of the multiplexer that is up, or null when none is (adapter.js events). hc events ends only when the core does (docs/decisions/2026-11-29-show-local-window.md), so a stream that ends after its first line is started again after retry.
-// A stream that ends with no line (no hc, no app), or no stream at all, is tried again only at the next sync: never on a timer.
+// A stream that ends with no line (no hc, no app), or no stream at all, is tried again only at the next sync (server.js runs one each 5 s while a page is open: one herdr-app status, no failing hc events).
 export function follow({ events, watchDir = nodeWatch, paths, onChange, wait = 500, retry = 5000, setTimeout: st = setTimeout, clearTimeout: ct = clearTimeout }) {
   const watches = new Map();
   let stopped = false, timer = null, again = null, current = null, starting = false;
