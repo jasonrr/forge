@@ -43,7 +43,7 @@ class Machine:
     def run(self, argv, timeout=120, cwd=None):
         """Run with output captured: (exit code, stdout + stderr). Never raises."""
         try:
-            done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+            done = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=timeout, cwd=cwd)
         except OSError:
             return 127, ""
         except subprocess.TimeoutExpired:

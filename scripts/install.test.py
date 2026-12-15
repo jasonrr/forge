@@ -5,6 +5,8 @@ import io
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # no __pycache__ beside the script
+
 spec = importlib.util.spec_from_file_location("install", Path(__file__).with_name("install.py"))
 install = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(install)
