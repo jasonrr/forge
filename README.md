@@ -15,6 +15,12 @@ State lives in git and GitHub only. Requires `gh` logged in and a GitHub remote.
 
 ## Install
 
+On a Mac, one command installs everything forge and muster need, for the agents and multiplexers you pick, and can be run again at any time to see what is missing:
+
+    bash scripts/install.sh
+
+It asks which agents (Claude Code, Codex, pi, omp) and multiplexers (the Herdr desktop app, the herdr TUI, Orca) you use, whether you want web Home and Sandboxed runs, shows what is done and what is missing, and does the rest after one yes. `bash scripts/install.sh --check` only shows the list. It uses each tool's own installer and no package manager. The steps below are the same work by hand.
+
 Claude Code:
 
     claude plugin marketplace add jasonrr/forge

@@ -1056,3 +1056,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## relay-writer-thread (PR #610, 2026-12-14)
 
 - A test that waits for a state that lasts only milliseconds (`wait_state(id, "working")` on a turn that ends at once) fails on a busy machine → wait on the event that ends it (`events(run, turn_done)`), not on a state seen by polling.
+
+## install-script (PR #621, 2026-12-15)
+
+- A check that parses a command's JSON through a run that joins stdout and stderr (`Machine.run`) fails when the tool also writes to stderr (`omp auth export` does, ~17 KB) → parse only the leading JSON value, and prove each JSON check once against the real command with `--check`.
+- A plan's general rule ("an installed web Home keeps its multiplexer") and the same plan's act and test for that part (`--multiplexer` from the answers) disagreed → when a plan settles a rule, check every task that touches it says the same, and write the test from the rule.
+- A check written for one of a set ("crontab holds `muster tick`" standing for tick, flush and cleanup) passes when the others are missing → a done check over a set tests every member, as the launchd branch did.
+- A plan that copies one agent's install commands from the README misses a refresh step a learning names for another (`codex plugin marketplace upgrade`, `docs/learnings.md:8`) → when a plan lists commands per agent, check each agent's line in `docs/learnings.md` and `scripts/publish.sh`, which hold the refresh paths.
