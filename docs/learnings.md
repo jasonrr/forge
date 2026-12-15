@@ -1056,3 +1056,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## relay-writer-thread (PR #610, 2026-12-14)
 
 - A test that waits for a state that lasts only milliseconds (`wait_state(id, "working")` on a turn that ends at once) fails on a busy machine → wait on the event that ends it (`events(run, turn_done)`), not on a state seen by polling.
+
+## home-clarity-redesign (PR #626, 2026-12-15)
+- A plan that gives a call with units (`age(sec, now / 1000)`) without reading the callee → the coder must check the real signature; `age` takes `now` in ms. And a plan field that needs data the listed options do not carry (`plan.current` needs task titles) → add the input to the interface in the plan.
