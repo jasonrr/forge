@@ -1096,3 +1096,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - `follow().sync()` in `home/watch.js` runs only when something calls it (a page opens or closes, a change, the 5 s tick in `server.js`) → a retry "at the next sync" with no timed caller never comes, so a Herdr app that starts after the page opened was not followed until the 5 s tick got a `follower?.sync()`.
 - `stream()` in `home/adapter.js` dropped an `onEnd` added after the child ended → a stream handed over through an `await` (watch.js `start`) could look alive forever; `onEnd` now runs at once when the stream already ended.
+
+## web-home-design-fixes (PR #645, 2026-12-15)
+
+- A plan step that says "add X next to Y" where Y has a comment block above it → the coder put X between Y's comment and Y; say "above the comment of Y".
