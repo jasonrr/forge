@@ -7,9 +7,9 @@ import { nodeAdapter, run } from "./adapter.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
-import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, TABS } from "./page.js";
+import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, TABS } from "./page.js";
 import { archivable, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, REFUSED, withLabels, slugify, BACKLOG_FILTERS, backlogPass } from "../herdr/mods/forge/model.js";
+  MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -36,16 +36,29 @@ const tapKey = (row) => (row.item.path ? `track:${row.item.path}` : row.key);
 
 // How web Home does each step kind of a row (model.js rowAction, STEP_KINDS): a link to the Start form, a post to /next, or nothing for what only shows a
 // Herdr window. herdr/mods/forge/row-action.test.js fails when a kind has no entry here.
-export const WEB_STEPS = { issue: "link", draft: "link", design: "post", remove: "post", agent: "post", tab: "none", focus: "none" };
+export const WEB_STEPS = { issue: "link", draft: "link", design: "post", remove: "post", agent: "post", tab: "focus", focus: "focus" };
+// The agent (a row of the adapter's agents) that a tab or focus step goes to, or null: the step's own address, else the track's lead agent, else the agent in the run's worktree.
+export function agentOf(row, step, agents) {
+  if (!agents) return null;
+  const address = step.address ?? (row.item?.agents ? lead(row.item)?.address : null);
+  if (address) return agents.find((a) => a.address === address) ?? null;
+  const w = row.item?.run?.worktree;
+  return w ? agents.find((a) => a.track === w || a.cwd === w) ?? null : null;
+}
 // A row's step on the page: null, a link, a post to /next, or "Started". What the row offers is model.js rowAction; this only maps it.
 // No multiplexer (up is false): no step. A row with open requests shows its Answer form, and no step.
-export function actOf(lane, row, { here, up, started = () => false }) {
+export function actOf(lane, row, { here, up, started = () => false, agents = null }) {
   const a = rowAction(lane, row, here), s = a.step;
   if (!up || a.ask === "answer" || !s) return null;
   const once = (key, v, what) => (started(key, what) ? { label: "Started", done: true } : v);
   const how = WEB_STEPS[s.kind];
   if (how === "link") return s.kind === "issue" ? once(`issue:${s.root}#${s.issue}`, { label: s.label, href: `/start?repo=${encodeURIComponent(s.root)}&issue=${s.issue}` })
     : once(`draft:${s.root}:${s.slug}`, { label: s.label, href: `/start?repo=${encodeURIComponent(s.root)}&draft=${encodeURIComponent(s.slug)}` });
+  if (how === "focus") {
+    const a = agentOf(row, s, agents);
+    if (!a) return null;
+    return a.mux === "relay" ? { label: s.label, href: trackHref(here.root, row.item.path, "chat") } : { label: s.label, post: "/focus", fields: { key: row.key, repo: here?.root ?? "" } };
+  }
   if (how !== "post") return null;
   // label: the one shown; branch: the one the row's worktree is on. Both are sent back only as a check (POST /next acts when they still hold), never as what runs.
   const it = row.item;
@@ -94,7 +107,7 @@ export function createApp({ core, A, auto = true, script }) {
   };
   // extra: the Track page's place, so that a tap there comes back there.
   const actions = (here, extra = {}) => (lane, row) => {
-    const a = actOf(lane, row, { here, up: A.up(), started });
+    const a = actOf(lane, row, { here, up: A.up(), started, agents: A.agents(null) });
     const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, { ...a.fields, ...extra }, a.label);
     return step + (rowAction(lane, row, here).archive ? post("/archive", { card: row.item.run.card, repo: here?.root ?? "", ...extra }, "Archive") : "");
   };
@@ -277,12 +290,23 @@ export function createApp({ core, A, auto = true, script }) {
       if (r.done.bad) said = r.done;
       return home;
     }, gone);
+    if (method === "POST" && path === "/focus") return act(async () => {
+      await A.look();
+      const here = hereOf(form), key = form.get("key"), agents = A.agents(null);
+      for (const lane of core.homeLanes(here).lanes) {
+        const row = lane.rows.find((x) => x.key === key);
+        if (!row || actOf(lane, row, { here, up: A.up(), agents })?.post !== "/focus") continue;
+        try { await A.focus(agentOf(row, rowAction(lane, row, here).step, agents).address); } catch (e) { return gone(`The tab did not open: ${e?.message ?? e}`); }
+        return home;
+      }
+      return gone("That row has no agent tab now. Nothing ran.");
+    }, gone);
     if (method === "POST" && path === "/next") return act(async () => {
       await A.look();
       const here = hereOf(form), key = form.get("key"), label = form.get("step") ?? "";
       let at = null; // the row with that key, when web Home still draws a post for it: the multiplexer answers, and no tap is remembered for it
       const find = () => {
-        for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { at = actOf(lane, row, { here, up: A.up(), started })?.post ? { lane, row } : null; return at; } }
+        for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { at = actOf(lane, row, { here, up: A.up(), started, agents: A.agents(null) })?.post === "/next" ? { lane, row } : null; return at; } }
         return null;
       };
       const r = await core.step(find, { label, branch: form.get("branch") ?? "", on: null, call, script });

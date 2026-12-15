@@ -54,6 +54,13 @@ test("kinds", async () => {
   assert.equal(await t({}, { code: 1 }), null);
 });
 
+test("focus runs agent.focus on the terminal, and a refusal throws its text", async () => {
+  const f = fx(base());
+  await herdrApp(f.exec).focus("t7");
+  assert.deepEqual(f.calls.at(-1), ["herdr-app", "do", "agent.focus", "--terminal", "t7"]);
+  await assert.rejects(herdrApp(fx(base({ "herdr-app do agent.focus": { code: 1, stdout: '{"error":"no such terminal"}' } })).exec).focus("t7"), /no such terminal/);
+});
+
 test("open", async () => {
   let f = fx(base());
   assert.deepEqual(await herdrApp(f.exec).open({ folder: "/w", argv: ["claude"], task: "/forge:start #1" }), { folder: "/w", address: null });

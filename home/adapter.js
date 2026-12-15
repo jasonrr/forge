@@ -70,6 +70,7 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
     agents: (on) => (on ? [] : last.agents),
     agentKinds: (on) => (on ? Promise.resolve(null) : mux.kinds()),
     openAgent: ({ folder, on, argv, task }) => on ? Promise.reject(new Error("web Home starts agents on its own machine only")) : mux.open({ folder, argv, task }),
+    focus: (address) => (mux.tabs ? mux : also ?? mux).focus(address), // a tab is the Herdr app's, also when the relay opens agents
     stream: (cmd, args) => stream(cmd, args, env),
     up: () => last.up,
     relays: () => last.relays ?? [],

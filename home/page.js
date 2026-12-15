@@ -125,7 +125,7 @@ const CAPTION = { question: "Question", permission: "Permission", build: "Review
 const hid = (id) => `<input type="hidden" name="id" value="${esc(id)}">`;
 // Where a tap goes back to: the repository Home shows, or on the Track page { repo, track, tab }.
 const repoField = (place) => Object.entries(typeof place === "string" ? { repo: place } : place).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("");
-const trackHref = (repo, path, tab = "") => `/track?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}${tab ? `&tab=${tab}` : ""}`;
+export const trackHref = (repo, path, tab = "") => `/track?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}${tab ? `&tab=${tab}` : ""}`;
 // A page with a field to type or tick in must not load itself again (again). Backlog's search box counts.
 // A text input inside a details.reply does not count: the Reply form is in the page, closed. home.js reloads on its own timer and skips a tick while one is open or has text (holdReload).
 // With no script (the noscript tag) the reload can still close an open Reply.

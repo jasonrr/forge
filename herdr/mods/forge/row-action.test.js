@@ -11,6 +11,7 @@ const here = { root: "/r/forge", on: null };
 const track = (over = {}) => ({ path: "/w/x", branch: "feat/x", root: "/r/forge", on: null, agents: [], issues: [], merged: false, pr: null, design: null, plan: null, ...over });
 const bare = (over = {}) => ({ path: null, root: "/r/forge", on: null, agents: [], issues: [], ...over });
 const post = (key, label, branch) => ({ label, post: "/next", fields: { key, repo: "/r/forge", ...(branch ? { branch } : {}), step: label } });
+const focus = (key, label) => ({ label, post: "/focus", fields: { key, repo: "/r/forge" } });
 const Q = { id: "q1", kind: "question", run_card: "t_ask", questions: [{ text: "?" }], choices: [["A", "B"]] };
 // One case for each kind of row. lane, row: what homeLanes gives. ask, kind, label, archive: what rowAction says (kind and label are the step's).
 // web: what actOf gives when the multiplexer answers. native: the label of the row's button in native Home, or null.
@@ -27,10 +28,11 @@ export const CASES = [
   C("design needed in a repository Home does not have", "needs", "needed::o/other#13", bare({ root: null, needed: { kind: "design-needed", issue: 13, repo: "o/other" } }), {}),
   C("a draft", "flight", "draft::/r/forge:ring", bare({ draft: true, slug: "ring", design: "docs/decisions/ring.md", plan: null }), { kind: "draft", label: "Plan", web: { label: "Plan", href: "/start?repo=%2Fr%2Fforge&draft=ring" }, native: "Plan" }),
   C("a draft with its plan", "flight", "draft::/r/forge:lamp", bare({ draft: true, slug: "lamp", design: "docs/decisions/lamp.md", plan: "docs/plans/lamp.md" }), { kind: "draft", label: "Dispatch", web: { label: "Dispatch", href: "/start?repo=%2Fr%2Fforge&draft=lamp" }, native: "Dispatch" }),
-  C("a run that owns its worktree", "flight", "run::t_own:/r/forge", track({ path: "/w/own", run: { card: "t_own", state: "working" }, agents: [{ address: "t1", status: "working" }] }), { kind: "tab", label: "Open tab", native: "Open tab" }),
+  C("a run that owns its worktree", "flight", "run::t_own:/r/forge", track({ path: "/w/own", run: { card: "t_own", state: "working" }, agents: [{ address: "t1", status: "working" }] }), { kind: "tab", label: "Open tab", web: focus("run::t_own:/r/forge", "Open tab"), native: "Open tab" }),
   C("a run with no worktree", "flight", "run::t_bare:/r/forge", bare({ run: { card: "t_bare", state: "working" } }), { kind: "tab", label: "Open tab" }), // native Home finds no tab to open: no button
-  C("a track whose agent works", "flight", "t::/w/busy", track({ path: "/w/busy", agents: [{ address: "t2", status: "working" }] }), { kind: "focus", label: "Open tab", native: "Open tab" }),
-  C("a track whose agent asks", "needs", "t::/w/asks", track({ path: "/w/asks", agents: [{ address: "t3", status: "blocked" }] }), { kind: "focus", label: "Answer", native: "Answer" }),
+  C("a track whose agent works", "flight", "t::/w/busy", track({ path: "/w/busy", agents: [{ address: "t2", status: "working" }] }), { kind: "focus", label: "Open tab", web: focus("t::/w/busy", "Open tab"), native: "Open tab" }),
+  { ...C("a track whose agent is a relay", "flight", "t::/w/relay", track({ path: "/w/relay", agents: [{ address: "r1", status: "working" }] }), { kind: "focus", label: "Open tab", web: { label: "Open tab", href: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Frelay&tab=chat" }, native: "Open tab" }), mux: "relay" },
+  C("a track whose agent asks", "needs", "t::/w/asks", track({ path: "/w/asks", agents: [{ address: "t3", status: "blocked" }] }), { kind: "focus", label: "Answer", web: focus("t::/w/asks", "Answer"), native: "Answer" }),
   C("a merged track", "done", "t::/w/old", track({ path: "/w/old", branch: "feat/old", merged: true }), { kind: "remove", label: "Remove worktree", web: post("t::/w/old", "Remove worktree", "feat/old"), native: "Remove worktree" }),
   C("a track with no agent", "flight", "t::/w/x", track(), { kind: "agent", label: "Start", web: post("t::/w/x", "Start", "feat/x"), native: "Start" }),
   C("a merged run that still deploys keeps its worktree", "done", "run::t_dep:/r/forge", track({ path: "/w/dep", merged: true, run: { card: "t_dep", state: "deploying" } }), { kind: "tab", label: "Open tab" }),
@@ -73,8 +75,9 @@ test("rowAction says in model.js when it moves to a file of its own", () => {
 
 test("the walk, web Home: actOf maps each row to its link, its post or nothing", () => {
   for (const c of CASES) {
-    assert.deepEqual(actOf(c.lane, c.row, { here, up: true }), c.web, c.name);
-    assert.equal(actOf(c.lane, c.row, { here, up: false }), null, c.name + ", with no multiplexer");
+    const agents = (c.row.item?.agents ?? []).map((a) => ({ ...a, key: "claude", cwd: c.row.item.path, ...(c.mux ? { mux: c.mux } : {}) }));
+    assert.deepEqual(actOf(c.lane, c.row, { here, up: true, agents }), c.web, c.name);
+    assert.equal(actOf(c.lane, c.row, { here, up: false, agents }), null, c.name + ", with no multiplexer");
   }
   const at = (name) => CASES.find((x) => x.name === name);
   const again = (c, key) => actOf(c.lane, c.row, { here, up: true, started: (k) => k === key });
@@ -82,7 +85,7 @@ test("the walk, web Home: actOf maps each row to its link, its post or nothing",
   assert.deepEqual(again(at("an issue of the backlog"), "issue:/r/forge#7"), { label: "Started", done: true });
   assert.deepEqual(again(at("a draft"), "draft:/r/forge:ring"), { label: "Started", done: true });
   assert.deepEqual(Object.keys(WEB_STEPS).sort(), [...STEP_KINDS].sort()); // web Home names every kind: a link, a post, or nothing
-  assert.ok(Object.values(WEB_STEPS).every((how) => ["link", "post", "none"].includes(how)));
+  assert.ok(Object.values(WEB_STEPS).every((how) => ["link", "post", "focus", "none"].includes(how)));
 });
 
 test("the walk, native Home: homeView gives each row its button, and Archive where it is offered", () => {

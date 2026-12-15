@@ -1,4 +1,4 @@
-// Web Home's adapter for the relay (muster relay): every relay command line that home/ uses is in this file. Same three functions as herdr-app.js (look, kinds, open).
+// Web Home's adapter for the relay (muster relay): every relay command line that home/ uses is in this file. Same four functions as herdr-app.js (look, kinds, open, focus).
 const STATUS = { working: "working", blocked: "blocked", idle: "idle", starting: "idle" };
 
 // Kinds the relay offers, with the adapter command each needs (omp speaks ACP itself).
@@ -47,5 +47,6 @@ export function relayMux(exec) {
       }
       return { folder, address: id };
     },
+    async focus() { throw new Error("a relay agent has no tab"); },
   };
 }

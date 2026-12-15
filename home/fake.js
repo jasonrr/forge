@@ -4,7 +4,7 @@ import { createLoader, emptyData } from "../herdr/mods/forge/load.js";
 
 // run(cmd, args, opts) gives a part of { code, stdout, stderr }, or an Error to reject with. The default command exits 1: a failed command changes nothing in the core.
 export function fakeCore(over = {}, run = () => ({})) {
-  const store = new Map(), calls = [], opened = [], files = new Map();
+  const store = new Map(), calls = [], opened = [], focused = [], files = new Map();
   const A = {
     exec: async (cmd, args, opts = {}) => { calls.push({ cmd, args, opts }); const v = await run(cmd, args, opts); if (v instanceof Error) throw v;
       if (cmd === "git" && args.includes("--show-current")) return { code: 0, stdout: core.repos.flatMap((r) => r.data.worktrees).find((w) => w.path === opts.cwd)?.branch ?? "", stderr: "", ...(v.branch != null ? { stdout: v.branch } : {}) }; // the branch the seeded data names; { branch } gives another
@@ -18,6 +18,7 @@ export function fakeCore(over = {}, run = () => ({})) {
     agents: () => [],
     agentKinds: async () => null,
     openAgent: async (o) => { opened.push(o); return { folder: o.folder }; },
+    focus: async (address) => { focused.push(address); },
     up: () => true,
     relays: () => [],
     stream: (cmd, args) => fakeStream().make(cmd, args),
@@ -27,7 +28,7 @@ export function fakeCore(over = {}, run = () => ({})) {
   };
   const core = createLoader(A), load = core.loadMuster.bind(core);
   core.loadMuster = async (...a) => { await load(...a); }; // the default command fails, and Pause and the next step refuse after a failed read: a test of that gives its own loadMuster
-  return { core, A, store, calls, opened, files };
+  return { core, A, store, calls, opened, focused, files };
 }
 
 // A fake of the adapter's stream(cmd, args): make(cmd, args) plays the given lines to onLine (then calls onEnd when end is true) and records the stream in made.

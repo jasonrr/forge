@@ -1,4 +1,4 @@
-// Web Home's adapter for the Herdr desktop app: every command line of that multiplexer that home/ uses is in this file. Another multiplexer is another file with the same three functions (look, kinds, open).
+// Web Home's adapter for the Herdr desktop app: every command line of that multiplexer that home/ uses is in this file. Another multiplexer is another file with the same four functions (look, kinds, open, focus).
 const KEYS = { "claude-code": "claude", claude: "claude", codex: "codex", pi: "pi", omp: "omp" };
 
 const json = async (p) => {
@@ -11,6 +11,7 @@ const json = async (p) => {
 export function herdrApp(exec, env = {}) {
   const spacesOf = (ls) => (ls?.spaces ?? []).filter((s) => !s.machine && typeof s.folder === "string");
   return {
+    tabs: true, // the one multiplexer file that has tabs: nodeAdapter's focus goes here even when the relay opens agents
     async look() {
       const [st, hc, ls] = await Promise.all([
         exec("herdr-app", ["status"]).catch(() => null),
@@ -55,6 +56,10 @@ export function herdrApp(exec, env = {}) {
         : ["do", "space.new", "--folder", folder, ...tail]);
       if (r.code !== 0) throw new Error((r.stderr || r.stdout || "the multiplexer refused").trim());
       return { folder, address: (await json(r))?.terminal ?? null }; // the new agent's terminal, as look() lists it
+    },
+    async focus(address) {
+      const r = await exec("herdr-app", ["do", "agent.focus", "--terminal", address]);
+      if (r.code !== 0) throw new Error((r.stderr || r.stdout || "the multiplexer refused").trim());
     },
   };
 }
