@@ -1,0 +1,43 @@
+// The script of every page (an ES module): toasts. A sticky toast outlives a load until it is closed; the others go after 6 seconds.
+// Every form still works with no script: the toast's close link loads the page again.
+export const TOAST_KEY = "forge.toasts";
+
+// The list to store: what is stored plus the sticky toasts shown, no key twice, without the closed key.
+export function keep(stored, shown, closedKey) {
+  const out = new Map();
+  for (const t of [...(Array.isArray(stored) ? stored : []), ...shown.filter((t) => t.sticky)]) if (t.key !== closedKey && !out.has(t.key)) out.set(t.key, t);
+  return [...out.values()];
+}
+
+if (typeof document !== "undefined") {
+  document.documentElement.dataset.toasts = "1";
+  const box = () => document.getElementById("toasts") ?? document.body.appendChild(Object.assign(document.createElement("div"), { id: "toasts", className: "toasts", ariaLive: "polite" }));
+  const read = () => { try { return JSON.parse(sessionStorage.getItem(TOAST_KEY)); } catch { return null; } };
+  const write = (list) => { try { sessionStorage.setItem(TOAST_KEY, JSON.stringify(list)); } catch { /* storage refused: the toast still shows */ } };
+  const shown = () => [...document.querySelectorAll(".toast")].map((e) => ({ tone: e.classList.contains("t-stop") ? "stop" : "done", title: e.querySelector("b").textContent, text: e.querySelector("p").textContent, sticky: e.dataset.sticky === "1", key: e.dataset.key }));
+  const draw = ({ tone, title, text = "", sticky }) => {
+    const key = title + text;
+    if ([...document.querySelectorAll(".toast")].some((e) => e.dataset.key === key)) return;
+    const el = document.createElement("output"), b = document.createElement("b"), p = document.createElement("p"), x = document.createElement("a");
+    el.className = "toast t-" + (tone === "stop" ? "stop" : "done");
+    el.dataset.sticky = sticky ? "1" : "0";
+    el.dataset.key = key;
+    b.textContent = title; p.textContent = text;
+    x.className = "x"; x.href = ""; x.setAttribute("aria-label", "Close"); x.textContent = "×";
+    el.append(b, p, x);
+    box().append(el);
+    if (!sticky) setTimeout(() => el.remove(), 6000);
+  };
+  for (const t of read() ?? []) if (t && typeof t.title === "string") draw(t);
+  write(keep(read(), shown(), null));
+  for (const e of document.querySelectorAll(".toast[data-sticky='0']")) setTimeout(() => e.remove(), 6000);
+  document.addEventListener("click", (e) => {
+    const x = e.target.closest?.(".toast .x");
+    if (!x) return;
+    e.preventDefault();
+    const t = x.closest(".toast");
+    write(keep(read(), [], t.dataset.key));
+    t.remove();
+  });
+  document.addEventListener("forge-toast", (e) => { draw(e.detail); write(keep(read(), shown(), null)); });
+}

@@ -1,7 +1,7 @@
-// Web Home's HTML: the loader core's lanes as one server-made page that fits a phone. One script, home/chat.js, on the Chat tab only: every button is a form.
+// Web Home's HTML: the loader core's lanes as one server-made page that fits a phone. Scripts: home/home.js on every page (toasts) and home/chat.js on the Chat tab: every button is still a form.
 // The look is native Home's (herdr/mods/forge/main.js, and the kit in ui.js): the same sizes, rows, buttons and icons.
 import { readFileSync } from "node:fs";
-import { WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, labelCounts, pausedBranch, planTasks } from "../herdr/mods/forge/model.js";
+import { toastOf, WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, labelCounts, pausedBranch, planTasks } from "../herdr/mods/forge/model.js";
 import { markdown } from "./markdown.js";
 import { cssVars } from "../herdr/mods/forge/design.js";
 import { chatTab, CHAT_CSS } from "./chat-page.js";
@@ -53,6 +53,10 @@ input[type=text]{flex:1}textarea{display:block;width:100%;height:auto;padding:8p
 .tabs a{padding:8px 12px;border-bottom:2px solid transparent;color:var(--muted);text-decoration:none}.tabs a.on{border-bottom-color:var(--link);color:var(--fg);font-weight:600}.track .tabs{margin-top:10px;padding:0;overflow-x:auto;white-space:nowrap}.track .acts{flex-wrap:wrap;padding:0 8px}
 .doc{padding:4px 8px;line-height:1.55;overflow-wrap:anywhere}.doc h1{font-size:18px}.doc h2{font-size:15px}.doc h3{font-size:13px}.doc a{color:var(--link)}.doc pre{padding:8px;overflow-x:auto;border-radius:6px;background:var(--raised);overflow-wrap:normal}.doc table{display:block;overflow-x:auto;border-collapse:collapse;overflow-wrap:normal}.doc th,.doc td{padding:4px 8px;border:1px solid var(--border);text-align:left}
 .note{margin:0;padding:4px 8px;font-size:12px;color:var(--dim)}.said{margin:0;padding:6px 8px;font-size:12px;color:var(--muted)}.bad{color:var(--blocked)}
+.toasts{position:fixed;left:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;width:min(400px,calc(100vw - 24px));z-index:9}
+.toast{--t:var(--done);display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:11px 12px 11px 14px;border:1px solid var(--border);border-left:3px solid var(--t);border-radius:6px;background:var(--surface);box-shadow:0 10px 30px #0006;transition:opacity .25s,translate .25s;transition-delay:calc(sibling-index()*60ms)}
+@starting-style{.toast{opacity:0;translate:0 12px}}
+.toast.t-stop{--t:var(--blocked)}.toast b{font-weight:650}.toast p{margin:0;grid-column:1;font-size:12px;color:var(--muted)}.toast p:empty{display:none}.toast .x{grid-row:1/3;grid-column:2;align-self:start;color:var(--dim);font-size:16px;line-height:1;text-decoration:none}
 .ask,.rq{display:flex;flex-direction:column;gap:6px;min-width:0}.ask{padding:6px 8px 6px 32px}.rq form{flex-wrap:wrap}.rq .note{padding:0;color:var(--muted)}
 .cap{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted)}.cap b{font-weight:500}code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}.q{white-space:pre-wrap}
 .chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--border)}.caps{font-size:10.5px;font-weight:600;color:var(--muted)}
@@ -73,8 +77,8 @@ form.start{display:flex;flex-direction:column;align-items:stretch;gap:0;flex:1;m
 
 // The tag that loads a page again after a minute (no script). A page where the person types or ticks must not have it: the new page is empty.
 const again = (url = "") => `<meta http-equiv="refresh" content="60${url ? `;url=${esc(url)}` : ""}">`;
-export const layout = (title, body, head = "") =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${head}<title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
+export const layout = (title, body, head = "", framed = false) =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${framed ? "" : '<script type="module" src="/home.js"></script>'}${head}<title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
 // The bar at the top of every page: the title, a small line beside it, and its buttons at the right (right is HTML).
 const bar = (title, sub, right = "", left = "") => `<header class="bar">${left}<h1>${esc(title)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${right}</header>`;
 const note = (text) => `<p class="note">${esc(text)}</p>`;
@@ -157,13 +161,15 @@ function laneHtml(view, lane) {
 }
 
 const radio = (name, value, checked, label) => `<label class="opt"><input type="radio" name="${esc(name)}" value="${esc(value)}"${checked ? " checked" : ""}> ${label}</label>`;
-const saidLine = (said) => (said ? `<p class="said${said.bad ? " bad" : ""}">${esc(said.text)}</p>` : "");
+// What a tap said, as toasts at the bottom left. The close link loads this page again: the toast was shown once. home.js keeps a sticky one until it is closed.
+export const toasts = (list) => `<div class="toasts" id="toasts" aria-live="polite">${list.map((t) => `<output class="toast t-${t.tone === "stop" ? "stop" : "done"}" data-sticky="${t.sticky ? 1 : 0}" data-key="${esc(t.title + t.text)}"><b>${esc(t.title)}</b><p>${esc(t.text)}</p><a class="x" href="" aria-label="Close">×</a></output>`).join("")}</div>`;
+const saidToast = (said) => toasts([toastOf(said)].filter(Boolean));
 const pick = ([k, label, text], name, on) => radio(name, k, k === on, `<span class="lb">${esc(label)}</span><span class="hint">${esc(text)}</span>`);
 
 // Start work as a page: the questions of native Home's Start dialog, one POST form. No repo: the list of repositories to pick from.
 export function startPage(view) {
   const { repo, draft, issues, q = "", picked, kinds, def, offer, way, mode, said, repos = [], typed = {} } = view; // typed: what a start that failed sent
-  if (!repo) return dialog("Start work", "Start work", "pick a repo", "/", `${saidLine(said)}<div class="list fill"><p class="note">Start work in…</p>${repos.map((r) => `<a class="opt" href="${esc("/start?repo=" + encodeURIComponent(r.root))}"><b>${esc(r.root.split("/").pop())}</b><span class="meta">${esc(r.root)}</span></a>`).join("")}</div>`);
+  if (!repo) return dialog("Start work", "Start work", "pick a repo", "/", `<div class="list fill"><p class="note">Start work in…</p>${repos.map((r) => `<a class="opt" href="${esc("/start?repo=" + encodeURIComponent(r.root))}"><b>${esc(r.root.split("/").pop())}</b><span class="meta">${esc(r.root)}</span></a>`).join("")}</div>${saidToast(said)}`);
   const name = repo.root.split("/").pop(), hid = (k, v) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`, back = "/?repo=" + encodeURIComponent(repo.root);
   let what, search = "";
   if (draft) what = `<div class="sect fill" style="border:0"><h2>${esc(humanize(draft.slug))}</h2><span class="hint">${esc(sandboxedLine({ draft }))}</span>${hid("draft", draft.slug)}</div>`;
@@ -210,14 +216,14 @@ export function homePage(view) {
   const body = [
     bar("Forge", "", warn + post("/refresh", { repo: here?.root ?? "" }, "Refresh", "icon", icon("refresh-cw")) + start),
     "<main>",
-    saidLine(said),
     view.refreshing ? `<p class="note">Showing the last data. New data is loading. ${link(here ? "/?repo=" + encodeURIComponent(here.root) : "/", "Reload")}</p>` : "",
     view.up ? "" : note("No multiplexer answers on this machine. Buttons that start an agent are hidden."),
     ...view.lanes.map((lane) => laneHtml(view, lane)),
     "</main>",
+    saidToast(said),
   ];
   const html = body.join("");
-  return layout("Forge", html, view.framed || typing(html) ? "" : again("/?" + (here ? `repo=${encodeURIComponent(here.root)}&` : "") + "auto=1"));
+  return layout("Forge", html, view.framed || typing(html) ? "" : again("/?" + (here ? `repo=${encodeURIComponent(here.root)}&` : "") + "auto=1"), view.framed);
 }
 
 // One track as a page: what native Home's track pane shows, without what needs a Herdr window. place: { repo, track, tab }. acts, under: HTML, as on its Home row.
@@ -237,7 +243,7 @@ export function trackPage({ place, row, detail, acts, under, framed, refreshing,
   }[tab]();
   const html = [
     bar(row.title, `${it.repo} · ${it.branch}`, post("/refresh", place, "Refresh", "icon", icon("refresh-cw")), link("/?repo=" + encodeURIComponent(repo), "← Home", "btn secondary")),
-    '<main class="track">', saidLine(said),
+    '<main class="track">',
     refreshing ? `<p class="note">Showing the last data. New data is loading. ${link(trackHref(repo, track, tab), "Reload")}</p>` : "",
     part("Waiting on", `<p class="said">${esc(it.reason)}</p>`),
     under ? part(row.requests?.length ? "Requests" : "Reply", under) : "",
@@ -247,6 +253,7 @@ export function trackPage({ place, row, detail, acts, under, framed, refreshing,
     part("Agents on this track", it.agents.map((a) => line(a.address, a.status, "")).join("") || note("none")),
     part("Activity", detail.log === null ? note("couldn't read the commits") : detail.log.map((c) => line(c.hash, c.subject, c.when)).join("") || note("no commits yet")),
     "</main>",
+    saidToast(said),
   ].join("");
-  return layout(row.title, html, (tab === "chat" ? `<style>${CHAT_CSS}</style>` : "") + (framed || typing(html) ? "" : again(trackHref(repo, track, tab) + "&auto=1")));
+  return layout(row.title, html, (tab === "chat" ? `<style>${CHAT_CSS}</style>` : "") + (framed || typing(html) ? "" : again(trackHref(repo, track, tab) + "&auto=1")), framed);
 }

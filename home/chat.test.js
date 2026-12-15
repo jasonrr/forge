@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 const SRC = readFileSync(new URL("./chat.js", import.meta.url), "utf8");
 
 // A small page: elements by id; innerHTML on a created div makes firstElementChild from the id in the html; append adds 100 to the page's height.
-const page = ({ top = 0, height = 1000, client = 500 } = {}) => {
+const page = ({ top = 0, height = 1000, client = 500, toasts = false } = {}) => {
   const byId = new Map(), listeners = {}, sc = { scrollTop: top, scrollHeight: height, clientHeight: client };
   const el = (id, html = "") => ({ id, outerHTML: html, hidden: false, textContent: "", value: "", children: [],
     append(c) { this.children.push(c); byId.set(c.id, c); sc.scrollHeight += 100; },
@@ -15,14 +15,16 @@ const page = ({ top = 0, height = 1000, client = 500 } = {}) => {
   const document = { scrollingElement: sc, getElementById: (id) => byId.get(id) ?? null,
     createElement: () => ({ set innerHTML(h) { this.firstElementChild = el(/id="([^"]*)"/.exec(h)[1], h); } }),
     addEventListener: (t, fn) => { listeners[t] = fn; } };
+  const events = [];
+  if (toasts) { document.dispatchEvent = (e) => events.push(e); document.documentElement = { dataset: { toasts: "1" } }; }
   const sources = [], posts = [], reloads = { n: 0 };
   class EventSource { constructor(url) { this.url = url; this.on = {}; this.readyState = 0; sources.push(this); } addEventListener(t, fn) { this.on[t] = fn; } close() { this.readyState = 2; } }
   const fetch = async (url, init) => { posts.push([url, init]); return { json: async () => fetch.answer }; };
   fetch.answer = { ok: true };
   function FormData(f) { return f.fields; }
-  vm.runInNewContext(SRC, { document, EventSource, location: { search: "?repo=%2Fr&path=%2Fw&tab=chat", reload: () => { reloads.n++; } }, fetch, FormData, URLSearchParams });
+  vm.runInNewContext(SRC, { document, EventSource, location: { search: "?repo=%2Fr&path=%2Fw&tab=chat", reload: () => { reloads.n++; } }, fetch, FormData, URLSearchParams, ...(toasts ? { CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } } } : {}) });
   const es = sources[0], send = (p) => es.on.piece({ data: JSON.stringify(p) });
-  return { byId, sc, es, send, listeners, posts, fetch, reloads };
+  return { byId, sc, es, send, listeners, posts, fetch, reloads, events };
 };
 
 test("it opens the stream on the page's own query", () => {
@@ -87,6 +89,14 @@ test("a chat form is sent with fetch and clears its text; a refusal shows its wo
   await submit(form("http://h/chat/end"));
   assert.equal(prevented, 2);
   assert.equal(p.posts.length, 2);
+});
+
+test("a refused send also dispatches forge-toast, and #said hides only when home.js has run", async () => {
+  const p = page({ toasts: true });
+  p.fetch.answer = { ok: false, said: "No pane." };
+  await p.listeners.submit({ target: { action: "http://h/chat/send", fields: [], querySelector: () => null }, preventDefault() {} });
+  assert.equal(JSON.stringify(p.events.map((e) => [e.type, e.detail])), JSON.stringify([["forge-toast", { tone: "stop", title: "That did not run", text: "No pane.", sticky: true }]]));
+  assert.equal(p.byId.get("said").hidden, true);
 });
 
 test("gone closes the stream and hides Reconnecting, so the browser stops asking", () => {

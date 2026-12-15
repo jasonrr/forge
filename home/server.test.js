@@ -69,7 +69,9 @@ test("the page draws the lanes and escapes their text", async () => {
   const r = await mk(f)(rq());
   assert.equal(r.status, 200);
   assert.ok(r.body.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
-  assert.ok(!r.body.includes("<script"));
+  assert.ok(!/<script(?![^>]*src=)/.test(r.body));
+  assert.ok(r.body.includes('<script type="module" src="/home.js"></script>'));
+  assert.ok(!(await mk(f)(rq({ query: new URLSearchParams("frame=1") }))).body.includes("<script"));
   for (const s of ["Backlog shows every label", "Stuck run", "Web home", "Seven", 'action="/refresh"']) assert.ok(r.body.includes(s), s);
 });
 
@@ -163,6 +165,14 @@ test("serve: a target that is not a URL answers 400 and the server stays up", po
     assert.equal(nope.headers.get("content-security-policy"), CSP);
     assert.equal((await fetch(`http://127.0.0.1:${p}/`)).headers.get("content-security-policy"), CSP);
   } finally { await s.close(); }
+});
+
+test("GET /home.js serves the page script", async () => {
+  const f = fakeCore(); seed(f);
+  const r = await mk(f)(rq({ path: "/home.js" }));
+  assert.equal(r.status, 200);
+  assert.equal(r.headers["content-type"], "text/javascript; charset=utf-8");
+  assert.ok(r.body.includes("forge.toasts"));
 });
 
 // #351: /refresh runs inside act, as the other POSTs do: a tap during another action refreshes nothing and leaves core.force alone.

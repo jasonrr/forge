@@ -37,5 +37,9 @@ document.addEventListener("submit", async (e) => {
   } catch { r = { ok: false, said: "Not sent: the connection failed." }; }
   said.hidden = r.ok;
   if (r.ok && form.action.endsWith("/chat/restart")) location.reload(); // the page gets a stream again
-  if (r.ok) { const box = form.querySelector("textarea"); if (box) box.value = ""; } else said.textContent = r.said;
+  if (r.ok) { const box = form.querySelector("textarea"); if (box) box.value = ""; return; }
+  said.textContent = r.said;
+  // home.js (when it loaded) sets data-toasts and draws the toast; without it the line in #said is the message.
+  if (typeof CustomEvent !== "undefined") document.dispatchEvent?.(new CustomEvent("forge-toast", { detail: { tone: "stop", title: "That did not run", text: r.said, sticky: true } }));
+  said.hidden = document.documentElement?.dataset?.toasts === "1";
 });

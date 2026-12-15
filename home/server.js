@@ -28,7 +28,7 @@ export function gate(req, { tailnet, allow, origins, names }) {
   return origins.includes(String(req.headers.origin ?? "")) ? null : { status: 403, body: "Wrong origin." };
 }
 
-// Every answer's policy: no other site frames Home (frame-ancestors), and only Home's own script runs (the Chat tab's chat.js; no inline script anywhere).
+// Every answer's policy: no other site frames Home (frame-ancestors), and only Home's own scripts run (home.js on every page, chat.js on the Chat tab; no inline script anywhere).
 const CSP = "frame-ancestors 'self'; script-src 'self'";
 
 // tapKey: what a tap on a row is remembered by. A track's is its worktree, never the row's key, which changes when an engine run for its branch appears.
@@ -150,6 +150,7 @@ export function createApp({ core, A, auto = true, script }) {
       if (!quiet) said = null;
       return { status: 200, body };
     }
+    if (method === "GET" && path === "/home.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./home.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/chat.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./chat.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/chat/events") {
       const site = req.headers["sec-fetch-site"];
