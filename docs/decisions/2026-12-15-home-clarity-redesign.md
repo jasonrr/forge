@@ -55,3 +55,4 @@ None. Jason approved the design from the pictures on 2026-12-15.
 - T1 commit adcb35e3 — deviation: check falls back to sys.stdin.readline when stdin has no buffer (test StringIO); configure skips the settings check when only the code changed — not fixed: none
 - T2 commit e8544d06 — deviation: in-flight checks count toward the five-wrong lock (review p2: a parallel burst passed it); no exact 15-minute boundary assertion — not fixed: none
 - T3 commit ff3184ac — deviation: none (cases a-i folded into one load test; an unknown verdict falls back to the failed text) — not fixed: none
+- T4 commit 604e3227 — deviation: none — not fixed: none
