@@ -1,7 +1,7 @@
 // Web Home's HTML: the loader core's lanes as one server-made page that fits a phone. Scripts: home/home.js on every page (toasts) and home/chat.js on the Chat tab: every button is still a form.
 // The look is native Home's (herdr/mods/forge/main.js, and the kit in ui.js): the same sizes, rows, buttons and icons.
 import { readFileSync } from "node:fs";
-import { toastOf, trackState, tabStep, EMPTY, WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, labelCounts, pausedBranch, planTasks } from "../herdr/mods/forge/model.js";
+import { toastOf, rowCard, HOME_GROUPS, trackState, tabStep, EMPTY, WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, labelCounts, pausedBranch, planTasks } from "../herdr/mods/forge/model.js";
 import { markdown } from "./markdown.js";
 import { cssVars } from "../herdr/mods/forge/design.js";
 import { chatTab, CHAT_CSS } from "./chat-page.js";
@@ -81,6 +81,14 @@ main.track{display:grid;min-height:0;padding:0;container:track/inline-size}
 .rail h3{margin:0 0 7px;font-size:12px;font-weight:600;color:var(--dim)}.rail p{margin:0}.rail .meta{white-space:normal}.rail dd{margin:0}
 .rstate h2{margin:8px 0 6px;font-size:20px;line-height:1.2;font-weight:680}.rstate>p{color:var(--muted)}.rstate .acts{padding:0;margin-top:14px}
 .rtone{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--c,var(--muted))}.rtone::before{content:"";width:8px;height:8px;border-radius:99px;background:var(--c,var(--muted))}
+.wcard{container:wcard/inline-size;position:relative;z-index:0;margin-bottom:8px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}.wcard.t-you{border-color:color-mix(in oklab,var(--you) 45%,var(--border))}
+.wtop{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;padding:13px 16px}.wbody{flex:1 1 280px;min-width:0}.wbody h3{margin:4px 0 0;font-size:15px;font-weight:620}.wcard .t{flex:none;overflow:visible;white-space:normal}.wcard .why{margin:3px 0 0;color:var(--muted)}
+.facts{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:8px;font-size:12px;color:var(--dim)}.fact{color:var(--c,var(--dim))}.mini{display:inline-flex;gap:2px;margin-right:6px;vertical-align:middle}.mini i{width:12px;height:5px;border-radius:2px;background:var(--border)}.mini .d{background:var(--done)}.mini .n{background:var(--link)}
+.wcard .acts,.wcard .reply,.wask{position:relative;z-index:1}.wcard .acts{padding:0}.wask{padding:12px 16px;border-top:1px solid var(--border)}.wask .ask{padding:0}
+.reply:not([open]){flex:none}.reply[open]{order:9;flex:1 0 100%}.reply summary{list-style:none;color:var(--muted)}.reply summary::-webkit-details-marker{display:none}.reply form{display:flex;margin-top:8px}.reply input[type=text]{flex:1}
+button.you,.btn.you,.wcard.t-you .rec{background:var(--you);color:#161618}button.you:hover,.btn.you:hover{background:var(--you);opacity:.9}
+.wempty{display:grid;gap:4px;justify-items:start;margin:0 0 8px;padding:20px;border:1px dashed var(--border);border-radius:10px}.wempty h3{margin:0;font-size:15px;font-weight:650}.wempty p{margin:0 0 8px;color:var(--muted)}
+@container wcard (max-width:520px){.wtop{flex-direction:column;align-items:stretch}.wcard .acts{flex-wrap:wrap}}
 .t-you{--c:var(--you)}.t-work{--c:var(--link)}.t-stop{--c:var(--blocked)}.t-done{--c:var(--done)}.t-idle{--c:var(--muted)}
 .rsegs{display:flex;gap:3px;margin-bottom:8px}.rsegs i{flex:1;height:6px;border-radius:3px;background:var(--border)}.rsegs .d{background:var(--done)}.rsegs .n{background:var(--link)}
 .rkv{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;margin:0}.rkv dt{color:var(--dim)}.rnone{color:var(--muted)}
@@ -108,7 +116,9 @@ const hid = (id) => `<input type="hidden" name="id" value="${esc(id)}">`;
 const repoField = (place) => Object.entries(typeof place === "string" ? { repo: place } : place).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("");
 const trackHref = (repo, path, tab = "") => `/track?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}${tab ? `&tab=${tab}` : ""}`;
 // A page with a field to type or tick in must not load itself again (again).
-const typing = (html) => /<textarea|<input type="(?:text|radio|checkbox)"/.test(html);
+// A text input inside a details.reply does not count: the Reply form is in the page, closed. home.js (holdReload) takes the tag off while one is open or has text.
+// With no script the reload can still close an open Reply.
+const typing = (html) => /<textarea|<input type="(?:text|radio|checkbox)"/.test(html.replace(/<details class="reply">.*?<\/details>/gs, ""));
 
 // One request under its row: the same things native Home shows (main.js requestBlock), as forms. Every answer is POST /answer with the request's id.
 // repo: the repository Home shows now, so that the answer comes back to it; on the Track page, its place (repoField).
@@ -146,16 +156,37 @@ export const confirmPage = ({ text, action, fields, label, back, code = false })
 
 // Native Home opens this block with the row's Answer button. A page with no script shows it open.
 export const askUnder = (lane, row, repo = "") => (row.requests?.length ? `<div class="ask">${row.requests.map((q) => requestBlock(q, repo)).join("")}</div>`
-  : row.reply ? `<div class="ask"><form method="post" action="/reply"><input type="hidden" name="card" value="${esc(row.reply)}">${repoField(repo)}<input type="text" name="text" placeholder="message to the agent"><button>Reply</button></form></div>` : "");
+  : row.reply ? `<details class="reply"><summary class="btn">Reply</summary><form method="post" action="/reply"><input type="hidden" name="card" value="${esc(row.reply)}">${repoField(repo)}<input type="text" name="text" placeholder="message to the agent"><button>Send</button></form></details>` : "");
+
+// The first button of a card whose tone is you is the yellow one.
+const youify = (h) => h.replace(/<button(?![^>]*\bclass=)|class="btn"/, (m) => (m === 'class="btn"' ? 'class="btn you"' : '<button class="you"'));
+const factHtml = (f) => `<span class="fact${f.tone ? " t-" + esc(f.tone) : ""}">${f.progress ? `<span class="mini">${Array.from({ length: f.progress.total }, (_, i) => `<i${i < f.progress.done ? ' class="d"' : i === f.progress.done ? ' class="n"' : ""}></i>`).join("")}</span>` : ""}${esc(f.text)}</span>`;
 
 function rowHtml(view, lane, row) {
   const acts = `<span class="acts">${view.actions ? view.actions(lane, row) : ""}${out(row.url, row.urlLabel ?? "Open on GitHub")}</span>`, under = view.under ? view.under(lane, row) : "";
   const glyph = row.tone === "working" ? icon("loader", "spin tone-working") : icon(row.icon ?? "circle", { blocked: "tone-blocked", done: "tone-done" }[row.tone] ?? "tone-idle");
   const title = row.item?.path && view.here ? link(trackHref(view.here.root, row.item.path), row.title, "t") : `<span class="t">${esc(row.title)}</span>`; // a row with a worktree is a track: it opens the Track page
+  const card = lane.key === "backlog" || lane.key === "done" ? null : rowCard(lane, row);
+  if (card) {
+    const reply = under.startsWith('<details class="reply"');
+    const you = card.tone === "you", a = you ? youify(acts) : acts;
+    return `<article class="wcard t-${esc(card.tone)}"><div class="wtop"><div class="wbody"><span class="rtone">${esc(card.label)}</span><h3>${title}</h3>${card.text ? `<p class="why">${esc(card.text)}</p>` : ""}${card.facts.length ? `<div class="facts">${card.facts.map(factHtml).join("")}</div>` : ""}</div>${reply ? under : ""}${a}</div>${under && !reply ? `<div class="wask">${under}</div>` : ""}</article>`;
+  }
   return row.dense
     ? `<div class="row dense"><span class="ref">${esc(row.ref ?? "")}</span>${title}<span class="meta">${esc(row.meta)}</span>${acts}</div>${under}`
     : `<div class="row">${glyph}<span class="two">${title}<span class="meta">${esc(row.meta)}</span></span>${acts}</div>${under}`;
 }
+
+// The loader core leaves an empty In progress or Done lane out; Home draws it, to say what to do (EMPTY).
+const ORDER = ["needs", "flight", "planned", "backlog", "done"];
+const withEmpty = (view) => {
+  const lanes = [...view.lanes];
+  if (view.loaded) for (const [key, title] of HOME_GROUPS) if ((key === "flight" || key === "done") && !lanes.some((l) => l.key === key)) {
+    const at = lanes.findIndex((l) => ORDER.indexOf(l.key) > ORDER.indexOf(key));
+    lanes.splice(at < 0 ? lanes.length : at, 0, { key, title, count: 0, rows: [] });
+  }
+  return lanes;
+};
 
 function laneHtml(view, lane) {
   const backlog = lane.key === "backlog", done = lane.key === "done";
@@ -168,8 +199,9 @@ function laneHtml(view, lane) {
     : `<span>${esc(lane.title)}</span>`;
   const head = `<${done ? "summary" : "div"} class="sec">${title}${count}${right}</${done ? "summary" : "div"}>`, rows = [];
   if (!lane.rows.length) {
-    if (lane.key === "needs") rows.push(note(!view.loaded ? "Loading…" : view.errs.length ? `Can't tell: ${view.errs[0]}` : "All clear. Nothing is waiting on you."));
-    else if (!backlog) rows.push(note("Nothing loaded. A source failed, see the warning above."));
+    if (lane.key === "needs") rows.push(note(!view.loaded ? "Loading…" : view.errs.length ? `Can't tell: ${view.errs[0]}` : EMPTY.needs));
+    else if (done) rows.push(note(EMPTY.done));
+    else if (!backlog) rows.push(`<div class="wempty"><h3>${esc(EMPTY.flightTitle)}</h3><p>${esc(EMPTY.flightText)}</p>${view.up ? link("/start" + (view.here ? "?repo=" + encodeURIComponent(view.here.root) : ""), "+ Start work", "btn primary") : ""}</div>`);
   }
   if (backlog && lane.loading) rows.push(note("Loading…"));
   if (backlog && !lane.loading && !lane.rows.length) rows.push(note("No open issues."));
@@ -236,7 +268,7 @@ export function homePage(view) {
     "<main>",
     view.refreshing ? `<p class="note">Showing the last data. New data is loading. ${link(here ? "/?repo=" + encodeURIComponent(here.root) : "/", "Reload")}</p>` : "",
     view.up ? "" : note("No multiplexer answers on this machine. Buttons that start an agent are hidden."),
-    ...view.lanes.map((lane) => laneHtml(view, lane)),
+    ...withEmpty(view).map((lane) => laneHtml(view, lane)),
     "</main>",
     saidToast(said),
   ];

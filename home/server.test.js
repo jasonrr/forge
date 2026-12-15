@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { createApp, gate, serve, muxes } from "./server.js";
 import { esc, link, post, matchQ, homePage } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
-import { tracks, homeRow } from "../herdr/mods/forge/model.js";
+import { tracks, homeRow, EMPTY } from "../herdr/mods/forge/model.js";
+import { emptyData } from "../herdr/mods/forge/load.js";
 
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const mk = (f) => createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
@@ -78,7 +79,51 @@ test("the page draws the lanes and escapes their text", async () => {
 test("an empty loaded Home is all clear", async () => {
   const f = fakeCore(); f.core.loaded = true;
   const r = await mk(f)(rq());
-  assert.ok(r.body.includes("All clear. Nothing is waiting on you."));
+  assert.ok(r.body.includes(EMPTY.needs));
+});
+
+test("an empty In progress lane says what to do and links to Start; an empty Done lane says so", async () => {
+  const f = fakeCore(); seed(f);
+  Object.assign(f.store.get("forge.muster.").files, { runs: [], requests: [] });
+  Object.assign(f.core.repos[0].data, { drafts: [], worktrees: [{ path: "/r/forge", branch: "main", main: true }], docs: {}, ages: {}, ahead: {} });
+  const q = () => mk(f)(rq({ query: new URLSearchParams("repo=/r/forge") }));
+  const b = (await q()).body;
+  assert.ok(b.includes(EMPTY.needs) && b.includes(EMPTY.flightTitle) && b.includes(EMPTY.flightText) && b.includes(EMPTY.done));
+  assert.ok(b.includes('<a href="/start?repo=%2Fr%2Fforge" class="btn primary">+ Start work</a>'));
+  f.A.up = () => false;
+  assert.ok(!(await q()).body.includes("+ Start work"));
+});
+
+test("a row in Needs you and In progress is a card with its tone, title, reason and facts; backlog and done rows stay dense", async () => {
+  const f = fakeCore(); seed(f);
+  const b = (await mk(f)(rq({ query: new URLSearchParams("repo=/r/forge") }))).body;
+  assert.ok(b.includes('<article class="wcard'));
+  assert.equal(b.split('<article class="wcard').length - 1, 4); // two run rows, the draft and the track
+  assert.ok(b.includes("Backlog shows every label") && b.includes("Stuck run") && b.includes("Your move"));
+  assert.ok(b.includes('<a href="/track?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x" class="t">'));
+  assert.ok(/<div class="row dense">.*?Seven/.test(b));
+  assert.ok(!/<article[^>]*>(?:(?!<\/article>).)*Seven/s.test(b));
+  const fact = homePage({ lanes: [{ key: "flight", title: "In progress", count: 1, rows: [{ key: "k", lane: "flight", dense: false, tone: "idle", title: "T", meta: "m",
+    item: { group: "flight", repo: "forge", reason: "Building", progress: { done: 2, total: 5 }, pr: { number: 3, checks: { failed: 1 } } } }] }], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null });
+  assert.ok(fact.includes('<span class="fact t-stop">1 checks failed</span>') && fact.includes("2 of 5 tasks") && /<i class="d"><\/i><i class="d"><\/i><i class="n"><\/i>/.test(fact));
+});
+
+test("the first button of a card whose tone is you is yellow, and no other card's", () => {
+  const lane = (key) => ({ key, title: "L", count: 1, rows: [{ key: "k", lane: key, dense: false, tone: "blocked", title: "T", meta: "m", item: { group: key, reason: "r" } }] });
+  const html = (key) => homePage({ lanes: [lane(key)], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null, actions: () => '<form method="post"><button>Merge</button></form><button>Other</button>' });
+  assert.ok(html("needs").includes('<button class="you">Merge</button></form><button>Other</button>'));
+  assert.ok(!html("flight").includes('class="you"'));
+});
+
+test("Home with only Reply cards still reloads; an open request stops the reload", async () => {
+  const f = fakeCore(); seed(f);
+  f.store.get("forge.muster.").files.requests = [];
+  f.store.get("forge.muster.").files.runs.push({ card: "f1", backend: "files", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", reply: true, state: "running", title: "Full", repo: "o/forge", clone: "/r/forge", worktree: "/w/full-x", branch: "feat/full-x", base: "main" });
+  const b = (await mk(f)(rq({ query: new URLSearchParams("repo=/r/forge") }))).body;
+  assert.ok(b.includes('<details class="reply"><summary class="btn">Reply</summary><form method="post" action="/reply">'));
+  assert.ok(b.includes('http-equiv="refresh"'));
+  seed(f);
+  assert.ok(!(await mk(f)(rq({ query: new URLSearchParams("repo=/r/forge") }))).body.includes('http-equiv="refresh"'));
 });
 
 test("a link that is not https is not drawn", () => {
@@ -220,7 +265,7 @@ test("Home refreshes only when it shows no field to fill in", async () => {
   files.runs.push({ card: "f1", backend: "files", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", reply: true, state: "running", title: "Full", repo: "o/forge", clone: "/r/forge", worktree: "/w/full-x", branch: "feat/full-x", base: "main" });
   const reply = await home();
   assert.ok(reply.includes('action="/reply"'));
-  assert.equal(tag(reply), undefined);
+  assert.equal(tag(reply), "60;url=/?repo=%2Fr%2Fforge&amp;auto=1"); // the Reply form is in the page but closed: holdReload (home.js) keeps the tag off an open one
 });
 
 test("Home with no repository refreshes too", async () => {
