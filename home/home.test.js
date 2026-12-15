@@ -20,6 +20,7 @@ test("holdReload: a reply that is open or holds text stops the reload", () => {
   assert.equal(holdReload(false, false), false);
   assert.equal(holdReload(true, false), true);
   assert.equal(holdReload(false, true), true);
+  assert.equal(holdReload(false, false, true), true); // a live stream does the swapping: no reload
 });
 test("refreshPlan: seconds and the address to load, or the same address", () => {
   assert.deepEqual(refreshPlan("60;url=/?repo=%2Fr&auto=1"), { ms: 60000, url: "/?repo=%2Fr&auto=1" });

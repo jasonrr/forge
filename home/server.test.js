@@ -348,6 +348,13 @@ test("GET /chat.js answers the script", async () => {
   assert.equal(r.body, readFileSync(new URL("./chat.js", import.meta.url), "utf8"));
 });
 
+test("GET /live.js answers the script", async () => {
+  const r = await mk(fakeCore())(rq({ path: "/live.js" }));
+  assert.equal(r.status, 200);
+  assert.equal(r.headers["content-type"], "text/javascript; charset=utf-8");
+  assert.equal(r.body, readFileSync(new URL("./live.js", import.meta.url), "utf8"));
+});
+
 test("GET /chat/events streams one piece event for each piece, and starts the watch of the track's relay", async () => {
   const { st, app } = chatSetup({ lines: [said(1, "hi <b>"), ev({ kind: "state", state: "working", why: null })] });
   const c = await open(app);
