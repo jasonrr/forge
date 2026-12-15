@@ -88,3 +88,4 @@ None!
 ## Deviations
 - T1 commit 734c5297 — deviation: answeredLine moved above the comment of answerArgv (the coder put it between that comment and its function); native Home tests keep LINE where the fake fails or for Reply — not fixed: none
 - T2 commit 158e46f1 — deviation: confirmPage no longer calls post() for the no-code case: the one form draws its own hidden inputs — not fixed: none
+- T3 commit 815c2eb4 — deviation: none — not fixed: none
