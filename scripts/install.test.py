@@ -411,6 +411,9 @@ def codex_plugin_available_is_missing():
     assert find("codex-plugin").check(m, {}) == ("missing", "Forge plugin in Codex")
     find("codex-plugin").act(m, {}, Script())
     assert calls_of(m, "run", "codex", "plugin", "add") == [("codex", "plugin", "add", "forge@forge")], m.calls
+    runs = [argv for kind, argv in m.calls if kind == "run"]
+    upgrade = runs.index(("codex", "plugin", "marketplace", "upgrade", "forge"))
+    assert upgrade < runs.index(("codex", "plugin", "add", "forge@forge")), runs
 
 
 @test
@@ -521,6 +524,7 @@ def muster_settings_check():
     a = {"starts": "herdr", "agents": ["claude"]}
     both = 'multiplexer = "herdr"\nagent_kind = "claude"\n'
     assert find("muster-settings").check(settings_machine(2, both), a)[0] == "missing"
+    assert find("muster-settings").check(settings_machine(127, both), a)[0] == "missing"
     core = dict(a, starts="herdr-core")
     assert find("muster-settings").check(settings_machine(0, both), core)[0] == "missing"
     state = find("muster-settings").check(settings_machine(1, both), a)
@@ -552,9 +556,12 @@ LABELS = ("com.forge.muster-tick", "com.forge.muster-flush", "com.forge.muster-c
 
 @test
 def timers_check_crontab():
-    m = Fake(runs={("crontab", "-l"): (0, "* * * * * muster tick\n")})
+    cron = "* * * * * muster tick\n* * * * * muster flush\n*/5 * * * * muster cleanup\n"
+    m = Fake(runs={("crontab", "-l"): (0, cron)})
     state = find("timers").check(m, {})
     assert state[0] == "done" and state[1].endswith("(in your crontab)"), state
+    m = Fake(runs={("crontab", "-l"): (0, "* * * * * muster tick\n")})
+    assert find("timers").check(m, {})[0] != "done"
     m = Fake(runs={("crontab", "-l"): (0, "  # * * * * * muster tick\n")})
     assert find("timers").check(m, {})[0] != "done"
 

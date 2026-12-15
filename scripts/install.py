@@ -433,12 +433,14 @@ def signin_check(m, agent):
 
 
 PLUGIN_INSTALL = {
-    "claude": (["claude", "plugin", "marketplace", "add", "jasonrr/forge"],
+    "claude": ([["claude", "plugin", "marketplace", "add", "jasonrr/forge"]],
                [["claude", "plugin", "install", "forge@forge"]]),
-    "codex": (["codex", "plugin", "marketplace", "add", "jasonrr/forge@production"],
+    # upgrade: an old marketplace snapshot would install an old forge (docs/learnings.md:8)
+    "codex": ([["codex", "plugin", "marketplace", "add", "jasonrr/forge@production"],
+               ["codex", "plugin", "marketplace", "upgrade", "forge"]],
               [["codex", "plugin", "add", "forge@forge"]]),
-    "omp": (["omp", "plugin", "marketplace", "add", "jasonrr/forge"], [["omp", "plugin", "install", "forge@forge"]]),
-    "pi": (None, [["pi", "install", "git:github.com/jasonrr/forge"]]),
+    "omp": ([["omp", "plugin", "marketplace", "add", "jasonrr/forge"]], [["omp", "plugin", "install", "forge@forge"]]),
+    "pi": ([], [["pi", "install", "git:github.com/jasonrr/forge"]]),
 }
 CLAUDE_UPDATE = [["claude", "plugin", "marketplace", "update", "forge"], ["claude", "plugin", "update", "forge@forge"]]
 
@@ -478,11 +480,11 @@ def plugin_check(m, agent):
 def plugin_act(m, agent):
     """Update the plugin when it is old, else install it; whether the last command exited 0."""
     if plugin_check(m, agent)[0] == "old":
-        first, steps = None, CLAUDE_UPDATE
+        first, steps = [], CLAUDE_UPDATE
     else:
         first, steps = PLUGIN_INSTALL[agent]
-    if first:
-        m.run(first, timeout=300)  # fails when the marketplace is already added
+    for argv in first:
+        m.run(argv, timeout=300)  # exit ignored: add fails when the marketplace is there, upgrade on a local one
     return all(m.run(argv, timeout=300)[0] == 0 for argv in steps)
 
 
@@ -615,7 +617,7 @@ def settings_match(m, a):
 
 def settings_check(m, a):
     """muster's settings: readable by muster tick, and matching the answers."""
-    ok = a["starts"] is not None and m.run(["muster", "tick", "--dry-run"], timeout=180)[0] != 2
+    ok = a["starts"] is not None and m.run(["muster", "tick", "--dry-run"], timeout=180)[0] in (0, 1)
     ok = ok and settings_match(m, a)
     return ("done" if ok else "missing"), "muster settings (%s)" % settings_path(m)
 
@@ -661,9 +663,9 @@ def agent_plist(m, label):
 
 
 def timers_check(m, a):
-    """The three timers: in the crontab, or all three loaded in launchd."""
-    lines = m.run(["crontab", "-l"])[1].splitlines()
-    if any("muster tick" in line for line in lines if not line.lstrip().startswith("#")):
+    """The three timers: all three in the crontab, or all three loaded in launchd."""
+    live = [line for line in m.run(["crontab", "-l"])[1].splitlines() if not line.lstrip().startswith("#")]
+    if all(any("muster " + command in line for line in live) for _, command, _ in TIMERS):
         return "done", "Timers: tick, flush, cleanup (in your crontab)"
     there = all(m.run(["launchctl", "print", "gui/%d/%s" % (m.uid, label)])[0] == 0
                 and m.exists(agent_plist(m, label)) for label, _, _ in TIMERS)
