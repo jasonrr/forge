@@ -772,7 +772,8 @@ g -c core.quotePath=false status --porcelain --untracked-files=all -- docs/decis
 printf '%s\\n' "$wl" | sed -n 's/^worktree //p' | sed 1d | while IFS= read -r w; do
   [ -d "$w" ] || continue
   printf '@@wt %s\\n' "$w"
-  f=$(g -C "$w" diff --name-only --diff-filter=A "$b...HEAD" -- docs/decisions docs/plans 2>/dev/null; g -C "$w" ls-files --others --exclude-standard docs/decisions docs/plans 2>/dev/null)
+  f=$(g -C "$w" -c core.quotePath=false diff --name-only --diff-filter=A "$b...HEAD" -- docs/decisions docs/plans 2>/dev/null; g -C "$w" -c core.quotePath=false ls-files --others --exclude-standard docs/decisions docs/plans 2>/dev/null)
+  f=$(printf '%s\\n' "$f" | grep -E '^docs/(decisions|plans)/[^/]*\\.md$') # only the documents: a folder of pictures beside a design sorts before it
   printf '%s\\n' "$f"
   printf '@@age %s\\n@@ahead %s\\n@@design\\n' "$(g -C "$w" log -1 --format=%ct 2>/dev/null)" "$(g -C "$w" rev-list --count "$b..HEAD" 2>/dev/null)"
   d=$(printf '%s\\n' "$f" | grep -m1 '^docs/decisions/')

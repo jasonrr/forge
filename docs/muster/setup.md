@@ -16,6 +16,8 @@ Muster does, start with the [README](../../engine/README.md).
 
 There is one install: the `muster` command. It keeps its settings, runs and requests in files, and any harness that can run a shell command can use it.
 
+On a Mac, `bash scripts/install.sh` from a checkout does every step below and installs what is missing (see the [README](../../README.md#install)). The steps are the same work by hand.
+
 1. Install it from a checkout:
 
    ```bash

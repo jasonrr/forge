@@ -420,7 +420,9 @@ test("REPO_SCRIPT: runs against a real repo with a linked worktree (a space in i
     mkdirSync(root); git(root, "init", "-q"); writeFileSync(`${root}/a`, "a"); git(root, "add", "."); git(root, "commit", "-qm", "init");
     git(root, "worktree", "add", "-q", "-b", "feat/x", wt);
     mkdirSync(`${wt}/docs/decisions`, { recursive: true }); mkdirSync(`${wt}/docs/plans`, { recursive: true });
-    writeFileSync(`${wt}/docs/decisions/2026-01-01-x.md`, "# X\n\nprose\nCloses #12 and #13\n"); git(wt, "add", "."); git(wt, "commit", "-qm", "design");
+    writeFileSync(`${wt}/docs/decisions/2026-01-01-x.md`, "# X\n\nprose\nCloses #12 and #13\n");
+    mkdirSync(`${wt}/docs/decisions/2026-01-01-x-mock`); writeFileSync(`${wt}/docs/decisions/2026-01-01-x-mock/a.png`, "PNG #1\n"); // a design's pictures sort before it and are never the design
+    git(wt, "add", "."); git(wt, "commit", "-qm", "design");
     writeFileSync(`${wt}/docs/plans/2026-01-01-x.md`, "plan"); // untracked
     mkdirSync(`${root}/docs/decisions`, { recursive: true }); writeFileSync(`${root}/docs/decisions/2026-02-02-draft.md`, "d");
     const r = parseRepo(execFileSync("sh", ["-c", REPO_SCRIPT], { cwd: root }).toString());

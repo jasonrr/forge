@@ -1062,3 +1062,18 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A plan that holds back a reload by removing the `meta[http-equiv=refresh]` element → the browser keeps the reload it already planned; put the tag in `<noscript>` and let the page script run the reload (home/home.js `refreshPlan`).
 - A task's Verify command that runs only some of the folder's test files (task 11 left out `row-action.test.js`) → a broken old test slips past the task; run `node --test herdr/mods/forge/*.test.js home/*.test.js` after any change to `main.js`.
 - Coders and reviewers that read only strings never see layout → a browser screenshot from a seeded server (createApp + fakeCore, headless Chrome with `--virtual-time-budget`) found a centred chat composer, a doubled empty lane and an off-screen button that every test passed.
+## install-script (PR #621, 2026-12-15)
+
+- A check that parses a command's JSON through a run that joins stdout and stderr (`Machine.run`) fails when the tool also writes to stderr (`omp auth export` does, ~17 KB) → parse only the leading JSON value, and prove each JSON check once against the real command with `--check`.
+- A plan's general rule ("an installed web Home keeps its multiplexer") and the same plan's act and test for that part (`--multiplexer` from the answers) disagreed → when a plan settles a rule, check every task that touches it says the same, and write the test from the rule.
+- A check written for one of a set ("crontab holds `muster tick`" standing for tick, flush and cleanup) passes when the others are missing → a done check over a set tests every member, as the launchd branch did.
+- A plan that copies one agent's install commands from the README misses a refresh step a learning names for another (`codex plugin marketplace upgrade`, `docs/learnings.md:8`) → when a plan lists commands per agent, check each agent's line in `docs/learnings.md` and `scripts/publish.sh`, which hold the refresh paths.
+
+## dispatch-leaves-worktree (2026-12-15)
+
+- A session that plan moved into the track's worktree stayed there after Dispatch, with its `forge.track` label set → Herdr and both Homes join an agent to a track by that label, so the session showed beside the build agent it started instead of above it; a session leaves the worktree and clears the label once another agent owns the track.
+- A skill step that moves the session ("leave the worktree") makes every later sentence that assumes where the session is wrong ("that is already so unless a launch failed") → when a step changes where the session is, search the skill for each sentence that states or assumes the place, and fix them in the same change.
+
+## design-tab-shows-picture (PR #630, 2026-12-15)
+
+- Home took the first new file under docs/decisions as the design → a folder of pictures beside the design sorts before it (- is before .), and the Design tab drew a PNG as text. The repository read now lists only the .md files directly in the folder.
