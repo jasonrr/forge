@@ -59,3 +59,4 @@ None. Jason approved the design from the pictures on 2026-12-15.
 - T5 commit f6d38c3d — deviation: trackState takes a tasks option (planTasks) for plan.current; since calls age(sec, now) in ms; a plan shows counts when progress.total > 0 too; backlogCells.age keeps main.js ago() words — not fixed: none
 - T6 commit 55a4f129 — deviation: chat test compares the event by JSON (vm objects fail deepEqual); /home.js is tested through the app function; the Start toast shows only on the pick-a-repo window — not fixed: none
 - T7 commit 3bcded70 — deviation: none in behaviour (cssVars and TONE_LABEL come from design.js); no browser screenshot yet, checked at the end — not fixed: none
+- T8 commit 4729eef3 — deviation: empty In progress and Done lanes are added back in page.js (withEmpty: load.js leaves them out); the reload is home.js's timer with the meta tag in <noscript> (removing the tag does not cancel a planned reload) — not fixed: none
