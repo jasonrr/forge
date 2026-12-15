@@ -83,6 +83,8 @@ def prompt(message):
         read_until(lambda m: m.get("method") == "session/cancel")
         stop = "cancelled"
     send({"id": message["id"], "result": {"stopReason": stop}})
+    if "DEAF" in text:  # stop reading, so a big write to this adapter fills the pipe
+        time.sleep(600)
 
 
 def main():
