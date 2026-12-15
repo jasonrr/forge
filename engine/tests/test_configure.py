@@ -56,6 +56,9 @@ class Script:
     def select(self, message, choices, default):
         return self._next(message)
 
+    def password(self, message):
+        return self._next(message)
+
     def confirm(self, message, default):
         self.defaults.append(default)
         return self._next(message)
@@ -71,7 +74,7 @@ def home(tmp_path, monkeypatch):
 def test_main_writes_the_answers_keeps_comments_and_a_backup(home):
     (home / "config.toml").write_text('# mine\nrepos = ["o/a"]\napprover_login = "me"\napprover_id = 7\n')
     ask = Script("me", "7", "o/a\no/b", "herdr", "claude", "",
-                 True, "gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", False, False, True)
+                 True, "gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", False, False, "", True)
     assert configure.main(None, ask) == 0
     out = (home / "config.toml").read_text()
     assert "# mine" in out
@@ -85,7 +88,7 @@ def test_main_writes_the_answers_keeps_comments_and_a_backup(home):
 
 def test_main_refused_by_the_check_and_not_saved_leaves_the_file(home):
     (home / "config.toml").write_text('repos = ["o/a"]\n')
-    ask = Script("me", "0", "o/a", "herdr", "claude", "", False, False, False, False)
+    ask = Script("me", "0", "o/a", "herdr", "claude", "", False, False, False, "", False)
     assert configure.main(None, ask) == 1
     assert (home / "config.toml").read_text() == 'repos = ["o/a"]\n'
     assert "Save anyway?" in ask.asked[-1]
@@ -102,19 +105,19 @@ GOOD = 'repos = ["o/a"]\napprover_login = "me"\napprover_id = 7\n'
 
 def test_a_different_gh_login_does_not_default_to_replacing_the_approver(home, monkeypatch):
     monkeypatch.setattr(configure, "gh_user", lambda: ("bot", 999))
-    ask = Script(False, "me", "7", "o/a", "herdr", "claude", "", False, False, False)
+    ask = Script(False, "me", "7", "o/a", "herdr", "claude", "", False, False, False, "")
     configure.ask_all(ask, {"approver_login": "me", "approver_id": 7, "repos": ["o/a"]})
     assert ask.defaults[0] is False
 
 
 def test_approver_login_is_stripped(home):
-    ask = Script(" me ", "7", "o/a", "herdr", "claude", "", False, False, False)
+    ask = Script(" me ", "7", "o/a", "herdr", "claude", "", False, False, False, "")
     assert configure.ask_all(ask, {})["approver_login"] == "me"
 
 
 def test_keeping_every_model_changes_nothing(home):
     (home / "config.toml").write_text(GOOD + 'model_names = ["codex:opus=o", "codex:sonnet=s"]\n')
-    ask = Script("me", "7", "o/a", "herdr", "claude", "", True, "", "s", "o", False, False)
+    ask = Script("me", "7", "o/a", "herdr", "claude", "", True, "", "s", "o", False, False, "")
     assert configure.main(None, ask) == 0
     assert (home / "config.toml").read_text().endswith('"codex:sonnet=s"]\n')
     assert not list(home.glob("config.toml.bak-*"))
@@ -133,3 +136,27 @@ def test_missing_questionary_or_tomlkit_is_one_line(home, monkeypatch, capsys):
 def test_an_unreadable_config_is_refused_not_a_traceback(home):
     (home / "config.toml").write_bytes(b"\xff\xfe")
     assert configure.main(None, Script()) == 2
+
+
+KEEP = ("me", "7", "o/a", "herdr", "claude", "", False, False, False)
+
+
+def test_a_blank_release_code_writes_no_file(home):
+    (home / "config.toml").write_text(GOOD)
+    assert configure.main(None, Script(*KEEP, "")) == 0
+    assert not (home / "release-code").exists()
+
+
+def test_a_release_code_is_stored_hashed_and_not_in_config_toml(home):
+    from muster import release_code
+
+    (home / "config.toml").write_text(GOOD)
+    assert configure.main(None, Script(*KEEP, "orchid-7", True)) == 0
+    assert release_code.matches("orchid-7") is True
+    assert "orchid" not in (home / "config.toml").read_text()
+    assert not list(home.glob("config.toml.bak-*"))  # only the code changed
+
+
+def test_a_short_code_is_asked_again(home):
+    ask = Script(*KEEP, "abc", "orchid-7")
+    assert configure.ask_all(ask, {"approver_login": "me", "approver_id": 7, "repos": ["o/a"]})["release_code"] == "orchid-7"

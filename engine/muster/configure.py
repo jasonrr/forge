@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from . import config
+from . import config, release_code
 
 NEEDS = ("muster configure needs questionary and tomlkit: reinstall muster "
          "(uv tool install --editable <checkout>/engine --reinstall)")
@@ -96,6 +96,9 @@ class Questions:
         return self._answer(self.q.select(message, choices=list(choices),
                                           default=default if default in choices else None))
 
+    def password(self, message):
+        return self._answer(self.q.password(message))
+
     def confirm(self, message, default):
         return self._answer(self.q.confirm(message, default=default))
 
@@ -127,30 +130,35 @@ def main(args, ask=None):
         return 2
     try:
         values = ask_all(ask, current)
+        code = values.pop("release_code", "")
         values = {key: value for key, value in values.items() if value != current.get(key, config.DEFAULTS[key])}
-        if not values:
+        if not values and not code:
             print("muster configure: nothing changed")
             return 0
-        why = problem(values, current)
+        why = problem(values, current) if values else None
         if why and not ask.confirm(f"{why}. Save anyway?", False):
             print("muster configure: nothing written")
             return 1
-        if not ask.confirm(f"Write {path}?", True):
+        if not ask.confirm(f"Write {path}?" + ("\nrelease code: (changed)" if code else ""), True):
             print("muster configure: nothing written")
             return 0
     except KeyboardInterrupt:
         print("muster configure: stopped, nothing written", file=sys.stderr)
         return 130
-    try:
-        new = apply(text, values)
-    except ImportError:
-        print(NEEDS, file=sys.stderr)
-        return 2
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        shutil.copy2(path, path.with_name(f"config.toml.bak-{time.strftime('%Y%m%d-%H%M%S')}"))  # one per run: none overwritten
-    path.write_text(new)
-    print(f"muster configure: wrote {path}")
+    if values:
+        try:
+            new = apply(text, values)
+        except ImportError:
+            print(NEEDS, file=sys.stderr)
+            return 2
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            shutil.copy2(path, path.with_name(f"config.toml.bak-{time.strftime('%Y%m%d-%H%M%S')}"))  # one per run: none overwritten
+        path.write_text(new)
+        print(f"muster configure: wrote {path}")
+    if code:
+        release_code.set_code(code)
+        print("muster configure: release code set")
     return 0
 
 
@@ -186,4 +194,10 @@ def ask_all(ask, current):
             if {t: m for t, m in models.items() if m} != have:
                 saved = with_names(saved, agent, models)
     values["model_names"] = saved
+    while True:
+        code = ask.password("release code for web Home's Release (6 characters or more): blank keeps the one there is")
+        if not code or len(code) >= 6:
+            break
+    if code:
+        values["release_code"] = code
     return values
