@@ -14,9 +14,9 @@ function rig(initial = ["/a"], gone = []) {
     streams.push(s);
     return { onLine: (f) => s.lines.push(f), onEnd: (f) => s.ends.push(f), stop: () => { s.stopped = true; } };
   };
-  const watchDir = (p, onEvent) => {
+  const watchDir = (p, onEvent, onGone) => {
     if (absent.has(p)) throw new Error("ENOENT");
-    const w = { p, fire: onEvent, closed: false };
+    const w = { p, fire: onEvent, gone: onGone, closed: false };
     watches.push(w);
     return { close: () => { w.closed = true; } };
   };
@@ -102,4 +102,21 @@ test("after stop nothing calls onChange; the stream and each watch are closed", 
   assert.equal(r.changes.length, 0);
   r.f.sync();
   assert.equal(r.watches.length, 1);
+});
+
+test("a stop during the retry wait starts no new hc events", () => {
+  const r = rig();
+  r.streams[0].end();
+  const t = pending(r)[0];
+  r.f.stop();
+  assert.equal(t.cleared, true);
+  t.fn(); // a timer that fires anyway
+  assert.equal(r.streams.length, 1);
+});
+
+test("a watch that failed (its folder removed) is opened again at the next sync", () => {
+  const r = rig(["/a"]);
+  r.watches[0].gone();
+  r.f.sync();
+  assert.deepEqual(r.watches.map((w) => w.p), ["/a", "/a"]);
 });
