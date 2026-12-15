@@ -1046,3 +1046,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - `git rev-parse --is-inside-work-tree` exits 0 inside `.git` and prints `false` → a check on its exit code alone lets a folder through that has no toplevel; read its output.
 - A session that itself runs on a relay has `MUSTER_RELAY` set → `muster relay answer` refuses it, and `test_the_answer_command_sends_a_choice_or_a_boolean` fails there; run the engine suite with `env -u MUSTER_RELAY -u MUSTER_PANE`.
+## relay-writer-thread (PR #610, 2026-12-14)
+
+- A test that waits for a state that lasts only milliseconds (`wait_state(id, "working")` on a turn that ends at once) fails on a busy machine → wait on the event that ends it (`events(run, turn_done)`), not on a state seen by polling.
