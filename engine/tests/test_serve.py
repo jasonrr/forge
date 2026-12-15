@@ -212,6 +212,16 @@ def test_start_refuses_a_bad_folder_a_busy_folder_and_a_missing_adapter(world, r
         "claude-agent-acp is not installed: npm i -g @agentclientprotocol/claude-agent-acp@0.117.1")
 
 
+def test_a_subfolder_of_a_busy_worktree_is_busy_too(world, repo):
+    sub = Path(repo) / "sub"
+    sub.mkdir()
+    id = started(str(sub))
+    assert relay.call({"op": "start", "kind": "claude", "cwd": repo}) == {
+        "ok": False, "why": f"a relay already runs in this folder: {id}"}
+    (sub / "deeper").mkdir()
+    assert relay.call({"op": "start", "kind": "claude", "cwd": str(sub / "deeper")})["ok"] is False
+
+
 def test_the_start_command_sends_the_resolved_path(repo, monkeypatch, capsys):
     sent = []
     monkeypatch.setattr(relay, "call", lambda request, timeout=10: sent.append(request) or {"ok": True, "id": "abc"})
