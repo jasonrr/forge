@@ -72,6 +72,14 @@ test("loadRepo: failures read as errors", async () => {
   assert.ok((await createLoader(fake(() => bad).A).loadRepo("/r", null)).error.startsWith("git worktree list failed"));
 });
 
+test("loadRepo asks gh for each pull request's checks and review", async () => {
+  const f = fake((cmd) => ok(cmd === "sh" ? "@@base main\n@@worktrees\nworktree /r\nHEAD a\nbranch refs/heads/main\n@@status\n" : []));
+  await createLoader(f.A).loadRepo("/r", null);
+  const lists = f.calls.filter((c) => c.args[0] === "pr" && c.args[1] === "list").map((c) => c.args.join(" "));
+  assert.equal(lists.length, 2);
+  for (const a of lists) { assert.match(a, /statusCheckRollup/); assert.match(a, /reviewDecision/); }
+});
+
 test("loadRepo on a remote runs its gh calls one at a time", async () => {
   const dir = mkdtempSync(join(tmpdir(), "load-"));
   const git = (...a) => execFileSync("git", a, { cwd: dir, stdio: "pipe" });

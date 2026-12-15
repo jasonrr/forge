@@ -5,7 +5,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { askKey, chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, rowAction, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, pausable, draftStep } from "./model.js";
+import { askKey, chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, rowAction, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, pausable, draftStep, backlogCells, BACKLOG_FILTERS, backlogPass } from "./model.js";
 import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
@@ -686,25 +686,24 @@ export default class Forge extends View {
     const paused = this.data.issues.filter((i) => pausedBranch(i) !== null && !taken.has(i.number)); // already resumed → it is a track, not a paused issue
     const listed = this.data.issues.filter((i) => pausedBranch(i) === null);
     if (listed.length) { const known = new Set(listed.flatMap(labelNames)); this.labels = this.labels.filter((p) => known.has(p)); } // a picked label that no listed issue has any more is dropped; an empty list (still loading) drops nothing
-    const pass = (i) => this.filter === "all" || (this.filter === "agent" && isAgentIssue(i)) || (this.filter === "yours" && i.author?.login === me);
+    const pass = (i) => backlogPass(i, this.filter, me);
     const rows = withLabels(listed.filter((i) => pass(i) && (!q || `#${i.number} ${i.title} ${i.body ?? ""}`.toLowerCase().includes(q))), this.labels);
     const tags = labelCounts(listed).map(([n]) => [n, rows.filter((i) => labelNames(i).includes(n)).length]); // every label of the listed issues, in an order the filter does not change; the count is the rows that stay when that label is picked too
-    const chips = [["all", "All"], ["agent", "Created by agents"], ["yours", "Yours"]];
+    const chips = BACKLOG_FILTERS;
     const toggle = (n) => (cx) => { const at = this.labels.indexOf(n); if (at < 0) this.labels.push(n); else this.labels.splice(at, 1); this.shown = 50; cx.notify(); };
     const tone = (n) => (n === "bug" ? t.blocked : n === "enhancement" || n === "feature" ? t.ansi5 : n === "ready-for-agent" ? (t.ansi2 ?? t.done) : n === "ready-for-human" ? t.ansi12 : n.startsWith("needs-") ? (t.ansi3 ?? t.working) : t.muted); // the triage labels keep one colour each; any other label is neutral
     const tag = (n) => div().flex_none().px(6).rounded(9).text_size(10.5).bg(tone(n) === t.muted ? t.border : alpha(tone(n), "22")).text_color(tone(n)).child(n); // the neutral pair is the BY cell's: t.border under t.muted
     const cell = (w, el) => div().w(w).flex_none().child(el);
     const wide = !this.narrow(640), roomy = !this.narrow(900); // below 640 the LABELS and BY columns go, below 900 the FROM column, header and rows together
     const row = (i) => {
-      const tk = taken.get(i.number), byAgent = isAgentIssue(i);
-      const from = issueFrom(i);
+      const tk = taken.get(i.number), byAgent = isAgentIssue(i), c = backlogCells(i, { me });
       return h_flex().id(`b-${i.number}`).px(8).py(6).gap(10).items_center().rounded(6).hover((e) => e.bg(t.hover)).when(tk, (e) => e.opacity(0.55))
-        .child(cell(64, this.link(t, `bl-${i.number}`, `#${i.number}`, i.url)))
-        .child(v_flex().flex_1().min_w(0).child(div().truncate().font_medium().child(i.title)).child(div().truncate().text_size(11).text_color(t.muted).child((i.body ?? "").split("\n").find(Boolean) ?? "")))
-        .when(wide, (e) => e.child(cell(220, h_flex().gap(4).overflow_hidden().children(labelNames(i).map(tag)))))
-        .when(roomy, (e) => e.child(cell(150, div().truncate().text_size(11).text_color(t.muted).child(tk ? `in track "${tk}"` : from))))
-        .when(wide, (e) => e.child(cell(90, div().px(6).rounded(9).truncate().text_size(10.5).bg(byAgent ? alpha(t.accent, "22") : t.border).text_color(byAgent ? t.ansi12 : t.muted).child(byAgent ? "agent" : i.author?.login === me ? "you" : i.author?.login ?? ""))))
-        .child(cell(32, MONO(div()).text_size(11).text_color(t.muted).child(since(i.createdAt))))
+        .child(cell(64, this.link(t, `bl-${i.number}`, c.ref, c.url)))
+        .child(v_flex().flex_1().min_w(0).child(div().truncate().font_medium().child(c.title)).child(div().truncate().text_size(11).text_color(t.muted).child(c.sub)))
+        .when(wide, (e) => e.child(cell(220, h_flex().gap(4).overflow_hidden().children(c.labels.map(tag)))))
+        .when(roomy, (e) => e.child(cell(150, div().truncate().text_size(11).text_color(t.muted).child(tk ? `in track "${tk}"` : c.from ?? ""))))
+        .when(wide, (e) => e.child(cell(90, div().px(6).rounded(9).truncate().text_size(10.5).bg(byAgent ? alpha(t.accent, "22") : t.border).text_color(byAgent ? t.ansi12 : t.muted).child(c.by))))
+        .child(cell(32, MONO(div()).text_size(11).text_color(t.muted).child(c.age)))
         .child(cell(56, tk ? div() : this.button(t, `st-${i.number}`, "Start", () => this.openStart(i.number))));
     };
     return v_flex().id("root").size_full().bg(props()?.overlay ? t.surface : t.canvas).when(props()?.overlay, (e) => e.rounded(10)).text_size(13).text_color(t.foreground).on_size_change(this.onSize)

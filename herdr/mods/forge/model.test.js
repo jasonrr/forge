@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
-import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
+import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -235,7 +235,7 @@ test("agentsOn: only that machine's agents; an unknown space is nobody's", () =>
 
 test("slimPr keeps checklist lines, and of prose only the #refs and which it closes", () => {
   const p = { number: 1, headRefName: "feat/a", body: "Intro text\n- [x] T1 one\n- [ ] T2 two\nCloses #12, see #7 and abc#9\nlong prose\n" };
-  assert.deepEqual(slimPr(p), { number: 1, headRefName: "feat/a", body: "- [x] T1 one\n- [ ] T2 two\ncloses #12, #7" });
+  assert.deepEqual(slimPr(p), { number: 1, headRefName: "feat/a", body: "- [x] T1 one\n- [ ] T2 two\ncloses #12, #7", checks: null });
   assert.equal(slimPr({ number: 2, body: null }).body, "");
 });
 
@@ -1322,4 +1322,122 @@ test("withModel: one model in the command, and the run it was given is unchanged
   assert.equal(withModel(run, null), run);
   assert.deepEqual(withModel(["/opt/bin/claude"], "haiku"), ["/opt/bin/claude", "--model", "haiku"]);
   for (const own of [["ollama", "launch", "claude", "--model", "x"], ["python3", "-m", "wrapper"]]) assert.equal(withModel(own, "haiku"), own); // a wrapper is the person's own
+});
+
+// --- what each screen shows (Task 5) ---
+const T5 = (over = {}) => ({ path: "/w/a", branch: "feat/a", slug: "a", design: null, plan: null, pr: null, run: null, agents: [], issues: [], at: 0, ahead: 0, merged: false, requests: [], group: "hold", progress: { done: 0, total: 0 }, reason: "no agent", ...over });
+test("toneOf: one tone for each group, a blocked run first, and the lane's tone for an item with no group", () => {
+  assert.deepEqual(["needs", "flight", "done", "hold"].map((group) => toneOf(T5({ group }))), ["you", "work", "done", "idle"]);
+  assert.equal(toneOf(T5({ group: "needs", run: { blocked: "setup failed" } })), "stop");
+  assert.deepEqual(["needs", "flight", "done", "planned", null].map((k) => toneOf({ cleanup: {} }, k)), ["you", "work", "done", "idle", "idle"]);
+});
+test("trackState: the headline of each tone", () => {
+  const h = (over) => trackState(T5(over), { now: 1e12 }).headline;
+  assert.equal(h({ group: "needs", run: { blocked: "x" } }), "The run is blocked");
+  const rq = runs(fx("status/release.json"), "files").requests;
+  assert.equal(h({ group: "needs", requests: rq.filter((q) => q.run_card === "t_rel1") }), "Release it");
+  assert.equal(h({ group: "needs", requests: [{ id: "a" }] }), "Answer the request");
+  assert.equal(h({ group: "needs", requests: [{ id: "a" }, { id: "b" }] }), "Answer 2 requests");
+  assert.equal(h({ group: "needs", agents: [{ status: "blocked", address: "p1" }] }), "The agent asked you something");
+  assert.equal(h({ group: "needs", pr: { number: 9, state: "OPEN", isDraft: false } }), "Review PR #9");
+  assert.equal(h({ group: "needs" }), "Your move");
+  assert.equal(h({ group: "flight", progress: { done: 2, total: 5 } }), "Building task 3 of 5");
+  assert.equal(h({ group: "flight", progress: { done: 5, total: 5 } }), "An agent is working");
+  assert.equal(h({ group: "flight" }), "An agent is working");
+  assert.equal(h({ group: "done", pr: { number: 4, state: "MERGED" }, merged: true }), "Merged as PR #4");
+  assert.equal(h({ group: "done" }), "Done");
+  assert.equal(h({ group: "hold" }), "Next: Start");
+  assert.equal(h({ group: "hold", path: null }), "Nobody is working");
+});
+test("checksOf counts failed, running and passed checks; no list or an empty one is null", () => {
+  assert.deepEqual(checksOf([{ __typename: "CheckRun", status: "COMPLETED", conclusion: "SUCCESS" }, { __typename: "CheckRun", status: "IN_PROGRESS", conclusion: null }, { context: "ci", state: "FAILURE" }]), { passed: 1, failed: 1, running: 1 });
+  assert.deepEqual(checksOf([{ __typename: "CheckRun", status: "COMPLETED", conclusion: "TIMED_OUT" }, { state: "PENDING" }, { state: "SUCCESS" }, { __typename: "CheckRun", status: "COMPLETED", conclusion: "SKIPPED" }]), { passed: 2, failed: 1, running: 1 });
+  assert.equal(checksOf([]), null); assert.equal(checksOf(undefined), null);
+});
+test("trackState: an empty track says the empty lines", () => {
+  const s = trackState(T5(), { now: 1e12, log: [] });
+  assert.equal(s.tone, "idle"); assert.equal(s.label, "Nobody is working"); assert.equal(s.text, "no agent");
+  assert.deepEqual(s.plan, { empty: EMPTY.plan }); assert.deepEqual(s.pr, { empty: EMPTY.pr }); assert.deepEqual(s.commit, { empty: EMPTY.commit });
+  assert.deepEqual(s.agents, []); assert.equal(s.emptyAgents, "No agent is on this track.");
+  assert.equal(s.since, null); assert.equal(s.step.kind, "agent");
+  assert.deepEqual(trackState(T5(), { log: null }).commit, { empty: "Could not read the commits." });
+  assert.equal(trackState(T5(), { step: null }).step, null);
+  assert.deepEqual(trackState(T5(), { step: { kind: "tab", label: "Open tab" } }).step, { kind: "tab", label: "Open tab" });
+  assert.equal(trackState(T5({ path: null, pr: { number: 1, url: "u" } })).step, null);
+});
+test("trackState: since, plan, pull request, agents and the last commit", () => {
+  const now = 1e12;
+  assert.equal(trackState(T5({ at: now / 1000 - 30 }), { now }).since, "Last change just now");
+  assert.equal(trackState(T5({ at: now / 1000 - 7200, run: { at: now / 1000 - 600 } }), { now }).since, "Last change 10m ago");
+  const s = trackState(T5({ plan: "docs/plans/p.md", progress: { done: 1, total: 3 }, ahead: 2, merged: false,
+    pr: { number: 7, isDraft: true, checks: { passed: 2, failed: 0, running: 1 }, reviewDecision: "CHANGES_REQUESTED" },
+    agents: [{ address: "a", status: "blocked" }, { address: "b", status: "working" }, { address: "c", status: "done" }, { address: "d", status: "idle" }] }),
+  { now, tasks: [{ n: 1, title: "One", done: true }, { n: 2, title: "Two", done: false }], log: [{ hash: "abc", subject: "Newest", when: "2h" }, { hash: "def", subject: "Older", when: "3h" }] });
+  assert.deepEqual(s.plan, { done: 1, total: 3, current: "Two" });
+  assert.deepEqual(s.pr, { number: 7, state: "Draft", ahead: 2, checks: { passed: 2, failed: 0, running: 1 }, review: "Changes asked" });
+  assert.deepEqual(s.agents.map((a) => a.tone), ["you", "work", "done", "idle"]);
+  assert.deepEqual(s.commit, { subject: "Newest", when: "2h", hash: "abc", more: 1 });
+  assert.equal(trackState(T5({ plan: "p", progress: { done: 0, total: 1 } })).plan.current, null);
+  assert.equal(trackState(T5({ merged: true, pr: { number: 1, reviewDecision: "APPROVED" } })).pr.state, "Merged");
+  assert.deepEqual(trackState(T5({ pr: { number: 1 } })).pr, { number: 1, state: "Open", ahead: 0, checks: null, review: null });
+});
+test("rowCard: the facts in order, and the three checks facts", () => {
+  const now = 1e12, pr = (checks) => ({ number: 5, isDraft: true, checks });
+  const row = (over) => ({ title: "Ring", meta: "m", item: T5({ repo: "forge", group: "flight", progress: { done: 1, total: 4 }, at: now / 1000 - 30, reason: "working", ...over }) });
+  const c = rowCard({ key: "flight" }, row({ pr: pr({ passed: 3, failed: 1, running: 2 }) }), { now });
+  assert.equal(c.tone, "work"); assert.equal(c.label, "Agent's move"); assert.equal(c.title, "Ring"); assert.equal(c.text, "working");
+  assert.deepEqual(c.facts, [{ text: "forge" }, { text: "PR #5 draft" }, { text: "1 checks failed", tone: "stop" }, { text: "1 of 4 tasks", progress: { done: 1, total: 4 } }, { text: "Last change just now" }]);
+  assert.deepEqual(rowCard({ key: "flight" }, row({ pr: pr({ passed: 3, failed: 0, running: 2 }) }), { now }).facts[2], { text: "2 checks running", tone: "work" });
+  assert.deepEqual(rowCard({ key: "flight" }, row({ pr: pr({ passed: 3, failed: 0, running: 0 }) }), { now }).facts[2], { text: "3 checks passed", tone: "done" });
+  assert.deepEqual(rowCard({ key: "flight" }, row({ repo: null, pr: null, progress: { done: 0, total: 0 }, at: 0 }), { now }).facts, []);
+  assert.equal(rowCard({ key: "flight" }, row({ reason: undefined })).text, "m");
+  assert.equal(rowCard({ key: "backlog" }, { title: "i", issue: { number: 1 } }), null);
+});
+test("rowCard: a cleanup request, a needed issue and a problem in Needs you are your move, never Nobody is working", () => {
+  const st = runs(fx("status/files.json"), "files");
+  const cleanup = { backend: "files", id: "c1", kind: "cleanup", run_card: null, questions: [{ text: "Keep it?", multi: false, hints: [] }], choices: [["Back up and remove"]], repo: "o/r" };
+  const needs = homeGroups({ repos: [{ root: "/r", on: null, nwo: "o/r", tracks: [], drafts: [] }], muster: { "": { ...st, requests: [...st.requests, cleanup] } } }).find((g) => g.key === "needs");
+  const rows = needs.items.filter((it) => it.cleanup || it.needed || it.problem).map((it) => ({ ...homeRow("needs", it), item: it }));
+  assert.ok(rows.some((r) => r.item.cleanup) && rows.some((r) => r.item.needed) && rows.some((r) => r.item.problem));
+  for (const r of rows) { const c = rowCard(needs, r); assert.equal(c.tone, "you"); assert.equal(c.label, "Your move"); assert.deepEqual(c.facts, []); }
+});
+test("toastOf: refused, failed and done results; a confirm or nothing is no toast", () => {
+  assert.deepEqual(toastOf({ refused: "no" }), { tone: "stop", title: "That did not run", text: "no", sticky: true });
+  assert.deepEqual(toastOf({ done: { text: "boom", bad: true } }), { tone: "stop", title: "That failed", text: "boom", sticky: true });
+  assert.deepEqual(toastOf({ done: { text: "Sent", bad: false } }), { tone: "done", title: "Sent", text: "", sticky: false });
+  assert.deepEqual(toastOf({ text: "Sent" }), { tone: "done", title: "Sent", text: "", sticky: false });
+  assert.deepEqual(toastOf({ text: "boom", bad: true }), { tone: "stop", title: "That failed", text: "boom", sticky: true });
+  for (const x of [{ confirm: "Merge now?" }, null, undefined, {}, 3]) assert.equal(toastOf(x), null);
+});
+test("EMPTY: the words of the empty places", () => {
+  assert.equal(EMPTY.chatText("Claude"), "Tell Claude what to do on this track.");
+  assert.equal(EMPTY.backlog("", null), "No issue matches"); assert.equal(EMPTY.backlog("csv", "bug"), 'No issue matches "csv" with bug');
+  assert.deepEqual(EMPTY.tab.pr, ["No pull request yet", "The build step opens a draft when it starts."]);
+});
+test("backlogCells: the cells of an agent's issue, my issue and another person's", () => {
+  const now = Date.parse("2026-11-03T00:00:00Z"), at = "2026-11-01T00:00:00Z";
+  const agent = { number: 713, title: "[p2] Fix it", body: "\nFrom review of PR #709\nmore", url: "u713", labels: [{ name: "bug" }, "p2"], author: { login: "bot" }, createdAt: at };
+  assert.deepEqual(backlogCells(agent, { me: "jr", now }), { ref: "#713", url: "u713", title: "[p2] Fix it", sub: "From review of PR #709", labels: ["bug", "p2"], from: "From review of PR #709", by: "agent", age: "2d" });
+  const mine = { number: 1, title: "Mine", body: null, url: "u1", labels: [], author: { login: "jr" }, createdAt: "2026-11-02T23:30:00Z" };
+  assert.deepEqual(backlogCells(mine, { me: "jr", now }), { ref: "#1", url: "u1", title: "Mine", sub: "", labels: [], from: null, by: "you", age: "30m" });
+  const theirs = { number: 2, title: "Theirs", body: "Line one\nLine two", labels: [], author: { login: "kim" }, createdAt: "2026-11-02T22:00:00Z" };
+  assert.deepEqual(backlogCells(theirs, { me: "jr", now }), { ref: "#2", url: null, title: "Theirs", sub: "Line one", labels: [], from: null, by: "kim", age: "2h" });
+  assert.equal(backlogCells({ ...theirs, author: null }, { now }).by, "");
+  assert.deepEqual(BACKLOG_FILTERS, [["all", "All"], ["agent", "Created by agents"], ["yours", "Yours"]]);
+  assert.deepEqual([agent, mine, theirs].map((i) => BACKLOG_FILTERS.map(([f]) => backlogPass(i, f, "jr"))), [[true, true, false], [true, false, true], [true, false, false]]);
+});
+test("tabStep: a button only for an agent step on an empty design tab, or an empty plan tab after a design", () => {
+  const agent = { kind: "agent", label: "Start" };
+  assert.equal(tabStep(T5(), "design", agent), agent);
+  assert.equal(tabStep(T5({ design: "d" }), "plan", agent), agent);
+  assert.equal(tabStep(T5(), "design", { kind: "focus", label: "Answer" }), null);
+  assert.equal(tabStep(T5(), "design", { kind: "remove", label: "Remove worktree" }), null);
+  assert.equal(tabStep(T5(), "plan", agent), null);
+  assert.equal(tabStep(T5({ design: "d" }), "design", agent), null);
+  assert.equal(tabStep(T5(), "pr", agent), null); assert.equal(tabStep(T5(), "issues", agent), null);
+  assert.equal(tabStep(T5(), "design", null), null);
+});
+test("slimPr keeps the checks as three numbers, not the rollup", () => {
+  const s = slimPr({ number: 1, body: "", statusCheckRollup: [{ state: "SUCCESS" }, { state: "ERROR" }], reviewDecision: "APPROVED" });
+  assert.deepEqual(s.checks, { passed: 1, failed: 1, running: 0 }); assert.ok(!("statusCheckRollup" in s)); assert.equal(s.reviewDecision, "APPROVED");
 });

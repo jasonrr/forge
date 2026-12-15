@@ -1,5 +1,6 @@
 // Pure derivation: the panel is a function of git worktrees, the docs on each branch, gh
 // PRs/issues and the multiplexer's agents. No herdr import, so `node --test` runs it.
+import { TONE_LABEL } from "./design.js";
 export const DONE_WINDOW_MS = 7 * 86400 * 1000; // merged PRs stay under Done this long after their worktree is gone — gh is the memory, nothing is stored
 
 // `git worktree list --porcelain`: blocks of "worktree <path>\nHEAD <sha>\n(branch refs/heads/x|detached)"; the first block is the main checkout.
@@ -402,6 +403,100 @@ export function rowAction(lane, row, here = null) {
   if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, archive: false };
   return { ask: row.requests?.length ? "answer" : row.reply ? "reply" : null, step: rowStep(lane, it), archive: archivable(it.run, it.requests ?? []) };
 }
+// --- what each screen shows: both Homes draw these words, in this order ---
+// gh's statusCheckRollup as counts, or null for no list or an empty one. An entry is a CheckRun {status, conclusion} or a status context {state}.
+const FAILED = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
+export function checksOf(rollup) {
+  if (!Array.isArray(rollup) || !rollup.length) return null;
+  const n = { passed: 0, failed: 0, running: 0 };
+  for (const c of rollup) {
+    const run = c?.__typename === "CheckRun";
+    if (FAILED.has(run ? c.conclusion : c?.state)) n.failed++;
+    else if (run ? c.status !== "COMPLETED" : ["PENDING", "EXPECTED"].includes(c?.state)) n.running++;
+    else n.passed++;
+  }
+  return n;
+}
+// A track's tone. An item with no group (a design-needed issue, a kept workspace, a run with a problem) takes its lane's.
+const LANE_TONE = { needs: "you", flight: "work", done: "done" };
+const GROUP_TONE = { needs: "you", flight: "work", done: "done", hold: "idle" };
+export function toneOf(t, lane = null) {
+  if (t.run?.blocked) return "stop";
+  return t.group ? GROUP_TONE[t.group] ?? "idle" : LANE_TONE[lane] ?? "idle";
+}
+function headline(t, tone) {
+  if (tone === "stop") return "The run is blocked";
+  if (tone === "you") {
+    const qs = t.requests ?? [];
+    if (qs.some(releaseAsk)) return "Release it";
+    if (qs.length) return qs.length > 1 ? `Answer ${qs.length} requests` : "Answer the request";
+    if (lead(t)?.status === "blocked") return "The agent asked you something";
+    if (t.pr?.state === "OPEN" && !t.pr.isDraft) return "Review PR #" + t.pr.number;
+    return "Your move";
+  }
+  if (tone === "work") { const p = t.progress; return p?.total && p.done < p.total ? `Building task ${p.done + 1} of ${p.total}` : "An agent is working"; }
+  if (tone === "done") return t.pr ? "Merged as PR #" + t.pr.number : "Done";
+  return t.path ? "Next: " + nextStep(t).label : "Nobody is working";
+}
+const sinceOf = (t, now) => { const d = age(Math.max(t.run?.at ?? 0, t.at ?? 0), now); return d == null ? null : d === "now" ? "Last change just now" : `Last change ${d} ago`; };
+const AGENT_TONE = { blocked: "you", working: "work", done: "done" };
+const REVIEW = { APPROVED: "Approved", CHANGES_REQUESTED: "Changes asked", REVIEW_REQUIRED: "Review asked" };
+// The words of every empty place.
+export const EMPTY = { needs: "Nothing waits on you.", done: "Nothing merged this week yet.", flightTitle: "No work is running", flightText: "Start an agent on an issue from the backlog, or give it a brief.",
+  chatTitle: "No message yet", chatText: (kind) => `Tell ${kind} what to do on this track.`, plan: "No plan yet. The agent writes one after the design.", pr: "None yet. The build step opens it.", commit: "No commit on this branch yet.",
+  tab: { design: ["No design on this branch yet", "The design step asks you its questions, then writes the file to docs/decisions/."], plan: ["No plan yet", "A plan comes after an approved design."],
+    pr: ["No pull request yet", "The build step opens a draft when it starts."], issues: ["No issue is linked to this track", "An issue is linked when the track starts from it, or when the pull request says Closes #n."] },
+  backlog: (q, label) => `No issue matches${q ? ` "${q}"` : ""}${label ? ` with ${label}` : ""}` };
+// What a track's pane shows. log: [{hash, subject, when}] newest first, or null when it could not be read. tasks: planTasks(), for the current task.
+// step: undefined gives nextStep (a track with a worktree), null none, anything else is drawn as given (rowAction's step).
+export function trackState(t, { now = Date.now(), log = null, step, tasks = null } = {}) {
+  const tone = toneOf(t), p = t.progress ?? { done: 0, total: 0 };
+  return {
+    tone, label: TONE_LABEL[tone], headline: headline(t, tone), text: t.reason, since: sinceOf(t, now),
+    step: step === undefined ? (t.path ? nextStep(t) : null) : step,
+    plan: t.plan || p.total ? { done: p.done, total: p.total, current: tasks?.find((x) => !x.done)?.title ?? null } : { empty: EMPTY.plan },
+    pr: t.pr ? { number: t.pr.number, state: t.merged ? "Merged" : t.pr.isDraft ? "Draft" : "Open", ahead: t.ahead, checks: t.pr.checks ?? null, review: REVIEW[t.pr.reviewDecision] ?? null } : { empty: EMPTY.pr },
+    agents: (t.agents ?? []).map((a) => ({ address: a.address, status: a.status, tone: AGENT_TONE[a.status] ?? "idle" })),
+    emptyAgents: "No agent is on this track.",
+    commit: !log ? { empty: "Could not read the commits." } : log.length ? { subject: log[0].subject, when: log[0].when, hash: log[0].hash, more: log.length - 1 } : { empty: EMPTY.commit },
+  };
+}
+// A Home row as a card. An item with no group (a kept workspace, a needed issue, a problem) shows its tone, title and text only. null: a row with no item (backlog).
+export function rowCard(lane, row, { now = Date.now() } = {}) {
+  const it = row.item;
+  if (!it) return null;
+  const tone = toneOf(it, lane.key), card = { tone, label: TONE_LABEL[tone], title: row.title, text: it.reason ?? row.meta, facts: [] };
+  if (!it.group) return card;
+  const c = it.pr?.checks, p = it.progress, since = sinceOf(it, now);
+  if (it.repo) card.facts.push({ text: it.repo });
+  if (it.pr?.number) card.facts.push({ text: `PR #${it.pr.number}${it.pr.isDraft ? " draft" : ""}` });
+  if (c?.failed > 0) card.facts.push({ text: `${c.failed} checks failed`, tone: "stop" });
+  else if (c?.running > 0) card.facts.push({ text: `${c.running} checks running`, tone: "work" });
+  else if (c?.passed > 0) card.facts.push({ text: `${c.passed} checks passed`, tone: "done" });
+  if (p?.total) card.facts.push({ text: `${p.done} of ${p.total} tasks`, progress: { done: p.done, total: p.total } });
+  if (since) card.facts.push({ text: since });
+  return card;
+}
+// A core result as a toast: {refused}, {done: {text, bad}} or the server's plain {text, bad}. A confirm, or anything else, is no toast.
+export function toastOf(result) {
+  if (!result || typeof result !== "object") return null;
+  if (typeof result.refused === "string") return { tone: "stop", title: "That did not run", text: result.refused, sticky: true };
+  const d = result.done ?? (typeof result.text === "string" ? result : null);
+  if (!d) return null;
+  return d.bad ? { tone: "stop", title: "That failed", text: d.text, sticky: true } : { tone: "done", title: d.text, text: "", sticky: false };
+}
+// The step an empty tab draws as a button, or null: only an agent step (nextStep gives one only when no agent works and the track is not merged),
+// on an empty design tab, or an empty plan tab after a design.
+export const tabStep = (t, tab, step) => (step?.kind === "agent" && ((tab === "design" && !t.design) || (tab === "plan" && !t.plan && t.design)) ? step : null);
+// The Backlog's filters and cells, the same on both Homes.
+export const BACKLOG_FILTERS = [["all", "All"], ["agent", "Created by agents"], ["yours", "Yours"]];
+export const backlogPass = (i, filter, me) => filter === "all" || (filter === "agent" && isAgentIssue(i)) || (filter === "yours" && i.author?.login === me);
+export function backlogCells(i, { me = null, now = Date.now() } = {}) {
+  const d = Math.max(0, now / 1000 - Date.parse(i.createdAt) / 1000);
+  return { ref: `#${i.number}`, url: i.url ?? null, title: i.title, sub: (i.body ?? "").split("\n").find(Boolean) ?? "", labels: labelNames(i), from: issueFrom(i) || null,
+    by: isAgentIssue(i) ? "agent" : i.author?.login === me ? "you" : i.author?.login ?? "",
+    age: d < 3600 ? `${Math.floor(d / 60)}m` : d < 86400 ? `${Math.floor(d / 3600)}h` : `${Math.floor(d / 86400)}d` }; // main.js ago(): minutes from the first, unlike age()
+}
 // A track can be paused: it has a worktree, it is not merged, and no run of the engine owns that worktree (a second agent must never start there).
 export const pausable = (it) => !!it?.path && !it.merged && !ownsTree(it.run, it.merged);
 
@@ -493,7 +588,8 @@ export function issueFrom(issue) {
 // checklist boxes (progress, planTasks ticks) and lines with #refs (linked issues). The PR tab fetches the full body on demand.
 export function slimPr(p) {
   const body = (p.body ?? "").split("\n").map((l) => /^\s*- \[[ xX]\]/.test(l) ? l : linked(l).map((n) => (closed(l).includes(n) ? `closes #${n}` : `#${n}`)).join(", ")).filter(Boolean).join("\n"); // checklist lines whole; prose shrinks to its #refs and which it closes (all linked() and closed() read)
-  return { ...p, body };
+  const { statusCheckRollup, ...rest } = p;
+  return { ...rest, body, checks: checksOf(statusCheckRollup) }; // three numbers, not every check
 }
 
 // The deepest linked (non-main) worktree whose folder holds cwd, or null.
