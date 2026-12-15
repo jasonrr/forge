@@ -105,15 +105,33 @@ def check_folder(kind, cwd):
     if not isinstance(cwd, str) or not os.path.isabs(cwd) or not os.path.isdir(cwd):
         return "the folder must be an absolute path of a folder that exists"
     try:
-        core.run(["git", "-C", cwd, "rev-parse", "--is-inside-work-tree"], timeout=10)
+        inside = core.run(["git", "-C", cwd, "rev-parse", "--is-inside-work-tree"], timeout=10).strip()
     except (core.CommandError, OSError):
+        inside = ""
+    if inside != "true":  # "false" inside .git: no toplevel there, so the busy check could not see the worktree
         return "the folder is not inside a git work tree"
     return None
 
 
+def worktree(cwd):
+    """The top of the git work tree the folder is in: one relay for each worktree, whatever subfolder it starts in.
+    The folder itself when git cannot say (a relay whose folder is gone)."""
+    try:
+        return core.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], timeout=10).strip() or cwd
+    except (core.CommandError, OSError):
+        return cwd
+
+
+def folder_lock(cwd):
+    return locked("relay-folder-" + hashlib.sha1(worktree(cwd).encode()).hexdigest()[:16],
+                  "a relay is being started in this folder")
+
+
 def folder_busy(cwd, own=None):
+    top = worktree(cwd)
     for entry in relay.listing():
-        if entry.get("cwd") == cwd and entry.get("state") != "gone" and entry.get("id") != own:
+        if (entry.get("state") != "gone" and entry.get("id") != own and isinstance(entry.get("cwd"), str)
+                and worktree(entry["cwd"]) == top):
             return f"a relay already runs in this folder: {entry['id']}"
     return None
 
@@ -134,8 +152,7 @@ def start(request):
     why = check_folder(kind, cwd)
     if why:
         return no(why)
-    lock, refused = locked("relay-folder-" + hashlib.sha1(cwd.encode()).hexdigest()[:16],
-                           "a relay is being started in this folder")
+    lock, refused = folder_lock(cwd)
     if refused:
         return refused
     try:  # held across the check and the launch: a double tap never puts two agents in one worktree
@@ -171,8 +188,7 @@ def restart(entry):
         why = check_folder(entry.get("kind"), entry.get("cwd"))
         if why:
             return no(why)
-        folder, refused = locked("relay-folder-" + hashlib.sha1(entry["cwd"].encode()).hexdigest()[:16],
-                                 "a relay is being started in this folder")
+        folder, refused = folder_lock(entry["cwd"])
         if refused:
             return refused
         try:

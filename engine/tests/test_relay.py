@@ -116,6 +116,14 @@ def test_send_when_idle_runs_a_turn(start):
     assert texts(seen) == "got: hi"
 
 
+def test_an_adapter_that_stops_reading_does_not_stop_the_clients(start):
+    run = idle(start)
+    run.ask(op="send", text="DEAF")
+    events(run, turn_done)  # the turn's end and its idle state come under one lock
+    assert run.ask(op="send", text="x" * 1_000_000)["ok"]  # far more than a pipe holds
+    assert relay.ask(run.path, {"op": "status"}, timeout=2)["state"] == "working"
+
+
 def test_a_late_watch_replays_the_history(start):
     run = idle(start)
     run.ask(op="send", text="hi")
