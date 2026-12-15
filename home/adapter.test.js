@@ -136,3 +136,12 @@ test("writeText writes when the file is as expected, else throws stale; scratch 
   await assert.rejects(a.writeText("/d/new.md", "y", null), /stale/);
   assert.match(await a.scratch(), /forge-merge$/);
 });
+
+test("events: the first multiplexer's stream, else the second's, else null (#643)", async () => {
+  const m = (s) => ({ look: async () => ({ up: true, agents: [], folders: [], spaces: [] }), events: async (stream) => s && stream(...s) });
+  const spawned = (a) => a && typeof a.onLine === "function";
+  assert.equal(await nodeAdapter({ mux: m(null), also: m(null) }).events(), null);
+  assert.equal(await nodeAdapter({ mux: m(null) }).events(), null);
+  const s = await nodeAdapter({ mux: m(null), also: m(["true", []]) }).events();
+  assert.ok(spawned(s)); s.stop();
+});

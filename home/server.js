@@ -530,7 +530,7 @@ export function muxes(multiplexer, exec, env) {
 export async function serve({ port, allow = [], origin, app, multiplexer }) {
   if (!app) {
     const A = nodeAdapter(muxes(multiplexer, run, process.env)); const core = createLoader(A);
-    app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, stream: A.stream }) });
+    app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, events: A.events }) });
   }
   const local = { tailnet: false, allow: [], names: [], origins: [] };
   const servers = [http.createServer(handler(app, local))];
