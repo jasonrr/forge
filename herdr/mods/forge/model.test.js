@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
-import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
+import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, isMerge, releaseWord, confirmOf, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -1444,4 +1444,18 @@ test("tabStep: a button only for an agent step on an empty design tab, or an emp
 test("slimPr keeps the checks as three numbers, not the rollup", () => {
   const s = slimPr({ number: 1, body: "", statusCheckRollup: [{ state: "SUCCESS" }, { state: "ERROR" }], reviewDecision: "APPROVED" });
   assert.deepEqual(s.checks, { passed: 1, failed: 1, running: 0 }); assert.ok(!("statusCheckRollup" in s)); assert.equal(s.reviewDecision, "APPROVED");
+});
+
+test("answeredLine: Home's words first, the status word dropped, an outcome kept", () => {
+  const q = { kind: "question" }, m = { kind: "merge" }, pick = { picks: ["Yes"] };
+  assert.equal(answeredLine({ kind: "permission" }, { allow: true }, "answered"), "Answered: Allowed");
+  assert.equal(answeredLine({ kind: "permission" }, { deny: true, message: "no" }, "answered"), "Answered: Denied");
+  assert.equal(answeredLine(q, { text: "do it" }, "answered"), "Answered: a note");
+  assert.equal(answeredLine(q, pick, "answered"), "Answered: Yes");
+  assert.equal(answeredLine(q, { picks: ["Yes", ["A", "B"]] }, "answered"), "Answered: Yes, A, B");
+  assert.equal(answeredLine(m, { picks: ["Merge"] }, "done: Merged\nIt is on main."), "Answered: Merge · Merged It is on main.");
+  assert.equal(answeredLine(m, { picks: ["Merge"] }, "Merged."), "Answered: Merge · Merged.");
+  assert.equal(answeredLine(m, { picks: ["Merge"] }, ""), "Answered: Merge");
+  assert.equal(answeredLine(q, pick, "answered · warning: x"), "Answered: Yes · warning: x");
+  assert.equal(answeredLine(q, pick, "error: boom"), "Answered: Yes · error: boom");
 });

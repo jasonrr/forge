@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, answerArgv, replyArgv, archiveArgv, archivable, asks, confirmOf, isMerge, RELEASE_CODE, rowAction, pausable } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, answerArgv, answeredLine, replyArgv, archiveArgv, archivable, asks, confirmOf, isMerge, RELEASE_CODE, rowAction, pausable } from "./model.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 export const PR_FIELDS = "id,number,title,body,url,isDraft,state,headRefName,mergedAt,updatedAt,author,statusCheckRollup,reviewDecision";
@@ -406,7 +406,8 @@ export function createLoader(A) {
       }
       const a = answerArgv(q, input);
       if (a.error) return { refused: a.error };
-      return { done: await engine(this, A, a.argv, "answer", 120000, on, call) }; // a Merge runs gh pr merge inside this call
+      const done = await engine(this, A, a.argv, "answer", 120000, on, call); // a Merge runs gh pr merge inside this call
+      return { done: done.bad ? done : { ...done, text: answeredLine(q, input, done.text) } };
     },
     // One Reply to the agent of a Full access run. The engine's reply key says when a Reply is safe; Home never decides that by itself.
     async reply(card, text, { on = null, call } = {}) {

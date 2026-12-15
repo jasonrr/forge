@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { EMPTY } from "./model.js";
 import { herdr, cx, runRow, question, find, view, walk, drawing, FIELD, actions } from "./fake-herdr.js";
 
-const LINE = "PRINTED LINE";
+const LINE = "PRINTED LINE", SAID = `Answered: A · ${LINE}`; // what the fake prints, and the line Home draws for a pick of A
 const ask = (id) => ({ ...question(id, "t_1"), backend: "files" });
 function rail(...ids) {
   const tr = { slug: "x", branch: "fix/x", path: "/w/x", group: "needs", reason: "waits", design: null, plan: null, pr: null, merged: false, issues: [], agents: [], requests: ids.map(ask), run: { ...runRow("t_1"), backend: "files" } };
@@ -18,14 +18,14 @@ const answer = async (v, i, code = 0) => { herdr.exec = async () => ({ code, std
 test("the rail: a later request does not open by itself, and the line stays until the button is tapped", async () => {
   const v = rail("q1"); v.draw(); v.tap(); assert.ok(v.draw().includes("q1 text 0"));
   await answer(v, 0); v.set(); let d = v.draw();
-  assert.ok(d.includes(LINE)); assert.ok(d.includes("Close")); assert.equal(v.h.ask.open, null);
-  v.set("q2"); d = v.draw(); assert.ok(!d.includes("q2 text 0")); assert.ok(d.includes(LINE)); assert.ok(d.includes("Answer"));
-  v.tap(); d = v.draw(); assert.ok(d.includes("q2 text 0")); assert.ok(!d.includes(LINE));
+  assert.ok(d.includes(SAID)); assert.ok(d.includes("Close")); assert.equal(v.h.ask.open, null);
+  v.set("q2"); d = v.draw(); assert.ok(!d.includes("q2 text 0")); assert.ok(d.includes(SAID)); assert.ok(d.includes("Answer"));
+  v.tap(); d = v.draw(); assert.ok(d.includes("q2 text 0")); assert.ok(!d.includes(SAID));
 });
 test("the rail: with no request left, Close takes the line away", async () => {
   const v = rail("q1"); v.draw(); v.tap(); v.draw(); await answer(v, 0); v.set(); v.draw();
   v.tap(); const d = v.draw();
-  assert.ok(!d.includes(LINE)); assert.ok(!d.includes("REQUESTS")); assert.equal(v.h.ask.open, null);
+  assert.ok(!d.includes(SAID)); assert.ok(!d.includes("REQUESTS")); assert.equal(v.h.ask.open, null);
 });
 test("the rail: each open request has a field, and the line is at its own request", async () => {
   const v = rail("q1"); v.draw(); v.tap(); v.draw(); v.set("q1", "q2");
@@ -36,7 +36,7 @@ test("the rail: each open request has a field, and the line is at its own reques
 test("the rail: another run's line does not show in this pane", () => {
   const v = rail(); v.h.ask.said = { id: "q9", card: "t_OTHER", text: LINE, bad: false };
   const d = v.draw();
-  assert.ok(!d.includes(LINE)); assert.ok(!d.includes("REQUESTS"));
+  assert.ok(!d.includes(SAID)); assert.ok(!d.includes("REQUESTS"));
 });
 
 // The pane the rail test draws with the real button and next step; trOver and hOver change the track and the view.

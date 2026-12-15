@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { herdr, cx, runRow, question, slowExec, home, REPLY } from "./fake-herdr.js";
 
-const LINE = "PRINTED LINE";
+const LINE = "PRINTED LINE", SAID = `Answered: A · ${LINE}`; // what the fake prints, and the line Home draws for a pick of A
 const prints = (code = 0) => { herdr.exec = async () => ({ code, stdout: LINE, stderr: "" }); };
 const two = () => home({ runs: [runRow("t_1"), runRow("t_2")], requests: [question("q1", "t_1"), question("q2", "t_2")] });
 const pick = (v, id) => v.h.sendAnswer(v.q(id), null, { picks: ["A"] }, cx);
@@ -18,35 +18,35 @@ test("the line is at its request while that request is open", async () => {
 test("the request is gone: the line is under the row of the same run", async () => {
   const v = two(); v.draw(); v.open("t_1"); v.draw(); prints(); await pick(v, "q1");
   v.box.status = { runs: [runRow("t_1"), runRow("t_2")], requests: [question("q2", "t_2")] };
-  between(v.draw(), LINE, "Run t_1", "Run t_2");
+  between(v.draw(), SAID, "Run t_1", "Run t_2");
 });
 test("the request is gone, another of the same run is open: the line is under the row, not at the other request", async () => {
   const v = home({ runs: [runRow("t_1")], requests: [question("q1", "t_1"), question("q2", "t_1")] });
   v.draw(); v.open("t_1"); v.draw(); prints(); await pick(v, "q1");
   v.box.status = { runs: [runRow("t_1")], requests: [question("q2", "t_1")] };
-  between(v.draw(), LINE, "Run t_1", "q2 text 0");
+  between(v.draw(), SAID, "Run t_1", "q2 text 0");
 });
 test("the run left the lists: the line still shows, and Escape takes it away", async () => {
   const v = two(); v.draw(); v.open("t_1"); v.draw(); prints(); await pick(v, "q1");
   v.box.status = { runs: [runRow("t_2")], requests: [question("q2", "t_2")] };
-  assert.ok(v.draw().includes(LINE));
+  assert.ok(v.draw().includes(SAID));
   assert.equal(v.h.homeKey({ keystroke: "escape" }, cx), true);
-  assert.ok(!v.draw().includes(LINE));
+  assert.ok(!v.draw().includes(SAID));
   assert.equal(v.h.homeKey({ keystroke: "escape" }, cx), false); // nothing left to close: Escape is not Home's
 });
 test("opening another block takes the line away", async () => {
   const v = two(); v.draw(); v.open("t_1"); v.draw(); prints(); await pick(v, "q1");
   v.box.status = { runs: [runRow("t_1"), runRow("t_2")], requests: [question("q2", "t_2")] };
   v.draw(); v.open("t_2");
-  assert.ok(!v.draw().includes(LINE));
+  assert.ok(!v.draw().includes(SAID));
 });
 test("a slow answer that ends under another open block: its line is with its own run only, and Escape takes it away with no block open", async () => {
   const v = two(); v.draw(); v.open("t_1"); v.draw(); const end = slowExec(), slow = pick(v, "q1");
   v.open("t_2"); v.draw(); end(LINE, 1); await slow;
   between(v.draw(), LINE, "Run t_1", "Run t_2"); // t_1 is still in the lists
   v.box.status = { runs: [runRow("t_2")], requests: [question("q2", "t_2")] };
-  const d = v.draw(); assert.ok(d.includes("q2 text 0")); assert.ok(!d.includes(LINE)); // t_1 left: never beside q2
-  v.open("t_2"); assert.ok(!v.draw().includes(LINE)); // closing a block takes the line away too
+  const d = v.draw(); assert.ok(d.includes("q2 text 0")); assert.ok(!d.includes(SAID)); // t_1 left: never beside q2
+  v.open("t_2"); assert.ok(!v.draw().includes(SAID)); // closing a block takes the line away too
   Object.assign(v.h.ask, { open: null, said: { id: "q1", card: "t_1", text: LINE, bad: true } });
   assert.ok(v.draw().includes(LINE)); v.h.homeKey({ keystroke: "escape" }, cx); assert.ok(!v.draw().includes(LINE));
 });
