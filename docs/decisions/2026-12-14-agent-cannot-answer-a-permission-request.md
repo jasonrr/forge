@@ -26,3 +26,7 @@ A Full access agent must still answer other requests: Release now (`AGENTS.md`, 
 ## Open questions
 
 - Should a terminal Full access agent be refused too, by `CLAUDECODE=1` (Claude only)? Default: no, this design covers the relay only, as the issue asks.
+
+## Deviations
+
+- T1 commit 6e510557 — deviation: added after plan review; the suite clears MUSTER_RELAY too, since this build runs in a relay — not fixed: none
