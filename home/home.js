@@ -12,6 +12,12 @@ export function keep(stored, shown, closedKey) {
 // A Reply being typed is never lost to the page's reload: true when a details.reply is open or one of its inputs holds text.
 export const holdReload = (anyOpen, hasText) => anyOpen || hasText;
 
+// The forge-refresh tag's content ("60" or "60;url=/x") as the wait in ms and the address to load (null: the same one); null for a tag that says no wait.
+export function refreshPlan(content) {
+  const m = /^(\d+)(?:;url=(.+))?$/.exec(content ?? "");
+  return m && +m[1] > 0 ? { ms: +m[1] * 1000, url: m[2] ?? null } : null;
+}
+
 if (typeof document !== "undefined") {
   document.documentElement.dataset.toasts = "1";
   const box = () => document.getElementById("toasts") ?? document.body.appendChild(Object.assign(document.createElement("div"), { id: "toasts", className: "toasts", ariaLive: "polite" }));
@@ -42,14 +48,10 @@ if (typeof document !== "undefined") {
     write(keep(read(), [], t.dataset.key));
     t.remove();
   });
-  const meta = document.querySelector("meta[http-equiv=refresh]");
-  if (meta) {
-    const head = meta.parentNode, check = () => {
-      const held = holdReload(!!document.querySelector("details.reply[open]"), [...document.querySelectorAll("details.reply input[type=text]")].some((i) => i.value));
-      if (held) meta.remove(); else if (!meta.isConnected) head.append(meta);
-    };
-    document.addEventListener("toggle", (e) => { if (e.target.matches?.("details.reply")) check(); }, true);
-    document.addEventListener("input", (e) => { if (e.target.closest?.("details.reply")) check(); });
-  }
+  const plan = refreshPlan(document.querySelector("meta[name=forge-refresh]")?.content);
+  if (plan) setInterval(() => {
+    if (holdReload(!!document.querySelector("details.reply[open]"), [...document.querySelectorAll("details.reply input[type=text]")].some((i) => i.value))) return; // try again on the next tick
+    if (plan.url) location.assign(plan.url); else location.reload();
+  }, plan.ms);
   document.addEventListener("forge-toast", (e) => { draw(e.detail); write(keep(read(), shown(), null)); });
 }

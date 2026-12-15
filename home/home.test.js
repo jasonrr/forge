@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keep, holdReload, TOAST_KEY } from "./home.js";
+import { keep, holdReload, refreshPlan, TOAST_KEY } from "./home.js";
 
 const t = (title, sticky = true, text = "") => ({ tone: "stop", title, text, sticky, key: title + text });
 
@@ -20,5 +20,11 @@ test("holdReload: a reply that is open or holds text stops the reload", () => {
   assert.equal(holdReload(false, false), false);
   assert.equal(holdReload(true, false), true);
   assert.equal(holdReload(false, true), true);
+});
+test("refreshPlan: seconds and the address to load, or the same address", () => {
+  assert.deepEqual(refreshPlan("60;url=/?repo=%2Fr&auto=1"), { ms: 60000, url: "/?repo=%2Fr&auto=1" });
+  assert.deepEqual(refreshPlan("60"), { ms: 60000, url: null });
+  assert.equal(refreshPlan("x"), null);
+  assert.equal(refreshPlan(null), null);
 });
 test("the key of the store", () => assert.equal(TOAST_KEY, "forge.toasts"));

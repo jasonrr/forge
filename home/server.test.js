@@ -121,9 +121,10 @@ test("Home with only Reply cards still reloads; an open request stops the reload
   f.store.get("forge.muster.").files.runs.push({ card: "f1", backend: "files", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", reply: true, state: "running", title: "Full", repo: "o/forge", clone: "/r/forge", worktree: "/w/full-x", branch: "feat/full-x", base: "main" });
   const b = (await mk(f)(rq({ query: new URLSearchParams("repo=/r/forge") }))).body;
   assert.ok(b.includes('<details class="reply"><summary class="btn">Reply</summary><form method="post" action="/reply">'));
-  assert.ok(b.includes('http-equiv="refresh"'));
+  assert.ok(b.includes('<noscript><meta http-equiv="refresh"') && b.includes('<meta name="forge-refresh" content="60'));
   seed(f);
-  assert.ok(!(await mk(f)(rq({ query: new URLSearchParams("repo=/r/forge") }))).body.includes('http-equiv="refresh"'));
+  const busy = (await mk(f)(rq({ query: new URLSearchParams("repo=/r/forge") }))).body;
+  assert.ok(!busy.includes('http-equiv="refresh"') && !busy.includes("forge-refresh"));
 });
 
 test("a link that is not https is not drawn", () => {

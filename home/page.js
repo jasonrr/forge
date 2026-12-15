@@ -102,7 +102,8 @@ button.you,.btn.you,.wcard.t-you .rec{background:var(--you);color:#161618}button
 @media(pointer:coarse){body{font-size:15px}button,.btn{height:36px;padding:0 12px;font-size:14px}.icon{width:36px;padding:0}.row.dense{min-height:44px}.meta,.sub,.ref,.cap,code{font-size:12px}.sec,.note,.said,.foot,.opt .hint{font-size:13px}input[type=text],textarea{height:36px;font-size:16px}textarea{height:auto}.pop .opt{padding:9px 10px;font-size:14px}.chip{padding:6px 10px;font-size:13px}}`;
 
 // The tag that loads a page again after a minute (no script). A page where the person types or ticks must not have it: the new page is empty.
-const again = (url = "") => `<meta http-equiv="refresh" content="60${url ? `;url=${esc(url)}` : ""}">`;
+// With a script, home.js reloads on its own timer (a meta tag taken out of the page does not cancel a refresh the browser has set); with none, the noscript tag does.
+const again = (url = "") => { const c = `60${url ? `;url=${esc(url)}` : ""}`; return `<noscript><meta http-equiv="refresh" content="${c}"></noscript><meta name="forge-refresh" content="${c}">`; };
 export const layout = (title, body, head = "", framed = false) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${framed ? "" : '<script type="module" src="/home.js"></script>'}${head}<title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
 // The bar at the top of every page: the title, a small line beside it, and its buttons at the right (right is HTML).
@@ -116,8 +117,8 @@ const hid = (id) => `<input type="hidden" name="id" value="${esc(id)}">`;
 const repoField = (place) => Object.entries(typeof place === "string" ? { repo: place } : place).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("");
 const trackHref = (repo, path, tab = "") => `/track?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}${tab ? `&tab=${tab}` : ""}`;
 // A page with a field to type or tick in must not load itself again (again).
-// A text input inside a details.reply does not count: the Reply form is in the page, closed. home.js (holdReload) takes the tag off while one is open or has text.
-// With no script the reload can still close an open Reply.
+// A text input inside a details.reply does not count: the Reply form is in the page, closed. home.js reloads on its own timer and skips a tick while one is open or has text (holdReload).
+// With no script (the noscript tag) the reload can still close an open Reply.
 const typing = (html) => /<textarea|<input type="(?:text|radio|checkbox)"/.test(html.replace(/<details class="reply">.*?<\/details>/gs, ""));
 
 // One request under its row: the same things native Home shows (main.js requestBlock), as forms. Every answer is POST /answer with the request's id.
