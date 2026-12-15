@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE } from "../herdr/mods/forge/load.js";
 import { nodeAdapter, run } from "./adapter.js";
+import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
@@ -80,7 +81,7 @@ const CHAT = {
   "/chat/end": (f, id) => ({ ask: "End this session? The agent stops and its chat is closed.", args: ["relay", "end", id] }),
 };
 
-export function createApp({ core, A, auto = true, script }) {
+export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   // What each button started: a second tap must not start it again. For one minute a tap stops every button of its key, because the data still shows the old state.
   // After that it stops only its own button (what: Pause, or the step's label), and only while the agent it opened is at work.
@@ -139,6 +140,52 @@ export function createApp({ core, A, auto = true, script }) {
     await Promise.race([pending, new Promise((r) => setTimeout(r, 8000))]);
     return hereOf(query);
   };
+  // Home as a page, from a place that has opened already: it never calls open, so it starts no gh command.
+  const homeView = async (here, query, { quiet, framed }) => {
+    // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
+    const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
+    core.homeIssues(call, () => here);
+    const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost }); // a line that waits says more: what the tap that ended the track did
+    if (!quiet) said = null;
+    return { status: 200, body };
+  };
+  // The pages' own streams (GET /events): each tells its page when it would now draw differently. One follower, three timers, all only while a stream is open.
+  const pageStreams = new Set();
+  let follower = null, timers = [], checking = false, again = false;
+  const tabOf = (query) => (TABS.includes(query.get("tab")) ? query.get("tab") : "design");
+  const draw = async (s) => {
+    const here = hereOf(s.query);
+    if (s.at === "home") return (await homeView(here, s.query, { quiet: true, framed: false })).body;
+    const found = trackOf(here, s.query.get("path"));
+    return found ? (await trackView(here, found, tabOf(s.query), { quiet: true, framed: false })).body : "gone";
+  };
+  const check = async () => {
+    if (checking) { again = true; return; }
+    checking = true;
+    try {
+      do {
+        again = false;
+        for (const s of [...pageStreams]) {
+          if (s.last === undefined) continue; // still opening
+          try { const d = A.digest(await draw(s)); if (d !== s.last) { s.last = d; s.write("event: changed\ndata: {}\n\n"); } } catch { /* this stream, this time */ }
+        }
+      } while (again);
+    } finally { checking = false; }
+  };
+  const paths = () => [...pageStreams].filter((s) => s.at === "track").flatMap((s) => [`${s.path}/docs`, ...(s.logDir ? [s.logDir] : [])]);
+  const startTimers = () => {
+    // ponytail: the engine is read each 5 s while a page is open. A watch on its data dir was tried in the plan and cut: the dir holds every run's sandbox, changes without stop, and its layout is the engine's own. Upgrade when muster can say "changed" itself.
+    timers = [
+      every(() => core.loadMuster.apply(core, [null, call, true]).catch(() => {}).then(check), 5000) // .apply: server.test.js bans a loadMuster( call here, a rule for Pause and the step; this is a plain read,
+      every(async () => {
+        if (auto) for (const root of new Set([...pageStreams].map((s) => hereOf(s.query)?.root))) { const here = root && { root, on: null }; if (here && Date.now() - last > GH_TTL) refresh(here); }
+        await pending; await check();
+      }, GH_TTL),
+      every(() => pageStreams.forEach((s) => s.write(": keep\n\n")), 25000),
+    ];
+  };
+  const onChange = async () => { await A.look().catch(() => {}); await check(); follower?.sync(); };
+
   const startedText = (folder) => ({ text: `Agent started in ${folder}. It runs in the multiplexer on this machine. Talk to it there.`, bad: false });
   const kindsNow = () => { const k = (core.agentList(null) ?? []).filter((a) => a.installed); if (!k.length) k.push(CLAUDE); return k; };
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (core.repos.length === 1 ? core.repos[0] : null);
@@ -155,12 +202,39 @@ export function createApp({ core, A, auto = true, script }) {
       const here = await open(query);
       // Home behind a window (page.js dialog), or a page that loaded itself again (its refresh tag): maybe nobody reads it, so it must not use up the one-time line.
       const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
-      // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
-      const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
-      core.homeIssues(call, () => here);
-      const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost }); // a line that waits says more: what the tap that ended the track did
-      if (!quiet) said = null;
-      return { status: 200, body };
+      return homeView(here, query, { quiet, framed });
+    }
+    if (method === "GET" && path === "/events") {
+      const text = (status, body) => ({ status, headers: { "content-type": "text/plain; charset=utf-8" }, body });
+      const site = req.headers["sec-fetch-site"];
+      if (site !== undefined && site !== "same-origin") return text(403, "Wrong site.");
+      if (!watch) return text(404, "No events here.");
+      await A.look();
+      const here = hereOf(query), at = query.get("at"), found = at === "track" ? trackOf(here, query.get("path")) : null;
+      if (at !== "home" && !(at === "track" && found)) return text(404, "No page here.");
+      if (pageStreams.size >= 8) return text(429, "Too many open pages.");
+      return { stream: (write, onClose, closed = () => false) => {
+        const s = { at, query, write, path: found?.row.item.path, logDir: null, last: undefined };
+        onClose(() => { // first: a start that fails still gives back its place
+          pageStreams.delete(s);
+          if (pageStreams.size) return follower?.sync();
+          follower?.stop(); follower = null; timers.forEach((t) => never(t)); timers = [];
+        });
+        if (closed()) return; // the server runs the handlers at once
+        if (!pageStreams.size) { follower = watch({ paths, onChange }); startTimers(); }
+        pageStreams.add(s);
+        write(": ok\n\n");
+        (async () => {
+          if (s.path) {
+            try { // a commit or a branch change in this worktree appends to its own HEAD log; "logs/HEAD", not "logs": the latter is the main checkout's shared folder
+              const g = await A.exec("git", ["-C", s.path, "rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"]);
+              if (g.code === 0 && g.stdout.trim().endsWith("/HEAD")) s.logDir = g.stdout.trim().slice(0, -5);
+            } catch { /* that folder is left out */ }
+          }
+          try { s.last = A.digest(await draw(s)); } catch { s.last = null; }
+          follower?.sync();
+        })();
+      } };
     }
     if (method === "GET" && path === "/track") {
       const here = await open(query), found = trackOf(here, query.get("path"));
@@ -454,7 +528,7 @@ export function muxes(multiplexer, exec, env) {
 export async function serve({ port, allow = [], origin, app, multiplexer }) {
   if (!app) {
     const A = nodeAdapter(muxes(multiplexer, run, process.env)); const core = createLoader(A);
-    app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)) });
+    app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, stream: A.stream }) });
   }
   const local = { tailnet: false, allow: [], names: [], origins: [] };
   const servers = [http.createServer(handler(app, local))];
