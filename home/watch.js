@@ -8,25 +8,37 @@ export const nodeWatch = (path, onEvent, onGone = () => {}) => {
   return { close: () => w.close() };
 };
 
-// The agents (hc events) and each folder of paths(). A burst of changes gives one onChange: a timer that restarts on each change would never fire.
-// hc events ends only when the core does (docs/decisions/2026-11-29-show-local-window.md), so a stream that ends is started again after retry.
-export function follow({ stream, watchDir = nodeWatch, paths, onChange, wait = 500, retry = 5000, setTimeout: st = setTimeout, clearTimeout: ct = clearTimeout }) {
+// The agents (the multiplexer's events) and each folder of paths(). A burst of changes gives one onChange: a timer that restarts on each change would never fire.
+// events() gives the event stream of the multiplexer that is up, or null when none is (adapter.js events). hc events ends only when the core does (docs/decisions/2026-11-29-show-local-window.md), so a stream that ends after its first line is started again after retry.
+// A stream that ends with no line (no hc, no app), or no stream at all, is tried again only at the next sync (server.js runs one each 5 s while a page is open: one herdr-app status, no failing hc events).
+export function follow({ events, watchDir = nodeWatch, paths, onChange, wait = 500, retry = 5000, setTimeout: st = setTimeout, clearTimeout: ct = clearTimeout }) {
   const watches = new Map();
-  let stopped = false, timer = null, again = null, current = null;
+  let stopped = false, timer = null, again = null, current = null, starting = false;
   const bump = () => {
     if (stopped || timer) return;
     timer = st(() => { timer = null; if (!stopped) onChange(); }, wait);
   };
-  const start = () => {
+  const start = async () => {
     again = null;
-    if (stopped) return;
-    const s = current = stream("hc", ["events", "--json"]);
+    if (stopped || starting) return;
+    starting = true;
+    let s = null;
+    try { s = await events(); } catch { /* none */ }
+    starting = false;
+    if (!s) return;
+    if (stopped) return s.stop();
+    current = s;
     let first = true; // the first line after each start is the full list, not a change
     s.onLine(() => { if (s !== current || stopped) return; if (first) first = false; else bump(); });
-    s.onEnd(() => { if (s === current && !stopped) again = st(start, retry); });
+    s.onEnd(() => {
+      if (s !== current || stopped) return;
+      current = null;
+      if (!first) again = st(start, retry);
+    });
   };
   const sync = () => {
     if (stopped) return;
+    if (!current && !again) start();
     const now = new Set(paths());
     for (const [p, w] of watches) if (!now.has(p)) { w.close(); watches.delete(p); }
     for (const p of now) {
@@ -34,7 +46,6 @@ export function follow({ stream, watchDir = nodeWatch, paths, onChange, wait = 5
       try { const w = watchDir(p, bump, () => { if (watches.get(p) === w) watches.delete(p); }); watches.set(p, w); } catch { /* the folder is absent: tried again at the next sync */ }
     }
   };
-  start();
   sync();
   return {
     sync,

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { run, nodeAdapter } from "./adapter.js";
+import { run, nodeAdapter, stream } from "./adapter.js";
 import { createLoader } from "../herdr/mods/forge/load.js";
 
 const agent = { address: "t1", status: "idle", key: "claude", cwd: "/a" };
@@ -135,4 +135,20 @@ test("writeText writes when the file is as expected, else throws stale; scratch 
   assert.equal(disk.get("/d/new.md"), "x");
   await assert.rejects(a.writeText("/d/new.md", "y", null), /stale/);
   assert.match(await a.scratch(), /forge-merge$/);
+});
+
+test("events: the first multiplexer's stream, else the second's, else null (#643)", async () => {
+  const m = (s) => ({ look: async () => ({ up: true, agents: [], folders: [], spaces: [] }), events: async (stream) => s && stream(...s) });
+  const spawned = (a) => a && typeof a.onLine === "function";
+  assert.equal(await nodeAdapter({ mux: m(null), also: m(null) }).events(), null);
+  assert.equal(await nodeAdapter({ mux: m(null) }).events(), null);
+  const s = await nodeAdapter({ mux: m(null), also: m(["true", []]) }).events();
+  assert.ok(spawned(s)); s.stop();
+});
+
+test("stream: an onEnd added after the end still runs", async () => {
+  const s = stream("true", []);
+  await new Promise((r) => s.onEnd(r));
+  let late = 0; s.onEnd(() => late++);
+  assert.equal(late, 1);
 });

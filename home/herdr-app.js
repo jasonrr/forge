@@ -1,4 +1,4 @@
-// Web Home's adapter for the Herdr desktop app: every command line of that multiplexer that home/ uses is in this file. Another multiplexer is another file with the same four functions (look, kinds, open, focus).
+// Web Home's adapter for the Herdr desktop app: every command line of that multiplexer that home/ uses is in this file. Another multiplexer is another file with the same five functions (look, kinds, open, focus, events).
 const KEYS = { "claude-code": "claude", claude: "claude", codex: "codex", pi: "pi", omp: "omp" };
 
 const json = async (p) => {
@@ -56,6 +56,11 @@ export function herdrApp(exec, env = {}) {
         : ["do", "space.new", "--folder", folder, ...tail]);
       if (r.code !== 0) throw new Error((r.stderr || r.stdout || "the multiplexer refused").trim());
       return { folder, address: (await json(r))?.terminal ?? null }; // the new agent's terminal, as look() lists it
+    },
+    // The agents' changes, one JSON line each; null when the app is not up, so nothing runs hc events in vain.
+    async events(stream) {
+      const st = await exec("herdr-app", ["status"]).catch(() => null);
+      return st?.code === 0 ? stream("hc", ["events", "--json"]) : null;
     },
     async focus(address) {
       const r = await exec("herdr-app", ["do", "agent.focus", "--terminal", address]);

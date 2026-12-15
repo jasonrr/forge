@@ -32,7 +32,8 @@ export function stream(cmd, args, env = process.env) {
   createInterface({ input: child.stdout }).on("line", (l) => lines.forEach((fn) => fn(l)));
   child.once("close", end);
   child.once("error", end);
-  return { onLine: (fn) => lines.push(fn), onEnd: (fn) => ends.push(fn), stop: () => { child.kill("SIGTERM"); } };
+  // an onEnd added after the end still runs
+  return { onLine: (fn) => lines.push(fn), onEnd: (fn) => (ended ? fn() : ends.push(fn)), stop: () => { child.kill("SIGTERM"); } };
 }
 
 // The token of a confirm page (load.js answer): short enough for a hidden field. It tells a changed request from the one shown; the lock is what stops another sender.
@@ -72,6 +73,8 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
     openAgent: ({ folder, on, argv, task }) => on ? Promise.reject(new Error("web Home starts agents on its own machine only")) : mux.open({ folder, argv, task }),
     focus: (address) => (mux.tabs ? mux : also ?? mux).focus(address), // a tab is the Herdr app's, also when the relay opens agents
     stream: (cmd, args) => stream(cmd, args, env),
+    // The agents' event stream (watch.js): the first multiplexer's, else the other's, else null.
+    events: async () => (await mux.events((c, a) => stream(c, a, env))) ?? (also ? await also.events((c, a) => stream(c, a, env)) : null),
     up: () => last.up,
     relays: () => last.relays ?? [],
   };

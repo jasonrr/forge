@@ -81,3 +81,12 @@ test("open", async () => {
   await herdrApp(f.exec).open({ folder: "/w", argv: [], task });
   assert.equal(f.calls.at(-1)[f.calls.at(-1).indexOf("--task") + 1], task);
 });
+
+test("events: hc events --json when the app is up, nothing when herdr-app status fails or cannot run (#643)", async () => {
+  const made = [], stream = (cmd, args) => { made.push([cmd, ...args]); return "s"; };
+  assert.equal(await herdrApp(fx(base()).exec).events(stream), "s");
+  assert.deepEqual(made, [["hc", "events", "--json"]]);
+  assert.equal(await herdrApp(fx(base({ "herdr-app status": { code: 1 } })).exec).events(stream), null);
+  assert.equal(await herdrApp(fx(base({ "herdr-app status": new Error("ENOENT") })).exec).events(stream), null);
+  assert.equal(made.length, 1);
+});

@@ -1091,3 +1091,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A plan that adds a call a text-guard test bans (`server.test.js` forbids `loadMuster(` in `server.js`) must name the guard and how it changes → the coder hid the call behind `.apply` to pass the test.
 - A save rule that treats a repeated Save as safe by comparing the file to the person's text misses the case where the first Save left conflict markers → a second Save nested the markers and started a second agent; check for the markers too.
 - A page script that reloads on a failed fetch must apply the same typing hold as its swap → a reload emptied a field the person was typing in.
+
+## web-home-events-643 (PR #644, 2026-12-15)
+
+- `follow().sync()` in `home/watch.js` runs only when something calls it (a page opens or closes, a change, the 5 s tick in `server.js`) → a retry "at the next sync" with no timed caller never comes, so a Herdr app that starts after the page opened was not followed until the 5 s tick got a `follower?.sync()`.
+- `stream()` in `home/adapter.js` dropped an `onEnd` added after the child ended → a stream handed over through an `await` (watch.js `start`) could look alive forever; `onEnd` now runs at once when the stream already ended.

@@ -56,3 +56,9 @@ test("open throws with the output of a command that fails", async () => {
   const h = fx((l) => (l.startsWith("muster relay send") ? { code: 1, stdout: "refused" } : l.startsWith("muster relay end") ? new Error("gone") : { stdout: "id1\n" }));
   await assert.rejects(relayMux(h.exec).open({ folder: "/w", argv: ["claude"], task: "x" }), /refused/); // the end's own failure is ignored
 });
+
+test("events: the relay has no stream of changes, so nothing runs (#643)", async () => {
+  const calls = [];
+  assert.equal(await relayMux(async (...a) => { calls.push(a); return { code: 0, stdout: "" }; }).events(() => { throw new Error("no stream"); }), null);
+  assert.equal(calls.length, 0);
+});
