@@ -277,11 +277,11 @@ export function answerArgv(req, input) {
 }
 // What Home says when the release code does not let a Release through (the adapter's checkCode gives the key).
 export const RELEASE_CODE = {
-  wrong: "Wrong release code. Nothing was released.",
-  unset: "No release code is set. Run muster configure to set one. Nothing was released.",
-  locked: "Release is stopped for 15 minutes after 5 wrong codes. Nothing was released.",
-  failed: "Could not check the release code. Nothing was released.",
-};
+  wrong: "Wrong release code. Nothing ran.",
+  unset: "No release code is set. Run muster configure to set one. Nothing ran.",
+  locked: "Release and roll back are stopped for 15 minutes after 5 wrong codes. Nothing ran.",
+  failed: "Could not check the release code. Nothing ran.",
+}; // the same words for a Release and a roll back: both ask for the code
 // Merge is the one answer that cannot be taken back: Home asks before it runs.
 export const isMerge = (req, j) => req.kind === "build" && req.actions?.[j] === "merge";
 

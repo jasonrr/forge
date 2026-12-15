@@ -484,6 +484,13 @@ test("answer: a Release asks for the code when the adapter can check one", async
   for (const over of [{}, { checkCode: check }]) for (const text of ["Release now", "anything"]) {
     e = engineOf([rel()], [c1], undefined, over); assert.deepEqual(await e.L.answer("rel1", { text }, e.o), note); assert.deepEqual(e.sent(), []);
   }
+  // #629: a roll back moves the deploy branch too, so it asks for the code like a Release
+  const back = { id: "nl1", kind: "question", run_card: "c1", questions: [{ text: "Not live." }], choices: [["Roll back", "Leave it"]], release: { ask: "not-live", branch: "production" } };
+  verdict = "ok"; got = []; e = engineOf([back], [c1], undefined, { checkCode: check });
+  const bt = (await e.L.answer("nl1", { picks: ["Roll back"] }, e.o)).confirm; assert.equal(bt.code, true);
+  verdict = "wrong"; assert.deepEqual(await e.L.answer("nl1", { picks: ["Roll back"] }, { ...e.o, confirmed: bt.token, code: "x" }), { refused: model.RELEASE_CODE.wrong }); assert.deepEqual(e.sent(), []);
+  verdict = "ok"; assert.ok((await e.L.answer("nl1", { picks: ["Roll back"] }, { ...e.o, confirmed: bt.token, code: "orchid-7" })).done); assert.equal(e.sent().length, 1);
+  e = engineOf([back], [c1], undefined, { checkCode: check }); got = []; assert.ok((await e.L.answer("nl1", { picks: ["Leave it"] }, e.o)).done); assert.deepEqual(got, []);
   e = engineOf([build()], [c1], undefined, { checkCode: check });
   assert.equal((await e.L.answer("b1", { picks: ["Merge PR #7"] }, e.o)).confirm.code, undefined); got = [];
   assert.ok((await e.L.answer("b1", { picks: ["Merge PR #7"] }, { ...e.o, confirmed: (await e.L.answer("b1", { picks: ["Merge PR #7"] }, e.o)).confirm.token })).done); assert.deepEqual(got, []); // a Merge never asks
