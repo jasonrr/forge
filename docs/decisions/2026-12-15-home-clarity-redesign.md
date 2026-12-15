@@ -50,3 +50,6 @@ One plan and one pull request, in this order: release code; design.js and the mo
 ## Open questions
 
 None. Jason approved the design from the pictures on 2026-12-15.
+
+## Deviations
+- T1 commit adcb35e3 — deviation: check falls back to sys.stdin.readline when stdin has no buffer (test StringIO); configure skips the settings check when only the code changed — not fixed: none
