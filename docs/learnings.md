@@ -1041,3 +1041,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - `end` waited for the pid to go and the relay was the server's own child → the ended child stayed a zombie, the wait ran out and the registry file stayed (10 of 10); a wait on a child's end polls the child, or waits on a file the child removes last.
 - a fix gave the page a rule for `event: gone` and the server sent `gone` whenever its watch command ended → a restart of `muster serve` closed every chat for good; an end event that stops a reader is sent only after the sender has checked the thing is really gone.
 - three reviewers in their own terminals found four p1 that ten per-task reviews had passed, each in the join between tasks (the relay's options and the chat's buttons, a restart and the registry, a load's replay and the chat's pieces) → per-task review does not replace the branch review; a plan lists the joins it wants probed.
+
+## agent-cannot-answer-a-permission-request (PR #616, 2026-12-14)
+
+- A new refusal keyed on an agent's environment variable (`MUSTER_RELAY`) → the suite's own tests that answer as the person fail when the build itself runs in a relay; clear the new variable in `engine/tests/conftest.py` and `scripts/test-engine.sh` in the same change, first.
