@@ -105,6 +105,16 @@ export function createApp({ core, A, auto = true, script }) {
   };
   // The relay in a track's worktree: the server's own find, never a form's id. The newest when there are several.
   const relayOf = (row) => A.relays().filter((r) => r.cwd === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
+  // The Track page of a found row. edit: true draws the form with the file as read; { text, base } draws it with those; live: false for a page whose address no GET serves.
+  const trackView = async (here, found, tab, { quiet, framed, edit = null, live = true }) => {
+    const { lane, row } = found, it = row.item, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
+    const relay = relayOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
+    if (edit === true) edit = { text: detail.text, base: detail.text };
+    const stepForm = actions(here, extra)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary");
+    const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live });
+    if (!quiet) said = null;
+    return { status: 200, body };
+  };
   const streams = new Map(); // relay id -> open event streams (at most 4: one person's tabs, not a flood)
   const canPause = (it) => A.up() && pausable(it); // the Pause button is drawn only when the multiplexer answers; the rule is model.js pausable
   // What each page that shows the rows does first: look at the multiplexer, and load when the data is old. Gives the shown repository.
@@ -142,13 +152,8 @@ export function createApp({ core, A, auto = true, script }) {
     if (method === "GET" && path === "/track") {
       const here = await open(query), found = trackOf(here, query.get("path"));
       if (!found) return go("/", { repo: query.get("repo"), auto: query.get("auto"), frame: query.get("frame"), gone: "1" }); // auto, frame: maybe nobody reads Home either
-      const { lane, row } = found, it = row.item, tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design", extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
-      const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
-      const relay = relayOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
-      const stepForm = actions(here, extra)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary");
-      const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay });
-      if (!quiet) said = null;
-      return { status: 200, body };
+      const tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design", framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
+      return trackView(here, found, tab, { quiet, framed, edit: query.get("edit") === "1" && (tab === "design" || tab === "plan") });
     }
     if (method === "GET" && path === "/home.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./home.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/chat.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./chat.js", import.meta.url), "utf8") };
@@ -218,6 +223,17 @@ export function createApp({ core, A, auto = true, script }) {
       if (r.refused) return gone(r.refused);
       if (r.done.bad) said = { text: r.done.text, bad: true };
       else { tapped(tapKey(row), "pause", r.done.opened); said = startedText(r.done.folder); } // the key of the row's next step: for a minute, Pause and the step stop each other
+      return home;
+    }, gone);
+    if (method === "POST" && path === "/doc") return act(async () => {
+      await A.look();
+      const here = hereOf(form), found = trackOf(here, form.get("track"));
+      if (!found) return gone("That track is gone (paused, merged or removed). Nothing was saved.");
+      const tab = form.get("tab"), text = (form.get("text") ?? "").replaceAll("\r\n", "\n"), base = (form.get("base") ?? "").replaceAll("\r\n", "\n"); // a browser sends a textarea's line ends as CRLF
+      const r = await core.saveDoc(found.row.item, tab, text, base, { on: null });
+      if (r.refused) { said = { text: r.refused, bad: true }; return trackView(here, found, tab, { quiet: false, framed: false, edit: { text, base }, live: false }); } // no redirect: the text stays in the box
+      said = { text: r.done.text, bad: r.done.bad };
+      core.force = true; try { await core.trackDetail(found.row.item, tab); } finally { core.force = false; }
       return home;
     }, gone);
     if (method === "POST" && path === "/refresh") return act(async () => {
@@ -363,7 +379,8 @@ export function createApp({ core, A, auto = true, script }) {
   };
 }
 
-const MAX_BODY = 65536, MAX_LINK = 8000;
+const MAX_LINK = 8000;
+const MAX_BODY = 1048576; // a Save of a design or a plan sends the file twice (text and base)
 
 function handler(app, opts) {
   return async (request, response) => {

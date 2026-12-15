@@ -2,12 +2,14 @@
 import { execFile, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { createHash } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile, readdir, writeFile, rename, rm, mkdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { makeCheck } from "./release-code.js";
 import { herdrApp } from "./herdr-app.js";
 import { localFolders } from "../herdr/mods/forge/load.js";
 
-const defaultFs = { readText: (p) => readFile(p, "utf8"), readdir: (p, o) => readdir(p, o) };
+const defaultFs = { readText: (p) => readFile(p, "utf8"), readdir: (p, o) => readdir(p, o), writeFile, rename, rm, mkdir };
 
 export function run(cmd, args, { cwd, on = null, timeout = 30000, input } = {}) {
   if (on) return Promise.reject(new Error("web Home runs commands on its own machine only"));
@@ -51,6 +53,15 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
     cache: { get: (k) => store.get(k), set: (k, v) => { if (v === null) store.delete(k); else store.set(k, v); } },
     home: () => env.HOME,
     readText: (path, on = null) => on ? Promise.reject(new Error("web Home reads files on its own machine only")) : fs.readText(path),
+    // ponytail: compare, then rename: an agent's write in the few milliseconds between the two is replaced unseen, and a symlink becomes a plain file. Upgrade to a lock file beside the document if that is ever seen.
+    writeText: async (path, text, expected) => {
+      const now = await fs.readText(path).catch((e) => { if (e?.code === "ENOENT") return null; throw e; });
+      if (now !== expected) throw new Error("stale");
+      const tmp = `${path}.forge-${process.pid}-${Date.now()}`;
+      await fs.writeFile(tmp, text);
+      try { await fs.rename(tmp, path); } catch (e) { await fs.rm(tmp, { force: true }); throw e; }
+    },
+    scratch: async () => { const dir = join(tmpdir(), "forge-merge"); await fs.mkdir(dir, { recursive: true }); return dir; },
     look,
     folders: async () => {
       await look();

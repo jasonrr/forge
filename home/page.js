@@ -51,6 +51,7 @@ input[type=text],input[type=search]{flex:1}textarea{display:block;width:100%;hei
 .acts{display:flex;align-items:center;gap:4px;flex:none}.tone-blocked{color:var(--blocked)}.tone-working{color:var(--working)}.tone-done{color:var(--done)}.tone-idle{color:var(--dim)}
 .row{position:relative;z-index:0}a.t{text-decoration:none}a.t::after{content:"";position:absolute;inset:0}.row .acts,.row a.ref{position:relative;z-index:1}
 .tabs a{padding:8px 12px;border-bottom:2px solid transparent;color:var(--muted);text-decoration:none}.tabs a.on{border-bottom-color:var(--link);color:var(--fg);font-weight:600}.track .tabs{margin-top:10px;padding:0;overflow-x:auto;white-space:nowrap}.track .acts{flex-wrap:wrap;padding:0 8px}
+.docedit textarea{width:100%;font:13px ui-monospace,SFMono-Regular,Menlo,monospace;field-sizing:content;min-height:50vh}.docedit .row{gap:8px;padding:8px 0}
 .doc{padding:4px 8px;line-height:1.55;overflow-wrap:anywhere}.doc h1{font-size:18px}.doc h2{font-size:15px}.doc h3{font-size:13px}.doc a{color:var(--link)}.doc pre{padding:8px;overflow-x:auto;border-radius:6px;background:var(--raised);overflow-wrap:normal}.doc table{display:block;overflow-x:auto;border-collapse:collapse;overflow-wrap:normal}.doc th,.doc td{padding:4px 8px;border:1px solid var(--border);text-align:left}
 .note{margin:0;padding:4px 8px;font-size:12px;color:var(--dim)}.said{margin:0;padding:6px 8px;font-size:12px;color:var(--muted)}.bad{color:var(--blocked)}
 .toasts{position:fixed;left:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;width:min(400px,calc(100vw - 24px));z-index:9}
@@ -292,10 +293,13 @@ export function homePage(view) {
 // One track as a page: what native Home's track pane shows, without what needs a Herdr window. place: { repo, track, tab }. acts, under: HTML, as on its Home row.
 export const TABS = ["chat", "design", "plan", "pr", "issues"];
 // relay: the registry entry of the track's relay (id, state, why, kind, cwd), or null: with none there is no Chat tab, and tab=chat is the design.
-export function trackPage({ place, row, detail, acts, under, framed, refreshing, said, relay = null, stepForm = "", step }) {
+export function trackPage({ place, row, detail, acts, under, framed, refreshing, said, relay = null, stepForm = "", step, edit = null, live = true }) {
   const { repo, track } = place, tab = place.tab === "chat" && !relay ? "design" : place.tab, it = row.item, done = it.progress?.total ? ` ${it.progress.done}/${it.progress.total}` : "";
   const label = { design: "Design", plan: "Plan" + done, pr: it.pr ? `PR #${it.pr.number}${it.pr.isDraft ? " (draft)" : ""}` : "PR", chat: "Chat", issues: `Issues (${tab === "issues" ? detail.issues.length : it.issues.length})` }; // a number can be a pull request: known only when the tab has loaded them
-  const text = detail.text === null ? "" : `<div class="doc">${markdown(detail.text)}</div>`;
+  const editable = detail.text !== null && (tab === "design" || tab === "plan") && it[tab] && !detail.text.includes("\r"), here = trackHref(repo, track, tab);
+  const text = detail.text === null ? "" : editable && edit
+    ? `<form method="post" action="/doc" class="docedit">${repoField(place)}<textarea name="base" hidden>\n${esc(edit.base)}</textarea><textarea name="text" rows="30" spellcheck="false">\n${esc(edit.text)}</textarea><div class="row">${link(here, "Cancel", "btn secondary")}<button>Save</button></div></form>`
+    : (editable ? `<div class="row">${link(here + "&edit=1", "Edit", "btn secondary")}</div>` : "") + `<div class="doc">${markdown(detail.text)}</div>`;
   const line = (ref, title, meta, right = "") => `<div class="row dense"><span class="ref">${esc(ref)}</span><span class="t">${esc(title)}</span><span class="meta">${esc(meta)}</span>${right}</div>`;
   // An empty tab: what it waits for, and the step's own form when that step is what fills it.
   const invite = () => `<div class="invite"><h3>${esc(EMPTY.tab[tab][0])}</h3><p>${esc(EMPTY.tab[tab][1])}</p>${tabStep(it, tab, step) ? stepForm : ""}</div>`;

@@ -122,3 +122,17 @@ test("run passes input on stdin", async () => {
 test("web Home's adapter keeps checkCode", () => {
   assert.equal(typeof nodeAdapter({ exec: async () => ({ code: 0, stdout: "", stderr: "" }) }).checkCode, "function");
 });
+
+test("writeText writes when the file is as expected, else throws stale; scratch makes its folder", async () => {
+  const disk = new Map([["/d/a.md", "one"]]);
+  const fs = { readText: async (p) => { if (disk.has(p)) return disk.get(p); throw Object.assign(new Error("gone"), { code: "ENOENT" }); },
+    writeFile: async (p, t) => { disk.set(p, t); }, rename: async (a, b) => { disk.set(b, disk.get(a)); disk.delete(a); }, rm: async () => {}, mkdir: async () => {} };
+  const a = nodeAdapter({ env, fs });
+  await a.writeText("/d/a.md", "two", "one");
+  assert.equal(disk.get("/d/a.md"), "two");
+  await assert.rejects(a.writeText("/d/a.md", "three", "one"), /stale/);
+  await a.writeText("/d/new.md", "x", null);
+  assert.equal(disk.get("/d/new.md"), "x");
+  await assert.rejects(a.writeText("/d/new.md", "y", null), /stale/);
+  assert.match(await a.scratch(), /forge-merge$/);
+});

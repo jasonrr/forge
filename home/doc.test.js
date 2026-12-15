@@ -1,0 +1,103 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createApp } from "./server.js";
+import { fakeCore, seed } from "./fake.js";
+
+const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
+const mk = (f) => createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
+const GET = (q) => rq({ path: "/track", query: new URLSearchParams({ repo: "/r/forge", path: "/w/feat-x", tab: "design", ...q }) });
+const POST = (body) => rq({ method: "POST", path: "/doc", form: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "design", text: "# d\nnew\n", base: "# d\n", ...body }) });
+const P = "/w/feat-x/docs/decisions/d.md";
+// The seeded track /w/feat-x with the design docs/decisions/d.md.
+const setup = (text = "# d\n", run) => {
+  const f = fakeCore({}, run);
+  seed(f);
+  f.core.repos[0].data.docs["/w/feat-x"] = { design: "docs/decisions/d.md", plan: null, designText: "" };
+  f.files.set(P, text);
+  return { f, app: mk(f) };
+};
+
+test("the design tab has an Edit link and no form", async () => {
+  const { app } = setup();
+  const b = (await app(GET())).body;
+  assert.ok(b.includes("&amp;edit=1") && b.includes(">Edit</a>"));
+  assert.ok(!b.includes('<textarea name="text"'));
+});
+
+test("edit=1 draws the form with the text escaped, the place, and no reload tag", async () => {
+  const { app } = setup('<b>&"\n');
+  const b = (await app(GET({ edit: "1" }))).body;
+  assert.ok(b.includes('action="/doc"'));
+  assert.ok(b.includes('<textarea name="text" rows="30" spellcheck="false">\n&lt;b&gt;&amp;&quot;\n</textarea>'));
+  assert.ok(b.includes('<textarea name="base" hidden>\n&lt;b&gt;&amp;&quot;\n</textarea>'));
+  for (const s of ['name="repo" value="/r/forge"', 'name="track" value="/w/feat-x"', 'name="tab" value="design"']) assert.ok(b.includes(s), s);
+  assert.ok(!b.includes("forge-refresh") && !b.includes('http-equiv="refresh"'));
+});
+
+test("edit=1 on a tab that is not a design or a plan draws no form", async () => {
+  const { app } = setup();
+  assert.ok(!(await app(GET({ edit: "1", tab: "pr" }))).body.includes('action="/doc"'));
+});
+
+test("a Save with a matching base writes the file, answers 303 to the tab, and the next page says Saved.", async () => {
+  const { f, app } = setup();
+  const r = await app(POST());
+  assert.equal(r.status, 303);
+  assert.equal(r.headers.location, "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=design");
+  assert.equal(f.files.get(P), "# d\nnew\n");
+  const b = (await app(GET())).body;
+  assert.ok(b.includes("Saved.") && b.includes("new"));
+});
+
+test("a browser's CRLF reaches writeText as LF", async () => {
+  const { f, app } = setup();
+  const seen = [];
+  const w = f.A.writeText;
+  f.A.writeText = async (p, t, e) => { seen.push([p, t, e]); return w(p, t, e); };
+  await app(POST({ text: "# d\r\nnew\r\n", base: "# d\r\n" }));
+  assert.deepEqual(seen[0], [P, "# d\nnew\n", "# d\n"]);
+});
+
+test("a track that is no row writes nothing", async () => {
+  const { f, app } = setup();
+  let wrote = 0;
+  const w = f.A.writeText;
+  f.A.writeText = async (...a) => { wrote++; return w(...a); };
+  const r = await app(POST({ track: "/w/nope" }));
+  assert.equal(r.status, 303);
+  assert.equal(wrote, 0);
+  assert.equal(f.files.get(P), "# d\n");
+});
+
+test("a form track of ../../etc writes nothing: the path comes from the row", async () => {
+  const { f, app } = setup();
+  const w = f.A.writeText, paths = [];
+  f.A.writeText = async (p, ...a) => { paths.push(p); return w(p, ...a); };
+  await app(POST({ track: "../../etc" }));
+  assert.deepEqual(paths, []);
+});
+
+test("a refused save answers 200 with the person's text still in the box, and no reload tag", async () => {
+  const { f, app } = setup("# d\nagent\n", (cmd, args) => (cmd === "git" && args[0] === "merge-file" ? { code: 255, stderr: "boom" } : {}));
+  const w = f.A.writeText;
+  let first = true;
+  f.A.writeText = async (...a) => { if (first) { first = false; throw new Error("stale"); } return w(...a); };
+  const r = await app(POST({ text: "# d\n<mine>\n" }));
+  assert.equal(r.status, 200);
+  assert.ok(r.body.includes('<textarea name="text" rows="30" spellcheck="false">\n# d\n&lt;mine&gt;\n</textarea>'));
+  assert.ok(r.body.includes("The merge failed"));
+  assert.ok(!r.body.includes("forge-refresh") && !r.body.includes('http-equiv="refresh"'));
+  assert.equal(f.files.get(P), "# d\nagent\n");
+});
+
+test("a file with CRLF line ends gets no Edit link and no form", async () => {
+  const { app } = setup("# d\r\n");
+  assert.ok(!(await app(GET())).body.includes("&amp;edit=1"));
+  assert.ok(!(await app(GET({ edit: "1" }))).body.includes('action="/doc"'));
+});
+
+test("a file that starts with an empty line keeps it: one newline follows the textarea tag", async () => {
+  const { app } = setup("\n# d\n");
+  const b = (await app(GET({ edit: "1" }))).body;
+  assert.ok(b.includes('name="text" rows="30" spellcheck="false">\n\n# d\n</textarea>'));
+});
