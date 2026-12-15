@@ -101,3 +101,20 @@ test("a file that starts with an empty line keeps it: one newline follows the te
   const b = (await app(GET({ edit: "1" }))).body;
   assert.ok(b.includes('name="text" rows="30" spellcheck="false">\n\n# d\n</textarea>'));
 });
+
+test("a Save with a forged tab is refused with a page, not a 500", async () => {
+  const { f, app } = setup();
+  for (const tab of ["bogus", ""]) {
+    const r = await app(POST({ tab }));
+    assert.equal(r.status, 200, tab);
+    assert.ok(r.body.includes("Nothing was saved."), tab);
+  }
+  assert.equal(f.files.get(P), "# d\n");
+});
+
+test("a refused Save keeps the text in the box even when the file is gone now", async () => {
+  const { f, app } = setup();
+  f.core.saveDoc = async () => { f.files.delete(P); return { refused: "x" }; };
+  const b = (await app(POST())).body;
+  assert.ok(b.includes('action="/doc"') && b.includes("\n# d\nnew\n</textarea>"));
+});

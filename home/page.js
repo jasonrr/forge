@@ -296,10 +296,10 @@ export const TABS = ["chat", "design", "plan", "pr", "issues"];
 export function trackPage({ place, row, detail, acts, under, framed, refreshing, said, relay = null, stepForm = "", step, edit = null, live = true }) {
   const { repo, track } = place, tab = place.tab === "chat" && !relay ? "design" : place.tab, it = row.item, done = it.progress?.total ? ` ${it.progress.done}/${it.progress.total}` : "";
   const label = { design: "Design", plan: "Plan" + done, pr: it.pr ? `PR #${it.pr.number}${it.pr.isDraft ? " (draft)" : ""}` : "PR", chat: "Chat", issues: `Issues (${tab === "issues" ? detail.issues.length : it.issues.length})` }; // a number can be a pull request: known only when the tab has loaded them
-  const editable = detail.text !== null && (tab === "design" || tab === "plan") && it[tab] && !detail.text.includes("\r"), here = trackHref(repo, track, tab);
-  const text = detail.text === null ? "" : editable && edit
-    ? `<form method="post" action="/doc" class="docedit">${repoField(place)}<textarea name="base" hidden>\n${esc(edit.base)}</textarea><textarea name="text" rows="30" spellcheck="false">\n${esc(edit.text)}</textarea><div class="row">${link(here, "Cancel", "btn secondary")}<button>Save</button></div></form>`
-    : (editable ? `<div class="row">${link(here + "&edit=1", "Edit", "btn secondary")}</div>` : "") + `<div class="doc">${markdown(detail.text)}</div>`;
+  const doc = tab === "design" || tab === "plan", editable = detail.text !== null && doc && it[tab] && !detail.text.includes("\r"), here = trackHref(repo, track, tab);
+  const text = doc && edit ? // edit is given: the form is drawn even when the file is gone now, so a refused save never loses the text
+    `<form method="post" action="/doc" class="docedit">${repoField(place)}<textarea name="base" hidden>\n${esc(edit.base)}</textarea><textarea name="text" rows="30" spellcheck="false">\n${esc(edit.text)}</textarea><div class="row">${link(here, "Cancel", "btn secondary")}<button>Save</button></div></form>`
+    : detail.text === null ? "" : (editable ? `<div class="row">${link(here + "&edit=1", "Edit", "btn secondary")}</div>` : "") + `<div class="doc">${markdown(detail.text)}</div>`;
   const line = (ref, title, meta, right = "") => `<div class="row dense"><span class="ref">${esc(ref)}</span><span class="t">${esc(title)}</span><span class="meta">${esc(meta)}</span>${right}</div>`;
   // An empty tab: what it waits for, and the step's own form when that step is what fills it.
   const invite = () => `<div class="invite"><h3>${esc(EMPTY.tab[tab][0])}</h3><p>${esc(EMPTY.tab[tab][1])}</p>${tabStep(it, tab, step) ? stepForm : ""}</div>`;
