@@ -61,3 +61,4 @@ None. Jason approved the design from the pictures on 2026-12-15.
 - T7 commit 3bcded70 — deviation: none in behaviour (cssVars and TONE_LABEL come from design.js); no browser screenshot yet, checked at the end — not fixed: none
 - T8 commit 4729eef3 — deviation: empty In progress and Done lanes are added back in page.js (withEmpty: load.js leaves them out); the reload is home.js's timer with the meta tag in <noscript> (removing the tag does not cancel a planned reload) — not fixed: none
 - T9 commit ff4fd690 — deviation: server.test.js tool-call ids changed t-2 to g-1 (same fault, outside the file list); .hint hides on touch screens too; .jump overlays the log with explicit grid placement (review p2: it was off the screen) — not fixed: none
+- T10 commit ee534923 — deviation: matches drops a leading # from a typed word; by=yours with no GitHub login falls back to All; a global [hidden]{display:none!important} — not fixed: none
