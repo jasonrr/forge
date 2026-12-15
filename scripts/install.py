@@ -502,6 +502,93 @@ def agent_parts(key, name):
 PARTS += [part for key, name in AGENTS for part in agent_parts(key, name)]
 
 
+def multiplexer(key):
+    """Whether the answers pick this multiplexer."""
+    return lambda a: key in a["multiplexers"]
+
+
+def versioned(m, command, least, name, before=" "):
+    """missing, old or done for a command with --version; the detail names the version when there is one."""
+    if not m.which(command):
+        return "missing", name
+    found = version(m.run([command, "--version"])[1])
+    detail = name + before + ".".join(str(n) for n in found) if found else name
+    return ("done" if found >= least else "old"), detail
+
+
+def herdr_core_check(m, a):
+    """hc 0.1.20 or later, and the app itself."""
+    state, detail = versioned(m, "hc", (0, 1, 20), "Herdr desktop app", ", hc ")
+    apps = ("/Applications/Herdr.app", m.home / "Applications/Herdr.app")
+    if state == "done" and not (m.which("herdr-app") or any(m.exists(app) for app in apps)):
+        state = "missing"
+    return state, detail
+
+
+def orca_act(m, a, ask):
+    """Copy Orca.app from its latest disk image into /Applications."""
+    if m.exists("/Applications/Orca.app"):
+        print("Orca.app is already in /Applications; update it from Orca itself")
+        return False
+    name = "orca-macos-%s.dmg" % m.arch
+    dmg = Path(m.tmp()) / name
+    if not m.fetch("https://github.com/stablyai/orca/releases/latest/download/" + name, dmg):
+        return False
+    mnt = Path(m.tmp()) / "mnt"
+    m.run(["mkdir", "-p", str(mnt)])
+    if m.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", str(mnt), str(dmg)], timeout=300)[0]:
+        return False
+    copied = m.run(["cp", "-R", str(mnt / "Orca.app"), "/Applications/"], timeout=300)[0] == 0
+    m.run(["hdiutil", "detach", str(mnt)])
+    return copied
+
+
+def fzf_act(m, a, ask):
+    """Clone fzf, download its binary only, and link it."""
+    dest = m.share / "fzf"
+    if not m.exists(dest):
+        if m.run(["git", "clone", "--depth", "1", "https://github.com/junegunn/fzf", str(dest)], timeout=300)[0]:
+            return False
+    if m.run([str(dest / "install"), "--bin"], timeout=300)[0]:
+        return False
+    return linked(m, "fzf", dest / "bin" / "fzf")
+
+
+def mods_check(m, a):
+    """Both Herdr mods linked to this checkout."""
+    mods = Path(m.env("HERDR_APP_HOME") or m.home / ".config/herdr-app") / "mods"
+    there = all(m.readlink(mods / mod) == str(m.root / "herdr/mods" / mod) for mod in ("forge", "forge-show"))
+    return present("Herdr mods: forge, forge-show", there)
+
+
+def present(name, there):
+    """done or missing, with name as the detail."""
+    return ("done" if there else "missing"), name
+
+
+SERVICE = "Library/LaunchAgents/com.stablyai.orca.serve.plist"
+
+
+PARTS += [
+    Part("herdr", "Install the herdr TUI", multiplexer("herdr"),
+         lambda m, a: versioned(m, "herdr", (0, 9, 3), "herdr TUI"),
+         lambda m, a, ask: installer(m, "https://herdr.dev/install.sh")),
+    Part("orca", "Install Orca", multiplexer("orca"), lambda m, a: present("Orca", orca_bin(m)), orca_act),
+    Part("orca-service", "Install Orca's service", multiplexer("orca"),
+         lambda m, a: present("Orca's service", m.exists(m.home / SERVICE)),
+         lambda m, a, ask: m.run([orca_bin(m), "serve", "service", "install"])[0] == 0, needs=("orca",)),
+    Part("herdr-core", "Install the Herdr desktop app", multiplexer("herdr-core"), herdr_core_check,
+         lambda m, a, ask: installer(m, "https://releases.herdr.dev/app/install.sh")),
+    Part("terminal-browser", "Install terminal-browser", multiplexer("herdr-core"),
+         lambda m, a: present("terminal-browser", m.which("terminal-browser")),
+         lambda m, a, ask: installer(m, "https://terminal-browser.sh/install")),
+    Part("fzf", "Install fzf", multiplexer("herdr-core"), lambda m, a: present("fzf", m.which("fzf")), fzf_act),
+    Part("herdr-mods", "Link the Herdr mods", multiplexer("herdr-core"), mods_check,
+         lambda m, a, ask: m.run(["bash", str(m.root / "scripts/install-herdr-mod.sh")])[0] == 0,
+         needs=("herdr-core",)),
+]
+
+
 def main(argv, ask=None, m=None):
     """Check, ask, list, then do the missing parts after one yes. 0 fully running, 1 not, 2 usage, 130 stopped."""
     m = m or Machine()

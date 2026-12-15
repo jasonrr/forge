@@ -416,7 +416,70 @@ def codex_plugin_available_is_missing():
 def listing_only_picked_agents():
     a = {"agents": ["claude"], "multiplexers": ["herdr"], "starts": "herdr", "home": False, "sandboxed": False}
     keys = [part.key for part, _, _ in install.listing(Fake(), a)]
-    assert keys == ["node", "gh", "gh-signin", "claude", "claude-signin", "claude-plugin"], keys
+    assert keys == ["node", "gh", "gh-signin", "claude", "claude-signin", "claude-plugin", "herdr"], keys
+
+
+@test
+def herdr_check_old_and_done():
+    old = Fake(bins=("herdr",), runs={("herdr", "--version"): (0, "herdr 0.9.2\n")})
+    assert find("herdr").check(old, {}) == ("old", "herdr TUI 0.9.2")
+    new = Fake(bins=("herdr",), runs={("herdr", "--version"): (0, "herdr 0.9.3\n")})
+    assert find("herdr").check(new, {}) == ("done", "herdr TUI 0.9.3")
+    assert find("herdr").check(Fake(), {}) == ("missing", "herdr TUI")
+
+
+@test
+def herdr_core_check_wants_the_app():
+    runs = {("hc", "--version"): (0, "hc 0.1.23\n")}
+    assert find("herdr-core").check(Fake(bins=("hc",), runs=runs), {}) == ("missing", "Herdr desktop app, hc 0.1.23")
+    m = Fake(bins=("hc",), runs=runs, files={"/h/Applications/Herdr.app": ""})
+    assert find("herdr-core").check(m, {})[0] == "done"
+    m = Fake(bins=("hc",), runs={("hc", "--version"): (0, "hc 0.1.19\n")}, files={"/Applications/Herdr.app": ""})
+    assert find("herdr-core").check(m, {})[0] == "old"
+
+
+@test
+def orca_act_detaches_after_failed_copy():
+    m = Fake(arch="x64")
+    m.ok(("mkdir",), ("hdiutil",))
+    m.runs[("cp",)] = (1, "")
+    assert find("orca").act(m, {}, Script()) is False
+    assert ("fetch", "https://github.com/stablyai/orca/releases/latest/download/orca-macos-x64.dmg") in m.calls, m.calls
+    assert calls_of(m, "run", "hdiutil", "detach") == [("hdiutil", "detach", "/tmp/t/mnt")], m.calls
+
+
+@test
+def orca_act_leaves_an_app_that_is_there():
+    m = Fake(files={"/Applications/Orca.app": ""})
+    result, out = printed(lambda: find("orca").act(m, {}, Script()))
+    assert result is False
+    assert "Orca.app is already in /Applications; update it from Orca itself" in out, out
+    assert not [c for c in m.calls if c[0] == "fetch"], m.calls
+
+
+@test
+def fzf_act_skips_clone_when_there():
+    m = Fake(files={"/h/.local/share/forge/fzf": ""})
+    m.ok(("git", "clone"), ("/h/.local/share/forge/fzf/install",))
+    assert find("fzf").act(m, {}, Script()) is True
+    assert calls_of(m, "run", "git", "clone") == [], m.calls
+    assert m.links["/h/.local/bin/fzf"] == "/h/.local/share/forge/fzf/bin/fzf", m.links
+
+
+@test
+def herdr_mods_check_wrong_link():
+    links = {"/h/.config/herdr-app/mods/forge": "/elsewhere/forge",
+             "/h/.config/herdr-app/mods/forge-show": "/repo/herdr/mods/forge-show"}
+    assert find("herdr-mods").check(Fake(links=links), {})[0] == "missing"
+    links["/h/.config/herdr-app/mods/forge"] = "/repo/herdr/mods/forge"
+    assert find("herdr-mods").check(Fake(links=links), {}) == ("done", "Herdr mods: forge, forge-show")
+
+
+@test
+def listing_only_picked_multiplexers():
+    a = {"agents": ["claude"], "multiplexers": ["herdr"], "starts": "herdr", "home": False, "sandboxed": False}
+    keys = {part.key for part, _, _ in install.listing(Fake(), a)}
+    assert not keys & {"orca", "orca-service", "herdr-core", "terminal-browser", "fzf", "herdr-mods"}, keys
 
 
 if __name__ == "__main__":
