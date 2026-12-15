@@ -803,7 +803,7 @@ def npm_installed(fake, argv):
 def effects_for(fake, multiplexer, agent):
     """Fill fake.effects and fake.runs so each command the script runs changes the fake as the real one would."""
     fake.ok(("mkdir",), ("rm",), ("tar",), ("mv",), ("unzip",), ("hdiutil",), ("git", "clone"),
-            ("launchctl", "bootout"), ("/h/.local/share/forge/fzf/install",))
+            ("launchctl", "bootout"), ("/h/.local/share/forge/fzf/install",), ("claude", "plugin", "marketplace"))
     node, gh = "node-v26.15.0-darwin-arm64.tar.gz", "gh_2.107.0_macOS_arm64.zip"
     fake.runs.update({("curl", "-sI"): (0, "https://github.com/cli/cli/releases/tag/v2.107.0"),
                       ("npm", "prefix", "-g"): (0, "/h/.local/share/forge/node\n"), ("uv", "tool", "dir"): (0, "/t\n"),
@@ -930,9 +930,10 @@ def whole_design_mac():
     assert left[0][0] == "old", left
     home = [detail for part, state, detail in rows if part.key == "home" and state == "done"]
     assert home and home[0].endswith("opens agents on the relay)"), rows
-    ask = Script(["claude", "codex"], ["herdr-core"], True, False, False)
+    ask = Script(["claude", "codex"], ["herdr-core"], True, False, True)
     code, out = whole(m, ask)
     assert code == 0, out
+    assert out.rstrip().endswith("Forge is fully running. Restart Claude Code, or run /reload-plugins."), out
     assert [q for q in ask.asked if q.startswith("Do these")] == ["Do these 7 things now?"], ask.asked
 
 
