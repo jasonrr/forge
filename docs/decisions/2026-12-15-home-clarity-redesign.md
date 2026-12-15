@@ -66,3 +66,4 @@ None. Jason approved the design from the pictures on 2026-12-15.
 - T11 fix 1015905e — row-action.test.js expected the old Open tab button beside a working agent; the test now follows tabStep. Web screenshot pass 6f4dec97: composer row as the mock, no doubled "No work is running", Pause has a button look — not fixed: none
 - T12 commit 4c035cc6 — deviation: new icons/x.svg; row-action and answer-block tests read toasts through lastToast; Escape closes a toast only in Home; the toast position in Herdr is not seen yet — not fixed: none
 - T13 commit ca5f4dff — deviation: main.js imports HOME_GROUPS to put back the empty lanes; cards not seen in a real Herdr window yet — not fixed: none
+- T14 commit 06e0c7db — deviation: none (no stale find=1 or one-script sentence was left to remove) — not fixed: none
