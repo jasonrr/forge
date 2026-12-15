@@ -4,7 +4,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
-import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
+import { mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
 import { askKey, chip, lead, kind, planTasks, tracks, trackState, tabStep, EMPTY, agentsOn, takenIssues, isAgentIssue, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, rowAction, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, pausable, draftStep, backlogCells, BACKLOG_FILTERS, backlogPass, toastOf, rowCard, HOME_GROUPS } from "./model.js";
 import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
 import { RAIL, TOAST_MS } from "./design.js";
@@ -63,6 +63,8 @@ const herdrAdapter = (view) => ({
   cache: { get: shared, set: setShared },
   home,
   readText: (path, on = null) => readTextFile(path, { on }),
+  writeText: (path, text, expected) => writeTextFile(path, text, expected), // Herdr's own compare-and-write: rejects when the file is not `expected`
+  scratch: async () => { const dir = `${appHome()}/data/forge-merge`; await mkdir(dir, { recursive: true }); return dir; },
   folders: async () => {
     const groups = [], ps = panes(), ss = spaces(); // a space's folder is often the home folder; where its terminals sit names the repo
     for (const s of ss) { const tabs = new Set((s.tabs ?? []).map((tb) => tb.id)); for (const f of new Set([s.folder, ...ps.filter((p) => tabs.has(p.tab)).map((p) => p.cwd)])) if (f) groups.push({ on: s.machine || null, paths: [f] }); }
@@ -811,30 +813,18 @@ export default class Forge extends View {
     this.editor = EditorState.new({ language: "markdown", value: d.text, soft_wrap: true, line_numbers: false, folding: false });
     this.editing = true; cx.notify();
   }
-  // Stale save: 3-way merge with git merge-file (base = what we read, ours = the edit, theirs = disk).
-  // Markers left → write them and open an agent tab in the worktree to resolve. Never a refusal.
+  // The core saves (write, else git merge-file, else conflict markers and one agent): load.js saveDoc, for both Homes.
   async save(cx) {
     if (this.saving) return;
     const tr = this.track(), d = this.docs[this.tab]; if (!tr || !d) return;
-    this.saving = true; let tmp = null;
+    this.saving = true;
     try {
-      const path = `${tr.path}/${d.rel}`, ours = this.editor.value();
-      try { await writeTextFile(path, ours, this.editBase); this.saveMsg = "saved"; }
-      catch {
-        const raw = await readTextFile(path), theirs = raw ?? ""; // raw is null when the file is gone: expecting null recreates it
-        const dir = `${appHome()}/data/forge-merge`; tmp = `${dir}/${Date.now()}`; // per save, so two panes never share files
-        await mkdir(dir, { recursive: true });
-        await Promise.all([writeFile(`${tmp}.base`, this.editBase), writeFile(`${tmp}.ours`, ours), writeFile(`${tmp}.theirs`, theirs)]);
-        const r = await exec("git", ["merge-file", "-p", "-L", "yours", "-L", "before", "-L", "agent", `${tmp}.ours`, `${tmp}.base`, `${tmp}.theirs`]);
-        // merge-file exits with the conflict count (0..127); anything else (a null code from a kill, 255) is an error with empty stdout — never write that over the file.
-        if (!(r.code >= 0 && r.code <= 127)) { this.toast({ refused: `merge failed: ${(r.stderr || "git merge-file error").trim()} — your text is still in the editor` }, cx); return; }
-        await writeTextFile(path, r.stdout, raw);
-        if (r.code === 0) this.saveMsg = "merged with an agent's edit and saved";
-        else { this.saveMsg = "conflict — an agent tab is resolving it"; this.openAgent(tr.path, `Resolve the conflict markers in ${d.rel} (yours = the person's edit, agent = your earlier write); keep both intents, then stop.`, { track: tr }); }
-      }
+      const r = await this.core.saveDoc(tr, this.tab, this.editor.value(), this.editBase, { on: this.on });
+      if (r.refused) { this.toast({ refused: r.refused }, cx); return; }
+      this.saveMsg = r.done.text;
       this.docs = {}; this.editing = false; this.editor = null; this.editBase = null; this.loadDoc(cx); cx.notify();
     } catch (e) { this.toast({ refused: `save failed: ${e?.message ?? e} — your text is still in the editor` }, cx); }
-    finally { this.saving = false; if (tmp) exec("rm", ["-f", `${tmp}.base`, `${tmp}.ours`, `${tmp}.theirs`]).catch(() => {}); }
+    finally { this.saving = false; }
   }
   renderDetail(cx) {
     const t = theme(), tr = this.track();
