@@ -274,6 +274,8 @@ def answer(args):
     except FileNotFoundError:
         return fail(f"no request {args.id}")
     rid, kind = args.id, req["kind"]
+    if kind == "permission" and core.agent_calling():
+        return fail("an agent cannot answer a permission request; the person answers it in Home or in the agent's terminal", 1)
     if kind == decisions.WAIT:
         return fail(f"{rid} is a wait, not a question: answer in the run's pane, or end the run with "
                     f"`muster archive {req['run_card']}`")

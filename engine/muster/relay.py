@@ -619,7 +619,7 @@ def watch_command(args):
 
 
 def person_only(args):
-    if os.environ.get("MUSTER_RELAY") or os.environ.get("MUSTER_PANE"):
+    if core.agent_calling():
         print("refused: an agent cannot answer for the person")
         return 1
     return None
