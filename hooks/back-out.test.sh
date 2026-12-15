@@ -18,6 +18,9 @@ for f in skills/pause/SKILL.md skills/plan/SKILL.md; do
   grep -qF -- "$FALLBACK" "$f" || fail "$f does not move back to the main checkout with the fallback"
   grep -qF -- "$CLEAR" "$f" || fail "$f does not clear the Track label"
 done
+# Plan's Dispatch leaves the worktree: a session that stays on the track shows beside the build agent it started, not above it.
+dispatch=$(grep -F -- '- **Dispatch:**' skills/plan/SKILL.md)
+case "$dispatch" in *"$FALLBACK"*"$CLEAR"*) ;; *) fail "skills/plan/SKILL.md: Dispatch does not move the session back to the main checkout and clear the Track label" ;; esac
 
 # The delete line: one form in all three skills, proved in a scratch repo.
 line=""
