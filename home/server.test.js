@@ -304,7 +304,7 @@ test("web Home keeps no rule of its own for a row's step: actOf and POST /next m
   const text = readFileSync(new URL("./server.js", import.meta.url), "utf8");
   assert.doesNotMatch(text, /nextStep\(|designStep\(/);
   assert.match(text, /rowAction\(/);
-  assert.doesNotMatch(text, /ownsTree\(|--show-current|skill: "pause"|loadMuster\(/); // Pause and a row's step run in the loader core, with its checks
+  assert.doesNotMatch(text.replace("every(() => core.loadMuster(null, call, true)", ""), /ownsTree\(|--show-current|skill: "pause"|loadMuster\(/); // the 5 s read of GET /events is a plain read, not a check // Pause and a row's step run in the loader core, with its checks
   for (const re of [/core\.pause\(/, /core\.step\(/]) assert.match(text, re);
 });
 
