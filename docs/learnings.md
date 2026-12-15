@@ -1045,3 +1045,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## agent-cannot-answer-a-permission-request (PR #616, 2026-12-14)
 
 - A new refusal keyed on an agent's environment variable (`MUSTER_RELAY`) → the suite's own tests that answer as the person fail when the build itself runs in a relay; clear the new variable in `engine/tests/conftest.py` and `scripts/test-engine.sh` in the same change, first.
+- A refusal keyed on the caller's environment → any surface that runs the CLI from its own process (web Home's `/answer`) answers for the agent anyway; list every surface that runs the command before calling a check a lock.

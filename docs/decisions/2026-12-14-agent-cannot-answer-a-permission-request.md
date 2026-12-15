@@ -31,3 +31,4 @@ A Full access agent must still answer other requests: Release now (`AGENTS.md`, 
 
 - T1 commit 6e510557 — deviation: added after plan review; the suite clears MUSTER_RELAY too, since this build runs in a relay — not fixed: none
 - T2 commit b5303c96 — deviation: none — not fixed: none
+- review commit 293fc2c9 — deviation: docs/surfaces.md, engine/README.md and docs/muster/reference.md name the relay refusal (not in the plan) — not fixed: https://github.com/jasonrr/forge/issues/619
