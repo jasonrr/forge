@@ -109,6 +109,13 @@ test("a row in Needs you and In progress is a card with its tone, title, reason 
   assert.ok(fact.includes('<span class="fact t-stop">1 checks failed</span>') && fact.includes("2 of 5 tasks") && /<i class="d"><\/i><i class="d"><\/i><i class="n"><\/i>/.test(fact));
 });
 
+test("refreshing draws a hidden marker inside main and a Refresh icon that can turn, not a line", () => {
+  const v = (refreshing) => homePage({ lanes: [], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing, up: true, said: null });
+  const on = v(true);
+  assert.ok(on.includes('<main><i id="loading" hidden></i>') && on.includes('class="icon rf"') && !on.includes("Showing the last data"));
+  assert.ok(!v(false).includes('id="loading"'));
+});
+
 test("the first button of a card whose tone is you is yellow, and no other card's", () => {
   const lane = (key) => ({ key, title: "L", count: 1, rows: [{ key: "k", lane: key, dense: false, tone: "blocked", title: "T", meta: "m", item: { group: key, reason: "r" } }] });
   const html = (key) => homePage({ lanes: [lane(key)], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null, actions: () => '<form method="post"><button>Merge</button></form><button>Other</button>' });

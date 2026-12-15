@@ -29,6 +29,7 @@ const CSS = `:root{${cssVars()};color-scheme:light dark;--bg:#fff;--fg:#18181b;-
 @media(prefers-color-scheme:dark){:root{--bg:#161618;--fg:#e4e4e7;--muted:#a1a1aa;--dim:#71717a;--border:#2a2a2e;--input:#3f3f46;--raised:#27272a;--hover:#222226;--sel:#303036;--primary:#fafafa;--primary-fg:#18181b;--blocked:#f87171;--working:#e5c07b;--done:#86d38a;--link:#7ab7ff;--surface:#1e1e21}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.4 system-ui,-apple-system,sans-serif}
 a{color:inherit}.grow{flex:1;min-width:0}.i{width:14px;height:14px;flex:none}.spin{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+body:has(#loading) .rf svg{animation:spin .9s linear infinite}
 .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 20px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:1}
 .bar h1{font-size:15px;font-weight:600;margin:0}.sub{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}
 .warn{display:flex;align-items:center;gap:6px;min-width:0;font-size:11px;color:var(--working)}
@@ -282,9 +283,9 @@ export function homePage(view) {
   const warn = !warns.length ? "" : `<span class="warn" title="${esc(warns.join(" · "))}">${icon("triangle-alert")}<span class="t">${esc(warns.length === 1 ? warns[0] : `${warns.length} sources are stale`)}</span></span>`;
   const start = view.up ? `<a href="${esc("/start" + (here ? "?repo=" + encodeURIComponent(here.root) : ""))}" class="btn primary">${icon("plus")}Start work</a>` : "";
   const body = [
-    bar("Forge", "", warn + post("/refresh", { repo: here?.root ?? "" }, "Refresh", "icon", icon("refresh-cw")) + start),
+    bar("Forge", "", warn + post("/refresh", { repo: here?.root ?? "" }, "Refresh", "icon rf", icon("refresh-cw")) + start),
     "<main>",
-    view.refreshing ? `<p class="note">Showing the last data. New data is loading. ${link(here ? "/?repo=" + encodeURIComponent(here.root) : "/", "Reload")}</p>` : "",
+    view.refreshing ? '<i id="loading" hidden></i>' : "",
     view.up ? "" : note("No multiplexer answers on this machine. Buttons that start an agent are hidden."),
     ...withEmpty(view).map((lane) => laneHtml(view, lane)),
     "</main>",
@@ -322,18 +323,17 @@ export function trackPage({ place, row, detail, acts, under, framed, refreshing,
   const kv = (k, v) => (v == null ? "" : `<dt>${k}</dt><dd>${v}</dd>`);
   const c = s.pr.checks, checks = c && [c.passed > 0 ? `<span class="t-done">${esc(c.passed)} passed</span>` : "", c.failed > 0 ? `<span class="t-stop">${esc(c.failed)} failed</span>` : "", c.running > 0 ? `<span class="t-work">${esc(c.running)} running</span>` : ""].filter(Boolean).join(", ");
   const pl = s.plan, segs = pl.empty ? "" : Array.from({ length: pl.total }, (_, i) => `<i${i < pl.done ? ' class="d"' : i === pl.done ? ' class="n"' : ""}></i>`).join("");
-  const rail = `<aside class="rail"><section class="rstate"><span class="rtone t-${s.tone}">${esc(s.label)}</span><h2>${esc(s.headline)}</h2><p>${esc(s.text)}</p>${s.since ? `<p class="meta">${esc(s.since)}</p>` : ""}${under ?? ""}${acts ? `<div class="acts">${acts}</div>` : ""}</section>`
+  const rail = `<aside class="rail">${refreshing ? '<i id="loading" hidden></i>' : ""}<section class="rstate"><span class="rtone t-${s.tone}">${esc(s.label)}</span><h2>${esc(s.headline)}</h2><p>${esc(s.text)}</p>${s.since ? `<p class="meta">${esc(s.since)}</p>` : ""}${under ?? ""}${acts ? `<div class="acts">${acts}</div>` : ""}</section>`
     + sec("Plan", pl.empty ? none(pl.empty) : `<div class="rsegs">${segs}</div>` + (pl.current ? `<p>${esc(pl.done + 1)}. ${esc(pl.current)}</p>` : ""))
     + sec("Pull request", s.pr.empty ? none(s.pr.empty) : `<dl class="rkv">${kv("#" + esc(s.pr.number), esc(s.pr.state) + (typeof s.pr.ahead === "number" ? `, ${esc(s.pr.ahead)} commits ahead of main` : ""))}${kv("Checks", checks || null)}${kv("Review", s.pr.review && esc(s.pr.review))}</dl>`)
     + sec("Agents", s.agents.map((a) => `<p><span class="rtone t-${a.tone}"></span> <b>${esc(a.address)}</b> ${esc(a.status)}</p>`).join("") || none(s.emptyAgents))
     + sec("Latest commit", s.commit.empty ? none(s.commit.empty) : `<p>${esc(s.commit.subject)}</p><p class="meta">${esc(s.commit.when)}, <code>${esc(s.commit.hash)}</code></p>${s.commit.more ? `<details><summary>All ${esc(s.commit.more + 1)} commits</summary>${detail.log.slice(1).map((x) => line(x.hash, x.subject, x.when)).join("")}</details>` : ""}`)
     + "</aside>";
   const html = [
-    bar(row.title, `${it.repo} · ${it.branch}`, post("/refresh", place, "Refresh", "icon", icon("refresh-cw")), link("/?repo=" + encodeURIComponent(repo), "← Home", "btn secondary")),
+    bar(row.title, `${it.repo} · ${it.branch}`, post("/refresh", place, "Refresh", "icon rf", icon("refresh-cw")), link("/?repo=" + encodeURIComponent(repo), "← Home", "btn secondary")),
     '<main class="track"><div class="split"><div class="twork">',
     `<nav class="tabs">${TABS.filter((k) => k !== "chat" || relay).map((k) => link(trackHref(repo, track, k), label[k], k === tab ? "on" : "")).join("")}</nav>`,
     '<div class="tpane">',
-    refreshing ? `<p class="note">Showing the last data. New data is loading. ${link(trackHref(repo, track, tab), "Reload")}</p>` : "",
     detail.error ? note(detail.error) : "", shown,
     "</div></div>", rail, "</div></main>",
     saidToast(said),

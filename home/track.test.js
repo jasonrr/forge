@@ -272,6 +272,15 @@ test("the Chat tab shows only with a relay, and tab=chat without one is the desi
   }
 });
 
+test("refreshing draws a hidden marker at the top of the rail and a Refresh icon that can turn, not a line", () => {
+  const row = { title: "Feature x", item: { repo: "o/forge", branch: "feat/x", reason: "r", agents: [], issues: [], design: "d.md" }, requests: [] };
+  const detail = { text: "# The design", issues: [], log: [], error: null };
+  const page = (refreshing) => trackPage({ place: { repo: "/r/forge", track: "/w/feat-x", tab: "design" }, row, detail, relay: null, refreshing });
+  const on = page(true);
+  assert.ok(on.includes('<aside class="rail"><i id="loading" hidden></i>') && on.includes('class="icon rf"') && !on.includes("Showing the last data"));
+  assert.ok(!page(false).includes('id="loading"'));
+});
+
 const railOf = (b) => b.slice(b.indexOf('<aside class="rail"'), b.indexOf("</aside>"));
 const noDesign = (f) => { f.core.repos[0].data.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; };
 
