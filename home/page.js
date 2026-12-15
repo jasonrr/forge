@@ -1,7 +1,7 @@
 // Web Home's HTML: the loader core's lanes as one server-made page that fits a phone. Scripts: home/home.js on every page (toasts) and home/chat.js on the Chat tab: every button is still a form.
 // The look is native Home's (herdr/mods/forge/main.js, and the kit in ui.js): the same sizes, rows, buttons and icons.
 import { readFileSync } from "node:fs";
-import { toastOf, rowCard, HOME_GROUPS, trackState, tabStep, EMPTY, WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, labelCounts, pausedBranch, planTasks } from "../herdr/mods/forge/model.js";
+import { toastOf, rowCard, HOME_GROUPS, trackState, tabStep, EMPTY, WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, backlogCells, BACKLOG_FILTERS, labelCounts, pausedBranch, planTasks } from "../herdr/mods/forge/model.js";
 import { markdown } from "./markdown.js";
 import { cssVars } from "../herdr/mods/forge/design.js";
 import { chatTab, CHAT_CSS } from "./chat-page.js";
@@ -39,9 +39,9 @@ button:hover,.btn:hover{background:var(--hover)}.icon{width:28px;padding:0}
 .primary,.rec{background:var(--primary);color:var(--primary-fg)}.primary:hover,.rec:hover{background:var(--primary);opacity:.9}
 .outline{border-color:var(--input)}.secondary,.bl .btn{background:var(--raised)}.danger{background:var(--blocked);color:var(--bg)}.danger:hover{background:var(--blocked);opacity:.9}
 .menu{position:relative}.menu summary{list-style:none}.menu summary::-webkit-details-marker{display:none}.menu summary span{display:none}
-.pop{position:absolute;right:0;bottom:calc(100% + 4px);z-index:2;display:flex;flex-direction:column;min-width:160px;padding:4px;border:1px solid var(--border);border-radius:6px;background:var(--surface);box-shadow:0 8px 24px #0006}.pop .opt{align-items:center;padding:5px 8px;border-radius:4px;font-size:12px}.pop .opt:hover{background:var(--hover)}.pop.down{top:calc(100% + 4px);bottom:auto;left:0;right:auto}.pop a.opt{color:var(--fg);text-decoration:none}.pop .on{font-weight:600}.sec .menu .btn{margin-left:-6px;padding:0 6px;color:inherit}
-input[type=text],textarea{height:28px;min-width:0;padding:0 8px;border:1px solid var(--input);border-radius:6px;background:var(--bg);color:inherit;font:12px system-ui,-apple-system,sans-serif}
-input[type=text]{flex:1}textarea{display:block;width:100%;height:auto;padding:8px}input[type=radio],input[type=checkbox]{accent-color:var(--link);margin:0;flex:none}
+.pop{position:absolute;right:0;bottom:calc(100% + 4px);z-index:2;display:flex;flex-direction:column;min-width:160px;padding:4px;border:1px solid var(--border);border-radius:6px;background:var(--surface);box-shadow:0 8px 24px #0006}.pop .opt{align-items:center;padding:5px 8px;border-radius:4px;font-size:12px}.pop .opt:hover{background:var(--hover)}@supports (anchor-name:--a){.menu>summary{anchor-name:--menu}.menu>.pop:not(.down){position-anchor:--menu;inset:auto;position-area:block-start span-inline-end;position-try-fallbacks:flip-block;margin:4px 0}}.pop.down{top:calc(100% + 4px);bottom:auto;left:0;right:auto}.pop a.opt{color:var(--fg);text-decoration:none}.pop .on{font-weight:600}.sec .menu .btn{margin-left:-6px;padding:0 6px;color:inherit}
+input[type=text],input[type=search],textarea{height:28px;min-width:0;padding:0 8px;border:1px solid var(--input);border-radius:6px;background:var(--bg);color:inherit;font:12px system-ui,-apple-system,sans-serif}
+input[type=text],input[type=search]{flex:1}textarea{display:block;width:100%;height:auto;padding:8px}input[type=radio],input[type=checkbox]{accent-color:var(--link);margin:0;flex:none}
 .sec{display:flex;align-items:center;gap:6px;height:28px;margin-top:10px;padding:0 8px;font-size:12px;font-weight:500;color:var(--muted);list-style:none}.sec::-webkit-details-marker{display:none}
 .sec .n{color:var(--dim)}summary.sec{cursor:pointer}details[open]>summary .chev{transform:rotate(90deg)}details.done>.row,details.done>.note{margin-top:2px}
 .row{display:flex;align-items:center;gap:10px;min-width:0;padding:7px 8px;border-radius:6px}.row:hover{background:var(--hover)}.row.dense{min-height:30px;padding:0 8px}
@@ -61,10 +61,13 @@ input[type=text]{flex:1}textarea{display:block;width:100%;height:auto;padding:8p
 .cap{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted)}.cap b{font-weight:500}code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}.q{white-space:pre-wrap}
 .chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--border)}.caps{font-size:10.5px;font-weight:600;color:var(--muted)}
 .chip{padding:3px 8px;border:1px solid transparent;border-radius:6px;background:var(--raised);font-size:11.5px;text-decoration:none}.chip.on{background:var(--sel);border-color:var(--fg)}
+.seg{display:flex;border:1px solid var(--input);border-radius:6px;background:var(--bg);overflow:hidden}.seg label{flex:1;position:relative;text-align:center;padding:6px 10px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent}.seg input{position:absolute;opacity:0;pointer-events:none}.seg label:has(:checked){background:var(--raised);color:var(--fg);font-weight:600;border-bottom-color:var(--link)}.seg label:has(:focus-visible){outline:1px solid var(--link);outline-offset:-2px}
+.seg-hint{display:none;margin:0;font-size:12px;color:var(--muted)}
 .sect{display:flex;flex-direction:column;gap:6px;flex:none;padding:10px 16px;border-top:1px solid var(--border)}.sect h2{margin:0;font-size:13px;font-weight:500}.sect.line{flex-direction:row;padding:12px 16px}.hint{font-size:12px;color:var(--muted)}
 .back{position:fixed;inset:0;width:100%;height:100%;border:0;pointer-events:none}.shade{position:fixed;inset:0;background:#0008}
-.dlg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;width:min(720px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:hidden;border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:0 20px 60px #0008}
-.dlg.wide{width:min(980px,calc(100vw - 24px));height:min(820px,calc(100dvh - 24px))}.dlg.small{width:min(440px,calc(100vw - 24px));height:auto}.dlg .chips{flex:none}.dlg .bar{position:static;flex:none;padding:8px 12px;background:none}.dlg .bar h1{font-size:14px}.dlg input[type=text],.dlg textarea{background:var(--bg)}
+.dlg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;width:min(720px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:hidden;border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:0 20px 60px #0008;transition:opacity .15s,translate .15s}
+@starting-style{.dlg{opacity:0;translate:0 8px}}.dlg .list,.dlg .doc{overscroll-behavior:contain}
+.dlg.wide{width:min(980px,calc(100vw - 24px));height:min(820px,calc(100dvh - 24px))}.dlg.small{width:min(440px,calc(100vw - 24px));height:auto}.dlg .chips{flex:none}.dlg .bar{position:static;flex:none;padding:8px 12px;background:none}.dlg .bar h1{font-size:14px}.dlg input[type=text],.dlg input[type=search],.dlg textarea{background:var(--bg)}
 .fill{display:flex;flex-direction:column;flex:1;min-height:0}.list{gap:2px;padding:0 8px 8px;overflow-y:auto}.pad2{flex:none;padding:10px 16px}
 .tabr{position:absolute;opacity:0;pointer-events:none}.tabs{display:flex;flex:none;padding:0 16px;border-bottom:1px solid var(--border)}.tabs label{padding:8px 12px;border-bottom:2px solid transparent;color:var(--muted);cursor:pointer}
 #from-issue:checked~.tabs label[for=from-issue],#from-scratch:checked~.tabs label[for=from-scratch]{border-bottom-color:var(--link);color:var(--fg);font-weight:600}.tabr:focus-visible~.tabs{outline:1px solid var(--link)}
@@ -93,6 +96,12 @@ button.you,.btn.you,.wcard.t-you .rec{background:var(--you);color:#161618}button
 .rsegs{display:flex;gap:3px;margin-bottom:8px}.rsegs i{flex:1;height:6px;border-radius:3px;background:var(--border)}.rsegs .d{background:var(--done)}.rsegs .n{background:var(--link)}
 .rkv{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;margin:0}.rkv dt{color:var(--dim)}.rnone{color:var(--muted)}
 .invite{display:grid;gap:4px;justify-items:center;margin:auto;padding:40px 20px;text-align:center}.invite h3{margin:0;font-size:16px;font-weight:650}.invite p{margin:0 0 10px;color:var(--muted)}
+[hidden]{display:none!important}
+.bsearch{flex:0 1 300px;min-width:140px}.bsearch input{flex:1}
+.bl{container:bl/inline-size}.bl .ref{width:64px}.bh{display:flex;gap:10px;padding:0 8px 4px;font-size:10.5px;font-weight:600;color:var(--muted)}.bh .t{font-weight:600}
+.c-labels{display:flex;gap:4px;width:220px;flex:none;overflow:hidden}.c-from{width:150px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--muted)}.c-by{width:90px;flex:none;overflow:hidden}.c-age{width:32px;flex:none;font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}
+.bl .acts{width:56px;justify-content:flex-end}.tag,.by{flex:none;padding:0 6px;border-radius:9px;font-size:10.5px;background:var(--border);color:var(--muted)}.by.agent{background:color-mix(in oklab,var(--link) 20%,transparent);color:var(--link)}
+@container bl (max-width:900px){.c-from{display:none}}@container bl (max-width:640px){.c-labels,.c-by{display:none}}
 @view-transition{navigation:auto}
 @container track (max-width:820px){.split{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.rail{order:-1;padding:10px 14px;gap:0;border-left:0;border-bottom:1px solid var(--border);overflow:visible}.rail>:not(.rstate){display:none}
 .rstate{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px}.rstate h2{margin:2px 0 0;font-size:15px}.rstate>p,.rstate>.rq{display:none}.rstate .acts{margin:0;grid-column:2;grid-row:1/3}.rstate .acts>:not(:first-child){display:none}
@@ -116,10 +125,10 @@ const hid = (id) => `<input type="hidden" name="id" value="${esc(id)}">`;
 // Where a tap goes back to: the repository Home shows, or on the Track page { repo, track, tab }.
 const repoField = (place) => Object.entries(typeof place === "string" ? { repo: place } : place).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("");
 const trackHref = (repo, path, tab = "") => `/track?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}${tab ? `&tab=${tab}` : ""}`;
-// A page with a field to type or tick in must not load itself again (again).
+// A page with a field to type or tick in must not load itself again (again). Backlog's search box counts.
 // A text input inside a details.reply does not count: the Reply form is in the page, closed. home.js reloads on its own timer and skips a tick while one is open or has text (holdReload).
 // With no script (the noscript tag) the reload can still close an open Reply.
-const typing = (html) => /<textarea|<input type="(?:text|radio|checkbox)"/.test(html.replace(/<details class="reply">.*?<\/details>/gs, ""));
+const typing = (html) => /<textarea|<input type="(?:text|search|radio|checkbox)"/.test(html.replace(/<details class="reply">.*?<\/details>/gs, ""));
 
 // One request under its row: the same things native Home shows (main.js requestBlock), as forms. Every answer is POST /answer with the request's id.
 // repo: the repository Home shows now, so that the answer comes back to it; on the Track page, its place (repoField).
@@ -215,7 +224,8 @@ const radio = (name, value, checked, label) => `<label class="opt"><input type="
 // What a tap said, as toasts at the bottom left. The close link loads this page again: the toast was shown once. home.js keeps a sticky one until it is closed.
 export const toasts = (list) => `<div class="toasts" id="toasts" aria-live="polite">${list.map((t) => `<output class="toast t-${t.tone === "stop" ? "stop" : "done"}" data-sticky="${t.sticky ? 1 : 0}" data-key="${esc(t.title + t.text)}"><b>${esc(t.title)}</b><p>${esc(t.text)}</p><a class="x" href="" aria-label="Close">×</a></output>`).join("")}</div>`;
 const saidToast = (said) => toasts([toastOf(said)].filter(Boolean));
-const pick = ([k, label, text], name, on) => radio(name, k, k === on, `<span class="lb">${esc(label)}</span><span class="hint">${esc(text)}</span>`);
+// One question as segments: the radios keep their names, and CSS shows only the picked answer's hint.
+const segs = (list, name, on) => `<div class="seg">${list.map(([k, label]) => `<label><input type="radio" name="${esc(name)}" value="${esc(k)}"${k === on ? " checked" : ""}><span>${esc(label)}</span></label>`).join("")}</div>${list.map(([k, , text]) => `<p class="seg-hint" data-for="${esc(k)}">${esc(text)}</p>`).join("")}<style>${list.map(([k]) => `.seg:has(input[value="${esc(k)}"]:checked) ~ .seg-hint[data-for="${esc(k)}"]{display:block}`).join("")}</style>`;
 
 // Start work as a page: the questions of native Home's Start dialog, one POST form. No repo: the list of repositories to pick from.
 export function startPage(view) {
@@ -235,29 +245,31 @@ export function startPage(view) {
 <div class="p-scratch fill sect" style="border:0"><span class="hint">What is it? One line — this becomes the slug</span><div class="line"><input type="text" name="title" value="${esc(typed.title)}"></div><span class="hint">Anything the agent should know (optional)</span><textarea name="brief" rows="5">\n${esc(typed.brief)}</textarea>
 <label class="opt"><input type="checkbox" name="also"${typed.also === "on" ? " checked" : ""}> Also open an issue so it shows in the backlog if this stalls</label></div>`;
   }
-  const ways = WAYS.filter(([k]) => k !== "sandboxed" || offer).map((w) => pick(w, "way", way)).join("");
-  const modes = MODES.map((m) => pick(m, "mode", mode)).join("");
+  const ways = segs(WAYS.filter(([k]) => k !== "sandboxed" || offer), "way", way), modes = segs(MODES, "mode", mode);
   // The agent menu of native Home's Start button, with no script and no <select> (each browser draws its own arrow on one): radios in a <details>, and the picked name shows through :has().
   const agents = `<details class="menu"><summary class="btn" title="Run with another agent">${kinds.map((a, i) => `<span class="s${i}">${esc(a.name)}</span>`).join("")}${icon("chevron-down")}</summary><div class="pop">${kinds.map((a, i) => `<label class="opt"><input type="radio" name="agent" id="ag${i}" value="${esc(a.key)}"${a.key === def.key ? " checked" : ""}> ${esc(a.name)}</label>`).join("")}</div></details><style>${kinds.map((_, i) => `.menu:has(#ag${i}:checked) .s${i}{display:inline}`).join("")}</style>`;
   return dialog(`Start work · ${name}`, "Start work", name, back, `${search}<form method="post" action="/start" class="start">${hid("repo", repo.root)}${what}<div class="sect"><h2>${esc(WHERE)}</h2>${ways}</div><div class="sect"><h2>${esc(MODE_Q)}</h2>${modes}</div><div class="sect line"><span class="grow said${said?.bad ? " bad" : ""}" style="padding:0">${esc(said?.text ?? "")}</span>${link(back, "Cancel", "btn secondary")}<button class="primary">Start</button>${agents}</div></form>`);
 }
 
-// The Backlog view: every open issue of one repository, with search, label chips and Start.
-// find: the page with the search box, which must not load itself again. The plain page has a link to it in place of the box.
-export function backlogPage({ here, issues, shown, picked, q, up, now, stale = false, find = false }) {
+// The Backlog view: every open issue of one repository, with search, filters, label chips and Start. The columns are native Home's.
+// The search box is always in the page, so this page has no reload tag (typing() sees it): new issues show after a search, a filter tap or a reload by hand.
+export function backlogPage({ here, issues, shown, picked, q, by = "all", me = null, up, now, stale = false }) {
   const name = here.root.split("/").pop(), hid = (k, v) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`;
-  const href = (labels) => "/backlog?" + [["repo", here.root], ...(q ? [["q", q]] : []), ...labels.map((l) => ["label", l])].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
-  const chips = labelCounts(issues).map(([n, c]) => link(href(picked.includes(n) ? picked.filter((p) => p !== n) : [...picked, n]), `${n} ${c}`, picked.includes(n) ? "chip on" : "chip")).join(" ");
+  const href = (labels, b = by, query = q) => "/backlog?" + [["repo", here.root], ...(query ? [["q", query]] : []), ...(b !== "all" ? [["by", b]] : []), ...labels.map((l) => ["label", l])].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+  const chips = labelCounts(issues).map(([n, c]) => { const on = picked.includes(n); return `<a href="${esc(href(on ? picked.filter((x) => x !== n) : [...picked, n]))}" class="chip${on ? " on" : ""}"${on ? ' aria-current="true"' : ""}>${esc(`${n} ${c}`)}</a>`; }).join(" ");
+  const filters = BACKLOG_FILTERS.filter(([k]) => k !== "yours" || me).map(([k, l]) => `<a href="${esc(href(picked, k))}" class="chip${k === by ? " on" : ""}"${k === by ? ' aria-current="true"' : ""}>${esc(l)}</a>`).join(" ");
   const rows = shown.map((i) => {
-    const r = backlogRow(i, now), ok = typeof r.url === "string" && r.url.startsWith("https://");
-    const ref = ok ? `<a class="ref" href="${esc(r.url)}" target="_blank" rel="noreferrer">${esc(r.ref)} ↗</a>` : `<span class="ref">${esc(r.ref)}</span>`;
-    const start = up ? " " + link(`/start?repo=${encodeURIComponent(here.root)}&issue=${i.number}`, pausedBranch(i) !== null ? "Resume" : "Start", "btn") : "";
-    return `<div class="row">${ref}<span class="two"><span class="t">${esc(r.title)}</span><span class="meta">${esc(r.meta)}</span></span><span class="acts">${start}</span></div>`;
+    const c = backlogCells(i, { me, now }), ok = typeof c.url === "string" && c.url.startsWith("https://");
+    const ref = ok ? `<a class="ref" href="${esc(c.url)}" target="_blank" rel="noreferrer">${esc(c.ref)} ↗</a>` : `<span class="ref">${esc(c.ref)}</span>`;
+    const start = up ? link(`/start?repo=${encodeURIComponent(here.root)}&issue=${i.number}`, pausedBranch(i) !== null ? "Resume" : "Start", "btn") : "";
+    const text = `${i.number} ${c.title} ${c.sub} ${c.labels.join(" ")}`.toLowerCase();
+    return `<div class="row" data-text="${esc(text)}">${ref}<span class="two"><span class="t">${esc(c.title)}</span><span class="meta">${esc(c.sub)}</span></span><span class="c-labels">${c.labels.map((l) => `<span class="tag">${esc(l)}</span>`).join("")}</span><span class="c-from">${esc(c.from ?? "")}</span><span class="c-by">${c.by ? `<span class="by${c.by === "agent" ? " agent" : ""}">${esc(c.by)}</span>` : ""}</span><span class="c-age">${esc(c.age)}</span><span class="acts">${start}</span></div>`;
   }).join("");
-  const empty = !issues.length ? note("No open issues.") : !shown.length ? note("No issue matches.") : "";
-  const search = !find ? link(href(picked) + "&find=1", q ? `Search: ${q}` : "Search", "btn secondary") : `<form method="get" action="/backlog" style="flex:0 1 300px;min-width:140px">${hid("repo", here.root)}${picked.map((l) => hid("label", l)).join("")}<input type="text" name="q" value="${esc(q)}" placeholder="search issues" autofocus><button class="secondary">Search</button></form>`;
+  const header = `<div class="bh"><span class="ref">Issue</span><span class="t">Title</span><span class="c-labels">Labels</span><span class="c-from">From</span><span class="c-by">By</span><span class="c-age">Age</span><span class="acts"></span></div>`;
+  const invite = issues.length ? `<div class="invite"${shown.length ? " hidden" : ""}><h3>${esc(EMPTY.backlog(q, picked.join(" + ")))}</h3><p>${link(href([], by, ""), "Clear the search")}${up ? " · " + link("/start?repo=" + encodeURIComponent(here.root), "Start from a brief") : ""}</p></div>` : note("No open issues.");
+  const search = `<form method="get" action="/backlog" class="bsearch">${hid("repo", here.root)}${by !== "all" ? hid("by", by) : ""}${picked.map((l) => hid("label", l)).join("")}<input type="search" name="q" value="${esc(q)}" placeholder="Search issues" data-filter="#bl"><button class="secondary">Search</button></form>`;
   return dialog(`Backlog · ${name}`, "Backlog", name, "/?repo=" + encodeURIComponent(here.root), `
-${chips ? `<div class="chips"><span class="caps">LABELS</span>${chips}</div>` : ""}<main class="bl list fill" style="padding-top:8px">${stale ? note("gh unavailable — the backlog may be stale") : ""}${rows}${empty}</main>`, search, "wide", find ? "" : again());
+<div class="chips"><span class="caps">SHOW</span>${filters}</div>${chips ? `<div class="chips"><span class="caps">LABELS</span>${chips}</div>` : ""}<main id="bl" class="bl list fill" style="padding-top:8px">${stale ? note("gh unavailable — the backlog may be stale") : ""}${header}${rows}${invite}</main>`, search, "wide");
 }
 
 export function homePage(view) {

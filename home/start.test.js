@@ -226,3 +226,14 @@ test("GET /start draws the picked issue when it is past the first 50", async () 
   assert.ok(b.includes('name="issue" value="60" checked'));
   assert.equal(b.split('name="issue"').length - 1, 51);
 });
+
+test("Where and How much are segments, each with one hint that the picked segment shows", async () => {
+  const { app } = setup();
+  const b = (await app(GET("/start", { repo: "/r/forge", from: "scratch" }))).body;
+  assert.ok(b.includes('<div class="seg"><label><input type="radio" name="way" value="full-access" checked><span>Full access</span></label>'));
+  assert.ok(b.includes('<div class="seg"><label><input type="radio" name="mode" value="ask" checked><span>Ask</span></label>'));
+  assert.ok(b.includes('<p class="seg-hint" data-for="yolo">It also merges when the tests and the review pass.</p>'));
+  assert.ok(b.includes('.seg:has(input[value="yolo"]:checked) ~ .seg-hint[data-for="yolo"]{display:block}'));
+  assert.ok(!b.includes('class="lb"'));
+  assert.ok(b.includes('<button class="primary">Start</button>'));
+});

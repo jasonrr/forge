@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keep, holdReload, refreshPlan, TOAST_KEY } from "./home.js";
+import { keep, holdReload, refreshPlan, matches, startLabel, TOAST_KEY } from "./home.js";
 
 const t = (title, sticky = true, text = "") => ({ tone: "stop", title, text, sticky, key: title + text });
 
@@ -28,3 +28,15 @@ test("refreshPlan: seconds and the address to load, or the same address", () => 
   assert.equal(refreshPlan(null), null);
 });
 test("the key of the store", () => assert.equal(TOAST_KEY, "forge.toasts"));
+test("matches: every word must be in the text; an empty search matches all", () => {
+  assert.equal(matches("614 the engine suite fails bug", "engine  FAILS"), true);
+  assert.equal(matches("614 the engine suite", "engine relay"), false);
+  assert.equal(matches("614 the engine", "#614"), true);
+  for (const q of ["", "  ", null]) assert.equal(matches("x", q), true);
+});
+test("startLabel names the issue", () => {
+  assert.equal(startLabel(614), "Start on #614");
+  assert.equal(startLabel("614"), "Start on #614");
+  assert.equal(startLabel(null), "Start");
+  assert.equal(startLabel(undefined), "Start");
+});

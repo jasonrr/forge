@@ -38,7 +38,11 @@ test("labels and search narrow the list", async () => {
   assert.ok(q.includes("Alpha") && !q.includes("Beta"));
   const n = (await app(GET("repo=/r/forge&q=%232"))).body;
   assert.ok(n.includes("Beta") && !n.includes("Alpha"));
-  assert.ok((await app(GET("repo=/r/forge&q=zzz"))).body.includes("No issue matches."));
+  const z = (await app(GET("repo=/r/forge&q=zzz&label=bug"))).body;
+  assert.ok(z.includes('<div class="invite"><h3>No issue matches &quot;zzz&quot; with bug</h3>'));
+  assert.ok(z.includes('>Clear the search</a>') && z.includes('href="/backlog?repo=%2Fr%2Fforge"'));
+  assert.ok(z.includes('>Start from a brief</a>') && z.includes('href="/start?repo=%2Fr%2Fforge"'));
+  assert.ok(/<div class="invite" hidden>/.test((await app(GET("repo=/r/forge"))).body)); // the script shows it when a typed search leaves nothing
 });
 
 test("no multiplexer: no Start link", async () => {
@@ -62,25 +66,66 @@ test("no repository goes home", async () => {
   assert.equal(r.status, 303);
 });
 
-// #433: with no address in the tag, the browser loads the same address again: the labels and the search stay.
-const tag = '<meta http-equiv="refresh" content="60">';
-test("Backlog refreshes each minute, and has no field that a reload can empty", async () => {
+// The search box is always in the page, so Backlog never loads itself again: a reload would empty what is typed.
+test("Backlog has the search box and no reload tag, with or without a search", async () => {
   const app = setup();
   for (const q of ["repo=/r/forge", "repo=/r/forge&label=bug&q=alp"]) {
     const b = (await app(GET(q))).body;
-    assert.ok(b.includes(tag), q);
-    assert.ok(!/<textarea|<input type="(?:text|radio|checkbox)"/.test(b), q);
+    assert.ok(!b.includes("refresh"), q);
+    assert.ok(/<form method="get" action="\/backlog"[^>]*>/.test(b));
   }
 });
 
-test("Search on Backlog opens the box on a page that does not refresh, and keeps the labels and the search", async () => {
-  const app = setup(), b = (await app(GET("repo=/r/forge&label=bug&q=alp"))).body;
-  const to = /<a href="([^"]*)" class="btn secondary">Search: alp<\/a>/.exec(b)[1].replace(/&amp;/g, "&");
-  const box = (await app(GET(to.split("?")[1]))).body;
-  assert.ok(!box.includes('http-equiv="refresh"'));
-  assert.ok(box.includes('<input type="text" name="q" value="alp" placeholder="search issues" autofocus>'));
-  assert.ok(box.includes('<input type="hidden" name="label" value="bug">'));
-  assert.ok(!box.includes('name="find"')); // the search goes back to the page that refreshes
-  assert.ok(box.includes("Alpha") && !box.includes("Beta"));
-  assert.ok((await app(GET("repo=/r/forge"))).body.includes('class="btn secondary">Search</a>'));
+test("the search form carries the repository, the labels and the filter, and has no script need", async () => {
+  const b = (await setup()(GET("repo=/r/forge&label=bug&q=alp&by=agent"))).body;
+  assert.ok(b.includes('<input type="search" name="q" value="alp" placeholder="Search issues" data-filter="#bl">'));
+  for (const s of ['<input type="hidden" name="repo" value="/r/forge">', '<input type="hidden" name="label" value="bug">', '<input type="hidden" name="by" value="agent">']) assert.ok(b.includes(s), s);
+  assert.ok(!b.includes("find=1") && !b.includes("autofocus"));
+  assert.ok(b.includes('id="bl"'));
+});
+
+test("a label chip toggles that label and the picked one says so", async () => {
+  const b = (await setup()(GET("repo=/r/forge&label=bug"))).body;
+  assert.ok(b.includes('<a href="/backlog?repo=%2Fr%2Fforge" class="chip on" aria-current="true">bug 2</a>'));
+  assert.ok(b.includes('<a href="/backlog?repo=%2Fr%2Fforge&amp;label=bug&amp;label=ui" class="chip">ui 1</a>'));
+});
+
+const AGENT = mk({ number: 11, title: "[p2] Agent made", labels: [{ name: "bug" }], body: "Found in review.\nFrom PR #9", author: { login: "bot" } });
+const MINE = mk({ number: 12, title: "Mine", labels: [], body: "", author: { login: "jason" } });
+const OTHER = mk({ number: 13, title: "Theirs", labels: [], body: "", author: { login: "sam" } });
+test("the three filters narrow by who made the issue", async () => {
+  const f = fakeCore();
+  f.core.repos = [{ root: "/r/forge", on: null, error: null, data: { ...emptyData() } }];
+  f.core.loaded = true;
+  f.A.cache.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: [AGENT, MINE, OTHER] });
+  f.A.cache.set("forge.repo.:/r/forge", { worktrees: [] });
+  f.A.cache.set("forge.gh.me:", { data: "jason" });
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
+  const all = (await app(GET("repo=/r/forge"))).body;
+  for (const t of ["Agent made", "Mine", "Theirs"]) assert.ok(all.includes(t), t);
+  assert.ok(all.includes('class="chip on" aria-current="true">All</a>'));
+  for (const t of ["Created by agents", "Yours"]) assert.ok(all.includes(">" + t + "</a>"), t);
+  const agent = (await app(GET("repo=/r/forge&by=agent"))).body;
+  assert.ok(agent.includes("Agent made") && !agent.includes("Theirs") && !agent.includes(">Mine<"));
+  assert.ok(agent.includes('aria-current="true">Created by agents</a>'));
+  const yours = (await app(GET("repo=/r/forge&by=yours"))).body;
+  assert.ok(yours.includes(">Mine<") && !yours.includes("Theirs") && !yours.includes("Agent made"));
+  assert.ok((await app(GET("repo=/r/forge&by=agent&label=bug"))).body.includes('name="by" value="agent"'));
+  assert.ok(agent.includes('href="/backlog?repo=%2Fr%2Fforge&amp;by=agent&amp;label=bug"'));
+});
+
+test("with no GitHub login there is no Yours link, and by=yours shows everything", async () => {
+  const b = (await setup()(GET("repo=/r/forge&by=yours"))).body;
+  assert.ok(!b.includes(">Yours</a>") && b.includes("Alpha") && b.includes("Beta"));
+});
+
+test("a row shows its sub, From and By, and the header names the columns", async () => {
+  const b = (await setup({ issues: [AGENT, MINE] })(GET("repo=/r/forge"))).body;
+  assert.ok(b.includes('<span class="meta">Found in review.</span>'));
+  assert.ok(b.includes('<span class="c-from">From PR #9</span>'));
+  assert.ok(b.includes('<span class="c-by"><span class="by agent">agent</span></span>'));
+  assert.ok(b.includes('<span class="tag">bug</span>'));
+  assert.ok(b.includes('data-text="11 [p2] agent made found in review. bug"'));
+  for (const c of ["Issue", "Title", "Labels", "From", "By", "Age"]) assert.ok(b.includes(`>${c}</span>`), c);
+  assert.ok(b.includes("container:bl/inline-size") && b.includes("@container bl (max-width:900px)") && b.includes("@container bl (max-width:640px)"));
 });

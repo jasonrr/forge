@@ -18,6 +18,12 @@ export function refreshPlan(content) {
   return m && +m[1] > 0 ? { ms: +m[1] * 1000, url: m[2] ?? null } : null;
 }
 
+// True when every word of q (lower case, split on spaces) is in text; an empty q matches all. A leading # on a word is dropped: data-text holds the bare number.
+export const matches = (text, q) => String(q ?? "").toLowerCase().split(" ").map((w) => w.replace(/^#/, "")).filter(Boolean).every((w) => String(text).includes(w));
+
+// The Start button's words: it names the issue picked on the issue tab.
+export const startLabel = (issue) => (issue ? "Start on #" + issue : "Start");
+
 if (typeof document !== "undefined") {
   document.documentElement.dataset.toasts = "1";
   const box = () => document.getElementById("toasts") ?? document.body.appendChild(Object.assign(document.createElement("div"), { id: "toasts", className: "toasts", ariaLive: "polite" }));
@@ -54,4 +60,20 @@ if (typeof document !== "undefined") {
     if (plan.url) location.assign(plan.url); else location.reload();
   }, plan.ms);
   document.addEventListener("forge-toast", (e) => { draw(e.detail); write(keep(read(), shown(), null)); });
+  // A [data-filter] box hides each row of its target whose data-text misses the words, and shows the target's .invite when none is left.
+  document.addEventListener("input", (e) => {
+    const box = e.target.closest?.("[data-filter]"), target = box && document.querySelector(box.dataset.filter);
+    if (!target) return;
+    let left = 0;
+    for (const row of target.querySelectorAll("[data-text]")) { row.hidden = !matches(row.dataset.text, box.value); if (!row.hidden) left++; }
+    const invite = target.querySelector(".invite");
+    if (invite) invite.hidden = left > 0;
+  });
+  // Start work: the button names the issue picked on the issue tab.
+  const form = document.querySelector("form.start"), go = form?.querySelector("button.primary");
+  if (go) {
+    const sync = () => { go.textContent = startLabel(form.querySelector("input[name=from]:checked")?.value === "issue" ? form.querySelector("input[name=issue]:checked")?.value : null); };
+    form.addEventListener("change", sync);
+    sync();
+  }
 }
