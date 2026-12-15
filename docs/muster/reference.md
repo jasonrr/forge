@@ -492,7 +492,7 @@ No prompt has an override: change one by editing its file.
 - `muster decisions answer <id> ...` answers one request:
   - a question: `--choice <label>` once per question (a multi-select takes a JSON array), or `--text <words>` for a
     single question. Write `--text=<words>` when the words start with `-`.
-  - a permission prompt: `--allow`, or `--deny [--message <reason>]`.
+  - a permission prompt: `--allow`, or `--deny [--message <reason>]`. An agent (`MUSTER_PANE` or `MUSTER_RELAY` set) is refused, exit 1.
 - `muster card archive <id>` is another name of `muster archive <id>`, which an installed Home sends; there is no other `muster card` verb.
 
 `list --json` prints one object:
@@ -518,7 +518,7 @@ A build request recommended for merge whose checks did not pass is listed with `
 not to merge it yet and why. The saved recommendation stays: it is listed again once the checks pass or run again.
 
 `answer` exits 0 when it recorded the answer and any action it triggered succeeded. It exits 1 when the request was
-already answered or ended, or when carrying it out failed, and 2 on a bad argument.
+already answered or ended, when carrying it out failed, or when an agent in a relay asked to answer a permission prompt, and 2 on a bad argument or inside a muster pane.
 
 Two more commands serve a surface. The JSON from `status`, `decisions list --json`, `plan check --json` and `launch`
 carries `"api": 1`.
