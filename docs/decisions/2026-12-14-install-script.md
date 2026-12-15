@@ -130,3 +130,7 @@ The relay is never offered as the multiplexer that starts new work: it comes wit
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit c9d0fa4d, 1468a336 — deviation: `Machine.run` decodes with `errors="replace"` (review: non-UTF-8 output raised, against "never raises"); the test sets `sys.dont_write_bytecode`; `install.sh` lines 10 and 12 stay over 120 characters, verbatim from the plan — not fixed: none
