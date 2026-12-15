@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./server.js";
+import { GH_TTL } from "../herdr/mods/forge/load.js";
 import { fakeCore, seed } from "./fake.js";
 
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
@@ -20,7 +21,7 @@ const setup = ({ watch = true, git = { code: 0, stdout: "/r/forge/.git/worktrees
   const never = (id) => { timers[id].cleared = true; };
   const loads = []; const load = f.core.loadMuster; f.core.loadMuster = async (...a) => { loads.push(a); return load(...a); };
   const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x", watch: watch ? fw : null, every, never });
-  return { f, app, files, follows, timers, loads, files };
+  return { f, app, files, follows, timers, loads };
 };
 const open = async (app, req = Q()) => {
   const r = await app(req), out = [], closers = [];
@@ -84,7 +85,7 @@ test("one follower and three timers start with the first stream and stop with th
   assert.equal(s.follows.length, 0);
   const a = await open(s.app), b = await open(s.app, HOME());
   assert.equal(s.follows.length, 1);
-  assert.deepEqual(s.timers.map((t) => t.ms), [5000, 60000, 25000].map((x, i) => (i === 1 ? s.timers[1].ms : x)));
+  assert.deepEqual(s.timers.map((t) => t.ms), [5000, GH_TTL, 25000]);
   a.close();
   assert.equal(s.follows[0].stopped, false);
   assert.ok(s.timers.every((t) => !t.cleared));
@@ -123,7 +124,7 @@ test("the close handler is registered before anything else", async () => {
 
 test("a draw that throws writes nothing and does not end the stream", async () => {
   const s = setup(), c = await open(s.app);
-  const read = s.f.A.readText; s.f.A.readText = async () => { throw new Error("boom"); };
+  s.f.A.readText = async () => { throw new Error("boom"); };
   s.f.core.trackDetail = async () => { throw new Error("boom"); };
   await s.follows[0].onChange();
   assert.deepEqual(c.out, [": ok\n\n"]);
@@ -137,5 +138,12 @@ test("a track stream whose row left gets one changed", async () => {
   await s.follows[0].onChange();
   await s.follows[0].onChange();
   assert.equal(changes(c), 1);
+  c.close();
+});
+
+test("a Home stream starts no gh command, also when gh fails each time", async () => {
+  const s = setup(), c = await open(s.app, HOME());
+  for (let i = 0; i < 5; i++) { await s.follows[0].onChange(); await s.timers[0].fn(); }
+  assert.equal(s.f.calls.filter((x) => x.cmd === "gh").length, 0);
   c.close();
 });

@@ -141,10 +141,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return hereOf(query);
   };
   // Home as a page, from a place that has opened already: it never calls open, so it starts no gh command.
-  const homeView = async (here, query, { quiet, framed }) => {
+  const homeView = async (here, query, { quiet, framed, issues = true }) => { // issues: false for a stream's draw, which must start no gh command
     // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
     const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
-    core.homeIssues(call, () => here);
+    if (issues) core.homeIssues(call, () => here);
     const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost }); // a line that waits says more: what the tap that ended the track did
     if (!quiet) said = null;
     return { status: 200, body };
@@ -155,7 +155,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const tabOf = (query) => (TABS.includes(query.get("tab")) ? query.get("tab") : "design");
   const draw = async (s) => {
     const here = hereOf(s.query);
-    if (s.at === "home") return (await homeView(here, s.query, { quiet: true, framed: false })).body;
+    if (s.at === "home") return (await homeView(here, s.query, { quiet: true, framed: false, issues: false })).body;
     const found = trackOf(here, s.query.get("path"));
     return found ? (await trackView(here, found, tabOf(s.query), { quiet: true, framed: false })).body : "gone";
   };
