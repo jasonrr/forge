@@ -169,17 +169,17 @@ test("in mod mode only Cmd or Ctrl Enter sends; a coarse pointer never sends", (
   assert.equal(key(page(), {}).sent, 1);
 });
 
-test("a click on a key button stores the mode and sets aria-pressed on both; the stored mode is read at start", () => {
-  const ls = store("mod"), mk = (m) => ({ dataset: { send: m }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, closest() { return this; } });
-  const enter = mk("enter"), mod = mk("mod");
+test("a click on the key toggle stores the other mode and shows only that choice; the stored mode is read at start", () => {
+  const ls = store("mod"), mk = (m) => ({ dataset: { k: m }, hidden: false });
+  const enter = mk("enter"), mod = mk("mod"), tog = { closest: () => tog };
   const p = page({ extra: { localStorage: ls, matchMedia: () => ({ matches: false }) } });
   p.keys.push(enter, mod);
-  p.listeners.click({ target: enter });
+  p.listeners.click({ target: tog });
   assert.equal(ls.m.get("forge.send"), "enter");
-  assert.deepEqual([enter.attrs["aria-pressed"], mod.attrs["aria-pressed"]], ["true", "false"]);
+  assert.deepEqual([enter.hidden, mod.hidden], [false, true]);
   p.listeners.click({ target: { closest: () => null } });
   assert.equal(key(p, {}).sent, 1);
-  p.listeners.click({ target: mod });
+  p.listeners.click({ target: tog });
   assert.equal(ls.m.get("forge.send"), "mod");
   assert.equal(key(p, {}).sent, 0);
 });

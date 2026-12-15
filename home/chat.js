@@ -47,12 +47,11 @@ document.addEventListener("submit", async (e) => {
 
 // Which key sends: Enter (Shift Enter is a new line) or Cmd/Ctrl Enter. A touch screen never sends on a key.
 let mode = (typeof localStorage !== "undefined" && localStorage.getItem("forge.send")) === "mod" ? "mod" : "enter";
-const showMode = () => { for (const b of document.querySelectorAll?.("[data-send]") ?? []) b.setAttribute("aria-pressed", String(b.dataset.send === mode)); };
+const showMode = () => { for (const k of document.querySelectorAll?.("[data-k]") ?? []) k.hidden = k.dataset.k !== mode; };
 showMode();
 document.addEventListener("click", (e) => {
-  const b = e.target.closest?.("[data-send]");
-  if (!b) return;
-  mode = b.dataset.send === "mod" ? "mod" : "enter";
+  if (!e.target.closest?.("[data-send-toggle]")) return;
+  mode = mode === "mod" ? "enter" : "mod";
   if (typeof localStorage !== "undefined") localStorage.setItem("forge.send", mode);
   showMode();
 });

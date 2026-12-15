@@ -211,7 +211,7 @@ function laneHtml(view, lane) {
   if (!lane.rows.length) {
     if (lane.key === "needs") rows.push(note(!view.loaded ? "Loading…" : view.errs.length ? `Can't tell: ${view.errs[0]}` : EMPTY.needs));
     else if (done) rows.push(note(EMPTY.done));
-    else if (!backlog) rows.push(`<div class="wempty"><h3>${esc(EMPTY.flightTitle)}</h3><p>${esc(EMPTY.flightText)}</p>${view.up ? link("/start" + (view.here ? "?repo=" + encodeURIComponent(view.here.root) : ""), "+ Start work", "btn primary") : ""}</div>`);
+    else if (lane.key === "flight") rows.push(`<div class="wempty"><h3>${esc(EMPTY.flightTitle)}</h3><p>${esc(EMPTY.flightText)}</p>${view.up ? link("/start" + (view.here ? "?repo=" + encodeURIComponent(view.here.root) : ""), "+ Start work", "btn primary") : ""}</div>`);
   }
   if (backlog && lane.loading) rows.push(note("Loading…"));
   if (backlog && !lane.loading && !lane.rows.length) rows.push(note("No open issues."));

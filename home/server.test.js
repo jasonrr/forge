@@ -89,6 +89,7 @@ test("an empty In progress lane says what to do and links to Start; an empty Don
   const q = () => mk(f)(rq({ query: new URLSearchParams("repo=/r/forge") }));
   const b = (await q()).body;
   assert.ok(b.includes(EMPTY.needs) && b.includes(EMPTY.flightTitle) && b.includes(EMPTY.flightText) && b.includes(EMPTY.done));
+  assert.equal(b.split(EMPTY.flightTitle).length, 2, "the empty text shows once: Up next stays bare");
   assert.ok(b.includes('<a href="/start?repo=%2Fr%2Fforge" class="btn primary">+ Start work</a>'));
   f.A.up = () => false;
   assert.ok(!(await q()).body.includes("+ Start work"));

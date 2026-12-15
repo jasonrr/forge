@@ -38,7 +38,7 @@ test("the page shows the design, the agents and the commits, and escapes them", 
   const { app } = setup({ agents: [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] });
   const r = await app(GET("/track", at)), b = r.body;
   assert.equal(r.status, 200);
-  for (const s of ["<h1>The design</h1>", "&lt;script&gt;", "feat/x", "t3", "a1b2c3d", "Add &lt;i&gt;it&lt;/i&gt;", "2 hours ago", 'action="/pause"', 'action="/next"']) assert.ok(b.includes(s), s);
+  for (const s of ['<button class="secondary">Pause → issue</button>', "<h1>The design</h1>", "&lt;script&gt;", "feat/x", "t3", "a1b2c3d", "Add &lt;i&gt;it&lt;/i&gt;", "2 hours ago", 'action="/pause"', 'action="/next"']) assert.ok(b.includes(s), s);
   assert.ok(!/<script(?![^>]*src=)/.test(b));
   assert.ok(b.includes('http-equiv="refresh" content="60;url=/track?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x&amp;tab=design&amp;auto=1"'));
 });
