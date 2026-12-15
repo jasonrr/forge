@@ -704,6 +704,106 @@ PARTS += [
     Part("timers", "Add the three timers", always, timers_check, timers_act, needs=("muster", "muster-settings")),
 ]
 
+# The relay's adapter of each agent: (npm package, version, command). omp needs none (`omp --mode acp`).
+ADAPTERS = {
+    "claude": ("@agentclientprotocol/claude-agent-acp", "0.117.1", "claude-agent-acp"),
+    "codex": ("@agentclientprotocol/codex-acp", "2.15.0", "codex-acp"),
+    "pi": ("pi-acp", "0.0.36", "pi-acp"),
+}
+SRT = ("@anthropic-ai/sandbox-runtime", "0.0.83", "srt")
+
+
+def npm_has(m, package, version):
+    """Whether npm's global folder holds this version of the package."""
+    return ("%s@%s" % (package, version)) in m.run(["npm", "ls", "-g", "--depth=0"])[1]
+
+
+def npm_global(m, package, version, command):
+    """Install the package globally and link its command into m.bin, where muster looks (core.prepare_env)."""
+    if m.run(["npm", "i", "-g", "%s@%s" % (package, version)], timeout=600)[0] != 0:
+        return False
+    src = Path(m.run(["npm", "prefix", "-g"])[1].strip()) / "bin" / command
+    return m.bin / command == src or linked(m, command, src)
+
+
+def home_args(m):
+    """The ProgramArguments of web Home's plist, unescaped, or [] with no file."""
+    text = m.read(m.home / "Library/LaunchAgents/com.forge.home.plist") or ""
+    _, _, rest = text.partition("<key>ProgramArguments</key>")
+    found = re.findall(r"<string>(.*?)</string>", rest.split("</array>", 1)[0], re.S)
+    return [s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&") for s in found]
+
+
+def home_arg(m, flag):
+    """The value after flag in web Home's arguments, or None."""
+    args = home_args(m)
+    return args[args.index(flag) + 1] if flag in args[:-1] else None
+
+
+def home_check(m, a):
+    """Web Home loaded in launchd; the detail says its port and where it opens agents."""
+    if m.run(["launchctl", "print", "gui/%d/com.forge.home" % m.uid])[0] != 0:
+        return "missing", "Web Home"
+    where = "the relay" if home_arg(m, "--multiplexer") == "relay" else "the Herdr desktop app"
+    return "done", "Web Home (port %s, opens agents on %s)" % (home_arg(m, "--port") or 8801, where)
+
+
+def home_act(m, a, ask):
+    """Run install-home.sh, keeping the login and port an old plist holds."""
+    args = ["bash", str(m.root / "scripts/install-home.sh"), "--multiplexer",
+            "herdr-app" if "herdr-core" in a["multiplexers"] else "relay"]
+    allow = home_arg(m, "--allow")
+    if allow is None and m.which("tailscale"):
+        allow = ask.text("Tailscale login that may open web Home from your other devices (blank: this machine only)")
+    if allow:
+        args += ["--allow", allow]
+    if home_arg(m, "--port"):
+        args += ["--port", home_arg(m, "--port")]
+    return m.run(args, timeout=120)[0] == 0
+
+
+def tailnet_port(m):
+    """The port web Home is shared on: one after its own."""
+    return int(home_arg(m, "--port") or 8801) + 1
+
+
+def tailnet_check(m, a):
+    """tailscale serve shares web Home's tailnet port."""
+    if not m.which("tailscale"):
+        return "cannot", ("Web Home on the tailnet: the tailscale command is not on the PATH "
+                          "(https://tailscale.com/download). Web Home still runs on this machine.")
+    if home_arg(m, "--allow") is None:
+        return "cannot", "Web Home on the tailnet: web Home is set for this machine only"
+    port = tailnet_port(m)
+    there = ":%d" % port in m.run(["tailscale", "serve", "status"])[1]
+    return ("done" if there else "missing"), "Web Home on the tailnet (port %d)" % port
+
+
+def tailnet_act(m, a, ask):
+    """Share web Home's tailnet port, the command install-home.sh prints."""
+    port = tailnet_port(m)
+    return m.run(["tailscale", "serve", "--bg", "--https=%d" % port, "http://127.0.0.1:%d" % port])[0] == 0
+
+
+def adapter_part(agent):
+    """The part that installs the relay's adapter of one agent."""
+    package, pinned, command = ADAPTERS[agent]
+    return Part("adapter-" + agent, "Install the relay's adapter for " + NAMES[agent],
+                lambda a: a["home"] and agent in a["agents"],
+                lambda m, a: present("Relay adapter: %s %s" % (command, pinned), npm_has(m, package, pinned)),
+                lambda m, a, ask: npm_global(m, *ADAPTERS[agent]), needs=("node",))
+
+
+PARTS += [Part("home", "Install web Home", lambda a: a["home"], home_check, home_act, needs=("node",))]
+PARTS += [adapter_part(agent) for agent in ADAPTERS]
+PARTS += [
+    Part("tailnet", "Share web Home on the tailnet", lambda a: a["home"], tailnet_check, tailnet_act,
+         needs=("home",), optional=True),
+    Part("srt", "Install srt", lambda a: a["sandboxed"],
+         lambda m, a: present("srt, for Sandboxed runs", m.which("srt")),
+         lambda m, a, ask: npm_global(m, *SRT), needs=("node",)),
+]
+
 
 def last_check(m, out):
     """Run muster tick --dry-run; false only when it does not run (exit 2: no or bad settings)."""

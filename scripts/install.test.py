@@ -615,6 +615,124 @@ def main_runs_the_last_check():
     assert code == 0 and "x: gh failed" in out, out
 
 
+def home_plist(*args):
+    """The plist text scripts/install-home.sh writes, one <string> per line."""
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<plist version="1.0"><dict>',
+             "<key>Label</key><string>com.forge.home</string>", "<key>ProgramArguments</key><array>"]
+    lines += ["<string>%s</string>" % arg for arg in ("/h/.local/bin/node", "/repo/home/server.js") + args]
+    lines += ["</array>", "<key>EnvironmentVariables</key><dict>", "<key>PATH</key><string>/a:/b</string>",
+              "</dict>", "<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>", "</dict></plist>"]
+    return "\n".join(lines) + "\n"
+
+
+HOME_PLIST = "/h/Library/LaunchAgents/com.forge.home.plist"
+FULL_PLIST = home_plist("--port", "8801", "--multiplexer", "relay", "--allow", "a&amp;b@example.com",
+                        "--origin", "https://mac.tail.ts.net:8802")
+HOME_ANSWERS = {"agents": ["claude", "omp"], "multiplexers": ["herdr-core"], "starts": "herdr-core", "home": True,
+                "sandboxed": False}
+
+
+@test
+def home_args_reads_the_plist():
+    m = Fake(files={HOME_PLIST: FULL_PLIST})
+    assert install.home_args(m) == ["/h/.local/bin/node", "/repo/home/server.js", "--port", "8801", "--multiplexer",
+                                    "relay", "--allow", "a&b@example.com", "--origin",
+                                    "https://mac.tail.ts.net:8802"], install.home_args(m)
+    assert install.home_arg(m, "--allow") == "a&b@example.com"
+    assert install.home_arg(m, "--name") is None
+    assert install.home_args(Fake()) == [] and install.home_arg(Fake(), "--port") is None
+
+
+@test
+def home_act_keeps_the_plist():
+    m = Fake(bins=("tailscale",), files={HOME_PLIST: FULL_PLIST})
+    ask = Script()
+    find("home").act(m, HOME_ANSWERS, ask)
+    assert ask.asked == [], ask.asked
+    assert calls_of(m, "run", "bash") == [("bash", "/repo/scripts/install-home.sh", "--multiplexer", "herdr-app",
+                                           "--allow", "a&b@example.com", "--port", "8801")], m.calls
+
+
+@test
+def home_act_asks_for_a_login_with_tailscale():
+    m = Fake(bins=("tailscale",))
+    ask = Script("")
+    find("home").act(m, dict(HOME_ANSWERS, multiplexers=["herdr"]), ask)
+    assert len(ask.asked) == 1, ask.asked
+    assert calls_of(m, "run", "bash") == [("bash", "/repo/scripts/install-home.sh", "--multiplexer", "relay")]
+    m, ask = Fake(), Script()
+    find("home").act(m, HOME_ANSWERS, ask)
+    assert ask.asked == [], ask.asked
+
+
+@test
+def home_check_names_the_multiplexer():
+    m = Fake(files={HOME_PLIST: FULL_PLIST})
+    m.ok(("launchctl", "print", "gui/501/com.forge.home"))
+    state, detail = find("home").check(m, HOME_ANSWERS)
+    assert state == "done" and detail.endswith("opens agents on the relay)"), detail
+    assert detail == "Web Home (port 8801, opens agents on the relay)", detail
+    assert find("home").check(Fake(), HOME_ANSWERS) == ("missing", "Web Home")
+
+
+@test
+def listing_home_parts():
+    keys = [part.key for part, _, _ in install.listing(Fake(), HOME_ANSWERS)]
+    assert "home" in keys and "adapter-claude" in keys and "tailnet" in keys, keys
+    assert "adapter-omp" not in keys and "srt" not in keys, keys
+    keys = [part.key for part, _, _ in install.listing(Fake(), dict(HOME_ANSWERS, home=False))]
+    assert not [k for k in keys if k in ("home", "tailnet") or k.startswith("adapter-")], keys
+    keys = [part.key for part, _, _ in install.listing(Fake(), dict(HOME_ANSWERS, sandboxed=True))]
+    assert "srt" in keys, keys
+
+
+@test
+def npm_global_links_into_local_bin():
+    m = Fake(runs={("npm", "i", "-g"): (0, ""), ("npm", "prefix", "-g"): (0, "/h/.local/share/forge/node\n")})
+    assert install.npm_global(m, *install.ADAPTERS["pi"]) is True
+    assert calls_of(m, "run", "npm", "i") == [("npm", "i", "-g", "pi-acp@0.0.36")], m.calls
+    assert m.links["/h/.local/bin/pi-acp"] == "/h/.local/share/forge/node/bin/pi-acp", m.links
+    m = Fake(runs={("npm", "i", "-g"): (1, "")})
+    assert install.npm_global(m, *install.SRT) is False
+    assert m.links == {}, m.links
+
+
+@test
+def adapter_check_reads_npm_ls():
+    m = Fake(runs={("npm", "ls", "-g"): (0, "/x/lib\n+-- @agentclientprotocol/claude-agent-acp@0.117.1\n")})
+    assert find("adapter-claude").check(m, HOME_ANSWERS) == ("done", "Relay adapter: claude-agent-acp 0.117.1")
+    m = Fake(runs={("npm", "ls", "-g"): (0, "/x/lib\n+-- @agentclientprotocol/claude-agent-acp@0.110.0\n")})
+    assert find("adapter-claude").check(m, HOME_ANSWERS)[0] == "missing"
+
+
+@test
+def tailnet_check_states():
+    assert find("tailnet").check(Fake(), HOME_ANSWERS)[0] == "cannot"
+    no_allow = Fake(bins=("tailscale",), files={HOME_PLIST: home_plist("--port", "8801")})
+    assert find("tailnet").check(no_allow, HOME_ANSWERS) == (
+        "cannot", "Web Home on the tailnet: web Home is set for this machine only")
+    served = "https://mac.tail.ts.net:8802 (tailnet only)\n|-- / proxy http://127.0.0.1:8802\n"
+    m = Fake(bins=("tailscale",), files={HOME_PLIST: FULL_PLIST}, runs={("tailscale", "serve", "status"): (0, served)})
+    assert find("tailnet").check(m, HOME_ANSWERS) == ("done", "Web Home on the tailnet (port 8802)")
+    m.runs[("tailscale", "serve", "status")] = (0, "No serve config\n")
+    assert find("tailnet").check(m, HOME_ANSWERS) == ("missing", "Web Home on the tailnet (port 8802)")
+
+
+@test
+def main_with_tailnet_cannot():
+    done = install.Part("done", "Done", lambda a: True, lambda m, a: ("done", "here"), lambda m, a, ask: True)
+    ask = Script(["claude"], ["herdr"], True, False)
+    with parts(done, find("tailnet")):
+        code, out = printed(lambda: install.main([], ask, Fake(bins=("claude", "herdr"))))
+    assert code == 0, (code, out)
+    assert not [q for q in ask.asked if q.startswith("Do these")], ask.asked
+
+
+@test
+def srt_part():
+    assert find("srt").check(Fake(bins=("srt",)), {}) == ("done", "srt, for Sandboxed runs")
+
+
 if __name__ == "__main__":
     for fn in TESTS:
         fn()
