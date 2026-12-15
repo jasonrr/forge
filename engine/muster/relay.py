@@ -191,7 +191,7 @@ class Relay:
     def __init__(self, id, kind, cwd, argv, load, strip):
         self.id, self.kind, self.cwd, self.argv, self.load, self.strip = id, kind, cwd, argv, load, strip
         self.lock = threading.Lock()  # every field below but proc and pending
-        self.wlock = threading.Lock()  # writes to the adapter's stdin
+        self.out = queue.Queue()  # lines for the adapter's stdin; only the writer thread writes them
         # ponytail: the whole session in memory; drop the oldest updates once a session is too big to replay
         self.events = []
         self.watchers = []
@@ -251,13 +251,16 @@ class Relay:
 
     # the adapter
     def send_rpc(self, message):
-        try:
-            with self.wlock:
-                self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+        # callers hold the lock: a write could block on a full pipe, so the writer thread writes
+        self.out.put(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+
+    def write_loop(self):
+        while (line := self.out.get()) is not None:
+            try:
+                self.proc.stdin.write(line)
                 self.proc.stdin.flush()
-        except (OSError, ValueError):
-            pass  # the adapter is gone: the reader sees its stdout close
-        # ponytail: a write under the lock can block on a full pipe if the adapter stops reading; no prompt is that big
+            except (OSError, ValueError):
+                return  # the adapter is gone: the reader sees its stdout close
 
     def call(self, method, params, callback):
         id = next(self.ids)
@@ -288,6 +291,7 @@ class Relay:
         self.finish(self.gone_why or ("ended" if self.ending else f"the agent exited with code {code}"))
         for callback in list(self.pending.values()):
             callback(None)
+        self.out.put(None)
         self.done.set()
 
     def dispatch(self, message):
@@ -494,6 +498,7 @@ class Relay:
             self.finish(f"the agent could not start ({error})")
             return False
         threading.Thread(target=self.read_loop, daemon=True).start()
+        threading.Thread(target=self.write_loop, daemon=True).start()
         with self.lock:
             self.refresh()
         return True
