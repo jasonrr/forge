@@ -1063,3 +1063,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A plan's general rule ("an installed web Home keeps its multiplexer") and the same plan's act and test for that part (`--multiplexer` from the answers) disagreed → when a plan settles a rule, check every task that touches it says the same, and write the test from the rule.
 - A check written for one of a set ("crontab holds `muster tick`" standing for tick, flush and cleanup) passes when the others are missing → a done check over a set tests every member, as the launchd branch did.
 - A plan that copies one agent's install commands from the README misses a refresh step a learning names for another (`codex plugin marketplace upgrade`, `docs/learnings.md:8`) → when a plan lists commands per agent, check each agent's line in `docs/learnings.md` and `scripts/publish.sh`, which hold the refresh paths.
+
+## dispatch-leaves-worktree (2026-12-15)
+
+- A session that plan moved into the track's worktree stayed there after Dispatch, with its `forge.track` label set → Herdr and both Homes join an agent to a track by that label, so the session showed beside the build agent it started instead of above it; a session leaves the worktree and clears the label once another agent owns the track.
+- A skill step that moves the session ("leave the worktree") makes every later sentence that assumes where the session is wrong ("that is already so unless a launch failed") → when a step changes where the session is, search the skill for each sentence that states or assumes the place, and fix them in the same change.
