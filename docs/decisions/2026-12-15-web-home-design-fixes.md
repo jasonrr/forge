@@ -84,3 +84,6 @@ Tests: `home/*.test.js` for the edit form's order, the Answer block's order and 
 ## Open questions
 
 None!
+
+## Deviations
+- T1 commit 734c5297 — deviation: answeredLine moved above the comment of answerArgv (the coder put it between that comment and its function); native Home tests keep LINE where the fake fails or for Reply — not fixed: none
