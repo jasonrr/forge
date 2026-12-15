@@ -1,0 +1,131 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createLoader } from "./load.js";
+
+// A fake adapter. run: (cmd, args, opts) => {code, stdout, stderr} | throws (a throw is a rejected exec).
+function fake(run = () => ({ code: 0, stdout: "", stderr: "" }), over = {}) {
+  const store = new Map(), calls = [], opened = [];
+  const A = {
+    exec: async (cmd, args, opts = {}) => { calls.push({ cmd, args, opts }); return run(cmd, args, opts); },
+    cache: { get: (k) => store.get(k), set: (k, v) => { if (v === null) store.delete(k); else store.set(k, v); } },
+    home: () => "/home/u",
+    readText: async (path) => { throw new Error("no file " + path); },
+    folders: async () => ({ groups: [], machines: [], ready: true }),
+    agents: () => [],
+    agentKinds: async () => null,
+    openAgent: (o) => { opened.push(o); },
+    ...over,
+  };
+  let changed = 0; const tasks = [];
+  const call = { changed: () => { changed++; }, spawn: (fn) => { tasks.push(Promise.resolve().then(() => fn(call))); } };
+  return { A, store, calls, opened, call, changes: () => changed, settle: async () => { while (tasks.length) await tasks.shift(); } };
+}
+const it = { path: "/w/x", branch: "feat/x", root: "/r", design: "docs/decisions/d.md", plan: null };
+const P = "/w/x/docs/decisions/d.md";
+
+// merge: what git merge-file answers. start: the file's text at the start (undefined: no file).
+function setup(merge = { code: 0, stdout: "", stderr: "" }, start, extra = {}) {
+  const files = new Map(), writes = [];
+  if (start !== undefined) files.set(P, start);
+  const f = fake((cmd) => (cmd === "git" ? merge : { code: 0, stdout: "", stderr: "" }), {
+    writeText: async (path, text, expected) => {
+      if ((files.get(path) ?? null) !== expected) throw new Error("stale");
+      files.set(path, text); writes.push(path);
+    },
+    readText: async (path) => { if (!files.has(path)) throw new Error("no file"); return files.get(path); },
+    scratch: async () => "/tmp/s",
+    ...extra,
+  });
+  return { f, files, writes, loader: createLoader(f.A) };
+}
+const rms = (f) => f.calls.filter((c) => c.cmd === "rm");
+
+test("saveDoc: a clean write says Saved. and the file holds the text", async () => {
+  const { f, files, loader } = setup(undefined, "old");
+  assert.deepEqual(await loader.saveDoc(it, "design", "new", "old"), { done: { text: "Saved.", bad: false } });
+  assert.equal(files.get(P), "new");
+  assert.equal(f.calls.length, 0);
+});
+
+test("saveDoc: a stale file and a clean merge writes the merge, opens no agent, removes the temp files", async () => {
+  const { f, files, loader } = setup({ code: 0, stdout: "merged", stderr: "" }, "agent");
+  assert.deepEqual(await loader.saveDoc(it, "design", "mine", "base"), { done: { text: "Merged with the agent's edit and saved.", bad: false } });
+  assert.equal(files.get(P), "merged");
+  assert.equal(f.opened.length, 0);
+  const git = f.calls.find((c) => c.cmd === "git"), tmp = git.args.at(-1).replace(/\.theirs$/, "");
+  assert.equal(files.get(tmp + ".base"), "base");
+  assert.equal(files.get(tmp + ".ours"), "mine");
+  assert.equal(files.get(tmp + ".theirs"), "agent");
+  assert.deepEqual(rms(f).at(-1).args, ["-f", tmp + ".base", tmp + ".ours", tmp + ".theirs"]);
+});
+
+test("saveDoc: a conflict writes the markers, opens one agent for the file, and a second identical Save does nothing", async () => {
+  const { f, files, writes, loader } = setup({ code: 1, stdout: "<<<<", stderr: "" }, "agent");
+  assert.deepEqual(await loader.saveDoc(it, "design", "mine", "base"), { done: { text: "Saved with conflict markers. An agent is resolving them.", bad: false } });
+  assert.equal(files.get(P), "<<<<");
+  assert.equal(f.opened.length, 1);
+  assert.equal(f.opened[0].folder, "/w/x");
+  assert.ok(f.opened[0].task.includes("docs/decisions/d.md"));
+  assert.equal(rms(f).length, 1);
+  // the file now holds "<<<<", so the same Save sent again is a no-op only when the file holds the text: put it there
+  files.set(P, "mine");
+  const [calls, nWrites] = [f.calls.length, writes.length];
+  assert.deepEqual(await loader.saveDoc(it, "design", "mine", "base"), { done: { text: "Saved.", bad: false } });
+  assert.equal(f.calls.length, calls);
+  assert.equal(writes.length, nWrites);
+  assert.equal(f.opened.length, 1);
+});
+
+test("saveDoc: a merge error (code 255 or null) refuses and leaves the file as the agent wrote it", async () => {
+  for (const code of [255, null]) {
+    const { f, files, loader } = setup({ code, stdout: "junk", stderr: "" }, "agent");
+    const r = await loader.saveDoc(it, "design", "mine", "base");
+    assert.match(r.refused, /^The merge failed: git merge-file error\. Nothing was saved\. Your text is still in the box\.$/);
+    assert.equal(files.get(P), "agent");
+    assert.equal(f.opened.length, 0);
+    assert.equal(rms(f).length, 1);
+  }
+});
+
+test("saveDoc: another tab, or an item with no file for the tab, is refused and nothing runs", async () => {
+  const { f, writes, loader } = setup(undefined, "old");
+  const no = { refused: "That file is not on this track now. Nothing was saved." };
+  assert.deepEqual(await loader.saveDoc(it, "pr", "x", "old"), no);
+  assert.deepEqual(await loader.saveDoc(it, "plan", "x", "old"), no);
+  assert.deepEqual(await loader.saveDoc(null, "design", "x", "old"), no);
+  assert.equal(f.calls.length, 0);
+  assert.equal(writes.length, 0);
+});
+
+test("saveDoc: a file removed since is merged against an empty theirs and written expecting no file", async () => {
+  const { f, files, loader } = setup({ code: 0, stdout: "mine", stderr: "" }); // no file; the first write expects "base"
+  assert.deepEqual(await loader.saveDoc(it, "design", "mine", "base"), { done: { text: "Merged with the agent's edit and saved.", bad: false } });
+  const tmp = f.calls.find((c) => c.cmd === "git").args.at(-1).replace(/\.theirs$/, "");
+  assert.equal(files.get(tmp + ".theirs"), "");
+  assert.equal(files.get(P), "mine"); // the final write expected null: the file did not exist
+});
+
+test("saveDoc: openAgent throwing gives the bad done line", async () => {
+  const { loader } = setup({ code: 2, stdout: "<<<<", stderr: "" }, "agent", { openAgent: () => { throw new Error("no pane"); } });
+  assert.deepEqual(await loader.saveDoc(it, "design", "mine", "base"), { done: { text: "Saved with conflict markers, and no agent started: no pane", bad: true } });
+});
+
+test("saveDoc: a file that changed again during the merge refuses", async () => {
+  const s = setup({ code: 0, stdout: "merged", stderr: "" }, "agent");
+  const orig = s.f.A.exec;
+  s.f.A.exec = async (cmd, args, o) => { const r = await orig(cmd, args, o); if (cmd === "git") s.files.set(P, "agent again"); return r; };
+  const r = await s.loader.saveDoc(it, "design", "mine", "base");
+  assert.equal(r.refused, "The file changed again while it was saved. Nothing was saved. Your text is still in the box. Save again.");
+  assert.equal(s.files.get(P), "agent again");
+});
+
+test("saveDoc: a Save while the file still holds conflict markers is refused: no merge, no write, no second agent", async () => {
+  const marked = "a\n<<<<<<< yours\nmine\n=======\ntheirs\n>>>>>>> agent\n";
+  const { f, files, writes, loader } = setup(undefined, marked);
+  const r = await loader.saveDoc(it, "design", "mine again", "a\n");
+  assert.match(r.refused, /conflict markers/);
+  assert.equal(files.get(P), marked);
+  assert.equal(writes.length, 0);
+  assert.equal(f.calls.filter((c) => c.cmd === "git").length, 0);
+  assert.equal(f.opened.length, 0);
+});

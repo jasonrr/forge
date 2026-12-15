@@ -4,12 +4,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE } from "../herdr/mods/forge/load.js";
 import { nodeAdapter, run } from "./adapter.js";
+import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
-import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, TABS } from "./page.js";
+import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, TABS } from "./page.js";
 import { archivable, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, REFUSED, withLabels, slugify, BACKLOG_FILTERS, backlogPass } from "../herdr/mods/forge/model.js";
+  MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -36,16 +37,29 @@ const tapKey = (row) => (row.item.path ? `track:${row.item.path}` : row.key);
 
 // How web Home does each step kind of a row (model.js rowAction, STEP_KINDS): a link to the Start form, a post to /next, or nothing for what only shows a
 // Herdr window. herdr/mods/forge/row-action.test.js fails when a kind has no entry here.
-export const WEB_STEPS = { issue: "link", draft: "link", design: "post", remove: "post", agent: "post", tab: "none", focus: "none" };
+export const WEB_STEPS = { issue: "link", draft: "link", design: "post", remove: "post", agent: "post", tab: "focus", focus: "focus" };
+// The agent (a row of the adapter's agents) that a tab or focus step goes to, or null: the step's own address, else the track's lead agent, else the agent in the run's worktree.
+export function agentOf(row, step, agents) {
+  if (!agents) return null;
+  const address = step.address ?? (row.item?.agents ? lead(row.item)?.address : null);
+  if (address) return agents.find((a) => a.address === address) ?? null;
+  const w = row.item?.run?.worktree;
+  return w ? agents.find((a) => a.track === w || a.cwd === w) ?? null : null;
+}
 // A row's step on the page: null, a link, a post to /next, or "Started". What the row offers is model.js rowAction; this only maps it.
 // No multiplexer (up is false): no step. A row with open requests shows its Answer form, and no step.
-export function actOf(lane, row, { here, up, started = () => false }) {
+export function actOf(lane, row, { here, up, started = () => false, agents = null }) {
   const a = rowAction(lane, row, here), s = a.step;
   if (!up || a.ask === "answer" || !s) return null;
   const once = (key, v, what) => (started(key, what) ? { label: "Started", done: true } : v);
   const how = WEB_STEPS[s.kind];
   if (how === "link") return s.kind === "issue" ? once(`issue:${s.root}#${s.issue}`, { label: s.label, href: `/start?repo=${encodeURIComponent(s.root)}&issue=${s.issue}` })
     : once(`draft:${s.root}:${s.slug}`, { label: s.label, href: `/start?repo=${encodeURIComponent(s.root)}&draft=${encodeURIComponent(s.slug)}` });
+  if (how === "focus") {
+    const a = agentOf(row, s, agents);
+    if (!a) return null;
+    return a.mux === "relay" ? { label: s.label, href: trackHref(here.root, row.item.path, "chat") } : { label: s.label, post: "/focus", fields: { key: row.key, repo: here?.root ?? "" } };
+  }
   if (how !== "post") return null;
   // label: the one shown; branch: the one the row's worktree is on. Both are sent back only as a check (POST /next acts when they still hold), never as what runs.
   const it = row.item;
@@ -67,7 +81,7 @@ const CHAT = {
   "/chat/end": (f, id) => ({ ask: "End this session? The agent stops and its chat is closed.", args: ["relay", "end", id] }),
 };
 
-export function createApp({ core, A, auto = true, script }) {
+export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   // What each button started: a second tap must not start it again. For one minute a tap stops every button of its key, because the data still shows the old state.
   // After that it stops only its own button (what: Pause, or the step's label), and only while the agent it opened is at work.
@@ -94,7 +108,7 @@ export function createApp({ core, A, auto = true, script }) {
   };
   // extra: the Track page's place, so that a tap there comes back there.
   const actions = (here, extra = {}) => (lane, row) => {
-    const a = actOf(lane, row, { here, up: A.up(), started });
+    const a = actOf(lane, row, { here, up: A.up(), started, agents: A.agents(null) });
     const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, { ...a.fields, ...extra }, a.label);
     return step + (rowAction(lane, row, here).archive ? post("/archive", { card: row.item.run.card, repo: here?.root ?? "", ...extra }, "Archive") : "");
   };
@@ -105,6 +119,16 @@ export function createApp({ core, A, auto = true, script }) {
   };
   // The relay in a track's worktree: the server's own find, never a form's id. The newest when there are several.
   const relayOf = (row) => A.relays().filter((r) => r.cwd === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
+  // The Track page of a found row. edit: true draws the form with the file as read; { text, base } draws it with those; live: false for a page whose address no GET serves.
+  const trackView = async (here, found, tab, { quiet, framed, edit = null, live = true }) => {
+    const { lane, row } = found, it = row.item, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
+    const relay = relayOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
+    if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text } : null; // a CRLF file gets no form: a browser sends back \n
+    const stepForm = actions(here, extra)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary");
+    const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live });
+    if (!quiet) said = null;
+    return { status: 200, body };
+  };
   const streams = new Map(); // relay id -> open event streams (at most 4: one person's tabs, not a flood)
   const canPause = (it) => A.up() && pausable(it); // the Pause button is drawn only when the multiplexer answers; the rule is model.js pausable
   // What each page that shows the rows does first: look at the multiplexer, and load when the data is old. Gives the shown repository.
@@ -116,6 +140,53 @@ export function createApp({ core, A, auto = true, script }) {
     await Promise.race([pending, new Promise((r) => setTimeout(r, 8000))]);
     return hereOf(query);
   };
+  // Home as a page, from a place that has opened already: it never calls open, so it starts no gh command.
+  const homeView = async (here, query, { quiet, framed, issues = true }) => { // issues: false for a stream's draw, which must start no gh command
+    // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
+    const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
+    if (issues) core.homeIssues(call, () => here);
+    const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost }); // a line that waits says more: what the tap that ended the track did
+    if (!quiet) said = null;
+    return { status: 200, body };
+  };
+  // The pages' own streams (GET /events): each tells its page when it would now draw differently. One follower, three timers, all only while a stream is open.
+  const pageStreams = new Set();
+  let follower = null, timers = [], checking = false, again = false;
+  const tabOf = (query) => (TABS.includes(query.get("tab")) ? query.get("tab") : "design");
+  const draw = async (s) => {
+    const here = hereOf(s.query);
+    if (s.at === "home") return (await homeView(here, s.query, { quiet: true, framed: false, issues: false })).body;
+    const found = trackOf(here, s.query.get("path"));
+    return found ? (await trackView(here, found, tabOf(s.query), { quiet: true, framed: false })).body : "gone";
+  };
+  const check = async () => {
+    if (checking) { again = true; return; }
+    checking = true;
+    try {
+      do {
+        again = false;
+        for (const s of [...pageStreams]) {
+          if (s.last === undefined) continue; // still opening
+          try { const d = A.digest(await draw(s)); if (d !== s.last) { s.last = d; s.write("event: changed\ndata: {}\n\n"); } } catch { /* this stream, this time */ }
+        }
+      } while (again);
+    } finally { checking = false; }
+  };
+  const paths = () => [...pageStreams].filter((s) => s.at === "track").flatMap((s) => [`${s.path}/docs`, ...(s.logDir ? [s.logDir] : [])]);
+  const startTimers = () => {
+    // ponytail: the engine is read each 5 s while a page is open. A watch on its data dir was tried in the plan and cut: the dir holds every run's sandbox, changes without stop, and its layout is the engine's own. Upgrade when muster can say "changed" itself.
+    timers = [
+      every(() => core.loadMuster(null, call, true).catch(() => {}).then(check), 5000), // the one engine read in this file: server.test.js allows only this line
+
+      every(async () => {
+        if (auto) for (const root of new Set([...pageStreams].map((s) => hereOf(s.query)?.root))) { const here = root && { root, on: null }; if (here && Date.now() - last > GH_TTL) refresh(here); }
+        await pending; await check();
+      }, GH_TTL),
+      every(() => pageStreams.forEach((s) => s.write(": keep\n\n")), 25000),
+    ];
+  };
+  const onChange = async () => { await A.look().catch(() => {}); await check(); follower?.sync(); };
+
   const startedText = (folder) => ({ text: `Agent started in ${folder}. It runs in the multiplexer on this machine. Talk to it there.`, bad: false });
   const kindsNow = () => { const k = (core.agentList(null) ?? []).filter((a) => a.installed); if (!k.length) k.push(CLAUDE); return k; };
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (core.repos.length === 1 ? core.repos[0] : null);
@@ -132,25 +203,48 @@ export function createApp({ core, A, auto = true, script }) {
       const here = await open(query);
       // Home behind a window (page.js dialog), or a page that loaded itself again (its refresh tag): maybe nobody reads it, so it must not use up the one-time line.
       const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
-      // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
-      const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
-      core.homeIssues(call, () => here);
-      const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost }); // a line that waits says more: what the tap that ended the track did
-      if (!quiet) said = null;
-      return { status: 200, body };
+      return homeView(here, query, { quiet, framed });
+    }
+    if (method === "GET" && path === "/events") {
+      const text = (status, body) => ({ status, headers: { "content-type": "text/plain; charset=utf-8" }, body });
+      const site = req.headers["sec-fetch-site"];
+      if (site !== undefined && site !== "same-origin") return text(403, "Wrong site.");
+      if (!watch) return text(404, "No events here.");
+      await A.look();
+      const here = hereOf(query), at = query.get("at"), found = at === "track" ? trackOf(here, query.get("path")) : null;
+      if (at !== "home" && !(at === "track" && found)) return text(404, "No page here.");
+      if (pageStreams.size >= 8) return text(429, "Too many open pages.");
+      return { stream: (write, onClose, closed = () => false) => {
+        const s = { at, query, write, path: found?.row.item.path, logDir: null, last: undefined };
+        onClose(() => { // first: a start that fails still gives back its place
+          pageStreams.delete(s);
+          if (pageStreams.size) return follower?.sync();
+          follower?.stop(); follower = null; timers.forEach((t) => never(t)); timers = [];
+        });
+        if (closed()) return; // the server runs the handlers at once
+        if (!pageStreams.size) { follower = watch({ paths, onChange }); startTimers(); }
+        pageStreams.add(s);
+        write(": ok\n\n");
+        (async () => {
+          if (s.path) {
+            try { // a commit or a branch change in this worktree appends to its own HEAD log; "logs/HEAD", not "logs": the latter is the main checkout's shared folder
+              const g = await A.exec("git", ["-C", s.path, "rev-parse", "--path-format=absolute", "--git-path", "logs/HEAD"]);
+              if (g.code === 0 && g.stdout.trim().endsWith("/HEAD")) s.logDir = g.stdout.trim().slice(0, -5);
+            } catch { /* that folder is left out */ }
+          }
+          try { s.last = A.digest(await draw(s)); } catch { s.last = null; }
+          follower?.sync();
+        })();
+      } };
     }
     if (method === "GET" && path === "/track") {
       const here = await open(query), found = trackOf(here, query.get("path"));
       if (!found) return go("/", { repo: query.get("repo"), auto: query.get("auto"), frame: query.get("frame"), gone: "1" }); // auto, frame: maybe nobody reads Home either
-      const { lane, row } = found, it = row.item, tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design", extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
-      const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
-      const relay = relayOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
-      const stepForm = actions(here, extra)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary");
-      const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay });
-      if (!quiet) said = null;
-      return { status: 200, body };
+      const tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design", framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
+      return trackView(here, found, tab, { quiet, framed, edit: query.get("edit") === "1" && (tab === "design" || tab === "plan") });
     }
     if (method === "GET" && path === "/home.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./home.js", import.meta.url), "utf8") };
+    if (method === "GET" && path === "/live.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./live.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/chat.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./chat.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/chat/events") {
       const site = req.headers["sec-fetch-site"];
@@ -220,6 +314,17 @@ export function createApp({ core, A, auto = true, script }) {
       else { tapped(tapKey(row), "pause", r.done.opened); said = startedText(r.done.folder); } // the key of the row's next step: for a minute, Pause and the step stop each other
       return home;
     }, gone);
+    if (method === "POST" && path === "/doc") return act(async () => {
+      await A.look();
+      const here = hereOf(form), found = trackOf(here, form.get("track"));
+      if (!found) return gone("That track is gone (paused, merged or removed). Nothing was saved.");
+      const tab = form.get("tab"), text = (form.get("text") ?? "").replaceAll("\r\n", "\n"), base = (form.get("base") ?? "").replaceAll("\r\n", "\n"); // a browser sends a textarea's line ends as CRLF
+      const r = await core.saveDoc(found.row.item, tab, text, base, { on: null });
+      if (r.refused) { said = { text: r.refused, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, framed: false, edit: { text, base }, live: false }); } // no redirect: the text stays in the box
+      said = { text: r.done.text, bad: r.done.bad };
+      core.force = true; try { await core.trackDetail(found.row.item, tab); } finally { core.force = false; }
+      return home;
+    }, gone);
     if (method === "POST" && path === "/refresh") return act(async () => {
       const here = hereOf(form);
       core.force = true;
@@ -261,12 +366,23 @@ export function createApp({ core, A, auto = true, script }) {
       if (r.done.bad) said = r.done;
       return home;
     }, gone);
+    if (method === "POST" && path === "/focus") return act(async () => {
+      await A.look();
+      const here = hereOf(form), key = form.get("key"), agents = A.agents(null);
+      for (const lane of core.homeLanes(here).lanes) {
+        const row = lane.rows.find((x) => x.key === key);
+        if (!row || actOf(lane, row, { here, up: A.up(), agents })?.post !== "/focus") continue;
+        try { await A.focus(agentOf(row, rowAction(lane, row, here).step, agents).address); } catch (e) { return gone(`The tab did not open: ${e?.message ?? e}`); }
+        return home;
+      }
+      return gone("That row has no agent tab now. Nothing ran.");
+    }, gone);
     if (method === "POST" && path === "/next") return act(async () => {
       await A.look();
       const here = hereOf(form), key = form.get("key"), label = form.get("step") ?? "";
       let at = null; // the row with that key, when web Home still draws a post for it: the multiplexer answers, and no tap is remembered for it
       const find = () => {
-        for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { at = actOf(lane, row, { here, up: A.up(), started })?.post ? { lane, row } : null; return at; } }
+        for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { at = actOf(lane, row, { here, up: A.up(), started, agents: A.agents(null) })?.post === "/next" ? { lane, row } : null; return at; } }
         return null;
       };
       const r = await core.step(find, { label, branch: form.get("branch") ?? "", on: null, call, script });
@@ -363,7 +479,8 @@ export function createApp({ core, A, auto = true, script }) {
   };
 }
 
-const MAX_BODY = 65536, MAX_LINK = 8000;
+const MAX_LINK = 8000;
+const MAX_BODY = 1048576; // a Save of a design or a plan sends the file twice (text and base)
 
 function handler(app, opts) {
   return async (request, response) => {
@@ -413,7 +530,7 @@ export function muxes(multiplexer, exec, env) {
 export async function serve({ port, allow = [], origin, app, multiplexer }) {
   if (!app) {
     const A = nodeAdapter(muxes(multiplexer, run, process.env)); const core = createLoader(A);
-    app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)) });
+    app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, stream: A.stream }) });
   }
   const local = { tailnet: false, allow: [], names: [], origins: [] };
   const servers = [http.createServer(handler(app, local))];

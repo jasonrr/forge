@@ -10,7 +10,7 @@ export function keep(stored, shown, closedKey) {
 }
 
 // A Reply being typed is never lost to the page's reload: true when a details.reply is open or one of its inputs holds text.
-export const holdReload = (anyOpen, hasText) => anyOpen || hasText;
+export const holdReload = (anyOpen, hasText, live = false) => anyOpen || hasText || live;
 
 // The forge-refresh tag's content ("60" or "60;url=/x") as the wait in ms and the address to load (null: the same one); null for a tag that says no wait.
 export function refreshPlan(content) {
@@ -56,7 +56,7 @@ if (typeof document !== "undefined") {
   });
   const plan = refreshPlan(document.querySelector("meta[name=forge-refresh]")?.content);
   if (plan) setInterval(() => {
-    if (holdReload(!!document.querySelector("details.reply[open]"), [...document.querySelectorAll("details.reply input[type=text]")].some((i) => i.value))) return; // try again on the next tick
+    if (holdReload(!!document.querySelector("details.reply[open]"), [...document.querySelectorAll("details.reply input[type=text]")].some((i) => i.value), document.documentElement.dataset.live === "1")) return; // try again on the next tick
     if (plan.url) location.assign(plan.url); else location.reload();
   }, plan.ms);
   document.addEventListener("forge-toast", (e) => { draw(e.detail); write(keep(read(), shown(), null)); });

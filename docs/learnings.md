@@ -1085,3 +1085,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## chat-relay-id-check (PR #632, 2026-12-15)
 
 - web Home finds a track's relay by its worktree (newest first) → a page drawn for an older relay in that worktree acts on the newer one unless each form carries the drawn relay's id as a check (compared, never acted on); `muster relay restart` keeps the id, so a restart is the same chat.
+
+## web-home-live-and-edit (PR #637, 2026-12-15)
+- A plan that moves a route's body into a helper for a second caller (a stream's draw) must list each side effect in that body (`core.homeIssues` starts `gh`) and say whether the new caller keeps it → the moved side effect ran on every draw of a stream, a `gh` per change when `gh` failed.
+- A plan that adds a call a text-guard test bans (`server.test.js` forbids `loadMuster(` in `server.js`) must name the guard and how it changes → the coder hid the call behind `.apply` to pass the test.
+- A save rule that treats a repeated Save as safe by comparing the file to the person's text misses the case where the first Save left conflict markers → a second Save nested the markers and started a second agent; check for the markers too.
+- A page script that reloads on a failed fetch must apply the same typing hold as its swap → a reload emptied a field the person was typing in.

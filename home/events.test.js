@@ -1,0 +1,149 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createApp } from "./server.js";
+import { GH_TTL } from "../herdr/mods/forge/load.js";
+import { fakeCore, seed } from "./fake.js";
+
+const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const Q = (extra = "at=track") => rq({ path: "/events", query: new URLSearchParams(`repo=/r/forge&path=/w/feat-x&tab=design&${extra}`) });
+const HOME = () => rq({ path: "/events", query: new URLSearchParams("repo=/r/forge&at=home") });
+
+// A track with a design file that a test changes through files.design. git answers the HEAD log path; a test gives another run to change it.
+const setup = ({ watch = true, git = { code: 0, stdout: "/r/forge/.git/worktrees/feat-x/logs/HEAD\n" } } = {}) => {
+  const files = { design: "# One" }, follows = [], timers = [];
+  const f = fakeCore({ readText: async (p) => { if (p === "/w/feat-x/docs/decisions/x.md") return files.design; throw new Error("no file " + p); } },
+    (cmd, args) => (cmd === "git" && args.includes("--git-path") ? git : {}));
+  seed(f);
+  f.core.repos[0].data.docs["/w/feat-x"] = { design: "docs/decisions/x.md", plan: null, designText: "" };
+  const fw = (o) => { const w = { ...o, synced: 0, stopped: false, sync() { w.synced++; }, stop() { w.stopped = true; } }; follows.push(w); return w; };
+  const every = (fn, ms) => { timers.push({ fn, ms, cleared: false }); return timers.length - 1; };
+  const never = (id) => { timers[id].cleared = true; };
+  const loads = []; const load = f.core.loadMuster; f.core.loadMuster = async (...a) => { loads.push(a); return load(...a); };
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x", watch: watch ? fw : null, every, never });
+  return { f, app, files, follows, timers, loads };
+};
+const open = async (app, req = Q()) => {
+  const r = await app(req), out = [], closers = [];
+  if (r.stream) r.stream((t) => out.push(t), (fn) => closers.push(fn));
+  await wait(20);
+  return { r, out, texts: () => out.join(""), close: () => closers.forEach((fn) => fn()) };
+};
+const changes = (c) => c.out.filter((t) => t.startsWith("event: changed")).length;
+
+test("GET /events refuses what it should", async () => {
+  const s = setup();
+  assert.equal((await s.app({ ...Q(), headers: { "sec-fetch-site": "cross-site" } })).status, 403);
+  assert.equal((await s.app({ ...Q(), headers: { "sec-fetch-site": "cross-site" } })).body, "Wrong site.");
+  assert.equal((await s.app(rq({ path: "/events", query: new URLSearchParams("repo=/r/forge&path=/w/nope&at=track") }))).status, 404);
+  assert.equal((await s.app(Q("at=x"))).status, 404);
+  assert.equal((await setup({ watch: false }).app(Q())).status, 404);
+  for (let i = 0; i < 8; i++) assert.ok((await open(s.app)).r.stream, "stream " + i);
+  const r = await s.app(Q());
+  assert.equal(r.status, 429);
+  assert.equal(r.body, "Too many open pages.");
+});
+
+test("the first write is a comment line", async () => {
+  const c = await open(setup().app);
+  assert.equal(c.out[0], ": ok\n\n");
+  c.close();
+});
+
+test("writes nothing when the page did not change", async () => {
+  const s = setup(), c = await open(s.app);
+  await s.follows[0].onChange();
+  await s.timers[0].fn(); await s.timers[1].fn();
+  assert.deepEqual(c.out, [": ok\n\n"]);
+  c.close();
+});
+
+test("a change of what the page shows gives exactly one changed", async () => {
+  const s = setup(), c = await open(s.app);
+  s.files.design = "# Two";
+  await s.follows[0].onChange();
+  assert.equal(changes(c), 1);
+  assert.equal(c.out.at(-1), "event: changed\ndata: {}\n\n");
+  await s.follows[0].onChange();
+  assert.equal(changes(c), 1);
+  c.close();
+});
+
+test("a change only the track shows goes to the track's stream only", async () => {
+  const s = setup(), h = await open(s.app, HOME()), t = await open(s.app);
+  await s.follows[0].onChange(); // the fake gh fails once and Home shows its warning: settle that first
+  const before = changes(h), beforeT = changes(t);
+  s.files.design = "# Two";
+  await s.follows[0].onChange();
+  assert.equal(changes(t), beforeT + 1);
+  assert.equal(changes(h), before);
+  h.close(); t.close();
+});
+
+test("one follower and three timers start with the first stream and stop with the last", async () => {
+  const s = setup();
+  assert.equal(s.follows.length, 0);
+  const a = await open(s.app), b = await open(s.app, HOME());
+  assert.equal(s.follows.length, 1);
+  assert.deepEqual(s.timers.map((t) => t.ms), [5000, GH_TTL, 25000]);
+  a.close();
+  assert.equal(s.follows[0].stopped, false);
+  assert.ok(s.timers.every((t) => !t.cleared));
+  b.close();
+  assert.equal(s.follows[0].stopped, true);
+  assert.ok(s.timers.every((t) => t.cleared));
+});
+
+test("paths() holds the track's docs and the folder of its HEAD log", async () => {
+  const s = setup(), c = await open(s.app);
+  assert.deepEqual(s.follows[0].paths(), ["/w/feat-x/docs", "/r/forge/.git/worktrees/feat-x/logs"]);
+  c.close();
+  const n = setup({ git: { code: 1 } }), d = await open(n.app);
+  assert.deepEqual(n.follows[0].paths(), ["/w/feat-x/docs"]);
+  d.close();
+  const h = setup(), e = await open(h.app, HOME());
+  assert.deepEqual(h.follows[0].paths(), []);
+  e.close();
+});
+
+test("the 5 s timer reads the engine by force, and nothing starts a gh command", async () => {
+  const s = setup(), c = await open(s.app);
+  s.loads.length = 0;
+  await s.timers[0].fn();
+  assert.equal(s.loads[0][2], true);
+  await s.follows[0].onChange();
+  assert.equal(s.f.calls.filter((x) => x.cmd === "gh").length, 0);
+  c.close();
+});
+
+test("the close handler is registered before anything else", async () => {
+  const s = setup(), r = await s.app(Q()), order = [];
+  r.stream(() => order.push("write"), () => order.push("onClose"));
+  assert.equal(order[0], "onClose");
+});
+
+test("a draw that throws writes nothing and does not end the stream", async () => {
+  const s = setup(), c = await open(s.app);
+  s.f.A.readText = async () => { throw new Error("boom"); };
+  s.f.core.trackDetail = async () => { throw new Error("boom"); };
+  await s.follows[0].onChange();
+  assert.deepEqual(c.out, [": ok\n\n"]);
+  assert.equal(s.follows[0].stopped, false);
+  c.close();
+});
+
+test("a track stream whose row left gets one changed", async () => {
+  const s = setup(), c = await open(s.app);
+  s.f.core.repos[0].data.worktrees = s.f.core.repos[0].data.worktrees.filter((w) => w.main);
+  await s.follows[0].onChange();
+  await s.follows[0].onChange();
+  assert.equal(changes(c), 1);
+  c.close();
+});
+
+test("a Home stream starts no gh command, also when gh fails each time", async () => {
+  const s = setup(), c = await open(s.app, HOME());
+  for (let i = 0; i < 5; i++) { await s.follows[0].onChange(); await s.timers[0].fn(); }
+  assert.equal(s.f.calls.filter((x) => x.cmd === "gh").length, 0);
+  c.close();
+});
