@@ -163,7 +163,7 @@ test("a wrong release code runs nothing and says so", async () => {
   const r = await app(POST("/answer", "id=rel1&pick=Release+now"));
   await app(POST("/answer", plus(hidden(r.body, "/answer"), { code: "nope" })));
   assert.equal(musters(f).length, 0);
-  assert.ok((await app(rq())).body.includes("Wrong release code. Nothing was released."));
+  assert.ok((await app(rq())).body.includes("Wrong release code. Nothing ran."));
 });
 
 test("a Merge asks for no code", async () => {
