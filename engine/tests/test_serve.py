@@ -220,6 +220,8 @@ def test_a_subfolder_of_a_busy_worktree_is_busy_too(world, repo):
         "ok": False, "why": f"a relay already runs in this folder: {id}"}
     (sub / "deeper").mkdir()
     assert relay.call({"op": "start", "kind": "claude", "cwd": str(sub / "deeper")})["ok"] is False
+    assert relay.call({"op": "start", "kind": "claude", "cwd": str(Path(repo) / ".git")}) == {
+        "ok": False, "why": "the folder is not inside a git work tree"}
 
 
 def test_the_start_command_sends_the_resolved_path(repo, monkeypatch, capsys):

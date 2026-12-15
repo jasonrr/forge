@@ -105,8 +105,10 @@ def check_folder(kind, cwd):
     if not isinstance(cwd, str) or not os.path.isabs(cwd) or not os.path.isdir(cwd):
         return "the folder must be an absolute path of a folder that exists"
     try:
-        core.run(["git", "-C", cwd, "rev-parse", "--is-inside-work-tree"], timeout=10)
+        inside = core.run(["git", "-C", cwd, "rev-parse", "--is-inside-work-tree"], timeout=10).strip()
     except (core.CommandError, OSError):
+        inside = ""
+    if inside != "true":  # "false" inside .git: no toplevel there, so the busy check could not see the worktree
         return "the folder is not inside a git work tree"
     return None
 
