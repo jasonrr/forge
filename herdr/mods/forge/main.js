@@ -384,12 +384,13 @@ export default class Forge extends View {
   // Try again button: one tap runs the loader core's retry (muster recover <card>) for a run whose launch failed. No arming: a retry removes nothing.
   // A launch can take minutes, so a second tap on the same run while the first runs starts nothing. The line it gives is a toast, good or bad.
   retry(run, on, cx) {
-    if (this.retrying === run.card) { this.toast({ refused: RETRY.running }, cx); return; }
-    this.retrying = run.card; cx.notify();
+    this.retrying ??= new Set(); // cards whose Try again runs now: one per run, so a second run's end does not clear the first's guard
+    if (this.retrying.has(run.card)) { this.toast({ refused: RETRY.running }, cx); return; }
+    this.retrying.add(run.card); cx.notify();
     return cx.spawn(async (cx) => {
       try { this.toast(await this.core.retry(run.card, { on, call: callOf(cx) }), cx); }
       catch (e) { this.toast({ refused: `${RETRY.failed}: ${e?.message ?? e}` }, cx); }
-      finally { this.retrying = null; }
+      finally { this.retrying.delete(run.card); }
       cx.notify();
     });
   }
@@ -655,7 +656,7 @@ export default class Forge extends View {
       const actions = h_flex().id(`x-${r.key}`).flex_none().gap(4).items_center().on_mouse_down("left", (_e, cx) => cx.stop_propagation()) // a press on a button is not a press on the row (the same guard as button(), main.js)
         .when(r.act, (e) => e.child(Button(`a-${r.key}`, { label: r.act.label, iconRight: r.requests?.length ? "chevron-down" : undefined, size: "sm", variant: on ? "default" : "ghost", kbd: on && r.lane !== "done" ? "⏎" : undefined, onClick: (_e, cx) => { cx.stop_propagation(); r.act.go(cx); } })))
         .when(r.tab, (e) => e.child(Button(`t-${r.key}`, { label: r.tab.label, size: "sm", variant: "ghost", onClick: (_e, cx) => { cx.stop_propagation(); r.tab.go(cx); } })))
-        .when(r.again, (e) => e.child(Button(`g-${r.key}`, { label: r.again.label, size: "sm", variant: "ghost", tooltip: RETRY.tip, disabled: this.retrying === r.item?.run?.card, onClick: (_e, cx) => { cx.stop_propagation(); r.again.go(cx); } })))
+        .when(r.again, (e) => e.child(Button(`g-${r.key}`, { label: r.again.label, size: "sm", variant: "ghost", tooltip: RETRY.tip, disabled: !!this.retrying?.has(r.item?.run?.card), onClick: (_e, cx) => { cx.stop_propagation(); r.again.go(cx); } })))
         .when(r.drop, (e) => e.child(Button(`d-${r.key}`, { label: r.drop.label, size: "sm", variant: "ghost", tooltip: "Archive this run: it leaves Home. Cleanup removes its worktree once no pull request from it is open (unmerged work is kept as a bundle first)", onClick: (_e, cx) => { cx.stop_propagation(); r.drop.go(cx); } })))
         .children(this.agentMenu(`m-${r.key}`, r.act?.pick, r.act?.go))
         .when(r.url, (e) => e.child(Button(`o-${r.key}`, { icon: "external", size: "icon-sm", variant: "ghost", tooltip: r.urlLabel ?? "Open on GitHub", onClick: (_e, cx) => { cx.stop_propagation(); this.openGitHub(r.url); } })));

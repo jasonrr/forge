@@ -173,6 +173,10 @@ test("native Home: a step, Pause and Archive use no cx of the tap after an await
   let n = 0; v.h.core.retry = async () => { n++; await new Promise((r) => setTimeout(r, 5)); return { done: { text: "x", bad: false } }; };
   const first = tap((cx) => v.h.retry({ card: "t_1" }, null, cx)); await tap((cx) => v.h.retry({ card: "t_1" }, null, cx)); await first;
   assert.equal(n, 1); assert.ok(v.h.toasts.some((t) => t.text === "That launch is being tried again now. Wait for it.")); // a second tap while the first runs starts nothing and says so
+  const gate = {}; v.h.core.retry = async (card) => { if (card === "t_2" && !gate.go) await new Promise((r) => { gate.go = r; }); else await new Promise((r) => setTimeout(r, 1)); return { done: { text: "x", bad: false } }; };
+  const slow = tap((cx) => v.h.retry({ card: "t_2" }, null, cx)); await tap((cx) => v.h.retry({ card: "t_3" }, null, cx)); // t_3 ends while t_2 still runs
+  v.h.toasts = []; await tap((cx) => v.h.retry({ card: "t_2" }, null, cx)); assert.equal(v.h.toasts.at(-1)?.text, "That launch is being tried again now. Wait for it."); // the guard of t_2 holds
+  gate.go(); await slow;
 });
 
 test("native Home: a run whose launch failed is drawn with Try again beside Archive", () => {
