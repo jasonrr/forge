@@ -55,3 +55,4 @@ When this is merged and Jason has used it, #634, #635 and #636 are closed by it.
 ## Deviations
 - T1 commit 574fcad8 — deviation: live.test.js "click on #newdata" test needed one more tick and a fetch count of 2, since changed now always fetches — not fixed: none
 - T2 commit 352ba4ea — deviation: an old server.test.js regex for the dense row tag was widened to allow the new attributes — not fixed: none
+- T3 commit 60208522 — deviation: none — not fixed: none
