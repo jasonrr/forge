@@ -102,7 +102,7 @@ test("a row in Needs you and In progress is a card with its tone, title, reason 
   assert.equal(b.split('<article class="wcard').length - 1, 4); // two run rows, the draft and the track
   assert.ok(b.includes("Backlog shows every label") && b.includes("Stuck run") && b.includes("Your move"));
   assert.ok(b.includes('<a href="/track?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x" class="t">'));
-  assert.ok(/<div class="row dense">.*?Seven/.test(b));
+  assert.ok(/<div class="row dense"[^>]*>.*?Seven/.test(b));
   assert.ok(!/<article[^>]*>(?:(?!<\/article>).)*Seven/s.test(b));
   const fact = homePage({ lanes: [{ key: "flight", title: "In progress", count: 1, rows: [{ key: "k", lane: "flight", dense: false, tone: "idle", title: "T", meta: "m",
     item: { group: "flight", repo: "forge", reason: "Building", progress: { done: 2, total: 5 }, pr: { number: 3, checks: { failed: 1 } } } }] }], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null });
@@ -145,6 +145,18 @@ test("Home with only Reply cards still reloads; an open request stops the reload
   seed(f);
   const busy = (await mk(f)(rq({ query: new URLSearchParams("repo=/r/forge") }))).body;
   assert.ok(!busy.includes('http-equiv="refresh"') && !busy.includes("forge-refresh"));
+});
+
+test("each Home row carries its key and lane; a button with a class nokey keeps it", () => {
+  const home = (lane, rows, o = {}) => homePage({ lanes: [{ key: lane, title: "L", count: rows.length, rows }], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null, ...o });
+  const row = { key: 'k"1', lane: "flight", dense: false, tone: "idle", title: "T", meta: "m" };
+  const flight = home("flight", [row]);
+  assert.ok(flight.includes('data-row="k&quot;1"') && flight.includes('data-lane="flight"'));
+  const needs = home("needs", [{ ...row, lane: "needs", tone: "blocked", item: { group: "needs", repo: "forge", reason: "Stuck" } }]);
+  assert.ok(/<article class="wcard[^>]*data-row="k&quot;1" data-lane="needs"/.test(needs));
+  const backlog = home("backlog", [{ ...row, lane: "backlog", dense: true }]);
+  assert.ok(/<div class="row dense" data-row=/.test(backlog));
+  assert.ok(home("flight", [row], { actions: () => post("/next", {}, "Remove worktree", "nokey") }).includes('class="nokey"'));
 });
 
 test("a link that is not https is not drawn", () => {

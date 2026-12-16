@@ -63,6 +63,7 @@ input[type=text],input[type=search]{flex:1}textarea{display:block;width:100%;hei
 .rq form:has(>.qs){display:block}.qs{display:flex;flex-direction:column;gap:14px}.qb{display:flex;flex-direction:column;gap:6px;min-width:0;margin:0;padding:0;border:0}.qb legend{padding:0;margin-bottom:4px}.qs .opt{align-items:flex-start;padding:4px 6px;border-radius:6px}.qs .opt:hover{background:var(--hover)}.qs .opt input{margin-top:3px}.qs .opt>span{display:flex;flex-direction:column;min-width:0}.qs .opt .hint{flex:none;padding:0}.rq .hints{margin:0;font-size:12px;color:var(--muted)}.rq .hints b{font-weight:500}
 .cap{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted)}.cap b{font-weight:500}code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}.q{white-space:pre-wrap}
 .chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--border)}.caps{font-size:10.5px;font-weight:600;color:var(--muted)}
+.cur{outline:2px solid var(--sel);outline-offset:-2px}
 .chip{padding:3px 8px;border:1px solid transparent;border-radius:6px;background:var(--raised);font-size:11.5px;text-decoration:none}.chip.on{background:var(--sel);border-color:var(--fg)}
 .seg{display:flex;border:1px solid var(--input);border-radius:6px;background:var(--bg);overflow:hidden}.seg label{flex:1;position:relative;text-align:center;padding:6px 10px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent}.seg input{position:absolute;opacity:0;pointer-events:none}.seg label:has(:checked){background:var(--raised);color:var(--fg);font-weight:600;border-bottom-color:var(--link)}.seg label:has(:focus-visible){outline:1px solid var(--link);outline-offset:-2px}
 .seg-hint{display:none;margin:0;font-size:12px;color:var(--muted)}
@@ -183,15 +184,16 @@ function rowHtml(view, lane, row) {
   const acts = `<span class="acts">${view.actions ? view.actions(lane, row) : ""}${out(row.url, row.urlLabel ?? "Open on GitHub")}</span>`, under = view.under ? view.under(lane, row) : "";
   const glyph = row.tone === "working" ? icon("loader", "spin tone-working") : icon(row.icon ?? "circle", { blocked: "tone-blocked", done: "tone-done" }[row.tone] ?? "tone-idle");
   const title = row.item?.path && view.here ? link(trackHref(view.here.root, row.item.path), row.title, "t") : `<span class="t">${esc(row.title)}</span>`; // a row with a worktree is a track: it opens the Track page
+  const at = ` data-row="${esc(row.key)}" data-lane="${esc(lane.key)}"`;
   const card = lane.key === "backlog" || lane.key === "done" ? null : rowCard(lane, row);
   if (card) {
     const reply = under.startsWith('<details class="reply"');
     const you = card.tone === "you", a = you ? youify(acts) : acts;
-    return `<article class="wcard t-${esc(card.tone)}"><div class="wtop"><div class="wbody"><span class="rtone">${esc(card.label)}</span><h3>${title}</h3>${card.text ? `<p class="why">${esc(card.text)}</p>` : ""}${card.facts.length ? `<div class="facts">${card.facts.map(factHtml).join("")}</div>` : ""}</div>${reply ? under : ""}${a}</div>${under && !reply ? `<div class="wask">${under}</div>` : ""}</article>`;
+    return `<article class="wcard t-${esc(card.tone)}"${at}><div class="wtop"><div class="wbody"><span class="rtone">${esc(card.label)}</span><h3>${title}</h3>${card.text ? `<p class="why">${esc(card.text)}</p>` : ""}${card.facts.length ? `<div class="facts">${card.facts.map(factHtml).join("")}</div>` : ""}</div>${reply ? under : ""}${a}</div>${under && !reply ? `<div class="wask">${under}</div>` : ""}</article>`;
   }
   return row.dense
-    ? `<div class="row dense"><span class="ref">${esc(row.ref ?? "")}</span>${title}<span class="meta">${esc(row.meta)}</span>${acts}</div>${under}`
-    : `<div class="row">${glyph}<span class="two">${title}<span class="meta">${esc(row.meta)}</span></span>${acts}</div>${under}`;
+    ? `<div class="row dense"${at}><span class="ref">${esc(row.ref ?? "")}</span>${title}<span class="meta">${esc(row.meta)}</span>${acts}</div>${under}`
+    : `<div class="row"${at}>${glyph}<span class="two">${title}<span class="meta">${esc(row.meta)}</span></span>${acts}</div>${under}`;
 }
 
 // The loader core leaves an empty In progress or Done lane out; Home draws it, to say what to do (EMPTY).

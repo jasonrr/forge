@@ -110,8 +110,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // extra: the Track page's place, so that a tap there comes back there.
   const actions = (here, extra = {}) => (lane, row) => {
     const a = actOf(lane, row, { here, up: A.up(), started, agents: A.agents(null) });
-    const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, { ...a.fields, ...extra }, a.label);
     const o = rowAction(lane, row, here), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
+    const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, { ...a.fields, ...extra }, a.label, o.step?.kind === "remove" ? "nokey" : "");
     return step + (o.retry ? post("/retry", f, RETRY.label) : "") + (o.archive ? post("/archive", f, "Archive") : "");
   };
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.

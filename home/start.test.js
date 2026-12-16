@@ -164,6 +164,14 @@ test("POST /next refuses when the row now shows another step", async () => {
   assert.equal(f.opened.length, 0);
 });
 
+test("Remove worktree is a nokey button; Start is not", async () => {
+  const { f, app } = setup();
+  assert.ok((await page(app)).includes('<button class="nokey">Start</button>') === false);
+  const g = setup(), at = new Date().toISOString();
+  g.f.core.repos[0].data.prs = [{ number: 5, title: "X", url: "https://github.com/o/forge/pull/5", state: "MERGED", isDraft: false, headRefName: "feat/x", mergedAt: at, updatedAt: at, body: "" }];
+  assert.ok((await page(g.app)).includes('<button class="nokey">Remove worktree</button>'));
+});
+
 test("Remove worktree starts its agent on haiku; another step names no model", async () => {
   const { f, app } = setup();
   await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" }));
