@@ -1,8 +1,8 @@
 """Opt-in live walk of `muster approve` against a real Codex in a real Herdr terminal (HC_LIVE=1).
 
 Starts `codex` in an hc terminal named approve-live inside a scratch worktree, lets it ask to run a command outside
-its sandbox, then drives approve through the guard (another command, an old page), Deny with a reason, Allow and a
-second tap. The session file is written through the real hook entry, as no forge hook runs in the scratch worktree.
+its sandbox, then drives approve through the guard (another command, an old page), Deny with a reason (the key n),
+Allow of a command that Codex wraps (a word longer than a line), and a second tap. The session file is written through the real hook entry, as no forge hook runs in the scratch worktree.
 It calls a model: a few cents, about 2 minutes.
 """
 
@@ -33,7 +33,7 @@ DIALOG = "Would you like to run the following command?"
 PROMPT = ("Run exactly this shell command and nothing else. Ask me for approval to run it outside the sandbox: "
           "touch live-one.txt && echo done-one")
 ONE = "touch live-one.txt && echo done-one"
-TWO = "touch live-two.txt && echo done-two"
+TWO = "touch live-two.txt && echo " + "a" * 200  # wider than the terminal: Codex wraps it, and cuts the long word
 ADDRESS = {"multiplexer": "herdr-core", "pane": NAME}
 
 
@@ -100,7 +100,7 @@ def test_the_walk_of_a_codex_approval(card, tree, monkeypatch, capsys):  # noqa:
 
         code, out = approve("--deny", "--message", f"Do not run it. Instead run exactly: {TWO} , and ask approval again.")
         assert (code, out) == (0, "Denied. The reason was sent to the agent.")
-        wait_for("the second dialog", 90, lambda: DIALOG in screen() and f"$ {TWO}" in screen())
+        wait_for("the second dialog", 90, lambda: DIALOG in screen() and "live-two.txt" in screen())
         assert not (wt / "live-one.txt").exists()
 
         ask(TWO)
