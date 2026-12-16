@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, ownsTree } from "./model.js";
 import { engineActions } from "./actions.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -34,7 +34,7 @@ export async function localFolders(fs, home, listFile) {
 export function createLoader(A) {
   return {
     force: false, warming: false,
-    repos: [], found: { assigned: [], paused: [], merged: [] }, homeErr: null, hereErr: null, meBy: {}, loaded: false, refreshing: false, issuesFor: {},
+    repos: [], found: { assigned: [], paused: [], merged: [] }, homeErr: null, hereErr: {}, meBy: {}, loaded: false, refreshing: false, issuesFor: {},
     // --- data ---
     // failed: exec REJECTED (no cwd, no program, machine unreachable) — not the same as git exiting non-zero ("not a repo").
     async git(args, cwd, on) { try { const r = await A.exec("git", [...GIT, ...args], { cwd, on }); return { ok: r.code === 0, out: (r.stdout ?? "").replace(/\n+$/, "") }; } catch { return { ok: false, out: "", failed: true }; } },
@@ -212,9 +212,9 @@ export function createLoader(A) {
     // ponytail: a Home tab left open in the background keeps the active space's repo warm (one gh call a minute), which also makes Backlog and Start open fresh there.
     homeIssues(call, here) {
       const h = here(); if (!h) return;
-      const k = this.issuesKey(h.on, h.root); if (Date.now() - (this.issuesFor[k] ?? 0) < GH_TTL - 1000) return;
+      const k = repoKey(h.on, h.root); if (Date.now() - (this.issuesFor[k] ?? 0) < GH_TTL - 1000) return;
       this.issuesFor[k] = Date.now();
-      call.spawn(async (call) => { const got = await this.loadIssues(h.root, h.on); if (!got) this.issuesFor[k] = 0; this.hereErr = got ? null : "gh unavailable — the backlog may be stale"; call.changed(); });
+      call.spawn(async (call) => { const got = await this.loadIssues(h.root, h.on); if (!got) this.issuesFor[k] = 0; this.hereErr[k] = got ? null : "gh unavailable — the backlog may be stale"; call.changed(); });
     },
     homeModel() { // live: A.agents() changes re-render the view by themselves
       const repos = this.repos.map(({ root, on, data }) => {
@@ -238,7 +238,7 @@ export function createLoader(A) {
         const p = lanes.findIndex((l) => l.key === "planned");
         lanes.splice(p < 0 ? lanes.length : p + 1, 0, lane);
       }
-      const errs = [this.homeErr, here ? this.hereErr : null, ...this.repos.filter((r) => r.error).map((r) => { const n = r.root.split("/").pop(); return `${r.on ? `${n} @ ${r.on}` : n}: ${r.error}`; })].filter(Boolean); // every source that failed, for the one header indicator (hereErr only while its backlog is shown: a stale one would also freeze the badge)
+      const errs = [this.homeErr, here ? this.hereErr[repoKey(here.on, here.root)] : null, ...this.repos.filter((r) => r.error).map((r) => { const n = r.root.split("/").pop(); return `${r.on ? `${n} @ ${r.on}` : n}: ${r.error}`; })].filter(Boolean); // every source that failed, for the one header indicator (hereErr only while its backlog is shown: a stale one would also freeze the badge)
       const musterErrs = [...new Set(this.repos.map((r) => r.on ?? ""))].flatMap((m) => musterErrors(A.cache.get(MUSTER + m)).map((e) => (m ? `${e} @ ${m}` : e)));
       const shown = lanes.filter((l) => l.key === "needs" || l.key === "backlog" || l.rows.length || errs.length); // an empty lane is not drawn, unless a source failed: then empty may only mean "could not load", and the lane says so
       return { lanes: shown, errs, musterErrs };
@@ -359,13 +359,20 @@ export function createLoader(A) {
     },
     // Saves the text of a track's design or plan: write when the file is still what the person started from, else
     // 3-way merge (git merge-file) and, on a conflict, an agent resolves the markers. it: the track's item. tab: "design" | "plan". text: what the person wrote.
-    // base: the file's text when they started. Gives exactly one of { done: { text, bad } } or { refused: text }. The agent start has no `unread` or `moved` check:
-    // the file is already written.
+    // base: the file's text when they started. Gives exactly one of { done: { text, bad } } or { refused: text }.
     async saveDoc(it, tab, text, base, { agent = null, on = null, file = it?.[tab] } = {}) {
       if (file !== it?.[tab] || (tab !== "design" && tab !== "plan") || !it?.path || !it?.[tab]) return { refused: "That file is not on this track now. Nothing was saved." };
+      const check = async () => {
+        const no = this.unread(on, await this.loadMuster(on, { changed() {} }, true));
+        if (no) return no;
+        const current = this.homeModel().flatMap((g) => g.items).find((row) => row.path === it.path && (row.on ?? null) === on);
+        if (!current || ownsTree(current.run, current.merged)) return "That track is owned by a run or no longer available.";
+        return this.moved(it.path, it.branch, on);
+      };
       const path = `${it.path}/${it[tab]}`, saved = { done: { text: "Saved.", bad: false } }; let tmp = null;
       const result = (write, message, bad = false) => ({ done: { text: message + (write?.recovery ? ` Previous version retained at ${write.recovery}; an agent with the old file open can still edit it.` : "") + (write?.concurrent ? (write.recovery ? " The file changed during saving; review the retained version." : " The file changed during saving. Review the saved file and your text.") : "") + (write?.warning ? ` ${write.warning}` : ""), bad: bad || !!write?.concurrent } });
       try {
+        const first = await check(); if (first) return { refused: first };
         try { return result(await A.writeText(path, text, base), "Saved."); } catch (e) { if (A.isStale && !A.isStale(e)) throw e; }
         const raw = await A.readText(path, on).catch((e) => { if (A.isStale && e?.code !== "ENOENT") throw e; return null; }), theirs = raw ?? "";
         if (raw === text) return saved; // a Save sent twice
@@ -377,12 +384,14 @@ export function createLoader(A) {
         const r = await A.exec("git", ["merge-file", "-p", "-L", "yours", "-L", "before", "-L", "agent", `${tmp}.ours`, `${tmp}.base`, `${tmp}.theirs`], { on });
         // merge-file exits with the conflict count (0..127); anything else (a null code from a kill, 255) is an error with empty stdout, never written over the file.
         if (!(Number.isInteger(r.code) && r.code >= 0 && r.code <= 127)) return { refused: `The merge failed: ${(r.stderr || "git merge-file error").trim()}. Nothing was saved. Your text is still in the box.` };
+        const next = await check(); if (next) return { refused: next };
         let write;
         try { write = await A.writeText(path, r.stdout, raw); }
         catch (e) { if (A.isStale && !A.isStale(e)) throw e; return { refused: "The file changed again while it was saved. Nothing was saved. Your text is still in the box. Save again." }; }
         if (write?.concurrent && r.code > 0) return result(write, "Saved with conflict markers; no agent started. Review both the saved file and your text.");
         if (write?.concurrent || r.code === 0) return result(write, "Merged with the agent's edit and saved.");
         try {
+          const start = await check(); if (start) return result(write, `Saved with conflict markers. No agent started: ${start}`, true);
           await this.openAgent(it.path, `Resolve the conflict markers in ${it[tab]} (yours = the person's edit, agent = your earlier write); keep both intents, then stop.`, { agent, on, track: it });
           return result(write, "Saved with conflict markers. An agent is resolving them.");
         } catch (e) { return result(write, `Saved with conflict markers, and no agent started: ${e?.message ?? e}`, true); }

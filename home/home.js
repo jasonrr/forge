@@ -38,6 +38,7 @@ export function homeKey(key, rows, cur, { held = false, toast = false } = {}) {
   if (held) return {}; // a held key only moves: it never runs an action twice
   if (key === "Home") return to(0);
   if (key === "End") return to(rows.length - 1);
+  if (!rows.some((r) => r.key === cur)) return null;
   if (key === "o") return { act: "open" };
   return rows[i].lane === "done" ? {} : { act: "run" }; // never "Remove worktree" from the keyboard
 }
@@ -126,7 +127,7 @@ if (typeof document !== "undefined") {
     const rowEls = () => [...document.querySelectorAll("[data-row]")].filter((e) => !e.closest("details:not([open])")); // a row in the closed Done fold is not walked
     const curKey = () => { try { return sessionStorage.getItem(CUR); } catch { return null; } };
     const mark = (key, moved = false) => { // moved: the person moved the selection; only then is it stored and scrolled to, so a swap that drops the row for a moment does not forget it
-      const els = rowEls(), el = els.find((e) => e.dataset.row === key) ?? els[0];
+      const els = rowEls(), el = els.find((e) => e.dataset.row === key) ?? (key === null ? els[0] : null);
       for (const e of document.querySelectorAll(".cur")) e.classList.remove("cur");
       if (!el) return;
       el.classList.add("cur");

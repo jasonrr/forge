@@ -5,9 +5,12 @@ and acts with the human's own gh login (decisions.human_gh_env). In a repo with 
 import contextlib
 import fcntl
 import json
+import math
 import os
+import re
 import shlex
 import time
+from functools import cmp_to_key
 
 from . import (
     adhoc,
@@ -44,12 +47,26 @@ def changed(repo, number):
     return [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
 
 
+def check_name(name):
+    """The check name as plain text, in one line."""
+    shown = " ".join(core.display(name).split())
+    # A visible escape can expose a token boundary, so redact the resulting text too.
+    return (shown if shown == name else core.display(shown)) or "a check"
+
+
+def check_failure(name):
+    """The failed-check sentence, with a plain check name shown literally in Markdown."""
+    ticks = "`" * (1 + max(map(len, re.findall(r"`+", name)), default=0))
+    pad = " " if name.startswith(("`", " ")) or name.endswith(("`", " ")) else ""
+    return f"the check {ticks}{pad}{name}{pad}{ticks} did not pass"
+
+
 def rollup(pr):
     """(waiting, failed): the names of the checks that still run and of those that did not pass, from one read of
     statusCheckRollup. An entry of a shape this does not know counts as failed."""
     waiting, failed = [], []
     for c in pr.get("statusCheckRollup") or []:
-        name = c.get("name") or c.get("context") or "a check"
+        name = check_name(c.get("name") or c.get("context"))
         if c.get("__typename") == "CheckRun":
             if c.get("status") != "COMPLETED":
                 waiting.append(name)
@@ -68,7 +85,7 @@ def checks(pr):
     waiting, failed = rollup(pr)
     state = pr.get("mergeStateStatus")
     if failed:
-        return "no", f"the check {failed[0]} did not pass"
+        return "no", check_failure(failed[0])
     if state in CLEAN and not waiting:
         return "green", None
     if waiting or state in WAITS:
@@ -362,7 +379,8 @@ def carries(repo, rec, change):
     first, since the move releases them too (begin_deploy) and their own request must close (roll_up)."""
     state, commits, _ = waiting(repo, rec["branch"], change["sha"])
     listed = set() if state in ("identical", "behind") else {c["sha"] for c in commits}
-    passed = [{"sha": c["sha"], "title": c["title"]} for c in upto(rec, change, listed) if c["sha"] not in listed]
+    passed = [{"sha": c["sha"], "title": c["title"]} for c in through(repo, rec, change, listed)
+              if c["sha"] not in listed]
     return named(rec, passed + (commits if listed else []))
 
 
@@ -372,11 +390,12 @@ def lines(entries):
     return "\n".join(shown + ([f"• and {len(entries) - SHOWN} more"] if len(entries) > SHOWN else []))
 
 
-def found(card, ask, sha):
+def found(card, ask, sha, *, exclude=None):
     """The open or answered held question on this card for this ask and commit, so a replay adopts the request it
     made, with a tap made before its id was saved."""
-    return next((r for r in decisions.for_run_card(card, "question") if r["status"] in decisions.PENDING
-                 and (r.get("release") or {}).get("ask") == ask and r["release"].get("sha") == sha), None)
+    return next((r for r in decisions.for_run_card(card, "question") if r["id"] != exclude
+                 and r["status"] in decisions.PENDING and (r.get("release") or {}).get("ask") == ask
+                 and r["release"].get("sha") == sha), None)
 
 
 def question(repo, rec, change, ask, entries, text, options, choices, header=None, branch=None, sha=None,
@@ -543,18 +562,18 @@ def standing(repo, rec, refused=None):
     the old one is out of date: it never releases more than it was shown. A refusal refuse saved is said by the
     first request made after it, on a later pass when this one fails."""
     refused = refused or rec.get("refused")
+    newest = wanted(rec)
+    req = found(newest["card"], "waiting", newest["sha"], exclude=rec["standing"]) if newest else None
+    entries = carries(repo, rec, newest) if newest and req is None else None
     if rec["standing"]:
         decisions.transition(rec["standing"], decisions.PENDING, "stale",
                              outcome="Superseded: the list of waiting changes changed")
-    newest = wanted(rec)
     if newest is None:
         # a refusal waits for the standing request made after the asked one is answered, while anything is held
         rec.update(standing=None, refused=refused if newest_held(rec) else None)
         save(rec)
         return
-    req = found(newest["card"], "waiting", newest["sha"])
     if req is None:
-        entries = carries(repo, rec, newest)
         text = (f"**Release what is waiting ({len(entries)} change{'s' * (len(entries) != 1)})**\n\n{lines(entries)}"
                 f"\n\nThis moves {rec['branch']} to {rec['base']} as of PR #{newest['number']}.")
         if refused:
@@ -756,9 +775,23 @@ def tested(repo, base, sha):
 CI_AGAIN = 60  # s between two reads of CI for the commit of an open release request
 
 
+def ci_time(value):
+    """A saved CI timestamp, or None when the record has no usable one."""
+    if type(value) is int or isinstance(value, float) and math.isfinite(value):
+        return value
+    return None
+
+
+def ci_since(reading, now):
+    for field in ("since", "at"):
+        if (stamp := ci_time(reading.get(field))) is not None:
+            return stamp
+    return now
+
+
 def ci_read(repo, rec):
     """Save, on the release record, what CI says of the commit of each open release request: rec["ci"] = {sha: {"kind":
-    passed, runs, none, unread or failed, "why": tested()'s words or None, "since": when this kind was first read, "at":
+    passed, runs, none, unread or failed, "why": tested()'s words or None, "since": when CI began waiting or passed, "at":
     when it was last read}}. decisions.unready reads it, so a surface that lists requests asks GitHub nothing. At most
     one `gh run list` per request in CI_AGAIN, and none once its commit passed."""
     shas = {c["sha"] for c in rec["changes"] if c["state"] == "asked" and c["request"]}
@@ -766,9 +799,10 @@ def ci_read(repo, rec):
         shas.add(standing_sha)
     old, now, new = rec.get("ci") or {}, time.time(), {}
     for sha in sorted(shas):
-        had = old.get(sha)
-        if had and (had["kind"] == "passed" or now - had["at"] < CI_AGAIN):
-            new[sha] = had  # a passed commit stays passed; any other is asked about once in CI_AGAIN
+        had = old.get(sha) or {}
+        at, since = ci_time(had.get("at")), ci_since(had, now)
+        if had.get("kind") == "passed" or at is not None and at > now - CI_AGAIN:
+            new[sha] = {**had, "since": since}  # a passed commit stays passed; any other is asked about once in CI_AGAIN
             continue
         try:
             tested(repo, rec["base"], sha)
@@ -781,8 +815,7 @@ def ci_read(repo, rec):
             kind, why = "runs", str(caught)
         except Refused as caught:
             kind, why = "failed", str(caught)
-        since = had["since"] if had and had["kind"] == kind else now
-        new[sha] = {"kind": kind, "why": why, "since": since, "at": now}
+        new[sha] = {"kind": kind, "why": why, "since": now if kind == "passed" else since, "at": now}
     if new != old:
         rec["ci"] = new
         save(rec)
@@ -899,7 +932,21 @@ def upto(rec, change, commits=()):
     at = change["merged_at"] or ""
     return sorted((c for c in rec["changes"] if c["state"] in WAITING and (
         c is change or (c["merged_at"] or "") < at or ((c["merged_at"] or "") == at and c["sha"] in commits))),
-        key=lambda c: c["merged_at"] or "")
+        key=lambda c: (c["merged_at"] or "", c is change))
+
+
+def through(repo, rec, change, commits):
+    """Include tied waiting changes proved to be in the target, even when production held them before the move."""
+    known = set(commits)
+    for c in rec["changes"]:
+        if (c is not change and c["state"] in WAITING and c["merged_at"] == change["merged_at"]
+                and c["sha"] and c["sha"] not in known and contains(repo, change["sha"], c["sha"])):
+            known.add(c["sha"])
+    return upto(rec, change, known)
+
+
+def contains(repo, target, sha):
+    return waiting(repo, target, sha)[0] in ("identical", "behind")
 
 
 def refuse(repo, rec, change, why):
@@ -923,7 +970,7 @@ def installed(deploy):
     return deploy.get("tip") or deploy["sha"]
 
 
-def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False, tip=None):
+def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False, tip=None, *, going=None):
     """Record the deploy a move to `sha` started, for task 6 to follow. Without `cards`, every change the move carried
     becomes `deploying` and its decision is cleared in the same save, so a saved decision is acted on once. With
     `cards` (a roll back passes the failed deploy's), no change's state moves. A deploy still being followed is taken
@@ -931,10 +978,10 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False, tip=None):
     `tip` is the commit the branch is at, when that can be past `sha` (see installed)."""
     target = next((c for c in rec["changes"] if c["sha"] == sha), None)
     if cards is None:
-        carried = upto(rec, target, commits)
-        for c in carried:
+        going = through(repo, rec, target, commits) if going is None else going
+        for c in going:
             c.update(state="deploying", decision=None)
-        cards = [c["card"] for c in carried]
+        cards = [c["card"] for c in going]
     prior = rec["deploy"]
     if prior and prior.get("request"):  # a failed deploy's fallback: its tap would act on a release that is gone
         stale(prior["request"], f"Out of date\n{rec['branch']} was released again at {sha[:7]}.")
@@ -972,7 +1019,7 @@ def carried(repo, rec, change):
     made = d["state"] == "failed" and (d.get("revert") or {}).get("step") in ("pr", "merged")
     if made and change["sha"] not in d["commits"]:
         return False
-    return change["sha"] in d["commits"] or waiting(repo, d["sha"], change["sha"])[0] in ("identical", "behind")
+    return change["sha"] in d["commits"] or contains(repo, d["sha"], change["sha"])
 
 
 def as_ended(state):
@@ -1118,16 +1165,25 @@ def take(repo, rec):
     if rec["branch"] == rec["base"]:  # the merge is the release
         if busy(rec):  # a roll back in progress: they wait for a later pass
             return
-        newest = fresh[-1]
-        # every merged commit is on the branch: a tie is carried. After a release, the deploy carries the commits the
+
+        def history_order(a, b):
+            first, second = a["merged_at"] or "", b["merged_at"] or ""
+            if first != second:
+                return (first > second) - (first < second)
+            status, _, _ = waiting(repo, a["sha"], b["sha"])
+            return (status == "behind") - (status == "ahead")
+
+        order = cmp_to_key(history_order)
+        newest = max(fresh, key=order)
+        # After a release, the deploy carries the commits the
         # branch gained since that the carried changes made, so a roll back reverts all of a rebase merge and none of
         # what people merged and deployed by their own push
-        going = upto(rec, newest, [c["sha"] for c in rec["changes"]])
+        going = sorted(through(repo, rec, newest, ()), key=order)
         shas = [c["sha"] for c in going]
         if rec["deploy"]:
             status, gained, _ = waiting(repo, rec["deploy"]["sha"], newest["sha"])
             shas = made_by(repo, rec, going, gained) if status == "ahead" else shas
-        begin_deploy(repo, rec, newest["sha"], shas)
+        begin_deploy(repo, rec, newest["sha"], shas, going=going)
         return
     for change in fresh:
         if change["sha"] in rec.get("declined", ()):  # its run ended after a Don't release on a request that listed it

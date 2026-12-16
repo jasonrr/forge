@@ -60,7 +60,7 @@ def test_an_orchestrator_merge_needs_at_least_one_check(rule):
 
 def test_an_orchestrator_merge_asks_on_a_failed_check(rule):
     rule["checks"] = [{**GREEN[0], "conclusion": "FAILURE"}]
-    assert by_orch() == ("ask", "the check t did not pass")
+    assert by_orch() == ("ask", "the check `t` did not pass")
 
 
 def test_an_orchestrator_merge_waits_for_a_running_check(rule):

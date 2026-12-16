@@ -257,7 +257,7 @@ test("homeIssues: nothing without a repo, one gh call per GH_TTL, an error line 
   L.homeIssues(f.call, here); await f.settle(); assert.equal(f.calls.filter((c) => c.cmd === "gh").length, 1);
   const g = fake(() => bad), M = createLoader(g.A);
   M.homeIssues(g.call, here); await g.settle();
-  assert.equal(M.hereErr, "gh unavailable — the backlog may be stale");
+  assert.equal(M.homeLanes(here()).errs[0], "gh unavailable — the backlog may be stale");
 });
 test("homeLanes: rows carry the item and no act; the backlog sits after planned; an error keeps empty lanes", () => {
   const f = fake(), L = createLoader(f.A);
@@ -435,7 +435,7 @@ test("answer: the exact decisions answer arguments per kind, the printed line, a
   let e = engineOf([qn(1)], [], (cmd) => (cmd === "muster" ? { code: 1, stdout: " a ", stderr: " b\n" } : bad));
   assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { done: { text: "a · b", bad: true } });
   e = engineOf([qn(1)], [], (cmd) => (cmd === "muster" ? { code: 0, stdout: "", stderr: "" } : bad));
-  assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { done: { text: "Answered: A · the answer command exited 0", bad: false } });
+  assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { done: { text: "Answered: A", bad: false } });
   e = engineOf([qn(1)], [], (cmd) => { if (cmd === "muster") throw new Error("no"); return bad; });
   assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { done: { text: "The answer could not be sent: no", bad: true } }); assert.equal(e.reads(), 1);
 });
@@ -757,4 +757,71 @@ test("trackDetail: says what it could not read", async () => {
   const d = await L.trackDetail(t, "design");
   assert.equal(d.text, null); assert.match(d.error, /^can't read d\.md: no file/); assert.equal(d.log, null);
   assert.equal((await L.trackDetail(t, "pr")).error, "couldn't load the description");
+});
+
+
+test("cleanup confirmation includes its locations", async () => {
+  const q = { id: "k", kind: "cleanup", run_card: "c1", questions: [{ text: "dirty" }], choices: [["Back up and remove", "Keep it"]], worktree: "/one", workspace: "one" };
+  const e = engineOf([q]);
+  const first = await e.L.answer("k", { picks: ["Back up and remove"] }, e.o);
+  assert.match(first.confirm.text, /\/one/);
+  q.worktree = "/two";
+  const again = await e.L.answer("k", { picks: ["Back up and remove"] }, { ...e.o, confirmed: first.confirm.token });
+  assert.ok(again.confirm?.again); assert.match(again.confirm.text, /\/two/); assert.match(again.confirm.text, /one/); assert.deepEqual(e.sent(), []);
+});
+
+test("pause uses the completed checklist review criterion", () => {
+  assert.ok(readFileSync("skills/pause/SKILL.md", "utf8").includes("Review if the PR is open and either not draft or has a nonempty T checklist with every task ticked (x or X)"));
+});
+
+test("backlog failures and throttling belong to each checkout and machine", async () => {
+  let fail; const f = fake((cmd, args, opts) => opts.on === "a" ? new Promise((resolve) => { fail = resolve; }) : ok([]));
+  const L = createLoader(f.A), a = { root: "/r", on: "a" }, b = { root: "/r", on: "b" };
+  f.store.set(load.repoKey("a", "/r"), { nwo: "o/r" }); f.store.set(load.repoKey("b", "/r"), { nwo: "o/r" });
+  L.homeIssues(f.call, () => a); L.homeIssues(f.call, () => b);
+  await new Promise((resolve) => setImmediate(resolve)); fail(bad); await f.settle();
+  assert.equal(f.calls.length, 2);
+  assert.deepEqual(L.homeLanes(b).errs, []);
+  assert.deepEqual(L.homeLanes(a).errs, ["gh unavailable — the backlog may be stale"]);
+});
+
+test("saveDoc refuses when a run owns the worktree before writing", async () => {
+  const f = fake(), loader = createLoader(f.A);
+  loader.loadMuster = async () => true;
+  loader.homeModel = () => [{ items: [{ path: "/w/x", run: { state: "waiting" } }] }];
+  loader.moved = async () => null;
+  let wrote = false; f.A.writeText = async () => { wrote = true; };
+  const result = await loader.saveDoc({ path: "/w/x", branch: "feat/x", design: "d" }, "design", "new", "old");
+  assert.ok(result.refused);
+  assert.equal(wrote, false);
+});
+
+test("saveDoc checks again before merge publication and conflict agent", async () => {
+  for (const acquireAt of [2, 3]) {
+    const f = fake((cmd) => cmd === "git" ? { code: 1, stdout: "conflicts", stderr: "" } : ok(""));
+    const loader = createLoader(f.A); let checks = 0, targetWrites = 0, opened = 0;
+    loader.loadMuster = async () => { checks++; return true; };
+    loader.homeModel = () => [{ items: [{ path: "/w/x", run: checks >= acquireAt ? { state: "waiting" } : null }] }];
+    loader.moved = async () => null; loader.openAgent = async () => { opened++; };
+    f.A.scratch = async () => "/tmp";
+    f.A.readText = async () => "theirs";
+    f.A.writeText = async (path) => { if (path === "/w/x/d" && ++targetWrites === 1) throw Error("stale"); };
+    const result = await loader.saveDoc({ path: "/w/x", branch: "feat/x", design: "d" }, "design", "mine", "base");
+    if (acquireAt === 2) { assert.ok(result.refused); assert.equal(targetWrites, 1); }
+    else { assert.match(result.done.text, /Saved with conflict markers\. No agent started/); assert.equal(result.done.bad, true); assert.equal(targetWrites, 2); }
+    assert.equal(opened, 0);
+  }
+});
+
+test("saveDoc refuses an unread engine or moved branch before writing", async () => {
+  for (const unread of [true, false]) {
+    const f = fake(), loader = createLoader(f.A); let wrote = false;
+    loader.loadMuster = async () => !unread;
+    loader.homeModel = () => [{ items: [{ path: "/w/x" }] }];
+    loader.moved = async () => "branch moved";
+    f.A.writeText = async () => { wrote = true; };
+    const result = await loader.saveDoc({ path: "/w/x", branch: "feat/x", design: "d" }, "design", "mine", "base");
+    assert.match(result.refused, unread ? /could not be read/ : /branch moved/);
+    assert.equal(wrote, false);
+  }
 });

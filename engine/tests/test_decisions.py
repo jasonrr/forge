@@ -3,6 +3,7 @@
 import json
 import re
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -1257,7 +1258,7 @@ def test_obsolete_saves_the_checks_of_the_head(world, monkeypatch):
     path = decisions.root() / f"{req['id']}.json"
     before = path.stat().st_mtime_ns
     assert decisions.obsolete(req) is None
-    assert decisions.checks_of(decisions.load(req["id"]))["result"] == "the check engine did not pass"
+    assert decisions.checks_of(decisions.load(req["id"]))["result"] == "the check `engine` did not pass"
     assert decisions.load(req["id"])["status"] == "open" and "checks" not in decisions.load(req["id"])
     assert path.stat().st_mtime_ns == before
 
@@ -1290,11 +1291,51 @@ def test_the_checks_reading_is_written_atomically(world, monkeypatch):
 
 def test_obsolete_reads_passed_and_running(world, monkeypatch):
     req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
-    for rollup, result in (([{**FAILED[0], "conclusion": "SUCCESS"}], "passed"),
-                           ([{**FAILED[0], "status": "IN_PROGRESS", "conclusion": ""}], "running")):
+    for offset, rollup, result in ((0, [{**FAILED[0], "conclusion": "SUCCESS"}], "passed"),
+                                   (180, [{**FAILED[0], "status": "IN_PROGRESS", "conclusion": ""}], "running")):
+        monkeypatch.setattr(time, "time", lambda: 1_000_000 + offset)
         monkeypatch.setattr(decisions, "view", checks_view(rollup))
         assert decisions.obsolete(req) is None
         assert decisions.checks_of(req)["result"] == result
+
+
+@pytest.mark.parametrize("verdict, result, interval", [("wait", "running", 60), ("no", "failed", 600)])
+@pytest.mark.parametrize("first, metadata_fails", [("status", False), ("inbox", False), ("inbox", True)])
+def test_failed_check_reads_use_the_same_cooldown_in_status_and_inbox(
+    world, monkeypatch, verdict, result, interval, first, metadata_fails
+):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    now = 1_000_000
+    path = decisions.checks_path(req)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    core.save_json(path, {"head": HEAD, "result": result, "verdict": verdict, "at": now - interval, "tried": now - interval})
+    calls = []
+
+    def view(url, fields, env=None, timeout=None):
+        calls.append(fields)
+        if metadata_fails or "statusCheckRollup" in fields:
+            raise core.CommandError("gh: unreadable")
+        return dict(world.pr)
+
+    monkeypatch.setattr(decisions, "view", view)
+    monkeypatch.setattr(time, "time", lambda: now)
+    if first == "status":
+        assert decisions.read_checks(req, now)[1]
+    else:
+        assert decisions.obsolete(req) is None
+    assert decisions.checks_file(req)["tried"] == now
+    assert decisions.checks_of(req) == {"head": HEAD, "result": result, "at": now - interval}
+
+    now += 179
+    assert not decisions.read_checks(req, now)[1]
+    assert decisions.obsolete(req) is None
+    assert sum("statusCheckRollup" in fields for fields in calls) == 1
+    assert calls[-1] == decisions.PR_FIELDS
+
+    now += 1
+    assert decisions.read_checks(req, now)[1]
+    assert sum("statusCheckRollup" in fields for fields in calls) == 2
 
 
 def test_read_checks_reads_only_when_the_reading_is_missing_or_old(world, monkeypatch):
@@ -1314,7 +1355,7 @@ def test_read_checks_reads_only_when_the_reading_is_missing_or_old(world, monkey
     path.write_text(json.dumps({"head": HEAD, "result": "passed", "at": now - 200, "tried": now - 200}))
     monkeypatch.setattr(decisions, "view", checks_view(FAILED, calls))
     got, asked = decisions.read_checks(req, now)
-    assert asked and calls == [decisions.CHECKS_WAIT] and got["result"] == "the check engine did not pass"
+    assert asked and calls == [decisions.CHECKS_WAIT] and got["result"] == "the check `engine` did not pass"
     assert json.loads(path.read_text())["at"] == int(now)
     path.write_text(json.dumps({"head": HEAD, "result": "passed", "at": now - 200, "tried": now - 200}))
     calls.clear()
@@ -1331,6 +1372,27 @@ def test_read_checks_with_no_check_fields_saves_no_result(world, monkeypatch):
     req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
     monkeypatch.setattr(decisions, "view", lambda *a, **k: {})
     assert decisions.read_checks(req)[0] is None
+
+
+@pytest.mark.parametrize("head", [HEAD, "b" * 40])
+@pytest.mark.parametrize("read_ok", [True, False])
+def test_a_late_failed_read_keeps_a_newer_check_attempt(world, monkeypatch, head, read_ok):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    path = decisions.checks_path(req)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    now = 1_000_000
+    newer = {"head": head, "tried": now + 1}
+    if read_ok:
+        newer.update(at=now + 1, result="passed")
+
+    def view(*args):
+        core.save_json(path, newer)
+        raise core.CommandError("gh: unreadable")
+
+    monkeypatch.setattr(decisions, "view", view)
+    assert decisions.read_checks(req, now)[1]
+    assert decisions.checks_file(req) == newer
 
 
 def test_read_checks_does_not_ask_when_the_switch_is_off(world, monkeypatch):
@@ -1492,6 +1554,34 @@ def test_a_reading_keeps_its_verdict_and_the_failed_check(world):
     assert decisions.verdict_of({**req, "head": "b" * 40}) == (None, None)  # a reading of another head
 
 
+@pytest.mark.parametrize("source", ["GitHub", "saved facts", "saved sentence"])
+def test_check_reads_keep_a_plain_name_and_literal_prose(world, source):
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD, recommended="merge",
+                           advised_by="Ella", questions=[{"text": "**Ella recommends merging it.**"}])
+    name = "\t[engine](https://example.com)\n `\x1b[31m\u200b ghp_test join\u115fghp_other"
+    plain = r"[engine](https://example.com) `\x1b[31m\u200b [redacted] join\u115f[redacted]"
+    result = f"the check ``{plain}`` did not pass"
+    path = decisions.checks_path(req)
+    if source == "GitHub":
+        assert decisions.reading(req, checks_view([{**FAILED[0], "name": name}])(URL, ""), 100)["result"] == result
+        assert json.loads(path.read_text())["failed"] == plain
+        assert json.loads(path.read_text())["result"] == result
+    else:
+        saved = {"head": HEAD, "at": 100, "result": f"the check {name} did not pass"}
+        if source == "saved facts":
+            saved.update(verdict="no", failed=name, result="the check stale prose did not pass")
+        core.save_json(path, saved)
+
+    for tried in (101, 102):
+        assert decisions.verdict_of(req) == ("no", plain)
+        assert decisions.checks_of(req) == {"head": HEAD, "at": 100, "result": result}
+        question = decisions.presented(req)["questions"][0]["text"]
+        assert question == f"**Don't merge it yet:** {result}. Ella recommended merging it before that."
+        decisions.save_check_try(req, tried)
+        saved = json.loads(path.read_text())
+        assert (saved["failed"], saved["result"], saved["tried"]) == (plain, result, tried)
+
+
 def test_advised_swaps_the_lead_made_from_advised_by(world):
     text = "**🟡 PR #9 · T**\n**Ella recommends merging it.**\n\nWhy"
     req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD, recommended="merge", advised_by="Ella",
@@ -1499,7 +1589,7 @@ def test_advised_swaps_the_lead_made_from_advised_by(world):
     decisions.reading(req, checks_view(FAILED)(URL, ""))
     shown = decisions.advised(decisions.load(req["id"]))
     assert shown["recommended"] is None
-    assert shown["questions"][0]["text"] == ("**🟡 PR #9 · T**\n**Don't merge it yet:** the check engine did not pass. "
+    assert shown["questions"][0]["text"] == ("**🟡 PR #9 · T**\n**Don't merge it yet:** the check `engine` did not pass. "
                                              "Ella recommended merging it before that.\n\nWhy")
     other = decisions.update(req["id"], advised_by="Bob")  # the text names Ella: no pattern finds her
     assert decisions.advised(other)["questions"] == other["questions"]

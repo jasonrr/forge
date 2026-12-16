@@ -217,10 +217,15 @@ export function runs(status, backend) {
     choices: list(q.choices), actions: q.actions ?? null, recommended: q.recommended ?? null, card: q.card ?? null, unready: q.unready && typeof q.unready === "object" && str(q.unready.label) ? { label: str(q.unready.label), why: str(q.unready.why) ?? "", stuck: !!q.unready.stuck } : null, tool: q.tool?.name ?? null, note: q.note ?? null,
     checks: str(q.checks?.result), // what GitHub's checks said at the engine's last reading: "passed", "running", or why not. Its time is left out: it changes with each reading
     release: q.release && typeof q.release === "object" ? { ask: str(q.release.ask), branch: str(q.release.branch), changes: list(q.release.changes) } : null,
+    worktree: str(q.run?.worktree), workspace: str(q.run?.workspace),
     repo: str(q.run?.repo), // the repository of the request's run ("owner/name"): a cleanup request's row names it
   }));
   const needed = list(status.reviews).filter((v) => (v?.kind === "design-needed" || v?.kind === "start-needed") && str(v.card) && str(v.repo) && Number.isInteger(v.issue)).map((v) => ({ backend, kind: v.kind, card: v.card, run_card: str(v.run_card), repo: v.repo, issue: v.issue, title: str(v.title) ?? "", reason: str(v.reason) ?? "" }));
   const problems = list(status.problems).filter((p) => p && str(p.card) && str(p.text)).map((p) => ({ backend, card: p.card, kind: str(p.kind), text: p.text, at: Number(p.at) || 0 }));
+  for (const b of list(status.blocked)) {
+    if (!str(b?.card) || !str(b.reason) || rs.some((r) => r.card === b.card) || problems.some((p) => p.card === b.card) || qs.some((q) => q.id === b.card)) continue;
+    problems.push({ backend, card: b.card, kind: str(b.block_kind), text: b.reason, title: str(b.title), at: 0 });
+  }
   return { ok: true, runs: rs, requests: qs, needed, problems };
 }
 // MUSTER_SCRIPT's stdout and the entry stored before, as the next entry { files? }. null: muster is not configured here.
@@ -313,7 +318,7 @@ export function confirmOf(req, j, run) {
   if (isMerge(req, j)) return `Merge now, as it stands? ${!r?.branch ? "Nothing is deployed." : r.branch === run?.base ? `${r.branch} deploys: the deploy starts.` : `Nothing is deployed until it is released to ${r.branch}.`}`;
   if (r && label === "Release now") return `Release now? This moves ${r.branch} and starts the deploy.${r.changes?.length > 1 ? ` It releases ${r.changes.length} changes.` : ""}`;
   if (r && label === "Roll back") return `Roll back now? What that release carried is reverted, and ${r.branch} moves again.`;
-  if (req.kind === "cleanup" && label === "Back up and remove") return "Back up and remove? The run is archived, and its workspace is removed after a backup.";
+  if (req.kind === "cleanup" && label === "Back up and remove") return `Back up and remove? The run is archived, and its workspace is removed after a backup.${req.worktree ? ` Folder: ${req.worktree}.` : ""}${req.workspace ? ` Workspace: ${req.workspace}.` : ""}`;
   return null;
 }
 
@@ -377,7 +382,7 @@ export function draftBranch(planText, slug) {
 // The action button's label: the forge verb the branch is at. The PR decides first (docs vanish from `diff base...HEAD` after a rebase onto
 // merged docs, and fix/ branches never have any); then which docs exist. /forge:start routes by itself; this is for the human.
 export function nextLabel(t) {
-  if (t.pr) return t.pr.isDraft ? "Resume" : "Review";
+  if (t.pr) { const p = progress(t.pr.body); return !t.pr.isDraft || (p.total > 0 && p.done === p.total) ? "Review" : "Resume"; }
   if (!t.design) return "Start";
   if (!t.plan) return "Plan";
   return "Build";
@@ -385,7 +390,8 @@ export function nextLabel(t) {
 // The args /forge:plan gets for a draft on main. mode: the Start dialog's pick, or null.
 export const draftArgs = (d, mode = null) => `${d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the build` : d.design}${mode ? ` --mode ${mode} --build-with full-access` : ""}`;
 // What an agent is told to do with a track's worktree that can go: a merged track's, or an empty one's (isEmpty).
-export const removeTask = (t) => `${t.merged ? "This branch is merged." : "This branch has no commit of its own."} Run: git worktree remove "${t.path}" (never --force; if it refuses, say why and stop), then git branch -d ${t.branch} (never -D; if it refuses, say why and stop). Then stop.`;
+// A track whose HEAD left its run's branch (tracks): the branch to delete is the run's, and commits that only HEAD holds must not go with the worktree.
+export const removeTask = (t) => { const b = t.run?.branch ?? t.branch; return `${t.merged ? "This branch is merged." : "This branch has no commit of its own."} ${b === t.branch ? "" : `The worktree's HEAD is not on ${b}: first run git -C "${t.path}" rev-list HEAD --not --remotes --branches, and if it prints any commit, say so and stop. `}Run: git worktree remove "${t.path}" (never --force; if it refuses, say why and stop), then git branch -d ${b} (never -D; if it refuses, say why and stop). Then stop.`; };
 const removeStep = (t) => ({ kind: "remove", label: "Remove worktree", task: removeTask(t), model: "haiku" }); // two git commands: the cheapest model does them
 // An empty track: a worktree with no commit of its own, no pull request, no agent and no run (an archived run is not listed). Unknown ahead (null) is not empty.
 // Its files may still be unsaved: git worktree remove refuses tracked edits and untracked files, and the agent says so (#663).
@@ -550,12 +556,15 @@ export function tracks(input) {
   const now = input.now ?? Date.now();
   const ts = input.worktrees.filter((w) => !w.main).map((w) => {
     const d = input.docs?.[w.path] ?? {};
-    const mine = (input.prs ?? []).filter((p) => p.headRefName === w.branch);
+    const own = (input.runs ?? []).filter((r) => r.worktreeOwn === true && r.worktree === w.path).sort((a, b) => b.at - a.at)[0]; // the engine says this worktree is the run's
+    const wb = own?.branch ?? w.branch; // the branch whose run and pull request this track shows: the owning run's when HEAD left it (an agent ran `git checkout origin/main`), else Home drew the run and the worktree as two rows
+    const mine = (input.prs ?? []).filter((p) => p.headRefName === wb);
     const at = input.ages?.[w.path] ?? 0; // HEAD's commit time
-    const stale = (p) => at > 0 && p.mergedAt && at > Date.parse(p.mergedAt) / 1000; // a merged PR older than this worktree's HEAD: an earlier track that reused the branch name. Equal: HEAD is the merge commit itself (pulled after a merge-commit merge) — still this PR. ponytail: commit time, not ancestry; a worktree that pulls main after its own merge reads as fresh
-    const disowned = (p) => { const rs = (input.runs ?? []).filter(covered), of = (r) => runPr(p, r, input.nwo) || (!r.pr && !!w.branch && !!runFor([r], { root: input.root, nwo: input.nwo }, w.branch)); return rs.some((r) => !claims(r) && of(r)) && !rs.some((r) => claims(r) && of(r)); }; // the merged pull request of a run that does not own this worktree: an earlier track that reused the branch name; a run that prints no pr is matched by its branch
-    const pr = w.branch ? mine.find((p) => p.state === "OPEN") ?? mine.find((p) => p.state === "MERGED" && !stale(p) && !disowned(p)) ?? null : null; // a paused track's closed draft PR is history, not state
-    const run = (() => { const r = w.branch ? runFor((input.runs ?? []).filter(claims), { root: input.root, nwo: input.nwo }, w.branch) : null; return r && !over(r, pr, at) && !(r.pr && pr && !(prNumber(r.pr) ? prNumber(r.pr) === String(pr.number) : r.pr === pr.url)) ? r : null; })(); // a finished run, or one of another PR, is an earlier track that reused the branch name
+    const left = !!own && own.branch !== w.branch; // HEAD left the run's branch: its commit time says nothing about that branch, so the two reused-name rules below do not read it
+    const stale = (p) => !left && at > 0 && p.mergedAt && at > Date.parse(p.mergedAt) / 1000; // a merged PR older than this worktree's HEAD: an earlier track that reused the branch name. Equal: HEAD is the merge commit itself (pulled after a merge-commit merge) — still this PR. ponytail: commit time, not ancestry; a worktree that pulls main after its own merge reads as fresh
+    const disowned = (p) => { const rs = (input.runs ?? []).filter(covered), of = (r) => runPr(p, r, input.nwo) || (!r.pr && !!wb && !!runFor([r], { root: input.root, nwo: input.nwo }, wb)); return rs.some((r) => !claims(r) && of(r)) && !rs.some((r) => claims(r) && of(r)); }; // the merged pull request of a run that does not own this worktree: an earlier track that reused the branch name; a run that prints no pr is matched by its branch
+    const pr = wb ? mine.find((p) => p.state === "OPEN") ?? mine.find((p) => p.state === "MERGED" && !stale(p) && !disowned(p)) ?? null : null; // a paused track's closed draft PR is history, not state
+    const run = (() => { const r = wb ? runFor((input.runs ?? []).filter(claims), { root: input.root, nwo: input.nwo }, wb) : null; return r && !over(r, pr, left ? 0 : at) && !(r.pr && pr && !(prNumber(r.pr) ? prNumber(r.pr) === String(pr.number) : r.pr === pr.url)) ? r : null; })(); // a finished run, or one of another PR, is an earlier track that reused the branch name
     const t = {
       path: w.path, branch: w.branch ?? "(detached)", slug: w.branch ? w.branch.replace(/^[^/]+\//, "") : w.path.split("/").filter(Boolean).pop(),
       design: d.design ?? null, plan: d.plan ?? null, pr,
@@ -605,7 +614,8 @@ export function takenIssues(ts) {
 export function pausedBranch(issue) {
   const paused = (issue?.labels ?? []).some((l) => l.name === "paused") || /^Paused:/.test(issue?.title ?? "");
   const m = paused ? /^Branch: `([^`\s]+)`/m.exec(issue?.body ?? "") : null;
-  return m && /^[A-Za-z0-9][A-Za-z0-9._\/-]*$/.test(m[1]) ? m[1] : null;
+  const branch = m?.[1] ?? (paused ? issue?.pausedBranch : null);
+  return branch && /^[A-Za-z0-9][A-Za-z0-9._\/-]*$/.test(branch) ? branch : null;
 }
 export function branchFor(issue, title) {
   const sb = pausedBranch(issue);
@@ -709,7 +719,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
   }
   for (const [m, st] of Object.entries(muster ?? {})) for (const p of st?.problems ?? []) { // a failure the engine reports: its own words, no filter; the run may be gone (an orphan)
     const r = st.runs?.find((x) => x.card === p.card), here = repos.find((x) => (x.on ?? "") === m && x.root === r?.clone);
-    items.needs.push({ problem: p, run: undefined, title: r?.title ?? null, repo: (r?.repo ?? "").split("/").pop() || null, root: here?.root ?? null, on: m || null, agents: [], issues: [], at: p.at });
+    items.needs.push({ problem: p, run: undefined, title: r?.title ?? p.title ?? null, repo: (r?.repo ?? "").split("/").pop() || null, root: here?.root ?? null, on: m || null, agents: [], issues: [], at: p.at });
   }
   for (const [m, st] of Object.entries(muster ?? {})) for (const q of st?.requests ?? []) { // a workspace that cleanup kept: a row of its own, also when its run has a row (asks leaves it out)
     if (q.kind === "cleanup") items.needs.push({ cleanup: q, run: undefined, repo: (q.repo ?? "").split("/").pop() || null, root: null, on: m || null, agents: [], issues: [], at: 0 });
@@ -854,7 +864,7 @@ export function parseRepo(out) {
 export const BODY_CAP = 20000, BODY_LONG = 300, LONG_LIST = 100;
 export function slimIssue(i, _n, all) {
   const cap = (all?.length ?? 0) > LONG_LIST ? BODY_LONG : BODY_CAP;
-  return { number: i.number, title: i.title, url: i.url, createdAt: i.createdAt, labels: (i.labels ?? []).map((l) => ({ name: l.name })), author: i.author ? { login: i.author.login } : null, body: (i.body ?? "").slice(0, cap) };
+  return { pausedBranch: pausedBranch(i), number: i.number, title: i.title, url: i.url, createdAt: i.createdAt, labels: (i.labels ?? []).map((l) => ({ name: l.name })), author: i.author ? { login: i.author.login } : null, body: (i.body ?? "").slice(0, cap) };
 }
 
 // The open space for a checkout or worktree `path` on machine `on`, or null. A space's `folder` is only where its new terminals start:

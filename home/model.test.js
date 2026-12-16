@@ -1494,3 +1494,47 @@ test("a request's unready is its engine object or null, and notNow says why", ()
   assert.equal(parse({}).unready, null);
   assert.equal(notNow(parse({ unready })), "Not now: its checks still run");
 });
+
+test("slimming retains a paused branch beyond both body caps", () => {
+  const issue = { title: "Paused: x", labels: [], body: "x".repeat(21000) + "\nBranch: `feat/x`" };
+  for (const list of [undefined, Array(101)]) {
+    const slim = slimIssue(issue, 0, list);
+    assert.equal(pausedBranch(slim), "feat/x");
+    assert.equal(pausedBranch(slimIssue(JSON.parse(JSON.stringify(slim)))), "feat/x");
+    assert.equal(pausedBranch(slimIssue({ ...issue, title: "Ordinary" }, 0, list)), null);
+    assert.equal(pausedBranch(slimIssue({ ...issue, body: issue.body.replace("feat/x", "--bad") }, 0, list)), null);
+  }
+});
+
+
+test("orphan blocked facts and cleanup locations survive normalization", () => {
+  const st = runs({ api: 3, runs: [{ card: "r", branch: "x" }], requests: [{ id: "wait", run_card: "r" }, { ...KEPT, run: { worktree: "/<folder>", workspace: "<space>" } }], problems: [{ card: "persist", text: "saved" }], blocked: [{ card: "r", reason: "run" }, { card: "persist", reason: "saved" }, { card: "wait", run_card: "r", reason: "waiting" }, { card: "start", title: "START FAILED", reason: "failed" }, { card: "r:activation", run_card: "r", reason: "activate" }] }, "files");
+  assert.deepEqual(st.problems.map(p => p.card), ["persist", "start", "r:activation"]);
+  assert.equal(st.requests[1].worktree, "/<folder>");
+  assert.equal(st.requests[1].workspace, "<space>");
+});
+
+test("draft review requires a complete nonempty task checklist", () => {
+  for (const [body, label] of [["", "Resume"], ["- [x] T1\n- [ ] T2", "Resume"], ["- [X] T1", "Review"]])
+    assert.equal(nextLabel({ pr: { isDraft: true, body } }), label);
+});
+
+test("a worktree whose HEAD left the run's branch is still that run's track: one row, not two", () => {
+  const path = "/wt/forge/feat-x";
+  const run = { backend: "files", card: "t_1", repo: "o/r", clone: "/r", branch: "feat/x", worktree: path, kind: "full-access", state: "waiting", runState: "waiting",
+    actor: "human", why: "the agent stopped and waits for your message", text: "", pr: null, title: "feat/x", at: 100, release: null, worktreeOwn: true };
+  const track = (branch, r = run) => tracks({ worktrees: [{ path: "/r", branch: "main", main: true }, { path, branch, main: false }],
+    prs: [], runs: [r], requests: [], agents: [], ages: { [path]: 200 }, ahead: { [path]: 0 }, now: 300000, root: "/r", nwo: "o/r" })[0];
+  assert.equal(track(null).run?.card, "t_1"); // detached: the agent ran `git checkout origin/main`
+  assert.equal(track("feat/other").run?.card, "t_1"); // another branch
+  assert.equal(track(null, { ...run, worktreeOwn: false }).run, null); // the engine says the worktree is not the run's
+  assert.equal(track(null, { ...run, worktreeOwn: null }).run, null); // an older engine: the branch rule only
+  assert.equal(track(null, { ...run, worktree: "/wt/forge/other" }).run, null);
+  const pr = (number, headRefName, state = "OPEN") => ({ id: "PR_" + number, number, url: "https://github.com/o/r/pull/" + number, state, headRefName, body: "", title: "X" });
+  const mine = { ...run, pr: "https://github.com/o/r/pull/5" }, wts = (branch) => [{ path: "/r", branch: "main", main: true }, { path, branch, main: false }];
+  const other = tracks({ worktrees: wts("feat/other"), prs: [pr(5, "feat/x"), pr(7, "feat/other")], runs: [mine], requests: [], agents: [], ages: { [path]: 200 }, ahead: {}, now: 300000, root: "/r", nwo: "o/r" })[0];
+  assert.equal(other.run?.card, "t_1"); assert.equal(other.pr.number, 5); // the other branch's own pull request does not take the run away
+  const done = tracks({ worktrees: wts(null), prs: [], runs: [{ ...mine, state: "merged", runState: "merged", actor: "cleanup" }], requests: [], agents: [], ages: { [path]: 200 }, ahead: {}, now: 300000, root: "/r", nwo: "o/r" })[0];
+  assert.equal(done.merged, true); assert.match(removeTask(done), /HEAD is not on feat\/x: first run git -C "\/wt\/forge\/feat-x" rev-list HEAD --not --remotes --branches.*git branch -d feat\/x \(never -D; if it refuses, say why and stop\)/);
+  assert.doesNotMatch(removeTask({ path, branch: "feat/x", run: mine }), /HEAD is not on/);
+});
