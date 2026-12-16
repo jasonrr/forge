@@ -181,7 +181,7 @@ PASTED = re.compile(r'\n\n<pasted_content id="([0-9a-f]+)">\n(?P<inner>.*)\n</pa
 HC_SENT = re.compile(r'<hc from="[^"]*">(?P<inner>.*)</hc>', re.S)
 
 
-def prompt_seen(directory, payload):
+def prompt_seen(directory, payload, at=None):
     """A UserPromptSubmit hook's evidence that a prompt reached Claude: its sha256, kept beside the record,
     and for a prompt Claude wrapped as a paste, hc wrapped as sent from a terminal, or both, the sha256 of the text
     inside the wrappers as `inner`."""
@@ -204,29 +204,49 @@ def prompt_seen(directory, payload):
             torn = out.read(1) != b"\n"  # a crash mid-append: start a fresh line, never glue onto it
         else:
             torn = False
-        out.write(("\n" if torn else "").encode() + json.dumps({**record, "at": int(time.time()),
+        out.write(("\n" if torn else "").encode() + json.dumps({**record, "at": time.time() if at is None else at,
                                                                      "session": payload.get("session_id")}).encode() + b"\n")
 
 
-def seen(directory, sha, since=0):
+def seen(directory, sha, since=0, session=None):
     from . import events  # lazy: events imports launcher at the top of the module
     events.drain(directory)  # a shut-in pi or omp role's prompt arrives as a file: every wait for evidence takes it
-    return seen_at(directory, sha, since) is not None
+    return seen_at(directory, sha, since, session) is not None
 
 
-def seen_at(directory, sha, since=0):
-    """When the UserPromptSubmit hook first saw this prompt at or after `since` (its record's `at`), or None."""
+def receipts(directory, sha, since):
+    """Prompt evidence matching the wire hash and its earliest allowed time."""
     path = Path(directory) / "prompt-seen.jsonl"
-    if not path.is_file():
-        return None
-    for line in path.read_text().splitlines():
+    try:
+        lines = path.read_text().splitlines()
+    except FileNotFoundError:
+        return
+    for line in lines:
         try:
             record = json.loads(line)
             if sha and sha in (record.get("sha256"), record.get("inner")) and record.get("at", 0) >= since:
-                return record.get("at", 0)
-        except (ValueError, AttributeError):  # a line torn by a crash, or not a record: not evidence
+                yield record
+        except (ValueError, AttributeError, TypeError):  # a torn or malformed line is no evidence
             continue
-    return None
+
+
+def seen_at(directory, sha, since=0, session=None):
+    """When the hook first saw this prompt at or after since, in session if specified."""
+    return next((r.get("at", 0) for r in receipts(directory, sha, since) if session is None or r.get("session") == session), None)
+
+
+def first_prompt_session(directory, launch):
+    """Provider identity from the exact launch's first prompt. Ambiguous evidence grants no authority."""
+    prompt = launch.get("prompt") or {}
+    if not prompt.get("at") or not launch.get("sha256"):
+        return None
+    sessions = set()
+    for record in receipts(directory, launch["sha256"], prompt["at"]):
+        session = record.get("session")
+        if not isinstance(session, str) or not session or session == "unknown":
+            return None
+        sessions.add(session)
+    return sessions.pop() if len(sessions) == 1 else None
 
 
 def owner_of(path):
@@ -450,7 +470,7 @@ def send_prompt(rec, save, directory, agent):
         note(rec, "resending: a person chose --resend")
     rec.pop("resend", None)
     rec["step"] = "prompt"
-    rec["prompt"] = {"state": "sending", "at": int(time.time()), "seq": agent.get("state_change_seq")}
+    rec["prompt"] = {"state": "sending", "at": time.time(), "seq": agent.get("state_change_seq")}
     save(rec)
     multiplexer = multiplexers.of(rec)
     stopping.check(rec["owner"])

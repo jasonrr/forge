@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from muster import cli, config, core, decisions, events, inbox, progress, runs
+from muster import cli, config, core, decisions, events, inbox, progress, runs, track
 from tests import stored
 
 
@@ -370,6 +370,25 @@ def test_sweep_stales_a_build_whose_pull_request_moved_on(home, monkeypatch):
     monkeypatch.setattr(decisions, "obsolete", lambda req: "u is MERGED, not OPEN")
     inbox.sweep()
     assert decisions.load(rid)["status"] == "stale"
+
+
+def test_full_access_build_free_text_is_reply_but_named_and_held_answers_keep_request_ids(home, capsys, monkeypatch):
+    monkeypatch.setattr(decisions, "obsolete", lambda req: None)
+    replies, executed = [], []
+    monkeypatch.setattr(track, "reply", lambda args: replies.append((args.card, args.text)) or 0)
+    monkeypatch.setattr(decisions, "execute", lambda rid, boot: executed.append(rid))
+    req = build()
+    decisions.update(req["id"], run={"kind": "full-access"})
+    got = question(run={"kind": "full-access"})
+    assert run(capsys, "decisions", "answer", req["id"], "--text", "Make a test")[0] == 0
+    assert replies == [("t_1", "Make a test")] and decisions.load(req["id"])["status"] == "open"
+
+    assert run(capsys, "decisions", "answer", req["id"], "--text", "Leave PR open")[0] == 0
+    assert run(capsys, "decisions", "answer", got["id"], "--text", "Use SQLite")[0] == 0
+    assert executed == [req["id"]]
+    assert decisions.load(req["id"])["answer"] == {"action": "nothing"}
+    assert decisions.load(got["id"])["answer"] == {"Which db?": "Use SQLite"}
+    assert replies == [("t_1", "Make a test")]
 
 
 def test_sweep_executes_an_answered_build(home):

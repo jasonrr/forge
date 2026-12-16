@@ -103,8 +103,14 @@ def create(kind, run_card, rid=None, **fields):
     for found in (path, root() / "archive" / f"{rid}.json"):
         if found.is_file():
             return json.loads(found.read_text())
+    if kind == "feedback" and "feedback" in fields and "delivery_binding" not in fields:
+        fields["delivery_binding"] = feedback_delivery(fields, bind_delivery(run_card))
+    elif kind == "build" and "send-back" in fields.get("actions", ()) and "delivery_target" not in fields:
+        fields["delivery_target"] = bind_delivery(run_card)
     req = {**fields, "id": rid, "kind": kind, "run_card": run_card, "status": status,
            "created_at": fields.get("created_at", now), "audit": [{"at": now, "step": status, "result": "created"}]}
+    if kind == "feedback" and status == "answered":
+        freeze_feedback(req)
     core.save_json(path, req)
     return req
 
@@ -141,7 +147,15 @@ def transition(rid, from_statuses, to, **fields):
         req = load(rid)
         if req["status"] not in from_statuses:
             return req, False
+        if to == "stale" and req["kind"] == "feedback":
+            phase = (req.get("delivery") or {}).get("phase")
+            if phase in ("waiting", "sending") and req["status"] in ("answered", "executing"):
+                phase = "uncertain" if phase == "sending" else "failed"
+                fields["delivery"] = delivery_outcome(req, phase, fields.get("outcome") or "The request ended.")
+                to = "failed"
         req.update(fields, status=to)
+        if to == "answered" and req["kind"] == "feedback":
+            freeze_feedback(req)
         req["audit"].append({"at": time.time(), "step": to, "result": fields.get("outcome") or ""})
         save(req)
         return req, True
@@ -167,6 +181,8 @@ def answer_part(rid, n, part, total, compose, by=None, reason=None):
         if done:
             req.update(answer=compose([partial[str(i)] for i in range(total)]), status="answered",
                        **({"answered_by": by} if by else {}))
+            if req["kind"] == "feedback":
+                freeze_feedback(req)
             req["audit"].append({"at": time.time(), "step": "answered", "result": ""})
         save(req)
         return req, "completed" if done else "accepted"
@@ -1098,6 +1114,7 @@ def recommend(args):
     fields = dict(run=run, head=args.head, base=run["base"], pr=args.pr, review=review,
                  summary=summary, feedback=feedback,
                  activation=activation, cycle=1 + sent, proposal=None, wait=None, actions=order,
+                 delivery_target=bind_delivery(args.run_card),
                  choices=[[labels[a] for a in order]], recommended=args.choice, advised_by=by,
                  hints=[f"• {labels[a]}: {hints[a]}" for a in order],
                  **asked("build", text, [{"label": labels[a], "description": ""} for a in order]),
@@ -1288,6 +1305,11 @@ def execute(rid, boot=""):
         req = load(rid)
         if req["status"] == "executing" and handing(req):
             back(req, f"Not merged: {caught}. A fresh card follows for your tap", fresh_request(req))
+        elif req["kind"] == "feedback":
+            if req["status"] == "executing":
+                end_delivery(req, "uncertain", "Delivery could not be confirmed")
+            elif req["status"] == "answered":
+                end_delivery(req, "failed", redact(str(caught)))
         else:
             fail(rid, caught)
 
@@ -1302,7 +1324,10 @@ def recover(req):
         core.log("decisions", f"recover {req['id']}: {caught}")
     except Exception as caught:  # noqa: BLE001
         core.log("decisions", f"recover {req['id']}: {caught!r}")
-        fail(req["id"], f"interrupted; {caught}")
+        if req["kind"] == "feedback":
+            end_delivery(req, "uncertain", "Delivery could not be confirmed")
+        else:
+            fail(req["id"], f"interrupted; {caught}")
 
 
 def amend(base, text):
@@ -1315,15 +1340,14 @@ def amend(base, text):
     return f"{base}\n\n{EXTRA}\n{text}" if base else text
 
 
-def make_feedback(req, text, failed=None, **extra):
+def make_feedback(req, text, **extra):
     """The confirmation of a send-back: the whole text it authorizes, shown once, word for word."""
     shown = (f"**Send this to the agent? · {progress.pr_name(req['pr'])} · {short(req['run'])}**\n\n{text}\n\n"
              "Typed words are added to it; start with replace: to send only yours.")
-    if failed:
-        shown = f"**{failed}.** " + ("Tapping Send again fails the same way. Start the agent again in its worktree and send it there, "
-                                     "or tap Don't send.\n\n" if "session is gone" in failed else "") + shown
+    target = req.get("delivery_target") if req.get("kind") == "build" else bind_delivery(req["run_card"])
+    delivery = feedback_delivery({**req, "feedback": text}, target)
     return create("feedback", req["run_card"], run=req["run"], head=req["head"], base=req["base"], pr=req["pr"],
-                  review=req.get("review"), cycle=req["cycle"], feedback=text, wait=req.get("wait"), proposal=None,
+                  review=req.get("review"), cycle=req["cycle"], feedback=text, wait=req.get("wait"), proposal=None, delivery_binding=delivery,
                   actions=["send", "cancel"], choices=[[SEND, DONT]],
                   questions=[{"text": shown, "header": "Feedback", "multi": False,
                               "options": [{"label": SEND, "description": ""}, {"label": DONT, "description": ""}]}],
@@ -1336,10 +1360,13 @@ def _execute(rid, boot):
 
     if req["status"] != "answered" or req["kind"] == "stop":
         return
-    stopping.check(req["run_card"])
     answer = req.get("answer") or {}
     action, text = answer.get("action"), answer.get("text")
     cancels = req["kind"] != "build" and text is None and action == "cancel"
+    if req["kind"] == "feedback" and not cancels:
+        _send(req, boot)
+        return
+    stopping.check(req["run_card"])
     if not cancels and states.standing(req["run_card"]) == "gone":  # the human archived the run: nothing here is undone by a tap
         fail(rid, "refused: the run was archived; nothing was merged or sent")
         return
@@ -1351,20 +1378,19 @@ def _execute(rid, boot):
             req, ok = transition(rid, ("answered",), "executing", executing_boot=boot,
                                  intent={"action": "send-back", "head": req["head"]})
             if ok:
-                _feedback_from_build(req, boot)
+                with run_lock(req["run_card"]):
+                    _feedback_from_build(req, boot)
         elif action == "merge":
             _merge(req, boot)
         else:
             fail(rid, f"unknown action {action!r}")
     elif cancels:
         transition(rid, ("answered",), "done", outcome="Not sent\nYou chose not to send it; Muster sent nothing.")
-    else:
-        _send(req, boot)
 
 
 def _feedback_from_build(req, boot=""):
     """The send-back of a build request: the feedback its card showed (with any typed words), sent at once through a
-    feedback request (`_send`: delivery evidence, a retry offered on failure). The card ends with that send's outcome.
+    feedback request (`_send` checks delivery evidence). The card ends with that send's outcome.
     Idempotent per build request: a recovery finds the feedback request, whose own recovery settles it."""
     answer, base = req["answer"], req.get("feedback")
     if skipped_pipeline(req["run_card"]):  # its card offers no send-back, but a typed reply reads as one
@@ -1411,9 +1437,8 @@ def _feedback_from_build(req, boot=""):
         outcome, result = fb.get("outcome") or "", result_of(fb)
     elif fb["status"] in TERMINAL:
         outcome = f"⚠️ Needs attention\n{fb.get('outcome')}"
-    else:  # a recovery: the send was interrupted, and its own recovery confirms it or offers a retry
-        outcome = ("⏳ Sending\nMuster was interrupted while sending your feedback. The run's status line shows when "
-                   "it arrives; if it can't be confirmed, a retry appears below.")
+    else:
+        return
     settled(req, ("executing",), "done", {**ended_as(result, outcome), "resolved": text}, "finished", ("recommended",))
 
 
@@ -1640,7 +1665,7 @@ def fresh_request(req, why=None, waits=None):
     release.WAIT_MAX still bounds the whole wait."""
     fields = {k: req[k] for k in (  # only what it has: no `hints` on a pre-#58 card
         "run", "head", "base", "pr", "review", "summary", "feedback", "activation", "cycle", "proposal", "wait",
-        "actions", "choices", "ask", "questions", "recommended", "advised_by", "hints", "release") if k in req}
+        "actions", "choices", "ask", "questions", "recommended", "advised_by", "hints", "release", "delivery_target") if k in req}
     by = (req.get("answer") or {}).get("by")
     rule = ({"state": "wait", "why": waits, **({"by": by} if by == "orchestrator" else {})} if waits else
             {"state": "ask", "why": why} if why else None)
@@ -1848,30 +1873,120 @@ def wire_text(req, run, text):
                          feedback=json.dumps(text + tail, ensure_ascii=True))
 
 
-def _retry(req, why):
-    """Fail a send and offer it again as a new feedback request (the `seen` check stops a double send)."""
-    if not [r for r in for_run_card(req["run_card"], "feedback") if r.get("retry_of") == req["id"]]:
-        make_feedback(req, req.get("resolved") or req["feedback"], origin=req.get("origin") or req["id"],
-                      retry_of=req["id"], failed=why, prompt_sha=(req.get("intent") or {}).get("prompt_sha"))
-    fail(req["id"], f"{why}; a retry is available below.")
+FRESH_DELIVERY = "Open the original session and obtain a fresh request for the current revision."
+INSPECT_DELIVERY = "Inspect the original session before sending anything again."
+
+
+def delivery_record(card):
+    """The exact tracked Full access session or the original role launch and its first prompt."""
+    from . import runs, stopping, track
+
+    run = run_of(card)
+    if run["kind"] != "full-access":
+        launch = runs.load(card)["launch"]
+        session = launcher.first_prompt_session(run["evidence_dir"], launch) if run.get("evidence_dir") else None
+        return launch, launch.get("identity"), session
+    found = []
+    for entry in track.delivery_sessions(card):
+        address = entry["address"]
+        mux = multiplexers.get(address["multiplexer"])
+        agent = mux.agent(address["pane"])
+        if not agent or not agent.get("name") or agent.get("agent") != entry.get("agent"):
+            continue
+        rec = {**address, "kind": entry["agent"], "name": agent["name"], "path": run["worktree"]}
+        identity = stopping.session_identity(rec)
+        if identity and (identity.get("session") == entry["session"] or (
+            entry.get("pid") and entry.get("started") and entry["pid"] == identity.get("pid")
+            and entry["started"] == identity.get("started") and track.alive(entry["pid"], entry["started"])
+        )):
+            found.append((rec, identity, entry["session"]))
+    return found[0] if len(found) == 1 else ({}, None, None)
+
+
+def delivery_target(rec, identity, session):
+    return {"session": session, "incarnation": identity, "pane": rec.get("pane"),
+            "multiplexer": rec.get("multiplexer"), "agent_kind": core.kind_of(rec) if rec else None}
+
+
+def bind_delivery(card):
+    try:
+        return delivery_target(*delivery_record(card))
+    except (OSError, TypeError, ValueError, KeyError, core.CommandError):
+        return delivery_target({}, None, None)
+
+
+def text_sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def feedback_delivery(req, target=None):
+    return {"phase": "waiting", "target": target or delivery_target({}, None, None),
+            "revision": {"kind": "feedback", "pr": req.get("pr"), "head": req.get("head"),
+                         "text_sha": text_sha(req.get("feedback") or "")},
+            "prompt_sha": None, "attempt_at": None, "reason": "Answer waiting for delivery", "action": ""}
+
+
+def freeze_feedback(req):
+    answer = req.get("answer") or {}
+    if answer.get("action") == "cancel" or "wire" in req:
+        return
+    delivery = req.get("delivery") or req.get("delivery_binding") or feedback_delivery(req)
+    try:
+        final = amend(req["feedback"], answer["text"]) if "text" in answer else req["feedback"]
+        wire = wire_text(req, req.get("run"), final)
+    except (ValueError, KeyError) as caught:
+        req["delivery"] = {**delivery, "reason": str(caught)}
+        return
+    req.update(resolved=final, wire=wire, delivery={**delivery, "prompt_sha": text_sha(wire)})
+
+
+def delivery_outcome(req, phase, reason):
+    action = {"uncertain": INSPECT_DELIVERY, "failed": FRESH_DELIVERY}.get(phase, "")
+    return {**(req.get("delivery") or feedback_delivery(req)), "phase": phase, "reason": reason, "action": action}
+
+
+def end_delivery(req, phase, reason):
+    return transition(req["id"], (req["status"],), "failed", outcome=reason,
+                      delivery=delivery_outcome(req, phase, reason))[1]
+
+
+def delivery_seen(req):
+    delivery = req.get("delivery") or {}
+    target = delivery.get("target") or {}
+    at, sha = delivery.get("attempt_at"), delivery.get("prompt_sha")
+    evidence = (req.get("run") or {}).get("evidence_dir")
+    return at and sha and evidence and target.get("session") and launcher.seen(evidence, sha, at, target["session"])
+
+
+def settle_delivery(req):
+    """Read back an admitted dispatch, including receipts that arrive after a restart."""
+    if delivery_seen(req):
+        return delivered(req, (req["status"],))
+    if req["status"] == "executing":
+        return end_delivery(req, "uncertain", "Delivery could not be confirmed")
+    return False
 
 
 def reconcile(req):
-    """Retire an `open` retry once the hook reports its original send arrived late: True if it did."""
-    sha, evidence = req.get("prompt_sha"), (req.get("run") or {}).get("evidence_dir")
-    if req.get("kind") != "feedback" or req.get("status") != "open" or not sha or not evidence:
-        return False
-    return launcher.seen(evidence, sha) and delivered(req, ("open",))
+    """Read archived uncertain feedback without making another dispatch."""
+    return (req.get("kind") == "feedback" and req.get("status") == "failed"
+            and (req.get("delivery") or {}).get("phase") == "uncertain" and settle_delivery(req))
 
 
 def delivered(req, froms):
     """The feedback request reached the agent: done (from froms), and the run's status message learns the revision is
     pending. On a run at recommended that is one move, recommended > revising, which ends the build request the send-back
     came from too. True when this call ended the request."""
+    from . import stopping
+
+    fields = {**ended_as("delivered"), "delivery": delivery_outcome(
+        req, "delivered", "The original session's prompt hook observed the answer.")}
+    if stopping.cancelled(req["run_card"]) or states.name_of(req["run_card"]) == "stopped":
+        return transition(req["id"], froms, "done", **fields)[1]
     ends, src = [], req.get("source")
     if src and (states.stored(req["run_card"]) or {}).get("name") == "recommended":
         ends = [[src, ["executing"], "done", {**ended_as("delivered"), "resolved": req.get("resolved")}]]
-    return settled(req, froms, "done", ended_as("delivered"), "revising", ("recommended", "finished"),  # finished > revising, deciding-merge > revising
+    return settled(req, froms, "done", fields, "revising", ("recommended", "finished"),
                    {"name": "revision", "at": time.time()}, ["touch"], ends=ends)
 
 
@@ -1904,47 +2019,134 @@ def type_prompt(rid, run, text, since=0):
             multiplexer.prompt(run["pane"], text)
         except core.CommandError as caught:  # not proof the prompt did not arrive: the hook's evidence decides
             core.log("decisions", f"{rid}: {multiplexer.NAME} prompt: {caught}")
+    return None if wait_for_prompt(evidence, sha, since) else "Delivery could not be confirmed"
+
+
+def wait_for_prompt(evidence, sha, since, session=None):
     end = time.monotonic() + SEEN_WAIT
-    while not launcher.seen(evidence, sha, since):
-        if time.monotonic() >= end:
-            return "Delivery could not be confirmed"
-        time.sleep(min(SEEN_POLL, max(end - time.monotonic(), 0)))
-    return None
+    while not launcher.seen(evidence, sha, since, session):
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            return False
+        time.sleep(min(SEEN_POLL, remaining))
+    return True
+
+
+def current_delivery(card, target):
+    from . import stopping
+
+    try:
+        rec, identity, session = delivery_record(card)
+        if delivery_target(rec, identity, session) != target:
+            return False
+        return stopping.same_session(rec, identity)
+    except (OSError, TypeError, ValueError, KeyError, core.CommandError):
+        return None
 
 
 def _send(req, boot):
-    rid = req["id"]
-    run = run_of(req["run_card"])
-    answer = req.get("answer") or {}
-    final = amend(req["feedback"], answer["text"]) if "text" in answer else req["feedback"]
-    wire = wire_text(req, run, final)
-    sha = hashlib.sha256(wire.encode()).hexdigest()
-    req, ok = transition(rid, ("answered",), "executing", executing_boot=boot, resolved=final,
-                         intent={"action": "send-back", "head": req["head"], "prompt_sha": sha})
-    if not ok:
-        return
-    if not run.get("evidence_dir"):
-        fail(rid, "this run predates delivery evidence; send it in the pane")
-        return
-    if run["kind"] == "adhoc":
-        from . import adhoc  # adhoc imports events, which imports decisions
+    from . import adhoc, stopping
 
-        adhoc.catch_up(req["run_card"])
-    why = type_prompt(rid, run, wire)
-    if why:
-        _retry(req, why)
-        return
-    delivered(req, ("executing",))
+    card, rid = req["run_card"], req["id"]
+    with run_lock(card):
+        req = load(rid)
+        if req["status"] != "answered":
+            return
+        delivery = req.get("delivery") or feedback_delivery(req)
+        target, revision = delivery["target"], delivery["revision"]
+        wire = req.get("wire")
+        if stopping.cancelled(card) or states.name_of(card) == "stopped":
+            end_delivery(req, "failed", "The run is stopping. The answer was cancelled.")
+            return
+        if states.standing(card) == "gone":
+            end_delivery(req, "failed", "The run was archived. The answer was cancelled.")
+            return
+        if not target.get("incarnation") or not target.get("session"):
+            end_delivery(req, "failed", "The original agent's session could not be verified.")
+            return
+        if not wire or text_sha(wire) != delivery["prompt_sha"]:
+            end_delivery(req, "failed", delivery["reason"] if not wire else "The saved answer changed.")
+            return
+        if revision != feedback_delivery(req)["revision"]:
+            end_delivery(req, "failed", "The saved feedback revision changed.")
+            return
+        if any((r["created_at"], r["id"]) > (req["created_at"], rid) and r.get("pr") == revision["pr"]
+               for r in for_run_card(card, "feedback")):
+            end_delivery(req, "failed", "A newer feedback request superseded this answer.")
+            return
+        run = req["run"]
+        if not run.get("evidence_dir"):
+            end_delivery(req, "failed", "This run has no delivery evidence.")
+            return
+        try:
+            _, why = refusal(run, revision["pr"], view(revision["pr"], PR_FIELDS), revision["head"])
+        except (OSError, ValueError, core.CommandError):
+            return
+        if why:
+            end_delivery(req, "failed", why)
+            return
+        current = current_delivery(card, target)
+        if current is False:
+            end_delivery(req, "failed", "The original agent's session is gone or was replaced.")
+        if current is not True:
+            return
+        mux, pane = multiplexers.of(target), target["incarnation"]["pane"]
+        try:
+            agent = mux.agent(pane)
+        except core.CommandError:
+            return
+        if agent is None:
+            end_delivery(req, "failed", "The original agent's session is gone.")
+            return
+        if agent.get("agent_status") not in multiplexers.READY:
+            return
+        if run["kind"] == "adhoc":
+            adhoc.catch_up(card)
+        with stopping.locked(card):
+            if stopping.cancelled(card):
+                end_delivery(req, "failed", "The run is stopping. The answer was cancelled.")
+                return
+            current = current_delivery(card, target)
+            if current is False:
+                end_delivery(req, "failed", "The original agent's session is gone or was replaced.")
+            if current is not True:
+                return
+            req, ok = transition(rid, ("answered",), "executing", executing_boot=boot,
+                                 delivery={**delivery, "phase": "sending", "attempt_at": time.time(),
+                                           "reason": "Sending the answer to the original session"})
+        if not ok:
+            return
+        try:
+            mux.prompt(pane, wire)
+        except multiplexers.Blocked:
+            end_delivery(req, "failed", "A dialog blocked delivery before the answer was sent.")
+            return
+        except Exception as caught:  # noqa: BLE001 - a transport exception leaves the dispatch ambiguous
+            core.log("decisions", f"{rid}: {mux.NAME} prompt: {caught}")
+        if wait_for_prompt(run["evidence_dir"], delivery["prompt_sha"], req["delivery"]["attempt_at"], target["session"]):
+            delivered(req, ("executing",))
+        else:
+            end_delivery(req, "uncertain", "Delivery could not be confirmed")
+
 
 
 def _recover(req):
     from . import stopping
 
+    if req["kind"] == "feedback":
+        with run_lock(req["run_card"]):
+            latest = load(req["id"])
+            if latest["status"] == "executing":
+                settle_delivery(latest)
+        return
     if stopping.cancelled(req["run_card"]):
         return
     rid, answer = req["id"], req.get("answer") or {}
     if req["kind"] == "build" and ("text" in answer or answer.get("action") == "send-back"):
-        _feedback_from_build(req)
+        with run_lock(req["run_card"]):
+            latest = load(rid)
+            if latest["status"] == "executing":
+                _feedback_from_build(latest)
     elif req["kind"] == "build":
         by_rule = answer.get("by") in BY_ITSELF
         try:
@@ -1979,11 +2181,4 @@ def _recover(req):
             return
         not_merged(req, "interrupted; not merged")  # the move merging > finished, as the unreadable path makes it
     else:
-        sha = (req.get("intent") or {}).get("prompt_sha")
-        evidence = run_of(req["run_card"]).get("evidence_dir")
-        if not sha or not evidence:
-            fail(rid, "interrupted; cannot confirm delivery")
-        elif launcher.seen(evidence, sha):
-            delivered(req, ("executing",))
-        else:
-            _retry(req, "Interrupted: delivery could not be confirmed")
+        fail(rid, "interrupted; cannot confirm delivery")

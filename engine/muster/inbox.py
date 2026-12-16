@@ -249,11 +249,21 @@ def sweep():
                     req = decisions.load(rid)
                 if kind in ("build", "feedback") and req["status"] == "answered":
                     decisions.execute(rid, f"cli:{os.getpid()}")
-                elif kind in ("build", "feedback") and req["status"] == "executing" and not running(req.get("executing_boot", "")):
+                elif kind in ("build", "feedback") and req["status"] == "executing" and (
+                    kind == "feedback" or not running(req.get("executing_boot", "")) or kind == "build" and any(
+                        fb.get("source") == rid and fb["status"] in decisions.TERMINAL
+                        for fb in decisions.for_run_card(req["run_card"], "feedback")
+                    )
+                ):
                     # ponytail: a cli:<pid> whose pid was reused after a reboot stays executing; add a start-time check if seen
                     decisions.recover(req)
             except Exception as caught:  # noqa: BLE001 - one poisoned request must not stop the others
                 core.log("decisions", f"sweep {rid}: {caught!r}")
+        for req in decisions.read_all(True):
+            try:
+                decisions.reconcile(req)
+            except Exception as caught:  # noqa: BLE001 - unreadable evidence can be read again next time
+                core.log("decisions", f"reconcile {req['id']}: {caught!r}")
         for req in decisions.open_requests():
             try:
                 # ponytail: one gh call per open build per flush; throttle it if rate limits bite
@@ -317,7 +327,7 @@ def answer(args):
         if stop and any(decisions.shape(req, n, value)[0] == stop["label"] for n, value in zip(keep, got)):
             print(f"Not now: {stop['why']}")  # the same words the request shows; nothing ran and it stays open
             return 1
-        if req["status"] == "open" and (why := stale(req)):
+        if kind != "feedback" and req["status"] == "open" and (why := stale(req)):
             print(why)
             return 1
         named = any(decisions.shape(req, n, value)[1] is not None for n, value in zip(keep, got))  # a label is that choice, as in Home
@@ -328,7 +338,7 @@ def answer(args):
             # A Full access run has no pane of the engine's and takes no send-back: a note on an open request that names
             # no choice is a Reply, typed into the agent's terminal (track.reply), and the Merge request stays as it is.
             return track.reply(argparse.Namespace(card=req["run_card"], text=args.text))
-    if req["status"] == "open" and (why := stale(req)):
+    if kind != "feedback" and req["status"] == "open" and (why := stale(req)):
         print(why)
         return 1
     with stopping.locked(card):

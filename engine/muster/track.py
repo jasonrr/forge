@@ -34,6 +34,12 @@ def sessions(card):
     return found
 
 
+def delivery_sessions(card):
+    """Sessions that have reported a provider ID and still own a transport address."""
+    return [s for s in sessions(card) if s.get("session") and not s.get("gone") and not s.get("ended")
+            and isinstance(s.get("address"), dict)]
+
+
 QUIET = 900
 IDLE = 86400
 # the first seven are a merged pull request's, by its change in the release record (released); ("merged", "cleanup") is also
@@ -481,6 +487,15 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         if at < saved["at"]:
             return 0
         saved["at"] = at
+        if isinstance(payload.get("session_id"), str) and payload["session_id"] not in ("", "unknown"):
+            saved["session"] = payload["session_id"]
+            if event == "session-end":
+                saved["ended"] = True
+            elif event == "prompt" and isinstance(payload.get("prompt"), str):
+                from . import launcher
+
+                saved["ended"] = False
+                launcher.prompt_seen(runs.run_dir(link["card"]), payload, at=at)
         saved["agent"] = payload.get("agent") or saved["agent"]
         saved["address"] = payload.get("address") or saved["address"]
         if isinstance(payload.get("pid"), int) and not isinstance(payload["pid"], bool):
