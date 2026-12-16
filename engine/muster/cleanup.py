@@ -942,6 +942,7 @@ def vanished(run_card, link):
     states.standing), its worktree is gone from herdr's listing and from disk (judged by path, never by a workspace id
     herdr may reuse), no pull request from its branch is open, and nothing still owns it."""
     standing = states.standing(run_card)
+    # A revising run stands ended too. Right here: its worktree is gone, so its agent has nothing left to revise.
     if not runs.ended(run_card, standing):
         raise NotReady(f"run {run_card} has not ended")
     if any(w.get("path") == link["worktree"] for w in listed(link["clone"], multiplexers.configured())) or os.path.lexists(link["worktree"]):
@@ -1018,7 +1019,7 @@ def resolve(dry):
             if progress.resolved_at(run_card) or retirement_complete(run_card):
                 continue  # recorded already, or retired: nothing left to resolve
             if states.standing(run_card) != "ended":
-                continue  # active, blocked, gone, or no Sandboxed run with a stored state
+                continue  # active, blocked, gone, or no Sandboxed run with a stored state. A revising run stands ended: its merge is the move revising > merged.
             verified = progress.reviewed_pr(run_card)
             if verified is None:
                 continue  # no pull request this run verified: nothing of its own can have merged, no GitHub call

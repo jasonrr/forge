@@ -95,7 +95,7 @@ def reviews():
         if due:  # a cycle: the commit is reviewed once more, so only that cycle's request covers it
             if not any(r.get("head") == due["head"] and due.get("cycle") in (None, r.get("cycle")) for r in mine):
                 found.append(with_run({"kind": "build", "run_card": led, "head": due["head"], "card": led}))
-        elif standing == "ended" and not mine:  # an ended run no build request covers yet
+        elif standing == "ended" and not mine and not states.revising(led):  # an ended run no build request covers yet; a revision's review is due when it ends (revising > finished)
             found.append(with_run({"kind": "build", "run_card": led, "card": led}))
     for name, kind in ((intake.NEEDED, "design-needed"), (intake.START_NEEDED, "start-needed")):
         for file in sorted(core.intake_dir().glob(f"*/{name}")):  # no card stands for these rows: the record is the row
