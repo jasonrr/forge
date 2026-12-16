@@ -210,6 +210,11 @@ def shape(t):
             "reason": ": ".join(str(status[k]) for k in ("kind", "msg") if status.get(k)) or None}
 
 
+def press(pane_id, key):
+    """Press one named key (y, esc) in a terminal: `hc keys`. Unlike send it pastes nothing and presses no Enter."""
+    core.run(["hc", "keys", pane_id, key, "--json"], timeout=10)
+
+
 def screen(pane_id):
     """What a terminal shows now, with no history above it, as text (pipeline.lost reads it)."""
     return core.run(["hc", "read", pane_id], timeout=10)
