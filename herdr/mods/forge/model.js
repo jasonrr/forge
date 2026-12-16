@@ -213,7 +213,7 @@ export function runs(status, backend) {
   const qs = list(status.requests).filter((q) => q && str(q.id) && (str(q.run_card) || q.kind === "cleanup")).map((q) => ({ // a cleanup request may name no run
     backend, id: q.id, kind: q.kind, run_card: q.run_card, // run_card: the run's card. `card` is a permission's {command, why}, not an id
     questions: list(q.questions).map((x) => ({ text: String(x?.text ?? ""), multi: !!x?.multi, hints: list(x.options).map((o) => String(o?.description ?? "")) })),
-    choices: list(q.choices), actions: q.actions ?? null, recommended: q.recommended ?? null, card: q.card ?? null, tool: q.tool?.name ?? null, note: q.note ?? null,
+    choices: list(q.choices), actions: q.actions ?? null, recommended: q.recommended ?? null, card: q.card ?? null, unready: q.unready && typeof q.unready === "object" && str(q.unready.label) ? { label: str(q.unready.label), why: str(q.unready.why) ?? "", stuck: !!q.unready.stuck } : null, tool: q.tool?.name ?? null, note: q.note ?? null,
     checks: str(q.checks?.result), // what GitHub's checks said at the engine's last reading: "passed", "running", or why not. Its time is left out: it changes with each reading
     release: q.release && typeof q.release === "object" ? { ask: str(q.release.ask), branch: str(q.release.branch), changes: list(q.release.changes) } : null,
     repo: str(q.run?.repo), // the repository of the request's run ("owner/name"): a cleanup request's row names it
@@ -302,6 +302,7 @@ export const isMerge = (req, j) => req.kind === "build" && req.actions?.[j] === 
 
 // The one line Home asks before an answer that cannot be taken back, or null. A merge into a branch that deploys says so (phase 4's line said
 // "Nothing is deployed" for every merge). run: the request's run, for its base branch.
+export const notNow = (q) => `Not now: ${q.unready.why}`; // the engine's own refusal words (inbox.answer)
 export function confirmOf(req, j, run) {
   const label = req.choices?.[0]?.[j], r = req.release;
   if (isMerge(req, j)) return `Merge now, as it stands? ${!r?.branch ? "Nothing is deployed." : r.branch === run?.base ? `${r.branch} deploys: the deploy starts.` : `Nothing is deployed until it is released to ${r.branch}.`}`;

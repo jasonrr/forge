@@ -37,7 +37,7 @@ body:has(#loading) .rf svg{animation:spin .9s linear infinite}
 main{display:flex;flex-direction:column;gap:2px;padding:0 12px 12px}
 form{display:inline-flex;align-items:center;gap:6px;margin:0}
 button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 10px;flex:none;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--fg);font:500 12px system-ui,-apple-system,sans-serif;white-space:nowrap;text-decoration:none;cursor:pointer}
-button:hover,.btn:hover{background:var(--hover)}.icon{width:28px;padding:0}
+button:hover,.btn:hover{background:var(--hover)}button:disabled{opacity:.5;pointer-events:none}.icon{width:28px;padding:0}
 .primary,.rec{background:var(--primary);color:var(--primary-fg)}.primary:hover,.rec:hover{background:var(--primary);opacity:.9}
 .outline{border-color:var(--input)}.secondary,.bl .btn{background:var(--raised)}.danger{background:var(--blocked);color:var(--bg)}.danger:hover{background:var(--blocked);opacity:.9}
 .menu{position:relative}.menu summary{list-style:none}.menu summary::-webkit-details-marker{display:none}.menu summary span{display:none}
@@ -152,7 +152,7 @@ export function requestBlock(q, repo = "") {
     const x = q.questions[0];
     main = `<div class="q">${esc(x.text)}</div>${form((q.choices[0] ?? []).map((label, j) => {
       const rec = q.recommended && q.actions?.[j] === q.recommended, hint = x.hints?.[j];
-      return `<button class="${rec ? "rec" : "outline"}" name="pick" value="${esc(label)}"${hint ? ` title="${esc(hint)}"` : ""}>${esc(label)}</button>`;
+      return `<button class="${rec ? "rec" : "outline"}" name="pick" value="${esc(label)}"${hint ? ` title="${esc(hint)}"` : ""}${q.unready?.label === label ? " disabled" : ""}>${esc(label)}</button>`;
     }).join(""))}${(q.choices[0] ?? []).map((label, j) => x.hints?.[j] ? `<p class="hints"><b>${esc(label)}</b>: ${esc(x.hints[j])}</p>` : "").join("")}`;
   } else {
     main = form(`<div class="qs">${q.questions.map((x, i) => `<fieldset class="qb"><legend class="q">${esc(x.text)}</legend>${(q.choices[i] ?? []).map((label, j) => `<label class="opt"><input type="${x.multi ? "checkbox" : "radio"}" name="q${i}" value="${esc(label)}"><span>${esc(label)}${x.hints?.[j] ? `<small class="hint">${esc(x.hints[j])}</small>` : ""}</span></label>`).join("")}</fieldset>`).join("")}<div class="line"><span class="grow"></span><button class="primary">Answer</button></div></div>`);

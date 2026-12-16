@@ -23,6 +23,13 @@ test("requestBlock draws a recommended button and a note form", () => {
   assert.ok(h.includes("Send note"));
 });
 
+test("requestBlock draws the unready choice disabled and the others live", () => {
+  const { req } = setup();
+  const h = requestBlock({ ...req, choices: [["Merge", "Leave it"]], actions: ["merge", "nothing"], unready: { label: "Merge", why: "its checks still run", stuck: false } });
+  assert.match(h, /value="Merge"[^>]* disabled>/);
+  assert.doesNotMatch(h, /value="Leave it"[^>]* disabled>/);
+});
+
 test("GET / draws the request escaped, with its form", async () => {
   const { app } = setup();
   const b = (await app(rq())).body;
