@@ -420,6 +420,7 @@ RULE_LINES = {"merge": "**By itself:** this repo's merge rule holds. It is merge
 SUMMARY_MAX = 900  # characters: the card shows this summary whole; the full review is attached as a Markdown file
 PR_FIELDS = "url,state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository"  # what refusal checks
 CHECK_FIELDS = "mergeStateStatus,statusCheckRollup"  # what release.checks reads
+CHECKS_SOON = 60  # s: a reading that is not green (verdict "wait" or "no") is read again after this, so a button is not grey long after the checks passed
 CHECKS_OLD = 180  # s: a reading (or a failed try) older than this is read again when status is asked
 CHECKS_WAIT = 8  # s one read of GitHub may take when status is asked: Home gives muster status 20 s in all
 CHECKS_MOST = 1  # reads of GitHub that one muster status may make: CHECKS_WAIT s each, under Home's 20 s
@@ -573,6 +574,87 @@ def lead(choice, by):
 def advised_by(req):
     """Who recommended the build request (recommend saves it), or None."""
     return req.get("advised_by")
+
+
+STUCK_STATE = {"DIRTY": "it conflicts with {base}", "BEHIND": "it is behind {base}"}  # GitHub's merge states no wait clears
+
+
+def unready(req, now=None):
+    """Why a tap on the request's acting choice cannot work now, as {"label": that choice, "why": one line, "stuck":
+    True when nothing but a person or an agent changes it}, else None. Saved readings only: no call to GitHub. It names
+    what decisions._merge refuses (MERGEABLE; for a Full access run also the checks verdict and an agent at work) and,
+    for a Release request, what release.tested refuses (no passed CI run on its commit), so a
+    surface draws that button disabled and inbox.answer refuses it with the same words."""
+    now = time.time() if now is None else now
+    actions = req.get("actions") or []
+    rel = req.get("release") or {}
+    if req.get("kind") == "question" and rel.get("ask") in ("release", "waiting"):
+        from . import release  # lazy: release imports this module
+
+        got = release.ci_of(req)
+        if got is None or got["kind"] == "passed":  # no reading: the pass that made the request reads CI right after it (release.ci_read)
+            return None
+        stuck = got["kind"] == "failed" or (got["kind"] == "none" and now - got["since"] > release.RUN_GRACE)
+        return {"label": release.NOW, "why": got["why"], "stuck": stuck}
+    if req.get("kind") != "build" or "merge" not in actions or (req.get("rule") or {}).get("state") == "wait":
+        return None
+    label = ((req.get("choices") or [[]])[0] + [None] * len(actions))[actions.index("merge")]
+    run = req.get("run") or {}
+    own, base = run.get("kind") == "full-access", run.get("base") or req.get("base") or "its base branch"
+
+    def no(why, stuck):
+        return {"label": label, "why": why, "stuck": stuck}
+
+    if own:
+        from . import track  # lazy: track imports this module lazily too
+
+        if track.busy(req["run_card"], now):
+            return no("the agent works on it", False)
+    got = checks_file(req)
+    read = bool(req.get("head")) and got.get("head") == req.get("head") and bool(got.get("verdict"))
+    state = got.get("state") if read else None
+    if own and read and got.get("failed"):
+        return no(f"the check {got['failed']} did not pass", True)
+    if state in STUCK_STATE:
+        return no(STUCK_STATE[state].format(base=base), True)
+    if state == "BLOCKED":
+        return (no("its checks still run", False) if got.get("waiting")
+                else no("GitHub blocks the merge: a required check or review is missing", True))
+    if state not in (None, "UNKNOWN", "DRAFT", *MERGEABLE):
+        return no(f"GitHub's merge state is {state}", True)
+    if own and not read:
+        return no("its checks are not read yet", False)
+    if own and got["verdict"] == "wait" and got.get("waiting") is False and state != "UNKNOWN":
+        return no(f"GitHub's merge state is {state}", True)  # nothing runs and nothing failed (UNSTABLE): no wait clears it
+    if own and got["verdict"] != "green":
+        return no("its checks still run" if got["verdict"] == "wait" else got.get("result") or "its checks did not pass",
+                  got["verdict"] == "no")
+    return None
+
+
+def unready_text(req, text, stop):
+    """The question text a person is shown while the request is unready (stop: unready()'s answer)."""
+    rel = req.get("release")
+    if rel:
+        ask, cannot = f"Release it to {rel.get('branch')} now?", f"It cannot be released yet: {stop['why']}."
+        return text.replace(ask, cannot, 1) if ask in text else f"**{cannot}**\n\n{text}"
+    name = progress.pr_name(req["pr"])
+    if (req.get("run") or {}).get("kind") == "full-access":  # its text is one sentence (track.ask_merge): say the other one
+        if stop["stuck"]:
+            return f"The agent stopped, and {name} cannot merge: {stop['why']}. What should it do?"
+        return f"{name} is not ready to merge: {stop['why']}."
+    return f"**Not ready to merge:** {stop['why']}.\n\n{text}"
+
+
+def presented(req, now=None):
+    """The request as every surface is shown it: advised(), the key `unready` (unready()'s answer), and, while it is
+    unready, no recommended button and a first question text that says why. A copy: the saved request keeps its text."""
+    out, stop = advised(req), unready(req, now)
+    if not stop:
+        return {**out, "unready": None}
+    questions = [{**q, "text": unready_text(req, q["text"], stop)} if n == 0 else q
+                 for n, q in enumerate(out.get("questions") or [])]
+    return {**out, "unready": stop, "recommended": None, "questions": questions}
 
 
 # -- the one-time steps: facts that older records kept only in words become fields. Issue #585 deletes them: carry_facts,
@@ -811,7 +893,8 @@ def reading(req, pr, now=None):
     verdict, why = release.checks(pr)
     failed = release.rollup(pr)[1] if verdict == "no" else []
     got = {"head": req["head"], "result": {"green": "passed", "wait": "running"}.get(verdict, why), "verdict": verdict,
-           "failed": failed[0] if failed else None, "at": now, "tried": now}
+           "failed": failed[0] if failed else None, "at": now, "tried": now,
+           "state": pr.get("mergeStateStatus"), "waiting": bool(release.rollup(pr)[0])}
     core.save_json(checks_path(req), got)
     return checks_of(req)
 
@@ -822,7 +905,8 @@ def read_checks(req, now=None):
     CHECKS_OLD. reading: the new one, the old one when GitHub cannot be read, or None. asked: GitHub was asked."""
     now = time.time() if now is None else now
     have, saved = checks_of(req), checks_file(req)
-    fresh = saved.get("head") == req.get("head") and now - max(saved.get("at", 0), saved.get("tried", 0)) < CHECKS_OLD
+    fresh = saved.get("head") == req.get("head") and now - max(saved.get("at", 0), saved.get("tried", 0)) < (
+        CHECKS_SOON if saved.get("verdict") in ("wait", "no") or saved.get("state") not in (None, "UNKNOWN", "DRAFT", *MERGEABLE) else CHECKS_OLD)
     if not ASK_GITHUB or fresh or req.get("kind") != "build" or not req.get("head") or not req.get("pr"):
         return have, False
     try:
@@ -1409,6 +1493,11 @@ def _merge(req, boot):
         stop(why, code=code)
         return
     if own:  # a Full access run merges only on passed checks
+        from . import track  # lazy: track imports this module lazily too
+
+        if track.busy(req["run_card"], time.time()):
+            stop("the agent works on it", refused=True)
+            return
         got = reading(req, pr)
         verdict = verdict_of(req)[0] if got else None
         if verdict != "green":

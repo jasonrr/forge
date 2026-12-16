@@ -2,7 +2,7 @@
 // Each action does the whole thing: its checks, the command, the printed line, the read of the engine after. Each gives exactly one of
 // { done: { text, bad } } (it ran: the line to show), { confirm: { text, token, label, again } } (ask first, then send token back as confirmed) and
 // { refused: text } (nothing ran). A Home gives the input and draws the result. It runs none of these commands by itself.
-import { musterCmd, answerArgv, answeredLine, replyArgv, archiveArgv, archivable, retryable, retryArgv, RETRY, asks, confirmOf, isMerge, RELEASE_CODE, rowAction, pausable } from "./model.js";
+import { musterCmd, answerArgv, answeredLine, replyArgv, archiveArgv, archivable, retryable, retryArgv, RETRY, asks, confirmOf, notNow, isMerge, RELEASE_CODE, rowAction, pausable } from "./model.js";
 
 // The line an engine command printed, as Home shows it. what: "answer" or "reply".
 const printed = (r, what) => ({ text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the ${what} command exited ${r.code}`, bad: r.code !== 0 });
@@ -34,6 +34,7 @@ export const engineActions = (A) => ({
       const m = this.musterOf(on), q = (m?.requests ?? []).find((x) => x.id === id);
       if (!q) return { refused: "That request is gone: it was answered or it ended." };
       if (typeof input === "function") input = input(q);
+      if (q.unready && [...(input.picks ?? []).flat(), input.text?.trim()].includes(q.unready.label)) return { refused: notNow(q) };
       if (q.release && input.text != null) return { refused: "A release request takes a choice, not a note." }; // a note equal to a choice's label counts as that choice and skips the confirm and the code
       if (input.picks) {
         if (input.picks.some((p, i) => [p ?? []].flat().some((v) => !(q.choices[i] ?? []).includes(v)))) return { refused: "That choice is not one of this request's." };

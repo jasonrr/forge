@@ -104,7 +104,7 @@ def says(cid, name, row_actor, facts):
 
     waits = progress.needs(decisions.open_requests()).get(cid, [])
     actor = progress.who_acts((name, row_actor, None, facts, 0.0), waits, cid)
-    assert actor in ("human", "agent", "session", "coordinator", "engine", "cleanup", None), actor
+    assert actor in ("human", "agent", "session", "coordinator", "engine", "cleanup", "nobody", None), actor
     why = states.why(name, actor)
     assert isinstance(why, str) and why, (name, actor)
     got = (name, row_actor, None, facts, 0.0)

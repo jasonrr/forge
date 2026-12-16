@@ -217,6 +217,10 @@ _Avoid_: ship, publish
 The request that asks a person whether to release merged changes.
 _Avoid_: Release card
 
+**Unready request**:
+An open request whose acting choice (Merge, Release now) cannot work now. The engine says so in its `unready` key, with the reason; a surface draws that button disabled.
+_Avoid_: blocked request (blocked is how a run stands), disabled request.
+
 **Release code**:
 The code a person types before a Release on web Home.
 
