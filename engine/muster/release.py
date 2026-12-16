@@ -5,6 +5,7 @@ and acts with the human's own gh login (decisions.human_gh_env). In a repo with 
 import contextlib
 import fcntl
 import json
+import math
 import os
 import shlex
 import time
@@ -756,9 +757,23 @@ def tested(repo, base, sha):
 CI_AGAIN = 60  # s between two reads of CI for the commit of an open release request
 
 
+def ci_time(value):
+    """A saved CI timestamp, or None when the record has no usable one."""
+    if type(value) is int or isinstance(value, float) and math.isfinite(value):
+        return value
+    return None
+
+
+def ci_since(reading, now):
+    for field in ("since", "at"):
+        if (stamp := ci_time(reading.get(field))) is not None:
+            return stamp
+    return now
+
+
 def ci_read(repo, rec):
     """Save, on the release record, what CI says of the commit of each open release request: rec["ci"] = {sha: {"kind":
-    passed, runs, none, unread or failed, "why": tested()'s words or None, "since": when this kind was first read, "at":
+    passed, runs, none, unread or failed, "why": tested()'s words or None, "since": when CI began waiting or passed, "at":
     when it was last read}}. decisions.unready reads it, so a surface that lists requests asks GitHub nothing. At most
     one `gh run list` per request in CI_AGAIN, and none once its commit passed."""
     shas = {c["sha"] for c in rec["changes"] if c["state"] == "asked" and c["request"]}
@@ -766,9 +781,10 @@ def ci_read(repo, rec):
         shas.add(standing_sha)
     old, now, new = rec.get("ci") or {}, time.time(), {}
     for sha in sorted(shas):
-        had = old.get(sha)
-        if had and (had["kind"] == "passed" or now - had["at"] < CI_AGAIN):
-            new[sha] = had  # a passed commit stays passed; any other is asked about once in CI_AGAIN
+        had = old.get(sha) or {}
+        at, since = ci_time(had.get("at")), ci_since(had, now)
+        if had.get("kind") == "passed" or at is not None and at > now - CI_AGAIN:
+            new[sha] = {**had, "since": since}  # a passed commit stays passed; any other is asked about once in CI_AGAIN
             continue
         try:
             tested(repo, rec["base"], sha)
@@ -781,8 +797,7 @@ def ci_read(repo, rec):
             kind, why = "runs", str(caught)
         except Refused as caught:
             kind, why = "failed", str(caught)
-        since = had["since"] if had and had["kind"] == kind else now
-        new[sha] = {"kind": kind, "why": why, "since": since, "at": now}
+        new[sha] = {"kind": kind, "why": why, "since": now if kind == "passed" else since, "at": now}
     if new != old:
         rec["ci"] = new
         save(rec)

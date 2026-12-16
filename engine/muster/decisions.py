@@ -581,7 +581,7 @@ STUCK_STATE = {"DIRTY": "it conflicts with {base}", "BEHIND": "it is behind {bas
 
 def unready(req, now=None):
     """Why a tap on the request's acting choice cannot work now, as {"label": that choice, "why": one line, "stuck":
-    True when nothing but a person or an agent changes it}, else None. Saved readings only: no call to GitHub. It names
+    True when a person or agent should intervene}, else None. Saved readings only: no call to GitHub. It names
     what decisions._merge refuses (MERGEABLE; for a Full access run also the checks verdict and an agent at work) and,
     for a Release request, what release.tested refuses (no passed CI run on its commit), so a
     surface draws that button disabled and inbox.answer refuses it with the same words."""
@@ -594,7 +594,8 @@ def unready(req, now=None):
         got = release.ci_of(req)
         if got is None or got["kind"] == "passed":  # no reading: the pass that made the request reads CI right after it (release.ci_read)
             return None
-        stuck = got["kind"] == "failed" or (got["kind"] == "none" and now - got["since"] > release.RUN_GRACE)
+        limit = release.DEPLOY_WAIT if got["kind"] == "runs" else release.RUN_GRACE
+        stuck = got["kind"] == "failed" or release.ci_since(got, now) <= now - limit
         return {"label": release.NOW, "why": got["why"], "stuck": stuck}
     if req.get("kind") != "build" or "merge" not in actions or (req.get("rule") or {}).get("state") == "wait":
         return None

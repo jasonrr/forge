@@ -1217,6 +1217,82 @@ def test_a_release_request_whose_ci_failed_or_never_ran_is_stuck(shipped, monkey
     assert listed(rid)["unready"]["stuck"] is True and "no CI run tested c7" in listed(rid)["unready"]["why"]
 
 
+@pytest.mark.parametrize("kind,limit", [("none", release.RUN_GRACE), ("unread", release.RUN_GRACE),
+                                        ("runs", release.DEPLOY_WAIT)])
+def test_an_unfinished_ci_read_becomes_stuck_at_its_limit_and_recovers(shipped, monkeypatch, kind, limit):
+    start = time.time()
+    clock = [start]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    shipped.untested = {"c7"} if kind == "none" else set()
+    shipped.ci_error = "gh run list: exit 1\nHTTP 403" if kind == "unread" else None
+    shipped.ci["c7"] = [deploy_run("in_progress", "")]
+    rid = merged_and_asked(shipped, "t_1", 7)
+    req = decisions.load(rid)
+    got = release.ci_of(req)
+    pending = {"label": release.NOW, "why": got["why"], "stuck": False}
+    assert got["kind"] == kind and got["since"] == start
+    assert decisions.unready(req, start + limit - 1) == pending
+    clock[0] += limit
+    assert listed(rid)["unready"] == {**pending, "stuck": True}
+    assert decisions.load(rid)["status"] == "open"
+    shipped.untested.clear()
+    shipped.ci_error = None
+    del shipped.ci["c7"]
+    release.releases()
+    assert listed(rid)["unready"] is None and release.ci_of(req)["since"] == clock[0]
+
+
+def test_ci_wait_age_survives_changes_in_the_non_passing_reading(shipped, monkeypatch):
+    start = time.time()
+    clock = [start]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    shipped.untested.add("c7")
+    rid = merged_and_asked(shipped, "t_1", 7)
+    req = decisions.load(rid)
+    clock[0] += release.RUN_GRACE
+    shipped.ci_error = "gh run list: exit 1\nHTTP 403"
+    release.releases()
+    assert release.ci_of(req)["since"] == start
+    assert listed(rid)["unready"]["stuck"] is True
+
+    clock[0] = start + release.DEPLOY_WAIT
+    shipped.ci_error = None
+    shipped.untested.clear()
+    shipped.ci["c7"] = [deploy_run("in_progress", "")]
+    release.releases()
+    assert release.ci_of(req)["since"] == start
+    assert listed(rid)["unready"]["stuck"] is True
+
+    shipped.ci["c9"] = [deploy_run("in_progress", "")]
+    newer = merged_and_asked(shipped, "t_2", 9)
+    assert release.ci_of(decisions.load(newer))["since"] == clock[0]
+    assert listed(newer)["unready"]["stuck"] is False
+
+
+@pytest.mark.parametrize("legacy_since,legacy_at,elapsed", [(None, 1, 1), ("bad", 1, 1), (float("inf"), 1, 1),
+                                                         (True, "bad", 0), (None, None, 0)])
+def test_ci_read_persists_a_legacy_wait_start(shipped, monkeypatch, legacy_since, legacy_at, elapsed):
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+    shipped.untested.add("c7")
+    rid = merged_and_asked(shipped, "t_1", 7)
+    req = decisions.load(rid)
+    rec = release.load("o/r")
+    reading = rec["ci"]["c7"]
+    if legacy_since is None:
+        del reading["since"]
+    else:
+        reading["since"] = legacy_since
+    if legacy_at is None:
+        del reading["at"]
+    else:
+        reading["at"] = now - legacy_at if isinstance(legacy_at, int) else legacy_at
+    release.save(rec)
+    assert listed(rid)["unready"]["stuck"] is False
+    release.ci_read("o/r", rec)
+    assert release.ci_of(req)["since"] == now - elapsed
+
+
 def test_release_now_is_refused_at_once_while_ci_still_runs(shipped):
     rid = merged_and_asked(shipped, "t_1", 7)
     shipped.ci["c7"] = [deploy_run("in_progress", "")]
