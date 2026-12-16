@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keep, holdReload, refreshPlan, matches, startLabel, TOAST_KEY } from "./home.js";
+import { keep, holdReload, refreshPlan, matches, startLabel, homeKey, TOAST_KEY } from "./home.js";
 
 const t = (title, sticky = true, text = "") => ({ tone: "stop", title, text, sticky, key: title + text });
 
@@ -40,4 +40,22 @@ test("startLabel names the issue", () => {
   assert.equal(startLabel("614"), "Start on #614");
   assert.equal(startLabel(null), "Start");
   assert.equal(startLabel(undefined), "Start");
+});
+
+test("homeKey: moves, acts, and keys that are not Home's", () => {
+  const rows = [{ key: "a", lane: "needs" }, { key: "b", lane: "flight" }, { key: "c", lane: "done" }];
+  const k = (key, cur, o) => homeKey(key, rows, cur, o);
+  for (const [key, cur, to] of [["j", "a", "b"], ["ArrowDown", "a", "b"], ["k", "b", "a"], ["ArrowUp", "b", "a"], ["k", "a", "a"], ["j", "c", "c"], ["Home", "c", "a"], ["End", "a", "c"], ["j", "zz", "b"]]) assert.deepEqual(k(key, cur), { cur: to }, key + " from " + cur);
+  assert.deepEqual(k("Enter", "a"), { act: "run" });
+  assert.deepEqual(k("Enter", "c"), {});
+  assert.deepEqual(k("o", "a"), { act: "open" });
+  assert.deepEqual(k("r", "a"), { act: "refresh" });
+  assert.deepEqual(k("Escape", "a", { toast: true }), { act: "toast" });
+  assert.equal(k("Escape", "a", { toast: false }), null);
+  assert.deepEqual(k("j", "a", { held: true }), { cur: "b" });
+  for (const key of ["Enter", "o", "r", "Home"]) assert.deepEqual(k(key, "a", { held: true }), {}, key);
+  assert.equal(k("x", "a"), null);
+  for (const key of ["j", "k", "Enter", "o", "Home", "End", "ArrowDown", "x"]) assert.equal(homeKey(key, [], null), null, key);
+  assert.deepEqual(homeKey("r", [], null), { act: "refresh" });
+  assert.deepEqual(homeKey("Escape", [], null, { toast: true }), { act: "toast" });
 });

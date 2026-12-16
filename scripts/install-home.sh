@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Installs Web Home as a launchd agent (macOS): starts at login, restarts on exit. --remove undoes it.
 set -euo pipefail
-usage() { echo "usage: install-home.sh [--allow <tailscale login>[,<login>]] [--port <n>] [--name <tailnet name>] [--multiplexer herdr-app|relay] | --remove" >&2; exit 2; }
-port=8801 allow="" name="" multiplexer="" remove=0
+usage() { echo "usage: install-home.sh [--allow <tailscale login>[,<login>]] [--port <n>] [--name <tailnet name>] [--multiplexer herdr-app|relay] [--link <name>=<address>]... | --remove" >&2; exit 2; }
+port=8801 allow="" name="" multiplexer="" remove=0 links=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --allow) [ $# -ge 2 ] || usage; allow="$2"; shift 2 ;;
     --port) [ $# -ge 2 ] || usage; port="$2"; shift 2 ;;
     --name) [ $# -ge 2 ] || usage; name="$2"; shift 2 ;;
     --multiplexer) [ $# -ge 2 ] || usage; multiplexer="$2"; shift 2 ;;
+    --link) [ $# -ge 2 ] || usage; [[ "$2" =~ ^[A-Za-z0-9._-]+=https?://[^[:space:]]+$ ]] || usage; links+=("$2"); shift 2 ;;
     --remove) remove=1; shift ;;
     *) usage ;;
   esac
@@ -35,6 +36,12 @@ root="${FORGE_HOME_ROOT:-$(dirname "$(git -C "$here" rev-parse --path-format=abs
 server="$root/home/server.js"
 [ -f "$server" ] || { echo "install-home.sh: $server is not there yet; merge and pull the main checkout first" >&2; exit 1; }
 
+# The server's own rule for each --link, so a plist never makes it exit 2 at start and launchd restart it in a loop.
+if [ ${#links[@]} -gt 0 ]; then
+  lk=(); for l in "${links[@]}"; do lk+=(--link "$l"); done
+  "$node" --input-type=module -e 'const { linksOf } = await import(process.argv[2]); linksOf(process.argv.slice(3));' -- linksOf "$server" "${lk[@]}" >/dev/null 2>&1 || usage
+fi
+
 origin=""
 if [ -n "$allow" ]; then
   if [ -z "$name" ]; then
@@ -47,6 +54,7 @@ fi
 x() { local s="$1"; s="${s//&/&amp;}"; s="${s//</&lt;}"; printf '%s' "${s//>/&gt;}"; }
 args=("$node" "$server" --port "$port")
 [ -z "$multiplexer" ] || args+=(--multiplexer "$multiplexer")
+if [ ${#links[@]} -gt 0 ]; then for l in "${links[@]}"; do args+=(--link "$l"); done; fi
 [ -z "$allow" ] || args+=(--allow "$allow" --origin "$origin")
 mkdir -p "$(dirname "$plist")" "$(dirname "$log")"
 {

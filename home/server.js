@@ -8,7 +8,7 @@ import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
-import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, TABS } from "./page.js";
+import { esc, link, post, agentMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, TABS } from "./page.js";
 import { archivable, retryable, RETRY, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass } from "../herdr/mods/forge/model.js";
 
@@ -81,7 +81,7 @@ const CHAT = {
   "/chat/end": (f, id) => ({ ask: "End this session? The agent stops and its chat is closed.", args: ["relay", "end", id] }),
 };
 
-export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval }) {
+export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [] }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   const retrying = new Set(); // cards whose Try again runs now
   // What each button started: a second tap must not start it again. For one minute a tap stops every button of its key, because the data still shows the old state.
@@ -107,11 +107,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (busy) return refuse("Another action is running. Wait, then try again.");
     busy = true; try { return await fn(); } finally { busy = false; }
   };
+  const pick = () => { const k = kindsNow(); return k.length > 1 ? agentMenu(k) : ""; };
+  const picked = (form) => kindsNow().find((a) => a.key === form.get("agent")) ?? null; // null: the loader core picks (the track's own agent first)
   // extra: the Track page's place, so that a tap there comes back there.
   const actions = (here, extra = {}) => (lane, row) => {
     const a = actOf(lane, row, { here, up: A.up(), started, agents: A.agents(null) });
-    const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, { ...a.fields, ...extra }, a.label);
     const o = rowAction(lane, row, here), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
+    const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, { ...a.fields, ...extra }, a.label, o.step?.kind === "remove" ? "nokey" : "", null, a.post === "/next" ? pick() : "");
     return step + (o.retry ? post("/retry", f, RETRY.label) : "") + (o.archive ? post("/archive", f, "Archive") : "");
   };
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
@@ -126,7 +128,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const { lane, row } = found, it = row.item, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
     const relay = relayOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text } : null; // a CRLF file gets no form: a browser sends back \n
-    const stepForm = actions(here, extra)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary");
+    const stepForm = actions(here, extra)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary", null, pick());
     const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live });
     if (!quiet) said = null;
     return { status: 200, body };
@@ -147,7 +149,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
     const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
     if (issues) core.homeIssues(call, () => here);
-    const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost }); // a line that waits says more: what the tap that ended the track did
+    const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost, links }); // a line that waits says more: what the tap that ended the track did
     if (!quiet) said = null;
     return { status: 200, body };
   };
@@ -310,7 +312,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const here = hereOf(form), rowNow = () => trackOf(here, form.get("track"))?.row ?? null, was = rowNow();
       if (was && started(tapKey(was), "pause")) return gone("That was started already."); // the tap memory is web Home's own
       let row = null; // the loader core reads the engine first, then asks for the track: a run can own the worktree since the last read
-      const r = await core.pause(() => { row = A.up() ? rowNow() : null; return row?.item ?? null; }, { branch: form.get("branch") ?? "", on: null, call });
+      const r = await core.pause(() => { row = A.up() ? rowNow() : null; return row?.item ?? null; }, { branch: form.get("branch") ?? "", agent: picked(form), on: null, call });
       if (r.refused) return gone(r.refused);
       if (r.done.bad) said = { text: r.done.text, bad: true };
       else { tapped(tapKey(row), "pause", r.done.opened); said = startedText(r.done.folder); } // the key of the row's next step: for a minute, Pause and the step stop each other
@@ -398,7 +400,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { at = actOf(lane, row, { here, up: A.up(), started, agents: A.agents(null) })?.post === "/next" ? { lane, row } : null; return at; } }
         return null;
       };
-      const r = await core.step(find, { label, branch: form.get("branch") ?? "", on: null, call, script });
+      const r = await core.step(find, { label, branch: form.get("branch") ?? "", agent: picked(form), on: null, call, script });
       if (r.refused) return gone(r.refused);
       if (r.done.bad) { said = { text: r.done.text, bad: true }; return home; }
       tapped(tapKey(at.row), label, r.done.opened);
@@ -540,10 +542,24 @@ export function muxes(multiplexer, exec, env) {
   return multiplexer === "relay" ? { mux: relay, also: app } : { mux: app, also: relay };
 }
 
-export async function serve({ port, allow = [], origin, app, multiplexer }) {
+// --link <name>=<address>, any number of times: the other machines' web Homes, shown in Home's bar. Throws on a value that is not a name and an http(s) address.
+export function linksOf(argv) {
+  const out = [];
+  argv.forEach((a, i) => {
+    if (a !== "--link") return;
+    const v = argv[i + 1] ?? "", at = v.indexOf("="), name = v.slice(0, Math.max(0, at)), url = v.slice(at + 1);
+    let ok = false;
+    try { const u = new URL(url); ok = /^[A-Za-z0-9._-]+$/.test(name) && !/\s/.test(url) && ["http:", "https:"].includes(u.protocol) && !u.username && !u.password; } catch { /* not an address */ } // no user name or password: the address is drawn into the page. scripts/install-home.sh runs this function on each --link, so it is the one rule
+    if (!ok) throw new Error("--link is <name>=<http or https address>");
+    out.push({ name, url });
+  });
+  return out;
+}
+
+export async function serve({ port, allow = [], origin, app, multiplexer, links = [] }) {
   if (!app) {
     const A = nodeAdapter(muxes(multiplexer, run, process.env)); const core = createLoader(A);
-    app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, events: A.events }) });
+    app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, events: A.events }), links });
   }
   const local = { tailnet: false, allow: [], names: [], origins: [] };
   const servers = [http.createServer(handler(app, local))];
@@ -568,6 +584,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (allow.length && !origin) fail("--origin is required with --allow");
   const multiplexer = arg("--multiplexer");
   try { muxes(multiplexer, run, process.env); } catch (e) { fail(e.message); }
-  const s = await serve({ port, allow, origin, multiplexer });
+  let links;
+  try { links = linksOf(argv); } catch (e) { fail(e.message); }
+  const s = await serve({ port, allow, origin, multiplexer, links });
   process.stdout.write(`Web Home on http://127.0.0.1:${s.servers[0].address().port}${allow.length ? ` and the tailnet port ${s.servers[1].address().port}` : ""}\n`);
 }

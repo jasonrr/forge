@@ -1118,3 +1118,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## web-home-save-race (PR #650, 2026-12-15)
 
 - A fixed temp-file name beside a document (to make a crash leftover reusable) is a predictable name: another server, another path spelling or an agent can share it, put a link or pipe there, and turn a save into a false Saved, a write elsewhere or a hang → give each save its own name, create it only when new (`wx`), and clean up leftovers by a dead pid.
+
+## web-home-native-gaps (PR #659, 2026-12-15)
+
+- A shell regex that pre-checks a value the server later parses (`--link` in install-home.sh vs `new URL` in linksOf) drifts from it → a value the regex lets through crash-loops a launchd agent; have the script run the server's own parser.
+- A page feature gated on "a row exists at load" (`[data-row]`) misses rows a live swap brings later → gate on a page marker (`<main data-home>`), not on content.
+- A new control that holds the live swap (`busy` in live.js) also needs the no-stream 60 s reload (`holdReload` in home.js) → the two holds are separate lists; change both.

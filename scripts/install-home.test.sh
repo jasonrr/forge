@@ -27,6 +27,12 @@ has "$plist" '<string>--multiplexer</string>'; has "$plist" '<string>relay</stri
 run || fail "rerun: exit $?"
 ! grep -q -- --multiplexer "$plist" || fail "plist kept --multiplexer"
 
+run --link mini=https://mini.ts.net:8802 --link vps=http://10.0.0.2:8801 || fail "link: exit $?"
+[ "$(grep -cF '<string>--link</string>' "$plist")" = 2 ] || fail "plist lacks two --link"
+has "$plist" '<string>mini=https://mini.ts.net:8802</string>'; has "$plist" '<string>vps=http://10.0.0.2:8801</string>'
+run || fail "rerun: exit $?"
+! grep -q -- --link "$plist" || fail "plist kept --link"
+
 run --allow me@example.com --port 9000 || fail "allow: exit $?"
 has "$plist" '<string>9000</string>'; has "$plist" '<string>me@example.com</string>'; has "$plist" '<string>https://m.example.ts.net:9001</string>'
 has "$t/out" 'tailscale serve --bg --https=9001 http://127.0.0.1:9001'
@@ -42,10 +48,19 @@ has "$t/err" 'give --name'
 ROOT="$t/empty" run && fail "empty root should fail"
 has "$t/err" 'is not there yet'
 
-for bad in "--port 65535" "--port abc" "--bogus" "--multiplexer orca"; do
+for bad in "--port 65535" "--port abc" "--bogus" "--multiplexer orca" "--link mini" "--link mini=ftp://x"; do
   set +e; run $bad; rc=$?; set -e
   [ "$rc" = 2 ] || fail "$bad: exit $rc, want 2"
 done
+
+for bad in "--link a=http://x:99999" "--link a=http://:" "--link a=http:///" "--link a=https://u:p@x"; do
+  rm -f "$plist"; set +e; run $bad; rc=$?; set -e
+  [ "$rc" = 2 ] || fail "$bad: exit $rc, want 2"
+  [ ! -e "$plist" ] || fail "$bad: plist written"
+done
+
+set +e; run --link 'my mini=https://x'; rc=$?; set -e
+[ "$rc" = 2 ] || fail "--link with a space: exit $rc, want 2"
 
 PATH="$t/a&b:$PATH" run || fail "amp path: exit $?"
 has "$plist" 'a&amp;b'

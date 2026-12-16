@@ -327,3 +327,22 @@ test("every form still sends id, repo, track and tab in that order", async () =>
   assert.ok(forms.length > 2);
   for (const form of forms) assert.deepEqual([...form.matchAll(/name="(id|repo|track|tab)"/g)].map((x) => x[1]), form.includes('name="id"') ? ["id", "repo", "track", "tab"] : ["repo", "track", "tab"]);
 });
+
+const formOf = (b, action) => b.match(new RegExp(`<form[^>]*action="${action}".*?</form>`, "s"))?.[0] ?? "";
+
+test("Pause and the step on the Track page carry the agent menu with nothing picked", async () => {
+  const b = (await setup().app(GET("/track", at))).body;
+  for (const action of ["/next", "/pause"]) {
+    const form = formOf(b, action);
+    assert.ok(form.includes('<details class="menu pick">'), action);
+    assert.ok(form.includes('name="agent" value="claude"') && form.includes('name="agent" value="codex"'), action);
+    assert.ok(!form.includes("checked"), action);
+  }
+});
+
+test("Pause starts the agent the person picked, and the default for none or an unknown one", async () => {
+  const argvOf = async (extra) => { const { f, app } = setup(); await app(POST("/pause", { ...from, ...extra })); assert.equal(f.opened.length, 1); return f.opened[0].argv; };
+  const plain = await argvOf({});
+  assert.equal((await argvOf({ agent: "codex" }))[0], "codex");
+  assert.deepEqual(await argvOf({ agent: "nope" }), plain);
+});

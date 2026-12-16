@@ -662,6 +662,15 @@ def home_act_keeps_the_plist():
 
 
 @test
+def home_act_keeps_the_links():
+    plist = home_plist("--port", "8801", "--link", "mini=https://mini.ts.net:8802", "--link", "vps=http://x")
+    m = Fake(files={HOME_PLIST: plist})
+    find("home").act(m, HOME_ANSWERS, Script())
+    assert calls_of(m, "run", "bash") == [("bash", "/repo/scripts/install-home.sh", "--multiplexer", "herdr-app", "--port", "8801",
+                                           "--link", "mini=https://mini.ts.net:8802", "--link", "vps=http://x")], m.calls
+
+
+@test
 def home_act_asks_for_a_login_with_tailscale():
     m = Fake(bins=("tailscale",))
     ask = Script("")

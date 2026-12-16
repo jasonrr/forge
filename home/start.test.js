@@ -164,6 +164,14 @@ test("POST /next refuses when the row now shows another step", async () => {
   assert.equal(f.opened.length, 0);
 });
 
+test("Remove worktree is a nokey button; Start is not", async () => {
+  const { f, app } = setup();
+  assert.ok((await page(app)).includes('<button class="nokey">Start</button>') === false);
+  const g = setup(), at = new Date().toISOString();
+  g.f.core.repos[0].data.prs = [{ number: 5, title: "X", url: "https://github.com/o/forge/pull/5", state: "MERGED", isDraft: false, headRefName: "feat/x", mergedAt: at, updatedAt: at, body: "" }];
+  assert.ok((await page(g.app)).includes('<button class="nokey">Remove worktree</button>'));
+});
+
 test("Remove worktree starts its agent on haiku; another step names no model", async () => {
   const { f, app } = setup();
   await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" }));
@@ -236,4 +244,30 @@ test("Where and How much are segments, each with one hint that the picked segmen
   assert.ok(b.includes('.seg:has(input[value="yolo"]:checked) ~ .seg-hint[data-for="yolo"]{display:block}'));
   assert.ok(!b.includes('class="lb"'));
   assert.ok(b.includes('<button class="primary">Start</button>'));
+});
+
+test("POST /next starts the agent the person picked, and the default for none or an unknown one", async () => {
+  const argvOf = async (extra) => {
+    const { f, app } = setup();
+    await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start", ...extra }));
+    assert.equal(f.opened.length, 1); return f.opened[0].argv;
+  };
+  const plain = await argvOf({});
+  assert.equal((await argvOf({ agent: "codex" }))[0], "codex");
+  assert.deepEqual(await argvOf({ agent: "nope" }), plain);
+});
+
+test("GET / puts the agent menu in the step's form only, and keeps the reload tag", async () => {
+  const { f, app } = setup();
+  f.store.get("forge.muster.").files.requests = []; // an answer form has a text field, which holds the tag back by itself
+  const b = await page(app), form = (a) => b.match(new RegExp(`<form[^>]*action="${a}".*?</form>`, "s"))?.[0] ?? "";
+  assert.ok(form("/next").includes('<details class="menu pick">'));
+  for (const a of ["/refresh", "/archive", "/retry", "/focus"]) assert.ok(!form(a).includes("menu pick"), a);
+  assert.ok(b.includes('name="forge-refresh"'));
+});
+
+test("with one installed agent kind there is no menu", async () => {
+  const { f, app } = setup();
+  f.store.set("forge.agents", { "": [{ key: "claude", name: "Claude Code", run: ["claude"], installed: true }] });
+  assert.ok(!(await page(app)).includes("menu pick"));
 });
