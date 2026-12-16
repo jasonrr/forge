@@ -60,3 +60,4 @@ None.
 
 ## Deviations
 - T1 commit c4542124 — deviation: the plan's Verify grep fails on release.py's HELD, which main has too; checked instead that the tree equals the merge base plus the plan and design; no reviewer, since the diff to the merge base is empty — not fixed: none
+- T2 commit 2d3164c0 — deviation: none — not fixed: none
