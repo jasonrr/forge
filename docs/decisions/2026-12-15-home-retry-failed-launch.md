@@ -48,3 +48,4 @@ None.
 - T2 commit 1f302128 — deviation: none (model.test.js import had no archiveArgv; the new names went after archivable) — not fixed: none
 - T3 commit 866be04a — deviation: none — not fixed: none
 - T4 commit 1b4f91d3 — deviation: none — not fixed: none
+- T5 commit 9f968057 — deviation: the second-tap test asserts some toast has the refusal text, not the last toast: the first tap ends after the second, so its done toast is last (plan defect) — not fixed: none
