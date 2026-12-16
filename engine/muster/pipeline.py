@@ -2204,6 +2204,8 @@ def act(run, state):
         # before the outcome, which says whether it rolls back: a newer release, or a choice made on the release's
         # own request, can have taken the roll back away since this request was made. A replay reads the same answer
         word = "rollback" if release.roll_back(run["deploy"]) else "unrolled"
+    if not root and word == "stop":
+        return halt(run, state, state.get("request"))
     if state["request"]:
         with contextlib.suppress(FileNotFoundError):
             decisions.transition(state["request"], ("answered",), "done",
@@ -2274,10 +2276,10 @@ def saved(card):
 
 
 # run state: stopped (muster/states.py)
-def halt(run, state):
+def halt(run, state, source=None):
     from . import stopping
 
-    stopping.request(run["card"])
+    stopping.request(run["card"], source=source)
     return stopping.advance(run["card"])
 
 

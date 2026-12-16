@@ -269,12 +269,13 @@ def stop_pr(card, args, n):
 
 @effect("checked")
 def stop_requests(card, args, n):
-    from . import decisions, events, runs
+    from . import decisions, events, runs, stopping
 
+    source = stopping.load(card).get("source")
     runs.cancel_events(card)
     events.close_wait(card, "The run is stopping.")
     for req in decisions.for_run_card(card):
-        if req["kind"] == "cleanup" or req.get("release") and req.get("ask") != "root-cause" and (
+        if req["id"] == source or req["kind"] == "cleanup" or req.get("release") and req.get("ask") != "root-cause" and (
             req["release"].get("ask") != "merge" or req["status"] == "executing"
         ):
             continue

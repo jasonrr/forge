@@ -74,7 +74,7 @@ def eligible(card, run, name):
     return name in ELIGIBLE or name == "launch-failed" and recorded_session(card, run)
 
 
-def request(card):
+def request(card, source=None):
     from . import decisions, inbox, runs, states, status
 
     if os.environ.get("MUSTER_PANE"):
@@ -99,7 +99,7 @@ def request(card):
                 raise ValueError(f"{card}: the failed launch owns no session")
             raise ValueError(f"{card}: cannot stop a run in state {name or 'unknown'}")
         return decisions.create("stop", card, rid_of(card), status="answered",
-                                shutdown={"phase": "requested", "error": None})
+                                shutdown={"phase": "requested", "error": None}, source=source)
 
 
 def public(card):
@@ -148,6 +148,9 @@ def advance(card, retry=False):
                 ))
             if done:
                 outcome = "merged" if states.name_of(card) == "merged" else "stopped"
+                if req.get("source"):
+                    decisions.transition(req["source"], ("answered",), "done",
+                                         outcome="Stopped" if outcome == "stopped" else "Merge already completed; sessions closed; worktree retained")
                 return decisions.transition(rid, ("executing",), "done",
                                             shutdown={"phase": outcome, "error": None})[0]
             move = (states.stored(card) or {}).get("next") or {}

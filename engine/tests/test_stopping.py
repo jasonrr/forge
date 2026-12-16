@@ -612,3 +612,27 @@ def test_a_legacy_stopped_state_cannot_confirm_a_recorded_owner(capsys):
     assert stopping.stop(argparse.Namespace(card=CARD)) == 1
     assert "session" in capsys.readouterr().err
     assert stopping.load(CARD) is None
+
+
+def test_pipeline_stop_answer_waits_for_checked_shutdown(monkeypatch):
+    from types import SimpleNamespace
+
+    from muster import multiplexers
+
+    save_run("asking", launch={"pane": "p1", "identity": {"pane": "p1", "pid": 1}})
+    present = [True]
+    fail = [True]
+    def session(rec, *, recheck=False):
+        return present[0], {"pane": "p1", "pid": 1} if present[0] else None
+    def close(pane):
+        if fail[0]:
+            raise core.CommandError("busy")
+        present[0] = False
+    monkeypatch.setattr(multiplexers, "of", lambda _: SimpleNamespace(session=session, close_tab=close))
+    question = decisions.create("question", CARD, status="answered")
+    pipeline.act(runs.load(CARD), {"step": "work", "choice": "stop", "request": question["id"]})
+    assert stopping.public(CARD)["phase"] == "failed"
+    assert decisions.load(question["id"])["status"] == "answered"
+    fail[0] = False
+    assert stopping.advance(CARD, retry=True)["shutdown"]["phase"] == "stopped"
+    assert decisions.load(question["id"])["outcome"] == "Stopped"
