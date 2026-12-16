@@ -185,9 +185,18 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
     runs.flush()
     assert "reviews PR" in seen(card, "working", "session")["why"]
     assert builds(card) == []
-    hook(monkeypatch, wt, "stop", "s3")
+    passed, gh.pr["statusCheckRollup"] = gh.pr["statusCheckRollup"], [{"__typename": "CheckRun", "name": "ci", "status": "IN_PROGRESS", "conclusion": None}]
+    mux.alive = True  # its agent lives, so the sweep does not end the session: the note can be typed
+    hook(monkeypatch, wt, "stop", "s3", address=ADDRESS)
     runs.flush()
-    assert seen(card, "ready", "human")["reply"] is False
+    assert seen(card, "ready", "nobody")["why"] == "PR #3 is not ready to merge: its checks still run"
+    [held] = [r for r in status.snapshot()["requests"] if r["kind"] == "build"]
+    assert held["unready"]["why"] == "its checks still run" and tap(held)["status"] == "open" and gh.merges == []
+    gh.pr["statusCheckRollup"] = passed
+    clock[0] += 61
+    runs.flush()
+    assert seen(card, "ready", "human")["reply"] is True  # REPLY holds ready now
+    mux.alive = False
     [req] = [r for r in status.snapshot()["requests"] if r["kind"] == "build"]
     assert req["actions"] == ["merge"]
 
@@ -294,7 +303,7 @@ class ReleaseGh(FakeGh):
 
     def opens(self, number):
         url = URL.replace("/3", f"/{number}")
-        self.prs[url] = {**MergeGh().pr, "number": number, "url": url, "title": f"Change {number}"}
+        self.prs[url] = {**MergeGh().pr, "number": number, "url": url, "title": f"Change {number}", "headRefOid": f"h{number}"}
 
     def merge(self, number, title):
         url = URL.replace("/3", f"/{number}")

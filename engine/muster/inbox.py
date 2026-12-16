@@ -296,6 +296,12 @@ def answer(args):
         if stop and any(decisions.shape(req, n, value)[0] == stop["label"] for n, value in zip(keep, got)):
             print(f"Not now: {stop['why']}")  # the same words the request shows; nothing ran and it stays open
             return 1
+        if kind == "build" and args.text is not None and (req.get("run") or {}).get("kind") == "full-access":
+            from . import track  # lazy: track imports decisions lazily too
+
+            # A Full access run has no pane of the engine's and takes no send-back: the note is a Reply, typed into the
+            # agent's terminal (track.reply), and the Merge request stays as it is.
+            return track.reply(argparse.Namespace(card=req["run_card"], text=args.text))
     if req["status"] == "open" and (why := stale(req)):
         print(why)
         return 1

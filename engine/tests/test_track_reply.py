@@ -246,3 +246,16 @@ def test_a_merge_request_does_not_stop_a_reply(card, fake, monkeypatch):
     waiting(monkeypatch, card, address=ADDRESS)
     decisions.create("build", card["card"], questions=[], choices=[])
     assert send(card) == 0
+
+
+def test_a_note_on_a_full_access_merge_request_is_typed_to_the_agent_and_the_request_stays(card, fake, monkeypatch):
+    waiting(monkeypatch, card, address=ADDRESS)
+    core.save_json(runs.run_dir(card["card"]) / "pr.json", {"at": time.time(), "state": "ready", "number": 3,
+                                                           "url": "https://github.com/o/r/pull/3", "head": "h1"})
+    req = decisions.create("build", card["card"], run={"repo": "o/r", "kind": "full-access"}, head="h1", pr="https://github.com/o/r/pull/3", actions=["merge"],
+                           choices=[["Merge PR #3"]], questions=[{"text": "PR #3 is ready. Merge it?", "header": "Build",
+                                                                 "multi": False, "options": [{"label": "Merge PR #3", "description": ""}]}])
+    assert cli.standalone(["decisions", "answer", req["id"], "--text", "fix the conflict with main"]) == 0
+    assert fake.calls == [("prompt", "t1", "fix the conflict with main")]
+    assert decisions.load(req["id"])["status"] == "open"
+    assert track.answer(runs.load(card["card"]), time.time())["state"] == "ready"  # the note is typed at ready too, not only at waiting
