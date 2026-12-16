@@ -1132,6 +1132,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: a mark set from one answer of the multiplexer (`gone`) that only an agent's event can take back sticks for an agent that sends no events (one that waits at its prompt) → when a check moves from "once, after quiet" to "at once", make it follow the answer both ways at each sweep.
 - muster: "an agent answers in the pane" is not "this session's agent answers": a later agent in the same pane took an ended session's mark back, and a Reply could reach it → a check that brings a session back must also see the session's own process (`alive(pid, started)`), and a session with no known process keeps its mark.
 
-## track-moved-session (2026-12-16)
+## track-moved-session (PR #668, 2026-12-16)
 
 - A pi, omp or Codex session moves into a worktree with `cd`, and its events go on naming its first folder (only Claude's `EnterWorktree` changes the `cwd` an event carries) → `hooks/track.sh` saw the main checkout and made no run, so Home drew the working agent with no engine status and the age of the branch's last commit; a rule that keys on a session's folder must also read the `forge.track` label.
+- A hook that must do nothing without opt-in gained a multiplexer call ahead of the opt-in check → a new early branch in `hooks/track.sh` needs its own `routing: on` check before it asks anything outside the repository.
+- A label that a session sets and must clear is trusted only as far as its agent cannot say where it is → Claude's events carry its real folder, so the label is for pi, omp and Codex only.
