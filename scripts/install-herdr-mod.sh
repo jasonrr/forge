@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
 # Point Herdr at the forge and forge-show mods in this checkout: ~/.config/herdr-app/mods/<mod> -> herdr/mods/<mod>.
-# Also adds Forge keys to keys.json and prints how to hide the old docked block. Idempotent. A real folder already there (e.g. the old hand-made forge mod) is moved aside, never deleted.
+# Also adds the Forge keys (web Home in terminal-browser, through scripts/web-home.sh) to keys.json and prints how to hide the old docked block. Idempotent. A real folder already there (e.g. the old hand-made forge mod) is moved aside, never deleted.
 # `--watch` also turns on the show watcher: show pages from other machines open in local windows.
 set -euo pipefail
-watch=
-case "${1:-}" in "") ;; --watch) watch=1 ;; *) echo "usage: install-herdr-mod.sh [--watch]" >&2; exit 2 ;; esac
+usage() { echo "usage: install-herdr-mod.sh [--watch] [--home-url <web Home address>]" >&2; exit 2; }
+watch= home_url= # none given: the address the keys hold now, else web Home on this machine (http://127.0.0.1:8801)
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --watch) watch=1; shift ;;
+    --home-url) [ $# -ge 2 ] || usage; home_url="$2"; shift 2 ;;
+    *) usage ;;
+  esac
+done
+[ -z "$home_url" ] || [[ "$home_url" =~ ^https?://[^[:space:]?#]+$ ]] || usage # the origin and an optional path: web-home.sh appends its own
 for mod in forge forge-show; do
   src="$(cd "$(dirname "$0")/.." && pwd)/herdr/mods/$mod"
   dst="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/$mod"
@@ -32,27 +40,35 @@ if [ -n "$watch" ]; then
   fi
 fi
 command -v node >/dev/null || { echo "install-herdr-mod: node not found; keys and the hide hint skipped" >&2; exit 0; }
-node - "$app" <<'EOF'
-const fs = require("fs"), path = require("path"), { isDeepStrictEqual: same } = require("util"), app = process.argv[2], f = path.join(app, "keys.json");
-const want = {
-  "cmd-shift-h": { command: "pane.split", args: { direction: "right", mod: "forge", props: { view: "home" } } },
-  "cmd-shift-n": "mod.open:forge",
-  "cmd-shift-j": { command: "pane.split", args: { direction: "right", mod: "forge", props: { view: "track" } } },
+node - "$app" "$(cd "$(dirname "$0")" && pwd)/web-home.sh" "$home_url" <<'EOF'
+const fs = require("fs"), path = require("path"), { isDeepStrictEqual: same } = require("util"), [app, script, given] = process.argv.slice(2), f = path.join(app, "keys.json");
+const web = (url, page) => ({ command: "pane.split", args: { direction: "right", argv: ["/bin/bash", script, url, page] } });
+const page = { "cmd-shift-h": "home", "cmd-shift-n": "start", "cmd-shift-j": "track" };
+// What earlier versions of this script bound: ours, so it is replaced. Any other binding is the person's.
+const native = (view) => ({ command: "pane.split", args: { direction: "right", mod: "forge", props: { view } } });
+const old = {
+  "cmd-shift-h": [native("home"), { command: "tab.new", args: { name: "Forge", mod: "forge", props: { view: "home" } } }],
+  "cmd-shift-n": ["mod.open:forge"],
+  "cmd-shift-j": [native("track")],
 };
-// What an earlier version of this script bound: ours, so it is replaced. Any other binding is the person's.
-const old = { "cmd-shift-h": { command: "tab.new", args: { name: "Forge", mod: "forge", props: { view: "home" } } } };
+// A web-home.sh key is ours when only its checkout or address differ from what we write, so a rerun with another
+// --home-url replaces it; one the person changed (direction, page, their own script) is theirs.
+const ourWeb = (key, v) => { const a = v?.args?.argv; return Array.isArray(a) && typeof a[1] === "string" && a[1].endsWith("/scripts/web-home.sh") && typeof a[2] === "string" && same(v, { command: "pane.split", args: { direction: "right", argv: ["/bin/bash", a[1], a[2], page[key]] } }); };
+const ours = (key, v) => old[key].some((o) => same(v, o)) || ourWeb(key, v);
 let k = null, parsed = false;
 try { k = JSON.parse(fs.readFileSync(f, "utf8")); parsed = true; } catch (e) { console.log(e.code === "ENOENT" ? `install-herdr-mod: no ${f} yet (Herdr writes it on first run); keys not added; open Herdr once, then rerun.` : `install-herdr-mod: ${f} is not valid JSON; keys not added.`); }
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 if (parsed && (!plain(k) || ("global" in k && !plain(k.global)))) { console.log(`install-herdr-mod: ${f} is not a keys object; keys not added.`); k = null; }
 if (k) {
   const g = (k.global ??= {}); let changed = false;
-  for (const [key, act] of Object.entries(want)) {
+  // A rerun with no --home-url keeps the address the keys hold (scripts/install.py runs this script with no flag).
+  const url = given || Object.keys(page).map((key) => ourWeb(key, g[key]) && g[key].args.argv[2]).find(Boolean) || "http://127.0.0.1:8801";
+  for (const [key, act] of Object.entries(page).map(([key, p]) => [key, web(url, p)])) {
     if (same(g[key], act)) continue; // same: whatever order the names are in
-    if (key in g && !same(g[key], old[key])) { console.log(`install-herdr-mod: ${key} is already bound to ${JSON.stringify(g[key])}; left it. Bind Forge yourself if you want it.`); continue; } // never replace a key they use
+    if (key in g && !ours(key, g[key])) { console.log(`install-herdr-mod: ${key} is already bound to ${JSON.stringify(g[key])}; left it. Bind Forge yourself if you want it.`); continue; } // never replace a key they use
     g[key] = act; changed = true;
   }
-  if (changed) { const real = fs.realpathSync(f), tmp = real + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(k, null, 2) + "\n"); fs.renameSync(tmp, real); console.log("install-herdr-mod: added Forge keys (cmd-shift-h Home, cmd-shift-n Start, cmd-shift-j track pane). keys.json is now yours: new Herdr default shortcuts won't arrive automatically."); }
+  if (changed) { const real = fs.realpathSync(f), tmp = real + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(k, null, 2) + "\n"); fs.renameSync(tmp, real); console.log(`install-herdr-mod: added Forge keys (cmd-shift-h web Home, cmd-shift-n Start, cmd-shift-j track page, at ${url}). keys.json is now yours: new Herdr default shortcuts won't arrive automatically.`); }
 }
 // The old docked block: print how to hide it; never hide it ourselves (the person decides; layout.show undoes it).
 const dir = path.join(app, "layouts");
