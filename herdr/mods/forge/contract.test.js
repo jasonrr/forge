@@ -72,14 +72,14 @@ test("agents: pickAgent, the kind keys in model.js and the plan skill agree with
 });
 
 test("status: the fixtures carry the version and the keys Home reads", () => {
-  const REQ_TAIL = ["tool", "checks", "release"];
+  const REQ_TAIL = ["unready", "tool", "checks", "release"];
   const RUN = ["card", "repo", "clone", "branch", "base", "worktree", "pane", "multiplexer", "agent", "locked_in", "role", "state", "text", "step", "tasks", "pr", "title", "updated_at", "release", "run_state", "problem", "actor", "why", "kind", "reply", "problems", "worktree_own"];
   const kinds = Object.keys(JSON.parse(fixture("agents.json")).kinds);
   for (const name of ["files.json", "release.json"]) {
     const s = JSON.parse(fixture("status", name));
     assert.deepEqual(Object.keys(s), ["api", "backend", "runs", "requests", "reviews", "blocked", "problems"], name);
     assert.equal(s.api, 3);
-    for (const q of s.requests) assert.deepEqual(Object.keys(q).filter((k) => REQ_TAIL.includes(k)).slice(-3), REQ_TAIL, name);
+    for (const q of s.requests) assert.deepEqual(Object.keys(q).filter((k) => REQ_TAIL.includes(k)).slice(-4), REQ_TAIL, name);
     for (const q of s.requests) assert.equal(Object.keys(q).at(-1), "release", name);
     for (const r of s.runs) {
       assert.deepEqual(Object.keys(r), RUN, name);

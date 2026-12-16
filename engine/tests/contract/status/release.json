@@ -178,6 +178,7 @@
       "actions": null,
       "recommended": null,
       "card": null,
+      "unready": null,
       "tool": null,
       "checks": null,
       "release": {
@@ -235,6 +236,7 @@
       "actions": null,
       "recommended": null,
       "card": null,
+      "unready": null,
       "tool": null,
       "checks": null,
       "release": {

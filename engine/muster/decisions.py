@@ -608,6 +608,27 @@ def unready(req, now=None):
     return None
 
 
+def unready_text(req, text, stop):
+    """The question text a person is shown while the request is unready (stop: unready()'s answer)."""
+    name = progress.pr_name(req["pr"])
+    if (req.get("run") or {}).get("kind") == "full-access":  # its text is one sentence (track.ask_merge): say the other one
+        if stop["stuck"]:
+            return f"The agent stopped, and {name} cannot merge: {stop['why']}. What should it do?"
+        return f"{name} is not ready to merge: {stop['why']}."
+    return f"**Not ready to merge:** {stop['why']}.\n\n{text}"
+
+
+def shown(req, now=None):
+    """The request as every surface is shown it: advised(), the key `unready` (unready()'s answer), and, while it is
+    unready, no recommended button and a first question text that says why. A copy: the saved request keeps its text."""
+    out, stop = advised(req), unready(req, now)
+    if not stop:
+        return {**out, "unready": None}
+    questions = [{**q, "text": unready_text(req, q["text"], stop)} if n == 0 else q
+                 for n, q in enumerate(out.get("questions") or [])]
+    return {**out, "unready": stop, "recommended": None, "questions": questions}
+
+
 # -- the one-time steps: facts that older records kept only in words become fields. Issue #585 deletes them: carry_facts,
 # old_request, old_move, old_reading, carry_facts_2, old_question, old_move_2, states.old_problem, pipeline.old_steps,
 # pipeline.old_findings and pipeline.OLD_BY_ORCH ------------------------------------------------------------------

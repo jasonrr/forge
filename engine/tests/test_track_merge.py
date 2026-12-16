@@ -479,3 +479,26 @@ def test_a_sandboxed_merge_request_is_unready_only_on_a_merge_state_its_tap_refu
     saved(head="h0", state="DIRTY")  # a reading of another head says nothing
     assert decisions.unready(req) is None
     assert decisions.unready({**req, "actions": ["send-back"], "choices": [["Send it back"]]}) is None
+
+
+def test_an_unready_merge_request_is_listed_with_its_reason_and_its_answer_is_refused(gh, capsys):
+    sweep()
+    (req,) = builds()
+    (listed,) = inbox.requests()
+    assert listed["unready"] is None and listed["questions"][0]["text"] == "PR #3 is ready. Merge it?"
+    assert list(listed).index("card") + 1 == list(listed).index("unready") == list(listed).index("tool") - 1
+    gh.pr.update(statusCheckRollup=RUNNING)
+    sweep(NOW + 200)
+    (listed,) = inbox.requests()
+    assert listed["unready"] == {"label": LABEL, "why": "its checks still run", "stuck": False}
+    assert listed["questions"][0]["text"] == "PR #3 is not ready to merge: its checks still run."
+    assert decisions.load(req["id"])["questions"][0]["text"] == "PR #3 is ready. Merge it?"  # the saved text stays
+    capsys.readouterr()
+    assert cli.standalone(["decisions", "answer", req["id"], "--choice", LABEL]) == 1
+    assert capsys.readouterr().out.strip() == "Not now: its checks still run"
+    assert decisions.load(req["id"])["status"] == "open" and gh.merges == []
+    gh.pr.update(statusCheckRollup=PASSED, mergeStateStatus="DIRTY")
+    sweep(NOW + 400)
+    (listed,) = inbox.requests()
+    assert listed["questions"][0]["text"] == ("The agent stopped, and PR #3 cannot merge: it conflicts with main. "
+                                              "What should it do?")

@@ -36,11 +36,11 @@ def requests():
         keep = slots(r)
         if r["status"] != "open" or r.get("questions") and not keep:
             continue
-        choices, shown = r.get("choices") or [], decisions.advised(r)
+        choices, shown = r.get("choices") or [], decisions.shown(r)
         out.append({"id": r["id"], "kind": r["kind"], "run_card": r["run_card"], "run": r.get("run"),
                     "questions": [shown["questions"][n] for n in keep],
                     "choices": [choices[n] for n in keep] if r.get("questions") else choices,
-                    "actions": r.get("actions"), "recommended": shown.get("recommended"), "card": r.get("card"),
+                    "actions": r.get("actions"), "recommended": shown.get("recommended"), "card": r.get("card"), "unready": shown["unready"],
                     "tool": r.get("tool"), "checks": decisions.checks_of(r), "release": r.get("release"),
                     **({"with": "the run's orchestrator"} if r.get("holder") else {})})
     return out
@@ -292,6 +292,10 @@ def answer(args):
         got = values(req, args, keep)
         if isinstance(got, str):
             return fail(got)
+        stop = decisions.unready(req) if args.text is None and req["status"] == "open" else None
+        if stop and any(decisions.shape(req, n, value)[0] == stop["label"] for n, value in zip(keep, got)):
+            print(f"Not now: {stop['why']}")  # the same words the request shows; nothing ran and it stays open
+            return 1
     if req["status"] == "open" and (why := stale(req)):
         print(why)
         return 1

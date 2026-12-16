@@ -196,6 +196,8 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
     assert "Not merged: " in refused["outcome"] and "checks running" in refused["outcome"] and gh.merges == []
     [fresh] = [r for r in builds(card) if r["status"] == "open"]
     gh.pr["statusCheckRollup"] = [{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}]
+    clock[0] += 61
+    runs.flush()  # the sweep reads the checks again (CHECKS_SOON)
     assert tap(fresh)["status"] == "done" and len(gh.merges) == 1
     clock[0] += 180
     runs.flush()
