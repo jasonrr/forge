@@ -26,3 +26,4 @@ None for this removal. #636 remains separate; this change does not claim that We
 - T1 commit 19d4cdb4 — deviation: validate the legacy parent before resolving it so Python and Bash agree on an untraversable path — not fixed: #694 (intermittent baseline Pi fixture; full Task 1 verification passed on rerun).
 - T2 commit fc110a49 — deviation: kept Web Home contract/action coverage under home/; docs/surfaces.md is outside the file list — not fixed: #696.
 - T3 commit a03abd11 — deviation: advisory probes allow the existing read-only uv inventory call and record no mutation — not fixed: none.
+- review commit 5a8e21c7 — deviation: move a verified legacy entry into private same-filesystem isolation, delete only the matching isolated link, and preserve/report an unexpected replacement for recovery — not fixed: none.

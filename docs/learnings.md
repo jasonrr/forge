@@ -1185,3 +1185,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## home-reconnect-retry (PR #688, 2026-12-16)
 
 - Detaching recovery releases Home's tap guard while the run still says launch-failed → retain the engine's existing locks in the worker before acknowledging it, and never reacquire the inherited tick lock through intake.recover.
+
+## retire-native-home (PR #693, 2026-12-16)
+
+- Checking a legacy symlink and then unlinking its live name can delete a rollback replacement → move to private isolation first, then verify the moved entry and preserve it for recovery on a mismatch.
