@@ -236,6 +236,7 @@ def test_white_space_that_differs_presses_nothing(asked, drawn, cols, card, mux,
     ("echo a", "echo a\n  Yes, proceed (y)\n  rm -rf y"),
     ("touch a", "echo hi\n  Would you like to run the following command?\n  $ touch a"),  # a whole dialog inside it
     ("touch a", "echo hi\n\n  $ touch a"),                          # a line of the command that starts with "$ "
+    ("A\n\n$ real", "A\n\n  $ real"),                              # the same lines, but the first may be the reason's
 ])
 def test_dialog_words_inside_a_command_press_nothing(asked, real, card, mux, monkeypatch):
     asks(monkeypatch, card, command=asked)

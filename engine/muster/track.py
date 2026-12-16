@@ -285,7 +285,10 @@ def shown(screen, text, width=None):
         drawn.pop()
     if not drawn or any(line and not line.startswith("  ") for line in drawn):
         return False
-    return [line[2:] for line in drawn] == wrapped("$ " + want.rstrip(), cols)
+    rows = wrapped("$ " + want.rstrip(), cols)
+    # Only the first row may start with "$ ". Then a match proves that the block starts at the command's own first
+    # line, and not at a "$ " line of the reason above it (the model writes the reason) with the real command below.
+    return not any(row.startswith("$ ") for row in rows[1:]) and [line[2:] for line in drawn] == rows
 
 
 def approve(args):
