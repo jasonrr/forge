@@ -689,6 +689,30 @@ def test_a_live_runs_work_that_cannot_be_preserved_is_kept_after_its_merge(world
     assert cleanup_requests() == [] and removes(world) == []
 
 
+def test_a_stopped_runs_merged_work_that_cannot_be_preserved_asks_the_person(world, monkeypatch):
+    """#674: stopped stands blocked but never goes on, so the person is asked, as the module docstring says."""
+    launched(world, "stopped")
+    stored.block("t_1", "capability", "stopped by the human")
+    world.status = " M b.py\n"
+    monkeypatch.setattr(cleanup, "unpreservable", lambda path, rest: "cannot preserve: b.py is marked assume-unchanged")
+    window(world, runs=12)
+    (req,) = cleanup_requests()
+    assert req["status"] == "open" and req["choices"] == [["Keep it"]] and removes(world) == []
+
+
+def test_back_up_and_remove_archives_a_run_that_stopped_meanwhile(world):
+    """#674: answered() uses the same rule as the removal guard. The request is made while the run is finished (its
+    pull request closed unmerged, unsaved work), so this test reaches answered() before and after the fix."""
+    launched(world, "finished")
+    unfinished(world)
+    window(world)
+    (req,) = cleanup_requests()
+    stored.put("t_1", "stopped")
+    stored.block("t_1", "capability", "stopped by the human")
+    got = tap(req["id"], "Back up and remove")
+    assert (got["status"], got["outcome"]) == ("done", cleanup.REMOVING) and states.standing("t_1") == "gone"
+
+
 def test_back_up_and_remove_archives_the_run_and_the_next_passes_back_up_and_remove(world):
     real_checkouts(world)
     standing(world, "finished", "t_run1")

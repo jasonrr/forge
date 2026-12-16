@@ -59,15 +59,15 @@ change keeps it. Files git ignores (.env, build output, dependencies) are never 
 the run (owner_free). A conflict in progress, an intent-to-add entry, a file flagged assume-unchanged or
 skip-worktree (git hides its edits), a repository inside the checkout or submodules cannot be preserved faithfully:
 those, and work that is not finished, keep the worktree.
-A run that goes on (states.standing active or blocked, not stopped or finished-skipped) keeps its worktree, merged or
-not: its own steps still need it (issue #558).
+A run that goes on keeps its worktree, merged or not: its own steps still need it (issue #558). The rule is
+states.holds_worktree (not stopped or finished-skipped).
 
 A coding worktree kept that way is never removed. Unless a pull request from its branch is open (work under way),
 once per state, a request of kind cleanup (ask) tells the person the branch and the reason, and asks: Keep it, and Back up
 and remove for a Sandboxed run whose work can be preserved. Keep it is read from the request (kept): no new request while
 a warning applies, whatever it then says ("do not ask again"). Back up and remove archives the run (answered), and the
 next passes preserve and remove the worktree. The open request ends when that state changes, or when the worktree is gone
-from the disk; a new problem opens a new request, unless the person answered Keep it. This job
+from the disk; a new problem opens a new request, unless the person answered Keep it. A run at stopped or finished-skipped holds nothing, so it is asked like any other (#674). This job
 never pushes, commits, discards, deletes a branch, merges or deploys.
 """
 
@@ -639,17 +639,6 @@ def given(warned, key, dry, make):
     return False
 
 
-def live(run_card):
-    """Whether the run goes on or waits for a person (states.standing): cleanup never offers it for removal, and removes
-    its workspace only once it ended, or when it stands at stopped or finished-skipped (states.NEVER_GO_ON). A run that
-    revises after a send-back stands ended, but its agent still works: stored "revising", or "asking" during a
-    revision (#559). With its pull request closed, nothing else stops the question."""
-    if not run_card:
-        return False
-    standing = states.standing(run_card)
-    return standing in ("active", "blocked") or standing == "ended" and states.name_of(run_card) in ("revising", "asking")
-
-
 def answered(rid):
     """Act on a cleanup request the person answered. Keep it: the request is done. Back up and remove: the run is
     archived as `muster archive` does it (inbox.end_run), and the next pass backs up the work and removes the worktree.
@@ -663,7 +652,7 @@ def answered(rid):
         return req
     if (req.get("answer") or {}).get("action") != "remove":
         return decisions.transition(rid, ("answered",), "done", outcome=KEPT)[0]
-    if live(req["run_card"]):
+    if states.holds_worktree(req["run_card"]):
         return decisions.transition(rid, ("answered",), "stale", outcome=LIVE)[0]
     why = inbox.end_run(req["run_card"])
     if why:
@@ -713,7 +702,7 @@ def step(target, state, dry):
     name, key, check = target["name"], target["key"], target["check"]
     old, new, warned = state
     now = clock()
-    alive = live(target.get("run_card"))
+    alive = states.holds_worktree(target.get("run_card"))
     held = warned.get(key, {})
     if alive and held and not held.get("overdue") and not kept(held) and not dry:
         forget(name, key, warned)  # before the check: a busy pane ends that early
@@ -779,9 +768,8 @@ def step(target, state, dry):
         return False
     try:
         with run_card_lock(run_card) if run_card else contextlib.nullcontext():
-            # Read again under the lock: a merged pull request alone never removes the workspace of a run that goes on
-            # (#558). Stopped and skipped runs never go on: their merge removes them (states.NEVER_GO_ON).
-            if live(run_card) and (states.stored(run_card) or {}).get("name") not in states.NEVER_GO_ON:
+            # Read again under the lock: a merged pull request alone never removes the workspace of a run that still holds it (#558; states.holds_worktree is the one rule).
+            if states.holds_worktree(run_card):
                 say(f"{name}: kept, its run is live")
                 return False
             return remove(target, fingerprint, (now, since), new, dry)
