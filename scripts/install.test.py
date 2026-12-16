@@ -630,10 +630,13 @@ def fzf_act_skips_clone_when_there():
 @test
 def herdr_mods_check_wrong_link():
     links = {"/h/.config/herdr-app/mods/forge": "/elsewhere/forge",
-             "/h/.config/herdr-app/mods/forge-show": "/repo/herdr/mods/forge-show"}
+             "/h/.config/herdr-app/mods/forge-show": "/repo/herdr/mods/forge-show",
+             "/h/.config/herdr-app/mods/forge-open": "/repo/herdr/mods/forge-open"}
     assert find("herdr-mods").check(Fake(links=links), {})[0] == "missing"
     links["/h/.config/herdr-app/mods/forge"] = "/repo/herdr/mods/forge"
-    assert find("herdr-mods").check(Fake(links=links), {}) == ("done", "Herdr mods: forge, forge-show")
+    assert find("herdr-mods").check(Fake(links=links), {}) == ("done", "Herdr mods: forge, forge-show, forge-open")
+    del links["/h/.config/herdr-app/mods/forge-open"]
+    assert find("herdr-mods").check(Fake(links=links), {})[0] == "missing"
 
 
 @test
@@ -923,7 +926,7 @@ SIGNED_IN = {("gh", "auth", "status"): (0, ""), ("claude", "auth", "status"): (0
              ("codex", "login", "status"): (0, ""), ("sqlite3", "-readonly"): (0, "1\n")}
 PI_AUTH, PI_SETTINGS = "/h/.pi/agent/auth.json", "/h/.pi/agent/settings.json"
 PI_PLUGIN = '{"packages": ["git:github.com/jasonrr/forge"]}'
-MODS = {"/h/.config/herdr-app/mods/" + mod: "/repo/herdr/mods/" + mod for mod in ("forge", "forge-show")}
+MODS = {"/h/.config/herdr-app/mods/" + mod: "/repo/herdr/mods/" + mod for mod in ("forge", "forge-show", "forge-open")}
 NO_SETTINGS = "muster: no settings file"
 ORCA_SERVICE = "/h/Library/LaunchAgents/com.stablyai.orca.serve.plist"
 CODEX_FORGE, OMP_FORGE = "forge@forge  installed, enabled\n", '{"marketplace": [{"id": "forge@forge"}]}'
@@ -1687,11 +1690,13 @@ def update_checkout_integrations_links_and_home():
         m.mods.mkdir(parents=True)
         (m.mods / "forge").symlink_to(os.path.relpath(m.root / "herdr/mods/forge", m.mods))
         (m.mods / "forge-show").symlink_to(m.root / "herdr/mods/forge-show")
+        (m.mods / "forge-open").symlink_to(m.root / "herdr/mods/forge-open")
         m.add_home()
         settings = m.plist.read_bytes()
-        m.diff = "herdr/mods/forge/model.js\0show/cli.mjs\0"
+        m.diff = "herdr/mods/forge/model.js\0show/cli.mjs\0herdr/mods/forge-open/main.js\0"
         ok, rows = integration_rows(u, m, state="updated")
-        assert ok and "updated: Herdr mod forge (" in rows and "updated: Herdr mod forge-show (" in rows, rows
+        assert ok and "updated: Herdr mod forge (" in rows and "updated: Herdr mod forge-show (" in rows and "updated: Herdr mod forge-open (" in rows, rows
+        assert any("Herdr mod forge-open" in row and "source changed" in row for row in rows.splitlines()), rows
         assert rows.lower().count("reopen") >= 2 and "source changed" in rows, rows
         assert "loaded" in rows and "launchctl kickstart -k gui/501/com.forge.home" in rows, rows
         assert "private-login" not in rows and m.plist.read_bytes() == settings and not m.share.exists()
@@ -1713,7 +1718,7 @@ def update_checkout_integrations_leave_absent_and_foreign_sources():
     with checkout_install(u) as m:
         ok, rows = integration_rows(u, m)
         assert ok and all(f"not installed: {name}" in rows for name in
-                          ("Herdr mod forge", "Herdr mod forge-show", "Web Home", "muster")), rows
+                          ("Herdr mod forge", "Herdr mod forge-show", "Herdr mod forge-open", "Web Home", "muster")), rows
         m.mods.mkdir(parents=True)
         foreign = m.mods / "forge"
         foreign.symlink_to("/other/forge")

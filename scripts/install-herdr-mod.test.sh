@@ -16,6 +16,10 @@ check() { # name, keys.json before, key, that key after, then install-herdr-mod.
   echo "ok $name"
 }
 check new-home '{}' cmd-shift-h "$(web "$local_url" home)"
+for mod in forge forge-show forge-open; do
+  [ "$(readlink "$tmp/new-home/mods/$mod")" = "$(cd "$here/.." && pwd)/herdr/mods/$mod" ] || { echo "FAIL link $mod: $(readlink "$tmp/new-home/mods/$mod" 2>&1)" >&2; exit 1; }
+done
+echo "ok links"
 check new-start '{}' cmd-shift-n "$(web "$local_url" start)"
 check new-track '{}' cmd-shift-j "$(web "$local_url" track)"
 check native-home "{\"global\":{\"cmd-shift-h\":$(native home)}}" cmd-shift-h "$(web "$local_url" home)"

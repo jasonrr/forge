@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Point Herdr at the forge and forge-show mods in this checkout: ~/.config/herdr-app/mods/<mod> -> herdr/mods/<mod>.
+# Point Herdr at the forge, forge-show and forge-open mods in this checkout: ~/.config/herdr-app/mods/<mod> -> herdr/mods/<mod>.
 # Also adds the Forge keys (web Home in terminal-browser, through scripts/web-home.sh) to keys.json and prints how to hide the old docked block. Idempotent. A real folder already there (e.g. the old hand-made forge mod) is moved aside, never deleted.
 # `--watch` also turns on the show watcher: show pages from other machines open in local windows.
 set -euo pipefail
@@ -13,7 +13,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -z "$home_url" ] || [[ "$home_url" =~ ^https?://[^[:space:]?#]+$ ]] || usage # the origin and an optional path: web-home.sh appends its own
-for mod in forge forge-show; do
+for mod in forge forge-show forge-open; do
   src="$(cd "$(dirname "$0")/.." && pwd)/herdr/mods/$mod"
   dst="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/$mod"
   [ -f "$src/main.js" ] || { echo "install-herdr-mod: $src/main.js missing" >&2; exit 1; }
