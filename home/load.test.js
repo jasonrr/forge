@@ -435,7 +435,7 @@ test("answer: the exact decisions answer arguments per kind, the printed line, a
   let e = engineOf([qn(1)], [], (cmd) => (cmd === "muster" ? { code: 1, stdout: " a ", stderr: " b\n" } : bad));
   assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { done: { text: "a · b", bad: true } });
   e = engineOf([qn(1)], [], (cmd) => (cmd === "muster" ? { code: 0, stdout: "", stderr: "" } : bad));
-  assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { done: { text: "Answered: A · the answer command exited 0", bad: false } });
+  assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { done: { text: "Answered: A", bad: false } });
   e = engineOf([qn(1)], [], (cmd) => { if (cmd === "muster") throw new Error("no"); return bad; });
   assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { done: { text: "The answer could not be sent: no", bad: true } }); assert.equal(e.reads(), 1);
 });
@@ -748,4 +748,15 @@ test("trackDetail: says what it could not read", async () => {
   const d = await L.trackDetail(t, "design");
   assert.equal(d.text, null); assert.match(d.error, /^can't read d\.md: no file/); assert.equal(d.log, null);
   assert.equal((await L.trackDetail(t, "pr")).error, "couldn't load the description");
+});
+
+
+test("cleanup confirmation includes its locations", async () => {
+  const q = { id: "k", kind: "cleanup", run_card: "c1", questions: [{ text: "dirty" }], choices: [["Back up and remove", "Keep it"]], worktree: "/one", workspace: "one" };
+  const e = engineOf([q]);
+  const first = await e.L.answer("k", { picks: ["Back up and remove"] }, e.o);
+  assert.match(first.confirm.token, /\/one/);
+  q.worktree = "/two";
+  const again = await e.L.answer("k", { picks: ["Back up and remove"] }, { ...e.o, confirmed: first.confirm.token });
+  assert.ok(again.confirm?.again); assert.deepEqual(e.sent(), []);
 });

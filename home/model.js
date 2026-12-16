@@ -217,10 +217,15 @@ export function runs(status, backend) {
     choices: list(q.choices), actions: q.actions ?? null, recommended: q.recommended ?? null, card: q.card ?? null, unready: q.unready && typeof q.unready === "object" && str(q.unready.label) ? { label: str(q.unready.label), why: str(q.unready.why) ?? "", stuck: !!q.unready.stuck } : null, tool: q.tool?.name ?? null, note: q.note ?? null,
     checks: str(q.checks?.result), // what GitHub's checks said at the engine's last reading: "passed", "running", or why not. Its time is left out: it changes with each reading
     release: q.release && typeof q.release === "object" ? { ask: str(q.release.ask), branch: str(q.release.branch), changes: list(q.release.changes) } : null,
+    worktree: str(q.run?.worktree), workspace: str(q.run?.workspace),
     repo: str(q.run?.repo), // the repository of the request's run ("owner/name"): a cleanup request's row names it
   }));
   const needed = list(status.reviews).filter((v) => (v?.kind === "design-needed" || v?.kind === "start-needed") && str(v.card) && str(v.repo) && Number.isInteger(v.issue)).map((v) => ({ backend, kind: v.kind, card: v.card, run_card: str(v.run_card), repo: v.repo, issue: v.issue, title: str(v.title) ?? "", reason: str(v.reason) ?? "" }));
   const problems = list(status.problems).filter((p) => p && str(p.card) && str(p.text)).map((p) => ({ backend, card: p.card, kind: str(p.kind), text: p.text, at: Number(p.at) || 0 }));
+  for (const b of list(status.blocked)) {
+    if (!str(b?.card) || !str(b.reason) || rs.some((r) => r.card === b.card) || problems.some((p) => p.card === b.card) || qs.some((q) => q.id === b.card)) continue;
+    problems.push({ backend, card: b.card, kind: str(b.block_kind), text: b.reason, title: str(b.title), at: 0 });
+  }
   return { ok: true, runs: rs, requests: qs, needed, problems };
 }
 // MUSTER_SCRIPT's stdout and the entry stored before, as the next entry { files? }. null: muster is not configured here.
@@ -704,7 +709,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
   }
   for (const [m, st] of Object.entries(muster ?? {})) for (const p of st?.problems ?? []) { // a failure the engine reports: its own words, no filter; the run may be gone (an orphan)
     const r = st.runs?.find((x) => x.card === p.card), here = repos.find((x) => (x.on ?? "") === m && x.root === r?.clone);
-    items.needs.push({ problem: p, run: undefined, title: r?.title ?? null, repo: (r?.repo ?? "").split("/").pop() || null, root: here?.root ?? null, on: m || null, agents: [], issues: [], at: p.at });
+    items.needs.push({ problem: p, run: undefined, title: r?.title ?? p.title ?? null, repo: (r?.repo ?? "").split("/").pop() || null, root: here?.root ?? null, on: m || null, agents: [], issues: [], at: p.at });
   }
   for (const [m, st] of Object.entries(muster ?? {})) for (const q of st?.requests ?? []) { // a workspace that cleanup kept: a row of its own, also when its run has a row (asks leaves it out)
     if (q.kind === "cleanup") items.needs.push({ cleanup: q, run: undefined, repo: (q.repo ?? "").split("/").pop() || null, root: null, on: m || null, agents: [], issues: [], at: 0 });

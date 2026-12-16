@@ -157,7 +157,8 @@ export function requestBlock(q, repo = "") {
     main = form(`<div class="qs">${q.questions.map((x, i) => `<fieldset class="qb"><legend class="q">${markdownLines(x.text)}</legend>${(q.choices[i] ?? []).map((label, j) => `<label class="opt"><input type="${x.multi ? "checkbox" : "radio"}" name="q${i}" value="${esc(label)}"><span>${esc(label)}${x.hints?.[j] ? `<small class="hint">${esc(x.hints[j])}</small>` : ""}</span></label>`).join("")}</fieldset>`).join("")}<div class="line"><span class="grow"></span><button class="primary">Answer</button></div></div>`);
   }
   const typed = q.kind !== "permission" && q.kind !== "cleanup" && one && !q.release ? form(`<input type="text" name="text" placeholder="${q.kind === "question" ? "or type an answer" : "or type what to change: it is sent back"}"><button>Send note</button>`) : "";
-  return box(`${main}${typed}`);
+  const location = q.kind === "cleanup" ? `${q.worktree ? `<div>Folder: <code>${esc(q.worktree)}</code></div>` : ""}${q.workspace ? `<div>Workspace: <code>${esc(q.workspace)}</code></div>` : ""}<p>${q.questions.some((x) => x.text.includes("cannot preserve:")) ? "Resolve the preservation problem above in this folder, then retry cleanup." : "Commit and push work you want to keep, then retry cleanup."}</p>` : "";
+  return box(`${main}${location}${typed}`);
 }
 
 // A window over Home: Home sits behind it in a frame that takes no clicks, and a click beside the window goes back.

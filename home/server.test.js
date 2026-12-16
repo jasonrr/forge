@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import { readFileSync } from "node:fs";
 import { createApp, gate, serve, muxes, linksOf } from "./server.js";
-import { esc, link, post, matchQ, homePage, homeTitle, trackPage, backlogPage } from "./page.js";
+import { esc, link, post, matchQ, requestBlock, homePage, homeTitle, trackPage, backlogPage } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
 import { tracks, homeRow, EMPTY } from "./model.js";
 import { emptyData } from "./load.js";
@@ -660,4 +660,13 @@ test("document and ordinary POSTs have separate transport limits", portless, asy
     assert.equal((await post("/doc", "x".repeat(20 * 1024 * 1024 + 1))).status, 413);
     assert.equal(calls, 1);
   } finally { await s.close(); }
+});
+
+
+test("cleanup request escapes locations and explains the next step", () => {
+  const q = { kind: "cleanup", id: "k", questions: [{ text: "cannot preserve: bad", hints: [] }], choices: [["Keep it"]], worktree: "/<folder>", workspace: "<space>" };
+  const html = requestBlock(q);
+  assert.match(html, /&lt;folder&gt;/); assert.match(html, /&lt;space&gt;/);
+  assert.match(html, /Resolve the preservation problem above in this folder, then retry cleanup\./);
+  assert.match(requestBlock({ ...q, questions: [{ text: "dirty" }], worktree: null, workspace: null }), /Commit and push work you want to keep, then retry cleanup\./);
 });
