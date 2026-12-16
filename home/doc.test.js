@@ -136,3 +136,32 @@ test("file identity stays bound to the editor across refusals", async () => {
     assert.equal(f.files.get(P), "# d\n");
   }
 });
+
+test("a renamed track document refuses repeated saves with the original identity", async () => {
+  const { f, app } = setup();
+  await app(GET({ edit: "1" }));
+  f.core.repos[0].data.docs["/w/feat-x"].design = "replacement.md";
+  f.files.set("/w/feat-x/replacement.md", "replacement");
+  for (let i = 0; i < 2; i++) {
+    const r = await app(POST());
+    assert.match(r.body, /Nothing was saved/);
+    assert.match(r.body, /name="file" value="docs\/decisions\/d.md"/);
+    assert.match(r.body, /# d\nnew\n<\/textarea>/);
+  }
+  assert.equal(f.files.get("/w/feat-x/replacement.md"), "replacement");
+  assert.equal(f.opened.length, 0);
+});
+
+test("edit identity and text come from the same item across an await", async () => {
+  const { f, app } = setup();
+  const original = f.core.trackDetail.bind(f.core);
+  f.core.trackDetail = async (item, tab) => {
+    const before = item.design;
+    f.core.repos[0].data.docs["/w/feat-x"].design = "replacement.md";
+    assert.equal(item.design, before);
+    return original(item, tab);
+  };
+  const body = (await app(GET({ edit: "1" }))).body;
+  assert.match(body, /name="file" value="docs\/decisions\/d.md"/);
+  assert.match(body, /# d\n<\/textarea>/);
+});

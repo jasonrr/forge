@@ -157,3 +157,34 @@ test("saveDoc: typed stale merges, write errors refuse, and recovery is reported
   const s = setup(undefined, "old", { writeText: async () => ({ recovery: "/tmp/previous.md", concurrent: false }) });
   assert.match((await s.loader.saveDoc(it, "design", "new", "old")).done.text, /previous.md/);
 });
+
+test("web stale read preserves permission error", async () => {
+  const s = setup(undefined, "old", { isStale: e => e.code === "STALE", writeText: async () => { throw Object.assign(new Error("stale"), { code: "STALE" }); }, readText: async () => { throw Object.assign(new Error("read EACCES"), { code: "EACCES" }); } });
+  assert.match((await s.loader.saveDoc(it, "design", "new", "old")).refused, /read EACCES/);
+  assert.equal(s.f.calls.length, 0);
+});
+
+test("conflict agent failure retains recovery and warning", async () => {
+  let count = 0;
+  const s = setup({ code: 1, stdout: "markers", stderr: "" }, "agent", { isStale: e => e.code === "STALE", writeText: async path => { if (path !== P) return; if (++count === 1) throw Object.assign(new Error("stale"), { code: "STALE" }); return { recovery: "/tmp/previous", warning: "check it" }; }, openAgent: () => { throw new Error("no pane"); } });
+  const r = await s.loader.saveDoc(it, "design", "mine", "base");
+  assert.match(r.done.text, /previous/);
+  assert.match(r.done.text, /check it/);
+  assert.equal(r.done.bad, true);
+});
+
+test("web first write EACCES refuses without a merge", async () => {
+  const s = setup(undefined, "old", { isStale: e => e.code === "STALE", writeText: async () => { throw new Error("EACCES"); } });
+  assert.match((await s.loader.saveDoc(it, "design", "new", "old")).refused, /EACCES/);
+  assert.equal(s.f.calls.length, 0);
+});
+
+test("web second write EACCES preserves the error and typed stale refuses changed again", async () => {
+  for (const code of ["EACCES", "STALE"]) {
+    let count = 0;
+    const s = setup({ code: 0, stdout: "merged", stderr: "" }, "agent", { isStale: e => e.code === "STALE", writeText: async path => { if (path !== P) return; throw Object.assign(new Error(++count === 1 ? "stale" : code), { code: count === 1 ? "STALE" : code }); } });
+    const r = await s.loader.saveDoc(it, "design", "mine", "base");
+    assert.match(r.refused, code === "STALE" ? /changed again/ : /EACCES/);
+    assert.equal(s.f.opened.length, 0);
+  }
+});

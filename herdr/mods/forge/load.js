@@ -364,10 +364,10 @@ export function createLoader(A) {
     async saveDoc(it, tab, text, base, { agent = null, on = null, file = it?.[tab] } = {}) {
       if (file !== it?.[tab] || (tab !== "design" && tab !== "plan") || !it?.path || !it?.[tab]) return { refused: "That file is not on this track now. Nothing was saved." };
       const path = `${it.path}/${it[tab]}`, saved = { done: { text: "Saved.", bad: false } }; let tmp = null;
-      const result = (write, message) => ({ done: { text: message + (write?.recovery ? ` Previous version retained at ${write.recovery}; an agent with the old file open can still edit it.` : "") + (write?.concurrent ? " The file changed during saving; review the retained version." : ""), bad: !!write?.concurrent } });
+      const result = (write, message, bad = false) => ({ done: { text: message + (write?.recovery ? ` Previous version retained at ${write.recovery}; an agent with the old file open can still edit it.` : "") + (write?.concurrent ? " The file changed during saving; review the retained version." : "") + (write?.warning ? ` ${write.warning}` : ""), bad: bad || !!write?.concurrent } });
       try {
         try { return result(await A.writeText(path, text, base), "Saved."); } catch (e) { if (A.isStale && !A.isStale(e)) throw e; }
-        const raw = await A.readText(path, on).catch(() => null), theirs = raw ?? "";
+        const raw = await A.readText(path, on).catch((e) => { if (A.isStale && e?.code !== "ENOENT") throw e; return null; }), theirs = raw ?? "";
         if (raw === text) return saved; // a Save sent twice
         if (raw?.includes("\n<<<<<<< yours\n") || raw?.startsWith("<<<<<<< yours\n")) return { refused: "The file still has conflict markers that an agent is resolving. Nothing was saved. Your text is still in the box." }; // a second Save after a conflict: no nested markers, no second agent
         tmp = `${await A.scratch()}/${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -382,7 +382,7 @@ export function createLoader(A) {
         try {
           await this.openAgent(it.path, `Resolve the conflict markers in ${it[tab]} (yours = the person's edit, agent = your earlier write); keep both intents, then stop.`, { agent, on, track: it });
           return result(write, "Saved with conflict markers. An agent is resolving them.");
-        } catch (e) { return { done: { text: `Saved with conflict markers, and no agent started: ${e?.message ?? e}`, bad: true } }; }
+        } catch (e) { return result(write, `Saved with conflict markers, and no agent started: ${e?.message ?? e}`, true); }
       } catch (e) { return { refused: `The save failed: ${e?.message ?? e}. Your text is still in the box.` }; }
       finally { if (tmp) A.exec("rm", ["-f", `${tmp}.base`, `${tmp}.ours`, `${tmp}.theirs`]).catch(() => {}); }
     },
