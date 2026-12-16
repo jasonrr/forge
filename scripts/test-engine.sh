@@ -13,4 +13,6 @@ if ! { [ -x "$py" ] && "$py" -c 'import pytest' 2>/dev/null; }; then
   echo "test-engine: $why; run: cd engine && uv sync" >&2; exit 1
 fi
 # MUSTER_PANE and MUSTER_RELAY make muster decisions answer refuse an agent, and tests answer as the person.
-exec env -u MUSTER_PANE -u MUSTER_RELAY "$py" -m pytest -q ${1+"$@"}
+# -n auto runs the tests in parallel, as CI does (about 2 min, not 9). Pass -n 0 to run them in one process.
+par=(); "$py" -c 'import xdist' 2>/dev/null && par=(-n auto)
+exec env -u MUSTER_PANE -u MUSTER_RELAY "$py" -m pytest -q ${par[@]+"${par[@]}"} ${1+"$@"}
