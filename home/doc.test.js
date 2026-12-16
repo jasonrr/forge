@@ -6,7 +6,7 @@ import { fakeCore, seed } from "./fake.js";
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const mk = (f) => createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
 const GET = (q) => rq({ path: "/track", query: new URLSearchParams({ repo: "/r/forge", path: "/w/feat-x", tab: "design", ...q }) });
-const POST = (body) => rq({ method: "POST", path: "/doc", form: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "design", text: "# d\nnew\n", base: "# d\n", ...body }) });
+const POST = (body) => rq({ method: "POST", path: "/doc", form: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "design", file: "docs/decisions/d.md", text: "# d\nnew\n", base: "# d\n", ...body }) });
 const P = "/w/feat-x/docs/decisions/d.md";
 // The seeded track /w/feat-x with the design docs/decisions/d.md.
 const setup = (text = "# d\n", run) => {
@@ -70,8 +70,14 @@ test("a track that is no row writes nothing", async () => {
   let wrote = 0;
   const w = f.A.writeText;
   f.A.writeText = async (...a) => { wrote++; return w(...a); };
-  const r = await app(POST({ track: "/w/nope" }));
-  assert.equal(r.status, 303);
+  for (const tab of ["design", "plan"]) {
+    const r = await app(POST({ repo: '<repo>', track: '<track>', tab, file: '<file>', text: '<text>', base: '<base>' }));
+    assert.equal(r.status, 200);
+    for (const value of ["repo", "track", "file", "text", "base"]) assert.ok(r.body.includes(`&lt;${value}&gt;`), value);
+    assert.ok(r.body.includes(`name="tab" value="${tab}"`));
+    assert.match(r.body, /copy|keep/i);
+    assert.ok(r.body.includes('href="/?repo=%3Crepo%3E"'));
+  }
   assert.equal(wrote, 0);
   assert.equal(f.files.get(P), "# d\n");
 });
@@ -88,7 +94,7 @@ test("a refused save answers 200 with the person's text still in the box, and no
   const { f, app } = setup("# d\nagent\n", (cmd, args) => (cmd === "git" && args[0] === "merge-file" ? { code: 255, stderr: "boom" } : {}));
   const w = f.A.writeText;
   let first = true;
-  f.A.writeText = async (...a) => { if (first) { first = false; throw new Error("stale"); } return w(...a); };
+  f.A.writeText = async (...a) => { if (first) { first = false; throw Object.assign(new Error("stale"), { code: "STALE" }); } return w(...a); };
   const r = await app(POST({ text: "# d\n<mine>\n" }));
   assert.equal(r.status, 200);
   assert.ok(r.body.includes('<textarea name="text" rows="30" spellcheck="false">\n# d\n&lt;mine&gt;\n</textarea>'));
@@ -124,4 +130,78 @@ test("a refused Save keeps the text in the box even when the file is gone now", 
   f.core.saveDoc = async () => { f.files.delete(P); return { refused: "x" }; };
   const b = (await app(POST())).body;
   assert.ok(b.includes('action="/doc"') && b.includes("\n# d\nnew\n</textarea>"));
+});
+
+test("file identity stays bound to the editor across refusals", async () => {
+  const { f, app } = setup();
+  assert.match((await app(GET({ edit: "1" }))).body, /name="file" value="docs\/decisions\/d.md"/);
+  for (const file of ["", "forged.md"]) {
+    const r = await app(POST({ file }));
+    assert.match(r.body, /Nothing was saved/);
+    assert.ok(r.body.includes(`name="file" value="${file}"`));
+    assert.equal(f.files.get(P), "# d\n");
+  }
+});
+
+test("a renamed track document refuses repeated saves with the original identity", async () => {
+  const { f, app } = setup();
+  await app(GET({ edit: "1" }));
+  f.core.repos[0].data.docs["/w/feat-x"].design = "replacement.md";
+  f.files.set("/w/feat-x/replacement.md", "replacement");
+  for (let i = 0; i < 2; i++) {
+    const r = await app(POST());
+    assert.match(r.body, /Nothing was saved/);
+    assert.match(r.body, /name="file" value="docs\/decisions\/d.md"/);
+    assert.match(r.body, /# d\nnew\n<\/textarea>/);
+  }
+  assert.equal(f.files.get("/w/feat-x/replacement.md"), "replacement");
+  assert.equal(f.opened.length, 0);
+});
+
+test("edit identity and text come from the same item across an await", async () => {
+  const { f, app } = setup();
+  const original = f.core.trackDetail.bind(f.core);
+  f.core.trackDetail = async (item, tab) => {
+    const before = item.design;
+    f.core.repos[0].data.docs["/w/feat-x"].design = "replacement.md";
+    assert.equal(item.design, before);
+    return original(item, tab);
+  };
+  const body = (await app(GET({ edit: "1" }))).body;
+  assert.match(body, /name="file" value="docs\/decisions\/d.md"/);
+  assert.match(body, /# d\n<\/textarea>/);
+});
+
+test("refusals retain the editor when design or plan metadata disappears", async () => {
+  for (const tab of ["design", "plan"]) {
+    const { f, app } = setup();
+    f.core.repos[0].data.docs["/w/feat-x"][tab] = null;
+    const r = await app(POST({ tab, text: "<human>", base: "<base>" }));
+    assert.ok(r.body.includes('action="/doc"'), tab);
+    assert.ok(r.body.includes('&lt;human&gt;') && r.body.includes('&lt;base&gt;'));
+  }
+});
+
+test("oversized text or base refuses without writing and retains all fields", async () => {
+  for (const field of ["text", "base"]) {
+    const { f, app } = setup();
+    const r = await app(POST({ [field]: "<&" + "x".repeat(1048576) }));
+    assert.equal(r.status, 200);
+    assert.ok(r.body.includes("&lt;&amp;"));
+    assert.ok(r.body.includes('name="file" value="docs/decisions/d.md"'));
+    assert.equal(f.files.get(P), "# d\n");
+  }
+});
+
+test("JSON saves report a server track location and preserve completed warnings", async () => {
+  const { f, app } = setup();
+  const json = (body) => ({ ...POST(body), headers: { accept: "application/json" } });
+  let r = await app(json({}));
+  assert.equal(JSON.parse(r.body).ok, true);
+  assert.match(JSON.parse(r.body).said, /Saved/);
+  f.A.writeText = async () => ({ concurrent: true, recovery: "/tmp/previous", warning: "changed" });
+  r = await app(json({ base: "# d\nnew\n" }));
+  assert.equal(JSON.parse(r.body).ok, false);
+  r = await app(POST({ base: "# d\nnew\n" }));
+  assert.ok(r.body.includes('action="/doc"'));
 });

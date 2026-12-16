@@ -182,10 +182,24 @@ def shape(req, n, value):
             labels = [str(v) for v in json.loads(value)]
         except ValueError:
             pass
+    seen = shown(choices)  # what inbox.requests listed (masked): the raw choice at the same index
+    labels = [choices[seen.index(label)] if label in seen else label for label in labels]  # the shown label first
     if not all(label in choices for label in labels):
         return value, None
     chosen = [choices.index(label) for label in labels]
     return ", ".join(q["options"][i]["label"] for i in chosen), chosen
+
+
+def shown(labels):
+    """Each label as a person is shown it (core.display: secrets hidden). Two that then read the same are told apart
+    with " (2)", " (3)", ..., so a shown label names one choice (shape maps it back by its index)."""
+    out = []
+    for label in labels:
+        text, n = core.display(label), 1
+        while (text if n == 1 else f"{text} ({n})") in out:
+            n += 1
+        out.append(text if n == 1 else f"{text} ({n})")
+    return out
 
 
 def compose(req, parts):
@@ -632,7 +646,7 @@ def unready_text(req, text, stop):
     return f"**Not ready to merge:** {stop['why']}.\n\n{text}"
 
 
-def shown(req, now=None):
+def presented(req, now=None):
     """The request as every surface is shown it: advised(), the key `unready` (unready()'s answer), and, while it is
     unready, no recommended button and a first question text that says why. A copy: the saved request keeps its text."""
     out, stop = advised(req), unready(req, now)

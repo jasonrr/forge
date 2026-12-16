@@ -5,7 +5,6 @@ story reads each state through `status.snapshot()`. test_every_row_was_walked fa
 """
 import io
 import json
-import os
 import signal
 import subprocess
 import threading
@@ -23,6 +22,7 @@ from tests.test_track_merge import Gh as MergeGh
 from tests.test_track_sessions import QUESTION
 
 SEEN = set()  # the (state, actor) pairs seen(): one per row of track.ROWS
+pytestmark = pytest.mark.xdist_group("track_walk")  # one worker runs this module, so the SEEN check at its end sees every walk
 LABEL = "Merge PR #3"
 ADDRESS = {"multiplexer": "herdr-core", "pane": "t1"}
 
@@ -646,7 +646,5 @@ def test_a_release_outlives_a_worktree_that_went_with_a_second_pull_request_open
     ends(s, True)
 
 
-def test_every_row_was_walked():
-    if os.environ.get("PYTEST_XDIST_WORKER"):  # each worker fills its own SEEN; the serial run (scripts/test-engine.sh) checks it
-        pytest.skip("SEEN is per process under pytest-xdist")
+def test_every_row_was_walked(whole_module):
     assert SEEN == set(track.ROWS)

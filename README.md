@@ -44,6 +44,29 @@ omp:
 
 **New machine:** Claude Code and pi reinstall forge from your settings files if they list it. Codex needs the two commands above, because its `config.toml` holds installs and hook trust. Per repo, a committed `.claude/dev-loop.md` comes back with the clone; a gitignored one doesn't, so run `/forge:setup` there again. Settings come from the file on main. To override one for a session, add a flag such as `--mode ask` or `--build-model sonnet` after the forge command, or say it.
 
+## Update this machine
+
+Run `bash scripts/install.sh` from the Forge main checkout to install the Forge launcher at `~/.local/bin/forge`. If the installer reports a collision there, stop: it leaves the existing command alone, and that command could be Foundry, whose `forge update` does something else. Never use bare `forge` to update Forge.
+
+These commands verify the installed launcher before each run. In a shell, define the wrapper and preview:
+
+    forge_update() (
+        refuse() { echo 'Not a verified Forge launcher; stop.' >&2; exit 1; }
+        launcher="$HOME/.local/bin/forge"
+        [ -L "$launcher" ] && target=$(readlink "$launcher") || refuse
+        case "$target" in /*/scripts/forge) ;; *) refuse ;; esac
+        [ ! -L "$target" ] && [ -f "$target" ] && [ -x "$target" ] &&
+            grep -Fxq '# forge-updater: jasonrr/forge' "$target" || refuse
+        exec "$launcher" update "$@"
+    )
+    forge_update --check
+
+To apply the updates, run `forge_update` in the same shell.
+
+`--check` previews without changing the installation; omit it to apply and verify updates. Exit `0` means all installed integrations are current or verified updated. Exit `1` means an update is available, needs a manual step, or could not be verified. Exit `2` means invalid arguments. The update skill uses the same launcher. If the link is missing, preview from a known Forge checkout with `bash "/path/to/Forge checkout/scripts/forge" update --check`.
+
+The update covers Forge integrations already installed on this machine, not other machines or missing tools. It reports manual changes or reloads still needed for running apps. It does not restart terminal runtimes; restarting Orca's service yourself ends its terminals. **Release now** is separate: it publishes a release, while this command only updates this machine.
+
 ## Coming from tally ≤ 0.2.x
 
 The dev-loop skills used to ship inside the [tally](https://github.com/jasonrr/herdr-tally) plugin as `/tally:*`. They are the same skills, store-free. Your `.claude/tally-dev-loop.md` keeps working; `/forge:setup` offers to rename it. If you still have `learnings`-tagged tally scratchpads, copy their bullets into `docs/learnings.md` once — Forge reads only the file.

@@ -92,14 +92,14 @@ main.track{display:grid;min-height:0;padding:0;container:track/inline-size}
 .rtone{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--c,var(--muted))}.rtone::before{content:"";width:8px;height:8px;border-radius:99px;background:var(--c,var(--muted))}
 .wcard{container:wcard/inline-size;position:relative;z-index:0;margin-bottom:8px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}.wcard.t-you{border-color:color-mix(in oklab,var(--you) 45%,var(--border))}
 .wtop{display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;padding:13px 16px}.wbody{flex:1 1 280px;min-width:0}.wbody h3{margin:4px 0 0;font-size:15px;font-weight:620}.wcard .t{flex:none;overflow:visible;white-space:normal}.wcard .why{margin:3px 0 0;color:var(--muted)}
-.facts{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:8px;font-size:12px;color:var(--dim)}.fact{color:var(--c,var(--dim))}.mini{display:inline-flex;gap:2px;margin-right:6px;vertical-align:middle}.mini i{width:12px;height:5px;border-radius:2px;background:var(--border)}.mini .d{background:var(--done)}.mini .n{background:var(--link)}
+.facts{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:8px;font-size:12px;color:var(--dim)}.fact{color:var(--c,var(--dim))}.mini{display:inline-flex;gap:2px;margin-right:6px;vertical-align:middle}.mini i{width:12px;height:5px;border-radius:2px;background:color-mix(in srgb,var(--fg) 22%,transparent)}.mini .d{background:var(--done)}.mini .n{background:var(--link)}
 .wcard .acts,.wcard .reply,.wask{position:relative;z-index:1}.wcard .acts{padding:0}.wask{padding:12px 16px;border-top:1px solid var(--border)}.wask .ask{padding:0}
 .reply:not([open]){flex:none}.reply[open]{order:9;flex:1 0 100%}.reply summary{list-style:none;color:var(--muted)}.reply summary::-webkit-details-marker{display:none}.reply form{display:flex;margin-top:8px}.reply input[type=text]{flex:1}
 button.you,.btn.you,.wcard.t-you .rec{background:var(--you);color:#161618}button.you:hover,.btn.you:hover{background:var(--you);opacity:.9}
 .wempty{display:grid;gap:4px;justify-items:start;margin:0 0 8px;padding:20px;border:1px dashed var(--border);border-radius:10px}.wempty h3{margin:0;font-size:15px;font-weight:650}.wempty p{margin:0 0 8px;color:var(--muted)}
 @container wcard (max-width:520px){.wtop{flex-direction:column;align-items:stretch}.wcard .acts{flex-wrap:wrap}}
 .t-you{--c:var(--you)}.t-work{--c:var(--link)}.t-stop{--c:var(--blocked)}.t-done{--c:var(--done)}.t-idle{--c:var(--muted)}
-.rsegs{display:flex;gap:3px;margin-bottom:8px}.rsegs i{flex:1;height:6px;border-radius:3px;background:var(--border)}.rsegs .d{background:var(--done)}.rsegs .n{background:var(--link)}
+.rsegs{display:flex;gap:3px;margin-bottom:8px}.rsegs i{flex:1;height:6px;border-radius:3px;background:color-mix(in srgb,var(--fg) 22%,transparent)}.rsegs .d{background:var(--done)}.rsegs .n{background:var(--link)}
 .rkv{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;margin:0}.rkv dt{color:var(--dim)}.rnone{color:var(--muted)}
 .invite{display:grid;gap:4px;justify-items:center;margin:auto;padding:40px 20px;text-align:center}.invite h3{margin:0;font-size:16px;font-weight:650}.invite p{margin:0 0 10px;color:var(--muted)}
 [hidden]{display:none!important}
@@ -314,6 +314,10 @@ export function homePage(view) {
   return layout(homeTitle(view), html + (view.framed ? "" : l.foot), (countKnown(view) ? "" : '<meta name="forge-count" content="unknown">') + (view.framed ? "" : l.head + (typing(html) ? "" : again("/?" + q + "auto=1"))), view.framed);
 }
 
+const docForm = (place, edit, here) => `<form method="post" action="/doc" class="docedit" data-keep>${repoField(place)}<input type="hidden" name="file" value="${esc(edit.file)}"><div class="line dbar"><span class="grow"></span>${link(here, "Cancel", "btn secondary")}<button class="primary">Save</button></div><p class="meta">The document and its original version are each limited to 1 MiB UTF-8. Without JavaScript, requests over 20 MiB cannot be retained.</p><textarea name="base" hidden>\n${esc(edit.base)}</textarea><textarea name="text" rows="30" spellcheck="false">\n${esc(edit.text)}</textarea></form>`;
+
+export const docRecoveryPage = (place, edit) => layout("Recover document", `<main><h1>Track is gone</h1><p>Nothing was saved. Copy or keep your text; this track is no longer available.</p>${docForm(place, edit, "/?repo=" + encodeURIComponent(place.repo))}</main>`);
+
 // One track as a page: what native Home's track pane shows, without what needs a Herdr window. place: { repo, track, tab }. acts, under: HTML, as on its Home row.
 export const TABS = ["chat", "design", "plan", "pr", "issues"];
 // relay: the registry entry of the track's relay (id, state, why, kind, cwd), or null: with none there is no Chat tab, and tab=chat is the design.
@@ -322,15 +326,15 @@ export function trackPage({ place, row, detail, acts, under, framed, refreshing,
   const label = { design: "Design", plan: "Plan" + done, pr: it.pr ? `PR #${it.pr.number}${it.pr.isDraft ? " (draft)" : ""}` : "PR", chat: "Chat", issues: `Issues (${tab === "issues" ? detail.issues.length : it.issues.length})` }; // a number can be a pull request: known only when the tab has loaded them
   const doc = tab === "design" || tab === "plan", editable = detail.text !== null && doc && it[tab] && !detail.text.includes("\r"), here = trackHref(repo, track, tab);
   const text = doc && edit ? // edit is given: the form is drawn even when the file is gone now, so a refused save never loses the text
-    `<form method="post" action="/doc" class="docedit" data-keep>${repoField(place)}<div class="line dbar"><span class="grow"></span>${link(here, "Cancel", "btn secondary")}<button class="primary">Save</button></div><textarea name="base" hidden>\n${esc(edit.base)}</textarea><textarea name="text" rows="30" spellcheck="false">\n${esc(edit.text)}</textarea></form>`
+    docForm(place, edit, here)
     : detail.text === null ? "" : (editable ? `<div class="row">${link(here + "&edit=1", "Edit", "btn secondary")}</div>` : "") + `<div class="doc">${markdown(detail.text)}</div>`;
   const line = (ref, title, meta, right = "") => `<div class="row dense"><span class="ref">${esc(ref)}</span><span class="t">${esc(title)}</span><span class="meta">${esc(meta)}</span>${right}</div>`;
   // An empty tab: what it waits for, and the step's own form when that step is what fills it.
   const invite = () => `<div class="invite"><h3>${esc(EMPTY.tab[tab][0])}</h3><p>${esc(EMPTY.tab[tab][1])}</p>${tabStep(it, tab, step) ? stepForm : ""}</div>`;
   const tasks = tab === "plan" ? planTasks(detail.text, it.pr?.body) : null;
   const shown = {
-    design: () => (it.design ? text : invite()),
-    plan: () => (it.plan ? tasks.map((k) => line(`${k.done ? "✓" : "○"} T${k.n}`, k.title, "")).join("") + text : invite()),
+    design: () => (it.design || edit ? text : invite()),
+    plan: () => (it.plan || edit ? tasks.map((k) => line(`${k.done ? "✓" : "○"} T${k.n}`, k.title, "")).join("") + text : invite()),
     pr: () => (it.pr ? line(`#${it.pr.number}`, it.pr.title, it.merged ? "merged" : String(it.pr.state ?? "").toLowerCase(), out(it.pr.url, "Open on GitHub")) + text : invite()),
     chat: () => chatTab({ place: { ...place, chat: relay.id }, relay }),
     issues: () => detail.issues.map((i) => line(`#${i.number}`, i.failed ? "couldn't load" : i.title, String(i.state ?? "").toLowerCase(), out(i.url, "Open on GitHub"))).join("") || invite(),

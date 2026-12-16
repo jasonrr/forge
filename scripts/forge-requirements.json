@@ -1,0 +1,7 @@
+{
+  "adapters": {
+    "claude": ["@agentclientprotocol/claude-agent-acp", "0.117.1", "claude-agent-acp"],
+    "codex": ["@agentclientprotocol/codex-acp", "2.15.0", "codex-acp"],
+    "pi": ["pi-acp", "0.0.36", "pi-acp"]
+  }
+}

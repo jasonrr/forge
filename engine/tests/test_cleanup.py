@@ -585,6 +585,22 @@ def test_a_live_runs_unsaved_work_is_kept_and_asks_no_one(world, state):
     assert [r["status"] for r in cleanup_requests()] == ["open"] and removes(world) == []
 
 
+@pytest.mark.parametrize("state", ["revising", "asking"])
+def test_a_revising_runs_unsaved_work_is_kept_with_no_pull_request_open(world, state):
+    """A send-back reached the agent and a person closed the pull request (#559): the stored state reads as ended,
+    but the agent revises, so cleanup asks nothing."""
+    launched(world, state)
+    d = progress.activity("t_1")
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "revision").write_text("")  # a revision is due: no review followed it
+    if state == "asking":
+        stored.wait("t_1")
+    assert states.standing("t_1") == "ended"
+    unfinished(world)
+    window(world, runs=12)
+    assert cleanup_requests() == [] and saved_warnings() == {} and removes(world) == []
+
+
 @pytest.mark.parametrize("state", ["working", "launch-failed"])  # active, blocked
 @pytest.mark.parametrize("dirty", [True, False])
 def test_a_live_runs_workspace_stays_after_its_pull_request_merged(world, state, dirty):

@@ -12,7 +12,6 @@ reads as the known difference.
 """
 import argparse
 import json
-import os
 import shutil
 import time
 
@@ -49,6 +48,7 @@ from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import RUN, board, clone  # noqa: F401 - fixtures
 
 SEEN = set()  # (state, actor) pairs that says() saw
+pytestmark = pytest.mark.xdist_group("state_walk")  # one worker runs this module, so the SEEN check at its end sees every walk
 WALKED = {}  # (a, b) -> the test whose walk ends in b, as the table says
 DIFFERS = {}  # (a, b) -> the issue: the code makes this move to another state; differs() registers the walk, xfail
 DIFFERS_TEST = {}  # (a, b) -> the name of that walk
@@ -1455,9 +1455,7 @@ def test_deciding_merge_to_revising(yship):
     walk(yship)
 
 
-def test_the_walk_saw_who_acts():
-    if os.environ.get("PYTEST_XDIST_WORKER"):  # each worker fills its own SEEN; the serial run (scripts/test-engine.sh) checks it
-        pytest.skip("SEEN is per process under pytest-xdist")
+def test_the_walk_saw_who_acts(whole_module):
     assert ("asking", "human") in SEEN
     assert ("recommended", "human") in SEEN
     assert ("finished", "coordinator") in SEEN

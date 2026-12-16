@@ -129,3 +129,110 @@ test("saveDoc: a Save while the file still holds conflict markers is refused: no
   assert.equal(f.calls.filter((c) => c.cmd === "git").length, 0);
   assert.equal(f.opened.length, 0);
 });
+
+test("saveDoc: web rejects a changed file identity and preserves write errors", async () => {
+  const s = setup(undefined, "old", { isStale: e => e.code === "STALE", writeText: async () => { throw new Error("EACCES"); } });
+  assert.match((await s.loader.saveDoc(it, "design", "new", "old", { file: "other" })).refused, /not on this track/);
+  assert.match((await s.loader.saveDoc(it, "design", "new", "old", { file: it.design })).refused, /EACCES/);
+  assert.equal(s.f.calls.length, 0);
+});
+
+test("saveDoc: typed stale merges, write errors refuse, and recovery is reported", async () => {
+  for (const secondError of [false, true]) {
+    let count = 0;
+    const s = setup({ code: 1, stdout: "markers", stderr: "" }, "agent", {
+      isStale: e => e.code === "STALE",
+      writeText: async path => {
+        if (path !== P) return;
+        if (++count === 1) throw Object.assign(new Error("stale"), { code: "STALE" });
+        if (secondError) throw new Error("EACCES");
+        return { recovery: "/tmp/previous.md", concurrent: true };
+      },
+    });
+    const r = await s.loader.saveDoc(it, "design", "mine", "base");
+    if (secondError) assert.match(r.refused, /EACCES/);
+    else { assert.match(r.done.text, /previous.md/); assert.match(r.done.text, /Saved with conflict markers.*no agent started.*review/i); assert.equal(r.done.bad, true); }
+    assert.equal(s.f.opened.length, 0);
+  }
+  const s = setup(undefined, "old", { writeText: async () => ({ recovery: "/tmp/previous.md", concurrent: false }) });
+  assert.match((await s.loader.saveDoc(it, "design", "new", "old")).done.text, /previous.md/);
+});
+
+test("web stale read preserves permission error", async () => {
+  const s = setup(undefined, "old", { isStale: e => e.code === "STALE", writeText: async () => { throw Object.assign(new Error("stale"), { code: "STALE" }); }, readText: async () => { throw Object.assign(new Error("read EACCES"), { code: "EACCES" }); } });
+  assert.match((await s.loader.saveDoc(it, "design", "new", "old")).refused, /read EACCES/);
+  assert.equal(s.f.calls.length, 0);
+});
+
+test("conflict agent failure retains recovery and warning", async () => {
+  let count = 0;
+  const s = setup({ code: 1, stdout: "markers", stderr: "" }, "agent", { isStale: e => e.code === "STALE", writeText: async path => { if (path !== P) return; if (++count === 1) throw Object.assign(new Error("stale"), { code: "STALE" }); return { recovery: "/tmp/previous", warning: "check it" }; }, openAgent: () => { throw new Error("no pane"); } });
+  const r = await s.loader.saveDoc(it, "design", "mine", "base");
+  assert.match(r.done.text, /previous/);
+  assert.match(r.done.text, /check it/);
+  assert.equal(r.done.bad, true);
+});
+
+test("web first write EACCES refuses without a merge", async () => {
+  const s = setup(undefined, "old", { isStale: e => e.code === "STALE", writeText: async () => { throw new Error("EACCES"); } });
+  assert.match((await s.loader.saveDoc(it, "design", "new", "old")).refused, /EACCES/);
+  assert.equal(s.f.calls.length, 0);
+});
+
+test("web second write EACCES preserves the error and typed stale refuses changed again", async () => {
+  for (const code of ["EACCES", "STALE"]) {
+    let count = 0;
+    const s = setup({ code: 0, stdout: "merged", stderr: "" }, "agent", { isStale: e => e.code === "STALE", writeText: async path => { if (path !== P) return; throw Object.assign(new Error(++count === 1 ? "stale" : code), { code: count === 1 ? "STALE" : code }); } });
+    const r = await s.loader.saveDoc(it, "design", "mine", "base");
+    assert.match(r.refused, code === "STALE" ? /changed again/ : /EACCES/);
+    assert.equal(s.f.opened.length, 0);
+  }
+});
+
+test("concurrent creation asks to review without claiming a retained version", async () => {
+  const s = setup(undefined, "old", { writeText: async () => ({ recovery: null, concurrent: true }) });
+  const r = await s.loader.saveDoc(it, "design", "new", "old");
+  assert.match(r.done.text, /Review the saved file and your text/);
+  assert.doesNotMatch(r.done.text, /retained version/);
+});
+
+test("changed scratch inputs refuse before merging", async () => {
+  for (const result of [{ concurrent: true }, { warning: "scratch changed" }]) {
+    const s = setup(undefined, "agent", { isStale: e => e.code === "STALE", writeText: async path => { if (path === P) throw Object.assign(new Error("stale"), { code: "STALE" }); return result; } });
+    const r = await s.loader.saveDoc(it, "design", "mine", "base");
+    assert.match(r.refused, /scratch changed|merge inputs/);
+    assert.equal(s.f.calls.filter(c => c.cmd === "git").length, 0);
+    assert.equal(s.f.opened.length, 0);
+  }
+});
+
+test("a later save uses submitted text as base and keeps a clean agent merge", async () => {
+  const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { spawnSync } = await import("node:child_process");
+  const dir = mkdtempSync(join(tmpdir(), "forge-merge-"));
+  try {
+    for (const agentEdit of [false, true]) {
+      let disk = agentEdit ? "a\nkeep\nagent\n" : "a\nkeep\n";
+      const f = fake((cmd, args) => {
+        if (cmd !== "git") return { code: 0 };
+        const r = spawnSync(cmd, args, { encoding: "utf8" });
+        return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+      }, {
+        scratch: async () => dir,
+        readText: async () => disk,
+        writeText: async (path, text, expected) => {
+          if (path !== P) return writeFileSync(path, text);
+          if (disk !== expected) throw Error("stale");
+          disk = text;
+        },
+      });
+      const loader = createLoader(f.A), base = "a\nkeep\n", submitted = "ab\nkeep\n", pending = "abc\nkeep\n";
+      assert.equal((await loader.saveDoc(it, "design", submitted, base)).done.bad, false);
+      assert.equal((await loader.saveDoc(it, "design", pending, submitted)).done.bad, false);
+      assert.equal(disk, agentEdit ? "abc\nkeep\nagent\n" : pending);
+      assert.equal(f.opened.length, 0);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

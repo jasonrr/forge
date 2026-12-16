@@ -10,7 +10,13 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
-GITHUB = re.compile(r"\b(?:gh[pousr]_\w+|github_pat_\w+)")  # any length: gitleaks wants the exact one
+# Any length: gitleaks wants the exact one. After a word break, or right after an escape a repr writes (`\n`, `\x0b`),
+# whose last letter touches the token, so \b alone does not see it start.
+GITHUB = re.compile(r"(?:\b|(?<=\\[nrt])|(?<=\\x[0-9a-fA-F]{2})|(?<=\\u[0-9a-fA-F]{4})|(?<=\\U[0-9a-fA-F]{8}))"
+                    r"(?:gh[pousr]_\w+|github_pat_\w+)")
+# An escape repr or json.dumps writes. `secrets` reads the text once more with each one blanked (same length, so a span
+# found there is a span of the text): every gitleaks rule that starts at a word break then sees its secret start.
+ESCAPE = re.compile(r"\\(?:[nrt]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})")
 OWN = (
     GITHUB,
     # scheme://user:password@host. Digits and then `?` or `#` are a port, so the host ends there
@@ -114,6 +120,8 @@ def secrets(text):
     spans = list(found(text))
     if len(seen) < len(text):  # a hidden character inside a key must not save it: read the text without them too
         spans += [(seen[start], seen[end - 1] + 1) for start, end in found("".join(text[n] for n in seen))]
+    if ESCAPE.search(text):  # an escape's last letter touches the secret after it (#250)
+        spans += list(found(ESCAPE.sub(lambda m: " " * len(m[0]), text)))
     out, end = [], 0
     for start, stop in sorted(spans):  # every rule reads the whole text, so two can find one secret
         if start >= end:

@@ -735,7 +735,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## engine-ruff-in-ci (PR #399, 2026-12-07)
 
-- A verify command with `-n auto` assumes pytest-xdist in the interpreter `scripts/test-engine.sh` picks; that is Hermes's venv first, which has no xdist → the run fails with "unrecognized arguments: -n". Write plan verifies without `-n auto`, or set `HERMES_PYTHON=engine/.venv/bin/python`.
+- A verify command with `-n auto` assumes pytest-xdist in the interpreter `scripts/test-engine.sh` picks; that is Hermes's venv first, which has no xdist → the run fails with "unrecognized arguments: -n". Write plan verifies without `-n auto`, or set `HERMES_PYTHON=engine/.venv/bin/python`. (Since PR #675 the script adds `-n auto` itself, only when xdist imports and no test file is named.)
 - A step a plan marks "after the merge (not a task)" lives only in the plan, and review-branch removes the plan before the merge → open its GitHub issue at plan time, not at review (#400).
 
 ## run-state-five (PR #407, 2026-12-08)
@@ -1117,13 +1117,23 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A script that computes a repository root must strip `/.git` from the common git folder, as `herdr/mods/forge/load.js` does, not take its `dirname` → else a bare repository's worktree names a folder web Home does not know.
 ## web-home-save-race (PR #650, 2026-12-15)
 
-- A fixed temp-file name beside a document (to make a crash leftover reusable) is a predictable name: another server, another path spelling or an agent can share it, put a link or pipe there, and turn a save into a false Saved, a write elsewhere or a hang → give each save its own name, create it only when new (`wx`), and clean up leftovers by a dead pid.
+- A fixed temp-file name beside a document lets concurrent saves share a path or reuse a link or pipe → give every save a private random directory and create its proposed file exclusively. A PID can name different processes in different namespaces, so it cannot establish who owns a leftover.
+- Atomic exchange publishes the bytes at the staged path without comparing the target first. Keep every displaced inode at a recovery path and inspect it for a concurrent change. A writer with an old open descriptor can still edit that inode after the exchange.
 
 ## web-home-native-gaps (PR #659, 2026-12-15)
 
 - A shell regex that pre-checks a value the server later parses (`--link` in install-home.sh vs `new URL` in linksOf) drifts from it → a value the regex lets through crash-loops a launchd agent; have the script run the server's own parser.
 - A page feature gated on "a row exists at load" (`[data-row]`) misses rows a live swap brings later → gate on a page marker (`<main data-home>`), not on content.
 - A new control that holds the live swap (`busy` in live.js) also needs the no-stream 60 s reload (`holdReload` in home.js) → the two holds are separate lists; change both.
+
+## forge-update (PR #672, 2026-12-16)
+
+- Porcelain status can hide index-marked edits and execute clean filters; legacy grafts can make distinct histories look related → guard those inputs before authorizing a read-only Git preview or fast-forward.
+- uv can honor a configured pip prefix even with `--python` set, and an interrupted uninstall can leave a second `.dist-info` after a retry → isolate the destination and prove which incomplete metadata belongs to the prior attempt.
+- Named plugin upgrades can replace complete cache trees, and native inventory can migrate a registry selected by dotenv → use disposable native profiles to verify writes as well as response formats; check ownership of the whole replacement destination.
+- An absolute CLI path does not fix a relative `PATH` for its `env` shebang → keep interpreter lookup anchored to the caller for harness probes, but exclude relative entries from isolated Git calls.
+- A fixed launcher path can hold the command the installer refused to replace → check its symlink and marker before running either preview or apply, even when the path is absolute.
+- A clean cache can hold unpublished commits outside its checked-out branch, even in a remote-tracking namespace → verify the refs a native directory replacement will discard, not just the working tree and `HEAD`.
 
 ## ended-session-row (PR #664, 2026-12-15)
 
@@ -1132,6 +1142,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: a mark set from one answer of the multiplexer (`gone`) that only an agent's event can take back sticks for an agent that sends no events (one that waits at its prompt) → when a check moves from "once, after quiet" to "at once", make it follow the answer both ways at each sweep.
 - muster: "an agent answers in the pane" is not "this session's agent answers": a later agent in the same pane took an ended session's mark back, and a Reply could reach it → a check that brings a session back must also see the session's own process (`alive(pid, started)`), and a session with no known process keeps its mark.
 
+## muster: revising stands ended (2026-12-16)
+
+- `states.standing` reads a run that revises after a send-back (stored `revising`, or `asking` with a revision due) as `ended` → a check that keys only on `active`/`blocked` treats a working agent as finished; `cleanup.live` also reads the stored name (#559).
 ## cleanup-live-run (2026-12-16)
 
 - muster: `cleanup.step` read `live()` only on the warning path, and `coding()` clears the warning when preserve() can keep the work → a live run whose pull request merged lost its workspace. A guard that must hold for every removal goes right before `remove()`, not inside one branch.
@@ -1149,3 +1162,22 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: a request was made from one fact (the pull request is ready; the change is merged) while its tap checked more (checks, the merge state, CI's result) → Home showed a Merge or Release button that was refused. Hiding the request until the tap can work was the wrong fix: it needs a take-back, a re-make and time limits, and has no place for the reason. The request stays, and the engine says in one key (`unready`) which choice cannot work now and why; the row's actor and the answer's refusal read the same function.
 - muster: a typed note on a Full access run's Merge request went down the Sandboxed send-back path, found no pane, was lost and ended the request → a path written for one kind of run must be checked for the other kind before a new screen leans on it.
 - muster: a new branch in `inbox.answer` that sends a note to the agent was placed before the open and stale checks → a note on an answered request reached the agent's terminal. A branch that acts goes after the guards that every answer passes.
+## faster-test-runs (PR #675, 2026-12-16)
+
+- An agent cut the suite's output with `tail`, could not see the pass count, and ran the whole suite again → three 9-minute runs where one was enough. Run the suite once into a log file and read the file.
+- Checks that read a module's SEEN skipped under xdist, and CI always ran with `-n auto` → the walk completeness checks ran nowhere but a local serial run. `xdist_group` plus `--dist loadgroup` keeps a module on one worker. A worker does not see `--dist` in its config; it reads it from `workerinput["mainargv"]`.
+- Tests that assign into `config.settings` leaked into the next test on the same worker → a change in test order failed 23 tests. The sandbox fixture now resets every key of `config.DEFAULTS` per test.
+
+## secret-masking (2026-12-16)
+
+- A secret pattern that starts with \b misses a token right after an escape a repr writes (\n, \x0b): the escape ends in a letter, so there is no word break → redact.GITHUB also starts after those escapes.
+- A masked label can match two raw choices (two tokens that differ only in the secret) → decisions.shown numbers a repeat " (2)", so each shown label maps back to one choice.
+## document-save-races (PR #683, 2026-12-16)
+
+- Treating a publication error as proof that publication did not happen → cleanup can delete the displaced original; retain the directory after an attempted exchange or link whose outcome is uncertain.
+- Keeping the editor when a save completes while the person types → the success result must carry the recovery message too, rather than relying on a later navigation to show it.
+- Comparing URL strings made by URLSearchParams and encodeURIComponent → spaces become `+` in one and `%20` in the other; compare the query values before accepting a navigation.
+- A refusal form selected by the track's current document metadata → removing the document hides the retained text; an explicit edit takes precedence over the empty tab.
+- A successful save followed by newer typing kept the pre-save merge base → the next save conflicted with the person's own already-saved edit; the submitted text is the common ancestor for pending typing and any clean merge of the submission.
+- A track disappearing took the redirect path before the edit refusal renderer → a no-script save discarded the text; retain it in a recovery page even when no trusted track row exists.
+- An early return for concurrent publication ran before the merge-conflict branch → it preserved the bytes but hid unresolved markers; report both the conflict and the concurrent change.

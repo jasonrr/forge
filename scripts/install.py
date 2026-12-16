@@ -21,6 +21,8 @@ from pathlib import Path
 
 AGENTS = (("claude", "Claude Code"), ("codex", "Codex"), ("pi", "pi"), ("omp", "omp"))
 MULTIPLEXERS = (("herdr-core", "Herdr desktop app (herdr-core)"), ("herdr", "herdr TUI"), ("orca", "Orca"))
+HERDR_MIN = (0, 9, 3)
+HC_MIN = (0, 1, 20)
 
 
 class Machine:
@@ -35,8 +37,28 @@ class Machine:
         arm = os.uname().machine in ("arm64", "aarch64")
         self.arch = "arm64" if arm or self.run(["sysctl", "-n", "hw.optional.arm64"])[1].strip() == "1" else "x64"
         here = Path(__file__).resolve().parent
-        code, text = self.run(["git", "-C", str(here), "rev-parse", "--path-format=absolute", "--git-common-dir"])
-        self.root = Path(text.strip()).parent if code == 0 and text.strip() else here.parent
+        common = self._git_common_dir(here)
+        self.root = common.parent if common else here.parent
+        # The fallback is useful to other Parts, but does not prove where to leave a permanent link.
+        self.primary_root = common.parent if common and common.name == ".git" else None
+
+    @staticmethod
+    def _git_common_dir(here):
+        """Use the installer's repository, not a checkout selected by its caller's Git environment."""
+        env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(here), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                capture_output=True, text=True, errors="replace", timeout=120, env=env,
+            )
+            common = Path(result.stdout.rstrip("\n"))
+            if result.returncode == 0 and common.is_absolute():
+                common = common.resolve(strict=True)
+                if common.is_dir():
+                    return common
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            pass
+        return None
 
     def which(self, name):
         """The command's path, or None."""
@@ -75,6 +97,11 @@ class Machine:
         """Whether anything is at path."""
         return Path(path).exists()
 
+    def executable_file(self, path):
+        """Whether path is an executable regular file, not a symlink."""
+        path = Path(path)
+        return not path.is_symlink() and path.is_file() and os.access(path, os.X_OK)
+
     def readlink(self, path):
         """The link's target, or None."""
         try:
@@ -91,6 +118,15 @@ class Machine:
         elif dst.exists():
             return False
         dst.symlink_to(src)
+        return True
+
+    def link_exclusive(self, src, dst):
+        """Create a symlink without replacing anything, including a dangling link."""
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.symlink_to(src)
+        except OSError:
+            return False
         return True
 
     def fetch(self, url, dest):
@@ -392,8 +428,12 @@ def installed(m, agent):
     return bool(m.which(agent))
 
 
+OMP_SIGNED_IN_SQL = "select count(*) from auth_credentials where disabled_cause is null"
+
+
 def signed_in(m, agent):
-    """Whether the agent is signed in. omp's export holds every credential: only a bool is kept."""
+    """Whether the agent is signed in. omp: a count of the enabled rows of its credential store (sqlite), never
+    `omp auth export`, which prints every credential."""
     if agent == "claude":
         code, out = m.run(["claude", "auth", "status"])
         answer = parsed(out)
@@ -402,11 +442,9 @@ def signed_in(m, agent):
         return m.run(["codex", "login", "status"])[0] == 0
     if agent == "omp":
         if "omp-signed-in" not in m.memo:
-            code, text = m.run(["omp", "auth", "export"])
-            try:  # stderr follows the JSON in text: read only the leading value
-                m.memo["omp-signed-in"] = code == 0 and len(JSON.raw_decode(text.lstrip())[0]["credentials"]) > 0
-            except (TypeError, ValueError, KeyError):
-                m.memo["omp-signed-in"] = False
+            store = Path(m.env("PI_CODING_AGENT_DIR") or m.home / ".omp/agent") / "agent.db"
+            code, text = m.run(["sqlite3", "-readonly", str(store), OMP_SIGNED_IN_SQL])
+            m.memo["omp-signed-in"] = code == 0 and text.strip().isdigit() and int(text.strip()) > 0
         return m.memo["omp-signed-in"]
     answer = parsed(m.read(m.home / ".pi/agent/auth.json"))
     return isinstance(answer, dict) and bool(answer)
@@ -519,11 +557,15 @@ def versioned(m, command, least, name, before=" "):
     return ("done" if found >= least else "old"), detail
 
 
-def herdr_core_check(m, a):
-    """hc 0.1.20 or later, and the app itself."""
-    state, detail = versioned(m, "hc", (0, 1, 20), "Herdr desktop app", ", hc ")
+def herdr_app_installed(m):
     apps = ("/Applications/Herdr.app", m.home / "Applications/Herdr.app")
-    if state == "done" and not (m.which("herdr-app") or any(m.exists(app) for app in apps)):
+    return m.which("herdr-app") or any(m.exists(app) for app in apps)
+
+
+def herdr_core_check(m, a):
+    """Check the hc floor and the app itself."""
+    state, detail = versioned(m, "hc", HC_MIN, "Herdr desktop app", ", hc ")
+    if state == "done" and not herdr_app_installed(m):
         state = "missing"
     return state, detail
 
@@ -574,7 +616,7 @@ SERVICE = "Library/LaunchAgents/com.stablyai.orca.serve.plist"
 
 PARTS += [
     Part("herdr", "Install the herdr TUI", multiplexer("herdr"),
-         lambda m, a: versioned(m, "herdr", (0, 9, 3), "herdr TUI"),
+         lambda m, a: versioned(m, "herdr", HERDR_MIN, "herdr TUI"),
          lambda m, a, ask: installer(m, "https://herdr.dev/install.sh")),
     Part("orca", "Install Orca", multiplexer("orca"), lambda m, a: present("Orca", orca_bin(m)), orca_act),
     Part("orca-service", "Install Orca's service", multiplexer("orca"),
@@ -699,20 +741,75 @@ def timers_act(m, a, ask):
     return True
 
 
+def forge_check(m, a):
+    """Only accept the launcher from the primary checkout at the fixed install path."""
+    src = m.primary_root / "scripts/forge" if m.primary_root is not None else None
+    dst = m.bin / "forge"
+    if (src is None or not m.executable_file(src)
+            or "# forge-updater: jasonrr/forge" not in (m.read(src) or "").splitlines()):
+        return "cannot", "Forge command: update the Forge main checkout, then run bash scripts/install.sh there"
+    target = m.readlink(dst)
+    if target == str(src):
+        return "done", "Forge command (%s)" % dst
+    if target is not None or m.exists(dst):
+        return "cannot", "Forge command: %s already exists and will not be replaced" % dst
+    return "missing", "Forge command (%s)" % dst
+
+
+def forge_act(m, a, ask):
+    state, _ = forge_check(m, a)
+    return state == "done" or (state == "missing" and m.link_exclusive(m.primary_root / "scripts/forge", m.bin / "forge"))
+
+
 PARTS += [
     Part("muster", "Install muster", always, muster_check, muster_act),
+    Part("forge", "Link the Forge command", always, forge_check, forge_act),
     Part("muster-settings", "Write muster's settings", always, settings_check, settings_act,
          needs=("muster", "gh-signin")),
     Part("timers", "Add the three timers", always, timers_check, timers_act, needs=("muster", "muster-settings")),
 ]
 
-# The relay's adapter of each agent: (npm package, version, command). omp needs none (`omp --mode acp`).
-ADAPTERS = {
-    "claude": ("@agentclientprotocol/claude-agent-acp", "0.117.1", "claude-agent-acp"),
-    "codex": ("@agentclientprotocol/codex-acp", "2.15.0", "codex-acp"),
-    "pi": ("pi-acp", "0.0.36", "pi-acp"),
-}
+# omp needs no adapter (`omp --mode acp`).
+ADAPTER_AGENTS = ("claude", "codex", "pi")
+REQUIREMENTS_PATH = "scripts/forge-requirements.json"
+NPM_NAME = re.compile(r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*")
+EXECUTABLE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
+VERSION_NUMBER = r"(?:0|[1-9][0-9]{0,15})"
+RELEASE_VERSION = VERSION_NUMBER + (r"\." + VERSION_NUMBER) * 2
 SRT = ("@anthropic-ai/sandbox-runtime", "0.0.83", "srt")
+
+
+def adapter_pins(m):
+    """Read the current checkout's adapter packages, exact versions and executable names."""
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError
+        return result
+
+    try:
+        data = json.loads(m.read(m.root / REQUIREMENTS_PATH), object_pairs_hook=unique)
+        if not isinstance(data, dict) or data.keys() != {"adapters"}:
+            raise ValueError
+        adapters = data["adapters"]
+        if not isinstance(adapters, dict) or adapters.keys() != set(ADAPTER_AGENTS):
+            raise ValueError
+        pins = {}
+        for agent in ADAPTER_AGENTS:
+            entry = adapters[agent]
+            if not isinstance(entry, list) or len(entry) != 3 or not all(isinstance(x, str) for x in entry):
+                raise ValueError
+            package, pinned, command = entry
+            if (len(package) > 214 or not NPM_NAME.fullmatch(package)
+                    or package.rsplit("/", 1)[-1] in ("node_modules", "favicon.ico")
+                    or not re.fullmatch(RELEASE_VERSION, pinned) or not EXECUTABLE_NAME.fullmatch(command)):
+                raise ValueError
+            pins[agent] = package, pinned, command
+        if any(len({entry[index] for entry in pins.values()}) != len(pins) for index in (0, 2)):
+            raise ValueError
+    except (TypeError, ValueError, RecursionError):
+        raise ValueError("missing or invalid " + REQUIREMENTS_PATH) from None
+    return pins
 
 
 def npm_has(m, package, version):
@@ -797,15 +894,26 @@ def tailnet_act(m, a, ask):
 
 def adapter_part(agent):
     """The part that installs the relay's adapter of one agent."""
-    package, pinned, command = ADAPTERS[agent]
+    def check(m, a):
+        try:
+            package, pinned, command = adapter_pins(m)[agent]
+        except ValueError as error:
+            return "cannot", "Relay adapters: " + str(error)
+        return present("Relay adapter: %s %s" % (command, pinned), npm_has(m, package, pinned))
+
+    def act(m, a, ask):
+        try:
+            pin = adapter_pins(m)[agent]
+        except ValueError:
+            return False
+        return npm_global(m, *pin)
+
     return Part("adapter-" + agent, "Install the relay's adapter for " + NAMES[agent],
-                lambda a: a["home"] and agent in a["agents"],
-                lambda m, a: present("Relay adapter: %s %s" % (command, pinned), npm_has(m, package, pinned)),
-                lambda m, a, ask: npm_global(m, *ADAPTERS[agent]), needs=("node",))
+                lambda a: a["home"] and agent in a["agents"], check, act, needs=("node",))
 
 
 PARTS += [Part("home", "Install web Home", lambda a: a["home"], home_check, home_act, needs=("node",))]
-PARTS += [adapter_part(agent) for agent in ADAPTERS]
+PARTS += [adapter_part(agent) for agent in ADAPTER_AGENTS]
 PARTS += [
     Part("tailnet", "Share web Home on the tailnet", lambda a: a["home"], tailnet_check, tailnet_act,
          needs=("home",), optional=True),

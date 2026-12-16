@@ -48,6 +48,39 @@ def test_a_question_is_listed_and_answered_by_choice(home, capsys):
     assert req["status"] == "answered" and req["answer"] == {"Which db?": "sqlite"}
 
 
+def test_a_secret_in_a_question_is_masked_where_it_is_listed_and_its_shown_label_answers(home, capsys):
+    """#560: a Sandboxed run's question keeps its raw text, and status --json and decisions list show it masked."""
+    token = "ghp_" + "A1b2C3d4" * 5
+    q = {"text": f"Use {token}?", "header": "Token", "multi": False,
+         "options": [{"label": f"yes {token}", "description": f"sends {token}"}, {"label": "no", "description": ""}]}
+    rid = decisions.create("question", "t_1", questions=[q], choices=[[f"yes {token}", "no"]], alive=time.time())["id"]
+    for argv in (("decisions", "list", "--json"), ("status", "--json")):
+        out = run(capsys, *argv)[1]
+        assert token not in out and "[redacted]" in out, argv
+    listed = json.loads(run(capsys, "decisions", "list", "--json")[1])["requests"][0]
+    assert listed["questions"][0]["text"] == "Use [redacted]?" and listed["choices"] == [["yes [redacted]", "no"]]
+    assert listed["questions"][0]["options"][1] == {"label": "no", "description": ""}
+    assert run(capsys, "decisions", "answer", rid, "--choice", "yes [redacted]")[0] == 0
+    assert decisions.load(rid)["answer"] == {f"Use {token}?": f"yes {token}"}  # the agent gets its own choice back
+    assert token not in run(capsys, "decisions", "show", rid)[1]
+
+
+def test_two_choices_that_mask_alike_are_told_apart_and_each_answers_its_own(home, capsys):
+    a, b = "ghp_" + "A" * 36, "ghp_" + "B" * 36
+    q = {"text": "Which?", "header": "T", "multi": False,
+         "options": [{"label": f"use {a}", "description": ""}, {"label": f"use {b}", "description": ""}]}
+    rid = decisions.create("question", "t_1", questions=[q], choices=[[f"use {a}", f"use {b}"]], alive=time.time())["id"]
+    listed = json.loads(run(capsys, "decisions", "list", "--json")[1])["requests"][0]
+    assert listed["choices"] == [["use [redacted]", "use [redacted] (2)"]]
+    assert [o["label"] for o in listed["questions"][0]["options"]] == listed["choices"][0]
+    assert run(capsys, "decisions", "answer", rid, "--choice", "use [redacted] (2)")[0] == 0
+    assert decisions.load(rid)["answer"] == {"Which?": f"use {b}"}
+    lit = {"text": "Which?", "header": "T", "multi": False,
+           "options": [{"label": x, "description": ""} for x in (f"use {a}", f"use {b}", "use [redacted] (2)")]}
+    req = {"questions": [lit], "choices": [[o["label"] for o in lit["options"]]]}
+    assert decisions.shape(req, 0, "use [redacted] (2)")[1] == [1]  # the shown label, not a raw choice that reads alike
+
+
 def test_free_text_answers_the_only_question(home, capsys):
     rid = question()["id"]
     assert run(capsys, "decisions", "answer", rid, "--text=-- use duckdb")[0] == 0

@@ -29,6 +29,7 @@ jobs:
       - run: node --test show/*.test.mjs
       - run: node --test herdr/mods/forge/*.test.js
       - run: node --test home/*.test.js
+      - run: python3 home/save-document.test.py
       - run: node --experimental-strip-types --no-warnings --test pi/extensions/*.test.mjs
       - run: node --experimental-strip-types --no-warnings --input-type=module -e 'await import(new URL("pi/extensions/routing.ts", "file://" + process.cwd() + "/"))'
       - run: bash scripts/test-engine.test.sh
@@ -57,4 +58,4 @@ jobs:
       - name: Engine suite
         working-directory: engine
         timeout-minutes: 12 # under the job's 15, so a hang ends here, named, after faulthandler has printed its stacks
-        run: uv run --no-sync pytest -q -n auto -o tmp_path_retention_policy=failed -o faulthandler_timeout=600
+        run: uv run --no-sync pytest -q -n auto --dist loadgroup -o tmp_path_retention_policy=failed -o faulthandler_timeout=600

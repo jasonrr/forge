@@ -1,0 +1,27 @@
+#!/bin/bash
+# forge-updater: jasonrr/forge
+set -euo pipefail
+
+launcher=${BASH_SOURCE[0]}
+if [[ -L $launcher ]]; then
+  launcher=$(readlink "$launcher")
+  if [[ $launcher != /*/scripts/forge || -L $launcher || ! -f $launcher ]]; then
+    echo 'Forge launcher: run bash scripts/install.sh from the Forge main checkout.' >&2
+    exit 1
+  fi
+fi
+case $launcher in
+  /*) ;;
+  *) launcher=$PWD/$launcher ;;
+esac
+here=$(cd -P -- "${launcher%/*}" && pwd -P)
+uv=uv
+if [[ -x $HOME/.local/bin/uv ]]; then
+  uv=$HOME/.local/bin/uv
+fi
+if ! python=$(cd -- "$here" && unset UV_WORKING_DIR && "$uv" python find --system --no-project --no-config --no-python-downloads '>=3.11') ||
+   [[ $python != /* || ! -x $python ]]; then
+  echo 'Forge requires uv and Python 3.11 or newer. Install Python 3.11 or newer and run bash scripts/install.sh from the Forge main checkout.' >&2
+  exit 1
+fi
+exec "$python" -E -s -B "$here/forge_update.py" "$@"
