@@ -33,6 +33,7 @@
       "actor": null,
       "why": null,
       "kind": "sandboxed",
+      "approve": null,
       "reply": false,
       "problems": [],
       "worktree_own": false
@@ -68,6 +69,7 @@
       "actor": null,
       "why": null,
       "kind": "sandboxed",
+      "approve": null,
       "reply": false,
       "problems": [],
       "worktree_own": false
@@ -103,6 +105,7 @@
       "actor": null,
       "why": null,
       "kind": "sandboxed",
+      "approve": null,
       "reply": false,
       "problems": [],
       "worktree_own": false
@@ -141,6 +144,7 @@
       "actor": "engine",
       "why": "releasing",
       "kind": "full-access",
+      "approve": null,
       "reply": false,
       "problems": [],
       "worktree_own": false

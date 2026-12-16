@@ -270,6 +270,13 @@ def test_prompt_delivers_with_turn_proof(w):
     assert w.calls[-1] == ["hc", "send", "--wait", "--timeout", "10", "--json", "--", "run-x", "the brief"]
 
 
+def test_press_sends_one_named_key(w):
+    w.hc_live(w.clone, "muster/7", "run-x")
+    assert herdr_core.press("run-x", "esc") is None
+    assert w.pressed == [("run-x", "esc")]
+    assert w.calls[-1] == ["hc", "keys", "run-x", "esc", "--json"]
+
+
 def test_prompt_reports_blocked_when_the_turn_stops_at_a_dialog(w, monkeypatch):
     w.hc_live(w.clone, "muster/7", "run-x")
     real = core.run

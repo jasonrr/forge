@@ -2,9 +2,9 @@
 // Each action does the whole thing: its checks, the command, the printed line, the read of the engine after. Each gives exactly one of
 // { done: { text, bad } } (it ran: the line to show), { confirm: { text, token, label, again } } (ask first, then send token back as confirmed) and
 // { refused: text } (nothing ran). A Home gives the input and draws the result. It runs none of these commands by itself.
-import { musterCmd, answerArgv, answeredLine, replyArgv, archiveArgv, archivable, retryable, retryArgv, RETRY, asks, confirmOf, notNow, isMerge, RELEASE_CODE, rowAction, pausable } from "./model.js";
+import { musterCmd, answerArgv, answeredLine, replyArgv, approveArgv, archiveArgv, archivable, retryable, retryArgv, RETRY, asks, confirmOf, notNow, isMerge, RELEASE_CODE, rowAction, pausable } from "./model.js";
 
-// The line an engine command printed, as Home shows it. what: "answer" or "reply".
+// The line an engine command printed, as Home shows it. what: "answer", "reply" or "approval".
 const printed = (r, what) => ({ text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the ${what} command exited ${r.code}`, bad: r.code !== 0 });
 // Runs one engine command of an answer or a Reply, then reads the engine again: the request or the run it was for may be gone from the next status.
 async function engine(core, A, argv, what, timeout, on, call) {
@@ -74,6 +74,15 @@ export const engineActions = (A) => ({
       const a = replyArgv(of, text);
       if (a.error) return { refused: a.error };
       return { done: await engine(this, A, a.argv, "reply", 60000, on, call) };
+    },
+    // One key for the approval dialog of a Full access run's Codex agent. The engine's approve key says when a key is safe, and the command reads the terminal's screen before it presses.
+    async approve(card, input, { on = null, call } = {}) {
+      const of = (this.musterOf(on)?.runs ?? []).find((r) => r.card === card);
+      if (!of || !of.approve) return { refused: "That approval is gone. Nothing was sent." };
+      const a = approveArgv(of, input);
+      if (a.error) return { refused: a.error };
+      if (of.approve.id !== input?.expect) return { refused: "The agent asks for another command now. Look again before you answer." }; // the surface drew another command
+      return { done: await engine(this, A, a.argv, "approval", 60000, on, call) };
     },
     // Archives one run, after a read of the engine: the run can work again since the surface drew it. The surface asks first in its own way (web Home: a
     // confirm page; native Home: a second tap). done.text is null when it worked.

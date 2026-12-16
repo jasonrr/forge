@@ -134,6 +134,11 @@ def queue(pane_id, text):
         raise
 
 
+def press(pane_id, key):
+    """Press one named key (y, esc) in an agent's pane: `herdr agent send-keys`."""
+    core.run(["herdr", "agent", "send-keys", pane_id, key])
+
+
 def screen(pane_id):
     return core.run(["herdr", "pane", "read", pane_id, "--source", "visible"])
 

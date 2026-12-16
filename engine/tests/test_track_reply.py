@@ -69,6 +69,7 @@ def test_waiting_takes_a_prompt(card, fake, monkeypatch, capsys):
     assert fake.calls == [("prompt", "t1", "go on")]
     assert capsys.readouterr().out.strip() == "Sent to the agent."
     assert snap(card)["reply"] is True and list(snap(card))[-3:] == ["reply", "problems", "worktree_own"]
+    assert snap(card)["approve"] is None
 
 
 def test_working_queues(card, fake, monkeypatch, capsys):

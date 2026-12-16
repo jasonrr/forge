@@ -303,14 +303,33 @@ test("the import guard sees a name after a spread, and still skips a member acce
   assert.deepEqual(missing('say("linked")', ["linked"]), []);
   assert.deepEqual(missing("{ run: 1 }", ["run"]), []);
 });
+test("approve: the command, its refusals and its printed line", async () => {
+  const run = { card: "t_1", approve: { text: "Bash: touch x", id: "s1" } }, x = { expect: "s1" };
+  let e = engineOf([], [run]);
+  assert.deepEqual(await e.L.approve("t_1", { ...x, allow: true }, e.o), { done: { text: "done", bad: false } });
+  assert.deepEqual(await e.L.approve("t_1", { ...x, deny: true, message: "  use mv " }, e.o), { done: { text: "done", bad: false } });
+  assert.deepEqual(await e.L.approve("t_1", { ...x, deny: true, message: " " }, e.o), { done: { text: "done", bad: false } });
+  assert.deepEqual(e.sent(), [["approve", "t_1", "--expect=s1", "--allow"], ["approve", "t_1", "--expect=s1", "--deny", "--message=use mv"], ["approve", "t_1", "--expect=s1", "--deny"]]);
+  assert.deepEqual(e.f.calls.find((c) => c.cmd === "muster").opts, { on: null, timeout: 60000 }); assert.equal(e.reads(), 3);
+  assert.deepEqual(await e.L.approve("t_1", x, e.o), { refused: "Allow or deny." });
+  assert.deepEqual(await e.L.approve("t_1", { expect: "s0", allow: true }, e.o), { refused: "The agent asks for another command now. Look again before you answer." });
+  assert.deepEqual(await e.L.approve("t_1", { allow: true }, e.o), { refused: "The agent asks for another command now. Look again before you answer." });
+  assert.deepEqual(await e.L.approve("t_9", { ...x, allow: true }, e.o), { refused: "That approval is gone. Nothing was sent." });
+  assert.equal(e.sent().length, 3); // no refusal ran a command
+  e = engineOf([], [{ card: "t_1", approve: null }]);
+  assert.deepEqual(await e.L.approve("t_1", { ...x, allow: true }, e.o), { refused: "That approval is gone. Nothing was sent." }); assert.deepEqual(e.sent(), []);
+  e = engineOf([], [run], (cmd) => (cmd === "muster" ? { code: 1, stdout: "Not sent: look", stderr: "" } : bad));
+  assert.deepEqual(await e.L.approve("t_1", { ...x, allow: true }, e.o), { done: { text: "Not sent: look", bad: true } });
+});
+
 test("main.js keeps no copy of the loader's base", () => {
   const text = src("./main.js");
   for (const re of [/async cachedGh\(/, /async loadRepo\(/, /async loadMuster\(/, /async loadIssues\(/, /async loadAgents\(/, /^const (GIT|PR_FIELDS|GH_TTL|DAY|ISSUE_ARGS|AGENTS|MUSTER|CLAUDE|oneByOne|emptyData|repoKey) =/m]) assert.doesNotMatch(text, re);
   for (const re of [/async discoverRepos\(/, /saveHome\(\) \{/, /seedHome\(\) \{/, /homeModel\(\) \{/, /homeIssues\(cx\) \{/]) assert.doesNotMatch(text, re);
   for (const re of [/async hasBranch\(/, /async onOrigin\(/, /async homeOn\(/, /async startRun\(/, /"worktree", "add"/, /This branch is merged/]) assert.doesNotMatch(text, re);
   for (const re of [/this\.core\.refreshHome\(/, /this\.core\.homeLanes\(/, /this\.core\.prepareStart\(/, /this\.core\.draftRun\(/, /this\.core\.devLoop\(/, /draftStep\(/]) assert.match(text, re);
-  for (const re of [/answerArgv\(/, /replyArgv\(/, /archiveArgv\(/, /retryArgv\(/, /musterCmd\(/, /confirmOf\(/]) assert.doesNotMatch(text, re); // the engine actions are the loader core's
-  for (const re of [/this\.core\.answer\(/, /this\.core\.reply\(/, /this\.core\.archive\(/, /this\.core\.retry\(/]) assert.match(text, re);
+  for (const re of [/answerArgv\(/, /replyArgv\(/, /approveArgv\(/, /archiveArgv\(/, /retryArgv\(/, /musterCmd\(/, /confirmOf\(/]) assert.doesNotMatch(text, re); // the engine actions are the loader core's
+  for (const re of [/this\.core\.answer\(/, /this\.core\.reply\(/, /this\.core\.approve\(/, /this\.core\.archive\(/, /this\.core\.retry\(/]) assert.match(text, re);
   assert.match(text, /rowAction\(/); // what a row offers is model.js rowAction: homeView only maps it
   assert.doesNotMatch(text, /ownsTree\(|designStep\(|nextStep\(|skill: "pause"/); // Pause and a row's step run in the loader core; the step and the worktree-owner rule are model.js rowAction's and pausable's
   for (const re of [/this\.core\.pause\(/, /this\.core\.step\(/, /pausable\(/]) assert.match(text, re);
@@ -683,7 +702,7 @@ test("step: reads the engine, checks the row, its label and its branch, then sta
 test("the engine actions are in actions.js, and load.js keeps none", () => {
   const a = src("./actions.js"), l = src("./load.js");
   assert.match(a, /The engine actions of both Homes \(docs\/decisions\/2026-12-13-home-engine-actions\.md\)/);
-  for (const name of ["answer", "reply", "archive", "retry", "pause", "step"]) { assert.match(a, new RegExp(`^ +async ${name}\\(`, "m"), name); assert.doesNotMatch(l, new RegExp(`^ +async ${name}\\(`, "m"), name); }
+  for (const name of ["answer", "reply", "approve", "archive", "retry", "pause", "step"]) { assert.match(a, new RegExp(`^ +async ${name}\\(`, "m"), name); assert.doesNotMatch(l, new RegExp(`^ +async ${name}\\(`, "m"), name); }
   assert.match(l, /\.\.\.engineActions\(A\)/);
   assert.doesNotMatch(a, /from "(herdr|gpui-kit|gpui-base|fs|fs\/promises|node:[^"]*)"/); // as load.js: no module of Herdr or Node
   assert.deepEqual([...a.matchAll(/from "([^"]+)"/g)].map((m) => m[1]), ["./model.js"]); // it imports nothing but model.js
@@ -701,7 +720,7 @@ test("the agent files and the glossary say how Home is built", () => {
   assert.match(rd("../../../home/AGENTS.md"), /The loader core's .answer. makes that digest/);
   assert.match(mod, /each row's action \(.rowAction.:/);
   assert.match(rd("../../../home/AGENTS.md"), /.actOf. in .server\.js. only maps its step kinds \(.WEB_STEPS.\)/);
-  assert.match(mod, /The engine actions are .answer., .reply., .archive., .retry., .pause. and .step./);
+  assert.match(mod, /The engine actions are .answer., .reply., .approve., .archive., .retry., .pause. and .step./);
   assert.match(rd("../../../home/AGENTS.md"), /run in the loader core \(.pause. and .step. in .actions\.js.\)/);
 });
 

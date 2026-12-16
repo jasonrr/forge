@@ -48,6 +48,21 @@ def test_herdr_queue_sends_one_prompt_with_no_wait_and_a_blocked_agent_is_refuse
         herdr.queue("p_1", "later")
 
 
+def test_herdr_press_is_send_keys(monkeypatch):
+    import muster.core as core
+    import muster.multiplexers.herdr as herdr
+    seen = []
+    monkeypatch.setattr(core, "run", lambda argv, **kw: seen.append(argv) or "")
+    assert herdr.press("p_1", "y") is None
+    assert seen == [["herdr", "agent", "send-keys", "p_1", "y"]]
+
+
+def test_only_the_two_herdr_modules_press(monkeypatch):
+    from muster.multiplexers import herdr, herdr_core, orca, relay
+    assert callable(herdr.press) and callable(herdr_core.press)
+    assert not hasattr(orca, "press") and not hasattr(relay, "press")
+
+
 def test_program_names_the_program():
     assert multiplexers.program("-/bin/zsh -l") == "zsh"
     assert multiplexers.program("/usr/local/bin/claude --model x") == "claude"

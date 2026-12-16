@@ -364,6 +364,14 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       said = r.done;
       return home;
     }, gone);
+    if (method === "POST" && path === "/approve") return act(async () => {
+      const how = form.get("act");
+      const expect = form.get("expect") ?? "";
+      const r = await core.approve(form.get("card"), how === "allow" ? { expect, allow: true } : how === "deny" ? { expect, deny: true, message: form.get("message") ?? "" } : { expect }, { on: null, call });
+      if (r.refused) return gone(r.refused);
+      said = r.done;
+      return home;
+    }, gone);
     if (method === "POST" && path === "/archive") return act(async () => {
       const row = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows).find((r) => r.run?.card === form.get("card") && archivable(r.item.run, r.item.requests ?? []));
       if (!row) return gone("That run cannot be archived now.");

@@ -285,7 +285,7 @@ test("a tap refused as busy keeps its repository", async () => {
   const first = app(rq({ method: "POST", path: "/answer", form: new URLSearchParams("id=rq1&pick=Send back") }));
   while (!f.calls.some((c) => c.cmd === "muster")) await new Promise((r) => setTimeout(r, 1));
   const form = new URLSearchParams("repo=/r/forge&issue=8");
-  for (const path of ["/refresh", "/next", "/answer", "/reply", "/archive", "/pause"]) assert.equal((await app(rq({ method: "POST", path, form }))).headers.location, "/?repo=%2Fr%2Fforge", path);
+  for (const path of ["/refresh", "/next", "/answer", "/reply", "/approve", "/archive", "/pause"]) assert.equal((await app(rq({ method: "POST", path, form }))).headers.location, "/?repo=%2Fr%2Fforge", path);
   assert.equal((await app(rq({ method: "POST", path: "/start", form }))).headers.location, "/start?repo=%2Fr%2Fforge&issue=8");
   release(); await first;
 });
@@ -336,7 +336,7 @@ test("Start and the confirm page do not refresh", async () => {
 
 test("web Home runs no engine action by itself: an answer, a Reply and an archive go through the loader core", () => {
   const text = readFileSync(new URL("./server.js", import.meta.url), "utf8");
-  assert.doesNotMatch(text, /answerArgv|replyArgv|archiveArgv|retryArgv|musterCmd|confirmOf|isMerge|createHash/);
+  assert.doesNotMatch(text, /answerArgv|replyArgv|approveArgv|archiveArgv|retryArgv|musterCmd|confirmOf|isMerge|createHash/);
   for (const re of [/core\.answer\(/, /core\.reply\(/, /core\.archive\(/, /core\.retry\(/]) assert.match(text, re);
 });
 

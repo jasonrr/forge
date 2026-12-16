@@ -205,6 +205,7 @@ export function runs(status, backend) {
     backend, card: r.card, repo: str(r.repo), clone: str(r.clone), branch: r.branch, worktree: str(r.worktree), agent: str(r.agent),
     lockedIn: r.locked_in === true, role: str(r.role),
     kind: str(r.kind), reply: r.reply === true,
+    approve: r.approve && typeof r.approve === "object" && typeof r.approve.text === "string" && typeof r.approve.id === "string" && r.approve.id ? { text: r.approve.text, id: r.approve.id } : null,
     worktreeOwn: typeof r.worktree_own === "boolean" ? r.worktree_own : null, state: String(r.state ?? "").split(":")[0], text: str(r.text) ?? "", step: str(r.step), runState: str(r.run_state), actor: str(r.actor), why: str(r.why),
     tasks: r.tasks?.total > 0 ? { done: Number(r.tasks.done) || 0, total: Number(r.tasks.total) } : null,
     pr: str(r.pr), title: str(r.title), at: Number(r.updated_at) || 0, blocked: why.get(r.card) ?? null,
@@ -263,6 +264,10 @@ export const RETRY = { label: "Try again", tip: "Start this run's launch again",
 // The arguments of a Reply (engine/muster/track.py reply): the human's text, typed into the terminal of a Full access run's agent.
 // `=` keeps a text that starts with "-". Returns { argv } or { error }: the words the row shows.
 export const replyArgv = (run, text) => (String(text ?? "").trim() ? { argv: ["reply", run.card, `--text=${String(text).trim()}`] } : { error: "Type a message first." });
+// The arguments of an approval (engine/muster/track.py approve): one key in the terminal of a Full access run's Codex agent. The engine's approve key says when; Home never decides that.
+// --expect: the id of the approval as the engine has it now; actions.js approve first checks it is the one the surface drew.
+export const approveArgv = (run, input) => { const base = ["approve", run.card, `--expect=${run.approve.id}`]; return input?.allow ? { argv: [...base, "--allow"] }
+  : input?.deny ? { argv: [...base, "--deny", ...(String(input.message ?? "").trim() ? [`--message=${String(input.message).trim()}`] : [])] } : { error: "Allow or deny." }; };
 // The program and arguments of an engine subcommand.
 export const musterCmd = (args) => ["muster", args];
 // The line Home shows after an answer that worked: what was answered, then what the engine printed about it.
@@ -413,12 +418,12 @@ const rowStep = (lane, it) => {
 };
 // What a row of Home offers, as data: every surface maps it to its own tap and draws nothing for what it cannot do. lane: its lane (only its key is read).
 // row: a row of homeLanes. here: the repository Home shows, or null. Gives { ask, step, archive, retry }:
-// ask: "answer" (the row has open requests), "reply" (none, and its run takes a Reply) or null. step: see rowStep and STEP_KINDS; a backlog row has an issue
+// ask: "answer" (the row has open requests), "approve" (none, and its run's Codex agent shows an approval dialog a key can answer), "reply" (none, and its run takes a Reply) or null. step: see rowStep and STEP_KINDS; a backlog row has an issue
 // and no item. archive: whether Archive is offered (archivable). retry: whether Try again is offered (retryable). ask and step are two fields because web Home shows a track's step beside a Reply.
 export function rowAction(lane, row, here = null) {
   const it = row.item ?? null;
   if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, archive: false, retry: false };
-  return { ask: row.requests?.length ? "answer" : row.reply ? "reply" : null, step: rowStep(lane, it), archive: archivable(it.run, it.requests ?? []), retry: retryable(it.run, it.requests ?? []) };
+  return { ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step: rowStep(lane, it), archive: archivable(it.run, it.requests ?? []), retry: retryable(it.run, it.requests ?? []) };
 }
 // --- what each screen shows: both Homes draw these words, in this order ---
 // gh's statusCheckRollup as counts, or null for no list or an empty one. An entry is a CheckRun {status, conclusion} or a status context {state}.
@@ -761,7 +766,7 @@ export function homeRow(lane, it, now = Date.now()) {
     const carries = rel ? rel.changes.map((c) => c.number != null ? `PR #${c.number} ${c.title}` : `${String(c.sha).slice(0, 7)} ${c.title}`) : null;
     const held = it.run.release?.state === "held" ? releaseWord("held") : null; // a held change still reads undecided in the run's words
     return { key: `run:${it.on ?? ""}:${it.run.card}${it.root ? ":" + it.root : ""}`, lane, dense: false, tone: ask ? "blocked" : busy ? "working" : "idle", icon: ask ? "circle-help" : busy ? "loader" : "circle",
-      ref: null, title: rel ? `Release ${rel.changes.length} changes to ${rel.branch}` : (it.pr?.title ?? it.run.title ?? title), meta: rel ? meta(held, ...carries) : meta(...runLine(it), held), url: deploy ?? url ?? it.run.pr, requests: it.requests ?? [], reply: it.run.reply ? it.run.card : null, ...(deploy ? { urlLabel: "Open deploy" } : {}) };
+      ref: null, title: rel ? `Release ${rel.changes.length} changes to ${rel.branch}` : (it.pr?.title ?? it.run.title ?? title), meta: rel ? meta(held, ...carries) : meta(...runLine(it), held), url: deploy ?? url ?? it.run.pr, requests: it.requests ?? [], reply: it.run.reply ? it.run.card : null, approve: it.run.approve ? { card: it.run.card, text: it.run.approve.text, id: it.run.approve.id } : null, ...(deploy ? { urlLabel: "Open deploy" } : {}) };
   }
   const a = lead(it), tasks = it.progress?.total ? `${it.progress.done} of ${it.progress.total} tasks` : null;
   const pr = it.pr ? `${it.pr.isDraft ? "draft " : ""}PR #${it.pr.number}` : null;

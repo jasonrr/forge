@@ -28,6 +28,7 @@ shapes and fills only the fields it really has. A record made before this seam n
   core.CommandError when delivery is unproven.
 - `queue(pane, text)`: type one prompt and do not wait for a turn (the agent works now and takes it later); raises Blocked when refused before anything was sent, core.CommandError when there is no agent or the command failed.
 - `screen(pane) -> text`: optional; what the pane shows now. A multiplexer without it is never asked.
+- `press(pane, key)`: optional; presses one named key (`y`, `esc`) and pastes nothing. Only `muster approve` calls it, after it read `screen`. herdr-core and herdr have it; a multiplexer without it is never asked.
 - `quiet(workspace) -> list`: each pane's evidence, JSON-serialisable; raises NotReady when one is busy or unknown.
 - `remove_argv(workspace, path, force) -> argv`: the command that removes the checkout and its workspace.
 - `open_workspace(cwd, label) -> {"workspace", "terminal", "pane"}`: an analysis workspace.
