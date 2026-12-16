@@ -24,3 +24,4 @@ None for this removal. #636 remains separate; this change does not claim that We
 ## Deviations
 
 - T1 commit 19d4cdb4 — deviation: validate the legacy parent before resolving it so Python and Bash agree on an untraversable path — not fixed: #694 (intermittent baseline Pi fixture; full Task 1 verification passed on rerun).
+- T2 commit fc110a49 — deviation: kept Web Home contract/action coverage under home/; docs/surfaces.md is outside the file list — not fixed: #696.
