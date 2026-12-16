@@ -50,9 +50,9 @@ def saved_pr(card=CARD):
     return json.loads((runs.run_dir(card) / "pr.json").read_text())
 
 
-def session(name, state="working", age=1000, address=None, card=CARD):
+def session(name, state="working", age=1000, address=None, card=CARD, gone=False):
     core.save_json(track.session_dir(card) / f"{name}.json", {
-        "state": state, "at": NOW - age, "agent": "claude", "address": address, "ask": None, "gone": False})
+        "state": state, "at": NOW - age, "agent": "claude", "address": address, "ask": None, "gone": gone})
 
 
 def card_on_board(name="x"):
@@ -230,6 +230,27 @@ def test_a_stopped_session_whose_agent_is_gone_is_marked_at_once_and_reads_ended
     assert mux.calls == ["t1"] and track.sessions(CARD)[0]["gone"] is True
     rec = runs.load(CARD)
     assert track.answer(rec, NOW)["state"] == "ended-session" and track.reply_to(rec, NOW) is None
+
+
+def test_a_stopped_session_marked_gone_is_taken_back_when_its_agent_answers_again(run, monkeypatch):
+    """A multiplexer that did not list a live agent for one sweep (a pane that restarts) must not end the run's row for
+    good: no event comes from an agent that waits at its prompt."""
+    session("a", "stopped", 5, ADDRESS)
+    sweep_with(monkeypatch, Mux(None))
+    assert track.answer(runs.load(CARD), NOW)["state"] == "ended-session"
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    rec = runs.load(CARD)
+    assert track.sessions(CARD)[0]["gone"] is False and track.answer(rec, NOW)["state"] == "waiting"
+    assert track.reply_to(rec, NOW) is not None
+
+
+@pytest.mark.parametrize("state", ["working", "asking"])
+def test_a_crashed_session_marked_gone_is_not_asked_again(run, monkeypatch, state):
+    """Its state is from before the crash: only a prompt in that session takes the mark back (hooked)."""
+    session("a", state, 5000, ADDRESS, gone=True)
+    mux = Mux({"agent": "claude"})
+    sweep_with(monkeypatch, mux)
+    assert mux.calls == [] and track.sessions(CARD)[0]["gone"] is True
 
 
 def test_a_stopped_session_whose_agent_is_there_stays(run, monkeypatch):
