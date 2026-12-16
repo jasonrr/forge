@@ -94,7 +94,7 @@ WIRED = {"tick": "intake.tick", "recover": "intake.recover", "launch": "adhoc.la
          "recommend": "decisions.recommend",
          "decisions": "inbox.main", "card": "inbox.card_cmd", "archive": "inbox.archive",
          "activated": "decisions.activated", "plan": "pipeline.check", "release-code": "release_code.check",
-         "status": "status.main", "track": "track.track", "reply": "track.reply",
+         "status": "status.main", "track": "track.track", "reply": "track.reply", "approve": "track.approve",
          "relay": "relay.main", "serve": "serve.serve"}
 
 

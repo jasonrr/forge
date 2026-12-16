@@ -50,6 +50,7 @@ def ours(card, rec, file, now):
     last = track.newest(rec, track.sessions(card))
     change = track.change_of(rec, pr)
     rel = release.public(card) if change else None
+    approving = track.approve_of(rec, now)
     return {"card": card, "repo": rec["repo"], "clone": launch.get("clone"), "branch": launch.get("branch"),
             "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"), "pane": None,
             "multiplexer": None, "agent": last.get("agent"), "locked_in": False, "role": None, "state": a["state"],
@@ -58,6 +59,7 @@ def ours(card, rec, file, now):
             "updated_at": int(max(track.seen(last), file.stat().st_mtime, moved_at(rec), (rel or {}).get("live_at") or 0)),
             "release": rel, "run_state": a["state"],
             "problem": None, "actor": a["actor"], "why": a["why"], "kind": "full-access",
+            "approve": {"text": approving["ask"]["text"], "id": approving["ask"]["sha"]} if approving else None,
             "reply": track.reply_to(rec, now) is not None}
 
 
@@ -108,7 +110,7 @@ def entry(card, rec, file, now, waits, requests):
             "role": None if rec.get("pipeline") else rec.get("role"), "state": key.split(":", 1)[0], "text": text,
             "step": step, "tasks": tasks, "pr": pr, "title": rec.get("title") or "",
             "updated_at": updated, "release": release.public(card), "run_state": run_state, "problem": problem, "actor": actor, "why": why,
-            "kind": "sandboxed", "reply": False}
+            "kind": "sandboxed", "approve": None, "reply": False}
 
 
 def fill_checks(now):

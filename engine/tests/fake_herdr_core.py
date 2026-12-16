@@ -22,6 +22,7 @@ def fail(argv, kind, code=1):
 class HcWorld(OrcaWorld):
     def __init__(self, tmp_path):
         super().__init__(tmp_path)
+        self.pressed = []            # (terminal, *keys) of each `hc keys`
         self.hc = {}                 # address -> {address, name, cwd, labels, pid, state, status, status_ms, turn,
                                      #             foreground}
         self.window = True           # a Herdr window answers `herdr-app status`
@@ -151,6 +152,12 @@ class HcWorld(OrcaWorld):
             key, value = args[2].split("=", 1)
             t["labels"][key] = value
             return json.dumps(self.shown(t))
+        if verb == "keys":
+            t = self.find(args[1])
+            if t is None or t["state"] != "live":
+                fail(argv, "not_found", 3)
+            self.pressed.append((args[1], *args[2:]))
+            return '{"status":"blocked","turn":1}'
         if verb == "send":
             cut = args.index("--")
             opts, (target, text) = args[1:cut], args[cut + 1:]

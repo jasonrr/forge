@@ -96,6 +96,9 @@ _Avoid_: shelve, park, stop
 **Reply**:
 Text the human sends from Home to the agent of a Full access run. It is typed into the agent's terminal as its next prompt, and it is not an answer to a request.
 
+**Approval**:
+Allow or Deny for the command a Codex agent of a Full access run asks to run. Home sends it as one key to the agent's terminal, and it is not an answer to a request.
+
 **Request**:
 A question for a person, with answers to pick from.
 _Avoid_: decision, card, Release card, review card
@@ -105,7 +108,7 @@ The request that says an agent in a run waits for a person, and what opened it.
 _Avoid_: wait card
 
 **Action**:
-What a tap on a row of Home does: an answer, a Reply, an archive, a Pause or the start of an agent.
+What a tap on a row of Home does: an answer, a Reply, an approval, an archive, a Pause or the start of an agent.
 
 **Rail**:
 The column of a track's state beside its tab on Home's track page.
