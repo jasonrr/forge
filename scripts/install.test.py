@@ -7,6 +7,7 @@ import json
 import os
 import plistlib
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1431,7 +1432,7 @@ def checkout_install(updater):
                 self.engine = self.root / "engine"
                 self.calls, self.pip_codes = [], []
                 self.home_status, self.diff_status, self.diff = 0, 0, ""
-                self.metadata = {"url": self.engine.as_uri(), "dir_info": {"editable": True}}
+                self.dist = self.venv / "lib/python3/site-packages/hermes_muster-1.0.dist-info"
                 self.pip_check = 0
 
             def env(self, name):
@@ -1455,7 +1456,7 @@ def checkout_install(updater):
                     return 0, str(self.tools) + "\n"
                 if argv[:5] == [str(self.py), "-E", "-s", "-B", "-c"]:
                     assert "importlib.metadata" in argv[-1] and "from muster" not in argv[-1]
-                    return (0, json.dumps([json.dumps(self.metadata)])) if self.metadata else (1, "")
+                    return 0, json.dumps([str(self.dist)])
                 if argv[:3] == ["/test/uv", "pip", "install"]:
                     assert [arg for arg in argv[3:] if arg != "--no-config"] == [
                         "--python", str(self.py), "--editable", str(self.engine),
@@ -1478,6 +1479,9 @@ def checkout_install(updater):
                 self.py.touch()
                 self.entry.touch()
                 (self.venv / "pyvenv.cfg").touch()
+                self.dist.mkdir(parents=True)
+                (self.dist / "direct_url.json").write_text(json.dumps({
+                    "url": self.engine.as_uri(), "dir_info": {"editable": True}}))
                 self.active.parent.mkdir(parents=True)
                 self.install_path.symlink_to(self.entry)
                 (self.venv / "uv-receipt.toml").write_text(
@@ -1633,55 +1637,120 @@ def update_checkout_muster_preview_retry_and_fingerprint():
         assert ok and "updated: muster" in rows, rows
 
 
-@toml_test
-def update_checkout_muster_recovers_partial_uninstall_without_hiding_foreign_dist():
-    u = load_updater()
+# Local PEP 660 backend: exercise uv without fetching any packages or importing muster.
+EDITABLE_BACKEND = """from pathlib import Path
+from tomllib import loads
+from zipfile import ZipFile
+
+def build_editable(wheel_directory, config_settings=None, metadata_directory=None):
+    version = loads(Path('pyproject.toml').read_text())['project']['version']
+    stem = 'hermes_muster-' + version
+    name = stem + '-py3-none-any.whl'
+    with ZipFile(Path(wheel_directory) / name, 'w') as wheel:
+        dist = stem + '.dist-info/'
+        wheel.writestr(dist + 'METADATA', f'Metadata-Version: 2.1\\nName: hermes-muster\\nVersion: {version}\\n')
+        wheel.writestr(dist + 'WHEEL', 'Wheel-Version: 1.0\\nRoot-Is-Purelib: true\\nTag: py3-none-any\\n')
+        wheel.writestr(dist + 'entry_points.txt', '[console_scripts]\\nmuster = muster:main\\n')
+        wheel.writestr(dist + 'RECORD', '')
+    return name
+"""
+
+
+@contextlib.contextmanager
+def partial_uv_update(u, uv):
     with checkout_install(u) as m:
-        m.add_muster()
-        site = m.venv / "site-packages"
-        dist = site / "hermes_muster-1.0.dist-info"
-        dist.mkdir(parents=True)
+        env = {"HOME": str(m.home), "PATH": str(m.bin) + os.pathsep + os.defpath,
+               "UV_TOOL_DIR": str(m.tools), "UV_TOOL_BIN_DIR": str(m.bin),
+               "UV_CACHE_DIR": str(m.home / "cache"), "UV_OFFLINE": "1"}
 
-        def install_metadata():
-            (dist / "METADATA").write_text("Name: hermes-muster\nVersion: 1.0\n")
-            (dist / "direct_url.json").write_text(json.dumps(m.metadata))
+        def native(argv, timeout=15, cwd=Path("/")):
+            return subprocess.run(argv, env=env, cwd=cwd, capture_output=True, text=True,
+                                  check=False, timeout=min(timeout, 15))
 
-        install_metadata()
+        def project(version):
+            (m.engine / "pyproject.toml").write_text(
+                f'[project]\nname = "hermes-muster"\nversion = "{version}"\n'
+                '[build-system]\nrequires = []\nbuild-backend = "backend"\nbackend-path = ["."]\n')
+
+        m.engine.mkdir(parents=True)
+        (m.engine / "backend.py").write_text(EDITABLE_BACKEND)
+        project("1.0")
+        setup = native([uv, "tool", "install", "--no-config", "--no-python-downloads",
+                        "--python", sys.executable, "--editable", str(m.engine)])
+        assert setup.returncode == 0, setup.stderr
+        [dist] = m.venv.glob("lib/*/site-packages/hermes_muster-1.0.dist-info")
+        assert m.active.resolve() == m.entry and m.active.exists()
+        project("2.0")
         run = m.run
+        results = []
 
-        def run_with_metadata(argv, **kwargs):
+        def run_with_native_uv(argv, **kwargs):
+            if argv[0] == "/test/uv" and argv[1] == "pip":
+                m.calls.append(tuple(argv))
+                if not results:
+                    assert argv[2] == "install", argv
+                    m.entry.unlink()
+                    for child in dist.iterdir():
+                        child.unlink()
+                    (dist / "zlast").touch()  # Debris of a partially completed uninstall.
+                    results.append("interrupted")
+                    return 1, ""
+                result = native([uv, *argv[1:]], **kwargs)
+                results.append(result.stderr)
+                return result.returncode, result.stdout
             if argv[0] == str(m.py):
-                probe = subprocess.run(
-                    [sys.executable, "-E", "-s", "-B", "-S", "-c",
-                     f"import sys; sys.path.insert(0, {str(site)!r})\n" + argv[-1]],
-                    capture_output=True, text=True, check=True, cwd=kwargs["cwd"])
-                return 0, probe.stdout
-            code, out = run(argv, **kwargs)
-            if argv[:3] == ["/test/uv", "pip", "install"]:
-                if code:
-                    (dist / "METADATA").unlink()
-                    (dist / "direct_url.json").unlink()
-                    (dist / "zlast").touch()  # Native uninstall can stop partway through .dist-info.
-                else:
-                    install_metadata()
-            return code, out
+                result = native(argv, **kwargs)
+                return result.returncode, result.stdout
+            return run(argv, **kwargs)
 
-        with patch.object(m, "run", side_effect=run_with_metadata):
-            m.pip_codes = [1]
+        with patch.object(m, "run", side_effect=run_with_native_uv):
             ok, rows = integration_rows(u, m)
             assert not ok and "failed: muster" in rows and m.active.is_symlink() and not m.active.exists(), rows
             assert [child.name for child in dist.iterdir()] == ["zlast"]
-            foreign = site / "hermes_muster-2.0.dist-info"
-            foreign.mkdir()
-            (foreign / "METADATA").write_text("Name: hermes-muster\nVersion: 2.0\n")
-            _, rows = integration_rows(u, m)
-            assert "manual: muster" in rows and not m.active.exists(), rows
-            (foreign / "METADATA").unlink()
-            foreign.rmdir()
-            ok, rows = integration_rows(u, m, check=True)
-            assert not ok and "available: muster" in rows and not m.active.exists(), rows
+            yield m, dist, results
+
+
+@toml_test
+def update_checkout_muster_quarantines_old_metadata_on_version_changing_retry():
+    uv = shutil.which("uv")
+    if uv is None:
+        return
+    u = load_updater()
+    with partial_uv_update(u, uv) as (m, dist, results):
+        old = dist.stat()
+        ok, rows = integration_rows(u, m, check=True)
+        assert not ok and "available: muster" in rows and (dist / "zlast").exists() and not m.active.exists(), rows
+        ok, rows = integration_rows(u, m)
+        assert ok and "updated: muster" in rows and m.active.exists(), (rows, results)
+        [new] = dist.parent.glob("hermes_muster-*.dist-info")
+        assert new.name == "hermes_muster-2.0.dist-info"
+        [quarantined] = [entry for entry in dist.parent.iterdir() if (entry / "zlast").is_file()]
+        assert not quarantined.name.endswith(".dist-info") and os.path.samestat(old, quarantined.stat())
+
+
+@toml_test
+def update_checkout_muster_leaves_unproven_metadata_on_pending_retry():
+    uv = shutil.which("uv")
+    if uv is None:
+        return
+    u = load_updater()
+    for case in ("intact foreign", "incomplete foreign", "renamed", "replaced"):
+        with partial_uv_update(u, uv) as (m, dist, results):
+            other = dist.with_name("hermes_muster-9.0.dist-info")
+            if case == "renamed":
+                dist.rename(other)
+            elif case == "replaced":
+                dist.rename(dist.with_suffix(".backup"))
+                dist.mkdir()
+                (dist / "zlast").touch()
+            else:
+                other.mkdir()
+                (other / ("METADATA" if case == "intact foreign" else "zlast")).touch()
+            before = sorted((entry.name, entry.stat().st_ino) for entry in dist.parent.iterdir())
             ok, rows = integration_rows(u, m)
-            assert ok and "updated: muster" in rows and m.active.exists(), rows
+            assert not ok and "manual: muster" in rows and not m.active.exists(), (case, rows, results)
+            assert results == ["interrupted"], (case, results)
+            assert sorted((entry.name, entry.stat().st_ino) for entry in dist.parent.iterdir()) == before, case
 
 
 @toml_test
@@ -1758,7 +1827,8 @@ def update_checkout_muster_leaves_shadowed_replaced_and_foreign_tools():
                 (alternate / "muster").symlink_to(m.entry)
                 m.search_path = str(alternate)
             else:
-                m.metadata["url"] = (m.root / "foreign").as_uri()
+                (m.dist / "direct_url.json").write_text(json.dumps({
+                    "url": (m.root / "foreign").as_uri(), "dir_info": {"editable": True}}))
             m.calls.clear()
             _, rows = integration_rows(u, m)
             assert "muster" in rows and not any(call[:2] == ("/test/uv", "pip") for call in m.calls), (case, rows)

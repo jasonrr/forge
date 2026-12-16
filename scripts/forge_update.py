@@ -6,10 +6,12 @@ import json
 import os
 import plistlib
 import re
+import stat
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import NamedTuple
 from urllib.parse import unquote, urlsplit
 from xml.parsers.expat import ExpatError
 
@@ -383,36 +385,79 @@ def uv_receipt(path, engine):
     return (name, hashlib.sha256(data).hexdigest()) if name is not None else None
 
 
-DIRECT_URL = """import json
+MUSTER_DIST_INFO = """import json
 from importlib.metadata import distributions
+from pathlib import Path
 
-candidates = []
-for dist in distributions(name='hermes-muster'):
-    direct_url = dist.read_text('direct_url.json')
-    # An interrupted uninstall can leave .dist-info debris without package metadata.
-    # An intact non-editable distribution still counts as a candidate.
-    if direct_url is not None or dist.read_text('METADATA') is not None or dist.read_text('PKG-INFO') is not None:
-        candidates.append(direct_url)
-print(json.dumps(candidates))
+paths = [getattr(dist, '_path', None) for dist in distributions(name='hermes-muster')]
+print(json.dumps([str(path) if isinstance(path, Path) else None for path in paths]))
 """
+MUSTER_METADATA = ("direct_url.json", "METADATA", "PKG-INFO")
 
 
-def editable_source(m, python, engine):
-    """True for this source, None for no intact candidate, False for unproven metadata."""
-    code, text = m.run([str(python), "-E", "-s", "-B", "-c", DIRECT_URL], cwd=Path("/"))
+class MusterDistribution(NamedTuple):
+    path: Path
+    identity: list
+    editable: bool
+
+
+def dist_info_identity(path, venv):
+    if not path.is_relative_to(venv) or path.suffix != ".dist-info" or resolved(path) != path:
+        return None
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode):
+        return None
+    # Creation time on macOS also rejects a replacement that reused the inode.
+    return [str(path.relative_to(venv)), info.st_dev, info.st_ino, getattr(info, "st_birthtime", None)]
+
+
+def dist_info_has(path, names):
+    with os.scandir(path) as entries:
+        return any(entry.name in names for entry in entries)
+
+
+def muster_distribution(m, python, engine):
+    """Inspect one venv candidate, including uninstall debris; reject ambiguous or foreign metadata."""
+    code, text = m.run([str(python), "-E", "-s", "-B", "-c", MUSTER_DIST_INFO], cwd=Path("/"))
     if code:
         return False
     try:
         candidates = json.loads(text)
         if candidates == []:
             return None
-        [direct_url] = candidates
-        data = json.loads(direct_url)
+        [candidate] = candidates
+        path = Path(candidate)
+        identity = dist_info_identity(path, python.parent.parent)
+        if identity is None:
+            return False
+        if not dist_info_has(path, MUSTER_METADATA):
+            return MusterDistribution(path, identity, False)
+        data = json.loads((path / "direct_url.json").read_text())
         url = urlsplit(data["url"])
-        return (url.scheme == "file" and not (url.netloc or url.query or url.fragment)
-                and resolved(unquote(url.path)) == engine and data["dir_info"]["editable"] is True)
-    except (AttributeError, KeyError, ValueError, TypeError):
-        return False
+        if (url.scheme == "file" and not (url.netloc or url.query or url.fragment)
+                and resolved(unquote(url.path)) == engine and data["dir_info"]["editable"] is True):
+            return MusterDistribution(path, identity, True)
+    except (OSError, AttributeError, KeyError, ValueError, TypeError):
+        pass
+    return False
+
+
+def quarantine_dist_info(distribution, venv):
+    """Move just the proved RECORD-less debris out of uv's distribution scan."""
+    path, identity, _ = distribution
+    if dist_info_has(path, ("RECORD",)):
+        return True  # Leave an ordinary uninstall to uv.
+    quarantine = Path(tempfile.mkdtemp(prefix=f".{path.name}.", suffix=".quarantine", dir=path.parent))
+    moved = False
+    try:
+        if dist_info_has(path, (*MUSTER_METADATA, "RECORD")) or dist_info_identity(path, venv) != identity:
+            return False
+        path.rename(quarantine)
+        moved = True
+        return True
+    finally:
+        if not moved:
+            quarantine.rmdir()
 
 
 def environment_identity(venv):
@@ -478,8 +523,9 @@ def checkout_muster(m, check, state, changed, out):
         return unproven()
     key = hashlib.sha256(os.fsencode(resolved(m.root)) + b"\0" + os.fsencode(venv)).hexdigest()
     record_path = m.share / f"muster-update-{key}.json"
-    intent = {"pending": True, "environment": identity, "receipt": receipt_hash}
+    owner = {"pending": True, "environment": identity, "receipt": receipt_hash}
     record = refresh_record(record_path)
+    recorded_dist = record.get("distribution") if isinstance(record, dict) else None
 
     def on_path(command):
         return (command is not None and link_name(command) == install_path
@@ -490,15 +536,21 @@ def checkout_muster(m, check, state, changed, out):
         # link must still point at the same, now missing, venv entry.
         path = m.env("PATH")
         folders = os.get_exec_path({} if path is None else {"PATH": path})
-        return (record == intent and not os.path.lexists(target) and install_path.is_symlink()
-                and resolved(install_path) == target
+        return (isinstance(recorded_dist, list) and record == {**owner, "distribution": recorded_dist}
+                and not os.path.lexists(target) and install_path.is_symlink() and resolved(install_path) == target
                 and any(resolved(Path(folder).absolute()) == install_path.parent for folder in folders))
 
-    if active is None:
-        if not retryable_link() or editable_source(m, python, engine) is False:
-            return unproven()
-    elif not on_path(active) or not editable_source(m, python, engine):
+    if not (retryable_link() if active is None else on_path(active)):
         return unproven()
+    distribution = muster_distribution(m, python, engine)
+    if active is None:
+        if distribution is False or (distribution and distribution.identity != recorded_dist):
+            return unproven()
+        intent = record
+    else:
+        if not distribution or not distribution.editable:
+            return unproven()
+        intent = {**owner, "distribution": distribution.identity}
 
     note = source_note(changed, MUSTER_PATHS)
 
@@ -523,18 +575,24 @@ def checkout_muster(m, check, state, changed, out):
 
     try:
         write_refresh_record(record_path, intent)
+        if muster_distribution(m, python, engine) != distribution:
+            return unproven()
         now = m.which("muster")
         same_link = on_path(now) if active is not None else now is None and retryable_link()
         if not same_link or environment_identity(venv) != identity or uv_receipt(receipt_path, engine) != receipt:
+            return unproven()
+        if (active is None and distribution and not distribution.editable
+                and not quarantine_dist_info(distribution, venv)):
             return unproven()
         code, _ = m.run([uv, "pip", "install", "--no-config", "--python", str(python), "--editable", str(engine),
                          "--reinstall-package", MUSTER_DIST, "--no-python-downloads"], timeout=600, cwd=neutral)
         if code:
             report("failed", f"in-place dependency refresh exited {code}; run forge update again")
             return False
+        refreshed = muster_distribution(m, python, engine)
         if (uv_receipt(receipt_path, engine) != receipt or not on_path(m.which("muster"))
                 or environment_identity(venv) != identity
-                or not editable_source(m, python, engine)
+                or not refreshed or not refreshed.editable
                 or m.run([uv, "pip", "check", "--no-config", "--python", str(python)], cwd=neutral)[0]
                 or m.sha256(engine / "pyproject.toml") != metadata_hash):
             report("failed", "could not verify the refreshed environment; run forge update again")
