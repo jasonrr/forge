@@ -42,3 +42,6 @@ After a tap that worked, the row leaves Needs you for In progress, and a toast s
 ## Open questions
 
 None.
+
+## Deviations
+- T1 commit dab078da — deviation: actions.js also updated two comments in main.js and one in home/adapter.js, and model.test.js file scans read actions.js too; homeRow and backlogRow stay imported in load.js (already unused before) — not fixed: none
