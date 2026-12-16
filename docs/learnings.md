@@ -1125,6 +1125,15 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A page feature gated on "a row exists at load" (`[data-row]`) misses rows a live swap brings later → gate on a page marker (`<main data-home>`), not on content.
 - A new control that holds the live swap (`busy` in live.js) also needs the no-stream 60 s reload (`holdReload` in home.js) → the two holds are separate lists; change both.
 
+## forge-update (PR #672, 2026-12-16)
+
+- Porcelain status can hide index-marked edits and execute clean filters; legacy grafts can make distinct histories look related → guard those inputs before authorizing a read-only Git preview or fast-forward.
+- uv can honor a configured pip prefix even with `--python` set, and an interrupted uninstall can leave a second `.dist-info` after a retry → isolate the destination and prove which incomplete metadata belongs to the prior attempt.
+- Named plugin upgrades can replace complete cache trees, and native inventory can migrate a registry selected by dotenv → use disposable native profiles to verify writes as well as response formats; check ownership of the whole replacement destination.
+- An absolute CLI path does not fix a relative `PATH` for its `env` shebang → keep interpreter lookup anchored to the caller for harness probes, but exclude relative entries from isolated Git calls.
+- A fixed launcher path can hold the command the installer refused to replace → check its symlink and marker before running either preview or apply, even when the path is absolute.
+- A clean cache can hold unpublished commits outside its checked-out branch, even in a remote-tracking namespace → verify the refs a native directory replacement will discard, not just the working tree and `HEAD`.
+
 ## ended-session-row (PR #664, 2026-12-15)
 
 - muster: a check that asks "is the agent gone" only for sessions in a busy state (`gone()` asked for `working` and `asking`) never sees an agent that stopped first and ended after → the run reads "waits for your message" and takes a Reply no agent gets; ask for every state in which the agent can end, and wait for quiet only where another event can still come.
