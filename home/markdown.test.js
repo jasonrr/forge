@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { markdown } from "./markdown.js";
+import { markdown, markdownLines } from "./markdown.js";
 
 test("headings, lists and tables become HTML", () => {
   const h = markdown("# Title\n\n- one\n\n| a | b |\n|---|---|\n| 1 | 2 |\n");
@@ -22,4 +22,10 @@ test("only an http link is a link, and it opens a new tab", () => {
 test("a picture is not loaded, and no text is an empty page", () => {
   assert.ok(!markdown("![p](https://example.com/x.png)").includes("<img"));
   assert.equal(markdown(null), "");
+});
+
+test("markdownLines keeps a single newline as a line break, and markdown does not", () => {
+  assert.ok(markdownLines("one\ntwo").includes("<br>"));
+  assert.ok(!markdown("one\ntwo").includes("<br>"));
+  assert.ok(markdownLines('<script>alert(1)</script>').includes("&lt;script&gt;"));
 });
