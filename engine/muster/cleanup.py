@@ -68,7 +68,8 @@ and remove for a Sandboxed run whose work can be preserved. Keep it is read from
 a warning applies, whatever it then says ("do not ask again"). Back up and remove archives the run (answered), and the
 next passes preserve and remove the worktree. The open request ends when that state changes, or when the worktree is gone
 from the disk; a new problem opens a new request, unless the person answered Keep it. A run at stopped or
-finished-skipped holds nothing, so it is asked like any other (#674). This job never pushes, commits, discards, deletes a branch, merges or deploys.
+finished-skipped holds nothing, so it is asked like any other (#674). This job never pushes, commits, discards,
+deletes a branch, merges or deploys.
 """
 
 import contextlib
