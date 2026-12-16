@@ -74,11 +74,13 @@ class Machine(InstallMachine):
     def run(self, argv, timeout=120, cwd=None):
         env = None
         command = os.path.basename(argv[0])
-        if argv[0] == "git":
+        git = argv[0] == "git"
+        native_git = command in NATIVE_GIT_ACTIONS and tuple(argv[1:]) in NATIVE_GIT_ACTIONS[command]
+        if git:
             env = git_environment(isolated=(
                 argv[1:3] in (["ls-remote", "--refs"], ["init", "--bare"])
                 or (argv[1:2] == ["fetch"] and "--no-write-fetch-head" in argv)))
-        elif tuple(argv[1:]) in NATIVE_GIT_ACTIONS.get(command, ()):
+        elif native_git:
             # Keep the native user profile, but never let its Git child select a
             # different repository, URL rewrite, transport, or global/system config.
             env = git_environment(isolated=True)
@@ -88,16 +90,21 @@ class Machine(InstallMachine):
         elif len(argv) > 1 and argv[1] == "pip" and command == "uv":
             # Tool discovery uses the user's namespace; pip must use the proved interpreter instead.
             env = {key: value for key, value in os.environ.items() if key not in UV_PIP_SELECTORS}
-        # Keep interpreter resolution for env shebangs when the child changes cwd.
         paths = os.environ.get("PATH", os.defpath).split(os.pathsep)
-        adjusted = cwd is not None and any(not os.path.isabs(path) for path in paths)
-        if adjusted:
-            paths = [str(Path(path).absolute()) for path in paths]
-        if command == "npm" and argv[0] == str(self.bin / "npm") and str(self.bin) not in paths:
-            paths.append(str(self.bin))
-            adjusted = True
-        if adjusted:
-            env = dict(os.environ if env is None else env, PATH=os.pathsep.join(paths))
+        if git or native_git:
+            # A relative PATH entry must not pick Git from the caller's project
+            # or a checkout being inspected by this process or a native child.
+            env["PATH"] = os.pathsep.join(path for path in paths if os.path.isabs(path)) or os.defpath
+        else:
+            # Keep interpreter resolution for env shebangs when the child changes cwd.
+            adjusted = cwd is not None and any(not os.path.isabs(path) for path in paths)
+            if adjusted:
+                paths = [str(Path(path).absolute()) for path in paths]
+            if command == "npm" and argv[0] == str(self.bin / "npm") and str(self.bin) not in paths:
+                paths.append(str(self.bin))
+                adjusted = True
+            if adjusted:
+                env = dict(os.environ if env is None else env, PATH=os.pathsep.join(paths))
         try:
             result = subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,

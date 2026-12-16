@@ -2713,6 +2713,24 @@ def scratch_path(home, path):
 
 
 @test
+def update_official_refs_do_not_run_caller_relative_git():
+    u = load_updater()
+    real = shutil.which("git")
+    with update_repo(u) as (m, remote, git):
+        expected = {branch: git(remote, "rev-parse", branch) for branch in ("main", "production")}
+        foreign = m.home / "foreign"
+        (foreign / "bin").mkdir(parents=True)
+        command = foreign / "bin/git"
+        command.write_text("#!/bin/sh\n"
+                           f"printf '%s\\n' '{COMMIT}\trefs/heads/main'\n")
+        command.chmod(0o755)
+        initial = os.environ.copy()
+        with scratch_path(foreign, os.pathsep.join(("bin", str(Path(real).parent), os.defpath))):
+            with patch.dict(os.environ, {k: v for k, v in initial.items() if k not in ("HOME", "PATH")}):
+                assert u.official_refs(m, lambda _: None) == expected
+
+
+@test
 def update_native_runs_the_discovered_relative_harness_from_neutral_cwd():
     u = load_updater()
     with tempfile.TemporaryDirectory() as tmp:
