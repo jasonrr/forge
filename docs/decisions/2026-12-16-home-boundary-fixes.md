@@ -27,3 +27,4 @@ None.
 - T1 commit 64ec421d — deviation: none — not fixed: none
 - T2 commits 361f7685 and 5a1cc9e2 — deviation: include cleanup locations in the confirmation so a changed target is shown before a new answer — not fixed: none
 - T3 commit 1cb19d3c — deviation: key backlog requests and errors by checkout and machine because the issue content cache can share one GitHub repository across machines — not fixed: none
+- T4 commit 995493ec — deviation: carry the original branch through the edit form and save route so a refreshed track cannot retarget an older editor; update existing save fixtures for the new checks — not fixed: none
