@@ -31,10 +31,14 @@ def slots(req):
 def requests():
     """The open requests. A request with nothing left to answer is not listed. A request the run's
     orchestrator holds is listed with `with`: it answers first unless you do."""
+    from . import stopping
+
     out = []
     for r in decisions.open_requests(orchestrated=True):
         keep = slots(r)
         if r["status"] != "open" or r.get("questions") and not keep:
+            continue
+        if r["kind"] != "cleanup" and stopping.cancelled(r["run_card"]):
             continue
         choices, shown = r.get("choices") or [], decisions.presented(r)
         out.append({"id": r["id"], "kind": r["kind"], "run_card": r["run_card"], "run": r.get("run"),

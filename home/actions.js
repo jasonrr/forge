@@ -2,7 +2,7 @@
 // Each action does the whole thing: its checks, the command, the printed line, the read of the engine after. Each gives exactly one of
 // { done: { text, bad } } (it ran: the line to show), { confirm: { text, token, label, again } } (ask first, then send token back as confirmed) and
 // { refused: text } (nothing ran). A Home gives the input and draws the result. It runs none of these commands by itself.
-import { musterCmd, answerArgv, answeredLine, replyArgv, approveArgv, archiveArgv, activatedArgv, ACTIVATED, archivable, retryable, retryArgv, RETRY, asks, confirmOf, notNow, isMerge, RELEASE_CODE, rowAction, pausable } from "./model.js";
+import { musterCmd, answerArgv, answeredLine, replyArgv, approveArgv, archiveArgv, activatedArgv, ACTIVATED, archivable, retryable, retryArgv, RETRY, stopLabel, stopArgv, asks, confirmOf, notNow, isMerge, RELEASE_CODE, rowAction, pausable } from "./model.js";
 
 // The line an engine command printed, as Home shows it. what: "answer", "reply" or "approval".
 const printed = (r, what) => ({ text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || (r.code === 0 && what === "answer" ? "" : `the ${what} command exited ${r.code}`), bad: r.code !== 0 });
@@ -114,6 +114,37 @@ export const engineActions = (A) => ({
       catch (e) { done = { text: `${ACTIVATED.failed}: ${e?.message ?? e}`, bad: true }; }
       await this.loadMuster(on, call, true);
       return { done };
+    },
+    // Stop confirms the same run and action after a fresh engine read.
+    async stop(card, { on = null, call, confirmed = null, label = null } = {}) {
+      const no = this.unread(on, await this.loadMuster(on, call, true));
+      if (no) return { refused: no };
+      const run = (this.musterOf(on)?.runs ?? []).find((r) => r.card === card);
+      const current = stopLabel(run);
+      if (!current) return { refused: "That run cannot be stopped now." };
+      const token = (A.digest ?? ((s) => s))(JSON.stringify([run.card, run.repo, run.clone, run.branch, run.worktree, run.runState, current, run.stop]));
+      if ((label !== null && label !== current) || (confirmed !== null && confirmed !== token)) {
+        return { refused: "That run changed. Read it again before stopping it." };
+      }
+      if (confirmed === null) return { confirm: {
+        text: `${current} for ${run.title ?? run.card}? The run's sessions and questions will end, and its worktree will be retained.`,
+        label: current, token,
+      } };
+      const [cmd, args] = musterCmd(stopArgv(run));
+      try {
+        const r = await A.exec(cmd, args, { on, timeout: 120000 });
+        const line = (r.stdout ?? "").trim().split("\n").at(-1);
+        const result = line?.startsWith("{") ? JSON.parse(line) : null;
+        if (result?.card === run.card && ["requested", "failed", "stopped", "merged"].includes(result.stop)
+            && typeof result.text === "string" && (r.code === 0 || result.stop === "failed")) {
+          return { done: { text: result.text, bad: result.stop === "failed" } };
+        }
+        return { done: { text: (r.stderr || "Stop outcome could not be read.").trim(), bad: true } };
+      } catch (e) {
+        return { done: { text: `Stop outcome could not be read. ${e?.message ?? e}`, bad: true } };
+      } finally {
+        await this.loadMuster(on, call, true);
+      }
     },
     // Retry detaches in the engine under its existing locks; Home waits only for the acknowledgement.
     // A later launch failure is recorded by the worker and appears in the next engine read.

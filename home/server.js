@@ -9,7 +9,7 @@ import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
 import { esc, link, post, agentMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
-import { archivable, retryable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+import { archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
@@ -117,7 +117,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const o = rowAction(lane, row, here), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
     const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, { ...a.fields, ...extra }, a.label, o.step?.kind === "remove" ? "nokey" : "", null, a.post === "/next" ? pick() : "");
     const r = removeAct(a, o), remove = r ? post(r.post, { ...r.fields, ...extra }, r.label, "nokey", null, pick()) : ""; // nokey: Enter never presses it (home.js); pick(): the same agent menu as the step's form
-    return step + remove + (o.retry ? post("/retry", f, RETRY.label) : "") + (o.archive ? post("/archive", f, "Archive") : "") + (o.activated ? post("/activated", { ...f, card: row.item.problem.card }, ACTIVATED.label, "nokey") : ""); // nokey: Enter never ends an Activate row
+    return step + remove + (o.stop ? post("/stop", { ...f, label: o.stop }, o.stop, "nokey") : "") + (o.retry ? post("/retry", f, RETRY.label) : "") + (o.archive ? post("/archive", f, "Archive") : "") + (o.activated ? post("/activated", { ...f, card: row.item.problem.card }, ACTIVATED.label, "nokey") : ""); // nokey: Enter never ends an Activate row
   };
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
   const trackOf = (here, path) => {
@@ -382,6 +382,15 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const r = await core.archive(row.run.card, { on: null, call });
       if (r.refused) return gone(r.refused);
       if (r.done.bad) said = r.done;
+      return home;
+    }, gone);
+    if (method === "POST" && path === "/stop") return act(async () => {
+      const row = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows).find((r) => r.run?.card === form.get("card") && stoppable(r.run));
+      if (!row) return gone("That run cannot be stopped now.");
+      const r = await core.stop(row.run.card, { on: null, call, confirmed: form.get("confirmed"), label: form.get("label") });
+      if (r.refused) return gone(r.refused);
+      if (r.confirm) return { status: 200, body: confirmPage({ text: r.confirm.text, action: "/stop", fields: { card: row.run.card, repo: form.get("repo") ?? "", ...place, label: r.confirm.label, confirmed: r.confirm.token }, label: r.confirm.label, back: home.headers.location }) };
+      said = r.done;
       return home;
     }, gone);
     // Done on an Activate row: asks first, no release code (it moves no branch). The row is found again in the server's own rows.

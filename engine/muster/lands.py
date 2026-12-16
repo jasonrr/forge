@@ -40,8 +40,7 @@ def may_file_unfixed(run):
     return not run.get("lands")
 
 
-STOP_SAYS = ("End the run here. The pull request stays as it is, with its conflicts. What this run changed is saved as a "
-             "patch file in the run's folder.")
+STOP_SAYS = "End the run and keep its worktree. The original pull request keeps its conflicts."
 
 
 def stop_says(run, default):

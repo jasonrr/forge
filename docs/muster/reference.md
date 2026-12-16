@@ -36,6 +36,7 @@ You run few of these by hand. Your timer runs `tick`, `cleanup` and `flush`; the
 | `muster launch --cwd <dir> [--branch <type>/<name>] --title "<title>" --brief <file> [--base <branch>] [--model <model>] [--agent claude|codex|pi|omp] [--role coder|debugger] [--verify "<command>"] [--plan <file> | --design <file> | --bug <file>] [--issue <n>] [--mode ask|auto|yolo]` | coordinator agent | Starts an [ad-hoc run](#ad-hoc-runs). `--brief`, `--plan`, `--design` and `--bug` are alternatives: give one of the four. `--brief` needs `--role coder --verify "<command>"` or `--role debugger`: a `--brief` with no `--role` is refused. `--branch` may be left out only with `--issue`. `--mode` goes with `--plan`, `--design` or `--bug`. |
 | `muster open --cwd <dir> --label "<label>"` | coordinator agent | Opens an [analysis workspace](#analysis-workspaces). |
 | `muster recover <card> [--resend] [--adopt] [--state <name>]` | you | Retries a failed launch of a run that has a run record (`runs/<card>/run.json`). `--state <name>` sets the stored state of a run whose records do not fit the stored one, or that has none, to a name its records fit; the run's block follows the name (a state that is always blocked gets one if it has none, a name that says the run goes on or has ended loses it, any other keeps it). See [recovery](#recovery). |
+| `muster stop <run>` | you, Home's Stop and Retry stop buttons | Requests Stop for an eligible Sandboxed run. See [stopping a run](#stopping-a-run). |
 | `muster archive <run>` | you, Home's Archive button | Ends a run for good: a Sandboxed run moves to gone, its sessions close, and its wait and its open requests end. A pipeline run's orchestrator closes too. A Full access run and a record of the old builder get `"retired"` in run.json, and the intake records of an id that is no run are removed; an id with none of these fails. `muster card archive <id>` is another name, which an installed Home sends. |
 | `muster cleanup [--dry-run]` | timer, every 5 minutes | Removes finished workspaces. `--dry-run` reports what it would do. |
 | `muster activated <run> --evidence FILE [--unverified]` | coordinator agent, Home's Done (always `--unverified`) | Records the live check of a merged change's activation (with `--unverified`, a report that it was done and could not be checked). The file holds the check's command and output, or the reason. Ends the `<run id>:activation` row. Refuses `--unverified` for an activation that is already verified. |
@@ -237,6 +238,25 @@ A stuck step (three rounds used, a `BLOCKED.md`, a failure a retry will not fix)
 Skip leaves the pull request a draft and blocks the run with what was skipped. Answer it where you answer any
 question (Home, web Home, or `muster decisions`).
 
+### Stopping a run
+
+Home asks for confirmation before Stop. You can also run `muster stop <run>` while a Sandboxed run is launching,
+working, asking, or deciding whether to merge. A failed launch that retained a session can also be stopped.
+
+**Stop requested** means the engine saved the request, even if launch still holds the run lock. The CLI reports
+`stop: requested` in JSON and returns success for that acknowledgement. **Stopped** means the engine verified closure
+of the run's sessions, ended its questions, and confirmed that any open pull request is a draft with auto-merge and
+the merge queue cleared. GitHub may complete a merge that was already submitted. In that case the engine reads back
+the merge and reports `stop: merged` with the worktree retained.
+
+**Stopping failed** gives the reason and retains any session records the engine still needs. Tap **Retry stop** or run
+`muster stop <run>` again to continue from the unfinished check. Orca and older sessions can lack native identity
+evidence. If the error asks you to inspect a pane, close the original session and retry so the engine can verify it
+is gone.
+
+Stop retains the worktree, commits, and staged, unstaged and untracked changes. Automatic cleanup keeps it until you
+explicitly archive the run. Archive is available once shutdown has finished.
+
 **An orchestrator that decides for you.** `--mode ask` (the default, and every run before this) starts none. At `auto` the first question about stuck work (a role blocked, a task or the branch still failing after its rounds, a coder that changed nothing, a pull request not finished) starts one more agent, shut in like the others, in its own tab, until the run ends. It is given each question in `<run>/orchestrator/question-<n>.md` and answers in `answer-<n>.json`. Muster checks its choice and, when the mode allows it, answers the request as a tap would, with `by: orchestrator` and its reason in the request's audit trail. You are not asked while it holds a question. You are asked, with its lines above the question, when it chooses "ask", chooses what the mode does not allow, writes a file muster cannot use, does not answer within 10 minutes, shows a dialog in its tab, its session fails twice, or it already answered that step of that task twice. Your own answer wins whenever it comes first. At `yolo` it also answers a plan still failing its review, the root cause (Fix it or Leave it; never Roll back, and never for a release that is not live), and the finished pull request: it merges only when the pull request has checks and every one passed, the branch review was clean at that commit and the change stays inside `merge_paths` when the repo sets them, through the same merge a tap makes; it sends back once per run; a merge is not a release. A session or the network failing twice, a dialog, an unpublished final record, Roll back, Release and Not live stay yours at every mode.
 
 A pipeline run keeps these in `<data dir>/runs/<card>/`: `run.json` (`"pipeline_state"`: the task list, the current step, the
@@ -335,10 +355,10 @@ while that worktree has changes or commits that are not on the pull request. Whe
 conflict up for an hour, a wait on the finished run says what. A run that is refused (no `srt`, no push permission)
 says so at once. A draft is left alone, and so is a pull request that you chose to leave open at that commit.
 
-A stuck run asks **Retry** or **Stop the pipeline**. Stop leaves the pull request as it was, saves what the run changed as
-`discarded-<time>.patch` in the run's folder and removes its worktree; archive the stopped run (`muster archive <run>`, or Home's Archive button) to have muster try
-again. When someone pushes, merges or closes the pull request meanwhile, or you leave it open, the run ends the same way
-and asks nothing. In `run.json`, `lands` names the pull request, its branch, and the two commits merged.
+A stuck run asks **Retry** or **Stop the pipeline**. Stop keeps the conflict run's worktree and leaves the
+original pull request as it was. Archive the stopped run to allow muster to try again. When someone pushes, merges
+or closes the original pull request meanwhile, or you leave it open, the conflict run ends without a question.
+In `run.json`, `lands` names the pull request, its branch, and the two commits merged.
 
 **A merge GitHub cannot judge yet.** When you tap Merge while GitHub is still working out the pull request's merge
 state (`UNKNOWN`, most often when nothing has asked about it for a while), muster asks again for a few seconds. If

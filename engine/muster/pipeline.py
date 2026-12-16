@@ -70,7 +70,7 @@ SKIP_SAYS = {  # what Skip does differs in the two plan steps (skip)
     "debug": "There is no cause to go on with, so this ends the run, like Stop.",
 }
 RETRY_SAYS = "Run this step again with a fresh agent. To give it a hint, type the hint instead of tapping."
-STOP_SAYS = "End the run here. Nothing more is built. The pull request stays a draft."
+STOP_SAYS = "End the run and keep its worktree. Muster checks whether its pull request can return to draft."
 ROLE_WORDS = {"coder": "the agent writing the code", "reviewer": "the agent reviewing the code",
               "planner": "the agent writing the plan", "debugger": "the agent looking for the cause"}
 BLOCKED = {f"{role}-blocked": role for role in ROLE_WORDS}

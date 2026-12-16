@@ -82,7 +82,8 @@ test("status: the fixtures carry the version and the keys Home reads", () => {
     for (const q of s.requests) assert.deepEqual(Object.keys(q).filter((k) => REQ_TAIL.includes(k)).slice(-4), REQ_TAIL, name);
     for (const q of s.requests) assert.equal(Object.keys(q).at(-1), "release", name);
     for (const r of s.runs) {
-      assert.deepEqual(Object.keys(r), RUN, name);
+      assert.deepEqual(Object.keys(r).filter((key) => !["can_stop", "stop", "stop_pr"].includes(key)), RUN, name);
+      if ("can_stop" in r) assert.equal(r.can_stop, true, name);
       assert.ok(typeof r.locked_in === "boolean" && (r.locked_in || r.role === null) && kinds.includes(r.agent) && !r.state.includes(":"));
       assert.equal(typeof r.worktree_own, "boolean", name);
     }

@@ -59,8 +59,23 @@ def check(card):
         raise Cancelled(f"{card}: Stop requested")
 
 
+ELIGIBLE = ("launching", "working", "asking", "deciding-merge")
+
+
+def recorded_session(card, run):
+    from . import pipeline
+
+    state = pipeline.load(card) if run.get("pipeline") else {}
+    sessions = [run.get("launch"), *state.get("sessions", ()), state.get("orchestrator")]
+    return bool(run.get("pane") or any(rec and rec.get("pane") for rec in sessions))
+
+
+def eligible(card, run, name):
+    return name in ELIGIBLE or name == "launch-failed" and recorded_session(card, run)
+
+
 def request(card):
-    from . import decisions, inbox, pipeline, runs, states, status
+    from . import decisions, inbox, runs, states, status
 
     if os.environ.get("MUSTER_PANE"):
         raise ValueError("an agent pane cannot stop a run")
@@ -75,17 +90,13 @@ def request(card):
             raise ValueError(f"{card}: the run is archived")
         if (req := load(card)) is not None:
             return req
-        if name in ("stopped", "launch-failed"):
-            state = pipeline.load(card) if run.get("pipeline") else {}
-            sessions = [run.get("launch"), *state.get("sessions", ()), state.get("orchestrator")]
-            recorded = run.get("pane") or any(rec and rec.get("pane") for rec in sessions)
-            if name == "stopped":
-                if recorded:
-                    raise ValueError(f"{card}: its historical Stop did not verify the recorded sessions; inspect their panes")
-                return None
-            if not recorded:
+        if name == "stopped":
+            if recorded_session(card, run):
+                raise ValueError(f"{card}: its historical Stop did not verify the recorded sessions; inspect their panes")
+            return None
+        if not eligible(card, run, name):
+            if name == "launch-failed":
                 raise ValueError(f"{card}: the failed launch owns no session")
-        elif name not in ("launching", "working", "asking", "deciding-merge"):
             raise ValueError(f"{card}: cannot stop a run in state {name or 'unknown'}")
         return decisions.create("stop", card, rid_of(card), status="answered",
                                 shutdown={"phase": "requested", "error": None})
@@ -93,7 +104,10 @@ def request(card):
 
 def public(card):
     req = load(card)
-    return req["shutdown"] if req is not None else None
+    if req is None:
+        return None
+    shutdown = req["shutdown"]
+    return {**shutdown, "error": core.display(shutdown["error"]) if shutdown.get("error") else None}
 
 
 def phase(rid, name, error=None):
@@ -216,7 +230,7 @@ def stop(args):
         "merged": "Merge already completed; sessions closed; worktree retained",
     }[outcome]
     if shutdown.get("error"):
-        text += f" — {shutdown['error']}"
+        text += f" — {core.display(shutdown['error'])}"
     print(json.dumps({"card": card, "stop": outcome, "text": text}))
     return int(outcome == "failed")
 

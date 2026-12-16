@@ -712,7 +712,7 @@ test("the agent files and the glossary say how Home is built", () => {
   assert.match(home, /The loader core's .answer. makes that digest/);
   assert.match(home, /each row's action \(.rowAction.:/);
   assert.match(home, /.actOf. in .server\.js. only maps its step kinds \(.WEB_STEPS.\)/);
-  assert.match(home, /The engine actions are .answer., .reply., .approve., .archive., .activated., .retry., .pause. and .step./);
+  assert.match(home, /The engine actions are .answer., .reply., .approve., .archive., .activated., .stop., .retry., .pause. and .step./);
   assert.match(home, /run in the loader core \(.pause. and .step. in .actions\.js.\)/);
 });
 
@@ -824,4 +824,36 @@ test("saveDoc refuses an unread engine or moved branch before writing", async ()
     assert.match(result.refused, unread ? /could not be read/ : /branch moved/);
     assert.equal(wrote, false);
   }
+});
+
+test("stop refreshes, confirms the current action, and reads the engine outcome", async () => {
+  const run = { card: "t_1", kind: "sandboxed", runState: "working", canStop: true, branch: "feat/x" };
+  const e = engineOf([], [run], (cmd) => cmd === "muster" ? ok(JSON.stringify({ card: run.card, stop: "requested", text: "Stop requested" })) : bad);
+  const first = (await e.L.stop(run.card, e.o)).confirm;
+  assert.equal(first.label, "Stop");
+  assert.deepEqual(e.sent(), []);
+  const store = e.f.store.get("forge.muster.").files;
+  store.runs = [{ ...run, runState: "merged", canStop: false }];
+  assert.match((await e.L.stop(run.card, { ...e.o, confirmed: first.token })).refused, /cannot be stopped/);
+  store.runs = [{ ...run, stop: { phase: "failed", error: "pane uncertain" } }];
+  assert.match((await e.L.stop(run.card, { ...e.o, label: "Stop" })).refused, /changed/);
+  assert.match((await e.L.stop(run.card, { ...e.o, confirmed: first.token })).refused, /changed/);
+  assert.deepEqual(e.sent(), []);
+  const retry = (await e.L.stop(run.card, e.o)).confirm;
+  assert.equal(retry.label, "Retry stop");
+  assert.deepEqual(await e.L.stop(run.card, { ...e.o, confirmed: retry.token }), { done: { text: "Stop requested", bad: false } });
+  assert.deepEqual(e.sent(), [["stop", run.card]]);
+  assert.equal(e.reads(), 7);
+});
+
+test("stop fails closed on unread status and displays a failed engine outcome", async () => {
+  const run = { card: "t_1", kind: "sandboxed", runState: "launch-failed", stop: { phase: "failed" } };
+  const unread = engineOf([], [run], undefined, {}, false);
+  assert.match((await unread.L.stop(run.card, unread.o)).refused, /could not be read/);
+  assert.deepEqual(unread.sent(), []);
+  const text = "Stopping failed — original session could not be confirmed";
+  const failed = engineOf([], [run], (cmd) => cmd === "muster" ?
+    { code: 1, stdout: JSON.stringify({ card: run.card, stop: "failed", text }), stderr: "" } : bad);
+  const { confirm } = await failed.L.stop(run.card, failed.o);
+  assert.deepEqual(await failed.L.stop(run.card, { ...failed.o, confirmed: confirm.token }), { done: { text, bad: true } });
 });
