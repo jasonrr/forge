@@ -121,18 +121,23 @@ def sync_main(m, path, expected, check, out, label, validate_target=None):
         status, text = git("config", "--null", "--name-only", "--get-regexp", r"^filter\..*\.(clean|process)$")
         if status not in (0, 1):
             return "unknown", f"git config exited {status}"
+        options = ["-c", "core.fsmonitor=false"]
         if status == 0:
-            drivers = {key[len("filter."):key.rfind(".")] for key in text.split("\0") if key}
+            drivers = sorted({key[len("filter."):key.rfind(".")] for key in text.split("\0") if key})
             if any(not FILTER_NAME.fullmatch(driver) for driver in drivers):
                 return "manual", "cannot safely check configured Git filters"
-            # Installed but unused filters (for example, Git LFS) do not make status unsafe.
+            # Installed but unused filters (for example, Git LFS) are common.
             status, text = git("ls-files", "-z", "--", *(f":(attr:filter={driver})" for driver in drivers))
             if status:
                 return "unknown", f"git ls-files exited {status}"
             if text:
                 return "manual", "tracked files use configured Git filters"
+            # Attributes can change after ls-files. Do not let status start a driver.
+            for driver in drivers:
+                for setting in ("clean=", "process=", "required=false"):
+                    options.extend(("-c", f"filter.{driver}.{setting}"))
 
-        status, text = git("--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain",
+        status, text = git("--no-optional-locks", *options, "status", "--porcelain",
                            "--untracked-files=normal", "--ignore-submodules=none")
         if status:
             return "unknown", f"git status exited {status}"

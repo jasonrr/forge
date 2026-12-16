@@ -1200,6 +1200,26 @@ def update_check_never_runs_process_filter():
 
 
 @test
+def update_check_disables_filters_during_status():
+    u = load_updater()
+    with update_repo(u) as (m, _, git):
+        old = git(m.root, "rev-parse", "HEAD")
+        marker = m.root.parent / "clean-ran"
+        git(m.root, "config", "filter.preview.clean", f"touch {shlex.quote(str(marker))}; cat")
+        change_filtered_file(m.root / "initial")
+        run = m.run
+
+        def activate_at_status(argv, **kwargs):
+            if "status" in argv:
+                (m.root / ".git/info/attributes").write_text("initial filter=preview\n")
+            return run(argv, **kwargs)
+
+        with patch.object(m, "run", side_effect=activate_at_status):
+            assert u.checkout(m, {"main": old}, True, lambda _: None) == ("blocked", old, None)
+        assert not marker.exists(), "status executed a filter that became active after inventory"
+
+
+@test
 def update_check_never_runs_submodule_filter():
     u = load_updater()
     with update_repo(u) as (m, remote, git):
