@@ -248,7 +248,8 @@ def standalone_home(sandbox, monkeypatch):
 def whole_module(request):
     """For a check at the end of a module that reads what the module's tests saw (SEEN): skip it unless this process
     ran the whole module. Under pytest-xdist that holds only with --dist loadgroup, as the module's xdist_group mark
-    keeps it on one worker. A worker does not see --dist itself, only the main command line."""
-    argv = getattr(request.config, "workerinput", {}).get("mainargv")
-    if argv is not None and not any(a in ("loadgroup", "--dist=loadgroup") for a in argv):
+    keeps it on one worker. A worker's own config carries the effective --dist — command line, PYTEST_ADDOPTS or
+    ini addopts — as xdist's loadgroup flag; the main command line alone misses the last two."""
+    config = request.config
+    if hasattr(config, "workerinput") and not getattr(config.option, "loadgroup", False):
         pytest.skip("SEEN is per process; run with --dist loadgroup or -n 0")

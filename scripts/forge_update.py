@@ -359,23 +359,47 @@ def source_note(changed, paths):
     return "; source changed" if any(path.startswith(paths) for path in changed) else ""
 
 
-def checkout_mods(m, state, changed, out):
+def mod_linked_here(m, mods, name):
+    """Whether the mod's link still points at this checkout, read fresh: the proof can go stale while the update runs."""
+    path = mods / name
+    target = m.readlink(path)
+    expected = resolved(m.root / MOD_PATHS[name][0])
+    return target is not None and expected is not None and resolved(path.absolute().parent / target) == expected
+
+
+def checkout_mods(m, check, state, changed, out):
     mods = Path(m.env("HERDR_APP_HOME") or m.home / ".config/herdr-app") / "mods"
     ok = True
+    linked, missing = [], []
     for name, paths in MOD_PATHS.items():
         path = mods / name
         target = m.readlink(path)
         label = f"Herdr mod {name}"
-        if target is None and not m.exists(path):
-            out(f"not installed: {label}")
-            continue
-        expected = resolved(m.root / paths[0])
-        if expected is None or target is None or resolved(path.absolute().parent / target) != expected:
-            out(f"manual: {label} (not linked to this checkout; left alone)")
-            ok = False
-        else:
+        if mod_linked_here(m, mods, name):
+            linked.append(name)
             out(f"{state}: {label} (linked to this checkout{source_note(changed, paths)}); reopen existing panes "
                 "if they still use old code")
+        elif target is None and not m.exists(path):
+            missing.append((name, paths, label))
+        else:
+            out(f"manual: {label} (not linked to this checkout; left alone)")
+            ok = False
+    # A mod this checkout ships, missing while another is linked to this checkout: link it, as
+    # scripts/install-herdr-mod.sh would. With none linked here the person may not manage mods from
+    # this checkout: leave it and say how to link it.
+    for name, paths, label in missing:
+        source = m.root / paths[0]
+        if (state not in ("current", "updated", "pending") or not m.exists(source / "main.js")
+                or not any(mod_linked_here(m, mods, name) for name in linked)):
+            out(f"not installed: {label} (run scripts/install-herdr-mod.sh from this checkout to link it)")
+        elif check:
+            out(f"{state}: {label} (not installed; a forge update would link it to this checkout)")
+        # The re-read-to-link window is inherent without a shared lock with install-herdr-mod.sh, which has the same window.
+        elif m.link_exclusive(source, mods / name):
+            out(f"{state}: {label} (was not installed; linked to this checkout)")
+        else:
+            out(f"manual: {label} (could not link to this checkout; left alone)")
+            ok = False
 
     legacy = mods / "forge"
     target = m.readlink(legacy)
@@ -677,7 +701,7 @@ def checkout_integrations(m, check, result, out):
     """Inventory all checkout-backed integrations; refresh only proved editable metadata."""
     state, before, after = result
     changed = changed_paths(m, before, after)
-    mods_ok = checkout_mods(m, state, changed, out)
+    mods_ok = checkout_mods(m, check, state, changed, out)
     home_ok = checkout_home(m, state, changed, out)
     muster_ok = checkout_muster(m, check, state, changed, out)
     return mods_ok and home_ok and muster_ok
