@@ -2719,8 +2719,11 @@ def update_native_runs_the_discovered_relative_harness_from_neutral_cwd():
         home = Path(tmp).resolve()
         bindir = home / "bin"
         bindir.mkdir()
+        node = bindir / "node"
+        node.write_text('#!/bin/sh\nexec /bin/sh "$@"\n')
+        node.chmod(0o755)
         pi = home / "scratch-pi"
-        pi.write_text("#!/bin/sh\ncase \"$PWD:$*\" in\n"
+        pi.write_text("#!/usr/bin/env node\ncase \"$PWD:$*\" in\n"
                       "  '/:--version') echo 'pi 0.1.0';;\n"
                       "  '/:list --no-approve') printf 'User packages:\\n  git:github.com/jasonrr/forge\\n';;\n"
                       "  *) exit 19;;\nesac\n")

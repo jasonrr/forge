@@ -88,13 +88,16 @@ class Machine(InstallMachine):
         elif len(argv) > 1 and argv[1] == "pip" and command == "uv":
             # Tool discovery uses the user's namespace; pip must use the proved interpreter instead.
             env = {key: value for key, value in os.environ.items() if key not in UV_PIP_SELECTORS}
-        if command == "npm":
-            # npm uses an env shebang. Preserve PATH's meaning at neutral cwd, and
-            # let bootstrap npm find its sibling Node when the user bin is off PATH.
-            paths = [str(Path(path).absolute()) for path in os.environ.get("PATH", os.defpath).split(os.pathsep)]
-            if argv[0] == str(self.bin / "npm") and str(self.bin) not in paths:
-                paths.append(str(self.bin))
-            env = dict(os.environ, PATH=os.pathsep.join(paths))
+        # Keep interpreter resolution for env shebangs when the child changes cwd.
+        paths = os.environ.get("PATH", os.defpath).split(os.pathsep)
+        adjusted = cwd is not None and any(not os.path.isabs(path) for path in paths)
+        if adjusted:
+            paths = [str(Path(path).absolute()) for path in paths]
+        if command == "npm" and argv[0] == str(self.bin / "npm") and str(self.bin) not in paths:
+            paths.append(str(self.bin))
+            adjusted = True
+        if adjusted:
+            env = dict(os.environ if env is None else env, PATH=os.pathsep.join(paths))
         try:
             result = subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
