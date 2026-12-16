@@ -38,8 +38,8 @@ QUIET = 900
 IDLE = 86400
 # the first seven are a merged pull request's, by its change in the release record (released); ("merged", "cleanup") is also
 # the row of one with no change there
-ROWS = (("merged", "human"), ("merged", "cleanup"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
-        ("not-live", "human"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("ready", "human"),
+ROWS = (("merged", "human"), ("merged", "nobody"), ("merged", "cleanup"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
+        ("not-live", "human"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("ready", "nobody"), ("ready", "human"),
         ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
 ACTORS = dict(ROWS)
 
@@ -106,20 +106,27 @@ def released(run, pr):
     if state == "not-live" and not release.owns(card):
         actor = None  # answered (Leave it), or a newer release took its place: nobody acts
     said = release.words(change)  # None while nothing is released
-    text = said[1] if said else (f"PR #{change['number']} merged · the release is your decision" if actor == "human"
-                                 else f"Merged · PR #{change['number']}")
+    n = change["number"]
+    text = said[1] if said else (f"PR #{n} merged · the release is your decision" if actor == "human"
+                                 else f"PR #{n} merged · it cannot be released yet" if actor == "nobody" else f"Merged · PR #{n}")
     return {"state": state, "actor": actor, "why": states.why(state, actor) or "not live", "text": text}
+
+
+def busy(card, now):
+    """True while an agent of the run is at work on it: a live session that asks, or one that worked within QUIET."""
+    return any(s.get("state") == "asking" or (s.get("state") == "working" and now - (s.get("at") or 0) < QUIET)
+               for s in sessions(card) if not s.get("gone"))
 
 
 def answer(run, now):
     """{state, actor, why, text} of a Full access run, worked out from its files each time it is asked."""
-    from . import progress  # lazy: progress imports runs at the top of the module
+    from . import decisions, progress  # lazy: both import runs
 
     card = run["card"]
     found, pr = sessions(card), pr_of(card)
     last = newest(run, found)
     live = [s for s in found if not s.get("gone")]
-    n, age = pr.get("number"), now - seen(last)
+    n, age, actor = pr.get("number"), now - seen(last), None
     tasks = f" · {pr.get('done')} of {pr['total']} tasks done" if pr.get("state") == "draft" and (pr.get("total") or 0) > 0 else ""
     asking = next((s for s in live if s.get("state") == "asking"), None)
     if got := released(run, pr):
@@ -137,8 +144,16 @@ def answer(run, now):
     elif any(s.get("state") == "working" and now - (s.get("at") or 0) < QUIET for s in live):
         state, why = "working", (f"the agent reviews PR #{n}" if pr.get("state") == "ready" else "an agent is working") + tasks
     elif pr.get("state") == "ready":
-        state = "ready"
-        why = f"PR #{n} is ready: the merge is your decision" + progress.checks_tail(progress.build_request(card), now)[1]
+        # The human's move only while a tap on the Merge request can work, or nothing but a person changes it (stuck).
+        req = progress.build_request(card)
+        stop = decisions.unready(req, now) if req and req.get("head") == pr.get("head") else {"why": None, "stuck": False}
+        if stop is None:
+            state, why = "ready", f"PR #{n} is ready: the merge is your decision"
+        elif stop["stuck"]:  # the agent stopped (a working one is the branch above): a Reply or the note sends it back
+            state, why = "waiting", f"PR #{n} cannot merge: {stop['why']}"
+        else:  # no request yet (the next sweep makes it), or something still runs
+            state, actor = "ready", "nobody"
+            why = f"PR #{n} is not ready to merge: {stop['why']}" if stop["why"] else f"PR #{n} is ready"
     elif last.get("gone"):
         state, why = "ended-session", "the agent's session ended"
     elif age >= IDLE:
@@ -148,12 +163,12 @@ def answer(run, now):
         state, why = "quiet", f"quiet for {int(age // 60)} min" + tasks
     else:
         state, why = "waiting", "the agent stopped and waits for your message" + tasks
-    return {"state": state, "actor": ACTORS[state], "why": why, "text": why[:1].upper() + why[1:]}
+    return {"state": state, "actor": actor or ACTORS[state], "why": why, "text": why[:1].upper() + why[1:]}
 
 
 # ponytail: a dialog that makes no request (a Claude subagent's prompt, a Codex approval) can still read `working` after
 # an identical parallel call ends; then only the multiplexer's own refusal (Blocked) stops the text.
-REPLY = ("waiting", "working", "idle")  # the states with no dialog open; an asking run takes a Reply only for a nowait ask
+REPLY = ("waiting", "working", "idle", "ready")  # the states with no dialog open; an asking run takes a Reply only for a nowait ask
 
 
 def reply_to(run, now):
@@ -660,6 +675,8 @@ def unsettled(card, run, now):
 def sweep(now=None):
     """For each live Full access run: read its pull request, ask whether a quiet agent is gone, and end the run
     when its worktree is gone and no release of it is on its way (unsettled). One broken run never stops the next."""
+    from . import decisions, progress  # lazy: both import runs
+
     now = time.time() if now is None else now
     for card, run in records():
         try:
@@ -671,6 +688,8 @@ def sweep(now=None):
                     runs.log(f"{card} session {path.name}: {error}")
             if answer(run, now)["state"] == "ready":
                 ask_merge(card, run, pr_of(card))
+            if req := progress.build_request(card):  # its checks, so the request and the row say what a tap would meet
+                decisions.read_checks(req, now)
             if worktree_gone(run) and not unsettled(card, run, now):
                 with launcher.launch_lock(runs.run_dir(card)):
                     end(card, "worktree gone")

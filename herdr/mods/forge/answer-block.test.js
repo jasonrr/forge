@@ -52,6 +52,13 @@ test("two requests that come before the next tap: the first takes the spare fiel
   assert.equal(find(v.h.requestBlock(v.q("q3"), null), "rq-q3-write"), undefined); // the button is gone
   v.box.status = one("q1", "q2", "q3", "q4"); assert.equal(fields(v.draw()), 4); // that tap made a new spare too
 });
+test("an unready choice is a disabled button: its click runs nothing, the other choice still answers", () => {
+  const v = opened("q1"), ran = []; herdr.exec = async (...a) => { ran.push(a); return { code: 0, stdout: LINE, stderr: "" }; };
+  v.box.status = { runs: [runRow("t_1")], requests: [{ ...question("q1", "t_1"), unready: { label: "A", why: "x", stuck: false } }] }; v.draw();
+  const dead = find(v.h.requestBlock(v.q("q1"), null), "rq-q1-0-0"), live = find(v.h.requestBlock(v.q("q1"), null), "rq-q1-0-1");
+  if (dead.click) dead.click({}, cx); else assert.equal(typeof dead.click, "undefined");
+  assert.equal(ran.length, 0); live.click({}, cx); assert.equal(ran.length, 1);
+});
 test("a later request gets the field of its own kind", () => {
   const v = opened("q1"), late = (id, over) => ({ ...question(id, "t_1"), ...over });
   v.box.status = { runs: [runRow("t_1")], requests: [question("q1", "t_1"), late("p1", { kind: "permission", questions: [], choices: [] }), late("b1", { kind: "build" })] };

@@ -78,12 +78,22 @@ def test_working_and_reviewing(run):
     assert got(run)[2] == "the agent reviews PR #7"
 
 
-def test_ready_with_check_words(run, monkeypatch):
+def test_ready_says_who_acts_from_the_merge_request(run, monkeypatch):
+    from muster import decisions
+
     session("a")
     pr("ready")
+    monkeypatch.setattr(progress, "build_request", lambda card: None)
+    assert got(run) == ("ready", "nobody", "PR #7 is ready")  # the sweep has not made the request yet: nothing to tap
+    monkeypatch.setattr(progress, "build_request", lambda card: {"head": "old"})  # the request of a head that moved on
+    assert got(run) == ("ready", "nobody", "PR #7 is ready")
+    monkeypatch.setattr(progress, "build_request", lambda card: {"head": "h"})
+    monkeypatch.setattr(decisions, "unready", lambda req, now=None: None)
     assert got(run) == ("ready", "human", "PR #7 is ready: the merge is your decision")
-    monkeypatch.setattr(progress, "checks_tail", lambda req, now: ({}, " · checks running"))
-    assert got(run)[2] == "PR #7 is ready: the merge is your decision · checks running"
+    monkeypatch.setattr(decisions, "unready", lambda req, now=None: {"label": "M", "why": "its checks still run", "stuck": False})
+    assert got(run) == ("ready", "nobody", "PR #7 is not ready to merge: its checks still run")
+    monkeypatch.setattr(decisions, "unready", lambda req, now=None: {"label": "M", "why": "it conflicts with main", "stuck": True})
+    assert got(run) == ("waiting", "human", "PR #7 cannot merge: it conflicts with main")
 
 
 def test_ended_session(run):

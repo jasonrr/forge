@@ -334,10 +334,13 @@ def who_acts(got, waits, run_card):
     state, actor = got[0], states.acts(got[0], got[1], got[3])
     if waits and state in HELD_BY_OTHERS and actor in ("session", "coordinator", None):
         return "human"  # a permission, a role's question, a send-back retry: open requests the table does not read
-    if state == "merged" and actor == "human" and not any(
-            r.get("status") == "open" and (r.get("release") or {}).get("ask") not in (None, "merge")
-            for r in decisions.for_run_card(run_card)):
-        # Release asks once, on the newest run's card, and releasing it releases every held change: an older run
-        # with no request of its own has nothing for the human, so cleanup is who acts (Home: Done).
-        return "cleanup"
+    if state == "merged" and actor == "human":
+        asks = [r for r in decisions.for_run_card(run_card)
+                if r.get("status") == "open" and (r.get("release") or {}).get("ask") not in (None, "merge")]
+        if not asks:
+            # Release asks once, on the newest run's card, and releasing it releases every held change: an older run
+            # with no request of its own has nothing for the human, so cleanup is who acts (Home: Done).
+            return "cleanup"
+        if all((stop := decisions.unready(r)) and not stop["stuck"] for r in asks):
+            return "nobody"  # every Release now waits for CI: nothing for the human to tap yet
     return actor

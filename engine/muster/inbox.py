@@ -36,11 +36,11 @@ def requests():
         keep = slots(r)
         if r["status"] != "open" or r.get("questions") and not keep:
             continue
-        choices, shown = r.get("choices") or [], decisions.advised(r)
+        choices, shown = r.get("choices") or [], decisions.presented(r)
         out.append({"id": r["id"], "kind": r["kind"], "run_card": r["run_card"], "run": r.get("run"),
                     "questions": [masked(shown["questions"][n]) for n in keep],
                     "choices": [decisions.shown(choices[n]) for n in keep] if r.get("questions") else choices,
-                    "actions": r.get("actions"), "recommended": shown.get("recommended"), "card": r.get("card"),
+                    "actions": r.get("actions"), "recommended": shown.get("recommended"), "card": r.get("card"), "unready": shown["unready"],
                     "tool": r.get("tool"), "checks": decisions.checks_of(r), "release": r.get("release"),
                     **({"with": "the run's orchestrator"} if r.get("holder") else {})})
     return out
@@ -302,6 +302,21 @@ def answer(args):
         got = values(req, args, keep)
         if isinstance(got, str):
             return fail(got)
+        stop = decisions.unready(req) if req["status"] == "open" else None
+        if stop and any(decisions.shape(req, n, value)[0] == stop["label"] for n, value in zip(keep, got)):
+            print(f"Not now: {stop['why']}")  # the same words the request shows; nothing ran and it stays open
+            return 1
+        if req["status"] == "open" and (why := stale(req)):
+            print(why)
+            return 1
+        named = any(decisions.shape(req, n, value)[1] is not None for n, value in zip(keep, got))  # a label is that choice, as in Home
+        if kind == "build" and args.text is not None and req["status"] == "open" and not named \
+                and (req.get("run") or {}).get("kind") == "full-access":
+            from . import track  # lazy: track imports decisions lazily too
+
+            # A Full access run has no pane of the engine's and takes no send-back: a note on an open request that names
+            # no choice is a Reply, typed into the agent's terminal (track.reply), and the Merge request stays as it is.
+            return track.reply(argparse.Namespace(card=req["run_card"], text=args.text))
     if req["status"] == "open" and (why := stale(req)):
         print(why)
         return 1

@@ -1154,6 +1154,14 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A hook that must do nothing without opt-in gained a multiplexer call ahead of the opt-in check → a new early branch in `hooks/track.sh` needs its own `routing: on` check before it asks anything outside the repository.
 - A label that a session sets and must clear is trusted only as far as its agent cannot say where it is → Claude's events carry its real folder, so the label is for pi, omp and Codex only.
 
+## merge-button-only-when-mergeable (PR #677, 2026-12-16)
+
+- A plan's Verify grep for a name the branch added (`^HELD = ` in release.py) also matched a constant of the same name that main already has → a revert check greps for the branch's own name in the one file it was added to, or compares the tree with the merge base.
+- A plan task that changes what a shared function prints (`decisions.shown` takes `recommended` away) listed only the test files it thought of → `test_review_end.py` held the old rule and failed; the task's Verify should run every test file that greps for the changed key.
+- muster: a refusal written for a tap (`--choice`) missed the same answer typed as a note, because `decisions.shape` counts a note equal to a label as that choice → a guard on a choice checks every input that `shape` maps to it, in the engine and in Home.
+- muster: a request was made from one fact (the pull request is ready; the change is merged) while its tap checked more (checks, the merge state, CI's result) → Home showed a Merge or Release button that was refused. Hiding the request until the tap can work was the wrong fix: it needs a take-back, a re-make and time limits, and has no place for the reason. The request stays, and the engine says in one key (`unready`) which choice cannot work now and why; the row's actor and the answer's refusal read the same function.
+- muster: a typed note on a Full access run's Merge request went down the Sandboxed send-back path, found no pane, was lost and ended the request → a path written for one kind of run must be checked for the other kind before a new screen leans on it.
+- muster: a new branch in `inbox.answer` that sends a note to the agent was placed before the open and stale checks → a note on an answered request reached the agent's terminal. A branch that acts goes after the guards that every answer passes.
 ## faster-test-runs (PR #675, 2026-12-16)
 
 - An agent cut the suite's output with `tail`, could not see the pass count, and ran the whole suite again → three 9-minute runs where one was enough. Run the suite once into a log file and read the file.
@@ -1178,3 +1186,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A plan step that says "after <quoted text>, add one sentence" inside a long paragraph → the coder inserts at the literal spot, even mid-sentence; quote the end of the whole sentence (its period) as the anchor.
 - A callback the Herdr mod gives `cx.timer.every` calls Herdr functions that can throw (a terminal that closed) → wrap its body in try/catch; the plan's code had none and two reviewers found it.
+## home-reconnect-retry (PR #688, 2026-12-16)
+
+- Detaching recovery releases Home's tap guard while the run still says launch-failed → retain the engine's existing locks in the worker before acknowledging it, and never reacquire the inherited tick lock through intake.recover.

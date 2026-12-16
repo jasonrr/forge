@@ -23,6 +23,13 @@ test("requestBlock draws a recommended button and a note form", () => {
   assert.ok(h.includes("Send note"));
 });
 
+test("requestBlock draws the unready choice disabled and the others live", () => {
+  const { req } = setup();
+  const h = requestBlock({ ...req, choices: [["Merge", "Leave it"]], actions: ["merge", "nothing"], unready: { label: "Merge", why: "its checks still run", stuck: false } });
+  assert.match(h, /value="Merge"[^>]* disabled>/);
+  assert.doesNotMatch(h, /value="Leave it"[^>]* disabled>/);
+});
+
 test("GET / draws the request escaped, with its form", async () => {
   const { app } = setup();
   const b = (await app(rq())).body;
@@ -118,8 +125,8 @@ test("Try again: only on a run whose launch failed, one tap, no confirm, and its
   assert.ok(b.indexOf('action="/retry"') < b.indexOf('action="/archive"')); // Try again stands before Archive
   const r = await app(POST("/retry", "card=c2&repo=%2Fr%2Fforge"));
   assert.equal(r.headers.location, "/?repo=%2Fr%2Fforge");
-  assert.deepEqual(musters(f).map((c) => c.args), [["recover", "c2"]]);
-  assert.ok((await app(rq())).body.includes("The run started again."));
+  assert.deepEqual(musters(f).map((c) => c.args), [["recover", "c2", "--background"]]);
+  assert.ok((await app(rq())).body.includes("The launch is being tried again. Home will show its outcome."));
   for (const card of ["c1", "nope"]) await app(POST("/retry", `card=${card}&repo=%2Fr%2Fforge`));
   assert.equal(musters(f).length, 1);
 });

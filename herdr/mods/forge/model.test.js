@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
-import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, isMerge, releaseWord, confirmOf, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
+import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -1120,8 +1120,8 @@ test("retryable: only a run whose launch failed, with nothing asked; the argv na
   assert.equal(retryable(r("launch-failed"), [{ id: "r1" }]), false); // an open request keeps its run: it has Answer
   assert.equal(retryable({ card: "t_1", state: "launch-failed", blocked: "x" }), false); // a record with no run_state: the engine's state table does not cover it
   assert.equal(retryable(null), false);
-  assert.deepEqual(retryArgv({ card: "t_1" }), ["recover", "t_1"]);
-  assert.deepEqual(RETRY, { label: "Try again", tip: "Start this run's launch again", done: "The run started again.", refused: "That launch cannot be tried again now.", running: "That launch is being tried again now. Wait for it.", failed: "Try again failed" });
+  assert.deepEqual(retryArgv({ card: "t_1" }), ["recover", "t_1", "--background"]);
+  assert.deepEqual(RETRY, { label: "Try again", tip: "Start this run's launch again", done: "The launch is being tried again. Home will show its outcome.", refused: "That launch cannot be tried again now.", running: "That launch is being tried again now. Wait for it.", failed: "Try again failed" });
 });
 
 test("labelNames: every label of an issue, in its own order", () => {
@@ -1492,4 +1492,13 @@ test("openMarks: a terminal's first sight only remembers; a changed forge.open v
   assert.deepEqual([...r.seen], [["t1", null], ["t2", "7"]]);
   assert.deepEqual(openMarks(r.seen, undefined), { seen: new Map(), go: [] });
   assert.deepEqual(openMarks(new Map([["t1", null]]), [{ address: "t1" }]).go, []); // a terminal with no labels key
+});
+
+test("a request's unready is its engine object or null, and notNow says why", () => {
+  const unready = { label: "Merge PR #7", why: "its checks still run", stuck: false };
+  const req = { id: "q1", kind: "build", run_card: "t_1", questions: [], choices: [["Merge PR #7"]], actions: ["merge"] };
+  const parse = (extra) => runs({ api: 3, runs: [], requests: [{ ...req, ...extra }] }, "files").requests[0];
+  assert.deepEqual(parse({ unready }).unready, unready);
+  assert.equal(parse({}).unready, null);
+  assert.equal(notNow(parse({ unready })), "Not now: its checks still run");
 });

@@ -312,14 +312,21 @@ def test_the_advice_to_merge_comes_back_when_the_checks_pass(ship, tmp_path):
 
 
 @pytest.mark.parametrize("merge_state", ["BEHIND", "DIRTY", "BLOCKED", "UNKNOWN"])
-def test_a_merge_state_is_no_failed_check_and_keeps_the_advice(ship, tmp_path, merge_state):
-    """GitHub holds the merge, but no check failed: the line may say so, and the advice stays."""
+def test_a_merge_state_its_tap_refuses_takes_the_button_and_says_why(ship, tmp_path, merge_state):
+    """GitHub holds the merge, but no check failed: the line may say so. A state the Merge tap refuses (BEHIND, DIRTY,
+    BLOCKED) leaves no recommended button and the text says why; UNKNOWN keeps the advice."""
     rid = recommended_then(ship, tmp_path, lambda p: p["gh"].prs[PR].update(mergeStateStatus=merge_state))
     said = {"BEHIND": "GitHub's merge state is BEHIND", "DIRTY": "GitHub's merge state is DIRTY"}.get(merge_state, "running")
     assert decisions.checks_of(decisions.load(rid))["result"] == said
     line, req = shown(ship["card"])
-    assert "reviewed: merge · " in line and req["recommended"] == "merge"
-    assert "**Coordinator recommends merging it.**" in req["questions"][0]["text"]
+    why = {"BEHIND": "it is behind main", "DIRTY": "it conflicts with main", "BLOCKED": "GitHub blocks the merge: a required check or review is missing"}.get(merge_state)
+    text = req["questions"][0]["text"]
+    assert "reviewed: merge · " in line
+    if why:
+        assert req["recommended"] is None and text.startswith(f"**Not ready to merge:** {why}.\n\n")
+    else:
+        assert req["recommended"] == "merge" and not text.startswith("**Not ready")
+    assert "**Coordinator recommends merging it.**" in text
 
 
 def test_other_advice_is_shown_as_saved_whatever_the_checks_say(ship, tmp_path):

@@ -751,6 +751,47 @@ def tested(repo, base, sha):
         raise NotYet(f"CI still runs on {sha[:7]}")
 
 
+CI_AGAIN = 60  # s between two reads of CI for the commit of an open release request
+
+
+def ci_read(repo, rec):
+    """Save, on the release record, what CI says of the commit of each open release request: rec["ci"] = {sha: {"kind":
+    passed, runs, none, unread or failed, "why": tested()'s words or None, "since": when this kind was first read, "at":
+    when it was last read}}. decisions.unready reads it, so a surface that lists requests asks GitHub nothing. At most
+    one `gh run list` per request in CI_AGAIN, and none once its commit passed."""
+    shas = {c["sha"] for c in rec["changes"] if c["state"] == "asked" and c["request"]}
+    if standing_sha := shown(rec):
+        shas.add(standing_sha)
+    old, now, new = rec.get("ci") or {}, time.time(), {}
+    for sha in sorted(shas):
+        had = old.get(sha)
+        if had and (had["kind"] == "passed" or now - had["at"] < CI_AGAIN):
+            new[sha] = had  # a passed commit stays passed; any other is asked about once in CI_AGAIN
+            continue
+        try:
+            tested(repo, rec["base"], sha)
+            kind, why = "passed", None
+        except NoRun as caught:  # before NotYet: it is one
+            kind, why = "none", str(caught)
+        except Unread as caught:  # before NotYet: it is one
+            kind, why = "unread", str(caught)
+        except NotYet as caught:
+            kind, why = "runs", str(caught)
+        except Refused as caught:
+            kind, why = "failed", str(caught)
+        since = had["since"] if had and had["kind"] == kind else now
+        new[sha] = {"kind": kind, "why": why, "since": since, "at": now}
+    if new != old:
+        rec["ci"] = new
+        save(rec)
+
+
+def ci_of(req):
+    """The saved CI reading (ci_read) of a release request's commit, or None."""
+    rel = req.get("release") or {}
+    return (load(rel.get("repo")).get("ci") or {}).get(rel.get("sha")) if rel.get("repo") else None
+
+
 def advance(repo, rec, sha):
     """The one function that moves the deploy branch: a fast-forward to `sha`, a commit of the base. (the shas the move
     put on the branch, oldest first, the commit the branch is at now), or Refused(why). The branch is past `sha` when a
@@ -1046,6 +1087,7 @@ def releases():
             roll_ups(rec)
             if outdated(rec):  # after the asks: a request made in this pass may carry the held changes
                 standing(repo, rec)  # one a failed call or a crash did not make, or made before the held list changed
+            ci_read(repo, rec)  # last: after every request of this pass is made
         except Exception as caught:  # noqa: BLE001 - one repo must not stop another
             runs.log(f"release {repo}: {caught!r}")
 

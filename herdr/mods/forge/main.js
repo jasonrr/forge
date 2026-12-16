@@ -436,7 +436,7 @@ export default class Forge extends View {
       if (single && this.ask.confirm === q.id) return;
       (q.choices[i] ?? []).forEach((label, j) => {
         const hint = x.hints?.[j], rec = q.recommended && q.actions?.[j] === q.recommended;
-        buttons.child(Button(id(`${i}-${j}`), { label, size: "sm", variant: picked(label) ? "secondary" : rec ? "default" : "outline", tooltip: hint || undefined, onClick: (_e, cx) => {
+        buttons.child(Button(id(`${i}-${j}`), { label, size: "sm", disabled: q.unready?.label === label, variant: picked(label) ? "secondary" : rec ? "default" : "outline", tooltip: hint || undefined, onClick: (_e, cx) => {
           cx.stop_propagation();
           if (single) { cx.spawn((cx) => this.sendAnswer(q, on, { picks: [label] }, cx)); return; } // the loader core says when to ask first
           const mine = (this.ask.picks[q.id] ??= []);

@@ -185,9 +185,18 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
     runs.flush()
     assert "reviews PR" in seen(card, "working", "session")["why"]
     assert builds(card) == []
-    hook(monkeypatch, wt, "stop", "s3")
+    passed, gh.pr["statusCheckRollup"] = gh.pr["statusCheckRollup"], [{"__typename": "CheckRun", "name": "ci", "status": "IN_PROGRESS", "conclusion": None}]
+    mux.alive = True  # its agent lives, so the sweep does not end the session: the note can be typed
+    hook(monkeypatch, wt, "stop", "s3", address=ADDRESS)
     runs.flush()
-    assert seen(card, "ready", "human")["reply"] is False
+    assert seen(card, "ready", "nobody")["why"] == "PR #3 is not ready to merge: its checks still run"
+    [held] = [r for r in status.snapshot()["requests"] if r["kind"] == "build"]
+    assert held["unready"]["why"] == "its checks still run" and tap(held)["status"] == "open" and gh.merges == []
+    gh.pr["statusCheckRollup"] = passed
+    clock[0] += 61
+    runs.flush()
+    assert seen(card, "ready", "human")["reply"] is True  # REPLY holds ready now
+    mux.alive = False
     [req] = [r for r in status.snapshot()["requests"] if r["kind"] == "build"]
     assert req["actions"] == ["merge"]
 
@@ -196,6 +205,8 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
     assert "Not merged: " in refused["outcome"] and "checks running" in refused["outcome"] and gh.merges == []
     [fresh] = [r for r in builds(card) if r["status"] == "open"]
     gh.pr["statusCheckRollup"] = [{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}]
+    clock[0] += 61
+    runs.flush()  # the sweep reads the checks again (CHECKS_SOON)
     assert tap(fresh)["status"] == "done" and len(gh.merges) == 1
     clock[0] += 180
     runs.flush()
@@ -292,7 +303,7 @@ class ReleaseGh(FakeGh):
 
     def opens(self, number):
         url = URL.replace("/3", f"/{number}")
-        self.prs[url] = {**MergeGh().pr, "number": number, "url": url, "title": f"Change {number}"}
+        self.prs[url] = {**MergeGh().pr, "number": number, "url": url, "title": f"Change {number}", "headRefOid": f"h{number}"}
 
     def merge(self, number, title):
         url = URL.replace("/3", f"/{number}")
@@ -344,6 +355,24 @@ def asked(card, choice):
     """Answer the run's one open release question, as Home does."""
     [req] = [r for r in decisions.for_run_card(card, "question") if r["status"] == "open"]
     cli.standalone(["decisions", "answer", req["id"], "--choice", choice])
+
+
+def test_the_walk_of_a_release_that_waits_for_ci(ships):
+    s, card = ships, ships["card"]
+    s["gh"].ci["c3"] = [deploy_run("in_progress", "")]
+    assert tap(builds(card)[0])["status"] == "done"
+    passes(s, 1)
+    run = seen(card, "merged", "nobody")
+    assert run["text"] == "PR #3 merged · it cannot be released yet"
+    [req] = [r for r in status.snapshot()["requests"] if r["release"]]
+    assert req["unready"] == {"label": release.NOW, "why": "CI still runs on c3", "stuck": False}
+    assert cli.standalone(["decisions", "answer", req["id"], "--choice", release.NOW]) == 1
+    del s["gh"].ci["c3"]
+    passes(s, 60)
+    assert seen(card, "merged", "human")["text"] == "PR #3 merged · the release is your decision"
+    asked(card, release.NOW)
+    passes(s, 0)
+    seen(card, "releasing", "engine")
 
 
 def remove(s):
