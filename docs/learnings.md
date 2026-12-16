@@ -1185,3 +1185,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## home-reconnect-retry (PR #688, 2026-12-16)
 
 - Detaching recovery releases Home's tap guard while the run still says launch-failed → retain the engine's existing locks in the worker before acknowledging it, and never reacquire the inherited tick lock through intake.recover.
+
+## pi-ask-user-to-forge-ask (2026-12-16)
+
+- A pi agent with a second question tool installed (`ask_user` of pi-ask-user) picked it over `forge_ask`, whatever the routing block says → its dialog is `ctx.ui.custom`, with no title and no handle, so Home showed "a question" and only Open tab; refuse the call in `tool_call` with a reason that names `forge_ask`, since words in a prompt do not hold.

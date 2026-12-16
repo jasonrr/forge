@@ -310,3 +310,34 @@ test('forge_ask: its dialog is not reported twice; a sub agent holds nothing', a
     assert.equal(s.held.length, before)
   } finally { s.restore() }
 })
+
+// ask_user (the package pi-ask-user): Home cannot answer its dialog
+test('pi: ask_user with choices is sent to forge_ask; any other ask_user shows its question', async () => {
+  const s = setup({ omp: false })
+  try {
+    const call = (input, c = ctx()) => s.handlers.tool_call({ toolName: 'ask_user', toolCallId: 'c1', input }, c)
+    const blocked = await call({ question: 'Which color?', options: ['Red', { title: 'Blue' }] })
+    assert.equal(blocked.block, true)
+    assert.match(blocked.reason, /forge_ask/)
+    assert.equal(await s.handlers.tool_call({ toolName: 'bash', input: {} }, ctx()), undefined)
+    for (const input of [{ question: 'Your name?' }, { question: 'Pick some', options: ['a', 'b'], allowMultiple: true }, { questions: [{ question: 'First of two?', options: ['a', 'b'] }] }]) {
+      assert.equal(await call(input), undefined)
+    }
+    await s.handlers.ui_prompt_start({ kind: 'custom' }, ctx())
+    assert.equal(s.sent.at(-1)[1].ask.text, 'First of two?')
+    await s.handlers.tool_result({ toolName: 'ask_user' }, ctx())
+    await s.handlers.ui_prompt_start({ kind: 'custom' }, ctx())
+    assert.equal(s.sent.at(-1)[1].ask.text, 'a question')
+    assert.equal(await call({ question: 'Which color?', options: ['Red', 'Blue'] }, ctx({ agent: { kind: 'sub' } })), undefined)
+  } finally { s.restore() }
+})
+
+test('pi: with no forge_ask, ask_user is not blocked; omp blocks nothing', async () => {
+  const handlers = {}
+  mod.default({ on: (name, h) => { handlers[name] = h } })
+  assert.equal(await handlers.tool_call({ toolName: 'ask_user', input: { question: 'Which?', options: ['a', 'b'] } }, ctx()), undefined)
+  const s = setup({ omp: true })
+  try {
+    assert.equal(await s.handlers.tool_call({ toolName: 'ask_user', input: { question: 'Which?', options: ['a', 'b'] } }, ctx()), undefined)
+  } finally { s.restore() }
+})

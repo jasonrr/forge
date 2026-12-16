@@ -98,6 +98,7 @@ export default function (pi: any) {
       }
     };
     let own = 0; // forge_ask dialogs open now: their ui_prompt events are not reported a second time
+    let asked = ""; // the question of an ask_user call that runs now: its dialog has no title
     const base = (event: string, ctx: any) => {
       let session: unknown = null;
       try {
@@ -131,6 +132,7 @@ export default function (pi: any) {
     on(omp ? "before_agent_start" : "input", () => ["UserPromptSubmit"]);
     on("tool_result", (e) => {
       if (omp && e.toolName === "ask") release("ask:", e.toolCallId);
+      if (e.toolName === "ask_user") asked = "";
       return ["PostToolUse", { tool_name: e.toolName }];
     });
     on(omp ? "session_stop" : "agent_settled", () => ["Stop"]);
@@ -169,8 +171,27 @@ export default function (pi: any) {
         return answered();
       });
     } else {
-      on("ui_prompt_start", (e) => (own > 0 ? undefined : ask("question", e.title || "a question")));
+      on("ui_prompt_start", (e) => (own > 0 ? undefined : ask("question", e.title || asked || "a question")));
       on("ui_prompt_end", () => (own > 0 ? undefined : answered()));
+    }
+    if (!omp) {
+      // ask_user is the tool of the package pi-ask-user. Home cannot answer its dialog (ctx.ui.custom gives no handle), so
+      // one question with choices goes to forge_ask. Any other form (free text, several picks, several questions) keeps
+      // its dialog, and Home shows the question's text.
+      try {
+        pi.on("tool_call", async (e: any, ctx: any) => {
+          try {
+            if (e?.toolName !== "ask_user" || ctx?.agent?.kind === "sub") return undefined;
+            const i = e.input ?? {};
+            const one = typeof i.question === "string" && !Array.isArray(i.questions) && Array.isArray(i.options) && i.options.length >= 2 && !i.allowMultiple;
+            if (one && typeof pi.registerTool === "function") {
+              return { block: true, reason: "Ask this with forge_ask, not ask_user: the human can answer forge_ask from Home. Put what they need to know in the question." };
+            }
+            asked = String(i.question ?? i.questions?.[0]?.question ?? "").trim();
+          } catch {}
+          return undefined;
+        });
+      } catch {}
     }
     if (!omp && typeof pi.registerTool === "function") {
       const said = (text: string) => ({ content: [{ type: "text", text }] });
