@@ -46,3 +46,4 @@ Followed: `docs/decisions/2026-12-09-full-access-engine-record.md`, `docs/decisi
 
 ## Deviations
 - T1 commit b5d312f3 — deviation: none — not fixed: none
+- T2 commit 16cbdca9 — deviation: test_status.py had a second key-order assertion ([-9] release → [-10]) the task did not name; changed the same way — not fixed: none
