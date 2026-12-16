@@ -1253,3 +1253,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A change that makes hidden engine rows show in Home (#707: every `blocked` row with no run) and gives them no action → the person sees a Your move row with nothing to tap; each new kind of row needs its action, or its reason for none, in the same change.
 - `muster activated --unverified` took any activation of kind steps or unknown, verified or not → a late report could replace the checked evidence; a command a tap can reach must refuse the state the tap did not see.
+
+## stop-run (PR #715, 2026-12-16)
+
+- muster: a new command also changes the exact dispatch table in `tests/test_cli.py` → include that file in the command's scoped verification.
+- muster: placing a Stop check before merge readback interrupts recovery → read GitHub before deciding whether cancellation permits another action.
