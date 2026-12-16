@@ -1,0 +1,45 @@
+# Approve a Codex command from Home (#450)
+
+## Problem
+
+A Codex agent of a Full access run stops at its approval dialog ("Would you like to run the following command?"). Home's row says "The agent asks you to approve: Bash: …" and offers only Open tab: no Answer, no Reply. Seen live on 2026-12-16 (run `t_129eb4a6`, `fix/home-reconnect-retry`).
+
+Both gaps are by design of `docs/decisions/2026-12-09-full-access-engine-record.md`:
+
+- No Answer: `hooks/track.sh` does not hold a Codex `PermissionRequest` (Codex hides its own prompt while a hook waits), so the engine has no request. The session file only says `state: asking`, `ask: {kind: "approval", text, tool, sha}`.
+- No Reply: `track.reply_to` (`muster/track.py`) refuses while a dialog is open, because typed text picks an option.
+
+That design deferred this as #450 and ruled "nothing is ever typed into an open dialog" (its line 72). The human now wants to approve from Home, from anywhere.
+
+## Chosen approach
+
+Home shows Answer on such a row. Its block is the Permission block Home already draws for Claude: the command, **Allow**, **Deny**, and the note field "reason, if you deny". A tap presses one key in the Codex terminal through the multiplexer. The hook still only reports, so the terminal's own prompt stays usable. Decided with the human on 2026-12-16:
+
+1. **The guard replaces the old rule for this one case.** Before any key, the engine reads the terminal's screen (`screen` of the multiplexer) and presses only when the screen shows Codex's approval dialog and the same command the session file's ask names. Otherwise it presses nothing and prints "Not sent: look at the agent's terminal". Text is still never sent into an open dialog.
+2. **Allow presses `y`. Deny presses `esc`.** No "always allow" (`p`).
+3. **A deny reason is sent after the Esc**, as the next message (the path Reply uses), only if the build proves with a live Codex session that Codex takes it as the next prompt. If the proof fails, Deny presses Esc only, the note field is not drawn for a Codex approval, and the human uses Reply.
+4. **Only where a single key can be pressed:** the Herdr desktop app (`hc keys <t> <key>`) and herdr (`herdr agent send-keys <pane> <key>`). Each of those two multiplexer modules gets one new method that presses one named key. An Orca or relay session keeps today's row (Open tab only).
+
+Choices made without asking, for the human to approve:
+
+- **No second copy of state.** The engine makes no request record. `muster status --json` gives the run a new key `approve`: null, or `{text, id}` when the run's asking session is Codex, its ask is `kind: approval` and not held, and its address is one of the two multiplexers above. One new command, `muster approve <card> --expect <id> --allow | --deny [--message <text>]`, does the guard and the key press and prints one line for Home, as `muster reply` does. It refuses a calling agent, as `decisions answer` does for a permission (`docs/decisions/2026-12-14-agent-cannot-answer-a-permission-request.md`).
+- **A tap names the command it saw** (added by the plan's review, 2026-12-16). `id` is the ask's hash of the tool and its whole input. Home sends it back as `--expect`, and the engine presses nothing when the agent asks for another command by then: a page can be minutes old. A command whose text the engine cut (300 characters) gets `approve: null`: Home could show only its start.
+- **Home decides nothing.** `rowAction` in `herdr/mods/forge/model.js` gives `ask: "answer"` when the run has `approve`; a new argv builder sits beside `replyArgv`; the engine action goes in `actions.js`; both Homes draw the existing Permission block from `approve.text`. `row-action.test.js` gets the asking row. The status contract fixtures (`engine/tests/contract/status/`) get the new key.
+- **After a press, the engine changes no state.** Codex's own next event ends the ask (the tool's PostToolUse after Allow; the next prompt or Stop after Deny). Home reads the engine again, as after any action.
+- **The build walks it live** (the human's rule: a state rule ships with a walk): a real Codex session in an `hc` terminal, Allow, Deny, Deny with a reason, and a stale row (the dialog answered in the terminal first, then a tap: nothing pressed).
+- Exact screen words to match and the exact key names are measured in the build against the installed Codex and `hc keys --help` / `herdr agent send-keys --help`, not taken from this file.
+
+Followed: `docs/decisions/2026-12-09-full-access-engine-record.md`, `docs/decisions/2026-12-13-home-engine-actions.md`, `herdr/mods/forge/AGENTS.md`, `engine/AGENTS.md`.
+
+## Cut and why
+
+- Holding the Codex hook: it hides the terminal prompt.
+- "Always allow" (`p`): the human chose two buttons.
+- Orca and relay: no single-key command (Orca), no terminal (relay). Grey buttons with a reason there: the human chose Open tab only.
+- A request record with heartbeats for the Codex ask: a second copy of the session file, and nothing breaks without it.
+- Approvals for a Claude subagent's dialog or another pi extension's dialog: a different case (#451 covers pi).
+
+## Open questions
+
+- Does Codex take text sent right after Esc as its next prompt? The build proves it (point 3 says what happens either way).
+- If Codex changes its dialog words, the guard refuses every tap. The refusal line tells the human to use the terminal; nothing is logged beyond that.
