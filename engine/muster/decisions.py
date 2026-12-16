@@ -518,13 +518,22 @@ def checks_path(req):
 
 
 def checks_file(req):
-    """What checks.json holds for this request's run, or {}. Kept beside the run and not on the request: states.read
-    takes the request file's time as the run's last change, and a reading saved each minute would hide a stuck run."""
+    """The saved reading for this run, with any failed check name made safe to show. Kept beside the run and not on
+    the request: states.read takes the request file's time as the run's last change."""
+    from . import release  # lazy: release imports decisions
+
     try:
         got = json.loads(checks_path(req).read_text())
     except (OSError, ValueError, KeyError, TypeError):
         return {}
-    return got if isinstance(got, dict) else {}
+    if not isinstance(got, dict):
+        return {}
+    old = old_reading(got)
+    failed = got.get("failed", old.get("failed"))
+    if isinstance(failed, str):
+        got.update(old, failed=release.check_name(failed))
+        got["result"] = release.check_failure(got["failed"])
+    return got
 
 
 def checks_of(req):
@@ -620,8 +629,8 @@ def unready(req, now=None):
     got = checks_file(req)
     read = bool(req.get("head")) and got.get("head") == req.get("head") and bool(got.get("verdict"))
     state = got.get("state") if read else None
-    if own and read and got.get("failed"):
-        return no(f"the check {got['failed']} did not pass", True)
+    if own and read and isinstance(got.get("failed"), str):
+        return no(got["result"], True)
     if state in STUCK_STATE:
         return no(STUCK_STATE[state].format(base=base), True)
     if state == "BLOCKED":
@@ -898,10 +907,10 @@ def reading(req, pr, now=None):
         return None
     now = int(time.time() if now is None else now)
     verdict, why = release.checks(pr)
-    failed = release.rollup(pr)[1] if verdict == "no" else []
+    waiting, failed = release.rollup(pr)
     got = {"head": req["head"], "result": {"green": "passed", "wait": "running"}.get(verdict, why), "verdict": verdict,
            "failed": failed[0] if failed else None, "at": now, "tried": now,
-           "state": pr.get("mergeStateStatus"), "waiting": bool(release.rollup(pr)[0])}
+           "state": pr.get("mergeStateStatus"), "waiting": bool(waiting)}
     core.save_json(checks_path(req), got)
     return checks_of(req)
 

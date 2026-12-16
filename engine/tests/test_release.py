@@ -218,10 +218,10 @@ def run_check(**kw):
     ("CLEAN", [run_check(status="IN_PROGRESS", conclusion=None)], "wait", ...),
     ("BLOCKED", [], "wait", ...),
     ("UNKNOWN", [], "wait", ...),
-    ("CLEAN", [run_check(conclusion="FAILURE")], "no", "the check ci did not pass"),
+    ("CLEAN", [run_check(conclusion="FAILURE")], "no", "the check `ci` did not pass"),
     ("CLEAN", [{"context": "s", "state": "SUCCESS"}], "green", None),
     ("CLEAN", [{"context": "s", "state": "PENDING"}], "wait", ...),
-    ("CLEAN", [{"context": "s"}], "no", "the check s did not pass"),
+    ("CLEAN", [{"context": "s"}], "no", "the check `s` did not pass"),
     ("UNSTABLE", [run_check()], "wait", ...),
     ("DIRTY", [], "no", "GitHub's merge state is DIRTY"),
     ("BEHIND", [], "no", "GitHub's merge state is BEHIND"),
@@ -236,6 +236,25 @@ def test_checks_reads_githubs_own_state(state, rollup, word, why):
     failed = release.rollup({"mergeStateStatus": state, "statusCheckRollup": rollup})[1]
     assert bool(failed) is (why is not ... and bool(why) and why.startswith("the check "))
     assert not hasattr(release, "failed_check")
+
+
+@pytest.mark.parametrize("name, plain, span", [
+    ("\t `[lint](https://example.com)\n **main** \x1b[31m\u200b ghp_test`` ",
+     r"`[lint](https://example.com) **main** \x1b[31m\u200b [redacted]``",
+     r"``` `[lint](https://example.com) **main** \x1b[31m\u200b [redacted]`` ```"),
+    ("``", "``", "``` `` ```"),
+    (" \t\n ", "a check", "`a check`"),
+    ("join\u115fghp_test", r"join\u115f[redacted]", r"`join\u115f[redacted]`"),
+])
+@pytest.mark.parametrize("field, failed, waiting", [
+    ("name", run_check(conclusion="FAILURE"), run_check(status="IN_PROGRESS")),
+    ("context", {"state": "FAILURE"}, {"state": "PENDING"}),
+], ids=["check run", "status context"])
+def test_rollup_names_are_plain_and_checks_reasons_render_them_literally(name, plain, span, field, failed, waiting):
+    pr = {"mergeStateStatus": "CLEAN", "statusCheckRollup": [{**failed, field: name}, {**waiting, field: name}]}
+    assert release.rollup(pr) == ([plain], [plain])
+    assert release.checks(pr) == ("no", f"the check {span} did not pass")
+    assert [check[field] for check in pr["statusCheckRollup"]] == [name, name]
 
 
 def test_changed_lists_every_path_and_refuses_a_short_list(gh):
@@ -2653,7 +2672,7 @@ def test_the_revert_waits_for_its_checks_and_stops_on_a_red_one(deploying, not_l
     release.rollbacks()
     release.rollbacks()
     d = deploy()
-    assert d["state"] == "stuck" and d["revert"]["why"] == "The roll back was not merged: the check ci did not pass"
+    assert d["state"] == "stuck" and d["revert"]["why"] == "The roll back was not merged: the check `ci` did not pass"
     assert merge_calls(deploying) == []
 
     rec = release.load("o/r")

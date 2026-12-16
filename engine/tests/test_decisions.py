@@ -1258,7 +1258,7 @@ def test_obsolete_saves_the_checks_of_the_head(world, monkeypatch):
     path = decisions.root() / f"{req['id']}.json"
     before = path.stat().st_mtime_ns
     assert decisions.obsolete(req) is None
-    assert decisions.checks_of(decisions.load(req["id"]))["result"] == "the check engine did not pass"
+    assert decisions.checks_of(decisions.load(req["id"]))["result"] == "the check `engine` did not pass"
     assert decisions.load(req["id"])["status"] == "open" and "checks" not in decisions.load(req["id"])
     assert path.stat().st_mtime_ns == before
 
@@ -1355,7 +1355,7 @@ def test_read_checks_reads_only_when_the_reading_is_missing_or_old(world, monkey
     path.write_text(json.dumps({"head": HEAD, "result": "passed", "at": now - 200, "tried": now - 200}))
     monkeypatch.setattr(decisions, "view", checks_view(FAILED, calls))
     got, asked = decisions.read_checks(req, now)
-    assert asked and calls == [decisions.CHECKS_WAIT] and got["result"] == "the check engine did not pass"
+    assert asked and calls == [decisions.CHECKS_WAIT] and got["result"] == "the check `engine` did not pass"
     assert json.loads(path.read_text())["at"] == int(now)
     path.write_text(json.dumps({"head": HEAD, "result": "passed", "at": now - 200, "tried": now - 200}))
     calls.clear()
@@ -1554,6 +1554,34 @@ def test_a_reading_keeps_its_verdict_and_the_failed_check(world):
     assert decisions.verdict_of({**req, "head": "b" * 40}) == (None, None)  # a reading of another head
 
 
+@pytest.mark.parametrize("source", ["GitHub", "saved facts", "saved sentence"])
+def test_check_reads_keep_a_plain_name_and_literal_prose(world, source):
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD, recommended="merge",
+                           advised_by="Ella", questions=[{"text": "**Ella recommends merging it.**"}])
+    name = "\t[engine](https://example.com)\n `\x1b[31m\u200b ghp_test join\u115fghp_other"
+    plain = r"[engine](https://example.com) `\x1b[31m\u200b [redacted] join\u115f[redacted]"
+    result = f"the check ``{plain}`` did not pass"
+    path = decisions.checks_path(req)
+    if source == "GitHub":
+        assert decisions.reading(req, checks_view([{**FAILED[0], "name": name}])(URL, ""), 100)["result"] == result
+        assert json.loads(path.read_text())["failed"] == plain
+        assert json.loads(path.read_text())["result"] == result
+    else:
+        saved = {"head": HEAD, "at": 100, "result": f"the check {name} did not pass"}
+        if source == "saved facts":
+            saved.update(verdict="no", failed=name, result="the check stale prose did not pass")
+        core.save_json(path, saved)
+
+    for tried in (101, 102):
+        assert decisions.verdict_of(req) == ("no", plain)
+        assert decisions.checks_of(req) == {"head": HEAD, "at": 100, "result": result}
+        question = decisions.presented(req)["questions"][0]["text"]
+        assert question == f"**Don't merge it yet:** {result}. Ella recommended merging it before that."
+        decisions.save_check_try(req, tried)
+        saved = json.loads(path.read_text())
+        assert (saved["failed"], saved["result"], saved["tried"]) == (plain, result, tried)
+
+
 def test_advised_swaps_the_lead_made_from_advised_by(world):
     text = "**🟡 PR #9 · T**\n**Ella recommends merging it.**\n\nWhy"
     req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD, recommended="merge", advised_by="Ella",
@@ -1561,7 +1589,7 @@ def test_advised_swaps_the_lead_made_from_advised_by(world):
     decisions.reading(req, checks_view(FAILED)(URL, ""))
     shown = decisions.advised(decisions.load(req["id"]))
     assert shown["recommended"] is None
-    assert shown["questions"][0]["text"] == ("**🟡 PR #9 · T**\n**Don't merge it yet:** the check engine did not pass. "
+    assert shown["questions"][0]["text"] == ("**🟡 PR #9 · T**\n**Don't merge it yet:** the check `engine` did not pass. "
                                              "Ella recommended merging it before that.\n\nWhy")
     other = decisions.update(req["id"], advised_by="Bob")  # the text names Ella: no pattern finds her
     assert decisions.advised(other)["questions"] == other["questions"]

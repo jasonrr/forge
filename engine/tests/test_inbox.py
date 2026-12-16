@@ -378,7 +378,7 @@ def test_sweep_reads_the_checks_of_a_merge_that_waits(home, monkeypatch):
     req = build()
     decisions.transition(req["id"], ("open",), "answered", answer={"by": "rule", "action": "merge"})
     inbox.sweep()
-    assert decisions.checks_of(decisions.load(req["id"]))["result"] == "the check engine did not pass"
+    assert decisions.checks_of(decisions.load(req["id"]))["result"] == "the check `engine` did not pass"
 
 
 def test_sweep_leaves_a_request_a_live_answer_command_is_running(home):

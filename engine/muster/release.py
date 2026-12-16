@@ -7,6 +7,7 @@ import fcntl
 import json
 import math
 import os
+import re
 import shlex
 import time
 
@@ -45,12 +46,26 @@ def changed(repo, number):
     return [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
 
 
+def check_name(name):
+    """The check name as plain text, in one line."""
+    shown = " ".join(core.display(name).split())
+    # A visible escape can expose a token boundary, so redact the resulting text too.
+    return (shown if shown == name else core.display(shown)) or "a check"
+
+
+def check_failure(name):
+    """The failed-check sentence, with a plain check name shown literally in Markdown."""
+    ticks = "`" * (1 + max(map(len, re.findall(r"`+", name)), default=0))
+    pad = " " if name.startswith(("`", " ")) or name.endswith(("`", " ")) else ""
+    return f"the check {ticks}{pad}{name}{pad}{ticks} did not pass"
+
+
 def rollup(pr):
     """(waiting, failed): the names of the checks that still run and of those that did not pass, from one read of
     statusCheckRollup. An entry of a shape this does not know counts as failed."""
     waiting, failed = [], []
     for c in pr.get("statusCheckRollup") or []:
-        name = c.get("name") or c.get("context") or "a check"
+        name = check_name(c.get("name") or c.get("context"))
         if c.get("__typename") == "CheckRun":
             if c.get("status") != "COMPLETED":
                 waiting.append(name)
@@ -69,7 +84,7 @@ def checks(pr):
     waiting, failed = rollup(pr)
     state = pr.get("mergeStateStatus")
     if failed:
-        return "no", f"the check {failed[0]} did not pass"
+        return "no", check_failure(failed[0])
     if state in CLEAN and not waiting:
         return "green", None
     if waiting or state in WAITS:

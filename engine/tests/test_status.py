@@ -97,7 +97,7 @@ def test_status_reads_the_checks_when_no_reading_is_saved(home, monkeypatch):
     monkeypatch.setattr(decisions, "view", checks_view([]))
     reviewed("t_c1")
     (req,) = status.snapshot()["requests"]
-    assert req["checks"]["result"] == "the check engine did not pass"
+    assert req["checks"]["result"] == "the check `engine` did not pass"
 
 
 def test_status_with_github_unreadable_still_answers(home, monkeypatch):
@@ -131,7 +131,8 @@ def test_a_reviewed_runs_why_carries_its_check_reading(home, monkeypatch, actor,
                                                 "verdict": "no", "failed": "engine", "at": time.time()})
     run = one("t_c1")
     assert (run["run_state"], run["actor"]) == ("recommended", actor)
-    assert run["why"] == line + " · the check engine did not pass" and run["text"].endswith(" · the check engine did not pass")
+    tail = " · the check `engine` did not pass"
+    assert run["why"] == line + tail and run["text"].endswith(tail)
     old = time.time() - 900
     core.save_json(decisions.checks_path(req), {"head": "a" * 40, "result": "running", "verdict": "wait", "failed": None,
                                                 "at": old})

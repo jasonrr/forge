@@ -262,7 +262,7 @@ def test_the_tap_merges_and_the_next_sweep_reads_the_merge(gh, capsys, monkeypat
 
 @pytest.mark.parametrize("rollup, words", [
     ([{"__typename": "CheckRun", "name": "ci", "status": "IN_PROGRESS", "conclusion": None}], "checks running"),
-    ([{"__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "FAILURE"}], "lint did not pass")])
+    ([{"__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "FAILURE"}], "`lint` did not pass")])
 def test_the_tap_is_refused_unless_checks_passed(gh, capsys, rollup, words):
     sweep()
     (req,) = builds()
@@ -270,6 +270,23 @@ def test_the_tap_is_refused_unless_checks_passed(gh, capsys, rollup, words):
     _, done = tap(capsys, req)
     assert "Not merged: " in done["outcome"] and words in done["outcome"]
     assert gh.merges == [] and [r["status"] for r in builds() if r["id"] != req["id"]] == ["open"]  # a fresh card to tap again
+
+
+def test_cli_refuses_a_failed_check_with_the_same_literal_name_as_the_inbox(gh, capsys):
+    sweep()
+    (req,) = builds()
+    gh.pr["statusCheckRollup"] = [{"context": "lint\t\n`[job](https://example.com)\x1b[0m\u2066 ghp_test",
+                                  "state": "FAILURE"}]
+    sweep(NOW + 200)
+    why = r"the check ``lint `[job](https://example.com)\x1b[0m\u2066 [redacted]`` did not pass"
+    (shown,) = inbox.requests()
+    assert shown["unready"] == {"label": LABEL, "why": why, "stuck": True}
+    assert shown["checks"]["result"] == why
+    assert shown["questions"][0]["text"] == f"The agent stopped, and PR #3 cannot merge: {why}. What should it do?"
+    capsys.readouterr()
+    assert cli.standalone(["decisions", "answer", req["id"], "--choice", LABEL]) == 1
+    assert capsys.readouterr().out == f"Not now: {why}\n"
+    assert decisions.load(req["id"])["status"] == "open" and gh.merges == []
 
 
 def test_the_tap_with_no_reading_is_refused(gh, capsys, monkeypatch):
@@ -482,7 +499,7 @@ UNREADY = [  # (change to the pull request, the agent works, why, stuck)
     ({"statusCheckRollup": RUNNING}, False, "its checks still run", False),
     ({"mergeStateStatus": "DIRTY"}, False, "it conflicts with main", True),
     ({"mergeStateStatus": "BEHIND"}, False, "it is behind main", True),
-    ({"statusCheckRollup": FAILED}, False, "the check ci did not pass", True),
+    ({"statusCheckRollup": FAILED}, False, "the check `ci` did not pass", True),
     ({"mergeStateStatus": "BLOCKED"}, False, "GitHub blocks the merge: a required check or review is missing", True),
     ({}, True, "the agent works on it", False)]
 
