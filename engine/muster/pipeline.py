@@ -2350,6 +2350,7 @@ def ask_orchestrator(run, state, question=None):
     first time, else type it as the live one's next prompt (decisions.type_prompt, as a send-back is typed). Returns
     ("wait", None), or what orchestrator_failed returns when it could not be put."""
     card, asking = run["card"], state["asking"]
+    stopping.check(card)
     folder = orchestrator_dir(run)
     path, answer = folder / f"question-{asking['n']}.md", folder / f"answer-{asking['n']}.json"
     text = (f"Question {asking['n']} is in {path}. Read it, write your answer to {answer} as your instructions say, "
@@ -2381,12 +2382,14 @@ def ask_orchestrator(run, state, question=None):
         raise
     except runs.ERRORS as error:
         why = adhoc.said(error)
+    stopping.check(card)
     return orchestrator_failed(run, state, f"the question did not reach it: {why}") if why else ("wait", None)
 
 
 def orchestrator_failed(run, state, why):
     """Its session failed. The first time, a fresh one gets the same question (the files, not the memory); the second
     time the question is the human's. Returns ("wait", None) or ("failed", why)."""
+    stopping.check(run["card"])
     asking = state["asking"]
     asking["failed"] += 1
     rec, state["orchestrator"] = state.get("orchestrator"), None

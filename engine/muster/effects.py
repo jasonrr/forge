@@ -113,8 +113,8 @@ def note_merged(card, args, n):
 def merge_request(card, args, n):
     """Carry out the build request make_request made (id decisions.move_rid, or the newest by its head and answer), as
     decisions.execute does, only while it is still answered and GitHub does not read its pull request merged: a replay
-    finds it executing or ended, and decisions.recover settles one a death left executing. GitHub unread raises: a
-    failed try, which finish runs again."""
+    finds it executing or ended, and decisions.recover settles one a death left executing. A pending Stop permits
+    readback without finishing the move. GitHub unread raises during ordinary replay so finish can try again."""
     import os
 
     from . import decisions, pipeline, stopping  # lazy: see the module docstring
@@ -122,15 +122,17 @@ def merge_request(card, args, n):
     want = args["request"]
     req = next((r for r in decisions.for_run_card(card, "build") if r["id"] == decisions.move_rid(card, n) or not n and
                 r.get("head") == want["head"] and r.get("answer") == want["answer"]), None)
-    if req is None or req["status"] != "answered":
+    if req is None or req["status"] not in ("answered", "executing"):
+        stopping.check(card)
         return
-    stopping.check(card)
+    if req["status"] == "executing" and not stopping.cancelled(card):
+        return
     merged = pipeline.merged_on_github(req["pr"])
+    stopping.check(card)
     if merged is None:
         raise RuntimeError(f"{req['pr']}: GitHub could not be read")
-    if merged:
+    if merged or req["status"] != "answered":
         return
-    stopping.check(card)
     decisions.execute(req["id"], f"cli:{os.getpid()}")  # never raises; a failed merge comes back as a fresh card
 
 
