@@ -233,11 +233,13 @@ export default class Forge extends View {
   // Web Home's "Open agent" reaches this window through the forge.open label (home/herdr-app.js focus): show the agent of the newest tap and bring Herdr in front of the browser.
   // Only Home looks, so one tap is one agent.focus in a window. open -b is macOS's; where it cannot run, the agent is still shown.
   followOpen() {
-    const r = openMarks(this.openSeen, terminals()); this.openSeen = r.seen;
-    const address = r.go.at(-1);
-    if (!address) return;
-    run("agent.focus", { terminal: address });
-    exec("open", ["-b", "dev.herdr.app"]).catch(() => {});
+    try { // a timer's callback: a throw from Herdr (a terminal that closed, a restart) loses this look only, never the next one
+      const r = openMarks(this.openSeen, terminals()); this.openSeen = r.seen;
+      const address = r.go.at(-1);
+      if (!address) return;
+      run("agent.focus", { terminal: address });
+      exec("open", ["-b", "dev.herdr.app"]).catch(() => {});
+    } catch {}
   }
   // Live: agents() and panes() change on their own and re-render this view; join them to tracks by cwd, on this view's machine only.
   // forge.track: the worktree a session moved into while Herdr still reports its first folder (multiplexers/herdr-app.md, Track).

@@ -33,3 +33,12 @@ test("a machine with no open program still shows the agent", async () => {
   assert.deepEqual(l.ran, [["agent.focus", { terminal: "t1" }]]);
   await new Promise((r) => setTimeout(r, 0)); // the rejected exec is caught: an unhandled rejection would fail this test file
 });
+test("a look where Herdr throws loses only that look", () => {
+  const l = looker();
+  l.look([T("t1")]);
+  herdr.run = () => { throw new Error("no such terminal"); };
+  l.look([T("t1", "1")]); // the terminal closed before the look: no throw out of the timer
+  const ran = []; herdr.run = (...a) => ran.push(a);
+  l.look([T("t1", "2")]);
+  assert.deepEqual(ran, [["agent.focus", { terminal: "t1" }]]);
+});
