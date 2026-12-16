@@ -26,6 +26,19 @@ report() {
   cwd="$(jq -r '.cwd // empty' <<<"$payload")"; [ -n "$cwd" ] || cwd="$PWD"
   gd="$(git -C "$cwd" rev-parse --absolute-git-dir 2>/dev/null)" || return 0
   common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
+  if [ "$gd" = "$common" ] && [ -n "${HC_TERMINAL_ID:-}" ] && [ -z "${MUSTER_RELAY:-}" ] && [ "$(jq -r '.agent' <<<"$payload")" != claude ]; then
+    # A session that moved into a worktree with cd (pi, omp, Codex) keeps its first folder; its terminal's forge.track label names
+    # the worktree (multiplexers/herdr-app.md, Track). It counts only for a linked worktree of this repository. Not for Claude:
+    # its events carry the folder it is in, so one from the main checkout is in the main checkout, whatever an old label says.
+    no="${TMPDIR:-/tmp}/forge-no-track-$(printf %s "$gd" | cksum | cut -d' ' -f1)"  # no opt-in, no call to the multiplexer
+    [ -z "$(find "$no" -mmin -10 2>/dev/null)" ] || return 0
+    (cd "$cwd" && bash "$here/dev-loop.sh" 2>/dev/null) | grep -q '^routing: on$' || { : > "$no"; return 0; }
+    # ponytail: one dev-loop.sh run and one hc call for each event in a main checkout; cache by terminal if that is ever slow
+    to="$(perl -e 'alarm 2; exec @ARGV' hc get "$HC_TERMINAL_ID" --json 2>/dev/null | jq -r '.labels["forge.track"] // empty' 2>/dev/null)"  # 2 s: a held PermissionRequest waits here
+    [ -n "$to" ] && [ "$(git -C "$to" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$common" ] || return 0
+    cwd="$to"; gd="$(git -C "$cwd" rev-parse --absolute-git-dir 2>/dev/null)" || return 0
+    payload="$(jq -c --arg cwd "$cwd" '.cwd = $cwd' <<<"$payload")"
+  fi
   [ "$gd" != "$common" ] || return 0
   no="${TMPDIR:-/tmp}/forge-no-track-$(printf %s "$gd" | cksum | cut -d' ' -f1)"  # outside the repository: no opt-in, no write there
   if [ ! -f "$gd/muster-card.json" ]; then
