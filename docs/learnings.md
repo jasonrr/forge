@@ -1105,6 +1105,12 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A git command inside the wall on a repository with Git LFS files → for a file git must hash again, the LFS clean filter writes under the clone's `.git/lfs/tmp`, the wall refuses it and git exits 128 (radicalcandorai#723: the launch failed at role_prepare's untracked list). Turn the filter off for that command (`-c filter.lfs.process= -c filter.lfs.clean= -c filter.lfs.required=false`) when only the untracked lines are read.
 
+## forge-keys-web-home (PR #654, 2026-12-15)
+
+- A "this binding is ours" rule that matches on one field (a script path suffix) also takes the person's edits of that binding (another direction, another page) → match the whole action we write, letting only the fields that legitimately vary (checkout path, address) differ.
+- `printf '%02X' "'c"` on macOS /bin/bash 3.2 sign-extends a byte over 0x7F (`%FFFFFFFFFFFFFFC3`) → mask with `& 255`, and keep `LC_ALL=C` local to the function so an exec'd program keeps the person's locale.
+- An install flag whose value is written into a config (`--home-url` into keys.json) is lost on the next run without the flag, and `scripts/install.py` reruns installers with no flags → a rerun with no flag keeps the value the config already holds.
+- A script that computes a repository root must strip `/.git` from the common git folder, as `herdr/mods/forge/load.js` does, not take its `dirname` → else a bare repository's worktree names a folder web Home does not know.
 ## web-home-save-race (PR #650, 2026-12-15)
 
 - A fixed temp-file name beside a document (to make a crash leftover reusable) is a predictable name: another server, another path spelling or an agent can share it, put a link or pipe there, and turn a save into a false Saved, a write elsewhere or a hang → give each save its own name, create it only when new (`wx`), and clean up leftovers by a dead pid.
