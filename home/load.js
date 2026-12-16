@@ -34,7 +34,7 @@ export async function localFolders(fs, home, listFile) {
 export function createLoader(A) {
   return {
     force: false, warming: false,
-    repos: [], found: { assigned: [], paused: [], merged: [] }, homeErr: null, hereErr: null, meBy: {}, loaded: false, refreshing: false, issuesFor: {},
+    repos: [], found: { assigned: [], paused: [], merged: [] }, homeErr: null, hereErr: {}, meBy: {}, loaded: false, refreshing: false, issuesFor: {},
     // --- data ---
     // failed: exec REJECTED (no cwd, no program, machine unreachable) — not the same as git exiting non-zero ("not a repo").
     async git(args, cwd, on) { try { const r = await A.exec("git", [...GIT, ...args], { cwd, on }); return { ok: r.code === 0, out: (r.stdout ?? "").replace(/\n+$/, "") }; } catch { return { ok: false, out: "", failed: true }; } },
@@ -212,9 +212,9 @@ export function createLoader(A) {
     // ponytail: a Home tab left open in the background keeps the active space's repo warm (one gh call a minute), which also makes Backlog and Start open fresh there.
     homeIssues(call, here) {
       const h = here(); if (!h) return;
-      const k = this.issuesKey(h.on, h.root); if (Date.now() - (this.issuesFor[k] ?? 0) < GH_TTL - 1000) return;
+      const k = repoKey(h.on, h.root); if (Date.now() - (this.issuesFor[k] ?? 0) < GH_TTL - 1000) return;
       this.issuesFor[k] = Date.now();
-      call.spawn(async (call) => { const got = await this.loadIssues(h.root, h.on); if (!got) this.issuesFor[k] = 0; this.hereErr = got ? null : "gh unavailable — the backlog may be stale"; call.changed(); });
+      call.spawn(async (call) => { const got = await this.loadIssues(h.root, h.on); if (!got) this.issuesFor[k] = 0; this.hereErr[k] = got ? null : "gh unavailable — the backlog may be stale"; call.changed(); });
     },
     homeModel() { // live: A.agents() changes re-render the view by themselves
       const repos = this.repos.map(({ root, on, data }) => {
@@ -238,7 +238,7 @@ export function createLoader(A) {
         const p = lanes.findIndex((l) => l.key === "planned");
         lanes.splice(p < 0 ? lanes.length : p + 1, 0, lane);
       }
-      const errs = [this.homeErr, here ? this.hereErr : null, ...this.repos.filter((r) => r.error).map((r) => { const n = r.root.split("/").pop(); return `${r.on ? `${n} @ ${r.on}` : n}: ${r.error}`; })].filter(Boolean); // every source that failed, for the one header indicator (hereErr only while its backlog is shown: a stale one would also freeze the badge)
+      const errs = [this.homeErr, here ? this.hereErr[repoKey(here.on, here.root)] : null, ...this.repos.filter((r) => r.error).map((r) => { const n = r.root.split("/").pop(); return `${r.on ? `${n} @ ${r.on}` : n}: ${r.error}`; })].filter(Boolean); // every source that failed, for the one header indicator (hereErr only while its backlog is shown: a stale one would also freeze the badge)
       const musterErrs = [...new Set(this.repos.map((r) => r.on ?? ""))].flatMap((m) => musterErrors(A.cache.get(MUSTER + m)).map((e) => (m ? `${e} @ ${m}` : e)));
       const shown = lanes.filter((l) => l.key === "needs" || l.key === "backlog" || l.rows.length || errs.length); // an empty lane is not drawn, unless a source failed: then empty may only mean "could not load", and the lane says so
       return { lanes: shown, errs, musterErrs };

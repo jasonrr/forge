@@ -382,7 +382,7 @@ export function draftBranch(planText, slug) {
 // The action button's label: the forge verb the branch is at. The PR decides first (docs vanish from `diff base...HEAD` after a rebase onto
 // merged docs, and fix/ branches never have any); then which docs exist. /forge:start routes by itself; this is for the human.
 export function nextLabel(t) {
-  if (t.pr) return t.pr.isDraft ? "Resume" : "Review";
+  if (t.pr) { const p = progress(t.pr.body); return !t.pr.isDraft || (p.total > 0 && p.done === p.total) ? "Review" : "Resume"; }
   if (!t.design) return "Start";
   if (!t.plan) return "Plan";
   return "Build";

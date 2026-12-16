@@ -1509,3 +1509,8 @@ test("orphan blocked facts and cleanup locations survive normalization", () => {
   assert.equal(st.requests[1].worktree, "/<folder>");
   assert.equal(st.requests[1].workspace, "<space>");
 });
+
+test("draft review requires a complete nonempty task checklist", () => {
+  for (const [body, label] of [["", "Resume"], ["- [x] T1\n- [ ] T2", "Resume"], ["- [X] T1", "Review"]])
+    assert.equal(nextLabel({ pr: { isDraft: true, body } }), label);
+});

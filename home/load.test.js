@@ -257,7 +257,7 @@ test("homeIssues: nothing without a repo, one gh call per GH_TTL, an error line 
   L.homeIssues(f.call, here); await f.settle(); assert.equal(f.calls.filter((c) => c.cmd === "gh").length, 1);
   const g = fake(() => bad), M = createLoader(g.A);
   M.homeIssues(g.call, here); await g.settle();
-  assert.equal(M.hereErr, "gh unavailable — the backlog may be stale");
+  assert.equal(M.homeLanes(here()).errs[0], "gh unavailable — the backlog may be stale");
 });
 test("homeLanes: rows carry the item and no act; the backlog sits after planned; an error keeps empty lanes", () => {
   const f = fake(), L = createLoader(f.A);
@@ -759,4 +759,19 @@ test("cleanup confirmation includes its locations", async () => {
   q.worktree = "/two";
   const again = await e.L.answer("k", { picks: ["Back up and remove"] }, { ...e.o, confirmed: first.confirm.token });
   assert.ok(again.confirm?.again); assert.match(again.confirm.text, /\/two/); assert.match(again.confirm.text, /one/); assert.deepEqual(e.sent(), []);
+});
+
+test("pause uses the completed checklist review criterion", () => {
+  assert.ok(readFileSync("skills/pause/SKILL.md", "utf8").includes("Review if the PR is open and either not draft or has a nonempty T checklist with every task ticked (x or X)"));
+});
+
+test("backlog failures and throttling belong to each checkout and machine", async () => {
+  let fail; const f = fake((cmd, args, opts) => opts.on === "a" ? new Promise((resolve) => { fail = resolve; }) : ok([]));
+  const L = createLoader(f.A), a = { root: "/r", on: "a" }, b = { root: "/r", on: "b" };
+  f.store.set(load.repoKey("a", "/r"), { nwo: "o/r" }); f.store.set(load.repoKey("b", "/r"), { nwo: "o/r" });
+  L.homeIssues(f.call, () => a); L.homeIssues(f.call, () => b);
+  await new Promise((resolve) => setImmediate(resolve)); fail(bad); await f.settle();
+  assert.equal(f.calls.length, 2);
+  assert.deepEqual(L.homeLanes(b).errs, []);
+  assert.deepEqual(L.homeLanes(a).errs, ["gh unavailable — the backlog may be stale"]);
 });
