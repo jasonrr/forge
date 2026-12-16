@@ -1258,3 +1258,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - muster: a new command also changes the exact dispatch table in `tests/test_cli.py` → include that file in the command's scoped verification.
 - muster: placing a Stop check before merge readback interrupts recovery → read GitHub before deciding whether cancellation permits another action.
+- muster: a Stop can persist while an admitted completion holds the run lock → settle that accepted Stop even when the completed move would now make a new Stop ineligible.
+- muster: the decision that a pane is empty cannot come from agent display status alone → a booting process can lack status while it owns the foreground.
