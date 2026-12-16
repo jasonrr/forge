@@ -233,6 +233,24 @@ def test_a_command_error_never_carries_a_token():
     assert core.SECRET.sub("[redacted]", "highs_x token=ghp_abc") == "highs_x token=[redacted]"
 
 
+def test_a_github_token_right_after_an_escape_in_a_repr_is_redacted():
+    shown = str(KeyError("x\nghp_ABCDEF0123")) + " " + repr("\x0bghs_ABCDEF0123") + " " + repr("\tgithub_pat_11AB")
+    assert "\\nghp_" in shown  # the repr writes the newline as two characters
+    out = core.SECRET.sub("[redacted]", shown)
+    assert "ghp_" not in out and "ghs_" not in out and "github_pat_" not in out, out
+    assert core.SECRET.sub("[redacted]", "\\nothing_ghp_x knghp_y") == "\\nothing_ghp_x knghp_y"
+    for text in (repr(chr(0x200b) + "ghp_ABCDEF0123"), json.dumps(chr(0xe9) + "ghp_ABCDEF0123"), "\\x0Bghp_ABCDEF0123",
+                 repr(chr(0xe0001) + "ghp_ABCDEF0123")):
+        assert "ABCDEF" not in core.SECRET.sub("[redacted]", text), text
+
+
+def test_any_secret_right_after_an_escape_is_hidden_on_a_card():
+    """Every gitleaks rule that starts at a word break, not only GitHub's (#250)."""
+    key = "AKIA" + "Q3EGRZ7T5ZXH4BLW"
+    for text in (repr("x\n" + key), json.dumps(chr(0x2028) + key), "plain " + key):
+        assert key[4:] not in core.display(text), text
+
+
 def test_a_command_error_keeps_the_commands_own_output_redacted_and_its_text_unchanged():
     """Issue 364: a verify command prints its failures on stdout. The error keeps both streams for the verify
     path (sandbox.check), and its text stays stderr only, as every other caller reads it."""
