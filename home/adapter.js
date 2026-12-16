@@ -38,7 +38,7 @@ export function stream(cmd, args, env = process.env) {
 
 // The token of a confirm page (load.js answer): short enough for a hidden field. It tells a changed request from the one shown; the lock is what stops another sender.
 // A pid that no process has (a server that crashed). EPERM: the process is there but is another user's.
-let saves = 0; // each save's own temp name, across every adapter in this process
+let saves = Date.now(); // each save's own temp name, across every adapter in this process; from the clock, so a server that gets a crashed server's pid starts past its names
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 
 export const digest = (text) => createHash("sha1").update(text).digest("hex");
@@ -72,7 +72,7 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
         } catch (e) { await fs.rm(tmp, { force: true }); throw e; }
         for (const name of await fs.readdir(dir).catch(() => [])) {
           const pid = Number(/^(\d+)-\d+$/.exec(name.startsWith(stem) ? name.slice(stem.length) : "")?.[1]);
-          if (pid && pid !== process.pid && !alive(pid)) await fs.rm(join(dir, name), { force: true });
+          if (pid && pid !== process.pid && !alive(pid)) await fs.rm(join(dir, name), { force: true }).catch(() => {}); // the text is saved: a leftover that cannot go fails nothing
         }
       });
       const done = save.catch(() => {});
