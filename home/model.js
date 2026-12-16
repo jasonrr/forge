@@ -90,13 +90,13 @@ export const releaseWord = (state) => ({ held: "held for later", deploying: "dep
 // Whether a run owns its worktree now (an agent is or may be at work, or the human must decide): Home then offers no next step, no pause, no second agent there.
 export const runLive = (r) => covered(r) ? r.actor === "human" || ACTS.has(r.actor) : !!r && (RUN_FLIGHT.has(r.state) || r.state === "waiting" || !!r.blocked); // engine states that mean work is going on. `waiting` needs the human. turn, ended, reviewed, finished decide nothing here
 // runLive, except that a merged run is history unless its release is still deploying: the engine keeps that worktree, so no "Remove worktree" there.
-const over = (r, pr = null, head = 0) => (covered(r) ? !runLive(r) && !pr && head > 0 && head > r.at : r.state === "finished"); // a run that ended claims no track: an old-builder run that finished; a covered run nobody acts on claims no track only when the track has no pull request and the worktree's HEAD is newer than the run's last activity: a later track that reused the branch name. ponytail: commit time, like stale() above; HEAD unknown keeps the run
+const over = (r, pr = null, head = 0) => !r.stop && (covered(r) ? !runLive(r) && !pr && head > 0 && head > r.at : r.state === "finished"); // a run that ended claims no track: an old-builder run that finished; a covered run nobody acts on claims no track only when the track has no pull request and the worktree's HEAD is newer than the run's last activity: a later track that reused the branch name. ponytail: commit time, like stale() above; HEAD unknown keeps the run
 // A run with a run state claims a worktree only when the engine says that worktree's git dir names its card (status key worktree_own, #504):
 // a new worktree on a reused branch name is not the old run's, whatever the commit times say. null (an engine that prints no worktree_own) and a run with no run state keep the rules below.
 const claims = (r) => !covered(r) || r.worktreeOwn !== false;
-export const ownsTree = (r, merged) => runLive(r) && (!merged || (covered(r) ? r.runState === "releasing" : r.state === "deploying"));
+export const ownsTree = (r, merged) => !!r?.stop || runLive(r) && (!merged || (covered(r) ? r.runState === "releasing" : r.state === "deploying"));
 export const sameRepo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
-export const asks = (requests, run) => (requests ?? []).filter((q) => q.kind !== "cleanup" && q.run_card === run.card); // a cleanup request is a row of its own (homeGroups)
+export const asks = (requests, run) => run.stop ? [] : (requests ?? []).filter((q) => q.kind !== "cleanup" && q.run_card === run.card); // a cleanup request is a row of its own (homeGroups)
 const releaseAsk = (q) => !!q.release && q.release.ask !== "merge"; // `merge` is a build request: left over once its pull request is merged
 // The engine's run of a track: the newest run on the same branch in the same repo (the run's clone is this checkout, else its GitHub name is this repo's).
 // Neither side stores the other's ids (merge design, point 3). ponytail: two clones of one repo that each hold the branch both claim a run whose clone is neither.
@@ -109,6 +109,7 @@ export function runFor(list, { root, nwo }, branch) {
 // count); the step or role while nothing waits on the human and nothing is blocked; the engine's own state text; then the coordinator's recommendation.
 export function runLine(t) {
   const r0 = t.run, p0 = t.progress?.total ? t.progress : r0.tasks;
+  if (r0.stop) return [r0.text || r0.why].filter(Boolean);
   if (covered(r0) && r0.kind === "full-access") return ["full access", r0.text || r0.why].filter(Boolean); // the engine's words already hold the task count
   if (covered(r0)) return [r0.lockedIn ? "sandboxed run" : "not locked in", r0.blocked ? "blocked: " + r0.blocked : null, p0?.total ? "task " + Math.min(p0.done + 1, p0.total) + " of " + p0.total : null, r0.text || r0.why].filter(Boolean);
   const r = t.run, p = t.progress?.total ? t.progress : r.tasks, ask = t.requests?.length || r.state === "waiting";
@@ -142,7 +143,7 @@ function reason(t) {
   return [who, t.ahead == null ? null : `${t.ahead} commit${t.ahead === 1 ? "" : "s"} ahead`, pr].filter(Boolean).join(" · "); // ahead null: the count could not be read (no base ref, remote hiccup) — say nothing rather than 0
 }
 
-export function chip(t) { const a = lead(t); return a && (a.status === "blocked" || a.status === "working") ? a.status : covered(t.run) ? t.run.runState : t.merged ? "merged" : t.run ? t.run.state : a?.status ?? "no agent"; } // the Home row's status chip: the agent that decides the group, else merged
+export function chip(t) { if (t.run?.stop) return t.run.stop.phase; const a = lead(t); return a && (a.status === "blocked" || a.status === "working") ? a.status : covered(t.run) ? t.run.runState : t.merged ? "merged" : t.run ? t.run.state : a?.status ?? "no agent"; } // the Home row's status chip: the agent that decides the group, else merged
 // The first message that runs forge skill `skill` in an agent, by its Herdr program key (knownAgents / AgentInfo.program):
 // Claude Code runs plugin skills as /plugin:skill, Codex as $plugin:skill, pi and omp as /skill:name. Any other agent, custom programs.json
 // keys such as claude-alt included, gets plain words, which it matches to the skill's description.
@@ -205,6 +206,9 @@ export function runs(status, backend) {
     backend, card: r.card, repo: str(r.repo), clone: str(r.clone), branch: r.branch, worktree: str(r.worktree), agent: str(r.agent),
     lockedIn: r.locked_in === true, role: str(r.role),
     kind: str(r.kind), reply: r.reply === true,
+    canStop: r.can_stop === true,
+    stop: ["requested", "stopping", "failed", "stopped", "merged"].includes(r.stop?.phase) ? { phase: r.stop.phase, error: str(r.stop.error) } : null,
+    stopPr: str(r.stop_pr),
     approve: r.approve && typeof r.approve === "object" && typeof r.approve.text === "string" && typeof r.approve.id === "string" && r.approve.id ? { text: r.approve.text, id: r.approve.id } : null,
     worktreeOwn: typeof r.worktree_own === "boolean" ? r.worktree_own : null, state: String(r.state ?? "").split(":")[0], text: str(r.text) ?? "", step: str(r.step), runState: str(r.run_state), actor: str(r.actor), why: str(r.why),
     tasks: r.tasks?.total > 0 ? { done: Number(r.tasks.done) || 0, total: Number(r.tasks.total) } : null,
@@ -257,16 +261,20 @@ export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
 // or a Full access run whose agent's session ended (the engine's run state ended-session: no agent is left to take a Reply, #662),
 // with no open request (it has Answer) and no release still pending. Nothing else:
 // a done run is retired by cleanup itself, and a turn/ended/reviewed run may be a pipeline between sessions or a merge already answered.
-export const archivable = (r, requests = []) => !!r && (!!r.blocked || r.runState === "ended-session") && requests.length === 0
+const stopEnded = (r) => ["stopped", "merged"].includes(r?.stop?.phase);
+export const archivable = (r, requests = []) => !!r && (stopEnded(r) || !r.stop && (!!r.blocked || r.runState === "ended-session")) && requests.length === 0
   && (!r.release || ["live", "released", "rolled-back", "held", "unreleased"].includes(r.release.state));
 export const archiveArgv = (r) => ["archive", r.card];
+export const stoppable = (r) => r?.kind === "sandboxed" && (r.stop ? r.stop.phase === "failed" : r.canStop === true);
+export const stopLabel = (r) => stoppable(r) ? (r.stop ? "Retry stop" : "Stop") : null;
+export const stopArgv = (r) => ["stop", r.card];
 // Done on an Activate row: the person says the merged change is active, and Home checked nothing. So it is always --unverified, and the
 // evidence (read from stdin) says so. A checked activation is the coordinator's: muster activated with the live check's output.
 export const activatedArgv = (p) => ["activated", p.run, "--evidence", "/dev/stdin", "--unverified"];
 export const ACTIVATED = { label: "Done", evidence: "The human marked this done in Home. It was not checked.", confirm: "Mark this change as done? Home records that you reported it active and that nobody checked it. The row leaves Home.", refused: "That row is gone, or it is not an activation. Nothing ran.", changed: "That row changed. Nothing ran. Read it again, then tap Done.", failed: "Done failed" };
 // A run Home may try again: one whose launch failed (the engine's state launch-failed, whose own words are "recover it or archive it"), with no open request.
 // No other blocked state: muster recover means other things there (docs/decisions/2026-12-15-home-retry-failed-launch.md).
-export const retryable = (r, requests = []) => covered(r) && r.runState === "launch-failed" && requests.length === 0;
+export const retryable = (r, requests = []) => covered(r) && !r.stop && r.runState === "launch-failed" && requests.length === 0;
 export const retryArgv = (r) => ["recover", r.card, "--background"];
 // The words of Try again.
 export const RETRY = { label: "Try again", tip: "Start this run's launch again", done: "The launch is being tried again. Home will show its outcome.", refused: "That launch cannot be tried again now.", running: "That launch is being tried again now. Wait for it.", failed: "Try again failed" };
@@ -438,8 +446,9 @@ const rowStep = (lane, it) => {
 export function rowAction(lane, row, here = null) {
   const it = row.item ?? null;
   if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, remove: null, archive: false, retry: false, activated: false };
-  const step = rowStep(lane, it);
-  return { ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step, remove: step?.kind === "agent" && isEmpty(it) ? removeStep(it) : null, archive: archivable(it.run, it.requests ?? []), retry: retryable(it.run, it.requests ?? []), activated: !!it.problem?.run };
+  const step = it.run?.stop ? null : rowStep(lane, it);
+  const stop = stopLabel(it.run);
+  return { ...(stop ? { stop } : {}), ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step, remove: step?.kind === "agent" && isEmpty(it) ? removeStep(it) : null, archive: archivable(it.run, it.requests ?? []), retry: retryable(it.run, it.requests ?? []), activated: !!it.problem?.run };
 }
 // --- what each screen shows, in order ---
 // gh's statusCheckRollup as counts, or null for no list or an empty one. An entry is a CheckRun {status, conclusion} or a status context {state}.
@@ -459,10 +468,11 @@ export function checksOf(rollup) {
 const LANE_TONE = { needs: "you", flight: "work", done: "done" };
 const GROUP_TONE = { needs: "you", flight: "work", done: "done", hold: "idle" };
 export function toneOf(t, lane = null) {
-  if (t.run?.blocked) return "stop";
+  if (t.run?.stop?.phase === "failed" || !t.run?.stop && t.run?.blocked) return "stop";
   return t.group ? GROUP_TONE[t.group] ?? "idle" : LANE_TONE[lane] ?? "idle";
 }
 function headline(t, tone) {
+  if (t.run?.stop) return ({ requested: "Stop requested", stopping: "Stop requested", failed: "Stopping failed", stopped: "Stopped", merged: "Merged" })[t.run.stop.phase];
   if (tone === "stop") return "The run is blocked";
   if (tone === "you") {
     const qs = t.requests ?? [];
@@ -493,7 +503,7 @@ export function trackState(t, { now = Date.now(), log = null, step, tasks = null
     tone, label: TONE_LABEL[tone], headline: headline(t, tone), text: t.reason, since: sinceOf(t, now),
     step: step === undefined ? (t.path ? nextStep(t) : null) : step,
     plan: t.plan || p.total ? { done: p.done, total: p.total, current: tasks?.find((x) => !x.done)?.title ?? null } : { empty: EMPTY.plan },
-    pr: t.pr ? { number: t.pr.number, state: t.merged ? "Merged" : t.pr.isDraft ? "Draft" : "Open", ahead: t.ahead, checks: t.pr.checks ?? null, review: REVIEW[t.pr.reviewDecision] ?? null } : { empty: EMPTY.pr },
+    pr: t.pr ? { number: t.pr.number, state: t.merged ? "Merged" : t.run?.stopPr === "CLOSED" ? "Closed" : t.pr.isDraft || t.run?.stopPr === "OPEN" ? "Draft" : "Open", ahead: t.ahead, checks: t.pr.checks ?? null, review: REVIEW[t.pr.reviewDecision] ?? null } : { empty: EMPTY.pr },
     agents: (t.agents ?? []).map((a) => ({ address: a.address, status: a.status, tone: AGENT_TONE[a.status] ?? "idle" })),
     emptyAgents: "No agent is on this track.",
     commit: !log ? { empty: "Could not read the commits." } : log.length ? { subject: log[0].subject, when: log[0].when, hash: log[0].hash, more: log.length - 1 } : { empty: EMPTY.commit },
@@ -567,8 +577,9 @@ export function tracks(input) {
     const left = !!own && own.branch !== w.branch; // HEAD left the run's branch: its commit time says nothing about that branch, so the two reused-name rules below do not read it
     const stale = (p) => !left && at > 0 && p.mergedAt && at > Date.parse(p.mergedAt) / 1000; // a merged PR older than this worktree's HEAD: an earlier track that reused the branch name. Equal: HEAD is the merge commit itself (pulled after a merge-commit merge) — still this PR. ponytail: commit time, not ancestry; a worktree that pulls main after its own merge reads as fresh
     const disowned = (p) => { const rs = (input.runs ?? []).filter(covered), of = (r) => runPr(p, r, input.nwo) || (!r.pr && !!wb && !!runFor([r], { root: input.root, nwo: input.nwo }, wb)); return rs.some((r) => !claims(r) && of(r)) && !rs.some((r) => claims(r) && of(r)); }; // the merged pull request of a run that does not own this worktree: an earlier track that reused the branch name; a run that prints no pr is matched by its branch
-    const pr = wb ? mine.find((p) => p.state === "OPEN") ?? mine.find((p) => p.state === "MERGED" && !stale(p) && !disowned(p)) ?? null : null; // a paused track's closed draft PR is history, not state
+    let pr = wb ? mine.find((p) => p.state === "OPEN") ?? mine.find((p) => p.state === "MERGED" && !stale(p) && !disowned(p)) ?? null : null; // a paused track's closed draft PR is history, not state
     const run = (() => { const r = wb ? runFor((input.runs ?? []).filter(claims), { root: input.root, nwo: input.nwo }, wb) : null; return r && !over(r, pr, left ? 0 : at) && !(r.pr && pr && !(prNumber(r.pr) ? prNumber(r.pr) === String(pr.number) : r.pr === pr.url)) ? r : null; })(); // a finished run, or one of another PR, is an earlier track that reused the branch name
+    if (pr && run?.stopPr === "OPEN" && runPr(pr, run, input.nwo)) pr = { ...pr, isDraft: true };
     const t = {
       path: w.path, branch: w.branch ?? "(detached)", slug: w.branch ? w.branch.replace(/^[^/]+\//, "") : w.path.split("/").filter(Boolean).pop(),
       design: d.design ?? null, plan: d.plan ?? null, pr,
@@ -699,7 +710,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
   const spot = (m, run) => `${m}\n${(run.repo ?? run.clone ?? "").toLowerCase()}\n${run.branch}`;
   const shown = new Set(repos.flatMap((r) => r.tracks.filter((t) => t.run).map((t) => spot(r.on ?? "", t.run))));
   for (const [m, st] of Object.entries(muster ?? {})) for (const run of [...(st?.runs ?? [])].sort((a, b) => b.at - a.at)) { // newest first
-    const ended = covered(run) && !runLive(run) && !(MERGED_RUN.has(run.runState) && now - run.at * 1000 < DONE_WINDOW_MS); // a covered run: its actor; Done only when its pull request merged, this week
+    const ended = covered(run) && !run.stop && !runLive(run) && !(MERGED_RUN.has(run.runState) && now - run.at * 1000 < DONE_WINDOW_MS); // a covered run: its actor; Done only when its pull request merged, this week
     if (shown.has(spot(m, run)) || ended || (!covered(run) && ((RUN_SETTLED.has(run.state) && !asks(st.requests, run).length) || (run.pr && mergedPrs.some((x) => samePr(x, { url: run.pr, card: run.card })) && !asks(st.requests, run).some(releaseAsk))))) continue; // a track or a newer run already shows this branch. An old-builder run: settled with no request, or merged with no release request: Done shows the PR
     shown.add(spot(m, run));
     if (run.pr) {
@@ -777,7 +788,7 @@ export function homeRow(lane, it, now = Date.now()) {
     return { key: `planned:${i.repository?.nameWithOwner ?? it.repo}#${i.number}`, lane, dense: true, tone: "idle", icon: "circle-dashed", ref: `#${i.number}`, title: i.title, meta: meta(it.paused ? "paused" : null, age(it.at, now)), url: i.url ?? null };
   }
   if (it.draft) return { key: `draft:${it.on ?? ""}:${it.root}:${it.slug}`, lane, dense: false, tone: "idle", icon: "circle-dashed", ref: null, title: humanize(it.slug), meta: meta("draft on main", it.plan ? "plan written" : it.design ? "design written" : null), url: null };
-  const key = `t:${it.on ?? ""}:${it.path ?? it.pr?.url}`, title = it.pr?.title ?? humanize(it.slug), url = it.pr?.url ?? null;
+  const key = `t:${it.on ?? ""}:${it.path ?? it.pr?.url ?? it.run?.card}`, title = it.pr?.title ?? humanize(it.slug), url = it.pr?.url ?? null;
   if (lane === "done") return { key, lane, dense: true, tone: "done", icon: "circle-check", ref: it.pr ? `#${it.pr.number}` : null, title, meta: meta([covered(it.run) ? it.run.why || it.run.text : "merged", age(it.at, now)].filter(Boolean).join(" "), releaseWord(it.release) === it.run?.why ? null : releaseWord(it.release)), url }; // a covered run prints the engine's words
   if (it.run) {
     const cov = covered(it.run), ask = cov ? it.run.actor === "human" : it.requests?.length || it.run.state === "waiting" || it.run.blocked, busy = cov ? ACTS.has(it.run.actor) : RUN_FLIGHT.has(it.run.state);

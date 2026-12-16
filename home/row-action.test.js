@@ -115,3 +115,22 @@ test("an empty track also offers Remove worktree", () => {
   assert.equal(removeAct(null, o), null);
   assert.equal(removeAct({ label: "Started", done: true }, o), null);
 });
+
+test("Stop is offered only when the engine admits it or shutdown needs an explicit retry", () => {
+  const lane = { key: "flight" };
+  for (const [stop, canStop, label, archive] of [
+    [null, false, null, false],
+    [null, true, "Stop", false],
+    [{ phase: "requested" }, true, null, false],
+    [{ phase: "stopping" }, true, null, false],
+    [{ phase: "failed" }, false, "Retry stop", false],
+    [{ phase: "stopped" }, false, null, true],
+    [{ phase: "merged" }, false, null, true],
+  ]) {
+    const run = { card: "t_stop", runState: "working", kind: "sandboxed", stop, canStop };
+    const action = rowAction(lane, { item: track({ run }) }, here);
+    assert.equal(action.stop ?? null, label);
+    assert.equal(action.archive, archive);
+    if (stop) assert.notEqual(action.step?.kind, "agent");
+  }
+});

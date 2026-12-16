@@ -149,3 +149,22 @@ def test_an_unproven_prompt_is_resolved_by_the_hook_evidence(w):
     rec = new_rec(w)
     assert ensure(w, rec) in ("working", "done")
     assert w.submitted == [rec["text"]]
+
+
+def test_stop_identity_uses_address_and_process_start_not_status(w, monkeypatch):
+    from muster import stopping, track
+
+    monkeypatch.setattr(track, "start_time", lambda pid: f"start-{pid}")
+    rec = new_rec(w)
+    assert ensure(w, rec) == "working"
+    raw = herdr_core.get(rec["pane"])
+    proof = rec["identity"]
+    assert proof == {"multiplexer": "herdr-core", "pane": raw["address"], "pid": raw["foreground"]["pid"],
+                     "started": f"start-{raw['foreground']['pid']}"}
+    terminal = w.hc[raw["address"]]
+    terminal["status_ms"] = 9999
+    assert stopping.same_session(rec, proof) is True
+    terminal["status"] = None
+    assert stopping.same_session(rec, None) is None  # a live foreground before its first status
+    terminal["foreground"]["pid"] += 1
+    assert stopping.same_session(rec, proof) is False

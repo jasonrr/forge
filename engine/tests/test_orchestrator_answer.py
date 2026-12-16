@@ -225,7 +225,10 @@ def test_a_question_that_ends_while_its_answer_is_saved_is_cleared(auto, monkeyp
     assert not state(auto).get("orchestrated")
 
 
-def test_the_run_s_end_closes_the_orchestrator_and_posts_its_answers_once(auto):
+def test_the_run_s_end_closes_the_orchestrator_and_posts_its_answers_once(auto, monkeypatch):
+    from tests.test_pipeline_loop import draft_pr
+
+    draft_pr(auto, monkeypatch)
     s = state(auto)
     s["pr"] = PR
     steps.save(auto["card"], s)
@@ -251,7 +254,7 @@ def test_a_lost_question_is_handed_up(auto):
         "The run's orchestrator did not answer this: muster lost track of the question it gave the orchestrator")
 
 
-def test_a_dialog_hands_it_up_and_its_pane_stays_open_at_the_end(auto):
+def test_a_dialog_hands_it_up_and_stop_closes_its_pane(auto):
     req = stopped(auto)
     auto["world"].agents[orch(auto)["pane"]]["agent_status"] = "blocked"
     advance(auto)
@@ -259,7 +262,7 @@ def test_a_dialog_hands_it_up_and_its_pane_stays_open_at_the_end(auto):
     pane = orch(auto)["pane"]
     answer(auto, "Stop the pipeline")
     advance(auto)
-    assert state(auto)["step"] == "stopped" and pane not in closed(auto)
+    assert state(auto)["step"] == "stopped" and pane in closed(auto)
 
 
 def test_at_ask_the_run_ends_as_before(ask):

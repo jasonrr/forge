@@ -60,6 +60,7 @@ from . import (
     sandbox,
     sendback,
     states,
+    stopping,
     track,
 )
 
@@ -303,6 +304,8 @@ def reconcile(run):
     if its pull request is finished, else silent); idle and unchanged for IDLE_AFTER -> idle (pages).
     """
     card, directory = run["card"], runs.run_dir(run["card"])
+    if stopping.pending(card):
+        return stopping.advance(card)
     if not run.get("launched") or runs.owned(card):
         return
     if decisions.wait(card) and not run.get("multiplexer_blocked"):  # a hook's wait: the hook closes it
@@ -310,6 +313,8 @@ def reconcile(run):
     if states.standing(card) != "active":
         return
     agent = multiplexers.of(run.get("launch")).agent(run["pane"])  # a multiplexer failure raises: unknown, try at the next flush
+    if stopping.pending(card):
+        return stopping.advance(card)
     kind = core.kind_of(run.get("launch"))
     if agent is None or agent.get("agent") != kind:
         if core.adapter(kind).SESSION_CREDENTIAL:  # killed before its extension could report the end: its credential goes here
@@ -1002,7 +1007,10 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 run = relaunch(run, text)
                 if run.get("launched"):  # stored working only once the records read it, as for a pipeline
                     states.move(card, "working")
+        except stopping.Cancelled:
+            raise
         except BaseException as error:  # a killed launch (Ctrl-C, a caller's timeout) still blocks its run
+            stopping.check(card)
             step = run["launch"].get("phase") or "launch"
             reason = f"launch failed at {step}: {' '.join(str(error).split()) or type(error).__name__}"
             try:
@@ -1012,6 +1020,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             if not isinstance(error, runs.ERRORS):
                 raise
             raise core.LaunchError(reason) from None
+        stopping.check(card)
         take_drafts(run)
         return run
 
@@ -1132,6 +1141,7 @@ def recover(card, resend=False, adopt=False, state=None):
     step = "record"
     try:
         with launcher.launch_lock(directory):
+            stopping.check(card)
             run = runs.load(card)
             if not (run.get("role") or run.get("pipeline")):  # a record of the old builder
                 print(f"recover {card}: a run with no role is not resumed: muster starts no such run now", file=sys.stderr)
@@ -1167,12 +1177,14 @@ def recover(card, resend=False, adopt=False, state=None):
                 if state.get("next") or (resend and lost):
                     ok = True
                     if state.get("next"):
+                        stopping.check(card)
                         states.write_state(card, next={**state["next"], "tries": 0})
                         ok = states.finish(card)
                         # finish tells of a once effect cut off before it was reported: read the problems again
                         lost = [p for p in runs.load(card).get("problems") or [] if p["kind"] == "lost" and p.get("redo")]
                     if resend and lost:
                         for p in lost:
+                            stopping.check(card)
                             effects.EFFECTS[p["redo"]["effect"]][1](card, p["redo"]["args"], p["redo"]["n"])
                         states.clear(card, "lost")
                     if not ok:
@@ -1197,6 +1209,7 @@ def recover(card, resend=False, adopt=False, state=None):
                     states.move(card, "working", {"status": "ready"}, ["set_blocked"])
                 elif status == "blocked":
                     effects.EFFECTS["set_blocked"][1](card, {"status": "ready"}, 0)
+                stopping.check(card)
                 take_drafts(run)
                 print(json.dumps({"card": card, "state": "resumed; the flush advances the pipeline"}))
                 return 0
@@ -1219,7 +1232,13 @@ def recover(card, resend=False, adopt=False, state=None):
                 states.move(card, "working", {"status": "ready"}, ["set_blocked"])
             elif status == "blocked":
                 effects.EFFECTS["set_blocked"][1](card, {"status": "ready"}, 0)  # once: recover never blocks again (report_failure)
+    except stopping.Cancelled as error:
+        print(f"recover {card}: {error}", file=sys.stderr)
+        return 1
     except runs.ERRORS as error:
+        if stopping.pending(card):
+            print(f"recover {card}: Stop requested", file=sys.stderr)
+            return 1
         if step == "launch":
             step = run["launch"].get("phase") or step
         print(f"recover {card}: failed at {step}: {' '.join(str(error).split())}", file=sys.stderr)

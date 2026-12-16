@@ -6,7 +6,7 @@ launcher. A target is a relay id; the registry files answer liveness, the server
 
 from .. import core
 from .. import relay as process
-from . import NotReady, herdr_core
+from . import NotReady, herdr_core, process_identity
 
 NAME = "relay"
 worktree_path = herdr_core.worktree_path
@@ -44,6 +44,29 @@ def agent(target):
     return {"agent": reg.get("kind"), "name": reg["id"], "cwd": reg["cwd"], "foreground_cwd": None,
             "agent_status": "relay-starting" if state == "starting" else state, "state_change_seq": reg.get("seq"),
             "completion_seq": reg.get("turns"), "pane_id": reg["id"], "workspace_id": reg["cwd"]}
+
+
+def session(rec, *, recheck=False):
+    address = rec["pane"]
+    reg = process.registry(address)
+    if reg is None:
+        if not process.ID.fullmatch(address):
+            return None, None
+        try:
+            (process.folder() / f"{address}.json").stat()
+        except FileNotFoundError:
+            return False, None
+        return None, None
+    if reg.get("state") == "gone":
+        return False, None
+    proof = process_identity(NAME, address, reg.get("pid"))
+    if proof is None:
+        return None, None
+    if reg.get("started") and proof["started"] != reg["started"]:
+        return False, None
+    if not reg.get("started"):
+        return None, None
+    return True, {**proof, "session": reg.get("session")}
 
 
 def prompt(pane, text):

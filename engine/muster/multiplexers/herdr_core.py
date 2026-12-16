@@ -25,6 +25,7 @@ from . import (
     git_worktrees,
     helper,
     herdr,
+    process_identity,
     processes,
     program,
     runs,
@@ -208,6 +209,22 @@ def shape(t):
             "agent_status": state if state in STATES else f"hc-{state}", "state_change_seq": t.get("status_ms"),
             "completion_seq": None, "pane_id": t.get("name") or t["address"], "workspace_id": labels(t).get(LABEL),
             "reason": ": ".join(str(status[k]) for k in ("kind", "msg") if status.get(k)) or None}
+
+
+def session(rec, *, recheck=False):
+    from .. import launcher
+
+    terminal = get(rec["pane"])
+    if terminal is None:
+        return False, None
+    foreground = terminal.get("foreground") or {}
+    argv = foreground.get("argv") or []
+    if argv and program(argv[0]) in SHELLS and foreground.get("pid") == terminal.get("pid"):
+        return False, None
+    current = shape(terminal) if terminal.get("status") else None
+    owned = bool(current and rec.get("name") and rec.get("path") and launcher.is_ours(current, rec))
+    proof = process_identity(NAME, terminal["address"], foreground.get("pid")) if owned or recheck else None
+    return (True if owned else None), proof
 
 
 def press(pane_id, key):

@@ -137,6 +137,8 @@ def wait(directory, link, payload, session=None):
 
 
 def poll(rid, tool_input):
+    from . import stopping
+
     parent, start, last_alive = os.getppid(), time.monotonic(), None
     while True:
         if os.getppid() != parent:
@@ -162,8 +164,10 @@ def poll(rid, tool_input):
             req, ok = decisions.transition(rid, ("open",), "stale", outcome=outcome)
             if ok:
                 if permission:
-                    emit({"behavior": "deny", "message": "No answer from the human within 10 minutes, so muster denied "
-                          "this. Ask again, or wait for the human, if you still need it."})
+                    with stopping.locked(req["run_card"]):
+                        if not stopping.cancelled(req["run_card"]):
+                            emit({"behavior": "deny", "message": "No answer from the human within 10 minutes, so muster denied "
+                                  "this. Ask again, or wait for the human, if you still need it."})
                 return
         if req["status"] == "answered":
             return deliver(req, tool_input)
@@ -193,6 +197,8 @@ def decision(req, tool_input):
 
 
 def deliver(req, tool_input):
+    from . import stopping
+
     chosen = decision(req, tool_input)
     if chosen is None:
         log(f"request {req['id']}: answer not usable, left to the pane")
@@ -201,7 +207,6 @@ def deliver(req, tool_input):
         # A Full access dialog never expires: a chat's timeout is no answer, and the dialog stays in the pane.
         decisions.transition(req["id"], ("answered",), "stale", outcome="Expired in the chat. Nothing was sent; answer in the pane.")
         return
-    emit(chosen)
     # Sent, not confirmed: Claude applies whichever answer comes first, and the pane may answer, or Claude exit,
     # around this write. "Allow" is permission given, never a command that ran.
     answer = req["answer"]
@@ -213,7 +218,13 @@ def deliver(req, tool_input):
         outcome = "Denied · sent to the builder" + (f": {answer['message']}" if answer.get("message") else "")
     else:
         outcome = "Allowed once · sent to the builder. Muster can't confirm the command ran."
-    decisions.transition(req["id"], ("answered",), "done", outcome=outcome)
+    card = req["run_card"]
+    with stopping.locked(card):
+        if stopping.cancelled(card):
+            decisions.transition(req["id"], ("answered",), "stale", outcome="Not sent: Stop requested")
+            return
+        emit(chosen)
+        decisions.transition(req["id"], ("answered",), "done", outcome=outcome)
 
 
 def emit(chosen):

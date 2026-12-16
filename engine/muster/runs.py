@@ -171,6 +171,18 @@ def prompt_behind(card, path):
     return any(p.name > path.name and p.name.endswith("-prompt.json") for p in pending(card))
 
 
+def cancel_events(card):
+    """Drop queued events after obtaining the same lock their admitted delivery holds."""
+    with open(run_dir(card) / "lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("an admitted event is still being delivered; Retry stop after it settles") from None
+        for path in pending(card):
+            path.unlink()
+            log(f"{card} {path.name}: cancelled by Stop")
+
+
 def drain(card, wait=False):
     """Deliver every saved event of one run in order.
 
@@ -181,7 +193,7 @@ def drain(card, wait=False):
     A card with no run.json delivers nothing. False when another hook or the flush held the lock (`wait` blocks for it
     instead).
     """
-    from . import adhoc  # lazy: adhoc imports runs at the top of the module
+    from . import adhoc, stopping  # lazy: adhoc imports runs at the top of the module
 
     directory = run_dir(card)
     if not (directory / "run.json").is_file():
@@ -193,6 +205,12 @@ def drain(card, wait=False):
             return False  # the holder or the next flush delivers what is left
         run = load(card)
         for path in pending(card):
+            if stopping.cancelled(card):
+                if stopping.pending(card):
+                    return False
+                path.unlink()
+                log(f"{card} {path.name}: cancelled by Stop")
+                continue
             entry = read_entry(card, path)
             if entry is None:
                 continue
@@ -277,6 +295,7 @@ def flush(args=None):
         decisions,
         pipeline,
         states,
+        stopping,
         track,
     )
 
@@ -314,6 +333,9 @@ def flush(args=None):
                             track.carry(card, rec)
                         except Exception as error:  # noqa: BLE001 - the carry never stops a flush
                             log(f"{card} carry: {error}")
+                    continue
+                if stopping.pending(card):
+                    stopping.advance(card)
                     continue
                 if states.name_of(card) is None:  # no stored state: a run from before stored states, or one nobody could name
                     if states.standing(card) == "gone":  # archived with no stored state: its queued events are dropped

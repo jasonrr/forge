@@ -117,3 +117,18 @@ def test_an_entry_with_no_pid_is_not_live(regs):
     assert mux.agent("r1") is None
     regs["r1"]["pid"] = "12"
     assert mux.pane("r1") is None
+
+
+def test_relay_identity_requires_process_start_and_provider_session(regs, monkeypatch):
+    from muster import stopping
+
+    rec = {"pane": "r1", "multiplexer": "relay"}
+    regs["r1"]["session"] = "conversation"
+    proof = stopping.session_identity(rec)
+    assert proof == {"multiplexer": "relay", "pane": "r1", "pid": REG["pid"], "started": REG["started"],
+                     "session": "conversation"}
+    assert stopping.same_session(rec, proof) is True
+    regs["r1"]["session"] = "replacement"
+    assert stopping.same_session(rec, proof) is False
+    monkeypatch.setattr(track, "start_time", lambda _: None)
+    assert stopping.same_session(rec, proof) is None

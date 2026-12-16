@@ -1253,3 +1253,12 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A change that makes hidden engine rows show in Home (#707: every `blocked` row with no run) and gives them no action → the person sees a Your move row with nothing to tap; each new kind of row needs its action, or its reason for none, in the same change.
 - `muster activated --unverified` took any activation of kind steps or unknown, verified or not → a late report could replace the checked evidence; a command a tap can reach must refuse the state the tap did not see.
+
+## stop-run (PR #715, 2026-12-16)
+
+- muster: a new command also changes the exact dispatch table in `tests/test_cli.py` → include that file in the command's scoped verification.
+- muster: placing a Stop check before merge readback interrupts recovery → read GitHub before deciding whether cancellation permits another action.
+- muster: a Stop can persist while an admitted completion holds the run lock → settle that accepted Stop even when the completed move would now make a new Stop ineligible.
+- muster: the decision that a pane is empty cannot come from agent display status alone → a booting process can lack status while it owns the foreground.
+- Home: an additive field changes both the engine fixture shape and Home's exact key check → update both contracts while keeping old engine output readable.
+- muster: a pipeline answer can be accepted before its requested shutdown succeeds → record the answer's checked outcome after session closure and pull request readback, using the originating request ID for replay.

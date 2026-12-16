@@ -151,3 +151,18 @@ def test_a_crash_after_the_checkout_recovers_it_visible_to_orca(w):
     ensure(w, last(w))
     assert w.visible == {w.repos[str(w.clone)]}
     assert w.submitted == [last(w)["text"]]
+
+
+def test_orca_runtime_without_process_incarnation_requires_manual_stop(w, monkeypatch):
+    from muster import stopping
+    from muster.multiplexers import orca
+
+    rec = new_rec(w)
+    assert ensure(w, rec) == "working"
+    assert rec["identity"] is None
+    # Resuming the same conversation in the recorded pane cannot establish its process incarnation.
+    assert stopping.same_session(rec, None) is None
+    with pytest.raises(RuntimeError, match="original session identity cannot be confirmed"):
+        stopping.close_session(rec)
+    monkeypatch.setattr(orca, "terminals", lambda *_: [])
+    assert stopping.same_session(rec, None) is False

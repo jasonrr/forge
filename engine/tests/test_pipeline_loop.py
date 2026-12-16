@@ -496,8 +496,26 @@ def test_a_skip_that_cannot_clean_the_tree_asks_again(pipe):
     assert "could not skip: the worktree's .git file was changed" in text
 
 
-def test_stop_the_pipeline_blocks_and_ends_the_run(pipe):
+def draft_pr(p, monkeypatch):
+    """Read the draft that publish.pr_url in this fixture recorded."""
+    pr = {"id": "example-pr", "number": 1, "url": PR, "state": "OPEN", "isDraft": True,
+          "autoMergeRequest": None, "mergeQueueEntry": None, "headRefName": "fix/x", "headRefOid": "head",
+          "baseRefName": "main", "isCrossRepository": False}
+    p["board"]["prs"] = [pr]
+    real = core.run
+
+    def readback(argv, env=None, timeout=300):
+        if argv[:3] == ["gh", "api", "graphql"]:
+            return json.dumps({"data": {"repository": {"pullRequest": pr}}})
+        return real(argv, env=env, timeout=timeout)
+
+    monkeypatch.setattr(decisions, "human_gh_env", lambda: {})
+    monkeypatch.setattr(core, "run", readback)
+
+
+def test_stop_the_pipeline_blocks_and_ends_the_run(pipe, monkeypatch):
     stuck(pipe)
+    draft_pr(pipe, monkeypatch)
     pane = state(pipe)["sessions"][0]["pane"]
     answer(pipe, "Stop the pipeline")
     advance(pipe)
@@ -698,8 +716,9 @@ def test_a_stop_never_adopts_an_answered_request(pipe):
     assert new != rid and decisions.load(new)["status"] == "open"
 
 
-def test_a_stop_that_blocked_the_run_then_crashed_finishes(pipe):
+def test_a_stop_that_blocked_the_run_then_crashed_finishes(pipe, monkeypatch):
     stuck(pipe)
+    draft_pr(pipe, monkeypatch)
     answer(pipe, "Stop the pipeline")
     s = state(pipe)
     s["decision"], s["choice"] = "Stop the pipeline", "stop"
@@ -707,7 +726,7 @@ def test_a_stop_that_blocked_the_run_then_crashed_finishes(pipe):
     states.block(pipe["card"], {"kind": "needs_input", "text": "stopped"})  # then a crash before step="stopped"
     advance(pipe)
     assert state(pipe)["step"] == "stopped" and state(pipe)["request"] is None
-    assert states.blocked(pipe["card"]) == {"kind": "needs_input", "text": "stopped"}  # not blocked a second time
+    assert "The pull request stays a draft" in states.blocked(pipe["card"])["text"]
 
 
 def test_a_crash_mid_transition_never_leaves_the_next_task_in_the_old_step(pipe, monkeypatch):

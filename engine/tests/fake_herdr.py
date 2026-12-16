@@ -39,6 +39,7 @@ class World:
         self.set_heads = 0
         self.panes = {}      # pane -> workspace
         self.agents = {}     # pane -> agent dict
+        self.agent_pids = {}
         self.dirty, self.ahead, self.prs = {}, {}, []
         self.start, self.prompt = "ready", "working"
         self.submitted, self.on_submit, self.calls = [], None, []
@@ -67,6 +68,8 @@ class World:
 
     def live_agent(self, pane, workspace, name, cwd, status="idle"):
         self.panes[pane] = workspace
+        self.agent_pids[pane] = 10_000 + self.seq
+        self.seq += 1
         self.agents[pane] = {"agent": self.kind, "name": name, "agent_status": status, "pane_id": pane,
                              "workspace_id": workspace, "cwd": cwd, "state_change_seq": 1}
 
@@ -88,6 +91,8 @@ class World:
     def dispatch(self, argv):
         if argv[:3] == ["gh", "pr", "list"]:
             return json.dumps(self.prs)
+        if argv[:4] == ["ps", "-o", "lstart=", "-p"] and int(argv[4]) in self.agent_pids.values():
+            return f"start-{argv[4]}"
         if argv[0] == "git":
             return self.git(argv[2], argv[3:])
         if argv[0] != "herdr":
@@ -131,8 +136,11 @@ class World:
             return json.dumps({"result": {"type": "ok"}})
         if verb == ["pane", "process-info"]:
             pane = argv[argv.index("--pane") + 1]
-            argv0 = ["/bin/zsh", "-f"] if pane in self.clean_shells else ["-zsh"]
-            return json.dumps({"result": {"process_info": {"foreground_processes": [{"argv": argv0}]}}})
+            if pane in self.agents:
+                process = {"argv": AGENTS[self.agents[pane]["agent"]][1], "pid": self.agent_pids[pane]}
+            else:
+                process = {"argv": ["/bin/zsh", "-f"] if pane in self.clean_shells else ["-zsh"]}
+            return json.dumps({"result": {"process_info": {"foreground_processes": [process]}}})
         if verb == ["tab", "create"]:
             workspace = argv[argv.index("--workspace") + 1]
             pane = f"{workspace}:{self.next_id('p')}"
@@ -214,6 +222,7 @@ class World:
             fail(argv, "pane_not_available")
         status = {"ready": "idle", "timeout-idle": "idle", "blocked": "blocked", "working": "working"}.get(self.start)
         if status:
+            self.agent_pids[pane] = 10_000 + self.seq
             self.seq += 1
             self.agents[pane] = {"agent": self.kind, "name": name, "agent_status": status, "pane_id": pane,
                                  "workspace_id": self.panes[pane], "state_change_seq": self.seq,

@@ -228,6 +228,7 @@ test("serve: one server on 127.0.0.1 behind the lock", portless, async () => {
     const p = s.servers[0].address().port;
     assert.equal((await fetch(`http://127.0.0.1:${p}/nope`)).status, 404);
     assert.equal((await fetch(`http://127.0.0.1:${p}/x`, { method: "POST" })).status, 403);
+    assert.equal((await fetch(`http://127.0.0.1:${p}/stop`, { method: "POST", headers: { origin: "https://other.example" } })).status, 403);
     const ok = await fetch(`http://127.0.0.1:${p}/x`, { method: "POST", headers: { origin: `http://127.0.0.1:${p}` } });
     assert.equal(ok.status, 200);
     assert.equal(ok.headers.get("cache-control"), "no-store");
@@ -293,7 +294,7 @@ test("a tap refused as busy keeps its repository", async () => {
   const first = app(rq({ method: "POST", path: "/answer", form: new URLSearchParams("id=rq1&pick=Send back") }));
   while (!f.calls.some((c) => c.cmd === "muster")) await new Promise((r) => setTimeout(r, 1));
   const form = new URLSearchParams("repo=/r/forge&issue=8");
-  for (const path of ["/refresh", "/next", "/answer", "/reply", "/approve", "/archive", "/activated", "/pause"]) assert.equal((await app(rq({ method: "POST", path, form }))).headers.location, "/?repo=%2Fr%2Fforge", path);
+  for (const path of ["/refresh", "/next", "/answer", "/reply", "/approve", "/archive", "/activated", "/stop", "/pause"]) assert.equal((await app(rq({ method: "POST", path, form }))).headers.location, "/?repo=%2Fr%2Fforge", path);
   assert.equal((await app(rq({ method: "POST", path: "/start", form }))).headers.location, "/start?repo=%2Fr%2Fforge&issue=8");
   release(); await first;
 });
@@ -675,4 +676,53 @@ test("cleanup request escapes locations and explains the next step", () => {
 test("cleanup confirmation escapes locations", () => {
   const html = confirmPage({ text: "Folder: /<folder>. Workspace: <space>.", action: "/answer", fields: {}, label: "Confirm", back: "/" });
   assert.match(html, /&lt;folder&gt;/); assert.match(html, /&lt;space&gt;/);
+});
+
+test("Stop in the Track rail confirms the run and preserves the repo, track and tab", async () => {
+  const f = fakeCore({}, (cmd) => cmd === "muster" ?
+    { code: 0, stdout: JSON.stringify({ card: "c_stop", stop: "requested", text: "Stop requested" }) } : {});
+  seed(f);
+  const cache = f.store.get("forge.muster.").files;
+  const run = { card: "c_stop", kind: "sandboxed", repo: "o/forge", clone: "/r/forge", branch: "feat/x",
+    runState: "working", actor: "agent", canStop: true, title: "<Stop me>" };
+  cache.runs.push(run);
+  const app = mk(f), query = new URLSearchParams({ repo: "/r/forge", path: "/w/feat-x", tab: "plan" });
+  const { body } = await app(rq({ path: "/track", query }));
+  assert.match(body, /action="\/stop".*class="[^"]*nokey/);
+  const fields = { repo: "/r/forge", track: "/w/feat-x", tab: "plan", card: run.card, label: "Stop" };
+  const send = (fields) => app(rq({ method: "POST", path: "/stop", form: new URLSearchParams(fields) }));
+  const confirm = await send(fields);
+  assert.match(confirm.body, /&lt;Stop me&gt;/);
+  assert.match(confirm.body, /name="track" value="\/w\/feat-x"/);
+  assert.match(confirm.body, /name="tab" value="plan"/);
+  assert.doesNotMatch(confirm.body, /name="code"/);
+  assert.ok(!f.calls.some((c) => c.cmd === "muster"));
+  const token = confirm.body.match(/name="confirmed" value="([^"]+)"/)[1];
+  assert.equal((await send({ ...fields, confirmed: token })).headers.location, "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=plan");
+  assert.deepEqual(f.calls.filter((c) => c.cmd === "muster").map((c) => c.args), [["stop", run.card]]);
+});
+
+test("Home displays a failed Stop as escaped text and a confirmed Stop without a worktree", async () => {
+  const f = fakeCore(); seed(f);
+  const { runs } = f.store.get("forge.muster.").files;
+  const run = { card: "c_stop", kind: "sandboxed", repo: "o/forge", clone: "/r/forge", branch: "feat/stop",
+    runState: "working", actor: "human", stop: { phase: "failed", error: "<pane>" },
+    why: "Stopping failed — <pane>", text: "Stopping failed — <pane>", title: "The Stop run" };
+  runs.push(run);
+  const app = mk(f);
+  let { body } = await app(rq());
+  assert.match(body, /Stopping failed — &lt;pane&gt;/);
+  assert.match(body, /Retry stop/);
+  for (const phase of ["requested", "stopping"]) {
+    Object.assign(run, { actor: "engine", stop: { phase }, text: "Stop requested — Waiting for the current operation to settle" });
+    ({ body } = await app(rq()));
+    assert.match(body, /Stop requested — Waiting for the current operation to settle/);
+    assert.doesNotMatch(body, /action="\/stop"/);
+  }
+  Object.assign(run, { runState: "stopped", actor: null, stop: { phase: "stopped" }, why: "Stopped — Sessions closed · Questions ended · Worktree retained" });
+  ({ body } = await app(rq()));
+  assert.match(body, /Stopped — Sessions closed/);
+  assert.doesNotMatch(body, /Retry stop/);
+  const archive = await app(rq({ method: "POST", path: "/archive", form: new URLSearchParams({ card: run.card }) }));
+  assert.match(archive.body, /Archive this run\?/);
 });

@@ -383,3 +383,20 @@ def test_a_request_file_without_a_kind_does_not_stop_the_others_settling(tmp_pat
     rid = asked()["id"]
     bridge.settle("t_led", {"hook_event_name": "UserPromptSubmit", "prompt": "carry on"})
     assert decisions.load(rid)["status"] == "stale"
+
+
+def test_stop_refuses_a_new_answer_and_cancels_an_answer_already_queued(capsys):
+    from muster import cli, config, runs, stopping
+
+    card = LINK["card"]
+    (config.home() / "config.toml").touch()
+    core.save_json(runs.run_dir(card) / "run.json", {"role": "coder", "state": {"name": "working"}})
+    queued = decisions.create("permission", card, status="answered", answer={"decision": "allow"})
+    open_req = decisions.create("permission", card)
+    stopping.request(card)
+    assert cli.standalone(["decisions", "answer", open_req["id"], "--allow"]) != 0
+    assert decisions.load(open_req["id"])["status"] == "open"
+    bridge.deliver(queued, BASH["tool_input"])
+    assert out(capsys) is None
+    saved = decisions.load(queued["id"])
+    assert saved["status"] == "stale" and "Stop requested" in saved["outcome"]

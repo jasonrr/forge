@@ -259,14 +259,14 @@ def test_a_merge_elsewhere_takes_the_open_question_back(w):
 
 
 @pytest.mark.parametrize("word", ["Stop the pipeline", "skip"])
-def test_stop_removes_the_copy_and_leaves_the_pull_request(w, word):
+def test_stop_retains_the_copy_and_leaves_the_pull_request(w, word):
     look()
     [run] = made()
     (Path(run["worktree"]) / "BLOCKED.md").write_text("Need: help\n")
     flushed(w, run)
     [req] = decisions.for_run_card(run["card"])
     decisions.transition(req["id"], ("open",), "answered", answer={req["questions"][0]["text"]: word})
-    assert flushed(w, run)["step"] == "stopped" and tip(w) == w["head"] and not Path(run["worktree"]).exists()
+    assert flushed(w, run)["step"] == "stopped" and tip(w) == w["head"] and Path(run["worktree"]).exists()
     assert "keeps its conflicts" in states.blocked(run["card"])["text"]
     look()
     assert len(made()) == 1  # not again for this head

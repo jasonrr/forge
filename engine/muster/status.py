@@ -64,7 +64,7 @@ def ours(card, rec, file, now):
 
 
 def entry(card, rec, file, now, waits, requests):
-    from . import pipeline, release  # lazy, as runs.flush imports it: pipeline imports adhoc at the top of the module
+    from . import pipeline, release, stopping  # lazy: pipeline imports adhoc
 
     launch, step, tasks, pr = rec["launch"], None, None, None
     if track.is_ours(rec):
@@ -103,14 +103,33 @@ def entry(card, rec, file, now, waits, requests):
         text += f" · plan fix round {min(n, allowed)} of {allowed}"  # min: an older muster counted a round that never ran
     if problem:
         text += f" · {problem}"
+    stop = stopping.public(card)
+    can_stop = not stop and sandboxed(rec) and stopping.eligible(card, rec, run_state)
+    stop_fields = {"can_stop": True} if can_stop else {}
+    if stop:
+        req = stopping.load(card)
+        phase = stop["phase"]
+        actor = "human" if phase == "failed" else "engine" if phase in ("requested", "stopping") else None
+        if phase == "failed":
+            why = "Stopping failed" + (f" — {stop['error']}" if stop.get("error") else "")
+        elif phase == "stopped":
+            pr_note = {"OPEN": " · PR is draft", "CLOSED": " · PR is closed"}.get(req.get("pr_state"), "")
+            why = f"Stopped — Sessions closed · Questions ended{pr_note} · Worktree retained"
+        elif phase == "merged":
+            why = "Merge already completed; sessions closed; worktree retained"
+        else:
+            why = "Stop requested — Waiting for the current operation to settle"
+        text = why
+        pr = req.get("merged_pr") or req.get("pr_url") or pr
+        stop_fields = {"stop": stop, **({"stop_pr": req["pr_state"]} if req.get("pr_state") else {})}
     return {"card": card, "repo": rec["repo"], "clone": launch.get("clone"), "branch": launch.get("branch"),
             "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"), "pane": rec.get("pane"),
             "multiplexer": launch.get("multiplexer") or "herdr", "agent": core.kind_of(launch),
             "locked_in": bool(rec.get("pipeline") or rec.get("role")),  # false only for the old builder
             "role": None if rec.get("pipeline") else rec.get("role"), "state": key.split(":", 1)[0], "text": text,
             "step": step, "tasks": tasks, "pr": pr, "title": rec.get("title") or "",
-            "updated_at": updated, "release": release.public(card), "run_state": run_state, "problem": problem, "actor": actor, "why": why,
-            "kind": "sandboxed", "approve": None, "reply": False}
+            "updated_at": updated, "release": release.public(card), **stop_fields, "run_state": run_state, "problem": problem,
+            "actor": actor, "why": why, "kind": "sandboxed", "approve": None, "reply": False}
 
 
 def fill_checks(now):

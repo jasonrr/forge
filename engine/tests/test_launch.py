@@ -27,7 +27,7 @@ DESTRUCTIVE = ("reset", "clean", "stash", "checkout", "branch", "worktree remove
 def world(tmp_path, monkeypatch):
     w = World(tmp_path)
 
-    def run(argv):
+    def run(argv, env=None, timeout=300):
         out = w.handle(argv)
         if out is None:
             raise AssertionError(argv)
@@ -83,10 +83,10 @@ def test_the_launch_runs_no_setup_command_before_the_brief(world):
     and the agent, then sends the brief once."""
     assert ensure(world, new_rec(world)) == "working"
     calls = [c for c in world.calls if isinstance(c, list)]
-    assert {c[0] for c in calls} <= {"herdr", "git", "gh"}
+    assert {c[0] for c in calls} <= {"herdr", "git", "gh", "ps"}
     assert {tuple(c[1:3]) for c in calls if c[0] == "herdr"} <= {
         ("worktree", "list"), ("worktree", "create"), ("worktree", "open"), ("tab", "create"), ("pane", "get"),
-        ("pane", "list"), ("agent", "get"), ("agent", "start"), ("agent", "prompt")}
+        ("pane", "list"), ("pane", "process-info"), ("agent", "get"), ("agent", "start"), ("agent", "prompt")}
     assert {c[3] for c in calls if c[0] == "git"} <= {"fetch", "rev-parse", "rev-list", "update-ref", "status"}
     [start], [submit] = herdr_calls(world, "agent", "start"), herdr_calls(world, "agent", "prompt")
     assert calls.index(start) < calls.index(submit)
@@ -102,7 +102,7 @@ def test_a_record_from_before_multiplexers_launches_on_herdr(world):
     rec = new_rec(world)
     del rec["multiplexer"]
     assert ensure(world, rec) == "working"
-    assert {c[0] for c in world.calls if isinstance(c, list)} - {"git", "gh"} == {"herdr"}
+    assert {c[0] for c in world.calls if isinstance(c, list)} - {"git", "gh", "ps"} == {"herdr"}
 
 
 def test_start_without_a_task_waits_for_idle_then_submits_the_brief_and_sees_it_working(world):
@@ -599,3 +599,19 @@ def test_the_activity_folder_exists_before_the_brief_is_sent(world, monkeypatch)
     monkeypatch.setattr(launcher, "send_prompt", send)
     ensure(world, new_rec(world))
     assert seen == {"dir": True, "stop": True}
+
+
+def test_stop_identity_is_saved_before_the_first_prompt(world, monkeypatch):
+    from muster import stopping, track
+    from muster.multiplexers import herdr
+
+    monkeypatch.setattr(track, "start_time", lambda pid: f"start-{pid}")
+    monkeypatch.setattr(herdr, "foreground_processes", lambda pane: [{"pid": 42, "argv": ["claude"]}])
+    rec = new_rec(world)
+    assert ensure(world, rec) == "working"
+    [prompt] = herdr_calls(world, "agent", "prompt")
+    proof = saved_before(world, prompt)["identity"]
+    assert proof == {"multiplexer": "herdr", "pane": rec["pane"], "pid": 42, "started": "start-42"}
+    assert stopping.same_session(rec, proof) is True
+    monkeypatch.setattr(track, "start_time", lambda pid: "reused")
+    assert stopping.same_session(rec, proof) is False

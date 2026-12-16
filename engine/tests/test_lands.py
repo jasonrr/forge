@@ -56,9 +56,7 @@ def test_a_conflict_run_never_files_unfixed():
 def test_a_conflict_runs_stop_offers_no_skip_and_says_the_pull_request_keeps_its_conflicts():
     assert lands.can_skip(RUN) and not lands.can_skip(LANDS)  # half a merge is no merge
     assert lands.stop_says(RUN, "usual") == "usual"
-    assert lands.stop_says(LANDS, "usual") == lands.STOP_SAYS == (
-        "End the run here. The pull request stays as it is, with its conflicts. What this run changed is saved as a "
-        "patch file in the run's folder.")
+    assert lands.stop_says(LANDS, "usual") == "End the run and keep its worktree. The original pull request keeps its conflicts."
     assert lands.stopped_says(RUN) is None
     assert lands.stopped_says(LANDS) == ("The pull request keeps its conflicts: https://github.com/o/r/pull/9. To have "
                                          "muster try again, archive this run.")

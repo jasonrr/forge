@@ -31,10 +31,14 @@ def slots(req):
 def requests():
     """The open requests. A request with nothing left to answer is not listed. A request the run's
     orchestrator holds is listed with `with`: it answers first unless you do."""
+    from . import stopping
+
     out = []
     for r in decisions.open_requests(orchestrated=True):
         keep = slots(r)
         if r["status"] != "open" or r.get("questions") and not keep:
+            continue
+        if r["kind"] != "cleanup" and stopping.cancelled(r["run_card"]):
             continue
         choices, shown = r.get("choices") or [], decisions.presented(r)
         out.append({"id": r["id"], "kind": r["kind"], "run_card": r["run_card"], "run": r.get("run"),
@@ -279,6 +283,8 @@ def values(req, args, keep):
 
 
 def answer(args):
+    from . import stopping
+
     if os.environ.get("MUSTER_PANE"):
         return fail("an agent pane cannot answer its own request")
     try:
@@ -286,6 +292,9 @@ def answer(args):
     except FileNotFoundError:
         return fail(f"no request {args.id}")
     rid, kind = args.id, req["kind"]
+    card = req["run_card"]
+    if kind == "stop" or stopping.cancelled(card):
+        return fail("Stop requested: the run is no longer accepting answers", 1)
     if kind == "permission" and core.agent_calling():
         return fail("an agent cannot answer a permission request; the person answers it in Home or in the agent's terminal", 1)
     if kind == decisions.WAIT:
@@ -322,21 +331,24 @@ def answer(args):
     if req["status"] == "open" and (why := stale(req)):
         print(why)
         return 1
-    if kind == "permission":
-        result = "completed" if decisions.transition(rid, ("open",), "answered", answer=got)[1] else "closed"
-    else:
-        total, results, lost = len(req["questions"]), [], []
-        for n, value in zip(keep, got):
-            _, result = decisions.answer_part(rid, n, decisions.shape(req, n, value), total,
-                                              lambda parts: decisions.compose(req, parts))
-            if result == "closed":
-                break
-            if result == "duplicate":  # answered meanwhile: the first answer stands, the rest still count
-                lost.append(req["questions"][n]["text"])
-            results.append(result)
-        result = "completed" if "completed" in results else "accepted" if "accepted" in results else "closed"
-        if lost and result != "closed":
-            fail(f"already answered, your choice not sent: {' | '.join(lost)}")
+    with stopping.locked(card):
+        if stopping.cancelled(card):
+            return fail("Stop requested: the run is no longer accepting answers", 1)
+        if kind == "permission":
+            result = "completed" if decisions.transition(rid, ("open",), "answered", answer=got)[1] else "closed"
+        else:
+            total, results, lost = len(req["questions"]), [], []
+            for n, value in zip(keep, got):
+                _, result = decisions.answer_part(rid, n, decisions.shape(req, n, value), total,
+                                                  lambda parts: decisions.compose(req, parts))
+                if result == "closed":
+                    break
+                if result == "duplicate":  # answered meanwhile: the first answer stands, the rest still count
+                    lost.append(req["questions"][n]["text"])
+                results.append(result)
+            result = "completed" if "completed" in results else "accepted" if "accepted" in results else "closed"
+            if lost and result != "closed":
+                fail(f"already answered, your choice not sent: {' | '.join(lost)}")
     if result == "closed":
         print("already answered or ended")
         return 1
@@ -370,7 +382,14 @@ def end_run(card):
     """End a Sandboxed run for good: it moves to gone from any state (states.MOVES, "any" to "gone"), its sessions
     close, and its wait and its open requests end. None once the run is gone (also when it was gone already: nothing
     runs twice), else why it is not. `muster archive` and cleanup's Back up and remove (cleanup.answered) call it."""
-    from . import cleanup, launcher, pipeline, runs, states  # lazy: states imports status, which imports this module
+    from . import (  # lazy: states imports status, which imports this module
+        cleanup,
+        launcher,
+        pipeline,
+        runs,
+        states,
+        stopping,
+    )
 
     if not (runs.run_dir(card) / "run.json").is_file():  # before the lock: the lock would make the folder
         return f"{card}: no run record"
@@ -379,6 +398,8 @@ def end_run(card):
             end_asks(card)  # a kill came between the move and this
             return None
         with states.lock(card, 10):  # re-entrant: move takes it again
+            if stopping.pending(card):
+                return f"{card}: finish Stop before archiving the run"
             if pipeline.exists(card):  # the orchestrator's pane is no step's session: leave and halt close it the same way
                 pipeline.close_orchestrator(runs.load(card), pipeline.load(card))
             moved = states.move(card, "gone", {"status": "archived", "event": "archive"},

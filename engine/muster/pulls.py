@@ -21,6 +21,8 @@ def of_branch(repo, branch, env=None, timeout=300):
     cannot answer, or the list reaches LIMIT and so may be cut: unknown is never "none"."""
     found = json.loads(core.run(["gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all",
                                  "--limit", str(LIMIT), "--json", FIELDS], env=env, timeout=timeout))
+    if not isinstance(found, list) or any(not isinstance(pr, dict) for pr in found):
+        raise core.CommandError(f"gh pr list: {repo} branch {branch} returned an incomplete list")
     if len(found) >= LIMIT:
         raise core.CommandError(f"gh pr list: {repo} branch {branch} has {LIMIT} or more pull requests")
     return [pr for pr in found if not pr.get("isCrossRepository")]

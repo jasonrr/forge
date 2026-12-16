@@ -485,7 +485,11 @@ def pull_requests(repo, branch):
 def owner_free(run_card):
     """NotReady while anything still owns the run: an open decision request or an undelivered outbox event.
     Unreadable evidence counts as an owner. Terminal requests are the only ones archived, so only decisions/ is read."""
+    from . import stopping
+
     try:
+        if stopping.cancelled(run_card):
+            raise NotReady("Stop retains its worktree until Archive")
         if release.owns(run_card):
             raise NotReady("its release is not settled")
         for path in sorted(decisions.root().glob("*.json")):
@@ -968,11 +972,13 @@ def ours_file(file):
 def settle(dry):
     """Retire every finished run whose worktree is already gone, whoever removed it (issue #33): targets() finds runs only through worktrees that still exist. Its work must have ended (runs.ended, from
     states.standing). The check runs again under the run's launch lock, right before the retirement. True on a failure."""
+    from . import stopping
+
     failed = False
     recorded = {f.parent.name for f in runs.runs_dir().glob("*/run.json") if not ours_file(f)}  # track.end retires a Full access run
     for run_card in sorted(recorded):
         try:
-            if retirement_complete(run_card):
+            if retirement_complete(run_card) or stopping.cancelled(run_card):
                 continue
             standing = states.standing(run_card)
             if standing == "gone" and not dry:
@@ -1076,6 +1082,10 @@ def coding_target(name, clone, path, link, record=None, run_card=None, *, multip
     held, copies, keep = dict(link), [], [False]
 
     def check(now):
+        from . import stopping
+
+        if run_card and stopping.cancelled(run_card):
+            raise NotReady("Stop retains its worktree until Archive")
         wt = find(clone, path, multiplexer)
         if wt.get("unlisted"):  # git's facts are unknown: never back it up or end its terminals on a guess
             raise NotReady(f"git does not list {path} as a worktree of {clone}, so cleanup cannot ask git about it")

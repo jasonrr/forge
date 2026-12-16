@@ -72,7 +72,8 @@ def board(tmp_path, monkeypatch):
         if argv[:2] == ["gh", "api"] and argv[3:] == ["-q", ".permissions.push"]:
             return "true\n"
         if argv[:3] == ["gh", "pr", "list"]:
-            assert argv[argv.index("--head") + 1] == "fix/x" and argv[argv.index("--state") + 1] == "all"
+            assert argv[argv.index("--head") + 1] in ("fix/x", "fix/not-live-ccccccc")
+            assert argv[argv.index("--state") + 1] == "all"
             assert "state" in argv[argv.index("--json") + 1].split(","), argv
             if state["gh_fail"]:
                 state["gh_fail"] -= 1
@@ -394,6 +395,9 @@ def clone(board, tmp_path, monkeypatch):
     world.on_submit = lambda text: None
 
     def fake_run(argv, env=None, timeout=300):
+        if argv[:4] == ["ps", "-o", "lstart=", "-p"]:
+            if proof := world.dispatch(argv):
+                return proof
         if argv[:2] == ["git", "-C"] and argv[3:] == ["remote", "get-url", "origin"]:
             board["calls"].append(argv)
             return f"git@github.com:{board.get('origin', 'o/r')}.git\n"

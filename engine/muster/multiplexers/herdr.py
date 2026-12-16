@@ -10,7 +10,20 @@ import time
 from pathlib import Path
 
 from .. import core
-from . import QUIET, READY, SHELLS, Blocked, NotReady, clean_env, helper, processes, program, under
+from . import (
+    QUIET,
+    READY,
+    SHELLS,
+    Blocked,
+    NotReady,
+    clean_env,
+    helper,
+    process_identity,
+    processes,
+    program,
+    runs,
+    under,
+)
 
 NAME = "herdr"
 CLEAN_SHELL = ["/bin/zsh", "-f"]  # a role pane's shell: built from nothing, and -f reads no rc file to export again
@@ -84,10 +97,34 @@ def agent(target):
 def foreground(pane_id):
     """The argv of the pane's foreground process; None when there is not exactly one, or herdr cannot say now."""
     try:
-        found = result("pane", "process-info", "--pane", pane_id)["process_info"]["foreground_processes"]
+        found = foreground_processes(pane_id)
         return found[0]["argv"] if len(found) == 1 else None
     except (core.CommandError, KeyError, IndexError, TypeError):
         return None
+
+
+def foreground_processes(pane_id):
+    return result("pane", "process-info", "--pane", pane_id)["process_info"]["foreground_processes"]
+
+
+def session(rec, *, recheck=False):
+    from .. import launcher
+
+    address = rec["pane"]
+    if pane(address) is None:
+        return False, None
+    foreground = foreground_processes(address)
+    if len(foreground) != 1:
+        return None, None
+    process = foreground[0]
+    argv = process.get("argv") or []
+    current = agent(address)
+    if current is None and argv and program(argv[0]) in SHELLS:
+        return False, None
+    owned = bool(current and runs(argv, core.kind_of(rec)) and rec.get("name") and rec.get("path")
+                 and launcher.is_ours(current, rec))
+    proof = process_identity(NAME, address, process.get("pid")) if owned or recheck else None
+    return (True if owned else None), proof
 
 
 def start_agent(name, kind, pane_id, argv, env, clean=False):

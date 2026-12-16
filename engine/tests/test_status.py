@@ -582,3 +582,42 @@ def test_a_run_that_is_not_sandboxed_shows_until_its_retirement_is_finished(home
     assert seen(None) == ([OLD], ["failing", "refused"])
     assert seen({"reason": "r", "at": 1}) == ([OLD], ["failing", "refused"])
     assert seen({"reason": "r", "at": 1, "archived": True}) == ([], ["failing"])  # LASTING
+
+
+@pytest.mark.parametrize(("phase", "actor"), [
+    ("requested", "engine"), ("stopping", "engine"), ("failed", "human"), ("stopped", None), ("merged", None),
+])
+def test_stop_status_preserves_run_state_and_hides_original_question(home, phase, actor):
+    from muster import stopping
+
+    pipeline_run(PIPE)
+    held(PIPE)
+    stored.put(PIPE, phase if phase in ("stopped", "merged") else "asking")
+    error = "session closure uncertain" if phase == "failed" else None
+    rid_of_stop = stopping.rid_of(PIPE)
+    decisions.create("stop", PIPE, rid_of_stop,
+                     status="done" if phase in ("stopped", "merged") else "executing",
+                     shutdown={"phase": phase, "error": error})
+    if phase == "stopped":
+        decisions.update(rid_of_stop, pr_state="OPEN", pr_url="u")
+    if phase == "merged":
+        decisions.update(rid_of_stop, merged_pr="u")
+    snapshot = status.snapshot()
+    run, = snapshot["runs"]
+    assert run["run_state"] == (phase if phase in ("stopped", "merged") else "asking")
+    assert run["stop"] == {"phase": phase, "error": error}
+    assert run["actor"] == actor
+    assert snapshot["requests"] == []
+    if phase == "stopped":
+        assert "PR is draft" in run["text"]
+    if phase == "merged":
+        assert "Merge already completed" in run["text"] and "draft" not in run["text"]
+
+
+def test_stop_eligibility_reflects_partial_launch_ownership(home):
+    adhoc_run(PIPE, role="coder")
+    stored.put(PIPE, "launch-failed")
+    assert not status.snapshot()["runs"][0].get("can_stop")
+    with states.lock(PIPE):
+        runs.patch(PIPE, pane="p1")
+    assert status.snapshot()["runs"][0]["can_stop"]
