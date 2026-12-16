@@ -37,6 +37,7 @@ class Fake:
     def __init__(self, bins=(), runs=None, files=None, links=None, arch="arm64"):
         self.home, self.bin = Path("/h"), Path("/h/.local/bin")
         self.share, self.root, self.uid, self.arch = Path("/h/.local/share/forge"), Path("/repo"), 501, arch
+        self.primary_root = self.root
         self.bins, self.runs, self.files, self.links = set(bins), dict(runs or {}), dict(files or {}), dict(links or {})
         self.calls, self.effects, self.broken, self.sums, self.environ, self.memo = [], {}, set(), {}, {}, {}
 
@@ -80,6 +81,9 @@ class Fake:
 
     def exists(self, path):
         return str(path) in self.files or str(path) in self.links
+
+    def executable_file(self, path):
+        return str(path) in self.files and str(path) not in self.links
 
     def readlink(self, path):
         return self.links.get(str(path))
@@ -475,6 +479,101 @@ def forge_bootstrap_check_does_not_link():
         code, out = printed(lambda: install.main(["--check"], Script(), m))
     assert code == 1 and "Forge command" in out, out
     assert not m.links and m.files == {FORGE_SOURCE: "# forge-updater: jasonrr/forge\n"}
+
+
+@contextlib.contextmanager
+def forge_worktree():
+    """Run the bootstrap's discovery from a real linked checkout with no launcher on main."""
+    with tempfile.TemporaryDirectory(prefix="forge worktree ") as tmp:
+        base = Path(tmp).resolve()
+        home, primary, track = (base / name for name in ("home", "primary", "track"))
+        home.mkdir()
+        git = shutil.which("git")
+        env = {"HOME": str(home), "PATH": str(Path(git).parent) + os.pathsep + os.defpath,
+               "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "Forge Test",
+               "GIT_AUTHOR_EMAIL": "test@example.invalid", "GIT_COMMITTER_NAME": "Forge Test",
+               "GIT_COMMITTER_EMAIL": "test@example.invalid"}
+        with patch.dict(os.environ, env, clear=True):
+            def run_git(*args):
+                subprocess.run([git, *args], cwd=base, check=True, capture_output=True)
+
+            run_git("init", "-q", "-b", "main", str(primary))
+            run_git("-C", str(primary), "commit", "-qm", "initial", "--allow-empty")
+            run_git("-C", str(primary), "worktree", "add", "-q", "--detach", str(track))
+            source = track / "scripts/forge"
+            source.parent.mkdir()
+            shutil.copy2(Path(__file__).with_name("forge"), source)
+            with patch.object(install, "__file__", str(source.with_name("install.py"))):
+                yield primary, source, run_git
+
+
+@test
+def forge_launcher_uses_the_primary_checkout_not_the_track():
+    part = find("forge")
+    with forge_worktree() as (primary, source, _):
+        m = install.Machine()
+        state, detail = part.check(m, {})
+        assert state == "cannot" and "main checkout" in detail, (state, detail)
+        assert not part.act(m, {}, Script())
+        launcher = m.bin / "forge"
+        assert not launcher.is_symlink()
+        main_source = primary / "scripts/forge"
+        main_source.parent.mkdir()
+        shutil.copy2(source, main_source)
+        assert part.act(m, {}, Script())
+        assert os.readlink(launcher) == str(main_source)
+        assert part.check(m, {})[0] == "done"
+
+
+@test
+def forge_launcher_refuses_the_track_if_git_discovery_fails():
+    part = find("forge")
+    with forge_worktree() as (_, source, _):
+        with patch.dict(os.environ, {"PATH": os.environ["HOME"]}):
+            m = install.Machine()
+        assert m.root == source.parents[1], m.root  # other Parts still have the bootstrap fallback
+        state, detail = part.check(m, {})
+        assert state == "cannot" and "main checkout" in detail, (state, detail)
+        assert not part.act(m, {}, Script())
+        assert not (m.bin / "forge").is_symlink()
+
+
+@test
+def forge_launcher_ignores_inherited_git_checkout_selectors():
+    part = find("forge")
+    with forge_worktree() as (primary, source, run_git):
+        decoy = primary.with_name("decoy")
+        run_git("init", "-q", str(decoy))
+        (decoy / "scripts").mkdir()
+        shutil.copy2(source, decoy / "scripts/forge")
+        with patch.dict(os.environ, {"GIT_DIR": str(decoy / ".git"), "GIT_COMMON_DIR": str(decoy / ".git"),
+                                     "GIT_WORK_TREE": str(decoy)}):
+            m = install.Machine()
+        state, detail = part.check(m, {})
+        assert state == "cannot" and "main checkout" in detail, (state, detail)
+        assert not part.act(m, {}, Script())
+        assert not (m.bin / "forge").is_symlink()
+
+
+@test
+def forge_launcher_refuses_nonexecutable_sources_and_preserves_the_link():
+    part = find("forge")
+    with forge_worktree() as (primary, source, _):
+        main_source = primary / "scripts/forge"
+        main_source.parent.mkdir()
+        shutil.copy2(source, main_source)
+        main_source.chmod(0o600)
+        m = install.Machine()
+        assert part.check(m, {})[0] == "cannot"
+        assert not part.act(m, {}, Script())
+        launcher = m.bin / "forge"
+        assert not launcher.is_symlink()
+        launcher.parent.mkdir(parents=True)
+        launcher.symlink_to(main_source)
+        assert part.check(m, {})[0] == "cannot"
+        assert not part.act(m, {}, Script())
+        assert os.readlink(launcher) == str(main_source)
+        assert main_source.stat().st_mode & 0o777 == 0o600
 
 
 @test
@@ -3271,9 +3370,15 @@ def installed_forge_launcher_smoke():
                 "printf '%s\\n' " + shlex.quote(str(python)) + "\n")
         command("git", "exit 1\n")
         command("forge", ': > "$HOME/foreign-ran"\nexit 0\n')
+        command("orca", 'case "$*" in\n'
+                '  --version) printf "%s\\n" "orca 1.2.3";;\n'
+                '  "status --environment local --json") '
+                "printf '%s\\n' '{\"result\":{\"runtime\":{\"appVersion\":\"1.2.3\"}}}';;\n"
+                '  *) exit 1;;\n'
+                'esac\n')
         (commands / "readlink").symlink_to(shutil.which("readlink"))
         machine = install.Machine.__new__(install.Machine)
-        machine.root, machine.bin = scripts.parent, home / ".local/bin"
+        machine.primary_root, machine.bin = scripts.parent, home / ".local/bin"
         assert find("forge").act(machine, {}, Script())
         launcher = machine.bin / "forge"
         env = {"HOME": str(home), "PATH": str(commands), "SCRIPTS": str(scripts.resolve()),
@@ -3283,6 +3388,8 @@ def installed_forge_launcher_smoke():
                                      (["update", "--check"], 1, "official Forge refs")):
             actual = subprocess.run([str(launcher), *argv], env=env, cwd=caller, capture_output=True, text=True)
             assert actual.returncode == expected and text in actual.stdout, actual
+            if argv[-1] == "--check":
+                assert "compatible: Orca (CLI and local runtime 1.2.3)" in actual.stdout, actual
         assert not (home / "foreign-ran").exists()
 
 

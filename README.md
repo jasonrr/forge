@@ -46,10 +46,22 @@ omp:
 
 ## Update this machine
 
-Run `bash scripts/install.sh` once from the Forge main checkout to install the Forge command at `~/.local/bin/forge`. It is an absolute symlink to that checkout's `scripts/forge` launcher, which contains the line `# forge-updater: jasonrr/forge`. The installer leaves any conflicting file or symlink alone. Foundry also ships a command named `forge`; its `forge update` does something else. Use the absolute path below rather than relying on `PATH`.
+Run `bash scripts/install.sh` from the Forge main checkout to install the Forge launcher at `~/.local/bin/forge`. If the installer reports a collision there, stop: it leaves the existing command alone, and that command could be Foundry, whose `forge update` does something else. Never use bare `forge` to update Forge.
 
-    "$HOME/.local/bin/forge" update --check
-    "$HOME/.local/bin/forge" update
+These commands verify the installed launcher before each run. In a shell, define the wrapper and preview:
+
+    forge_update() (
+        refuse() { echo 'Not a verified Forge launcher; stop.' >&2; exit 1; }
+        launcher="$HOME/.local/bin/forge"
+        [ -L "$launcher" ] && target=$(readlink "$launcher") || refuse
+        case "$target" in /*/scripts/forge) ;; *) refuse ;; esac
+        [ ! -L "$target" ] && [ -f "$target" ] && [ -x "$target" ] &&
+            grep -Fxq '# forge-updater: jasonrr/forge' "$target" || refuse
+        exec "$launcher" update "$@"
+    )
+    forge_update --check
+
+To apply the updates, run `forge_update` in the same shell.
 
 `--check` previews without changing the installation; omit it to apply and verify updates. Exit `0` means all installed integrations are current or verified updated. Exit `1` means an update is available, needs a manual step, or could not be verified. Exit `2` means invalid arguments. The update skill uses the same launcher. If the link is missing, preview from a known Forge checkout with `bash "/path/to/Forge checkout/scripts/forge" update --check`.
 

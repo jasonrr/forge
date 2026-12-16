@@ -37,8 +37,28 @@ class Machine:
         arm = os.uname().machine in ("arm64", "aarch64")
         self.arch = "arm64" if arm or self.run(["sysctl", "-n", "hw.optional.arm64"])[1].strip() == "1" else "x64"
         here = Path(__file__).resolve().parent
-        code, text = self.run(["git", "-C", str(here), "rev-parse", "--path-format=absolute", "--git-common-dir"])
-        self.root = Path(text.strip()).parent if code == 0 and text.strip() else here.parent
+        common = self._git_common_dir(here)
+        self.root = common.parent if common else here.parent
+        # The fallback is useful to other Parts, but does not prove where to leave a permanent link.
+        self.primary_root = common.parent if common and common.name == ".git" else None
+
+    @staticmethod
+    def _git_common_dir(here):
+        """Use the installer's repository, not a checkout selected by its caller's Git environment."""
+        env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(here), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                capture_output=True, text=True, errors="replace", timeout=120, env=env,
+            )
+            common = Path(result.stdout.rstrip("\n"))
+            if result.returncode == 0 and common.is_absolute():
+                common = common.resolve(strict=True)
+                if common.is_dir():
+                    return common
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            pass
+        return None
 
     def which(self, name):
         """The command's path, or None."""
@@ -76,6 +96,11 @@ class Machine:
     def exists(self, path):
         """Whether anything is at path."""
         return Path(path).exists()
+
+    def executable_file(self, path):
+        """Whether path is an executable regular file, not a symlink."""
+        path = Path(path)
+        return not path.is_symlink() and path.is_file() and os.access(path, os.X_OK)
 
     def readlink(self, path):
         """The link's target, or None."""
@@ -716,8 +741,9 @@ def timers_act(m, a, ask):
 
 def forge_check(m, a):
     """Only accept the launcher from the primary checkout at the fixed install path."""
-    src, dst = m.root / "scripts/forge", m.bin / "forge"
-    if (not src.is_absolute() or m.readlink(src) is not None
+    src = m.primary_root / "scripts/forge" if m.primary_root is not None else None
+    dst = m.bin / "forge"
+    if (src is None or not m.executable_file(src)
             or "# forge-updater: jasonrr/forge" not in (m.read(src) or "").splitlines()):
         return "cannot", "Forge command: update the Forge main checkout, then run bash scripts/install.sh there"
     target = m.readlink(dst)
@@ -730,7 +756,7 @@ def forge_check(m, a):
 
 def forge_act(m, a, ask):
     state, _ = forge_check(m, a)
-    return state == "done" or (state == "missing" and m.link_exclusive(m.root / "scripts/forge", m.bin / "forge"))
+    return state == "done" or (state == "missing" and m.link_exclusive(m.primary_root / "scripts/forge", m.bin / "forge"))
 
 
 PARTS += [
