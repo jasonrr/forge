@@ -35,3 +35,6 @@ The human chose this on 2026-12-16: forge's own mod carries the tap to each Herd
 ## Open questions
 
 None.
+
+## Deviations
+- T1 commit c1b73c60 — deviation: none — not fixed: none
