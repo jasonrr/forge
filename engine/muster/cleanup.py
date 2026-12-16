@@ -641,8 +641,13 @@ def given(warned, key, dry, make):
 
 def live(run_card):
     """Whether the run goes on or waits for a person (states.standing): cleanup never offers it for removal, and removes
-    its workspace only once it ended, or when it stands at stopped or finished-skipped (states.NEVER_GO_ON)."""
-    return bool(run_card) and states.standing(run_card) in ("active", "blocked")
+    its workspace only once it ended, or when it stands at stopped or finished-skipped (states.NEVER_GO_ON). A run that
+    revises after a send-back stands ended, but its agent still works: stored "revising", or "asking" during a
+    revision (#559). With its pull request closed, nothing else stops the question."""
+    if not run_card:
+        return False
+    standing = states.standing(run_card)
+    return standing in ("active", "blocked") or standing == "ended" and states.name_of(run_card) in ("revising", "asking")
 
 
 def answered(rid):
