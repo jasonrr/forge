@@ -78,6 +78,29 @@ if (typeof document !== "undefined") {
     if (plan.url) location.assign(plan.url); else location.reload();
   }, plan.ms);
   document.addEventListener("forge-toast", (e) => { draw(e.detail); write(keep(read(), shown(), null)); });
+  const saving = new WeakSet();
+  document.addEventListener("submit", async (e) => {
+    const form = e.target;
+    if (!form.matches?.(".docedit")) return;
+    e.preventDefault();
+    if (saving.has(form)) return;
+    const keys = ["text", "base", "file"], before = keys.map((key) => form.querySelector(`[name=${key}]`).value);
+    const data = new URLSearchParams(new FormData(form)), button = form.querySelector("button.primary");
+    const toast = (text, tone = "stop") => document.dispatchEvent(new CustomEvent("forge-toast", { detail: { tone, title: "Save needs attention", text, sticky: true } }));
+    if (["text", "base"].some((key) => new TextEncoder().encode((data.get(key) ?? "").replaceAll("\r\n", "\n")).length > 1048576)) return toast("Each document field must be at most 1 MiB UTF-8.");
+    saving.add(form); button.disabled = true;
+    try {
+      const response = await fetch(form.action, { method: "POST", body: data, headers: { accept: "application/json" } });
+      if (!response.ok) return toast(response.status === 413 ? "The request is too large. Your edit is still here." : "The save could not be completed. Your edit is still here.");
+      const result = await response.json();
+      if (!result.ok) return toast(result.said);
+      if (keys.some((key, i) => form.querySelector(`[name=${key}]`).value !== before[i])) return toast("The submitted edit was saved. Newer typing remains unsaved.");
+      const location = "/track?" + new URLSearchParams({ repo: data.get("repo"), path: data.get("track"), tab: data.get("tab") });
+      if (result.location !== location) return toast("The edit was saved. Open the track to see it.");
+      globalThis.location.assign(location);
+    } catch { toast("The save could not be confirmed. Your edit is still here."); }
+    finally { saving.delete(form); button.disabled = false; }
+  });
   // A [data-filter] box hides each row of its target whose data-text misses the words, and shows the target's .invite when none is left.
   document.addEventListener("input", (e) => {
     const box = e.target.closest?.("[data-filter]"), target = box && document.querySelector(box.dataset.filter);

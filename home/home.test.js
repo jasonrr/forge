@@ -59,3 +59,28 @@ test("homeKey: moves, acts, and keys that are not Home's", () => {
   assert.deepEqual(homeKey("r", [], null), { act: "refresh" });
   assert.deepEqual(homeKey("Escape", [], null, { toast: true }), { act: "toast" });
 });
+
+test("document submit retains edits on failures, duplicate submits, and newer typing", async () => {
+  const { readFileSync } = await import("node:fs");
+  const vm = await import("node:vm");
+  const src = readFileSync(new URL("./home.js", import.meta.url), "utf8").replaceAll("export ", "");
+  const listeners = {}, events = [], navigated = [], fields = { text: { value: "mine" }, base: { value: "base" }, file: { value: "d.md" }, repo: { value: "x" }, track: { value: "y" }, tab: { value: "design" } }, button = { disabled: false };
+  const form = { matches: (s) => s === ".docedit", querySelector: (s) => s === "button.primary" ? button : fields[/name=([^\]]+)/.exec(s)?.[1]], action: "/doc" };
+  const document = { documentElement: { dataset: {} }, querySelectorAll: () => [], querySelector: () => null, addEventListener: (t, f) => { listeners[t] = f; }, dispatchEvent: (e) => events.push(e) };
+  let resolve, calls = 0, answer = () => new Promise((r) => { resolve = r; });
+  const fetch = () => { calls++; return answer(); };
+  class FormData { constructor() { return Object.entries(fields).map(([k, v]) => [k, v.value.replaceAll("\n", "\r\n")]); } }
+  class CustomEvent { constructor(type, init) { this.type = type; this.detail = init.detail; } }
+  vm.runInNewContext(src, { document, sessionStorage: { getItem: () => null, setItem() {} }, location: { assign: (s) => navigated.push(s) }, fetch, FormData, URLSearchParams, CustomEvent, TextEncoder, setTimeout() {} });
+  const submit = () => listeners.submit({ target: form, preventDefault() {} });
+  let p = submit(); await submit(); assert.equal(calls, 1); assert.equal(button.disabled, true);
+  resolve({ ok: false, status: 413 }); await p; assert.equal(button.disabled, false); assert.equal(fields.text.value, "mine");
+  answer = async () => { throw Error("offline"); }; await submit(); assert.equal(fields.text.value, "mine");
+  answer = async () => ({ ok: true, json: async () => ({ ok: false, said: "refused" }) }); await submit(); assert.equal(fields.text.value, "mine");
+  answer = () => new Promise((r) => { resolve = r; }); p = submit(); fields.text.value = "newer\nline"; resolve({ ok: true, json: async () => ({ ok: true, location: "/track?repo=x&path=y&tab=design" }) }); await p;
+  assert.equal(navigated.length, 0); assert.equal(fields.base.value, "base"); assert.equal(fields.file.value, "d.md");
+  answer = async () => ({ ok: true, json: async () => ({ ok: true, location: "/track?repo=x&path=y&tab=design" }) }); await submit(); assert.deepEqual(navigated, ["/track?repo=x&path=y&tab=design"]);
+  answer = async () => ({ ok: true, json: async () => ({ ok: true, location: "https://evil.example/" }) }); await submit();
+  assert.equal(navigated.length, 1);
+  assert.ok(events.length >= 4);
+});

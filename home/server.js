@@ -321,13 +321,16 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "POST" && path === "/doc") return act(async () => {
       await A.look();
       const here = hereOf(form), found = trackOf(here, form.get("track"));
-      if (!found) return gone("That track is gone (paused, merged or removed). Nothing was saved.");
+      const json = (req.headers.accept ?? "").includes("application/json");
+      const answer = (value) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
+      if (!found) return json ? answer({ ok: false, said: "That track is gone (paused, merged or removed). Nothing was saved." }) : gone("That track is gone (paused, merged or removed). Nothing was saved.");
       const tab = form.get("tab"), text = (form.get("text") ?? "").replaceAll("\r\n", "\n"), base = (form.get("base") ?? "").replaceAll("\r\n", "\n"); // a browser sends a textarea's line ends as CRLF
-      const r = await core.saveDoc(found.row.item, tab, text, base, { on: null, file: form.get("file") ?? "" });
-      if (r.refused) { said = { text: r.refused, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, framed: false, edit: { text, base, file: form.get("file") ?? "" }, live: false }); } // no redirect: the text stays in the box
+      const r = Buffer.byteLength(text) > 1048576 || Buffer.byteLength(base) > 1048576 ? { refused: "Each document field must be at most 1 MiB. Nothing was saved." } : await core.saveDoc(found.row.item, tab, text, base, { on: null, file: form.get("file") ?? "" });
+      const problem = r.refused ?? (r.done?.bad ? r.done.text : null);
+      if (problem) { if (json) return answer({ ok: false, said: problem }); said = { text: problem, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, framed: false, edit: { text, base, file: form.get("file") ?? "" }, live: false }); } // no redirect: the text stays in the box
       said = { text: r.done.text, bad: r.done.bad };
       core.force = true; try { await core.trackDetail(found.row.item, tab); } finally { core.force = false; }
-      return home;
+      return json ? answer({ ok: true, location: home.headers.location }) : home;
     }, gone);
     if (method === "POST" && path === "/refresh") return act(async () => {
       const here = hereOf(form);
@@ -495,7 +498,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
 }
 
 const MAX_LINK = 8000;
-const MAX_BODY = 1048576; // a Save of a design or a plan sends the file twice (text and base)
+const MAX_BODY = 64 * 1024, MAX_DOC_BODY = 20 * 1024 * 1024;
 
 function handler(app, opts) {
   return async (request, response) => {
@@ -508,9 +511,9 @@ function handler(app, opts) {
     if (req.method === "POST") {
       const chunks = []; let size = 0;
       try {
-        for await (const c of request) {
+        for await (const c of request.iterator({ destroyOnReturn: false })) {
           size += c.length;
-          if (size > MAX_BODY) { send(413, { "content-type": "text/plain; charset=utf-8" }, "Too large."); request.destroy(); return; }
+          if (size > (req.path === "/doc" ? MAX_DOC_BODY : MAX_BODY)) { send(413, { "content-type": "text/plain; charset=utf-8", connection: "close" }, "Too large."); request.resume(); return; }
           chunks.push(c);
         }
       } catch { return; }

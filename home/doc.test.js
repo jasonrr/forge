@@ -165,3 +165,36 @@ test("edit identity and text come from the same item across an await", async () 
   assert.match(body, /name="file" value="docs\/decisions\/d.md"/);
   assert.match(body, /# d\n<\/textarea>/);
 });
+
+test("refusals retain the editor when design or plan metadata disappears", async () => {
+  for (const tab of ["design", "plan"]) {
+    const { f, app } = setup();
+    f.core.repos[0].data.docs["/w/feat-x"][tab] = null;
+    const r = await app(POST({ tab, text: "<human>", base: "<base>" }));
+    assert.ok(r.body.includes('action="/doc"'), tab);
+    assert.ok(r.body.includes('&lt;human&gt;') && r.body.includes('&lt;base&gt;'));
+  }
+});
+
+test("oversized text or base refuses without writing and retains all fields", async () => {
+  for (const field of ["text", "base"]) {
+    const { f, app } = setup();
+    const r = await app(POST({ [field]: "<&" + "x".repeat(1048576) }));
+    assert.equal(r.status, 200);
+    assert.ok(r.body.includes("&lt;&amp;"));
+    assert.ok(r.body.includes('name="file" value="docs/decisions/d.md"'));
+    assert.equal(f.files.get(P), "# d\n");
+  }
+});
+
+test("JSON saves report a server track location and preserve completed warnings", async () => {
+  const { f, app } = setup();
+  const json = (body) => ({ ...POST(body), headers: { accept: "application/json" } });
+  let r = await app(json({}));
+  assert.deepEqual(JSON.parse(r.body), { ok: true, location: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=design" });
+  f.A.writeText = async () => ({ concurrent: true, recovery: "/tmp/previous", warning: "changed" });
+  r = await app(json({ base: "# d\nnew\n" }));
+  assert.equal(JSON.parse(r.body).ok, false);
+  r = await app(POST({ base: "# d\nnew\n" }));
+  assert.ok(r.body.includes('action="/doc"'));
+});
