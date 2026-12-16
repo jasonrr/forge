@@ -225,29 +225,75 @@ def one_line(text):
 
 
 # Codex 0.178's approval dialog as its terminal shows it (seen live, 2026-12-16): this heading, lines of text, "$ <command>",
-# then the options, the first of which is PROCEED. Another Codex with other words reads as "not shown": nothing is pressed.
-DIALOG, PROCEED = "Would you like to run the following command?", "Yes, proceed (y)"
+# then the options, the first of which is PROCEED, then FOOTER as the screen's last line. Another Codex with other words
+# reads as "not shown": nothing is pressed. Codex draws the command 2 columns in and wraps it MARGIN columns short of the
+# terminal's width (measured at 200 columns: 196 of text).
+DIALOG, PROCEED, FOOTER = "Would you like to run the following command?", "Yes, proceed (y)", "Press enter to confirm or esc to cancel"
+MARGIN = 4
 
 
-def shown(screen, text):
-    """Whether the terminal's last approval dialog is for exactly the command the ask names (text: "<tool>: <command>",
-    never cut: approve_of gives no cut text). The command is what stands between the first line that starts with "$ "
-    and the first option. Line ends and the spaces around them are ignored, because the terminal wraps a long command;
-    spaces inside a line are kept, so "touch x" is not "touchx"."""
-    tail = screen[screen.rfind(DIALOG):] if DIALOG in screen else ""
-    end = tail.find(PROCEED)
-    first = re.search(r"(?m)^[ \t]*\$ ", tail[:end]) if end > 0 else None
+def wrapped(text, width):
+    """text as Codex's dialog draws it in width columns, a list of lines (measured live, Codex 0.178): a line of the text
+    stays a line; a word that does not fit starts the next line, and the spaces before it are dropped; a word longer
+    than a line starts a line of its own and is cut at the width. Spaces inside a line are kept."""
+    rows = []
+    for line in text.split("\n"):
+        row = None
+        for gap, word in re.findall(r"( *)([^ ]+)", line):
+            if row is None:
+                row = gap + word  # the line's own indent stays
+            elif len(row) + len(gap) + len(word) <= width:
+                row += gap + word
+                continue
+            else:
+                rows.append(row)
+                row = word
+            while len(row) > width:
+                rows.append(row[:width])
+                row = row[width:]
+        rows.append(row or "")
+    return rows
+
+
+def shown(screen, text, width=None):
+    """Whether the terminal shows, open and as its last thing, the approval dialog for exactly the command the ask names
+    (text: "<tool>: <command>", never cut: approve_of gives no cut text). width: the terminal's columns, or None when
+    the multiplexer cannot say. The lines from the first one that starts with "$ " to the first option must be, line for
+    line and space for space, what Codex draws for that command at that width (wrapped). So a command that differs by
+    one space or one line break is another command (#697). With no width a wrap proves nothing: only a command Codex
+    drew on its own lines matches. What is left: two commands that Codex draws as the very same lines from the first
+    "$ " line to the options (a line break where a wrap would fall anyway); a person at the terminal could not tell
+    those apart either.
+    The dialog is open only while FOOTER is the screen's last line: an answered one has newer output below it (#699)."""
     want = text.split(": ", 1)[1] if ": " in text else ""
-    if first is None or not want.strip():
+    cols = width - MARGIN if width else ASK_CUT  # no width: wider than any text approve_of lets through, so no wrap
+    lines = [line.rstrip() for line in screen.rstrip().split("\n")]
+    if not want.strip() or cols < 1 or lines[-1].strip() != FOOTER:
         return False
-    body = re.sub(r"›?\s*1\.\s*$", "", tail[first.end():end])  # less the first option's own "› 1."
-    flat = lambda t: " ".join(part.strip() for part in t.strip().splitlines() if part.strip())  # noqa: E731
-    return flat(body) == flat(want) or flat(body).replace(" ", "") == flat(want).replace(" ", "") and "\n" in body.strip()
+    # The dialog's own lines, which no command can draw: Codex puts every line of a command 2 columns in, and only the
+    # chosen option's mark stands at column 0. So the end is the last "› 1. …" line. The start is the first heading and
+    # the first "$ " line after it: a heading or a "$ " that a command or a reason holds only makes the block longer,
+    # and a longer block matches nothing.
+    try:
+        top = lines.index("  " + DIALOG)
+        end = len(lines) - 1 - lines[::-1].index("› 1. " + PROCEED)
+    except ValueError:
+        return False
+    first = next((i for i in range(top + 1, end) if lines[i].startswith("  $ ")), None)
+    drawn = lines[first:end] if first is not None else []
+    while drawn and not drawn[-1]:
+        drawn.pop()
+    if not drawn or any(line and not line.startswith("  ") for line in drawn):
+        return False
+    rows = wrapped("$ " + want.rstrip(), cols)
+    # Only the first row may start with "$ ". Then a match proves that the block starts at the command's own first
+    # line, and not at a "$ " line of the reason above it (the model writes the reason) with the real command below.
+    return not any(row.startswith("$ ") for row in rows[1:]) and [line[2:] for line in drawn] == rows
 
 
 def approve(args):
     """`muster approve <card> --expect <id> --allow | --deny [--message <text>]`: answer the approval dialog of the run's Codex
-    agent with one key in its terminal (y, or esc), only when the agent still asks for the command Home drew (--expect: the
+    agent with one key in its terminal (y, or n), only when the agent still asks for the command Home drew (--expect: the
     id from the status's approve key) and the terminal's screen shows the dialog for that command.
     Prints one line for Home; 0 when the key was pressed (and, with a reason, the reason was sent)."""
     from . import multiplexers  # lazy, as in gone()
@@ -258,6 +304,8 @@ def approve(args):
         print(line)
         return code
 
+    if args.allow and one_line(args.message):  # before any key: an Allow carries no message (#698)
+        return say("Not sent: a message goes only with --deny. Nothing was pressed")
     if core.agent_calling():  # as inbox.answer refuses a permission request: the person approves, never an agent
         return say("Not sent: an agent cannot approve a command; the person does it in Home or in the agent's terminal")
     try:
@@ -278,11 +326,14 @@ def approve(args):
         mux = multiplexers.get(target["address"]["multiplexer"])
         if mux.agent(pane) is None:
             return say("Not sent: the agent's session is gone")
-        if not shown(mux.screen(pane), target["ask"]["text"]):
+        width = mux.width(pane) if callable(getattr(mux, "width", None)) else None
+        if not shown(mux.screen(pane), target["ask"]["text"], width):
             return say("Not sent: the agent's terminal does not show this approval now. Look at the agent's terminal")
-        # ponytail: the dialog can change between the read and the key (a person answers it in the terminal in that
-        # instant); the multiplexers have no "press only if the screen is still this" call.
-        mux.press(pane, "y" if args.allow else "esc")
+        # The read and the key are two commands: hc and herdr have no "press only if the screen is still this" call
+        # (both API schemas read, 2026-12-16). So both keys are letters, never esc: when a person answered the dialog in
+        # the terminal in that instant, a letter lands in Codex's message box and stops nothing, where esc would
+        # interrupt the turn (#699). Codex 0.178 takes n as its "No" (seen live; test_approve_live.py holds it).
+        mux.press(pane, "y" if args.allow else "n")
     except Exception as error:  # noqa: BLE001 - core.CommandError, or a multiplexer name this engine does not know
         core.log("track", f"{args.card} approve: {' '.join(str(error).split())}")
         return say("Delivery could not be confirmed: look at the agent's terminal")
@@ -405,7 +456,7 @@ def ask_of(payload):
     first = questions[0] if isinstance(questions, list) and questions and isinstance(questions[0], dict) else None
     if first is not None or nowait:  # a nowait ask is always a question, even with no text
         first = first or {}
-        text, kind = first.get("question"), "question"
+        text, kind = first.get("question") or first.get("title"), "question"  # title: Codex's request_user_input_async
         options = [o.get("label") if isinstance(o, dict) else o for o in first.get("options") or []]
     else:
         detail = spec.get("command") or (json.dumps(spec) if spec else "")

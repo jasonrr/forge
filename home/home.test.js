@@ -85,3 +85,22 @@ test("document submit retains edits on failures, duplicate submits, and newer ty
   assert.match(events.at(-1).detail.text, /Recovery: \/tmp\/previous.md/);
   assert.ok(events.length >= 4);
 });
+
+test("homeKey refuses actions without a current row", () => {
+  for (const key of ["Enter", "o"]) for (const cur of [null, "missing"]) assert.equal(homeKey(key, [{ key: "a", lane: "needs" }], cur), null);
+});
+
+test("live swaps keep a missing selection until it returns or the person moves", async () => {
+  const { readFileSync } = await import("node:fs"), vm = await import("node:vm");
+  const src = readFileSync(new URL("./home.js", import.meta.url), "utf8").replaceAll("export ", "");
+  const listeners = {}, store = new Map(); let rows, clicks = 0;
+  const row = (key) => { let marked = false; return { dataset: { row: key, lane: "needs" }, closest: () => null, classList: { add: () => { marked = true; }, remove: () => { marked = false; } }, get marked() { return marked; }, scrollIntoView() {}, querySelector: () => ({ click: () => clicks++ }) }; };
+  rows = [row("a"), row("b")];
+  const document = { documentElement: { dataset: {} }, querySelectorAll: (s) => s === "[data-row]" ? rows : s === ".cur" ? rows.filter((r) => r.marked) : [], querySelector: (s) => s === "[data-home]" ? {} : s === ".cur" ? rows.find((r) => r.marked) : null, addEventListener: (t, f) => { listeners[t] = f; } };
+  vm.runInNewContext(src, { document, sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }, setTimeout() {} });
+  const key = (key) => listeners.keydown({ key, target: {}, preventDefault() {} });
+  assert.equal(rows[0].marked, true); key("End"); assert.equal(store.get("forge.cur"), "b");
+  rows = [row("a")]; listeners["forge-swap"](); key("Enter"); key("o"); assert.equal(clicks, 0); assert.equal(rows[0].marked, false);
+  rows = [row("a"), row("b")]; listeners["forge-swap"](); assert.equal(rows[1].marked, true);
+  rows = [row("a")]; listeners["forge-swap"](); key("Home"); assert.equal(rows[0].marked, true); assert.equal(store.get("forge.cur"), "a");
+});

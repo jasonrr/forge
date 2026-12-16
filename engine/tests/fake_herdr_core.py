@@ -121,7 +121,7 @@ class HcWorld(OrcaWorld):
             self.booting[t["address"]] -= 1
             out["status"] = None
         shell = {"argv": ["/bin/zsh", "-l"], "cwd": t["cwd"], "name": "zsh", "pid": t["pid"]}
-        return out | {"foreground": t["foreground"] or shell}
+        return out | {"cols": 200, "foreground": t["foreground"] or shell}
 
     def hc_cmd(self, argv):
         if argv[1] == "read":
