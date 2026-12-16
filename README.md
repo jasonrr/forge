@@ -85,7 +85,7 @@ Install it with `bash scripts/install-herdr-mod.sh`. It symlinks `herdr/mods/for
 
 Inside the Herdr desktop app, Claude can draw charts, stat tiles, tables, flow and sequence diagrams, Mermaid, images, diffs, logs and markdown in a pane beside the session. It can also ask a choice or confirm question in a floating window. It uses the `mcp__forge__show` tool (`show` in omp and pi), and the session's own words stay short because the picture carries the answer.
 
-It needs the Herdr desktop app, `terminal-browser`, and `fzf` for choice and confirm questions. `bash scripts/install-herdr-mod.sh` links the `forge-show` helper mod (it supplies the app theme and opens the question window) along with the work panel mod. The page loads Chart.js and Mermaid from jsdelivr, so it needs a network connection.
+It needs the Herdr desktop app, `terminal-browser`, and `fzf` for choice and confirm questions. `bash scripts/install-herdr-mod.sh` links the `forge-show` helper mod (it supplies the app theme and opens the question window) along with the work panel mod and the `forge-open` mod (a 1 px strip at the bottom of the layout that shows the agent web Home's "Open agent" names, on any machine). The page loads Chart.js and Mermaid from jsdelivr, so it needs a network connection.
 
 It is on for every Claude Code, omp and pi session inside the Herdr app. No `routing: on` is needed, and it does nothing outside the app.
 
