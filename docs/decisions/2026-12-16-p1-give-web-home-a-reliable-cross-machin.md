@@ -43,3 +43,14 @@ None. The unknown (does Herdr start a docked 1 px block with the window, in a sh
 ## Deviations
 
 - T1 commit 44c74381, 29806060 — deviation: .gitignore lists the files herdr-app check writes in herdr/mods/forge-open/ (review p3) — not fixed: none
+
+## Proof
+
+Run on 2026-12-16 in Herdr herdr-app 0.1.21, layout `main-plus` (personal: `installed.json` lists no `layout:main-plus`), with a scratch copy that read the label `forge.openproof`.
+
+- Docked: yes (`~/.config/herdr-app/layouts/main-plus.json` line 203 names `"mod": "forge-open"`; the shot shows no visible bar, border or moved pane at the bottom edge: the status bar sits where it did before, so the 1 px strip is not seen)
+- Timer acted: yes (agent before `t3xx`, terminal labelled `t3vg` with `forge.openproof`, agent after 3 s `t3vg`; put back to `t3xx` and the label removed)
+- Recorded in: `layouts/main-plus.json` (a personal layout file: the block is in its list of mods) and `seen.json` (the list of mod names Herdr has already docked, which is why it docks a folder only the first time)
+- After the link was removed: layout `main-plus`, errors `[]`, bottom edge unchanged in the shot (the block is still named in `main-plus.json`; the mod has no folder, so it does nothing)
+- Linked again: the mod acted again with no restart (agent `t3xx` to `t3vg` 3 s after a new label value, then put back, label removed)
+- Not checked: a Herdr restart (the agent never restarts the person's Herdr), so it is not proved that the block is still there after a start, above all when it is recorded in a shipped layout's file. The human's look after the merge covers it.
