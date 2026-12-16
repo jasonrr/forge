@@ -318,7 +318,7 @@ export function confirmOf(req, j, run) {
   if (isMerge(req, j)) return `Merge now, as it stands? ${!r?.branch ? "Nothing is deployed." : r.branch === run?.base ? `${r.branch} deploys: the deploy starts.` : `Nothing is deployed until it is released to ${r.branch}.`}`;
   if (r && label === "Release now") return `Release now? This moves ${r.branch} and starts the deploy.${r.changes?.length > 1 ? ` It releases ${r.changes.length} changes.` : ""}`;
   if (r && label === "Roll back") return `Roll back now? What that release carried is reverted, and ${r.branch} moves again.`;
-  if (req.kind === "cleanup" && label === "Back up and remove") return "Back up and remove? The run is archived, and its workspace is removed after a backup.";
+  if (req.kind === "cleanup" && label === "Back up and remove") return `Back up and remove? The run is archived, and its workspace is removed after a backup.${req.worktree ? ` Folder: ${req.worktree}.` : ""}${req.workspace ? ` Workspace: ${req.workspace}.` : ""}`;
   return null;
 }
 

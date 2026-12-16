@@ -755,8 +755,8 @@ test("cleanup confirmation includes its locations", async () => {
   const q = { id: "k", kind: "cleanup", run_card: "c1", questions: [{ text: "dirty" }], choices: [["Back up and remove", "Keep it"]], worktree: "/one", workspace: "one" };
   const e = engineOf([q]);
   const first = await e.L.answer("k", { picks: ["Back up and remove"] }, e.o);
-  assert.match(first.confirm.token, /\/one/);
+  assert.match(first.confirm.text, /\/one/);
   q.worktree = "/two";
   const again = await e.L.answer("k", { picks: ["Back up and remove"] }, { ...e.o, confirmed: first.confirm.token });
-  assert.ok(again.confirm?.again); assert.deepEqual(e.sent(), []);
+  assert.ok(again.confirm?.again); assert.match(again.confirm.text, /\/two/); assert.match(again.confirm.text, /one/); assert.deepEqual(e.sent(), []);
 });

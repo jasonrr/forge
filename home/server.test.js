@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import { readFileSync } from "node:fs";
 import { createApp, gate, serve, muxes, linksOf } from "./server.js";
-import { esc, link, post, matchQ, requestBlock, homePage, homeTitle, trackPage, backlogPage } from "./page.js";
+import { esc, link, post, matchQ, requestBlock, confirmPage, homePage, homeTitle, trackPage, backlogPage } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
 import { tracks, homeRow, EMPTY } from "./model.js";
 import { emptyData } from "./load.js";
@@ -669,4 +669,10 @@ test("cleanup request escapes locations and explains the next step", () => {
   assert.match(html, /&lt;folder&gt;/); assert.match(html, /&lt;space&gt;/);
   assert.match(html, /Resolve the preservation problem above in this folder, then retry cleanup\./);
   assert.match(requestBlock({ ...q, questions: [{ text: "dirty" }], worktree: null, workspace: null }), /Commit and push work you want to keep, then retry cleanup\./);
+});
+
+
+test("cleanup confirmation escapes locations", () => {
+  const html = confirmPage({ text: "Folder: /<folder>. Workspace: <space>.", action: "/answer", fields: {}, label: "Confirm", back: "/" });
+  assert.match(html, /&lt;folder&gt;/); assert.match(html, /&lt;space&gt;/);
 });
