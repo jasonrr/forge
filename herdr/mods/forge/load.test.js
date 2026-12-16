@@ -445,6 +445,7 @@ test("answer: a request that is gone and a pick that is not a choice run nothing
   assert.deepEqual(e.sent(), []);
   e = engineOf([{ ...qn(1), unready: { label: "A", why: "CI still runs on c7", stuck: false } }]);
   assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { refused: "Not now: CI still runs on c7" });
+  assert.deepEqual(await e.L.answer("q1", { text: " A " }, e.o), { refused: "Not now: CI still runs on c7" }); // a note equal to the label is that choice
   assert.deepEqual(e.sent(), []);
   assert.ok(!(await e.L.answer("q1", { picks: ["B"] }, e.o)).refused);
   e = engineOf([]); e.f.store.delete("forge.muster."); // no engine on this machine

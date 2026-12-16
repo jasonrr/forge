@@ -292,7 +292,7 @@ def answer(args):
         got = values(req, args, keep)
         if isinstance(got, str):
             return fail(got)
-        stop = decisions.unready(req) if args.text is None and req["status"] == "open" else None
+        stop = decisions.unready(req) if req["status"] == "open" else None
         if stop and any(decisions.shape(req, n, value)[0] == stop["label"] for n, value in zip(keep, got)):
             print(f"Not now: {stop['why']}")  # the same words the request shows; nothing ran and it stays open
             return 1

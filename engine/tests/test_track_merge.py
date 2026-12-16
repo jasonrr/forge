@@ -497,6 +497,9 @@ def test_an_unready_merge_request_is_listed_with_its_reason_and_its_answer_is_re
     assert cli.standalone(["decisions", "answer", req["id"], "--choice", LABEL]) == 1
     assert capsys.readouterr().out.strip() == "Not now: its checks still run"
     assert decisions.load(req["id"])["status"] == "open" and gh.merges == []
+    assert cli.standalone(["decisions", "answer", req["id"], "--text", LABEL]) == 1  # a note equal to the label is that choice
+    assert capsys.readouterr().out.strip() == "Not now: its checks still run"
+    assert decisions.load(req["id"])["status"] == "open" and gh.merges == []
     gh.pr.update(statusCheckRollup=PASSED, mergeStateStatus="DIRTY")
     sweep(NOW + 400)
     (listed,) = inbox.requests()

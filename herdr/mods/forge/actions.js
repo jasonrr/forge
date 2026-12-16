@@ -34,7 +34,7 @@ export const engineActions = (A) => ({
       const m = this.musterOf(on), q = (m?.requests ?? []).find((x) => x.id === id);
       if (!q) return { refused: "That request is gone: it was answered or it ended." };
       if (typeof input === "function") input = input(q);
-      if (q.unready && (input.picks ?? []).flat().includes(q.unready.label)) return { refused: notNow(q) };
+      if (q.unready && [...(input.picks ?? []).flat(), input.text?.trim()].includes(q.unready.label)) return { refused: notNow(q) };
       if (q.release && input.text != null) return { refused: "A release request takes a choice, not a note." }; // a note equal to a choice's label counts as that choice and skips the confirm and the code
       if (input.picks) {
         if (input.picks.some((p, i) => [p ?? []].flat().some((v) => !(q.choices[i] ?? []).includes(v)))) return { refused: "That choice is not one of this request's." };

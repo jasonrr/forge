@@ -300,9 +300,9 @@ export const RELEASE_CODE = {
 // Merge is the one answer that cannot be taken back: Home asks before it runs.
 export const isMerge = (req, j) => req.kind === "build" && req.actions?.[j] === "merge";
 
+export const notNow = (q) => `Not now: ${q.unready.why}`; // the engine's own refusal words (inbox.answer)
 // The one line Home asks before an answer that cannot be taken back, or null. A merge into a branch that deploys says so (phase 4's line said
 // "Nothing is deployed" for every merge). run: the request's run, for its base branch.
-export const notNow = (q) => `Not now: ${q.unready.why}`; // the engine's own refusal words (inbox.answer)
 export function confirmOf(req, j, run) {
   const label = req.choices?.[0]?.[j], r = req.release;
   if (isMerge(req, j)) return `Merge now, as it stands? ${!r?.branch ? "Nothing is deployed." : r.branch === run?.base ? `${r.branch} deploys: the deploy starts.` : `Nothing is deployed until it is released to ${r.branch}.`}`;
