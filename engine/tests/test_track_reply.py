@@ -255,7 +255,34 @@ def test_a_note_on_a_full_access_merge_request_is_typed_to_the_agent_and_the_req
     req = decisions.create("build", card["card"], run={"repo": "o/r", "kind": "full-access"}, head="h1", pr="https://github.com/o/r/pull/3", actions=["merge"],
                            choices=[["Merge PR #3"]], questions=[{"text": "PR #3 is ready. Merge it?", "header": "Build",
                                                                  "multi": False, "options": [{"label": "Merge PR #3", "description": ""}]}])
+    monkeypatch.setattr(decisions, "obsolete", lambda req: None)  # the pull request is not read here
     assert cli.standalone(["decisions", "answer", req["id"], "--text", "fix the conflict with main"]) == 0
     assert fake.calls == [("prompt", "t1", "fix the conflict with main")]
     assert decisions.load(req["id"])["status"] == "open"
     assert track.answer(runs.load(card["card"]), time.time())["state"] == "ready"  # the note is typed at ready too, not only at waiting
+
+
+def merge_request(card):
+    return decisions.create("build", card["card"], run={"repo": "o/r", "kind": "full-access"}, head="h1", pr="https://github.com/o/r/pull/3", actions=["merge"],
+                            choices=[["Merge PR #3"]], questions=[{"text": "PR #3 is ready. Merge it?", "header": "Build",
+                                                                  "multi": False, "options": [{"label": "Merge PR #3", "description": ""}]}])
+
+
+def test_a_note_on_a_closed_full_access_request_is_not_typed(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card, address=ADDRESS)
+    req = merge_request(card)
+    decisions.transition(req["id"], ("open",), "answered", answer={"action": "merge"})
+    assert cli.standalone(["decisions", "answer", req["id"], "--text", "fix it"]) == 1
+    assert "already answered or ended" in capsys.readouterr().out
+    assert fake.calls == []
+
+
+def test_a_note_that_equals_a_choice_label_is_that_choice_not_a_reply(card, fake, monkeypatch):
+    waiting(monkeypatch, card, address=ADDRESS)
+    req = merge_request(card)
+    monkeypatch.setattr(decisions, "obsolete", lambda req: None)
+    monkeypatch.setattr(decisions, "unready", lambda req, now=None: None)  # ready: the label is then taken as the choice
+    monkeypatch.setattr(decisions, "execute", lambda *a, **k: None)
+    cli.standalone(["decisions", "answer", req["id"], "--text", "Merge PR #3"])
+    assert fake.calls == []
+    assert decisions.load(req["id"])["answer"] == {"action": "merge"}

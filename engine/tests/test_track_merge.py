@@ -83,6 +83,15 @@ def test_the_sweep_keeps_the_reading_of_the_open_merge_request(gh):
     assert saved() == ("green", "CLEAN", False)
 
 
+def test_a_refused_merge_state_is_read_again_soon_though_the_verdict_was_green(gh):
+    sweep()
+    (req,) = builds()
+    core.save_json(decisions.checks_path(req), {**decisions.checks_file(req), "verdict": "green", "state": "BLOCKED", "at": NOW, "tried": NOW})
+    gh.pr.update(mergeStateStatus="CLEAN")
+    sweep(NOW + 65)
+    assert decisions.checks_file(req)["state"] == "CLEAN"
+
+
 def test_a_ready_pull_request_gets_one_merge_request(gh):
     sweep()
     sweep(NOW + 1000)

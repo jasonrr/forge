@@ -892,7 +892,7 @@ def read_checks(req, now=None):
     now = time.time() if now is None else now
     have, saved = checks_of(req), checks_file(req)
     fresh = saved.get("head") == req.get("head") and now - max(saved.get("at", 0), saved.get("tried", 0)) < (
-        CHECKS_SOON if saved.get("verdict") in ("wait", "no") else CHECKS_OLD)
+        CHECKS_SOON if saved.get("verdict") in ("wait", "no") or saved.get("state") not in (None, "UNKNOWN", "DRAFT", *MERGEABLE) else CHECKS_OLD)
     if not ASK_GITHUB or fresh or req.get("kind") != "build" or not req.get("head") or not req.get("pr"):
         return have, False
     try:
