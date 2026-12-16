@@ -55,6 +55,7 @@ def clean(directory, previous, created):
 def save(path, text, expected, directory):
     previous = os.path.join(directory, "previous.md")
     created = False
+    publication_attempted = False
     try:
         base = None if expected is None else expected.encode("utf-8")
         proposed = text.encode("utf-8")
@@ -71,14 +72,20 @@ def save(path, text, expected, directory):
         if current != base:
             clean(directory, previous, created)
             return {"ok": False, "code": "STALE", "message": "The file changed since it was read"}
+        publication_attempted = True
         if current is None:
             os.link(previous, path)
         else:
             exchange(previous, path)
     except (OSError, UnicodeError) as error:
-        clean(directory, previous, created)
+        message = str(error)
+        if publication_attempted:
+            # An operation can take effect before reporting an error. This path may hold the displaced inode.
+            message = f"The document may have been saved. Check {path} and {previous} ({error})"
+        else:
+            clean(directory, previous, created)
         code = errno.errorcode.get(error.errno, "EIO") if isinstance(error, OSError) else "EINVAL"
-        return {"ok": False, "code": code, "message": str(error)}
+        return {"ok": False, "code": code, "message": message}
 
     # Publication already committed. Keep every displaced inode and report changes observed on either side.
     recovery = previous if current is not None else None

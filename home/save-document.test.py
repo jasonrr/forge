@@ -73,7 +73,7 @@ class SaveDocumentTest(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o640)
         self.assertEqual(stat.S_IMODE(self.directory.stat().st_mode), 0o700)
 
-    def test_unsupported_exchange_only_cleans_this_save(self):
+    def test_unsupported_exchange_leaves_target_and_recovery_directory(self):
         self.path.write_bytes(b"base\r\n")
         other = Path(tempfile.mkdtemp(prefix=".forge-save-", dir=self.root)) / "previous.md"
         other.write_text("other save")
@@ -83,7 +83,7 @@ class SaveDocumentTest(unittest.TestCase):
         self.assertEqual(result["code"], errno.errorcode[errno.ENOTSUP])
         self.assertIn("unsupported", result["message"])
         self.assertEqual(self.path.read_bytes(), b"base\r\n")
-        self.assertFalse(self.directory.exists())
+        self.assertEqual(self.previous.read_bytes(), "new\r\n☃".encode())
         self.assertEqual(other.read_text(), "other save")
 
     def test_preexisting_candidate_is_neither_written_nor_removed(self):
@@ -113,7 +113,7 @@ class SaveDocumentTest(unittest.TestCase):
         self.assertEqual(result["ok"], False)
         self.assertEqual(result["code"], "EEXIST")
         self.assertEqual(self.path.read_text(), "other file")
-        self.assertFalse(self.directory.exists())
+        self.assertEqual(self.previous.read_bytes(), "new\r\n☃".encode())
 
     def test_initial_nonregular_file_refuses(self):
         os.mkfifo(self.path)
@@ -149,6 +149,43 @@ class SaveDocumentTest(unittest.TestCase):
                     self.assertTrue(stat.S_ISFIFO(self.previous.lstat().st_mode))
                 self.assertEqual(other.read_bytes(), b"base\r\n")
                 self.previous.unlink()
+
+    def test_error_returned_after_exchange_keeps_displaced_inode(self):
+        self.path.write_bytes(b"base\r\n")
+        old_inode = self.path.stat().st_ino
+        real_exchange = save_document.exchange
+
+        def exchange_then_error(previous, path):
+            real_exchange(previous, path)
+            raise OSError(errno.EIO, "exchange result unknown")
+
+        with patch.object(save_document, "exchange", side_effect=exchange_then_error):
+            result = self.save()
+        self.assertEqual(self.path.read_bytes(), "new\r\n☃".encode())
+        self.assertEqual(self.previous.read_bytes(), b"base\r\n")
+        self.assertEqual(self.previous.stat().st_ino, old_inode)
+        self.assertEqual(result["ok"], False)
+        self.assertEqual(result["code"], "EIO")
+        self.assertIn("may have been saved", result["message"])
+        self.assertIn(str(self.previous), result["message"])
+        self.assertIn("exchange result unknown", result["message"])
+
+    def test_error_returned_after_link_keeps_staged_link(self):
+        real_link = os.link
+
+        def link_then_error(previous, path):
+            real_link(previous, path)
+            raise OSError(errno.EIO, "link result unknown")
+
+        with patch.object(save_document.os, "link", side_effect=link_then_error):
+            result = self.save(None)
+        self.assertEqual(self.path.read_bytes(), "new\r\n☃".encode())
+        self.assertEqual(self.previous.stat().st_ino, self.path.stat().st_ino)
+        self.assertEqual(result["ok"], False)
+        self.assertEqual(result["code"], "EIO")
+        self.assertIn("may have been saved", result["message"])
+        self.assertIn(str(self.previous), result["message"])
+        self.assertIn("link result unknown", result["message"])
 
     def test_error_after_exchange_reports_save_with_retained_inode(self):
         self.path.write_bytes(b"base\r\n")
