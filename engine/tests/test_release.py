@@ -1129,6 +1129,20 @@ def test_when_the_base_branch_deploys_the_merge_is_the_release(shipped):
     assert changes()[7]["state"] == "deploying" and release.load("o/r")["deploy"]["commits"] == ["c7"]
 
 
+@pytest.mark.parametrize("order", [(7, 9, 11), (11, 7, 9)])
+def test_when_the_base_branch_deploys_tied_merges_it_records_the_descendant(shipped, order):
+    config.settings.update(deploy_branch=["o/r=main"])
+    for n in (7, 9, 11):
+        shipped.merge(n, f"Change {n}")
+        shipped.prs[f"https://github.com/o/r/pull/{n}"]["mergedAt"] = shipped.prs[URL]["mergedAt"]
+    for n in order:
+        finished(shipped, f"t_{n}", n)
+    release.releases()
+    d = release.load("o/r")["deploy"]
+    assert d["sha"] == "c11" and set(d["cards"]) == {"t_7", "t_9", "t_11"}
+    assert d["commits"] == ["c7", "c9", "c11"] and patches(shipped) == [] and opened() == []
+
+
 def test_a_commit_that_is_not_on_the_base_branch_is_never_released(shipped):
     held(shipped, "t_1", 7)
     rec = release.load("o/r")
@@ -1580,6 +1594,115 @@ def test_a_change_merged_in_the_same_second_is_carried_only_when_the_move_carrie
     assert changes()[9]["merged_at"] == changes()[7]["merged_at"]
     assert release.load("o/r")["deploy"]["cards"] == ["t_1"]
     assert [r["id"] for r in opened()] == [changes()[9]["request"]]
+
+
+@pytest.mark.parametrize("tip", ["c7", "c9", "c11"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_a_tied_ancestor_already_on_production_is_listed_and_deployed(shipped, monkeypatch, tip, reverse):
+    old = merged_and_asked(shipped, "t_1", 7)
+    if reverse:
+        answer_later(old)
+    for number in (9, 11):
+        shipped.merge(number, f"Change {number}")
+        shipped.prs[f"https://github.com/o/r/pull/{number}"]["mergedAt"] = changes()[7]["merged_at"]
+    shipped.branches["production"] = shipped.history(tip)
+    finished(shipped, "t_2", 9)
+    with monkeypatch.context() as late_tap:
+        if reverse:
+            # The older answer arrives after its settle step, before the newer request rolls it up.
+            late_tap.setattr(release, "settle_asked", lambda *_: None)
+        release.releases()
+    rid = changes()[9]["request"]
+    assert [e["sha"] for e in decisions.load(rid)["release"]["changes"]] == ["c7", "c9"]
+    assert decisions.load(old)["status"] == ("answered" if reverse else "stale")
+    assert [r["id"] for r in opened()] == [rid]
+
+    finished(shipped, "t_3", 11)
+    rec = release.load("o/r")
+    release.discover("o/r", rec)
+    if reverse:
+        rec["changes"].reverse()
+        release.save(rec)
+    answer(rid, release.NOW)
+    release.releases()
+    assert [argv for argv, _ in patches(shipped)] == ([patch_to("c9")] if tip == "c7" else [])
+    d = release.load("o/r")["deploy"]
+    assert (d["sha"], d["tip"], d["commits"]) == ("c9", "c11" if tip == "c11" else "c9", ["c9"])
+    assert set(d["cards"]) == {"t_1", "t_2"}
+    assert [changes()[n]["state"] for n in (7, 9, 11)] == ["deploying", "deploying", "asked"]
+    assert decisions.load(old)["status"] == ("done" if reverse else "stale")
+    [later] = opened()
+    assert later["id"] == changes()[11]["request"]
+    assert [e["sha"] for e in later["release"]["changes"]] == ["c11"]
+
+
+def test_a_failed_tied_ancestry_read_after_a_patch_retries_membership_without_moving_twice(shipped, monkeypatch):
+    held(shipped, "t_1", 7)
+    shipped.branches["production"] = shipped.history("c7")
+    finished(shipped, "t_2", 9)
+    shipped.merge(9, "Change 9")
+    shipped.prs["https://github.com/o/r/pull/9"]["mergedAt"] = changes()[7]["merged_at"]
+    release.releases()
+    rid = changes()[9]["request"]
+    rec = release.load("o/r")
+    rec["changes"][1]["decision"] = "release"
+    release.save(rec)
+    decisions.transition(rid, ("open",), "done", outcome="🚀 Releasing")
+
+    def unread_after_move(argv):
+        if argv == ["gh", "api", "repos/o/r/compare/c9...c7"] and shipped.branches["production"][-1] == "c9":
+            raise core.CommandError("gh api: connection refused")
+
+    patching(shipped, monkeypatch, unread_after_move)
+    release.releases()
+    assert shipped.branches["production"][-1] == "c9"
+    assert release.load("o/r") == {**rec, "moving": {"sha": "c9", "commits": ["c9"]}}
+    assert decisions.load(rid)["status"] == "done"
+
+    monkeypatch.setattr(core, "run", shipped)
+    release.releases()
+    d = release.load("o/r")["deploy"]
+    assert (d["cards"], d["commits"]) == (["t_1", "t_2"], ["c9"])
+    assert release.load("o/r")["moving"] is None and opened() == []
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c9")]
+
+
+def test_a_failed_membership_read_leaves_the_standing_request_open(shipped):
+    held(shipped, "t_1", 7)
+    old = release.load("o/r")["standing"]
+    shipped.branches["production"] = shipped.history("c7")
+    finished(shipped, "t_2", 9)
+    shipped.merge(9, "Change 9")
+    rec = release.load("o/r")
+    release.discover("o/r", rec)
+    rec["changes"][1].update(state="held", merged_at=rec["changes"][0]["merged_at"])
+    # Select the newer held target even though both merge times tie.
+    rec["changes"].reverse()
+    release.save(rec)
+    refusing_compare(shipped, 1, skip=1)
+    with pytest.raises(Refused):
+        release.standing("o/r", rec)
+    assert decisions.load(old)["status"] == "open" and release.load("o/r") == rec
+    release.standing("o/r", rec)
+    assert decisions.load(old)["status"] == "stale"
+    [req] = opened()
+    assert req["release"]["sha"] == "c9"
+    assert [e["sha"] for e in req["release"]["changes"]] == ["c7", "c9"]
+
+
+def test_replacing_a_standing_request_adopts_an_existing_answer_for_the_same_commit(shipped):
+    held(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    current = decisions.load(rec["standing"])
+    saved = release.question("o/r", rec, rec["changes"][0], "waiting", current["release"]["changes"],
+                             current["questions"][0]["text"], current["questions"][0]["options"], current["choices"])
+    decisions.update(saved["id"], created_at=current["created_at"] - 1)
+    answer(saved["id"], release.NOW)
+    release.standing("o/r", rec)
+    assert decisions.load(current["id"])["status"] == "stale"
+    assert release.load("o/r")["standing"] == saved["id"] and opened() == []
+    release.releases()
+    assert changes()[7]["state"] == "deploying" and decisions.load(saved["id"])["status"] == "done"
 
 
 # -- one release request for a repo and its deploy branch (#519) ---------------------------------------------------
@@ -2651,6 +2774,7 @@ def test_roll_back_reverts_what_the_release_carried_and_releases_the_revert(depl
     assert [argv for argv, _ in patches(deploying)].count(patch_to("r90")) == 1
     d = deploy()
     assert (d["sha"], d["rollback"], d["cards"], d["state"]) == ("r90", True, ["t_7", "t_9"], "live")
+    assert d["commits"] == ["r90"]
     assert [changes()[n]["state"] for n in (7, 9)] == ["rolled-back"] * 2
 
 
