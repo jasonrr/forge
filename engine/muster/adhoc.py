@@ -524,7 +524,10 @@ def role_prepare(run, path, git_dir):
         if run.get("lands"):
             core.run([*publish.git_of(run), "reset", "-q", "--hard", "HEAD"])
         # What is untracked before the agent starts (a .venv, node_modules) is never published (publish.stage).
-        listed = sandbox.run("git status --porcelain -z --untracked-files=normal", path, contract, directory, "untracked")
+        # With no Git LFS filter: for a file it must hash again, git runs the clean filter, which writes under the
+        # clone's .git, outside the wall, so the launch failed. Only the "??" lines are read, so " M" there is harmless.
+        listed = sandbox.run("git -c filter.lfs.process= -c filter.lfs.clean= -c filter.lfs.required=false "
+                             "status --porcelain -z --untracked-files=normal", path, contract, directory, "untracked")
         core.save_json(directory / "untracked.json", publish.untracked(listed))
         (directory / "prepared").write_text(command)
     return contract
