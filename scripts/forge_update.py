@@ -16,7 +16,9 @@ OFFICIAL_ORIGINS = {
     for suffix in ("", ".git")
 }
 OFFICIAL_REFS = {f"refs/heads/{branch}": branch for branch in ("main", "production")}
+MAIN_REF = "refs/heads/main"
 SHA = re.compile(r"[0-9a-fA-F]{40}")
+FILTER_NAME = re.compile(r"[A-Za-z0-9_.-]+")
 USAGE = "usage: forge update [--check]"
 
 
@@ -37,7 +39,9 @@ class Machine(InstallMachine):
         env = None
         if argv[0] == "git":
             env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-            env.update(GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1")
+            # Legacy grafts also replace ancestry, independently of the replace refs.
+            env.update(GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1",
+                       GIT_GRAFT_FILE=os.devnull)
             if list(argv[1:3]) == ["ls-remote", "--refs"]:
                 env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         try:
@@ -97,14 +101,48 @@ def sync_main(m, path, expected, check, out, label, validate_target=None):
     def failed(verb, status):
         return blocked("failed", f"git {verb} exited {status}")
 
-    def head():
-        status, text = git("rev-parse", "--verify", "HEAD")
-        sha = text.removesuffix("\n")
-        return (status, sha if status == 0 and SHA.fullmatch(sha) else None)
+    def main_at(sha):
+        return (git("rev-parse", "HEAD", MAIN_REF) == (0, f"{sha}\n{sha}\n")
+                and git("symbolic-ref", "-q", "HEAD") == (0, MAIN_REF + "\n"))
+
+    def status_problem():
+        status, text = git("ls-files", "-v", "--stage", "-z")
+        if status:
+            return "unknown", f"git ls-files exited {status}"
+        for entry in text.split("\0"):
+            if not entry:
+                continue
+            if entry[0] == "S" or entry[0].islower():
+                return "manual", "index hides working tree changes"
+            if entry.startswith("160000 ", 2):
+                # Status can run filters configured in a submodule, not just in this checkout.
+                return "manual", "cannot safely check a working tree with submodules"
+
+        status, text = git("config", "--null", "--name-only", "--get-regexp", r"^filter\..*\.(clean|process)$")
+        if status not in (0, 1):
+            return "unknown", f"git config exited {status}"
+        if status == 0:
+            drivers = {key[len("filter."):key.rfind(".")] for key in text.split("\0") if key}
+            if any(not FILTER_NAME.fullmatch(driver) for driver in drivers):
+                return "manual", "cannot safely check configured Git filters"
+            # Installed but unused filters (for example, Git LFS) do not make status unsafe.
+            status, text = git("ls-files", "-z", "--", *(f":(attr:filter={driver})" for driver in drivers))
+            if status:
+                return "unknown", f"git ls-files exited {status}"
+            if text:
+                return "manual", "tracked files use configured Git filters"
+
+        status, text = git("--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain",
+                           "--untracked-files=normal", "--ignore-submodules=none")
+        if status:
+            return "unknown", f"git status exited {status}"
+        if text:
+            return "manual", "working tree is not clean"
+        return None
 
     def safe_checkout():
         status, text = git("symbolic-ref", "-q", "HEAD")
-        if status == 1 or (status == 0 and text != "refs/heads/main\n"):
+        if status == 1 or (status == 0 and text != MAIN_REF + "\n"):
             return "manual", "not on main"
         if status:
             return "unknown", f"git symbolic-ref exited {status}"
@@ -113,13 +151,7 @@ def sync_main(m, path, expected, check, out, label, validate_target=None):
             return "manual", "origin is not the official Forge repository"
         if status:
             return "unknown", f"git config exited {status}"
-        status, text = git("--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain",
-                           "--untracked-files=normal", "--ignore-submodules=none")
-        if status:
-            return "unknown", f"git status exited {status}"
-        if text:
-            return "manual", "working tree is not clean"
-        return None
+        return status_problem()
 
     try:
         path = Path(path).resolve()
@@ -131,9 +163,11 @@ def sync_main(m, path, expected, check, out, label, validate_target=None):
         return blocked("unknown", f"git rev-parse exited {status}")
     if len(fields) != 3 or fields[0] != fields[1] or not Path(fields[0]).is_absolute() or fields[2] != str(path):
         return blocked("manual", "not the primary Forge worktree")
-    status, before = head()
-    if before is None:
+    status, text = git("rev-parse", "--verify", "HEAD")
+    sha = text.removesuffix("\n")
+    if status or not SHA.fullmatch(sha):
         return blocked("unknown", f"cannot read HEAD (git rev-parse exited {status})")
+    before = sha
     problem = safe_checkout()
     if problem:
         return blocked(*problem)
@@ -159,6 +193,8 @@ def sync_main(m, path, expected, check, out, label, validate_target=None):
         if (check or before == expected) and validate_target is not None and not validate_target(path, expected):
             return blocked("manual", "target is incompatible or could not be verified")
         if before == expected:
+            if not main_at(before):
+                return blocked("manual", "cannot verify main at the original HEAD")
             out(f"current: {label} ({before[:12]})")
             return "current", before, before
     if check:
@@ -181,27 +217,21 @@ def sync_main(m, path, expected, check, out, label, validate_target=None):
         return failed("rev-parse", status)
     if text != expected + "\n":
         return blocked("failed", "official main moved; run the update again")
-    status, now = head()
-    if status:
-        return failed("rev-parse", status)
-    if now != before:
-        return blocked("manual", "HEAD changed during the update")
+    if validate_target is not None and not validate_target(path, expected):
+        return blocked("manual", "target is incompatible or could not be verified")
     problem = safe_checkout() or ancestry()
     if problem:
         return blocked(*problem)
-    if validate_target is not None and not validate_target(path, expected):
-        return blocked("manual", "target is incompatible or could not be verified")
+    if not main_at(before):
+        return blocked("manual", "cannot verify main at the original HEAD")
     status, _ = git("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "submodule.recurse=false",
                     "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", expected)
     if status:
         return failed("merge", status)
-    status, after = head()
-    if status:
-        return failed("rev-parse", status)
-    if after != expected:
-        return blocked("failed", "could not verify the updated HEAD")
-    out(f"updated: {label} ({before[:12]} → {after[:12]})")
-    return "updated", before, after
+    if not main_at(expected):
+        return blocked("failed", "could not verify main and HEAD reached the target")
+    out(f"updated: {label} ({before[:12]} → {expected[:12]})")
+    return "updated", before, expected
 
 
 def checkout(m, refs, check, out):

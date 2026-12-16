@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -1122,19 +1123,121 @@ def update_ignored_collision_and_moving_remote():
 
 
 @test
+def update_refuses_forged_ancestry():
+    u = load_updater()
+    with update_repo(u) as (m, remote, git):
+        old = update_commit(m.root, git, "local")
+        new = update_commit(remote, git)
+        git(m.root, "fetch", "-q", "--no-write-fetch-head", str(remote), "main")
+        assert git(m.root, "merge-base", old, new) != old
+        (m.root / ".git/info/grafts").write_text(f"{new} {old}\n")
+        assert git(m.root, "--no-replace-objects", "merge-base", old, new) == old
+        for check in (True, False):
+            assert u.checkout(m, {"main": new}, check, lambda _: None) == ("blocked", old, None)
+        assert git(m.root, "rev-parse", "HEAD") == old
+        assert not m.network
+
+
+def check_hidden_index_change(flag):
+    u = load_updater()
+    with update_repo(u) as (m, _, git):
+        name = "tracked\nwith newline"
+        old = update_commit(m.root, git, name)
+        git(m.root, "update-index", flag, "--", name)
+        (m.root / name).write_text("local change")
+        assert git(m.root, "status", "--porcelain") == ""
+        for check in (True, False):
+            result = u.checkout(m, {"main": old}, check, lambda _: None)
+            assert result == ("blocked", old, None), (flag, result)
+        assert (m.root / name).read_text() == "local change"
+
+
+@test
+def update_refuses_skip_worktree():
+    check_hidden_index_change("--skip-worktree")
+
+
+@test
+def update_refuses_assume_unchanged():
+    check_hidden_index_change("--assume-unchanged")
+
+
+def change_filtered_file(path):
+    old = path.stat()
+    path.write_text("changed")
+    # A same-size change forces Git to inspect the contents on status.
+    os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns - 1_000_000_000))
+
+
+def check_preview_filter(kind):
+    u = load_updater()
+    with update_repo(u) as (m, _, git):
+        old = git(m.root, "rev-parse", "HEAD")
+        marker = m.root.parent / "filter-ran"
+        command = f"touch {shlex.quote(str(marker))}; " + ("cat" if kind == "clean" else "false")
+        git(m.root, "config", "--global", f"filter.preview.{kind}", command)
+        assert u.checkout(m, {"main": old}, True, lambda _: None) == ("current", old, old)
+        assert not marker.exists()
+        (m.root / ".git/info/attributes").write_text("initial filter=preview\n")
+        change_filtered_file(m.root / "initial")
+        subprocess.run(["git", "--no-optional-locks", "status", "--porcelain"],
+                       cwd=m.root, capture_output=True)
+        assert marker.exists(), f"control did not execute the {kind} filter"
+        marker.unlink()
+        result = u.checkout(m, {"main": old}, True, lambda _: None)
+        assert not marker.exists(), f"preview executed the {kind} filter"
+        assert result == ("blocked", old, None), result
+
+
+@test
+def update_check_never_runs_clean_filter():
+    check_preview_filter("clean")
+
+
+@test
+def update_check_never_runs_process_filter():
+    check_preview_filter("process")
+
+
+@test
+def update_check_never_runs_submodule_filter():
+    u = load_updater()
+    with update_repo(u) as (m, remote, git):
+        git(m.root, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(remote), "nested")
+        git(m.root, "commit", "-qm", "track submodule")
+        old = git(m.root, "rev-parse", "HEAD")
+        nested = m.root / "nested"
+        marker = m.root.parent / "filter-ran"
+        git(nested, "config", "filter.preview.clean", f"touch {shlex.quote(str(marker))}; cat")
+        git_dir = Path(git(nested, "rev-parse", "--absolute-git-dir"))
+        (git_dir / "info/attributes").write_text("initial filter=preview\n")
+        change_filtered_file(nested / "initial")
+        git(m.root, "--no-optional-locks", "status", "--porcelain", "--ignore-submodules=none")
+        assert marker.exists(), "control did not execute the nested filter"
+        marker.unlink()
+        result = u.checkout(m, {"main": old}, True, lambda _: None)
+        assert not marker.exists(), "preview executed the nested filter"
+        assert result == ("blocked", old, None), result
+
+
+@test
 def update_check_never_fetches_promised_object():
     u = load_updater()
     with update_repo(u) as (m, remote, git):
         old = git(m.root, "rev-parse", "HEAD")
         new = update_commit(remote, git)
         git(m.root, "config", "remote.origin.promisor", "true")
-        git(m.root, "config", "remote.origin.url", "https://github.com/jasonrr/forge.git")
+        url = "https://github.com/jasonrr/forge.git"
+        git(m.root, "config", "remote.origin.url", url)
         # A lazy fetch, if attempted, calls this upload-pack and leaves evidence.
         marker = m.root.parent / "lazy-fetch"
-        git(m.root, "config", "url.ext::touch " + str(marker) + ".insteadOf", "https://github.com/")
+        marker_arg = str(marker).replace("%", "%%").replace(" ", "% ")
+        git(m.root, "config", f"url.ext::touch {marker_arg}.insteadOf", url)
         git(m.root, "config", "protocol.ext.allow", "always")
         assert u.checkout(m, {"main": new}, True, lambda _: None) == ("pending", old, None)
         assert not marker.exists() and not (m.root / ".git/FETCH_HEAD").exists()
+        attempted = subprocess.run(["git", "cat-file", "-e", new], cwd=m.root, capture_output=True, text=True)
+        assert marker.exists(), f"unguarded Git did not reach the fetch sentinel: {attempted.stderr}"
 
 
 @test
@@ -1215,6 +1318,72 @@ def update_validates_the_target_before_current_or_merge():
         assert seen == [(m.root, old), (m.root, new)]
         assert all("manual" in row for row in rows), rows
         assert git(m.root, "rev-parse", "HEAD") == old
+
+
+@test
+def update_rechecks_branch_after_validation():
+    u = load_updater()
+    with update_repo(u) as (m, remote, git):
+        old = git(m.root, "rev-parse", "HEAD")
+        new = update_commit(remote, git)
+
+        def switch_branch(path, _):
+            git(path, "switch", "-qc", "other")
+            return True
+
+        result = u.sync_main(m, m.root, new, False, lambda _: None, "cache", switch_branch)
+        assert result == ("blocked", old, None), result
+        assert git(m.root, "rev-parse", "HEAD", "refs/heads/main") == f"{old}\n{old}"
+
+
+@test
+def update_rechecks_head_sha_after_validation():
+    u = load_updater()
+    with update_repo(u) as (m, remote, git):
+        old = git(m.root, "rev-parse", "HEAD")
+        middle = update_commit(remote, git)
+        new = update_commit(remote, git, "later")
+
+        def advance_head(path, _):
+            git(path, "merge", "--ff-only", middle)
+            return True
+
+        result = u.sync_main(m, m.root, new, False, lambda _: None, "cache", advance_head)
+        assert result == ("blocked", old, None), result
+        assert git(m.root, "rev-parse", "HEAD", "refs/heads/main") == f"{middle}\n{middle}"
+
+
+@test
+def update_verifies_main_ref_after_current_target_validation():
+    u = load_updater()
+    with update_repo(u) as (m, _, git):
+        old = git(m.root, "rev-parse", "HEAD")
+
+        def switch_branch(path, _):
+            git(path, "switch", "-qc", "other")
+            return True
+
+        result = u.sync_main(m, m.root, old, True, lambda _: None, "cache", switch_branch)
+        assert result == ("blocked", old, None), result
+
+
+@test
+def update_verifies_main_ref_after_merge():
+    u = load_updater()
+    with update_repo(u) as (m, remote, git):
+        old = git(m.root, "rev-parse", "HEAD")
+        new = update_commit(remote, git)
+        run = m.run
+
+        def switch_at_merge(argv, **kwargs):
+            if "merge" in argv:
+                git(m.root, "switch", "-qc", "other")
+            return run(argv, **kwargs)
+
+        with patch.object(m, "run", side_effect=switch_at_merge):
+            result = u.checkout(m, {"main": new}, False, lambda _: None)
+        assert result == ("blocked", old, None), result
+        assert git(m.root, "rev-parse", "HEAD", "refs/heads/main") == f"{new}\n{old}"
 
 
 if __name__ == "__main__":
