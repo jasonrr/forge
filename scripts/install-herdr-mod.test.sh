@@ -27,6 +27,10 @@ check old-forge-tab-sorted '{"global":{"cmd-shift-h":{"args":{"mod":"forge","nam
 check already-web "{\"global\":{\"cmd-shift-h\":$(web "$local_url" home)}}" cmd-shift-h "$(web "$local_url" home)"
 check other-url "{\"global\":{\"cmd-shift-h\":$(web http://old:1 home)}}" cmd-shift-h "$(web https://box.example.ts.net:8802 home)" --home-url https://box.example.ts.net:8802
 check moved-checkout '{"global":{"cmd-shift-j":{"command":"pane.split","args":{"direction":"right","argv":["/bin/bash","/old/checkout/scripts/web-home.sh","http://127.0.0.1:8801","track"]}}}}' cmd-shift-j "$(web "$local_url" track)"
+# A web-home.sh key the person changed is theirs: another direction, or another page on that key.
+changed='{"command":"pane.split","args":{"direction":"down","argv":["/bin/bash","/x/scripts/web-home.sh","http://127.0.0.1:8801","home"]}}'
+check own-web-direction "{\"global\":{\"cmd-shift-h\":$changed}}" cmd-shift-h "$changed"
+check own-web-page "{\"global\":{\"cmd-shift-n\":$(web "$local_url" home)}}" cmd-shift-n "$(web "$local_url" home)"
 check own-binding '{"global":{"cmd-shift-h":"app.hide"}}' cmd-shift-h '"app.hide"'
 check own-split '{"global":{"cmd-shift-j":{"command":"pane.split","args":{"direction":"down"}}}}' cmd-shift-j '{"command":"pane.split","args":{"direction":"down"}}'
 if HERDR_APP_HOME="$tmp/bad-url" bash "$here/install-herdr-mod.sh" --home-url not-a-url >/dev/null 2>&1; then echo "FAIL bad-url: exit 0" >&2; exit 1; fi

@@ -43,7 +43,7 @@ command -v node >/dev/null || { echo "install-herdr-mod: node not found; keys an
 node - "$app" "$(cd "$(dirname "$0")" && pwd)/web-home.sh" "$home_url" <<'EOF'
 const fs = require("fs"), path = require("path"), { isDeepStrictEqual: same } = require("util"), [app, script, url] = process.argv.slice(2), f = path.join(app, "keys.json");
 const web = (page) => ({ command: "pane.split", args: { direction: "right", argv: ["/bin/bash", script, url, page] } });
-const want = { "cmd-shift-h": web("home"), "cmd-shift-n": web("start"), "cmd-shift-j": web("track") };
+const page = { "cmd-shift-h": "home", "cmd-shift-n": "start", "cmd-shift-j": "track" }, want = Object.fromEntries(Object.entries(page).map(([key, p]) => [key, web(p)]));
 // What earlier versions of this script bound: ours, so it is replaced. Any other binding is the person's.
 const native = (view) => ({ command: "pane.split", args: { direction: "right", mod: "forge", props: { view } } });
 const old = {
@@ -51,8 +51,10 @@ const old = {
   "cmd-shift-n": ["mod.open:forge"],
   "cmd-shift-j": [native("track")],
 };
-// A web-home.sh key is ours whatever its address or checkout, so a rerun with another --home-url replaces it.
-const ours = (key, v) => old[key].some((o) => same(v, o)) || (v?.command === "pane.split" && typeof v.args?.argv?.[1] === "string" && v.args.argv[1].endsWith("/scripts/web-home.sh"));
+// A web-home.sh key is ours when only its checkout or address differ from what we write, so a rerun with another
+// --home-url replaces it; one the person changed (direction, page, their own script) is theirs.
+const ourWeb = (key, v) => { const a = v?.args?.argv; return Array.isArray(a) && typeof a[1] === "string" && a[1].endsWith("/scripts/web-home.sh") && typeof a[2] === "string" && same(v, { command: "pane.split", args: { direction: "right", argv: ["/bin/bash", a[1], a[2], page[key]] } }); };
+const ours = (key, v) => old[key].some((o) => same(v, o)) || ourWeb(key, v);
 let k = null, parsed = false;
 try { k = JSON.parse(fs.readFileSync(f, "utf8")); parsed = true; } catch (e) { console.log(e.code === "ENOENT" ? `install-herdr-mod: no ${f} yet (Herdr writes it on first run); keys not added; open Herdr once, then rerun.` : `install-herdr-mod: ${f} is not valid JSON; keys not added.`); }
 const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
