@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Release forge: move the production branch to main's newest commit, then refresh the local Claude Code, Codex and omp installs.
-# CI tested that commit (.github/workflows/ci.yml). Only what CI cannot run runs here: the forge-show check.
+# CI tested that commit (.github/workflows/ci.yml). The local Herdr checks cover forge-show and forge-open.
 # Usage: scripts/publish.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
