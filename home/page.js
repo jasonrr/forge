@@ -175,6 +175,7 @@ export const confirmPage = ({ text, action, fields, label, back, code = false })
 
 // Native Home opens this block with the row's Answer button. A page with no script shows it open.
 export const askUnder = (lane, row, repo = "") => (row.requests?.length ? `<div class="ask">${row.requests.map((q) => requestBlock(q, repo)).join("")}</div>`
+  : row.approve ? `<div class="ask"><div class="rq"><div class="cap"><b>${esc(CAPTION.permission)}</b></div><div><code>${esc(row.approve.text)}</code></div><form method="post" action="/approve"><input type="hidden" name="card" value="${esc(row.approve.card)}"><input type="hidden" name="expect" value="${esc(row.approve.id)}">${repoField(repo)}<button class="primary" name="act" value="allow">Allow</button><button class="outline" name="act" value="deny">Deny</button><input type="text" name="message" placeholder="reason, if you deny"></form></div></div>`
   : row.reply ? `<details class="reply"><summary class="btn">Reply</summary><form method="post" action="/reply"><input type="hidden" name="card" value="${esc(row.reply)}">${repoField(repo)}<input type="text" name="text" placeholder="message to the agent"><button>Send</button></form></details>` : "");
 
 // The first button of a card whose tone is you is the yellow one.
