@@ -217,6 +217,92 @@ def approve_of(run, now):
     return asking if callable(getattr(mux, "press", None)) and callable(getattr(mux, "screen", None)) else None
 
 
+def one_line(text):
+    # one line: a newline pasted into a terminal can submit half a message; no control character (ESC ends a bracketed
+    # paste early, Ctrl-C interrupts the agent)
+    words = ("".join(ch for ch in word if ch >= " " and not "\x7f" <= ch <= "\x9f") for word in (text or "").split())
+    return " ".join(word for word in words if word)
+
+
+# Codex 0.178's approval dialog as its terminal shows it (seen live, 2026-12-16): this heading, lines of text, "$ <command>",
+# then the options, the first of which is PROCEED. Another Codex with other words reads as "not shown": nothing is pressed.
+DIALOG, PROCEED = "Would you like to run the following command?", "Yes, proceed (y)"
+
+
+def shown(screen, text):
+    """Whether the terminal's last approval dialog is for exactly the command the ask names (text: "<tool>: <command>",
+    never cut: approve_of gives no cut text). The command is what stands between the first line that starts with "$ "
+    and the first option. Line ends and the spaces around them are ignored, because the terminal wraps a long command;
+    spaces inside a line are kept, so "touch x" is not "touchx"."""
+    tail = screen[screen.rfind(DIALOG):] if DIALOG in screen else ""
+    end = tail.find(PROCEED)
+    first = re.search(r"(?m)^[ \t]*\$ ", tail[:end]) if end > 0 else None
+    want = text.split(": ", 1)[1] if ": " in text else ""
+    if first is None or not want.strip():
+        return False
+    body = re.sub(r"›?\s*1\.\s*$", "", tail[first.end():end])  # less the first option's own "› 1."
+    flat = lambda t: " ".join(part.strip() for part in t.strip().splitlines() if part.strip())  # noqa: E731
+    return flat(body) == flat(want) or flat(body).replace(" ", "") == flat(want).replace(" ", "") and "\n" in body.strip()
+
+
+def approve(args):
+    """`muster approve <card> --expect <id> --allow | --deny [--message <text>]`: answer the approval dialog of the run's Codex
+    agent with one key in its terminal (y, or esc), only when the agent still asks for the command Home drew (--expect: the
+    id from the status's approve key) and the terminal's screen shows the dialog for that command.
+    Prints one line for Home; 0 when the key was pressed (and, with a reason, the reason was sent)."""
+    from . import multiplexers  # lazy, as in gone()
+
+    os.environ.pop("HC_TERMINAL_ID", None)  # inside an hc terminal, `hc send` wraps the reason in <hc from="…">
+
+    def say(line, code=1):
+        print(line)
+        return code
+
+    if core.agent_calling():  # as inbox.answer refuses a permission request: the person approves, never an agent
+        return say("Not sent: an agent cannot approve a command; the person does it in Home or in the agent's terminal")
+    try:
+        run = runs.load(args.card)
+    except (OSError, ValueError):  # no run.json, or a broken one
+        run = None
+    if not isinstance(run, dict) or not is_ours(run):
+        return say("Not sent: this is not a Full access run")
+    target = approve_of(run, time.time())
+    if target is None:
+        return say("Not sent: the agent has no approval open that Home can answer")
+    if target["ask"]["sha"] != args.expect:  # the page that was tapped drew another command (a page can be minutes old)
+        return say("Not sent: the agent asks for another command now. Look again before you answer")
+    pane = target["address"]["pane"]
+    if not alive(target.get("pid"), target.get("started")):  # as reply: an agent in that pane now would be another one (#465)
+        return say("Not sent: the agent's session is gone")
+    try:
+        mux = multiplexers.get(target["address"]["multiplexer"])
+        if mux.agent(pane) is None:
+            return say("Not sent: the agent's session is gone")
+        if not shown(mux.screen(pane), target["ask"]["text"]):
+            return say("Not sent: the agent's terminal does not show this approval now. Look at the agent's terminal")
+        # ponytail: the dialog can change between the read and the key (a person answers it in the terminal in that
+        # instant); the multiplexers have no "press only if the screen is still this" call.
+        mux.press(pane, "y" if args.allow else "esc")
+    except Exception as error:  # noqa: BLE001 - core.CommandError, or a multiplexer name this engine does not know
+        core.log("track", f"{args.card} approve: {' '.join(str(error).split())}")
+        return say("Delivery could not be confirmed: look at the agent's terminal")
+    if args.allow:
+        return say("Allowed.", 0)
+    reason = one_line(args.message)
+    if not reason:
+        return say("Denied.", 0)
+    for _ in range(10):  # Codex closes the dialog a moment after the key; until then the multiplexer refuses the text
+        try:
+            mux.prompt(pane, reason)
+            return say("Denied. The reason was sent to the agent.", 0)
+        except multiplexers.Blocked:
+            time.sleep(0.5)
+        except Exception as error:  # noqa: BLE001 - as above
+            core.log("track", f"{args.card} approve reason: {' '.join(str(error).split())}")
+            break
+    return say("Denied. The reason was not sent: use Reply")
+
+
 def reply(args):
     """`muster reply <card> --text <text>`: type the human's text into the terminal of the run's agent.
     Prints one line for Home; 0 when it was sent."""
@@ -228,10 +314,7 @@ def reply(args):
         print(line)
         return code
 
-    # one line: a newline pasted into a terminal can submit half a message; no control character (ESC ends a bracketed
-    # paste early, Ctrl-C interrupts the agent)
-    words = ("".join(ch for ch in word if ch >= " " and not "\x7f" <= ch <= "\x9f") for word in (args.text or "").split())
-    text = " ".join(word for word in words if word)
+    text = one_line(args.text)
     if not text:
         return say("Not sent: the message is empty")
     try:

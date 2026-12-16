@@ -22,6 +22,7 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "status": ("status", "main"),
     "track": ("track", "track"),
     "reply": ("track", "reply"),
+    "approve": ("track", "approve"),
     "relay": ("relay", "main"),
     "serve": ("serve", "serve"),
 }
@@ -83,6 +84,13 @@ def setup(parser):
     p = sub.add_parser("reply", help="send the human's text to the agent of a Full access run")
     p.add_argument("card")
     p.add_argument("--text", required=True)
+    p = sub.add_parser("approve", help="answer the approval dialog of a Full access run's Codex agent with one key")
+    p.add_argument("card")
+    p.add_argument("--expect", required=True, help="the id of the command Home drew: the status's approve.id")
+    how = p.add_mutually_exclusive_group(required=True)
+    how.add_argument("--allow", action="store_true")
+    how.add_argument("--deny", action="store_true")
+    p.add_argument("--message", help="with --deny: the reason, sent to the agent as its next message")
     p = sub.add_parser("relay", help="an ACP agent held by a process, its events on a socket")
     relay = p.add_subparsers(dest="relay_command", required=True)
     p = relay.add_parser("run", help="hold one agent and serve its events until it ends")

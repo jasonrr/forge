@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from muster import config, multiplexers, runs, status, track
+from muster import cli, config, core, multiplexers, runs, status, track
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 from tests.test_track import tree  # noqa: F401 - fixture
 from tests.test_track_sessions import hook
@@ -126,3 +126,136 @@ def test_the_tools_own_end_closes_it(card, mux, monkeypatch):
     hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Bash", agent="codex",
          tool_input={"command": "touch x"}, address=ADDRESS)
     assert of(card) is None
+
+
+DIALOG = """
+  Would you like to run the following command?
+
+  Environment: local
+
+  Reason: May I run $ this?
+
+  $ {command}
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with `touch` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel
+"""
+
+
+def tap(card, *flags, expect=None):
+    expect = expect if expect is not None else ((of(card) or {}).get("ask") or {}).get("sha") or "none"
+    return cli.standalone(["approve", card["card"], "--expect", expect, *flags])
+
+
+@pytest.fixture(autouse=True)
+def no_agent(monkeypatch):
+    monkeypatch.delenv("MUSTER_PANE", raising=False)
+    monkeypatch.delenv("MUSTER_RELAY", raising=False)
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+
+
+def test_allow_presses_y(card, mux, monkeypatch, capsys):
+    asks(monkeypatch, card)
+    mux.shown = "old lines\n" + DIALOG.format(command="touch x")
+    assert tap(card, "--allow") == 0
+    assert mux.pressed == [("t1", "y")] and mux.prompts == []
+    assert capsys.readouterr().out.strip() == "Allowed."
+
+
+def test_deny_presses_esc(card, mux, monkeypatch, capsys):
+    asks(monkeypatch, card)
+    mux.shown = DIALOG.format(command="touch x")
+    assert tap(card, "--deny") == 0
+    assert mux.pressed == [("t1", "esc")] and mux.prompts == []
+    assert capsys.readouterr().out.strip() == "Denied."
+
+
+def test_deny_sends_the_reason_once_the_dialog_is_gone(card, mux, monkeypatch, capsys):
+    asks(monkeypatch, card)
+    mux.shown, mux.blocked = DIALOG.format(command="touch x"), 2
+    assert tap(card, "--deny", "--message", "  use\x1b mv\n instead ") == 0
+    assert mux.pressed == [("t1", "esc")] and mux.prompts == [("t1", "use mv instead")]
+    assert capsys.readouterr().out.strip() == "Denied. The reason was sent to the agent."
+
+
+def test_a_reason_that_never_gets_in(card, mux, monkeypatch, capsys):
+    asks(monkeypatch, card)
+    mux.shown, mux.blocked = DIALOG.format(command="touch x"), 99
+    assert tap(card, "--deny", "--message", "no") == 1
+    assert mux.pressed == [("t1", "esc")] and mux.prompts == []
+    assert capsys.readouterr().out.strip() == "Denied. The reason was not sent: use Reply"
+
+
+def test_a_long_command_wraps_on_the_screen(card, mux, monkeypatch):
+    command = "git add docs/a.md docs/b.md && git commit -m 'plan: x' && git push -u origin HEAD"
+    asks(monkeypatch, card, command=command)
+    mux.shown = DIALOG.format(command=command.replace(" && ", " &&\n  "))
+    assert tap(card, "--allow") == 0 and mux.pressed == [("t1", "y")]
+
+
+@pytest.mark.parametrize("screen", [
+    "",                                                        # nothing
+    "› Ask Codex to do anything",                              # the dialog was answered in the terminal
+    DIALOG.format(command="touch x && rm -rf y"),              # another command that starts the same
+    DIALOG.format(command="touch y"),                          # another command
+    DIALOG.format(command="touch x").replace("Yes, proceed (y)", "Yes"),  # not the dialog this code knows
+    DIALOG.format(command="touch x") + DIALOG.format(command="touch y"),  # an older dialog above a newer one
+    DIALOG.format(command="touchx"),                           # white space removed, it would read the same
+])
+def test_the_guard_presses_nothing(screen, card, mux, monkeypatch, capsys):
+    asks(monkeypatch, card)
+    mux.shown = screen
+    assert tap(card, "--allow") == 1 and tap(card, "--deny") == 1
+    assert mux.pressed == []
+    assert capsys.readouterr().out.splitlines() == ["Not sent: the agent's terminal does not show this approval now. Look at the agent's terminal"] * 2
+
+
+def test_a_dollar_inside_the_command(card, mux, monkeypatch):
+    command = "awk '{print $ 1}' a.txt"
+    asks(monkeypatch, card, command=command)
+    mux.shown = DIALOG.format(command=command)
+    assert tap(card, "--allow") == 0 and mux.pressed == [("t1", "y")]
+
+
+def test_a_tap_for_a_command_the_agent_no_longer_asks(card, mux, monkeypatch, capsys):
+    asks(monkeypatch, card, command="touch x")
+    old = of(card)["ask"]["sha"]                      # what a page drawn now would send back
+    asks(monkeypatch, card, command="rm -rf y")       # the agent asks for another command; the page is still open
+    mux.shown = DIALOG.format(command="rm -rf y")     # and the terminal shows that newer dialog
+    assert tap(card, "--allow", expect=old) == 1 and mux.pressed == []
+    assert capsys.readouterr().out.strip() == "Not sent: the agent asks for another command now. Look again before you answer"
+
+
+def test_the_session_is_gone(card, mux, monkeypatch, capsys):
+    asks(monkeypatch, card)
+    mux.shown, mux.alive = DIALOG.format(command="touch x"), False
+    assert tap(card, "--allow") == 1 and mux.pressed == []
+    assert capsys.readouterr().out.strip() == "Not sent: the agent's session is gone"
+
+
+def test_refusals(card, mux, monkeypatch, capsys):
+    assert tap(card, "--allow") == 1
+    assert capsys.readouterr().out.strip() == "Not sent: the agent has no approval open that Home can answer"
+    assert cli.standalone(["approve", "t_nope", "--expect", "x", "--allow"]) == 1
+    assert capsys.readouterr().out.strip() == "Not sent: this is not a Full access run"
+    asks(monkeypatch, card)
+    mux.shown = DIALOG.format(command="touch x")
+    monkeypatch.setenv("MUSTER_RELAY", "abc")
+    assert tap(card, "--allow") == 1 and mux.pressed == []
+    assert capsys.readouterr().out.startswith("Not sent: an agent cannot approve a command")
+    monkeypatch.delenv("MUSTER_RELAY")
+    mux.raises = core.CommandError("boom")
+    assert tap(card, "--allow") == 1
+    assert capsys.readouterr().out.strip() == "Delivery could not be confirmed: look at the agent's terminal"
+
+
+def test_allow_or_deny_is_required(card, mux):
+    with pytest.raises(SystemExit):
+        tap(card)
+    with pytest.raises(SystemExit):
+        tap(card, "--allow", "--deny")
+    with pytest.raises(SystemExit):
+        cli.standalone(["approve", card["card"], "--allow"])   # no --expect
