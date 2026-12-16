@@ -1140,3 +1140,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A pi, omp or Codex session moves into a worktree with `cd`, and its events go on naming its first folder (only Claude's `EnterWorktree` changes the `cwd` an event carries) → `hooks/track.sh` saw the main checkout and made no run, so Home drew the working agent with no engine status and the age of the branch's last commit; a rule that keys on a session's folder must also read the `forge.track` label.
 - A hook that must do nothing without opt-in gained a multiplexer call ahead of the opt-in check → a new early branch in `hooks/track.sh` needs its own `routing: on` check before it asks anything outside the repository.
 - A label that a session sets and must clear is trusted only as far as its agent cannot say where it is → Claude's events carry its real folder, so the label is for pi, omp and Codex only.
+
+## merge-button-only-when-mergeable (PR #677, 2026-12-16)
+
+- A plan's Verify grep for a name the branch added (`^HELD = ` in release.py) also matched a constant of the same name that main already has → a revert check greps for the branch's own name in the one file it was added to, or compares the tree with the merge base.
