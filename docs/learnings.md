@@ -1149,3 +1149,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - An agent cut the suite's output with `tail`, could not see the pass count, and ran the whole suite again → three 9-minute runs where one was enough. Run the suite once into a log file and read the file.
 - Checks that read a module's SEEN skipped under xdist, and CI always ran with `-n auto` → the walk completeness checks ran nowhere but a local serial run. `xdist_group` plus `--dist loadgroup` keeps a module on one worker. A worker does not see `--dist` in its config; it reads it from `workerinput["mainargv"]`.
 - Tests that assign into `config.settings` leaked into the next test on the same worker → a change in test order failed 23 tests. The sandbox fixture now resets every key of `config.DEFAULTS` per test.
+
+## secret-masking (2026-12-16)
+
+- A secret pattern that starts with \b misses a token right after an escape a repr writes (\n, \x0b): the escape ends in a letter, so there is no word break → redact.GITHUB also starts after those escapes.

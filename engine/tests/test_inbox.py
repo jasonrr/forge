@@ -48,6 +48,22 @@ def test_a_question_is_listed_and_answered_by_choice(home, capsys):
     assert req["status"] == "answered" and req["answer"] == {"Which db?": "sqlite"}
 
 
+def test_a_secret_in_a_question_is_masked_where_it_is_listed_and_its_shown_label_answers(home, capsys):
+    """#560: a Sandboxed run's question keeps its raw text, and status --json and decisions list show it masked."""
+    token = "ghp_" + "A1b2C3d4" * 5
+    q = {"text": f"Use {token}?", "header": "Token", "multi": False,
+         "options": [{"label": f"yes {token}", "description": f"sends {token}"}, {"label": "no", "description": ""}]}
+    rid = decisions.create("question", "t_1", questions=[q], choices=[[f"yes {token}", "no"]], alive=time.time())["id"]
+    for argv in (("decisions", "list", "--json"), ("status", "--json")):
+        out = run(capsys, *argv)[1]
+        assert token not in out and "[redacted]" in out, argv
+    listed = json.loads(run(capsys, "decisions", "list", "--json")[1])["requests"][0]
+    assert listed["questions"][0]["text"] == "Use [redacted]?" and listed["choices"] == [["yes [redacted]", "no"]]
+    assert listed["questions"][0]["options"][1] == {"label": "no", "description": ""}
+    assert run(capsys, "decisions", "answer", rid, "--choice", "yes [redacted]")[0] == 0
+    assert decisions.load(rid)["answer"] == {f"Use {token}?": f"yes {token}"}  # the agent gets its own choice back
+
+
 def test_free_text_answers_the_only_question(home, capsys):
     rid = question()["id"]
     assert run(capsys, "decisions", "answer", rid, "--text=-- use duckdb")[0] == 0

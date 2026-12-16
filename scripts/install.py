@@ -392,8 +392,12 @@ def installed(m, agent):
     return bool(m.which(agent))
 
 
+OMP_SIGNED_IN_SQL = "select count(*) from auth_credentials where disabled_cause is null"
+
+
 def signed_in(m, agent):
-    """Whether the agent is signed in. omp's export holds every credential: only a bool is kept."""
+    """Whether the agent is signed in. omp: a count of the enabled rows of its credential store (sqlite), never
+    `omp auth export`, which prints every credential."""
     if agent == "claude":
         code, out = m.run(["claude", "auth", "status"])
         answer = parsed(out)
@@ -402,11 +406,9 @@ def signed_in(m, agent):
         return m.run(["codex", "login", "status"])[0] == 0
     if agent == "omp":
         if "omp-signed-in" not in m.memo:
-            code, text = m.run(["omp", "auth", "export"])
-            try:  # stderr follows the JSON in text: read only the leading value
-                m.memo["omp-signed-in"] = code == 0 and len(JSON.raw_decode(text.lstrip())[0]["credentials"]) > 0
-            except (TypeError, ValueError, KeyError):
-                m.memo["omp-signed-in"] = False
+            store = Path(m.env("PI_CODING_AGENT_DIR") or m.home / ".omp/agent") / "agent.db"
+            code, text = m.run(["sqlite3", "-readonly", str(store), OMP_SIGNED_IN_SQL])
+            m.memo["omp-signed-in"] = code == 0 and text.strip().isdigit() and int(text.strip()) > 0
         return m.memo["omp-signed-in"]
     answer = parsed(m.read(m.home / ".pi/agent/auth.json"))
     return isinstance(answer, dict) and bool(answer)

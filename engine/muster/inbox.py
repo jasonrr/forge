@@ -38,12 +38,21 @@ def requests():
             continue
         choices, shown = r.get("choices") or [], decisions.advised(r)
         out.append({"id": r["id"], "kind": r["kind"], "run_card": r["run_card"], "run": r.get("run"),
-                    "questions": [shown["questions"][n] for n in keep],
-                    "choices": [choices[n] for n in keep] if r.get("questions") else choices,
+                    "questions": [masked(shown["questions"][n]) for n in keep],
+                    "choices": [[core.display(c) for c in choices[n]] for n in keep] if r.get("questions") else choices,
                     "actions": r.get("actions"), "recommended": shown.get("recommended"), "card": r.get("card"),
                     "tool": r.get("tool"), "checks": decisions.checks_of(r), "release": r.get("release"),
                     **({"with": "the run's orchestrator"} if r.get("holder") else {})})
     return out
+
+
+def masked(q):
+    """A question as a person is shown it: its text and each option through core.display (secrets hidden), as the chat
+    channels showed them. The request keeps the raw text; decisions.shape maps a shown label back to its choice."""
+    return {**q, "text": core.display(q["text"]),
+            "options": [{**o, "label": core.display(o["label"]),
+                         **({"description": core.display(o["description"])} if o.get("description") else {})}
+                        for o in q.get("options") or []]}
 
 
 def reviewed_run(card):

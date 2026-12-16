@@ -335,39 +335,43 @@ def installer_broken_download_runs_nothing():
     assert calls_of(m, "hand") == [], m.calls
 
 
-def omp_machine(output):
-    """A Fake with omp on the PATH whose auth export prints output."""
-    return Fake(bins=("omp",), runs={("omp", "auth", "export"): (0, output)})
+def omp_machine(output, code=0):
+    """A Fake with omp on the PATH whose credential store count prints output."""
+    return Fake(bins=("omp",), runs={("sqlite3", "-readonly"): (code, output)})
 
 
-SECRET = json.dumps({"credentials": [{"provider": "anthropic", "key": "SECRET-TOKEN"}]})
+STORE = ("sqlite3", "-readonly", "/h/.omp/agent/agent.db", install.OMP_SIGNED_IN_SQL)
 
 
 @test
 def omp_signin_check():
-    assert find("omp-signin").check(omp_machine(SECRET), {}) == ("done", "omp, signed in")
-    assert find("omp-signin").check(omp_machine('{"credentials": []}'), {})[0] == "missing"
-    assert find("omp-signin").check(omp_machine("not json"), {})[0] == "missing"
-    assert find("omp-signin").check(omp_machine(SECRET + "\nwarning: a notice on stderr"), {})[0] == "done"
-    m = omp_machine(SECRET)
+    assert find("omp-signin").check(omp_machine("2\n"), {}) == ("done", "omp, signed in")
+    assert find("omp-signin").check(omp_machine("0\n"), {})[0] == "missing"
+    assert find("omp-signin").check(omp_machine("Error: no such table: auth_credentials", 1), {})[0] == "missing"
+    assert find("omp-signin").check(omp_machine("not a number"), {})[0] == "missing"
+    m = omp_machine("1\n")
     for _ in range(3):
         find("omp-signin").check(m, {})
-    assert calls_of(m, "run", "omp", "auth", "export") == [("omp", "auth", "export")], m.calls
+    assert calls_of(m, "run", "sqlite3") == [STORE], m.calls
+    m = omp_machine("1\n")
+    m.environ["PI_CODING_AGENT_DIR"] = "/elsewhere/agent"
+    find("omp-signin").check(m, {})
+    assert calls_of(m, "run", "sqlite3")[0][2] == "/elsewhere/agent/agent.db", m.calls
 
 
 @test
-def omp_secret_never_printed():
-    m = omp_machine(SECRET)
+def omp_signin_never_exports():
+    m = omp_machine("1\n")
     m.bins.add("herdr")
     ask = Script(["omp"], ["herdr"], False, False, True)
-    _, out = printed(lambda: install.main([], ask, m))
-    assert "SECRET-TOKEN" not in out, out
-    assert calls_of(m, "run", "omp", "auth", "export") == [("omp", "auth", "export")], m.calls
+    printed(lambda: install.main([], ask, m))
+    assert calls_of(m, "run", "omp", "auth") == [], m.calls
+    assert calls_of(m, "run", "sqlite3") == [STORE], m.calls
 
 
 @test
 def agent_labels_say_signed_in():
-    m = omp_machine(SECRET)
+    m = omp_machine("1\n")
     labels = dict(install.agent_labels(m))
     assert labels["omp"] == "omp   installed, signed in", labels
     assert labels["claude"] == "Claude Code   not installed", labels
@@ -763,9 +767,8 @@ SCRIPTS = {
     "https://terminal-browser.sh/install": (("terminal-browser",), {}),
 }
 CLAUDE_FORGE = "  ❯ forge@forge\n    Version: e83191e6aaaa\n\n"
-OMP_SIGNED_IN = '{"credentials": [{"provider": "x"}]}'
 SIGNED_IN = {("gh", "auth", "status"): (0, ""), ("claude", "auth", "status"): (0, ""),
-             ("codex", "login", "status"): (0, ""), ("omp", "auth", "export"): (0, OMP_SIGNED_IN)}
+             ("codex", "login", "status"): (0, ""), ("sqlite3", "-readonly"): (0, "1\n")}
 PI_AUTH, PI_SETTINGS = "/h/.pi/agent/auth.json", "/h/.pi/agent/settings.json"
 PI_PLUGIN = '{"packages": ["git:github.com/jasonrr/forge"]}'
 MODS = {"/h/.config/herdr-app/mods/" + mod: "/repo/herdr/mods/" + mod for mod in ("forge", "forge-show")}
@@ -835,7 +838,7 @@ def effects_for(fake, multiplexer, agent):
         ("gh", "auth", "login"): signed(("gh", "auth", "status")),
         ("claude", "auth", "login"): signed(("claude", "auth", "status")),
         ("codex", "login"): signed(("codex", "login", "status")),
-        ("omp", "login"): signed(("omp", "auth", "export")),
+        ("omp", "login"): signed(("sqlite3", "-readonly")),
         ("pi", "auth", "login"): sets(files={PI_AUTH: '{"x": {}}'}),
         ("claude", "plugin", "install"): claude_forge,
         ("claude", "plugin", "update"): claude_forge,

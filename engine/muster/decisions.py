@@ -182,6 +182,8 @@ def shape(req, n, value):
             labels = [str(v) for v in json.loads(value)]
         except ValueError:
             pass
+    shown = [core.display(c) for c in choices]  # what inbox.requests listed (masked): the raw choice at the same index
+    labels = [label if label in choices or label not in shown else choices[shown.index(label)] for label in labels]
     if not all(label in choices for label in labels):
         return value, None
     chosen = [choices.index(label) for label in labels]

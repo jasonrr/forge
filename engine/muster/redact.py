@@ -10,7 +10,9 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
-GITHUB = re.compile(r"\b(?:gh[pousr]_\w+|github_pat_\w+)")  # any length: gitleaks wants the exact one
+# Any length: gitleaks wants the exact one. After a word break, or right after an escape a repr writes (`\n`, `\x0b`),
+# whose last letter touches the token, so \b alone does not see it start.
+GITHUB = re.compile(r"(?:\b|(?<=\\[nrt])|(?<=\\x[0-9a-f]{2}))(?:gh[pousr]_\w+|github_pat_\w+)")
 OWN = (
     GITHUB,
     # scheme://user:password@host. Digits and then `?` or `#` are a port, so the host ends there
