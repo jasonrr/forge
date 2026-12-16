@@ -1117,7 +1117,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A script that computes a repository root must strip `/.git` from the common git folder, as `herdr/mods/forge/load.js` does, not take its `dirname` → else a bare repository's worktree names a folder web Home does not know.
 ## web-home-save-race (PR #650, 2026-12-15)
 
-- A fixed temp-file name beside a document (to make a crash leftover reusable) is a predictable name: another server, another path spelling or an agent can share it, put a link or pipe there, and turn a save into a false Saved, a write elsewhere or a hang → give each save its own name, create it only when new (`wx`), and clean up leftovers by a dead pid.
+- A fixed temp-file name beside a document lets concurrent saves share a path or reuse a link or pipe → give every save a private random directory and create its proposed file exclusively. A PID can name different processes in different namespaces, so it cannot establish who owns a leftover.
+- Atomic exchange publishes the bytes at the staged path without comparing the target first. Keep every displaced inode at a recovery path and inspect it for a concurrent change. A writer with an old open descriptor can still edit that inode after the exchange.
 
 ## web-home-native-gaps (PR #659, 2026-12-15)
 
