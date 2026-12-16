@@ -41,3 +41,4 @@ Approved by the human on 2026-12-16, including the shown rows and timing choices
 - T1 commit 830ede09 — deviation: none — not fixed: none
 - T2 commit 7d9e75d4 — deviation: none — not fixed: none
 - T3 commit 899bc6e3 — deviation: updated downstream output assertions for literal check names and the T1 stuck status words — not fixed: none
+- T4 commit 45f421d1 — deviation: none — not fixed: none
