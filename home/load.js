@@ -341,7 +341,7 @@ export function createLoader(A) {
       if (lg.ok) out.log = lg.out.split("\n").filter(Boolean).map((l) => { const [hash, when, ...s] = l.split("\t"); return { hash, when, subject: s.join("\t") }; });
       return out;
     },
-    // --- engine actions: actions.js (answer, reply, approve, archive, retry, pause, step). unread and moved are their checks. ---
+    // --- engine actions: actions.js (answer, reply, approve, archive, activated, retry, pause, step). unread and moved are their checks. ---
     ...engineActions(A),
     // Why an action must run nothing after that read of the engine, or null. read: what loadMuster gave. A run can own a worktree since the last read, so a
     // failed read stops the action: the last good data may not show that run. No engine on the machine is no failure.

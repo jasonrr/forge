@@ -224,7 +224,7 @@ export function runs(status, backend) {
   const problems = list(status.problems).filter((p) => p && str(p.card) && str(p.text)).map((p) => ({ backend, card: p.card, kind: str(p.kind), text: p.text, at: Number(p.at) || 0 }));
   for (const b of list(status.blocked)) {
     if (!str(b?.card) || !str(b.reason) || rs.some((r) => r.card === b.card) || problems.some((p) => p.card === b.card) || qs.some((q) => q.id === b.card)) continue;
-    problems.push({ backend, card: b.card, kind: str(b.block_kind), text: b.reason, title: str(b.title), at: 0 });
+    problems.push({ backend, card: b.card, kind: str(b.block_kind), text: b.reason, title: str(b.title), at: 0, run: b.card.endsWith(":activation") ? str(b.run_card) : null }); // run: the run of an activation row (engine/muster/inbox.py), which Done records; null for every other row
   }
   return { ok: true, runs: rs, requests: qs, needed, problems };
 }
@@ -260,6 +260,10 @@ export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
 export const archivable = (r, requests = []) => !!r && (!!r.blocked || r.runState === "ended-session") && requests.length === 0
   && (!r.release || ["live", "released", "rolled-back", "held", "unreleased"].includes(r.release.state));
 export const archiveArgv = (r) => ["archive", r.card];
+// Done on an Activate row: the person says the merged change is active, and Home checked nothing. So it is always --unverified, and the
+// evidence (read from stdin) says so. A checked activation is the coordinator's: muster activated with the live check's output.
+export const activatedArgv = (p) => ["activated", p.run, "--evidence", "/dev/stdin", "--unverified"];
+export const ACTIVATED = { label: "Done", evidence: "The human marked this done in Home. It was not checked.", confirm: "Mark this change as done? Home records that you reported it active and that nobody checked it. The row leaves Home.", refused: "That row is gone, or it is not an activation. Nothing ran.", failed: "Done failed" };
 // A run Home may try again: one whose launch failed (the engine's state launch-failed, whose own words are "recover it or archive it"), with no open request.
 // No other blocked state: muster recover means other things there (docs/decisions/2026-12-15-home-retry-failed-launch.md).
 export const retryable = (r, requests = []) => covered(r) && r.runState === "launch-failed" && requests.length === 0;
@@ -430,12 +434,12 @@ const rowStep = (lane, it) => {
 // What a row of Home offers, as data: every surface maps it to its own tap and draws nothing for what it cannot do. lane: its lane (only its key is read).
 // row: a row of homeLanes. here: the repository Home shows, or null. Gives { ask, step, remove, archive, retry }:
 // ask: "answer" (the row has open requests), "approve" (none, and its run's Codex agent shows an approval dialog a key can answer), "reply" (none, and its run takes a Reply) or null. step: see rowStep and STEP_KINDS; a backlog row has an issue
-// and no item. remove: a second step, "Remove worktree", for an empty track whose step is an agent step (isEmpty), else null. archive: whether Archive is offered (archivable). retry: whether Try again is offered (retryable). ask and step are two fields because web Home shows a track's step beside a Reply.
+// and no item. remove: a second step, "Remove worktree", for an empty track whose step is an agent step (isEmpty), else null. archive: whether Archive is offered (archivable). retry: whether Try again is offered (retryable). activated: whether Done is offered (an Activate row). ask and step are two fields because web Home shows a track's step beside a Reply.
 export function rowAction(lane, row, here = null) {
   const it = row.item ?? null;
-  if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, remove: null, archive: false, retry: false };
+  if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, remove: null, archive: false, retry: false, activated: false };
   const step = rowStep(lane, it);
-  return { ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step, remove: step?.kind === "agent" && isEmpty(it) ? removeStep(it) : null, archive: archivable(it.run, it.requests ?? []), retry: retryable(it.run, it.requests ?? []) };
+  return { ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step, remove: step?.kind === "agent" && isEmpty(it) ? removeStep(it) : null, archive: archivable(it.run, it.requests ?? []), retry: retryable(it.run, it.requests ?? []), activated: !!it.problem?.run };
 }
 // --- what each screen shows, in order ---
 // gh's statusCheckRollup as counts, or null for no list or an empty one. An entry is a CheckRun {status, conclusion} or a status context {state}.

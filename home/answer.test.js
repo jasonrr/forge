@@ -99,6 +99,25 @@ test("an empty note runs nothing", async () => {
   assert.ok((await app(rq())).body.includes("Type a note first."));
 });
 
+test("Done on an Activate row: confirmed first, then muster activated --unverified with the run's id", async () => {
+  const { f, app } = setup();
+  const e = f.store.get("forge.muster.");
+  e.files.problems = [{ backend: "files", card: "t_m:activation", kind: "needs_input", text: "Merged; activation not verified.", title: "Activate · x (PR #1)", at: 0, run: "t_m" },
+    { backend: "files", card: "start", kind: null, text: "failed", title: "START FAILED", at: 0, run: null }];
+  const b = (await app(rq())).body;
+  assert.equal(b.split('action="/activated"').length - 1, 1); // the other problem row has no button
+  const r = await app(POST("/activated", "card=t_m:activation"));
+  assert.equal(r.status, 200);
+  assert.ok(r.body.includes("Mark this change as done?"));
+  assert.equal(musters(f).length, 0);
+  await app(POST("/activated", "card=t_m:activation&confirmed=1"));
+  const calls = musters(f);
+  assert.deepEqual(calls.map((c) => c.args), [["activated", "t_m", "--evidence", "/dev/stdin", "--unverified"]]);
+  assert.match(calls[0].opts.input, /not checked/);
+  for (const card of ["start", "nope"]) await app(POST("/activated", `card=${card}&confirmed=1`));
+  assert.equal(musters(f).length, 1);
+});
+
 test("Archive: only the blocked run without a request, confirmed first", async () => {
   const { f, app } = setup();
   const b = (await app(rq())).body;

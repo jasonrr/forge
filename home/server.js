@@ -9,7 +9,7 @@ import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
 import { esc, link, post, agentMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
-import { archivable, retryable, RETRY, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+import { archivable, retryable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
@@ -117,7 +117,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const o = rowAction(lane, row, here), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
     const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, { ...a.fields, ...extra }, a.label, o.step?.kind === "remove" ? "nokey" : "", null, a.post === "/next" ? pick() : "");
     const r = removeAct(a, o), remove = r ? post(r.post, { ...r.fields, ...extra }, r.label, "nokey", null, pick()) : ""; // nokey: Enter never presses it (home.js); pick(): the same agent menu as the step's form
-    return step + remove + (o.retry ? post("/retry", f, RETRY.label) : "") + (o.archive ? post("/archive", f, "Archive") : "");
+    return step + remove + (o.retry ? post("/retry", f, RETRY.label) : "") + (o.archive ? post("/archive", f, "Archive") : "") + (o.activated ? post("/activated", { ...f, card: row.item.problem.card }, ACTIVATED.label, "nokey") : ""); // nokey: Enter never ends an Activate row
   };
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
   const trackOf = (here, path) => {
@@ -380,6 +380,16 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (!row) return gone("That run cannot be archived now.");
       if (form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: "Archive this run? It leaves Home. Cleanup removes its worktree once no pull request from it is open (unmerged work is kept as a bundle first).", action: "/archive", fields: { card: row.run.card, repo: form.get("repo") ?? "", ...place, confirmed: "1" }, label: "Archive", back: home.headers.location }) };
       const r = await core.archive(row.run.card, { on: null, call });
+      if (r.refused) return gone(r.refused);
+      if (r.done.bad) said = r.done;
+      return home;
+    }, gone);
+    // Done on an Activate row: asks first, no release code (it moves no branch). The row is found again in the server's own rows.
+    if (method === "POST" && path === "/activated") return act(async () => {
+      const row = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows).find((r) => r.item?.problem?.run && r.item.problem.card === form.get("card"));
+      if (!row) return gone(ACTIVATED.refused);
+      if (form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: ACTIVATED.confirm, action: "/activated", fields: { card: row.item.problem.card, repo: form.get("repo") ?? "", ...place, confirmed: "1" }, label: ACTIVATED.label, back: home.headers.location }) };
+      const r = await core.activated(row.item.problem.card, { on: null, call });
       if (r.refused) return gone(r.refused);
       if (r.done.bad) said = r.done;
       return home;
