@@ -1120,8 +1120,8 @@ test("retryable: only a run whose launch failed, with nothing asked; the argv na
   assert.equal(retryable(r("launch-failed"), [{ id: "r1" }]), false); // an open request keeps its run: it has Answer
   assert.equal(retryable({ card: "t_1", state: "launch-failed", blocked: "x" }), false); // a record with no run_state: the engine's state table does not cover it
   assert.equal(retryable(null), false);
-  assert.deepEqual(retryArgv({ card: "t_1" }), ["recover", "t_1"]);
-  assert.deepEqual(RETRY, { label: "Try again", tip: "Start this run's launch again", done: "The run started again.", refused: "That launch cannot be tried again now.", running: "That launch is being tried again now. Wait for it.", failed: "Try again failed" });
+  assert.deepEqual(retryArgv({ card: "t_1" }), ["recover", "t_1", "--background"]);
+  assert.deepEqual(RETRY, { label: "Try again", tip: "Start this run's launch again", done: "The launch is being tried again. Home will show its outcome.", refused: "That launch cannot be tried again now.", running: "That launch is being tried again now. Wait for it.", failed: "Try again failed" });
 });
 
 test("labelNames: every label of an issue, in its own order", () => {

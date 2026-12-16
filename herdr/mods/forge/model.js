@@ -257,9 +257,9 @@ export const archiveArgv = (r) => ["archive", r.card];
 // A run Home may try again: one whose launch failed (the engine's state launch-failed, whose own words are "recover it or archive it"), with no open request.
 // No other blocked state: muster recover means other things there (docs/decisions/2026-12-15-home-retry-failed-launch.md).
 export const retryable = (r, requests = []) => covered(r) && r.runState === "launch-failed" && requests.length === 0;
-export const retryArgv = (r) => ["recover", r.card];
+export const retryArgv = (r) => ["recover", r.card, "--background"];
 // The words of Try again, for both Homes.
-export const RETRY = { label: "Try again", tip: "Start this run's launch again", done: "The run started again.", refused: "That launch cannot be tried again now.", running: "That launch is being tried again now. Wait for it.", failed: "Try again failed" };
+export const RETRY = { label: "Try again", tip: "Start this run's launch again", done: "The launch is being tried again. Home will show its outcome.", refused: "That launch cannot be tried again now.", running: "That launch is being tried again now. Wait for it.", failed: "Try again failed" };
 // The arguments of a Reply (engine/muster/track.py reply): the human's text, typed into the terminal of a Full access run's agent.
 // `=` keeps a text that starts with "-". Returns { argv } or { error }: the words the row shows.
 export const replyArgv = (run, text) => (String(text ?? "").trim() ? { argv: ["reply", run.card, `--text=${String(text).trim()}`] } : { error: "Type a message first." });

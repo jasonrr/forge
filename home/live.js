@@ -2,7 +2,8 @@
 const tag = document.querySelector("meta[name=forge-events]");
 if (tag && typeof EventSource !== "undefined") {
   const es = new EventSource(tag.content), newdata = document.getElementById("newdata");
-  es.addEventListener("open", () => { document.documentElement.dataset.live = "1"; }); // the 60 s reload stops
+  let opened = false;
+  es.addEventListener("open", () => { document.documentElement.dataset.live = "1"; if (opened) swap(); opened = true; }); // the 60 s reload stops
   es.addEventListener("error", () => { if (es.readyState === 2) delete document.documentElement.dataset.live; }); // closed for good: the reload runs again; else the browser connects again by itself
   // A field being typed in is never lost to a swap.
   // an agent picked on a row is lost to a swap, as typed text is; home.js has its own busy for the keys, which counts an open menu but not a pick

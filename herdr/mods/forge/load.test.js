@@ -569,8 +569,8 @@ test("archive: a read of the engine, only a run that archivable allows, then the
 test("retry: a read of the engine, only a run whose launch failed, then muster recover and one more read", async () => {
   const failed = { card: "t_1", state: "ended", runState: "launch-failed", blocked: "The coding agent did not start" };
   let e = engineOf([], [failed]);
-  assert.deepEqual(await e.L.retry("t_1", e.o), { done: { text: "The run started again.", bad: false } });
-  assert.deepEqual(e.sent(), [["recover", "t_1"]]); assert.deepEqual(e.f.calls.find((c) => c.cmd === "muster").opts, { on: null, timeout: 600000 }); assert.equal(e.reads(), 2);
+  assert.deepEqual(await e.L.retry("t_1", e.o), { done: { text: "The launch is being tried again. Home will show its outcome.", bad: false } });
+  assert.deepEqual(e.sent(), [["recover", "t_1", "--background"]]); assert.deepEqual(e.f.calls.find((c) => c.cmd === "muster").opts, { on: null, timeout: 30000 }); assert.equal(e.reads(), 2);
   assert.deepEqual(await e.L.retry("t_9", e.o), { refused: "That launch cannot be tried again now." });
   e = engineOf([{ id: "q1", kind: "question", run_card: "t_1", questions: [], choices: [] }], [failed]);
   assert.deepEqual(await e.L.retry("t_1", e.o), { refused: "That launch cannot be tried again now." }); assert.deepEqual(e.sent(), []); // an open request keeps its run

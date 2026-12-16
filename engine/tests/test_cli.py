@@ -24,6 +24,7 @@ def parse(argv):
         ["tick", "--dry-run"],
         ["release-code", "check"],
         ["recover", "c1", "--adopt"],
+        ["recover", "c1", "--background"],
         ["hook", "notification"],
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--brief", "b"],
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--plan", "p"],

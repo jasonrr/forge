@@ -1181,3 +1181,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A successful save followed by newer typing kept the pre-save merge base → the next save conflicted with the person's own already-saved edit; the submitted text is the common ancestor for pending typing and any clean merge of the submission.
 - A track disappearing took the redirect path before the edit refusal renderer → a no-script save discarded the text; retain it in a recovery page even when no trusted track row exists.
 - An early return for concurrent publication ran before the merge-conflict branch → it preserved the bytes but hid unresolved markers; report both the conflict and the concurrent change.
+
+## home-reconnect-retry (PR #688, 2026-12-16)
+
+- Detaching recovery releases Home's tap guard while the run still says launch-failed → retain the engine's existing locks in the worker before acknowledging it, and never reacquire the inherited tick lock through intake.recover.
