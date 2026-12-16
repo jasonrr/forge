@@ -638,8 +638,11 @@ def given(warned, key, dry, make):
 
 
 def live(run_card):
-    """Whether the run goes on or waits for a person (states.standing): cleanup never offers it for removal."""
-    return bool(run_card) and states.standing(run_card) in ("active", "blocked")
+    """Whether the run goes on or waits for a person (states.standing): cleanup never offers it for removal. A run that
+    revises after a send-back stands ended, but its agent still works: stored "revising", or "asking" during a
+    revision (#559). With its pull request closed, nothing else stops the question."""
+    return bool(run_card) and (states.standing(run_card) in ("active", "blocked")
+                               or states.name_of(run_card) in ("revising", "asking"))
 
 
 def answered(rid):

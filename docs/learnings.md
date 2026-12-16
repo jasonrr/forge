@@ -1131,3 +1131,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - An engine command that ends a run (`muster archive` on a Full access run) is no way out until a surface offers it → when a state has the human as its actor, check that Home gives that row a button that ends it.
 - muster: a mark set from one answer of the multiplexer (`gone`) that only an agent's event can take back sticks for an agent that sends no events (one that waits at its prompt) → when a check moves from "once, after quiet" to "at once", make it follow the answer both ways at each sweep.
 - muster: "an agent answers in the pane" is not "this session's agent answers": a later agent in the same pane took an ended session's mark back, and a Reply could reach it → a check that brings a session back must also see the session's own process (`alive(pid, started)`), and a session with no known process keeps its mark.
+
+## muster: revising stands ended (2026-12-16)
+
+- `states.standing` reads a run that revises after a send-back (stored `revising`, or `asking` with a revision due) as `ended` → a check that keys only on `active`/`blocked` treats a working agent as finished; `cleanup.live` also reads the stored name (#559).
