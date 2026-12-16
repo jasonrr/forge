@@ -3,6 +3,7 @@
 import json
 import re
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -1290,11 +1291,51 @@ def test_the_checks_reading_is_written_atomically(world, monkeypatch):
 
 def test_obsolete_reads_passed_and_running(world, monkeypatch):
     req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
-    for rollup, result in (([{**FAILED[0], "conclusion": "SUCCESS"}], "passed"),
-                           ([{**FAILED[0], "status": "IN_PROGRESS", "conclusion": ""}], "running")):
+    for offset, rollup, result in ((0, [{**FAILED[0], "conclusion": "SUCCESS"}], "passed"),
+                                   (180, [{**FAILED[0], "status": "IN_PROGRESS", "conclusion": ""}], "running")):
+        monkeypatch.setattr(time, "time", lambda: 1_000_000 + offset)
         monkeypatch.setattr(decisions, "view", checks_view(rollup))
         assert decisions.obsolete(req) is None
         assert decisions.checks_of(req)["result"] == result
+
+
+@pytest.mark.parametrize("verdict, result, interval", [("wait", "running", 60), ("no", "failed", 600)])
+@pytest.mark.parametrize("first, metadata_fails", [("status", False), ("inbox", False), ("inbox", True)])
+def test_failed_check_reads_use_the_same_cooldown_in_status_and_inbox(
+    world, monkeypatch, verdict, result, interval, first, metadata_fails
+):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    now = 1_000_000
+    path = decisions.checks_path(req)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    core.save_json(path, {"head": HEAD, "result": result, "verdict": verdict, "at": now - interval, "tried": now - interval})
+    calls = []
+
+    def view(url, fields, env=None, timeout=None):
+        calls.append(fields)
+        if metadata_fails or "statusCheckRollup" in fields:
+            raise core.CommandError("gh: unreadable")
+        return dict(world.pr)
+
+    monkeypatch.setattr(decisions, "view", view)
+    monkeypatch.setattr(time, "time", lambda: now)
+    if first == "status":
+        assert decisions.read_checks(req, now)[1]
+    else:
+        assert decisions.obsolete(req) is None
+    assert decisions.checks_file(req)["tried"] == now
+    assert decisions.checks_of(req) == {"head": HEAD, "result": result, "at": now - interval}
+
+    now += 179
+    assert not decisions.read_checks(req, now)[1]
+    assert decisions.obsolete(req) is None
+    assert sum("statusCheckRollup" in fields for fields in calls) == 1
+    assert calls[-1] == decisions.PR_FIELDS
+
+    now += 1
+    assert decisions.read_checks(req, now)[1]
+    assert sum("statusCheckRollup" in fields for fields in calls) == 2
 
 
 def test_read_checks_reads_only_when_the_reading_is_missing_or_old(world, monkeypatch):
@@ -1331,6 +1372,27 @@ def test_read_checks_with_no_check_fields_saves_no_result(world, monkeypatch):
     req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
     monkeypatch.setattr(decisions, "view", lambda *a, **k: {})
     assert decisions.read_checks(req)[0] is None
+
+
+@pytest.mark.parametrize("head", [HEAD, "b" * 40])
+@pytest.mark.parametrize("read_ok", [True, False])
+def test_a_late_failed_read_keeps_a_newer_check_attempt(world, monkeypatch, head, read_ok):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    path = decisions.checks_path(req)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    now = 1_000_000
+    newer = {"head": head, "tried": now + 1}
+    if read_ok:
+        newer.update(at=now + 1, result="passed")
+
+    def view(*args):
+        core.save_json(path, newer)
+        raise core.CommandError("gh: unreadable")
+
+    monkeypatch.setattr(decisions, "view", view)
+    assert decisions.read_checks(req, now)[1]
+    assert decisions.checks_file(req) == newer
 
 
 def test_read_checks_does_not_ask_when_the_switch_is_off(world, monkeypatch):

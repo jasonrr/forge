@@ -26,12 +26,15 @@ class Gh:
                    "autoMergeRequest": None, "mergeCommit": None,
                    "statusCheckRollup": [{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}]}
         self.merges = []
+        self.views = []
 
     def __call__(self, argv, env=None, **kw):
         if argv[:3] == ["gh", "pr", "list"]:
             return json.dumps([self.pr])
         if argv[:3] == ["gh", "pr", "view"]:
-            return json.dumps({k: self.pr[k] for k in argv[argv.index("--json") + 1].split(",")})
+            fields = argv[argv.index("--json") + 1].split(",")
+            self.views.append(fields)
+            return json.dumps({k: self.pr[k] for k in fields})
         if argv[:3] == ["gh", "pr", "merge"]:
             self.merges.append(argv)
             self.pr.update(state="MERGED", mergeCommit={"oid": "c" * 40})
@@ -72,23 +75,25 @@ def test_the_sweep_keeps_the_reading_of_the_open_merge_request(gh):
 
     assert saved() == ("no", "DIRTY", False)
     gh.pr.update(mergeStateStatus="CLEAN", statusCheckRollup=RUNNING)
-    sweep(NOW + 30)  # any reading is kept CHECKS_SOON at least
+    sweep(NOW + 599)
     assert saved() == ("no", "DIRTY", False)
-    sweep(NOW + 200)
+    sweep(NOW + 600)
     assert saved() == ("wait", "CLEAN", True)
     gh.pr.update(statusCheckRollup=PASSED)
-    sweep(NOW + 230)  # 30 s after a waiting reading: kept
+    sweep(NOW + 659)
     assert saved()[0] == "wait"
-    sweep(NOW + 265)  # 65 s after it: read again (CHECKS_SOON)
+    sweep(NOW + 660)
     assert saved() == ("green", "CLEAN", False)
 
 
-def test_a_refused_merge_state_is_read_again_soon_though_the_verdict_was_green(gh):
+def test_a_refused_merge_state_is_read_again_after_backoff_though_the_verdict_was_green(gh):
     sweep()
     (req,) = builds()
     core.save_json(decisions.checks_path(req), {**decisions.checks_file(req), "verdict": "green", "state": "BLOCKED", "at": NOW, "tried": NOW})
     gh.pr.update(mergeStateStatus="CLEAN")
-    sweep(NOW + 65)
+    sweep(NOW + 599)
+    assert decisions.checks_file(req)["state"] == "BLOCKED"
+    sweep(NOW + 600)
     assert decisions.checks_file(req)["state"] == "CLEAN"
 
 
@@ -121,6 +126,7 @@ def test_a_working_session_makes_no_request(gh):
 
 
 def test_a_moved_head_supersedes_without_a_review_request(gh, monkeypatch):
+    gh.pr.update(mergeStateStatus="DIRTY")
     sweep()
     (old,) = builds()
 
@@ -130,8 +136,11 @@ def test_a_moved_head_supersedes_without_a_review_request(gh, monkeypatch):
     monkeypatch.setattr(decisions, "review_card", no_review)
     gh.pr["headRefOid"] = "h2"
     assert "stale" in decisions.obsolete(old)
-    sweep(NOW + 1000)
+    gh.pr.update(mergeStateStatus="CLEAN")
+    sweep(NOW + 1)
     assert {r["head"]: r["status"] for r in builds()} == {"h1": "stale", "h2": "open"}
+    new = next(r for r in builds() if r["head"] == "h2")
+    assert decisions.checks_of(new) == {"head": "h2", "result": "passed", "at": NOW + 1}
 
 
 def test_a_merged_pull_request_ends_the_request(gh):
@@ -431,6 +440,44 @@ def test_a_record_with_no_made_time_keeps_reading_any_merged_pull_request(gh):
 
 
 FAILED = [{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "FAILURE"}]
+
+
+@pytest.mark.parametrize("state, rollup, interval", [
+    ("CLEAN", FAILED + RUNNING, 600),
+    ("DIRTY", RUNNING, 600),
+    ("BEHIND", PASSED, 600),
+    ("BLOCKED", PASSED, 600),
+    ("UNSTABLE", PASSED, 600),
+    ("CLEAN", RUNNING, 60),
+    ("BLOCKED", RUNNING, 60),
+    ("UNKNOWN", PASSED, 60),
+    ("CLEAN", PASSED, 180),
+])
+def test_track_and_inbox_sweeps_share_the_check_cadence(gh, monkeypatch, state, rollup, interval):
+    gh.pr.update(mergeStateStatus=state, statusCheckRollup=rollup)
+
+    def both(now, first=sweep):
+        monkeypatch.setattr(time, "time", lambda: now)
+        if first is sweep:
+            sweep(now)
+            inbox.sweep()
+        else:
+            inbox.sweep()
+            sweep(now)
+        return [fields for fields in gh.views if "statusCheckRollup" in fields]
+
+    assert len(both(NOW)) == 1
+    (req,) = builds()
+    path = decisions.root() / f"{req['id']}.json"
+    before = path.stat().st_mtime_ns
+    gh.pr.update(mergeStateStatus="CLEAN", statusCheckRollup=PASSED)
+    assert len(both(NOW + interval - 1)) == 1
+    fields = both(NOW + interval, first=inbox.sweep)
+    assert len(fields) == 2 and "state" in fields[-1]
+    assert decisions.checks_of(req) == {"head": "h1", "result": "passed", "at": NOW + interval}
+    assert path.stat().st_mtime_ns == before
+
+
 UNREADY = [  # (change to the pull request, the agent works, why, stuck)
     ({"statusCheckRollup": RUNNING}, False, "its checks still run", False),
     ({"mergeStateStatus": "DIRTY"}, False, "it conflicts with main", True),
