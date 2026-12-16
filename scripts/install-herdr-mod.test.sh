@@ -3,7 +3,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/forge-keys.XXXXXX")"; trap 'rm -rf "$tmp"' EXIT
-tmp="$(cd "$tmp" && pwd)"
+tmp="$(cd -P "$tmp" && pwd)"
 export HOME="$tmp/home"
 web() { printf '{"command":"pane.split","args":{"direction":"right","argv":["/bin/bash","%s","%s","%s"]}}' "${3:-$here}/web-home.sh" "$1" "$2"; }
 fail() { echo "FAIL $*" >&2; exit 1; }
@@ -64,7 +64,7 @@ printf '%s' "{\"global\":{\"cmd-shift-h\":$(web "$remote_url" home "$checkout/sc
 printf '%s\n' '[{"type":"block","id":"visible-old-block","content":{"mod":"forge"}},{"type":"block","id":"hidden-old-block","hidden":true,"content":{"mod":"forge"}}]' >"$tmp/layout.json"
 cp "$tmp/layout.json" "$app/layouts/saved.json"
 out="$(HERDR_APP_HOME="$app" bash "$installer" 2>&1)" || fail "absolute upgrade: $out"
-[ ! -L "$app/mods/forge" ] && [ ! -e "$app/mods/forge" ] || fail 'absolute owned link remained'
+[ "$(ls -A "$app/mods")" = forge-show ] || fail 'absolute retirement left the owned link or a backup'
 [[ "$out" = *'layout saved.json still has the old docked Forge block'*'layout.hide'*'visible-old-block'* && "$out" != *hidden-old-block* ]] || fail "obsolete block hint: $out"
 cmp "$tmp/layout.json" "$app/layouts/saved.json"
 got="$(node -p 'JSON.stringify(Object.values(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).global))' "$app/keys.json")"
@@ -81,10 +81,10 @@ mkdir -p "$app" "$tmp/actual/config/mods" "$tmp/no-node"
 ln -s "$tmp/actual/config/mods" "$app/mods"
 ln -s '../../../source-mods/forge' "$app/mods/forge"
 [ ! -e "$app/mods/forge" ] || fail 'relative legacy target must be dangling'
-for cmd in dirname ln mkdir readlink rm; do ln -s "$(command -v "$cmd")" "$tmp/no-node/$cmd"; done
+for cmd in dirname ln mkdir mktemp mv readlink rm rmdir; do ln -s "$(command -v "$cmd")" "$tmp/no-node/$cmd"; done
 out="$(PATH="$tmp/no-node" HERDR_APP_HOME="$app" /bin/bash "$installer" 2>&1)" || fail "relative upgrade without Node: $out"
 [[ "$out" = *'node not found'* ]] || fail "expected no Node: $out"
-[ ! -L "$app/mods/forge" ] && [ ! -e "$app/mods/forge" ] || fail 'relative owned link remained under alias'
+[ "$(ls -A "$tmp/actual/config/mods")" = forge-show ] || fail 'relative retirement left the owned link or a backup under the alias'
 [ "$(readlink "$app/mods/forge-show")" = "$checkout/herdr/mods/forge-show" ] || fail 'forge-show not linked without Node'
 echo 'ok relative dangling upgrade under aliased mods without Node'
 
@@ -108,5 +108,54 @@ for case_name in foreign-link source-target-link newline-target-link directory; 
   else
     [ ! -L "$dst" ] && [ -f "$dst/custom" ] || fail 'custom directory was changed'
   fi
+  [ "$(ls -A "$app/mods")" = $'forge\nforge-show' ] || fail "$case_name left a backup"
+  echo "ok preserved $case_name"
+done
+
+# Swap at the first destructive operation on the checked path. The shim delegates
+# the original operation to the real command, after changing the directory entry.
+mkdir "$tmp/race-bin"
+cat >"$tmp/race-bin/mv" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+cmd="${0##*/}"
+if [ "$1" = "$RACE_LIVE" ]; then
+  /bin/mv "$RACE_LIVE" "$HERDR_APP_HOME/owned"
+  /bin/ln -s "$RACE_TARGET" "$RACE_LIVE"
+  printf '%s\n' swapped >"$HERDR_APP_HOME/swapped"
+  if [ "$cmd" = mv ]; then
+    /bin/mv "$@"
+    if [ -n "$RACE_NEWER" ]; then /bin/ln -s "$RACE_NEWER" "$RACE_LIVE"; fi
+    exit 0
+  fi
+fi
+exec "/bin/$cmd" "$@"
+EOF
+chmod +x "$tmp/race-bin/mv"
+ln -s mv "$tmp/race-bin/rm"
+for case_name in rollback-replacement newer-live-entry; do
+  app="$tmp/$case_name"
+  dst="$app/mods/forge"
+  mkdir -p "$app/mods"
+  ln -s '../../source-mods/forge' "$dst"
+  replacement='../../foreign/forge' newer=
+  if [ "$case_name" = newer-live-entry ]; then
+    # Same normalized target as the checked link, but not the same raw target.
+    replacement='../../source-mods/forge/' newer='../../newer/forge'
+  fi
+  status=0
+  out="$(PATH="$tmp/race-bin:$PATH" HERDR_APP_HOME="$app" RACE_LIVE="$dst" \
+    RACE_TARGET="$replacement" RACE_NEWER="$newer" bash "$installer" 2>&1)" || status=$?
+  [ -f "$app/swapped" ] || fail "$case_name: did not swap at the retirement operation: $out"
+  if [ -z "$newer" ]; then
+    [ ! -L "$dst" ] && [ ! -e "$dst" ] || fail "$case_name: replacement was not isolated"
+  else
+    [ -L "$dst" ] && [ "$(readlink "$dst")" = "$newer" ] || fail "$case_name: newer live entry was changed"
+  fi
+  saved=("$app/mods"/.[!.]*/*)
+  [ "${#saved[@]}" = 1 ] && [ -L "${saved[0]}" ] && [ "$(readlink "${saved[0]}")" = "$replacement" ] ||
+    fail "$case_name: replacement installed at the retirement operation was lost, not preserved in a private directory"
+  [ "$status" -ne 0 ] || fail "$case_name: unexpected entry did not stop the installer"
+  [[ "$out" = *"${saved[0]}"*"$dst"*'only if'*'relative to'* ]] || fail "$case_name: no safe recovery guidance: $out"
   echo "ok preserved $case_name"
 done

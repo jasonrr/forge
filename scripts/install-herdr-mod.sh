@@ -30,18 +30,33 @@ fi
 # Compare physical parents and the literal leaf: it can be missing or itself a symlink.
 # The suffix keeps command substitution from stripping newlines in path names.
 physical_dir() ( CDPATH= cd -P -- "$1" && printf '%s.' "$PWD" ) 2>/dev/null
-legacy="$app/mods/forge"
-if [ -L "$legacy" ] && target="$(readlink -n "$legacy" && printf '.')"; then
-  target="${target%.}"
+mods="$(physical_dir "$app/mods")"
+mods="${mods%.}"
+legacy="$mods/forge"
+if [ -L "$legacy" ] && saved_target="$(readlink -n "$legacy" && printf '.')" && {
+  target="${saved_target%.}"
   while [[ "$target" = */ ]]; do target="${target%/}"; done
-  [[ "$target" = /* ]] || target="${legacy%/*}/$target"
-  if [[ "$target" = */forge ]] && actual="$(physical_dir "${target%/*}/")" &&
-    expected="$(physical_dir "$root/herdr/mods")" && [ "$actual" = "$expected" ]; then
-    rm "$legacy"
-    echo "install-herdr-mod: retired the old native Home link at $legacy"
+  [[ "$target" = /* ]] || target="$mods/$target"
+  [[ "$target" = */forge ]] && actual="$(physical_dir "${target%/*}/")" &&
+    expected="$(physical_dir "$root/herdr/mods")" && [ "$actual" = "$expected" ]
+}; then
+  # Isolate the directory entry before deleting anything: rollback can replace the live path.
+  backup="$(mktemp -d "$mods/.forge-retirement.XXXXXX")"
+  isolated="$backup/forge"
+  if ! mv "$legacy" "$isolated"; then
+    rmdir "$backup" || echo "install-herdr-mod: could not remove retirement directory $backup; check it before retrying" >&2
+    echo "install-herdr-mod: could not move $legacy to $isolated; retirement stopped" >&2
+    exit 1
   fi
-fi
-if [ -L "$legacy" ] || [ -e "$legacy" ]; then
+  if [ ! -L "$isolated" ] || ! moved_target="$(readlink -n "$isolated" && printf '.')" || [ "$moved_target" != "$saved_target" ]; then
+    echo "install-herdr-mod: unexpected entry moved to $isolated from $legacy; left it there." >&2
+    echo "Restore it only if the original path is empty. A relative link target is relative to the original parent ($mods)." >&2
+    exit 1
+  fi
+  rm "$isolated"
+  rmdir "$backup"
+  echo "install-herdr-mod: retired the old native Home link at $legacy"
+elif [ -L "$legacy" ] || [ -e "$legacy" ]; then
   echo "install-herdr-mod: $legacy is not this checkout's old native Home link; left alone"
 fi
 
