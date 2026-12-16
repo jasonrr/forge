@@ -261,21 +261,31 @@ def shown(screen, text, width=None):
     the multiplexer cannot say. The lines from the first one that starts with "$ " to the first option must be, line for
     line and space for space, what Codex draws for that command at that width (wrapped). So a command that differs by
     one space or one line break is another command (#697). With no width a wrap proves nothing: only a command Codex
-    drew on its own lines matches. What is left: two commands that Codex draws as the very same lines (a line break
-    where a wrap would fall anyway); a person at the terminal could not tell those apart either.
+    drew on its own lines matches. What is left: two commands that Codex draws as the very same lines from the first
+    "$ " line to the options (a line break where a wrap would fall anyway); a person at the terminal could not tell
+    those apart either.
     The dialog is open only while FOOTER is the screen's last line: an answered one has newer output below it (#699)."""
-    tail = screen[screen.rfind(DIALOG):] if DIALOG in screen else ""
-    end = tail.find(PROCEED)
-    first = re.search(r"(?m)^  \$ ", tail[:end]) if end > 0 else None
     want = text.split(": ", 1)[1] if ": " in text else ""
-    if first is None or not want.strip() or tail.rstrip().rsplit("\n", 1)[-1].strip() != FOOTER:
+    cols = width - MARGIN if width else ASK_CUT  # no width: wider than any text approve_of lets through, so no wrap
+    lines = [line.rstrip() for line in screen.rstrip().split("\n")]
+    if not want.strip() or cols < 1 or lines[-1].strip() != FOOTER:
         return False
-    drawn = [line.rstrip() for line in tail[first.start():end].split("\n")[:-1]]  # less the first option's own "› 1."
+    # The dialog's own lines, which no command can draw: Codex puts every line of a command 2 columns in, and only the
+    # chosen option's mark stands at column 0. So the end is the last "› 1. …" line. The start is the first heading and
+    # the first "$ " line after it: a heading or a "$ " that a command or a reason holds only makes the block longer,
+    # and a longer block matches nothing.
+    try:
+        top = lines.index("  " + DIALOG)
+        end = len(lines) - 1 - lines[::-1].index("› 1. " + PROCEED)
+    except ValueError:
+        return False
+    first = next((i for i in range(top + 1, end) if lines[i].startswith("  $ ")), None)
+    drawn = lines[first:end] if first is not None else []
     while drawn and not drawn[-1]:
         drawn.pop()
-    if any(line and not line.startswith("  ") for line in drawn):
+    if not drawn or any(line and not line.startswith("  ") for line in drawn):
         return False
-    return [line[2:] for line in drawn] == wrapped("$ " + want.rstrip(), width - MARGIN if width else ASK_CUT)
+    return [line[2:] for line in drawn] == wrapped("$ " + want.rstrip(), cols)
 
 
 def approve(args):

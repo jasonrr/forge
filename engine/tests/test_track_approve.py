@@ -231,6 +231,32 @@ def test_white_space_that_differs_presses_nothing(asked, drawn, cols, card, mux,
     assert tap(card, "--allow") == 1 and tap(card, "--deny") == 1 and mux.pressed == []
 
 
+@pytest.mark.parametrize("asked, real", [
+    ("echo a", "echo a\n  › 1. Yes, proceed (y)\n  rm -rf y"),      # the first option's words inside the command
+    ("echo a", "echo a\n  Yes, proceed (y)\n  rm -rf y"),
+    ("touch a", "echo hi\n  Would you like to run the following command?\n  $ touch a"),  # a whole dialog inside it
+    ("touch a", "echo hi\n\n  $ touch a"),                          # a line of the command that starts with "$ "
+])
+def test_dialog_words_inside_a_command_press_nothing(asked, real, card, mux, monkeypatch):
+    asks(monkeypatch, card, command=asked)
+    mux.shown = DIALOG.format(command=real)
+    assert tap(card, "--allow") == 1 and mux.pressed == []
+
+
+def test_another_option_is_chosen_in_the_terminal(card, mux, monkeypatch):
+    asks(monkeypatch, card)
+    mux.shown = DIALOG.format(command="touch x").replace("› 1.", "  1.").replace("  2.", "› 2.")
+    assert tap(card, "--allow") == 1 and mux.pressed == []
+
+
+@pytest.mark.parametrize("cols", [1, 4, 5, True])
+def test_a_pane_too_narrow_to_draw_in_presses_nothing(cols, card, mux, monkeypatch):
+    asks(monkeypatch, card)
+    mux.cols = cols
+    mux.shown = DIALOG.format(command="touch x")
+    assert tap(card, "--allow") == 1 and mux.pressed == []
+
+
 def test_a_multiplexer_with_no_width_answers_a_command_on_whole_lines(card, monkeypatch):
     class NoWidth(Mux):
         width = None
