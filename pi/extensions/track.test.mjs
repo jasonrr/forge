@@ -319,6 +319,11 @@ test('pi: ask_user with choices is sent to forge_ask; any other ask_user shows i
     const blocked = await call({ question: 'Which color?', options: ['Red', { title: 'Blue' }] })
     assert.equal(blocked.block, true)
     assert.match(blocked.reason, /forge_ask/)
+    assert.match(blocked.reason, /plain string/)
+    s.pi.getActiveTools = () => ['read', 'ask_user'] // forge_ask turned off: nothing to send the agent to
+    assert.equal(await call({ question: 'Which color?', options: ['Red', 'Blue'] }), undefined)
+    s.pi.getActiveTools = () => ['forge_ask']
+    assert.equal((await call({ question: 'Which color?', options: ['Red', 'Blue'] })).block, true)
     assert.equal(await s.handlers.tool_call({ toolName: 'bash', input: {} }, ctx()), undefined)
     for (const input of [{ question: 'Your name?' }, { question: 'Pick some', options: ['a', 'b'], allowMultiple: true }, { questions: [{ question: 'First of two?', options: ['a', 'b'] }] }]) {
       assert.equal(await call(input), undefined)
@@ -326,6 +331,11 @@ test('pi: ask_user with choices is sent to forge_ask; any other ask_user shows i
     await s.handlers.ui_prompt_start({ kind: 'custom' }, ctx())
     assert.equal(s.sent.at(-1)[1].ask.text, 'First of two?')
     await s.handlers.tool_result({ toolName: 'ask_user' }, ctx())
+    await s.handlers.ui_prompt_start({ kind: 'custom' }, ctx())
+    assert.equal(s.sent.at(-1)[1].ask.text, 'a question')
+    await call({ question: 'Aborted, so no tool_result?' })
+    await s.handlers.ui_prompt_start({ kind: 'custom' }, ctx())
+    await s.handlers.ui_prompt_end({ kind: 'custom' }, ctx())
     await s.handlers.ui_prompt_start({ kind: 'custom' }, ctx())
     assert.equal(s.sent.at(-1)[1].ask.text, 'a question')
     assert.equal(await call({ question: 'Which color?', options: ['Red', 'Blue'] }, ctx({ agent: { kind: 'sub' } })), undefined)
