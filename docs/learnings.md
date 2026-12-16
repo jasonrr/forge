@@ -1140,7 +1140,3 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A pi, omp or Codex session moves into a worktree with `cd`, and its events go on naming its first folder (only Claude's `EnterWorktree` changes the `cwd` an event carries) → `hooks/track.sh` saw the main checkout and made no run, so Home drew the working agent with no engine status and the age of the branch's last commit; a rule that keys on a session's folder must also read the `forge.track` label.
 - A hook that must do nothing without opt-in gained a multiplexer call ahead of the opt-in check → a new early branch in `hooks/track.sh` needs its own `routing: on` check before it asks anything outside the repository.
 - A label that a session sets and must clear is trusted only as far as its agent cannot say where it is → Claude's events carry its real folder, so the label is for pi, omp and Codex only.
-
-## merge-button-only-when-mergeable (2026-12-16)
-
-- muster: a request was made from one fact (the pull request is ready; the change is merged) while its tap checked more (checks passed, a clean merge state, CI's result) → Home showed a Merge or Release button that was refused, or "your decision" with no button. A request is made only when the tap's own checks pass now (`track.checked`, `release.ci_waits`), and the sweep takes an open Merge request back when they stop passing or the agent works again; the row says who acts from the request, not from the fact.

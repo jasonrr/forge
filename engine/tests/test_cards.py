@@ -125,7 +125,6 @@ def test_release_requests(cards, monkeypatch):
     commits = [{"sha": c["sha"], "title": c["title"]} for c in rec["changes"]]
     monkeypatch.setattr(release, "waiting", lambda repo, branch, sha: ("ahead", commits, "c" * 40))
     monkeypatch.setattr(release, "save", lambda rec: None)
-    monkeypatch.setattr(release, "tested", lambda repo, base, sha: None)  # CI passed: a request asks only then
     release.ask("acme/app", rec, export)
     cards.card("release-now", {"id": export["request"]})
     export["state"], export["request"] = "held", None

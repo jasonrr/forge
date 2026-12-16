@@ -39,7 +39,7 @@ IDLE = 86400
 # the first seven are a merged pull request's, by its change in the release record (released); ("merged", "cleanup") is also
 # the row of one with no change there
 ROWS = (("merged", "human"), ("merged", "cleanup"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
-        ("not-live", "human"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("ready", "nobody"), ("ready", "human"),
+        ("not-live", "human"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("ready", "human"),
         ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
 ACTORS = dict(ROWS)
 
@@ -119,7 +119,7 @@ def answer(run, now):
     found, pr = sessions(card), pr_of(card)
     last = newest(run, found)
     live = [s for s in found if not s.get("gone")]
-    n, age, actor = pr.get("number"), now - seen(last), None
+    n, age = pr.get("number"), now - seen(last)
     tasks = f" · {pr.get('done')} of {pr['total']} tasks done" if pr.get("state") == "draft" and (pr.get("total") or 0) > 0 else ""
     asking = next((s for s in live if s.get("state") == "asking"), None)
     if got := released(run, pr):
@@ -137,15 +137,8 @@ def answer(run, now):
     elif any(s.get("state") == "working" and now - (s.get("at") or 0) < QUIET for s in live):
         state, why = "working", (f"the agent reviews PR #{n}" if pr.get("state") == "ready" else "an agent is working") + tasks
     elif pr.get("state") == "ready":
-        # The human's move only while the Merge request stands (sweep makes it on passed checks and a clean merge state,
-        # and takes it back otherwise): a row never says "your decision" with no button, or shows one that is refused.
-        req, verdict, result = progress.build_request(card), *checked(card, pr)
-        if req and req.get("head") == pr.get("head"):
-            state, why = "ready", f"PR #{n} is ready: the merge is your decision" + progress.checks_tail(req, now)[1]
-        elif verdict == "no":  # the agent stopped and nothing passes by itself: a Reply sends it back to work
-            state, why = "waiting", f"PR #{n} cannot merge: {result}"
-        else:
-            state, actor, why = "ready", "nobody", f"PR #{n} is ready" + (" · checks running" if verdict == "wait" else "")
+        state = "ready"
+        why = f"PR #{n} is ready: the merge is your decision" + progress.checks_tail(progress.build_request(card), now)[1]
     elif last.get("gone"):
         state, why = "ended-session", "the agent's session ended"
     elif age >= IDLE:
@@ -155,7 +148,7 @@ def answer(run, now):
         state, why = "quiet", f"quiet for {int(age // 60)} min" + tasks
     else:
         state, why = "waiting", "the agent stopped and waits for your message" + tasks
-    return {"state": state, "actor": actor or ACTORS[state], "why": why, "text": why[:1].upper() + why[1:]}
+    return {"state": state, "actor": ACTORS[state], "why": why, "text": why[:1].upper() + why[1:]}
 
 
 # ponytail: a dialog that makes no request (a Claude subagent's prompt, a Codex approval) can still read `working` after
@@ -595,22 +588,6 @@ def ended_at(req):
     return max((a.get("at") or 0 for a in req.get("audit") or [] if a.get("step") == "stale"), default=0)
 
 
-HELD = "Not shown: the pull request cannot merge now, or its agent works on it"  # sweep's own take-back
-
-
-def checked(card, pr, now=None):
-    """(verdict, words) of the saved reading of the ready pull request's head: verdict green, wait, no or None
-    (decisions.verdict_of), words what keeps it from a merge. With `now` (the sweep), GitHub is read first when the
-    reading is old (decisions.read_checks); without, only the file is read, so status never waits on GitHub here."""
-    from . import decisions  # lazy: decisions imports runs
-
-    req = {"id": card, "kind": "build", "run_card": card, "head": pr.get("head"), "pr": pr.get("url")}
-    if now is not None:
-        decisions.read_checks(req, now)
-    result = (decisions.checks_of(req) or {}).get("result") or ""
-    return decisions.verdict_of(req)[0], "it conflicts with its base branch" if result.endswith(" DIRTY") else result
-
-
 def ask_merge(card, run, pr):
     """The Merge request of a ready pull request, made once per head while one is open, answered, executing or done; the requests of an older head go stale."""
     from . import decisions, progress  # lazy: both import runs
@@ -620,7 +597,7 @@ def ask_merge(card, run, pr):
            for r in found):  # a failed one is handed back, a stale one is gone: neither blocks
         return
     last = next((r for r in found if r.get("head") == pr.get("head")), None)
-    if last and last.get("status") == "stale" and last.get("outcome") != HELD and ended_at(last) >= (pr.get("at") or 0):
+    if last and last.get("status") == "stale" and ended_at(last) >= (pr.get("at") or 0):
         return  # the reading is older than this head's dead request: one that could not be saved (#460) asks nothing
     name, base = progress.pr_name(pr["url"]), run["base"]
     label = decisions.LABELS["merge"].format(pr=name)
@@ -683,8 +660,6 @@ def unsettled(card, run, now):
 def sweep(now=None):
     """For each live Full access run: read its pull request, ask whether a quiet agent is gone, and end the run
     when its worktree is gone and no release of it is on its way (unsettled). One broken run never stops the next."""
-    from . import decisions  # lazy: decisions imports runs
-
     now = time.time() if now is None else now
     for card, run in records():
         try:
@@ -694,12 +669,8 @@ def sweep(now=None):
                     gone(card, path, now)
                 except (OSError, ValueError, KeyError) as error:
                     runs.log(f"{card} session {path.name}: {error}")
-            pr = pr_of(card)
-            if pr.get("state") == "ready" and (state := answer(run, now)["state"]) in ("ready", "waiting", "working", "asking"):
-                if state in ("ready", "waiting") and checked(card, pr, now)[0] == "green":
-                    ask_merge(card, run, pr)  # only what a tap can merge: decisions._merge refuses anything else
-                else:  # checks that run or failed, a conflict, or an agent at work again: the open request goes
-                    decisions.stale_others(card, ("build",), None, HELD)
+            if answer(run, now)["state"] == "ready":
+                ask_merge(card, run, pr_of(card))
             if worktree_gone(run) and not unsettled(card, run, now):
                 with launcher.launch_lock(runs.run_dir(card)):
                     end(card, "worktree gone")

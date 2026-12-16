@@ -1164,33 +1164,6 @@ def test_a_release_by_itself_is_refused_when_the_commits_ci_run_failed(shipped):
     assert "CI did not pass on c7 (the workflow deploy ended with: failure, " in standing_text()
 
 
-@pytest.mark.parametrize("runs", [[["queued", ""]], [["completed", "success"], ["in_progress", ""]]])
-def test_no_request_asks_to_release_a_commit_while_its_ci_still_runs(shipped, runs):
-    shipped.ci["c7"] = [deploy_run(*r) for r in runs]
-    assert merged_and_asked(shipped, "t_1", 7) is None  # a tap now would be refused: no button
-    release.releases()
-    assert opened() == [] and (changes()[7]["state"], release.load("o/r")["standing"]) == ("merged", None)
-    shipped.ci["c7"] = [deploy_run()]
-    release.releases()
-    [req] = opened()
-    assert req["id"] == changes()[7]["request"] and changes()[7]["state"] == "asked"
-
-
-def test_a_commit_with_no_ci_run_is_asked_about_after_the_grace(shipped, monkeypatch):
-    shipped.untested.add("c7")  # GitHub lists a run some seconds after the push; [skip ci] starts none, ever
-    clock = [time.time()]
-    monkeypatch.setattr(time, "time", lambda: clock[0])
-    assert merged_and_asked(shipped, "t_1", 7) is None and opened() == []
-    clock[0] += release.RUN_GRACE + 1
-    release.releases()
-    assert [r["id"] for r in opened()] == [changes()[7]["request"]]
-
-
-def test_a_commit_whose_ci_failed_is_asked_about(shipped):
-    shipped.ci["c7"] = [deploy_run(conclusion="failure")]  # the tap's refusal names the run: a person runs it again
-    assert merged_and_asked(shipped, "t_1", 7) and len(opened()) == 1
-
-
 def test_release_now_is_refused_at_once_while_ci_still_runs(shipped):
     rid = merged_and_asked(shipped, "t_1", 7)
     shipped.ci["c7"] = [deploy_run("in_progress", "")]
@@ -3225,9 +3198,8 @@ def test_a_release_tap_that_reached_the_older_request_first_stands_after_dont_re
 
 @pytest.mark.parametrize("ended", [True, False])
 def test_a_release_tap_that_reached_the_standing_request_first_stands_after_dont_release(shipped, monkeypatch, ended):
-    asked = merged_and_asked(shipped, "t_1", 7)
-    shipped.untested.add("c7")  # after the request: a commit with no CI result is not asked about (ci_waits)
-    answer(asked, release.NOW)
+    shipped.untested.add("c7")
+    answer(merged_and_asked(shipped, "t_1", 7), release.NOW)
     release.releases()  # refused: #7 is held, and the standing request asks about it
     shipped.untested.clear()
     standing = release.load("o/r")["standing"]
