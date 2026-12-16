@@ -29,3 +29,7 @@ No native editor work, new dependency, lock protocol for agents, daemon, blind r
 ## Open questions
 
 None. Recovery consumes disk until the person removes it; unsupported filesystems refuse saving. Arbitrary future writes to an old open inode remain recoverable, but cannot be detected in advance.
+
+## Deviations
+
+- T1 commits 09d3d9fb, c01a0814 — deviation: preserves web read errors after stale too, because they must not masquerade as a missing file; native retains its legacy adapter behavior — not fixed: none
