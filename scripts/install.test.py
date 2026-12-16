@@ -4,8 +4,12 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True  # no __pycache__ beside the script
 
@@ -990,6 +994,227 @@ def versions_held_to_the_manual_and_the_relay():
                 if line.startswith("PINNED = "))
     pinned = ast.literal_eval(line[len("PINNED = "):])
     assert pinned == {command: v for _, v, command in install.ADAPTERS.values()}, pinned
+
+
+def load_updater():
+    spec = importlib.util.spec_from_file_location("forge_update", Path(__file__).with_name("forge_update.py"))
+    updater = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(updater)
+    return updater
+
+
+@contextlib.contextmanager
+def update_repo(updater):
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp).resolve()
+        home = base / "home"
+        home.mkdir()
+        clean_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        clean_env.update(HOME=str(home), XDG_CONFIG_HOME=str(home), GIT_CONFIG_NOSYSTEM="1",
+                         GIT_AUTHOR_NAME="Forge Test", GIT_AUTHOR_EMAIL="test@example.invalid",
+                         GIT_COMMITTER_NAME="Forge Test", GIT_COMMITTER_EMAIL="test@example.invalid")
+        with patch.dict(os.environ, clean_env, clear=True):
+            remote, local = base / "remote", base / "local"
+
+            def git(path, *args):
+                return subprocess.run(["git", *args], cwd=path, check=True, text=True,
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.strip()
+
+            git(base, "init", "-q", "-b", "main", str(remote))
+            (remote / "initial").write_text("initial")
+            git(remote, "add", ".")
+            git(remote, "commit", "-qm", "initial")
+            git(remote, "branch", "production")
+            git(base, "clone", "-q", str(remote), str(local))
+            git(local, "remote", "set-url", "origin", "git@github.com:jasonrr/forge.git")
+
+            class Scratch(updater.Machine):
+                def __init__(self):
+                    super().__init__()
+                    self.root, self.share = local, home / "share"
+                    self.network = []
+
+                def run(self, argv, timeout=120, cwd=None):
+                    if argv[:3] == ["git", "ls-remote", "--refs"] or argv[:3] == ["git", "fetch", "--no-tags"]:
+                        assert argv.count("https://github.com/jasonrr/forge.git") == 1, argv
+                        self.network.append(argv[1])
+                        argv = [str(remote) if word == "https://github.com/jasonrr/forge.git" else word
+                                for word in argv]
+                    return super().run(argv, timeout=timeout, cwd=cwd)
+
+            yield Scratch(), remote, git
+
+
+def update_commit(path, git, file="incoming"):
+    (path / file).write_text("remote version")
+    git(path, "add", "-f", file)
+    git(path, "commit", "-qm", file)
+    return git(path, "rev-parse", "HEAD")
+
+
+@test
+def update_clean_behind_and_current():
+    u = load_updater()
+    with update_repo(u) as (m, remote, git):
+        old = git(m.root, "rev-parse", "HEAD")
+        assert u.checkout(m, {"main": old}, True, lambda _: None) == ("current", old, old)
+        new = update_commit(remote, git)
+        rows = []
+        with patch.dict(os.environ, {"GIT_DIR": str(remote / ".git"), "GIT_WORK_TREE": str(remote),
+                                     "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "remote.origin.url",
+                                     "GIT_CONFIG_VALUE_0": "https://example.invalid/forge"}):
+            assert u.main(["update", "--check"], m, rows.append) == 1
+            assert u.checkout(m, {"main": new}, True, rows.append) == ("pending", old, None)
+            assert m.network == ["ls-remote"] and not m.share.exists()
+            assert not (m.root / ".git/FETCH_HEAD").exists()
+            assert u.main(["update"], m, rows.append) == 0
+        assert git(m.root, "rev-parse", "HEAD") == new
+        assert git(remote, "rev-parse", "production") == old
+        assert m.network == ["ls-remote", "ls-remote", "fetch"]
+
+
+@test
+def update_refuses_wrong_checkout():
+    u = load_updater()
+    for wrong in ("foreign", "linked", "detached", "untracked", "unreadable", "ahead", "rewrite"):
+        with update_repo(u) as (m, remote, git):
+            old = git(m.root, "rev-parse", "HEAD")
+            new = update_commit(remote, git)
+            if wrong == "foreign":
+                git(m.root, "remote", "set-url", "origin", "https://github.com/not-forge/forge")
+            elif wrong == "linked":
+                git(m.root, "switch", "-qc", "other")
+                linked = m.root.parent / "linked"
+                git(m.root, "worktree", "add", "-q", str(linked), "main")
+                m.root = linked
+            elif wrong == "detached":
+                git(m.root, "switch", "-q", "--detach")
+            elif wrong == "untracked":
+                git(m.root, "config", "status.showUntrackedFiles", "no")
+                (m.root / "untracked").touch()
+            elif wrong == "unreadable":
+                (m.root / ".git/objects" / old[:2] / old[2:]).unlink()
+            elif wrong == "ahead":
+                new, old = old, update_commit(m.root, git, "local")
+            elif wrong == "rewrite":
+                git(m.root, "config", "url.file:///foreign.insteadOf", "https://github.com/")
+            state, before, after = u.checkout(m, {"main": new}, False, lambda _: None)
+            assert state == "blocked" and after is None and m.network == [], (wrong, state, before)
+
+
+@test
+def update_ignored_collision_and_moving_remote():
+    u = load_updater()
+    for moves in (False, True):
+        with update_repo(u) as (m, remote, git):
+            old = git(m.root, "rev-parse", "HEAD")
+            new = update_commit(remote, git)
+            if moves:
+                update_commit(remote, git, "later")
+            else:
+                (m.root / ".git/info/exclude").write_text("incoming\n")
+                (m.root / "incoming").write_text("local version")
+            assert u.checkout(m, {"main": new}, False, lambda _: None) == ("blocked", old, None)
+            assert m.network == ["fetch"]
+            assert git(m.root, "rev-parse", "HEAD") == old
+            if not moves:
+                assert (m.root / "incoming").read_text() == "local version"
+
+
+@test
+def update_check_never_fetches_promised_object():
+    u = load_updater()
+    with update_repo(u) as (m, remote, git):
+        old = git(m.root, "rev-parse", "HEAD")
+        new = update_commit(remote, git)
+        git(m.root, "config", "remote.origin.promisor", "true")
+        git(m.root, "config", "remote.origin.url", "https://github.com/jasonrr/forge.git")
+        # A lazy fetch, if attempted, calls this upload-pack and leaves evidence.
+        marker = m.root.parent / "lazy-fetch"
+        git(m.root, "config", "url.ext::touch " + str(marker) + ".insteadOf", "https://github.com/")
+        git(m.root, "config", "protocol.ext.allow", "always")
+        assert u.checkout(m, {"main": new}, True, lambda _: None) == ("pending", old, None)
+        assert not marker.exists() and not (m.root / ".git/FETCH_HEAD").exists()
+
+
+@test
+def update_cli_and_ref_lookup():
+    u = load_updater()
+
+    class UpdateFake(Fake):
+        def __init__(self):
+            super().__init__(runs={
+                ("git", "ls-remote", "--refs"): (0, COMMIT + "\trefs/heads/production\n"
+                                                  "not-a-sha\trefs/heads/main\n"),
+            })
+
+        @contextlib.contextmanager
+        def update_lock(self):
+            yield False
+
+    rows = []
+    with patch.object(u, "Machine", side_effect=AssertionError("constructed before parsing")):
+        assert u.main(["--help"], out=rows.append) == 0
+        assert u.main(["update", "--help"], out=rows.append) == 0
+        assert u.main(["update", "--bad"], out=rows.append) == 2
+    m = UpdateFake()
+    assert u.main(["update"], m, rows.append) == 1
+    assert m.calls == [], m.calls
+    assert u.official_refs(m, rows.append) == {"production": COMMIT}
+
+
+@test
+def update_uses_the_script_checkout_and_no_startup_git_probe():
+    u = load_updater()
+    with tempfile.TemporaryDirectory() as tmp:
+        foreign = Path(tmp).resolve()
+        with patch.object(u.Machine, "run", return_value=(0, str(foreign / ".git") + "\n")) as run:
+            m = u.Machine()
+        assert m.root == Path(u.__file__).resolve().parents[1]
+        assert not any(call.args[0][0] == "git" for call in run.call_args_list)
+
+
+@test
+def update_ref_lookup_ignores_global_url_rewrites():
+    u = load_updater()
+    with update_repo(u) as (m, remote, git):
+        # Scratch replaces only the official network URL; a global rewrite of the
+        # replacement still must not affect the actual read-only lookup.
+        git(remote, "config", "--global", "url.file:///wrong.insteadOf", str(remote))
+        refs = u.official_refs(m, lambda _: None)
+        assert refs == {branch: git(remote, "rev-parse", branch) for branch in ("main", "production")}
+
+
+@test
+def update_lock_covers_apply_but_not_check():
+    u = load_updater()
+    with update_repo(u) as (m, remote, git):
+        with m.update_lock() as locked:
+            assert locked
+            assert u.main(["update"], m, lambda _: None) == 1
+            assert m.network == []
+            assert u.main(["update", "--check"], m, lambda _: None) == 0
+        assert u.main(["update"], m, lambda _: None) == 0
+
+
+@test
+def update_validates_the_target_before_current_or_merge():
+    u = load_updater()
+    with update_repo(u) as (m, remote, git):
+        old = git(m.root, "rev-parse", "HEAD")
+        new = update_commit(remote, git)
+        seen = []
+
+        def reject(path, sha):
+            seen.append((path, sha))
+            return False
+
+        rows = []
+        assert u.sync_main(m, m.root, old, True, rows.append, "cache", reject) == ("blocked", old, None)
+        assert u.sync_main(m, m.root, new, False, rows.append, "cache", reject) == ("blocked", old, None)
+        assert seen == [(m.root, old), (m.root, new)]
+        assert all("manual" in row for row in rows), rows
+        assert git(m.root, "rev-parse", "HEAD") == old
 
 
 if __name__ == "__main__":
