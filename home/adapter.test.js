@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { run, nodeAdapter, stream } from "./adapter.js";
 import { createLoader } from "../herdr/mods/forge/load.js";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, readlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
 const agent = { address: "t1", status: "idle", key: "claude", cwd: "/a" };
@@ -24,6 +25,7 @@ test("run: exit codes, rejections, timeout, closed stdin", async () => {
   const c = await run("cat", []);
   assert.equal(c.code, 0);
   assert.equal(c.stdout, "");
+  assert.equal((await run("sh", ["-c", "exit 7"], { input: "x".repeat(1024 * 1024) })).code, 7);
 });
 
 test("folders, agents, up", async () => {
@@ -125,40 +127,98 @@ test("web Home's adapter keeps checkCode", () => {
   assert.equal(typeof nodeAdapter({ exec: async () => ({ code: 0, stdout: "", stderr: "" }) }).checkCode, "function");
 });
 
-test("writeText writes when the file is as expected, else throws stale; scratch makes its folder", async () => {
-  const disk = new Map([["/d/a.md", "one"]]);
-  const fs = { readText: async (p) => { if (disk.has(p)) return disk.get(p); throw Object.assign(new Error("gone"), { code: "ENOENT" }); },
-    writeFile: async (p, t) => { disk.set(p, t); }, rename: async (a, b) => { disk.set(b, disk.get(a)); disk.delete(a); }, rm: async () => {}, mkdir: async () => {}, readdir: async () => [] };
-  const a = nodeAdapter({ env, fs });
-  await a.writeText("/d/a.md", "two", "one");
-  assert.equal(disk.get("/d/a.md"), "two");
-  await assert.rejects(a.writeText("/d/a.md", "three", "one"), /stale/);
-  await a.writeText("/d/new.md", "x", null);
-  assert.equal(disk.get("/d/new.md"), "x");
-  await assert.rejects(a.writeText("/d/new.md", "y", null), /stale/);
+async function saveFolder(t) {
+  const dir = await mkdtemp(join(tmpdir(), "forge-doc-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return realpath(dir);
+}
+
+async function competingSaves(a, b, path, alias, base, texts) {
+  const results = await Promise.allSettled([a.writeText(path, texts[0], base), b.writeText(alias, texts[1], base)]);
+  const won = results.findIndex((r) => r.status === "fulfilled");
+  assert.notEqual(won, -1);
+  const { recovery, concurrent, warning } = results[won].value;
+  assert.equal(await readFile(recovery, "utf8"), base);
+  assert.equal(concurrent, false);
+  assert.equal(warning, null);
+  const other = results[1 - won];
+  assert.equal(other.status, "rejected");
+  assert.equal(other.reason.code, "STALE");
+  assert.equal(await readFile(path, "utf8"), texts[won]);
+  return texts[won];
+}
+
+test("writeText queues canonical paths across aliases and adapters, and retains prior saves", async (t) => {
+  const dir = await saveFolder(t), path = join(dir, "a.md"), alias = join(dir, "alias.md");
+  const leftover = join(dir, ".a.md.forge-999999999-1"), otherSave = await mkdtemp(join(dir, ".forge-save-"));
+  await writeFile(path, "one");
+  await writeFile(leftover, "old temp");
+  await writeFile(join(otherSave, "previous.md"), "other version");
+  await symlink("a.md", alias);
+  const a = nodeAdapter({ env }), b = nodeAdapter({ env });
+  const won = await competingSaves(a, a, path, alias, "one", ["two", "three"]);
+  await competingSaves(a, b, `${dir}/./a.md`, alias, won, ["four", "five"].map((text) => text + "\r\n"));
+  assert.equal(await readlink(alias), "a.md");
+  assert.equal(await readFile(leftover, "utf8"), "old temp");
+  assert.equal(await readFile(join(otherSave, "previous.md"), "utf8"), "other version");
+  assert.equal((await readdir(dir)).filter((name) => name.startsWith(".forge-save-")).length, 3);
+});
+
+test("writeText creates through a symlink parent and creates merge scratch files", async (t) => {
+  const dir = await saveFolder(t), parent = join(dir, "new"), link = join(dir, "link");
+  await mkdir(parent);
+  await symlink(parent, link);
+  const a = nodeAdapter({ env, fs: { realpath, mkdtemp, mkdir: async () => {} } });
+  const input = "$() '\r\n☃";
+  assert.deepEqual(await a.writeText(join(link, "doc.md"), input, null), { recovery: null, concurrent: false, warning: null });
+  assert.equal(await readFile(join(parent, "doc.md"), "utf8"), input);
+  assert.deepEqual(await readdir(parent), ["doc.md"]);
+  assert.equal(await readlink(link), parent);
   assert.match(await a.scratch(), /forge-merge$/);
 });
 
-test("writeText on disk: two saves from the same text, one wins; a crash's temp file is gone after the next save (#642)", async () => {
-  const { mkdtemp, writeFile, readFile, readdir } = await import("node:fs/promises");
-  const dir = await mkdtemp(join(tmpdir(), "forge-642-")), doc = join(dir, "a.md");
-  await writeFile(doc, "one");
-  const a = nodeAdapter({ env });
-  const r = await Promise.allSettled([a.writeText(doc, "two", "one"), a.writeText(doc, "three", "one")]);
-  assert.deepEqual(r.map((x) => x.status).sort(), ["fulfilled", "rejected"]);
-  assert.match(r.find((x) => x.status === "rejected").reason.message, /stale/);
-  const won = r[0].status === "fulfilled" ? "two" : "three";
-  assert.equal(await readFile(doc, "utf8"), won);
-  await writeFile(join(dir, ".a.md.forge-999999999-1"), "half"); // what a crash of a server between the temp write and the rename leaves
-  await writeFile(join(dir, `.a.md.forge-${process.ppid}-1`), "busy"); // a server still running: its temp stays
-  await a.writeText(join(dir, "x", "..", "a.md"), "four", won); // another spelling of the same document waits in the same queue
-  assert.deepEqual((await readdir(dir)).sort(), [`.a.md.forge-${process.ppid}-1`, "a.md"]);
-  assert.equal(await readFile(doc, "utf8"), "four");
-  const b = nodeAdapter({ env }); // another queue: its own temp names, so no rename moves the other's text or fails on it
-  const r2 = await Promise.allSettled([a.writeText(doc, "five", "four"), b.writeText(doc, "six", "four")]);
-  for (const x of r2) if (x.status === "rejected") assert.match(x.reason.message, /stale/);
-  assert.ok(["five", "six"].includes(await readFile(doc, "utf8")));
-  assert.deepEqual((await readdir(dir)).sort(), [`.a.md.forge-${process.ppid}-1`, "a.md"]);
+test("writeText propagates typed helper failures and reports possible publication on unknown outcomes", async (t) => {
+  const dir = await saveFolder(t), path = join(dir, "a.md");
+  await writeFile(path, "base");
+  let directory;
+  const payload = (result) => ({ code: 0, stdout: JSON.stringify(result), stderr: "" });
+  const a = nodeAdapter({ exec: async (cmd, [script], { input }) => {
+    assert.equal(cmd, "python3");
+    assert.match(script, /save-document\.py$/);
+    const data = JSON.parse(input);
+    ({ directory } = data);
+    assert.deepEqual(data, { path, text: "mine", expected: "base", directory });
+    assert.equal(dirname(directory), dir);
+    assert.equal((await stat(directory)).mode & 0o777, 0o700);
+    return payload({ ok: false, code: "EACCES", message: "permission denied" });
+  } });
+  await assert.rejects(a.writeText(path, "mine", "base"), { code: "EACCES", message: "permission denied" });
+  for (const invoke of [
+    async () => ({ code: 2, stdout: "", stderr: "helper crashed" }),
+    async () => { throw Object.assign(new Error("helper timed out"), { killed: true }); },
+    async () => ({ code: 0, stdout: "garbled", stderr: "" }),
+    async () => payload({ ok: true, recovery: "/wrong", concurrent: false, warning: null }),
+    async () => payload({ ok: false, code: "STALE" }),
+  ]) {
+    const a = nodeAdapter({ exec: async (_cmd, _args, { input }) => {
+      ({ directory } = JSON.parse(input));
+      return invoke();
+    } });
+    await assert.rejects(a.writeText(path, "mine", "base"), (e) => {
+      assert.match(e.message, /may have been saved/i);
+      assert.ok(e.message.includes(directory));
+      assert.equal(a.isStale(e), false);
+      return true;
+    });
+    assert.ok((await stat(directory)).isDirectory());
+  }
+});
+
+test("writeText says python3 is required when the executable is missing", async (t) => {
+  const dir = await saveFolder(t), path = join(dir, "new.md");
+  const a = nodeAdapter({ exec: (_cmd, args, options) => run("missing-python3-forge-test", args, options) });
+  await assert.rejects(a.writeText(path, "x".repeat(1024 * 1024), null), { code: "ENOENT", message: /requires python3/ });
+  assert.deepEqual(await readdir(dir), []);
 });
 
 test("events: the first multiplexer's stream, else the second's, else null (#643)", async () => {

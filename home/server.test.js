@@ -638,3 +638,18 @@ test("GET /start still has its named agent menu with one radio checked", async (
   assert.equal(b.split(" checked>").length - 1 >= 1, true);
   assert.equal(b.match(/<input type="radio" name="agent"[^>]*checked>/g).length, 1);
 });
+
+test("document and ordinary POSTs have separate transport limits", portless, async () => {
+  let calls = 0;
+  const s = await serve({ port: 0, allow: [], origin: "", app: async () => { calls++; return { status: 200, body: "ok" }; } });
+  try {
+    const p = s.servers[0].address().port, origin = `http://127.0.0.1:${p}`;
+    const post = (path, body) => fetch(origin + path, { method: "POST", headers: { origin }, body });
+    const large = new URLSearchParams({ text: "界".repeat(140000), base: "界".repeat(140000) }).toString();
+    assert.ok(large.length > 1048576);
+    assert.equal((await post("/doc", large)).status, 200);
+    assert.equal((await post("/other", "x".repeat(65537))).status, 413);
+    assert.equal((await post("/doc", "x".repeat(20 * 1024 * 1024 + 1))).status, 413);
+    assert.equal(calls, 1);
+  } finally { await s.close(); }
+});

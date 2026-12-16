@@ -1117,7 +1117,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A script that computes a repository root must strip `/.git` from the common git folder, as `herdr/mods/forge/load.js` does, not take its `dirname` → else a bare repository's worktree names a folder web Home does not know.
 ## web-home-save-race (PR #650, 2026-12-15)
 
-- A fixed temp-file name beside a document (to make a crash leftover reusable) is a predictable name: another server, another path spelling or an agent can share it, put a link or pipe there, and turn a save into a false Saved, a write elsewhere or a hang → give each save its own name, create it only when new (`wx`), and clean up leftovers by a dead pid.
+- A fixed temp-file name beside a document lets concurrent saves share a path or reuse a link or pipe → give every save a private random directory and create its proposed file exclusively. A PID can name different processes in different namespaces, so it cannot establish who owns a leftover.
+- Atomic exchange publishes the bytes at the staged path without comparing the target first. Keep every displaced inode at a recovery path and inspect it for a concurrent change. A writer with an old open descriptor can still edit that inode after the exchange.
 
 ## web-home-native-gaps (PR #659, 2026-12-15)
 
@@ -1163,3 +1164,12 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A secret pattern that starts with \b misses a token right after an escape a repr writes (\n, \x0b): the escape ends in a letter, so there is no word break → redact.GITHUB also starts after those escapes.
 - A masked label can match two raw choices (two tokens that differ only in the secret) → decisions.shown numbers a repeat " (2)", so each shown label maps back to one choice.
+## document-save-races (PR #683, 2026-12-16)
+
+- Treating a publication error as proof that publication did not happen → cleanup can delete the displaced original; retain the directory after an attempted exchange or link whose outcome is uncertain.
+- Keeping the editor when a save completes while the person types → the success result must carry the recovery message too, rather than relying on a later navigation to show it.
+- Comparing URL strings made by URLSearchParams and encodeURIComponent → spaces become `+` in one and `%20` in the other; compare the query values before accepting a navigation.
+- A refusal form selected by the track's current document metadata → removing the document hides the retained text; an explicit edit takes precedence over the empty tab.
+- A successful save followed by newer typing kept the pre-save merge base → the next save conflicted with the person's own already-saved edit; the submitted text is the common ancestor for pending typing and any clean merge of the submission.
+- A track disappearing took the redirect path before the edit refusal renderer → a no-script save discarded the text; retain it in a recovery page even when no trusted track row exists.
+- An early return for concurrent publication ran before the merge-conflict branch → it preserved the bytes but hid unresolved markers; report both the conflict and the concurrent change.

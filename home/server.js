@@ -8,7 +8,7 @@ import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
-import { esc, link, post, agentMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, TABS } from "./page.js";
+import { esc, link, post, agentMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
 import { archivable, retryable, RETRY, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass } from "../herdr/mods/forge/model.js";
 
@@ -125,9 +125,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const relayOf = (row) => A.relays().filter((r) => r.cwd === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
   // The Track page of a found row. edit: true draws the form with the file as read; { text, base } draws it with those; live: false for a page whose address no GET serves.
   const trackView = async (here, found, tab, { quiet, framed, edit = null, live = true }) => {
-    const { lane, row } = found, it = row.item, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
+    const { lane, row } = found, it = { ...row.item }, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
     const relay = relayOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
-    if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text } : null; // a CRLF file gets no form: a browser sends back \n
+    if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab] } : null; // a CRLF file gets no form: a browser sends back \n
     const stepForm = actions(here, extra)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary", null, pick());
     const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live });
     if (!quiet) said = null;
@@ -321,13 +321,16 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "POST" && path === "/doc") return act(async () => {
       await A.look();
       const here = hereOf(form), found = trackOf(here, form.get("track"));
-      if (!found) return gone("That track is gone (paused, merged or removed). Nothing was saved.");
+      const json = (req.headers.accept ?? "").includes("application/json");
+      const answer = (value) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
+      if (!found) return json ? answer({ ok: false, said: "That track is gone (paused, merged or removed). Nothing was saved." }) : { status: 200, headers: { "content-type": "text/html; charset=utf-8" }, body: docRecoveryPage({ repo: form.get("repo") ?? "", track: form.get("track") ?? "", tab: form.get("tab") ?? "" }, { file: form.get("file") ?? "", text: (form.get("text") ?? "").replaceAll("\r\n", "\n"), base: (form.get("base") ?? "").replaceAll("\r\n", "\n") }) };
       const tab = form.get("tab"), text = (form.get("text") ?? "").replaceAll("\r\n", "\n"), base = (form.get("base") ?? "").replaceAll("\r\n", "\n"); // a browser sends a textarea's line ends as CRLF
-      const r = await core.saveDoc(found.row.item, tab, text, base, { on: null });
-      if (r.refused) { said = { text: r.refused, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, framed: false, edit: { text, base }, live: false }); } // no redirect: the text stays in the box
+      const r = Buffer.byteLength(text) > 1048576 || Buffer.byteLength(base) > 1048576 ? { refused: "The document and its original version must each be at most 1 MiB. Nothing was saved." } : await core.saveDoc(found.row.item, tab, text, base, { on: null, file: form.get("file") ?? "" });
+      const problem = r.refused ?? (r.done?.bad ? r.done.text : null);
+      if (problem) { if (json) return answer({ ok: false, said: problem }); said = { text: problem, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, framed: false, edit: { text, base, file: form.get("file") ?? "" }, live: false }); } // no redirect: the text stays in the box
       said = { text: r.done.text, bad: r.done.bad };
       core.force = true; try { await core.trackDetail(found.row.item, tab); } finally { core.force = false; }
-      return home;
+      return json ? answer({ ok: true, location: home.headers.location, said: r.done.text }) : home;
     }, gone);
     if (method === "POST" && path === "/refresh") return act(async () => {
       const here = hereOf(form);
@@ -495,7 +498,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
 }
 
 const MAX_LINK = 8000;
-const MAX_BODY = 1048576; // a Save of a design or a plan sends the file twice (text and base)
+const MAX_BODY = 64 * 1024, MAX_DOC_BODY = 20 * 1024 * 1024;
 
 function handler(app, opts) {
   return async (request, response) => {
@@ -508,9 +511,9 @@ function handler(app, opts) {
     if (req.method === "POST") {
       const chunks = []; let size = 0;
       try {
-        for await (const c of request) {
+        for await (const c of request.iterator({ destroyOnReturn: false })) {
           size += c.length;
-          if (size > MAX_BODY) { send(413, { "content-type": "text/plain; charset=utf-8" }, "Too large."); request.destroy(); return; }
+          if (size > (req.path === "/doc" ? MAX_DOC_BODY : MAX_BODY)) { send(413, { "content-type": "text/plain; charset=utf-8", connection: "close" }, "Too large."); request.resume(); return; }
           chunks.push(c);
         }
       } catch { return; }
