@@ -145,7 +145,8 @@ def answer(run, now):
         elif verdict == "no":  # the agent stopped and nothing passes by itself: a Reply sends it back to work
             state, why = "waiting", f"PR #{n} cannot merge: {result}"
         else:
-            state, actor, why = "ready", "nobody", f"PR #{n} is ready" + (" · checks running" if verdict == "wait" else "")
+            tail = " · checks running" if verdict == "wait" else "" if verdict else " · its checks are not read yet"
+            state, actor, why = "ready", "nobody", f"PR #{n} is ready{tail}"  # green: the next sweep asks
     elif last.get("gone"):
         state, why = "ended-session", "the agent's session ended"
     elif age >= IDLE:

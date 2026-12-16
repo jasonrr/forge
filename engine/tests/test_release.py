@@ -1186,6 +1186,23 @@ def test_a_commit_with_no_ci_run_is_asked_about_after_the_grace(shipped, monkeyp
     assert [r["id"] for r in opened()] == [changes()[7]["request"]]
 
 
+@pytest.mark.parametrize("stuck", ["run", "github"])
+def test_a_ci_result_that_never_comes_is_asked_about_after_the_deploy_wait(shipped, monkeypatch, stuck):
+    if stuck == "run":
+        shipped.ci["c7"] = [deploy_run("waiting", "")]  # a run that waits for an approval
+    else:
+        shipped.ci_error = "gh: HTTP 502"
+    clock = [time.time()]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    assert merged_and_asked(shipped, "t_1", 7) is None
+    clock[0] += release.DEPLOY_WAIT - 1
+    release.releases()
+    assert opened() == []
+    clock[0] += 2
+    release.releases()
+    assert [r["id"] for r in opened()] == [changes()[7]["request"]]  # its tap's refusal says why
+
+
 def test_a_commit_whose_ci_failed_is_asked_about(shipped):
     shipped.ci["c7"] = [deploy_run(conclusion="failure")]  # the tap's refusal names the run: a person runs it again
     assert merged_and_asked(shipped, "t_1", 7) and len(opened()) == 1
