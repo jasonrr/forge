@@ -1213,3 +1213,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## release-request-carries-hand-pushed (2026-12-16)
 
 - muster: a release request listed only the commits GitHub's compare of the deploy branch gave → after a push by hand moved the branch past an asked change, the next request did not carry that change, so its own request stayed open beside it; `release.carries` now adds the waiting changes the branch already holds, as `begin_deploy` releases them with the move.
+
+## one-rule-for-a-runs-worktree (PR #711, 2026-12-16)
+- muster: a plan said `progress.touch(card, "revision")` makes a revision due → it does not until `progress.touch(card, "launched")` came first (sendback.state compares the two). A plan that makes a revision due in a test names both touches.

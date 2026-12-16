@@ -57,3 +57,6 @@ No new control, process, state machine or second copy of state. The walk is a te
 - #674, the answer: a run stored `stopped` with an answered Back up and remove. Today `answered` ends it stale with `LIVE`. Expected: the run is archived, outcome `REMOVING`.
 - #673: `cleanup.py` holds no stored state name (`"revising"`, `"asking"`) outside comments; `states.holds_worktree` is true for a stored `revising` run and for `asking` with a revision due.
 - #663: `home/row-action.test.js`: a track with `ahead: 0`, no pr, no agents, no run gives `rowAction(...).remove.kind === "remove"` and `step.kind === "agent"`; `ahead: 1`, `ahead: null`, a pr, an agent or a run each give `remove: null`.
+
+## Deviations
+- T1 commit 04171b8f — deviation: tests also touch "launched" before "revision" (a revision counts only after launch); the non-Sandboxed case uses a hand-written full-access run.json — not fixed: none
