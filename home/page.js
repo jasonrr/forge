@@ -302,7 +302,7 @@ export function homePage(view) {
   const start = view.up ? `<a href="${esc("/start" + (here ? "?repo=" + encodeURIComponent(here.root) : ""))}" class="btn primary">${icon("plus")}Start work</a>` : "";
   const body = [
     bar("Forge", "", also + warn + post("/refresh", { repo: here?.root ?? "" }, "Refresh", "icon rf", icon("refresh-cw")) + start),
-    "<main>",
+    "<main data-home>", // home.js installs Home's keys on this marker: Backlog and Track pages lack it
     view.refreshing ? '<i id="loading" hidden></i>' : "",
     view.up ? "" : note("No multiplexer answers on this machine. Buttons that start an agent are hidden."),
     ...withEmpty(view).map((lane) => laneHtml(view, lane)),

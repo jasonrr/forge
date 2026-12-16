@@ -10,6 +10,7 @@ export function keep(stored, shown, closedKey) {
 }
 
 // A Reply being typed is never lost to the page's reload: true when a details.reply is open or one of its inputs holds text.
+// anyOpen: a reply is open, or an agent menu is open or has a pick (the same selector as live.js's busy: a reload would reset the pick).
 export const holdReload = (anyOpen, hasText, live = false) => anyOpen || hasText || live;
 
 // The forge-refresh tag's content ("60" or "60;url=/x") as the wait in ms and the address to load (null: the same one); null for a tag that says no wait.
@@ -73,7 +74,7 @@ if (typeof document !== "undefined") {
   });
   const plan = refreshPlan(document.querySelector("meta[name=forge-refresh]")?.content);
   if (plan) setInterval(() => {
-    if (holdReload(!!document.querySelector("details.reply[open]"), [...document.querySelectorAll("details.reply input[type=text]")].some((i) => i.value), document.documentElement.dataset.live === "1")) return; // try again on the next tick
+    if (holdReload(!!document.querySelector("details.reply[open], details.menu.pick[open], .pick input:checked"), [...document.querySelectorAll("details.reply input[type=text]")].some((i) => i.value), document.documentElement.dataset.live === "1")) return; // try again on the next tick
     if (plan.url) location.assign(plan.url); else location.reload();
   }, plan.ms);
   document.addEventListener("forge-toast", (e) => { draw(e.detail); write(keep(read(), shown(), null)); });
@@ -94,7 +95,7 @@ if (typeof document !== "undefined") {
     sync();
   }
   // Home's keys. The selection is the row's key in sessionStorage, so a load and a live swap keep it.
-  if (document.querySelector("[data-row]")) { // Home only: the Backlog and Track pages have no data-row
+  if (document.querySelector("[data-home]")) { // Home only (homePage's <main>), also when it loads with no rows and a live swap brings them
     const CUR = "forge.cur";
     const rowEls = () => [...document.querySelectorAll("[data-row]")].filter((e) => !e.closest("details:not([open])")); // a row in the closed Done fold is not walked
     const curKey = () => { try { return sessionStorage.getItem(CUR); } catch { return null; } };

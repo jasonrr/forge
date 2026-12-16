@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import { readFileSync } from "node:fs";
 import { createApp, gate, serve, muxes, linksOf } from "./server.js";
-import { esc, link, post, matchQ, homePage, homeTitle } from "./page.js";
+import { esc, link, post, matchQ, homePage, homeTitle, trackPage, backlogPage } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
 import { tracks, homeRow, EMPTY } from "../herdr/mods/forge/model.js";
 import { emptyData } from "../herdr/mods/forge/load.js";
@@ -121,10 +121,19 @@ test("homeTitle puts the Needs-you count first, and none when it is zero or not 
   for (const o of [{ errs: ["x"] }, { musterErrs: ["x"] }, { loaded: false }]) assert.ok(page(o).includes('<meta name="forge-count" content="unknown">'));
 });
 
+test("Home's page carries data-home, with no rows too; the Backlog and Track pages do not", () => {
+  const home = homePage({ lanes: [], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null });
+  assert.ok(home.includes("<main data-home>"));
+  const row = { title: "T", item: { repo: "o/forge", branch: "feat/x", reason: "r", agents: [], issues: [], design: "d.md" }, requests: [] };
+  const track = trackPage({ place: { repo: "/r", track: "/w/x", tab: "design" }, row, detail: { text: null, issues: [], log: [], error: null } });
+  const back = backlogPage({ here: { root: "/r/forge" }, issues: [], shown: [], picked: [], q: "", up: true, now: 0 });
+  assert.ok(!track.includes("data-home") && !back.includes("data-home"));
+});
+
 test("refreshing draws a hidden marker inside main and a Refresh icon that can turn, not a line", () => {
   const v = (refreshing) => homePage({ lanes: [], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing, up: true, said: null });
   const on = v(true);
-  assert.ok(on.includes('<main><i id="loading" hidden></i>') && on.includes('class="icon rf"') && !on.includes("Showing the last data"));
+  assert.ok(on.includes('<main data-home><i id="loading" hidden></i>') && on.includes('class="icon rf"') && !on.includes("Showing the last data"));
   assert.ok(!v(false).includes('id="loading"'));
 });
 
@@ -357,7 +366,7 @@ test("muxes: the relay or the Herdr app opens agents, the other one lists", asyn
 test("linksOf: --link <name>=<http or https address>, any number of times", () => {
   assert.deepEqual(linksOf(["--port", "1", "--link", "mini=https://mini.ts.net:8802", "--link", "vps=http://10.0.0.2:8801/"]), [{ name: "mini", url: "https://mini.ts.net:8802" }, { name: "vps", url: "http://10.0.0.2:8801/" }]);
   assert.deepEqual(linksOf([]), []);
-  for (const bad of [["--link"], ["--link", "my mini=https://x"], ["--link", "mini=https://x y"], ["--link", "mini"], ["--link", "=https://x"], ["--link", "mini=javascript:alert(1)"], ["--link", "mini=ftp://x"], ["--link", "mini=notaurl"]]) assert.throws(() => linksOf(bad), /--link is <name>=<http or https address>/);
+  for (const bad of [["--link"], ["--link", "my mini=https://x"], ["--link", "mini=https://x y"], ["--link", "mini"], ["--link", "=https://x"], ["--link", "mini=javascript:alert(1)"], ["--link", "mini=ftp://x"], ["--link", "mini=notaurl"], ["--link", "a=http://:"], ["--link", "a=http:///"], ["--link", "a=http://x:99999"], ["--link", "mini=https://u:p@x"], ["--link", "mini=https://u@x"]]) assert.throws(() => linksOf(bad), /--link is <name>=<http or https address>/);
 });
 
 test("Home's bar links to the other Homes, escaped, and says nothing with none", async () => {

@@ -53,6 +53,12 @@ for bad in "--port 65535" "--port abc" "--bogus" "--multiplexer orca" "--link mi
   [ "$rc" = 2 ] || fail "$bad: exit $rc, want 2"
 done
 
+for bad in "--link a=http://x:99999" "--link a=http://:" "--link a=http:///" "--link a=https://u:p@x"; do
+  rm -f "$plist"; set +e; run $bad; rc=$?; set -e
+  [ "$rc" = 2 ] || fail "$bad: exit $rc, want 2"
+  [ ! -e "$plist" ] || fail "$bad: plist written"
+done
+
 set +e; run --link 'my mini=https://x'; rc=$?; set -e
 [ "$rc" = 2 ] || fail "--link with a space: exit $rc, want 2"
 

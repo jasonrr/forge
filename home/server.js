@@ -549,7 +549,7 @@ export function linksOf(argv) {
     if (a !== "--link") return;
     const v = argv[i + 1] ?? "", at = v.indexOf("="), name = v.slice(0, Math.max(0, at)), url = v.slice(at + 1);
     let ok = false;
-    try { ok = /^[A-Za-z0-9._-]+$/.test(name) && !/\s/.test(url) && ["http:", "https:"].includes(new URL(url).protocol); } catch { /* not an address */ } // the same names and addresses as scripts/install-home.sh takes
+    try { const u = new URL(url); ok = /^[A-Za-z0-9._-]+$/.test(name) && !/\s/.test(url) && ["http:", "https:"].includes(u.protocol) && !u.username && !u.password; } catch { /* not an address */ } // no user name or password: the address is drawn into the page. scripts/install-home.sh runs this function on each --link, so it is the one rule
     if (!ok) throw new Error("--link is <name>=<http or https address>");
     out.push({ name, url });
   });

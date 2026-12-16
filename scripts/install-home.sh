@@ -36,6 +36,12 @@ root="${FORGE_HOME_ROOT:-$(dirname "$(git -C "$here" rev-parse --path-format=abs
 server="$root/home/server.js"
 [ -f "$server" ] || { echo "install-home.sh: $server is not there yet; merge and pull the main checkout first" >&2; exit 1; }
 
+# The server's own rule for each --link, so a plist never makes it exit 2 at start and launchd restart it in a loop.
+if [ ${#links[@]} -gt 0 ]; then
+  lk=(); for l in "${links[@]}"; do lk+=(--link "$l"); done
+  "$node" --input-type=module -e 'const { linksOf } = await import(process.argv[2]); linksOf(process.argv.slice(3));' -- linksOf "$server" "${lk[@]}" >/dev/null 2>&1 || usage
+fi
+
 origin=""
 if [ -n "$allow" ]; then
   if [ -z "$name" ]; then
