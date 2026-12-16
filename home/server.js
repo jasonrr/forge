@@ -8,7 +8,7 @@ import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
-import { esc, link, post, agentMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, TABS } from "./page.js";
+import { esc, link, post, agentMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
 import { archivable, retryable, RETRY, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass } from "../herdr/mods/forge/model.js";
 
@@ -323,7 +323,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const here = hereOf(form), found = trackOf(here, form.get("track"));
       const json = (req.headers.accept ?? "").includes("application/json");
       const answer = (value) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
-      if (!found) return json ? answer({ ok: false, said: "That track is gone (paused, merged or removed). Nothing was saved." }) : gone("That track is gone (paused, merged or removed). Nothing was saved.");
+      if (!found) return json ? answer({ ok: false, said: "That track is gone (paused, merged or removed). Nothing was saved." }) : { status: 200, headers: { "content-type": "text/html; charset=utf-8" }, body: docRecoveryPage({ repo: form.get("repo") ?? "", track: form.get("track") ?? "", tab: form.get("tab") ?? "" }, { file: form.get("file") ?? "", text: (form.get("text") ?? "").replaceAll("\r\n", "\n"), base: (form.get("base") ?? "").replaceAll("\r\n", "\n") }) };
       const tab = form.get("tab"), text = (form.get("text") ?? "").replaceAll("\r\n", "\n"), base = (form.get("base") ?? "").replaceAll("\r\n", "\n"); // a browser sends a textarea's line ends as CRLF
       const r = Buffer.byteLength(text) > 1048576 || Buffer.byteLength(base) > 1048576 ? { refused: "The document and its original version must each be at most 1 MiB. Nothing was saved." } : await core.saveDoc(found.row.item, tab, text, base, { on: null, file: form.get("file") ?? "" });
       const problem = r.refused ?? (r.done?.bad ? r.done.text : null);

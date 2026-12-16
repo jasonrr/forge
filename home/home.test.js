@@ -78,7 +78,7 @@ test("document submit retains edits on failures, duplicate submits, and newer ty
   answer = async () => { throw Error("offline"); }; await submit(); assert.equal(fields.text.value, "mine");
   answer = async () => ({ ok: true, json: async () => ({ ok: false, said: "refused" }) }); await submit(); assert.equal(fields.text.value, "mine");
   answer = () => new Promise((r) => { resolve = r; }); p = submit(); fields.text.value = "newer\nline"; resolve({ ok: true, json: async () => ({ ok: true, said: "Saved. Recovery: /tmp/previous.md", location: "/track?repo=a%20b%26%C3%A9&path=%2Fw%20a%26%C3%A9&tab=design" }) }); await p;
-  assert.equal(navigated.length, 0); assert.equal(fields.base.value, "base"); assert.equal(fields.file.value, "d.md"); assert.match(events.at(-1).detail.text, /Recovery: \/tmp\/previous.md/);
+  assert.equal(navigated.length, 0); assert.equal(fields.base.value, "mine"); assert.equal(fields.file.value, "d.md"); assert.match(events.at(-1).detail.text, /Recovery: \/tmp\/previous.md/);
   answer = async () => ({ ok: true, json: async () => ({ ok: true, said: "Saved. Recovery: /tmp/previous.md", location: "/track?repo=a%20b%26%C3%A9&path=%2Fw%20a%26%C3%A9&tab=design" }) }); await submit(); assert.deepEqual(navigated, ["/track?repo=a+b%26%C3%A9&path=%2Fw+a%26%C3%A9&tab=design"]);
   answer = async () => ({ ok: true, json: async () => ({ ok: true, said: "Saved. Recovery: /tmp/previous.md", location: "https://evil.example/" }) }); await submit();
   assert.equal(navigated.length, 1);

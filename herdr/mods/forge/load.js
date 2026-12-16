@@ -380,6 +380,7 @@ export function createLoader(A) {
         let write;
         try { write = await A.writeText(path, r.stdout, raw); }
         catch (e) { if (A.isStale && !A.isStale(e)) throw e; return { refused: "The file changed again while it was saved. Nothing was saved. Your text is still in the box. Save again." }; }
+        if (write?.concurrent && r.code > 0) return result(write, "Saved with conflict markers; no agent started. Review both the saved file and your text.");
         if (write?.concurrent || r.code === 0) return result(write, "Merged with the agent's edit and saved.");
         try {
           await this.openAgent(it.path, `Resolve the conflict markers in ${it[tab]} (yours = the person's edit, agent = your earlier write); keep both intents, then stop.`, { agent, on, track: it });

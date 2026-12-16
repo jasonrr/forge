@@ -94,7 +94,10 @@ if (typeof document !== "undefined") {
       if (!response.ok) return toast(response.status === 413 ? "The request is too large. Your edit is still here." : "The save could not be completed. Your edit is still here.");
       const result = await response.json();
       if (!result.ok) return toast(result.said);
-      if (keys.some((key, i) => form.querySelector(`[name=${key}]`).value !== before[i])) return toast(`${result.said} Newer typing remains unsaved.`);
+      if (keys.some((key, i) => form.querySelector(`[name=${key}]`).value !== before[i])) {
+        if (keys.slice(1).every((key, i) => form.querySelector(`[name=${key}]`).value === before[i + 1])) form.querySelector("[name=base]").value = before[0];
+        return toast(`${result.said} Newer typing remains unsaved.`);
+      }
       const location = "/track?" + new URLSearchParams({ repo: data.get("repo"), path: data.get("track"), tab: data.get("tab") });
       if (typeof result.location !== "string" || !result.location.startsWith("/track?") || new URLSearchParams(result.location.slice(7)).toString() !== location.slice(7)) return toast(`${result.said} Open the track to see it.`);
       globalThis.location.assign(location);

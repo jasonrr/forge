@@ -314,6 +314,10 @@ export function homePage(view) {
   return layout(homeTitle(view), html + (view.framed ? "" : l.foot), (countKnown(view) ? "" : '<meta name="forge-count" content="unknown">') + (view.framed ? "" : l.head + (typing(html) ? "" : again("/?" + q + "auto=1"))), view.framed);
 }
 
+const docForm = (place, edit, here) => `<form method="post" action="/doc" class="docedit" data-keep>${repoField(place)}<input type="hidden" name="file" value="${esc(edit.file)}"><div class="line dbar"><span class="grow"></span>${link(here, "Cancel", "btn secondary")}<button class="primary">Save</button></div><p class="meta">The document and its original version are each limited to 1 MiB UTF-8. Without JavaScript, requests over 20 MiB cannot be retained.</p><textarea name="base" hidden>\n${esc(edit.base)}</textarea><textarea name="text" rows="30" spellcheck="false">\n${esc(edit.text)}</textarea></form>`;
+
+export const docRecoveryPage = (place, edit) => layout("Recover document", `<main><h1>Track is gone</h1><p>Nothing was saved. Copy or keep your text; this track is no longer available.</p>${docForm(place, edit, "/")}</main>`);
+
 // One track as a page: what native Home's track pane shows, without what needs a Herdr window. place: { repo, track, tab }. acts, under: HTML, as on its Home row.
 export const TABS = ["chat", "design", "plan", "pr", "issues"];
 // relay: the registry entry of the track's relay (id, state, why, kind, cwd), or null: with none there is no Chat tab, and tab=chat is the design.
@@ -322,7 +326,7 @@ export function trackPage({ place, row, detail, acts, under, framed, refreshing,
   const label = { design: "Design", plan: "Plan" + done, pr: it.pr ? `PR #${it.pr.number}${it.pr.isDraft ? " (draft)" : ""}` : "PR", chat: "Chat", issues: `Issues (${tab === "issues" ? detail.issues.length : it.issues.length})` }; // a number can be a pull request: known only when the tab has loaded them
   const doc = tab === "design" || tab === "plan", editable = detail.text !== null && doc && it[tab] && !detail.text.includes("\r"), here = trackHref(repo, track, tab);
   const text = doc && edit ? // edit is given: the form is drawn even when the file is gone now, so a refused save never loses the text
-    `<form method="post" action="/doc" class="docedit" data-keep>${repoField(place)}<input type="hidden" name="file" value="${esc(edit.file)}"><div class="line dbar"><span class="grow"></span>${link(here, "Cancel", "btn secondary")}<button class="primary">Save</button></div><p class="meta">The document and its original version are each limited to 1 MiB UTF-8. Without JavaScript, requests over 20 MiB cannot be retained.</p><textarea name="base" hidden>\n${esc(edit.base)}</textarea><textarea name="text" rows="30" spellcheck="false">\n${esc(edit.text)}</textarea></form>`
+    docForm(place, edit, here)
     : detail.text === null ? "" : (editable ? `<div class="row">${link(here + "&edit=1", "Edit", "btn secondary")}</div>` : "") + `<div class="doc">${markdown(detail.text)}</div>`;
   const line = (ref, title, meta, right = "") => `<div class="row dense"><span class="ref">${esc(ref)}</span><span class="t">${esc(title)}</span><span class="meta">${esc(meta)}</span>${right}</div>`;
   // An empty tab: what it waits for, and the step's own form when that step is what fills it.

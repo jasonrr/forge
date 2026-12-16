@@ -70,8 +70,13 @@ test("a track that is no row writes nothing", async () => {
   let wrote = 0;
   const w = f.A.writeText;
   f.A.writeText = async (...a) => { wrote++; return w(...a); };
-  const r = await app(POST({ track: "/w/nope" }));
-  assert.equal(r.status, 303);
+  for (const tab of ["design", "plan"]) {
+    const r = await app(POST({ repo: '<repo>', track: '<track>', tab, file: '<file>', text: '<text>', base: '<base>' }));
+    assert.equal(r.status, 200);
+    for (const value of ["repo", "track", "file", "text", "base"]) assert.ok(r.body.includes(`&lt;${value}&gt;`), value);
+    assert.ok(r.body.includes(`name="tab" value="${tab}"`));
+    assert.match(r.body, /copy|keep/i);
+  }
   assert.equal(wrote, 0);
   assert.equal(f.files.get(P), "# d\n");
 });
