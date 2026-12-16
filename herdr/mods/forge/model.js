@@ -253,6 +253,12 @@ export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
 export const archivable = (r, requests = []) => !!r && !!r.blocked && requests.length === 0
   && (!r.release || ["live", "released", "rolled-back", "held", "unreleased"].includes(r.release.state));
 export const archiveArgv = (r) => ["archive", r.card];
+// A run Home may try again: one whose launch failed (the engine's state launch-failed, whose own words are "recover it or archive it"), with no open request.
+// No other blocked state: muster recover means other things there (docs/decisions/2026-12-15-home-retry-failed-launch.md).
+export const retryable = (r, requests = []) => covered(r) && r.runState === "launch-failed" && requests.length === 0;
+export const retryArgv = (r) => ["recover", r.card];
+// The words of Try again, for both Homes.
+export const RETRY = { label: "Try again", tip: "Start this run's launch again", done: "The run started again.", refused: "That launch cannot be tried again now.", running: "That launch is being tried again now. Wait for it.", failed: "Try again failed" };
 // The arguments of a Reply (engine/muster/track.py reply): the human's text, typed into the terminal of a Full access run's agent.
 // `=` keeps a text that starts with "-". Returns { argv } or { error }: the words the row shows.
 export const replyArgv = (run, text) => (String(text ?? "").trim() ? { argv: ["reply", run.card, `--text=${String(text).trim()}`] } : { error: "Type a message first." });
@@ -403,13 +409,13 @@ const rowStep = (lane, it) => {
   return it.path ? nextStep(it) : null; // a row with a worktree: focus, remove or agent (nextStep gives "pr" only with no worktree)
 };
 // What a row of Home offers, as data: every surface maps it to its own tap and draws nothing for what it cannot do. lane: its lane (only its key is read).
-// row: a row of homeLanes. here: the repository Home shows, or null. Gives { ask, step, archive }:
+// row: a row of homeLanes. here: the repository Home shows, or null. Gives { ask, step, archive, retry }:
 // ask: "answer" (the row has open requests), "reply" (none, and its run takes a Reply) or null. step: see rowStep and STEP_KINDS; a backlog row has an issue
-// and no item. archive: whether Archive is offered (archivable). ask and step are two fields because web Home shows a track's step beside a Reply.
+// and no item. archive: whether Archive is offered (archivable). retry: whether Try again is offered (retryable). ask and step are two fields because web Home shows a track's step beside a Reply.
 export function rowAction(lane, row, here = null) {
   const it = row.item ?? null;
-  if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, archive: false };
-  return { ask: row.requests?.length ? "answer" : row.reply ? "reply" : null, step: rowStep(lane, it), archive: archivable(it.run, it.requests ?? []) };
+  if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, archive: false, retry: false };
+  return { ask: row.requests?.length ? "answer" : row.reply ? "reply" : null, step: rowStep(lane, it), archive: archivable(it.run, it.requests ?? []), retry: retryable(it.run, it.requests ?? []) };
 }
 // --- what each screen shows: both Homes draw these words, in this order ---
 // gh's statusCheckRollup as counts, or null for no list or an empty one. An entry is a CheckRun {status, conclusion} or a status context {state}.

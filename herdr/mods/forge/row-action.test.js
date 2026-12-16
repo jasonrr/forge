@@ -16,7 +16,7 @@ const Q = { id: "q1", kind: "question", run_card: "t_ask", questions: [{ text: "
 // One case for each kind of row. lane, row: what homeLanes gives. ask, kind, label, archive: what rowAction says (kind and label are the step's).
 // web: what actOf gives when the multiplexer answers. native: the label of the row's button in native Home, or null.
 // A row is shaped as load.js homeLanes makes it: a backlog row has an issue and no item; every other row has its item, on and run.
-const C = (name, lane, key, item, says, extra = {}) => ({ name, lane: { key: lane }, row: item ? { key, item, on: item.on ?? null, run: item.run ?? null, ...extra } : { key, ...extra }, ask: null, kind: null, label: null, archive: false, web: null, native: null, ...says });
+const C = (name, lane, key, item, says, extra = {}) => ({ name, lane: { key: lane }, row: item ? { key, item, on: item.on ?? null, run: item.run ?? null, ...extra } : { key, ...extra }, ask: null, kind: null, label: null, archive: false, retry: false, web: null, native: null, ...says });
 export const CASES = [
   C("an issue of the backlog", "backlog", "backlog:#7", undefined, { kind: "issue", label: "Start", web: { label: "Start", href: "/start?repo=%2Fr%2Fforge&issue=7" }, native: "Start" }, { issue: { number: 7, title: "Seven", labels: [], body: "" } }),
   C("a paused issue on web Home's Backlog page", "backlog", "backlog:#3", undefined, { kind: "issue", label: "Resume", web: { label: "Resume", href: "/start?repo=%2Fr%2Fforge&issue=3" }, native: "Resume" }, { issue: { number: 3, title: "Paused: three", labels: [{ name: "paused" }], body: "Branch: `feat/three`" } }), // homeLanes drops a paused issue from the backlog lane: only GET /backlog draws this row
@@ -44,12 +44,13 @@ export const CASES = [
   C("a workspace that cleanup kept", "needs", "cleanup::k1", bare({ root: null, cleanup: { ...Q, id: "k1", kind: "cleanup" }, run: undefined }), { ask: "answer", native: "Answer" }, { requests: [{ ...Q, id: "k1", kind: "cleanup" }] }),
   C("a Full access run that takes a Reply", "flight", "run::t_rep:/r/forge", track({ path: "/w/rep", branch: "feat/rep", run: { card: "t_rep", state: "turn", reply: true } }), { ask: "reply", kind: "agent", label: "Start", web: post("run::t_rep:/r/forge", "Start", "feat/rep"), native: "Reply" }, { reply: "t_rep" }),
   C("a blocked run with nothing asked", "needs", "run::t_stuck:/r/forge", bare({ run: { card: "t_stuck", state: "ended", blocked: "the session ended" }, requests: [] }), { kind: "tab", label: "Open tab", archive: true }),
+  C("a run whose launch failed", "needs", "run::t_fail:/r/forge", bare({ run: { card: "t_fail", state: "ended", runState: "launch-failed", actor: "human", blocked: "The coding agent did not start" }, requests: [] }), { kind: "tab", label: "Open tab", archive: true, retry: true }),
 ];
 
 test("the walk, model.js: rowAction says what each kind of row offers", () => {
   for (const c of CASES) {
     const a = rowAction(c.lane, c.row, here);
-    assert.deepEqual({ ask: a.ask, kind: a.step?.kind ?? null, label: a.step?.label ?? null, archive: a.archive }, { ask: c.ask, kind: c.kind, label: c.label, archive: c.archive }, c.name);
+    assert.deepEqual({ ask: a.ask, kind: a.step?.kind ?? null, label: a.step?.label ?? null, archive: a.archive, retry: a.retry }, { ask: c.ask, kind: c.kind, label: c.label, archive: c.archive, retry: c.retry }, c.name);
     assert.ok(!a.step || STEP_KINDS.includes(a.step.kind), c.name + ": a step kind that STEP_KINDS does not name");
   }
   const step = (name) => { const c = CASES.find((x) => x.name === name); return rowAction(c.lane, c.row, here).step; };
