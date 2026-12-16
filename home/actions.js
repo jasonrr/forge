@@ -1,4 +1,4 @@
-// The engine actions of both Homes (docs/decisions/2026-12-13-home-engine-actions.md). They were in load.js until a sixth action came (docs/decisions/2026-12-15-home-retry-failed-launch.md).
+// The engine actions of Home (docs/decisions/2026-12-13-home-engine-actions.md). They were in load.js until a sixth action came (docs/decisions/2026-12-15-home-retry-failed-launch.md).
 // Each action does the whole thing: its checks, the command, the printed line, the read of the engine after. Each gives exactly one of
 // { done: { text, bad } } (it ran: the line to show), { confirm: { text, token, label, again } } (ask first, then send token back as confirmed) and
 // { refused: text } (nothing ran). A Home gives the input and draws the result. It runs none of these commands by itself.
@@ -75,8 +75,8 @@ export const engineActions = (A) => ({
       if (a.error) return { refused: a.error };
       return { done: await engine(this, A, a.argv, "reply", 60000, on, call) };
     },
-    // Archives one run, after a read of the engine: the run can work again since the surface drew it. The surface asks first in its own way (web Home: a
-    // confirm page; native Home: a second tap). done.text is null when it worked.
+    // Archives one run, after a read of the engine: the run can work again since the surface drew it. Home asks first on a
+    // confirm page. done.text is null when it worked.
     async archive(card, { on = null, call } = {}) {
       const no = this.unread(on, await this.loadMuster(on, call, true)); // #572: the run can work again since the last read
       if (no) return { refused: no };
@@ -115,7 +115,7 @@ export const engineActions = (A) => ({
     // A row's step that starts an agent (AGENT_STEPS). find(): { lane, row } as the surface's data has them now, or null; called after the read of the engine.
     // label: the step's label the surface showed (a row that now offers another step runs nothing). branch: the branch it showed, for a row with a worktree.
     // root: the main checkout that a design start and a removal work from (default: the item's). instead(s, it): the surface's own way to do the step, after
-    // the checks: true when it did it (native Home: Herdr's Remove worktree dialog), false to let the agent start. done: as for pause; opened is null when
+    // the checks: true when it did it (for example, a removal dialog), false to let the agent start. done: as for pause; opened is null when
     // instead did it. script: the path of hooks/dev-loop.sh, for a step that names a model (openAgent).
     async step(find, { label, branch = "", agent = null, on = null, call, root = null, instead = null, script = null } = {}) {
       const read = await this.loadMuster(on, call, true), at = find(), s = at ? rowAction(at.lane, at.row).step : null;

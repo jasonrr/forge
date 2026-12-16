@@ -97,7 +97,7 @@ test("loadRepo on a remote runs its gh calls one at a time", async () => {
   assert.equal(f.calls.filter((c) => c.cmd === "gh").length, 3);
 });
 
-const fx = JSON.parse(readFileSync(new URL("../../../engine/tests/contract/status/files.json", import.meta.url), "utf8"));
+const fx = JSON.parse(readFileSync(new URL("../engine/tests/contract/status/files.json", import.meta.url), "utf8"));
 test("loadMuster: reads, stores, skips when fresh, ignores failures", async () => {
   const f = fake(() => ok("@@files 0\n" + JSON.stringify(fx) + "\n")), L = createLoader(f.A);
   await L.loadMuster("box", f.call);
@@ -289,7 +289,7 @@ test("load.js holds no Herdr name", () => {
 // learnings.md line 41: a name used but not imported throws only at render, which no check sees.
 const imported = (text, from) => new Set([...text.matchAll(/import \{([^}]*)\} from "([^"]+)"/g)].filter((m) => m[2] === from).flatMap((m) => m[1].split(",").map((s) => s.trim()).filter(Boolean)));
 // Export names that a file also uses as a local word (a variable, a word in a string). Checked by hand; keep it short.
-const LOCAL = { "./main.js": ["linked"], "./load.js": ["runs"], "./actions.js": [] };
+const LOCAL = { "./load.js": ["runs"], "./actions.js": [] };
 // The names of `names` that `body` uses as a bare word. A member access (a.name) and a quoted word do not count; a spread (...name) counts (#343).
 const missing = (body, names) => names.filter((n) => new RegExp("(?<![\\w$\"'`])(?<!(?<!\\.\\.)\\.)" + n + "\\b(?![\"'`:])").test(body));
 function unimported(file, mod, from) {
@@ -302,22 +302,6 @@ test("the import guard sees a name after a spread, and still skips a member acce
   assert.deepEqual(missing("a.backlogRow(i)", ["backlogRow"]), []);
   assert.deepEqual(missing('say("linked")', ["linked"]), []);
   assert.deepEqual(missing("{ run: 1 }", ["run"]), []);
-});
-test("main.js keeps no copy of the loader's base", () => {
-  const text = src("./main.js");
-  for (const re of [/async cachedGh\(/, /async loadRepo\(/, /async loadMuster\(/, /async loadIssues\(/, /async loadAgents\(/, /^const (GIT|PR_FIELDS|GH_TTL|DAY|ISSUE_ARGS|AGENTS|MUSTER|CLAUDE|oneByOne|emptyData|repoKey) =/m]) assert.doesNotMatch(text, re);
-  for (const re of [/async discoverRepos\(/, /saveHome\(\) \{/, /seedHome\(\) \{/, /homeModel\(\) \{/, /homeIssues\(cx\) \{/]) assert.doesNotMatch(text, re);
-  for (const re of [/async hasBranch\(/, /async onOrigin\(/, /async homeOn\(/, /async startRun\(/, /"worktree", "add"/, /This branch is merged/]) assert.doesNotMatch(text, re);
-  for (const re of [/this\.core\.refreshHome\(/, /this\.core\.homeLanes\(/, /this\.core\.prepareStart\(/, /this\.core\.draftRun\(/, /this\.core\.devLoop\(/, /draftStep\(/]) assert.match(text, re);
-  for (const re of [/answerArgv\(/, /replyArgv\(/, /archiveArgv\(/, /retryArgv\(/, /musterCmd\(/, /confirmOf\(/]) assert.doesNotMatch(text, re); // the engine actions are the loader core's
-  for (const re of [/this\.core\.answer\(/, /this\.core\.reply\(/, /this\.core\.archive\(/, /this\.core\.retry\(/]) assert.match(text, re);
-  assert.match(text, /rowAction\(/); // what a row offers is model.js rowAction: homeView only maps it
-  assert.doesNotMatch(text, /ownsTree\(|designStep\(|nextStep\(|skill: "pause"/); // Pause and a row's step run in the loader core; the step and the worktree-owner rule are model.js rowAction's and pausable's
-  for (const re of [/this\.core\.pause\(/, /this\.core\.step\(/, /pausable\(/]) assert.match(text, re);
-  assert.match(text, /from "\.\/load\.js"/);
-  assert.deepEqual(unimported("./main.js", load, "./load.js"), []);
-  assert.deepEqual(unimported("./main.js", model, "./model.js"), []);
-  for (const n of imported(text, "./load.js")) assert.ok(n in load, n);
 });
 test("load.js imports every model.js name it uses, and only names model.js exports", () => {
   assert.deepEqual(unimported("./load.js", model, "./model.js"), []);
@@ -377,7 +361,7 @@ test("prepareStart: a failed worktree add is a message", async () => {
   const L = createLoader(fake((cmd, args) => (args.includes("show-ref") ? bad : args.includes("worktree") ? { code: 1, stdout: "", stderr: "fatal: x\n" } : ok(""))).A);
   assert.deepEqual(await ps(L), { ok: false, message: "fatal: x" });
 });
-const fxs = JSON.parse(readFileSync(new URL("../../../engine/tests/contract/status/files.json", import.meta.url), "utf8"));
+const fxs = JSON.parse(readFileSync(new URL("../engine/tests/contract/status/files.json", import.meta.url), "utf8"));
 const dr = (L, o = {}) => L.draftRun({ root: "/r", on: null, draft: { slug: "ring", design: "docs/decisions/ring.md", plan: null }, agent: claude, mode: "ask", say: () => {}, call: { changed() {} }, ...o });
 test("draftRun", async () => {
   const mk = (run, over, engine = true) => { const f = fake(run, over); if (engine) f.store.set("forge.muster.", { ...model.musterEntry("@@files 0\n" + JSON.stringify(fxs) + "\n"), at: Date.now() }); return f; };
@@ -682,7 +666,7 @@ test("step: reads the engine, checks the row, its label and its branch, then sta
 // The human's request of 2026-12-13: a part that stays in a shared file says that it can move out, and when. Do not delete the comment; move it with the code.
 test("the engine actions are in actions.js, and load.js keeps none", () => {
   const a = src("./actions.js"), l = src("./load.js");
-  assert.match(a, /The engine actions of both Homes \(docs\/decisions\/2026-12-13-home-engine-actions\.md\)/);
+  assert.match(a, /The engine actions of Home \(docs\/decisions\/2026-12-13-home-engine-actions\.md\)/);
   for (const name of ["answer", "reply", "archive", "retry", "pause", "step"]) { assert.match(a, new RegExp(`^ +async ${name}\\(`, "m"), name); assert.doesNotMatch(l, new RegExp(`^ +async ${name}\\(`, "m"), name); }
   assert.match(l, /\.\.\.engineActions\(A\)/);
   assert.doesNotMatch(a, /from "(herdr|gpui-kit|gpui-base|fs|fs\/promises|node:[^"]*)"/); // as load.js: no module of Herdr or Node
@@ -691,18 +675,17 @@ test("the engine actions are in actions.js, and load.js keeps none", () => {
 
 test("the agent files and the glossary say how Home is built", () => {
   const rd = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
-  const mod = rd("./AGENTS.md");
-  assert.match(mod, /load\.js/);
-  assert.match(mod, /herdrAdapter/);
-  assert.match(rd("../../../AGENTS.md"), /need not be looking at/);
-  assert.match(rd("../../../GLOSSARY.md"), /^\*\*Adapter\*\*:$/m);
-  assert.match(rd("../../../GLOSSARY.md"), /^\*\*Action\*\*:$/m);
-  assert.match(mod, /prepares a start and runs the engine actions/);
-  assert.match(rd("../../../home/AGENTS.md"), /The loader core's .answer. makes that digest/);
-  assert.match(mod, /each row's action \(.rowAction.:/);
-  assert.match(rd("../../../home/AGENTS.md"), /.actOf. in .server\.js. only maps its step kinds \(.WEB_STEPS.\)/);
-  assert.match(mod, /The engine actions are .answer., .reply., .archive., .retry., .pause. and .step./);
-  assert.match(rd("../../../home/AGENTS.md"), /run in the loader core \(.pause. and .step. in .actions\.js.\)/);
+  const home = rd("./AGENTS.md");
+  assert.match(home, /load\.js/);
+  assert.match(rd("../AGENTS.md"), /need not be looking at/);
+  assert.match(rd("../GLOSSARY.md"), /^\*\*Adapter\*\*:$/m);
+  assert.match(rd("../GLOSSARY.md"), /^\*\*Action\*\*:$/m);
+  assert.match(home, /prepares a start and runs the engine actions/);
+  assert.match(home, /The loader core's .answer. makes that digest/);
+  assert.match(home, /each row's action \(.rowAction.:/);
+  assert.match(home, /.actOf. in .server\.js. only maps its step kinds \(.WEB_STEPS.\)/);
+  assert.match(home, /The engine actions are .answer., .reply., .archive., .retry., .pause. and .step./);
+  assert.match(home, /run in the loader core \(.pause. and .step. in .actions\.js.\)/);
 });
 
 test("openAgent gives back the adapter's result, and its failure", async () => {

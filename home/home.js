@@ -25,7 +25,7 @@ export const matches = (text, q) => String(q ?? "").toLowerCase().split(" ").map
 // The Start button's words: it names the issue picked on the issue tab.
 export const startLabel = (issue) => (issue ? "Start on #" + issue : "Start");
 
-// Home's keys (native Home's homeKey). rows: the rows drawn, top to bottom, as { key, lane }; cur: the selected row's key.
+// Home's keys. rows: the rows drawn, top to bottom, as { key, lane }; cur: the selected row's key.
 // Gives { cur } for a move, { act } for an act ("run", "open", "refresh", "toast"), {} for a key that is taken and does nothing, null for a key that is not Home's.
 export function homeKey(key, rows, cur, { held = false, toast = false } = {}) {
   if (key === "Escape") return toast ? { act: "toast" } : null;

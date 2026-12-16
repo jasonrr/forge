@@ -1,16 +1,15 @@
 // Web Home's HTML: the loader core's lanes as one server-made page that fits a phone. Scripts: home/home.js on every page (toasts) and home/chat.js on the Chat tab: every button is still a form.
-// The look is native Home's (herdr/mods/forge/main.js, and the kit in ui.js): the same sizes, rows, buttons and icons.
 import { readFileSync } from "node:fs";
-import { toastOf, rowCard, HOME_GROUPS, trackState, tabStep, EMPTY, WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, backlogCells, BACKLOG_FILTERS, labelCounts, pausedBranch, planTasks } from "../herdr/mods/forge/model.js";
+import { toastOf, rowCard, HOME_GROUPS, trackState, tabStep, EMPTY, WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, backlogCells, BACKLOG_FILTERS, labelCounts, pausedBranch, planTasks } from "./model.js";
 import { markdown } from "./markdown.js";
-import { cssVars } from "../herdr/mods/forge/design.js";
+import { cssVars } from "./design.js";
 import { chatTab, CHAT_CSS } from "./chat-page.js";
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
 const ICONS = {};
-// One of native Home's icons (herdr/mods/forge/icons/), inline. The name is ours, never a value from a form.
-const icon = (name, cls = "") => (ICONS[name] ??= readFileSync(new URL("../herdr/mods/forge/icons/" + name + ".svg", import.meta.url), "utf8").trim()).replace("<svg ", '<svg class="i' + (cls ? " " + cls : "") + '" aria-hidden="true" ');
+// An icon from ./icons/, inline. The name is ours, never a value from a form.
+const icon = (name, cls = "") => (ICONS[name] ??= readFileSync(new URL("./icons/" + name + ".svg", import.meta.url), "utf8").trim()).replace("<svg ", '<svg class="i' + (cls ? " " + cls : "") + '" aria-hidden="true" ');
 
 export const link = (href, label, cls = "") => `<a href="${esc(href)}"${cls ? ` class="${esc(cls)}"` : ""}>${esc(label)}</a>`;
 
@@ -138,7 +137,7 @@ export const trackHref = (repo, path, tab = "") => `/track?repo=${encodeURICompo
 // With no script (the noscript tag) the reload can still close an open Reply.
 const typing = (html) => /<textarea|<input type="(?:text|search|radio|checkbox)"/.test(html.replace(/<details class="(?:reply|menu pick)">.*?<\/details>/gs, ""));
 
-// One request under its row: the same things native Home shows (main.js requestBlock), as forms. Every answer is POST /answer with the request's id.
+// One request under its row, as forms. Every answer is POST /answer with the request's id.
 // repo: the repository Home shows now, so that the answer comes back to it; on the Track page, its place (repoField).
 export function requestBlock(q, repo = "") {
   const head = `<div class="cap"><b>${esc(CAPTION[q.kind] ?? q.kind)}</b>${q.tool ? ` <code>${esc(q.tool)}</code>` : ""}${q.note ? ` ${esc(q.note)}` : ""}</div>`;
@@ -161,7 +160,7 @@ export function requestBlock(q, repo = "") {
   return box(`${main}${typed}`);
 }
 
-// A window over Home, as native Home's Start dialog is: Home sits behind it in a frame that takes no clicks, and a click beside the window goes back.
+// A window over Home: Home sits behind it in a frame that takes no clicks, and a click beside the window goes back.
 const dialog = (title, head, sub, back, inner, right = "", cls = "", meta = "") => layout(title, `<iframe class="back" src="${esc(back + (back.includes("?") ? "&" : "?") + "frame=1")}" tabindex="-1" aria-hidden="true"></iframe><a class="shade" href="${esc(back)}" aria-label="Cancel"></a><div class="dlg${cls ? " " + cls : ""}"><header class="bar"><h1>${esc(head)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${right}${link(back, "✕", "btn secondary")}</header>${inner}</div>`, meta);
 
 // The page that asks before an answer that cannot be taken back. Nothing has run when it is drawn.
@@ -237,7 +236,7 @@ const saidToast = (said) => toasts([toastOf(said)].filter(Boolean));
 // One question as segments: the radios keep their names, and CSS shows only the picked answer's hint.
 const segs = (list, name, on) => `<div class="seg">${list.map(([k, label]) => `<label><input type="radio" name="${esc(name)}" value="${esc(k)}"${k === on ? " checked" : ""}><span>${esc(label)}</span></label>`).join("")}</div>${list.map(([k, , text]) => `<p class="seg-hint" data-for="${esc(k)}">${esc(text)}</p>`).join("")}<style>${list.map(([k]) => `.seg:has(input[value="${esc(k)}"]:checked) ~ .seg-hint[data-for="${esc(k)}"]{display:block}`).join("")}</style>`;
 
-// Start work as a page: the questions of native Home's Start dialog, one POST form. No repo: the list of repositories to pick from.
+// Start work as a page with one POST form. No repo: the list of repositories to pick from.
 // The agent menu: radios in a <details> (no <select>: each browser draws its own arrow on one). def: the kind picked first; then the picked name shows on the button
 // through :has(), and the page may hold one such menu (the ids). With no def it is a bare ▾ with nothing picked, for a row's step and Pause: a form sent with
 // no pick starts the default agent. ponytail: the bare menu opens downward (.pop.down.r); a row at the foot of the page, or the Track rail (it scrolls), can need a scroll to see it.
@@ -268,7 +267,7 @@ export function startPage(view) {
   return dialog(`Start work · ${name}`, "Start work", name, back, `${search}<form method="post" action="/start" class="start">${hid("repo", repo.root)}${what}<div class="sect"><h2>${esc(WHERE)}</h2>${ways}</div><div class="sect"><h2>${esc(MODE_Q)}</h2>${modes}</div><div class="sect line"><span class="grow said${said?.bad ? " bad" : ""}" style="padding:0">${esc(said?.text ?? "")}</span>${link(back, "Cancel", "btn secondary")}<button class="primary">Start</button>${agents}</div></form>`);
 }
 
-// The Backlog view: every open issue of one repository, with search, filters, label chips and Start. The columns are native Home's.
+// The Backlog view: every open issue of one repository, with search, filters, label chips and Start.
 // The search box is always in the page, so this page has no reload tag (typing() sees it): new issues show after a search, a filter tap or a reload by hand.
 export function backlogPage({ here, issues, shown, picked, q, by = "all", me = null, up, now, stale = false }) {
   const name = here.root.split("/").pop(), hid = (k, v) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`;
@@ -318,7 +317,7 @@ const docForm = (place, edit, here) => `<form method="post" action="/doc" class=
 
 export const docRecoveryPage = (place, edit) => layout("Recover document", `<main><h1>Track is gone</h1><p>Nothing was saved. Copy or keep your text; this track is no longer available.</p>${docForm(place, edit, "/?repo=" + encodeURIComponent(place.repo))}</main>`);
 
-// One track as a page: what native Home's track pane shows, without what needs a Herdr window. place: { repo, track, tab }. acts, under: HTML, as on its Home row.
+// The Track page. place: { repo, track, tab }. acts, under: HTML, as on its Home row.
 export const TABS = ["chat", "design", "plan", "pr", "issues"];
 // relay: the registry entry of the track's relay (id, state, why, kind, cwd), or null: with none there is no Chat tab, and tab=chat is the design.
 export function trackPage({ place, row, detail, acts, under, framed, refreshing, said, relay = null, stepForm = "", step, edit = null, live: liveOn = true }) {
@@ -339,7 +338,7 @@ export function trackPage({ place, row, detail, acts, under, framed, refreshing,
     chat: () => chatTab({ place: { ...place, chat: relay.id }, relay }),
     issues: () => detail.issues.map((i) => line(`#${i.number}`, i.failed ? "couldn't load" : i.title, String(i.state ?? "").toLowerCase(), out(i.url, "Open on GitHub"))).join("") || invite(),
   }[tab]();
-  // The rail: the state of the track, drawn from trackState, the same words as native Home.
+  // The rail: the state of the track, drawn from trackState.
   const s = trackState(it, { log: detail.log, step, tasks });
   const none = (t) => `<p class="rnone">${esc(t)}</p>`, sec = (title, html) => `<section><h3>${title}</h3>${html}</section>`;
   const kv = (k, v) => (v == null ? "" : `<dt>${k}</dt><dd>${v}</dd>`);

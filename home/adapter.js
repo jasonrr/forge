@@ -1,4 +1,4 @@
-// Web Home's adapter for the loader core (herdr/mods/forge/load.js): commands through node:child_process, a cache in memory, one machine.
+// Web Home's adapter for the loader core (load.js): commands through node:child_process, a cache in memory, one machine.
 import { execFile, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { createHash } from "node:crypto";
@@ -8,7 +8,7 @@ import { join, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeCheck } from "./release-code.js";
 import { herdrApp } from "./herdr-app.js";
-import { localFolders } from "../herdr/mods/forge/load.js";
+import { localFolders } from "./load.js";
 
 const defaultFs = { readText: (p) => readFile(p, "utf8"), readdir, mkdir, mkdtemp, realpath, rmdir };
 const saveHelper = fileURLToPath(new URL("./save-document.py", import.meta.url));

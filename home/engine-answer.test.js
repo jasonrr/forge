@@ -61,7 +61,7 @@ import { readFileSync } from "node:fs";
 import { createLoader, emptyData, MUSTER } from "./load.js";
 import { musterEntry, homeRow, nextStep } from "./model.js";
 
-const fixture = (name) => readFileSync(new URL(`../../../engine/tests/contract/status/${name}`, import.meta.url), "utf8");
+const fixture = (name) => readFileSync(new URL(`../engine/tests/contract/status/${name}`, import.meta.url), "utf8");
 const NWO = "o/r", ROOT = "/r", T = 1796030000; // a time in seconds; the words of a run do not depend on it
 const pr = (n, over = {}) => ({ number: n, title: `Change ${n}`, body: "", url: `https://github.com/${NWO}/pull/${n}`, isDraft: false, state: "OPEN", headRefName: over.headRefName, mergedAt: null, updatedAt: "2026-12-09T10:00:00Z", author: { login: "muster-bot" }, ...over });
 const ask = (card, release = null) => ({ id: `${card}`.padEnd(16, "0").slice(0, 16), kind: "question", run_card: card, questions: [{ text: "Go on?", multi: false, options: [] }], choices: [["Yes", "No"]], ...(release ? { release } : {}) });

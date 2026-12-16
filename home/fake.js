@@ -1,6 +1,6 @@
-// Test helper: a real loader core over a fake adapter. The pattern of fake() in herdr/mods/forge/load.test.js, copied here: importing a test file would run its tests.
+// Test helper: a real loader core over a fake adapter. The pattern of fake() in load.test.js, copied here: importing a test file would run its tests.
 import { digest } from "./adapter.js";
-import { createLoader, emptyData } from "../herdr/mods/forge/load.js";
+import { createLoader, emptyData } from "./load.js";
 
 // run(cmd, args, opts) gives a part of { code, stdout, stderr }, or an Error to reject with. The default command exits 1: a failed command changes nothing in the core.
 export function fakeCore(over = {}, run = () => ({})) {

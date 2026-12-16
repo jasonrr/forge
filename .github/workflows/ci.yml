@@ -27,7 +27,6 @@ jobs:
       - run: bash hooks/multiplexers.test.sh
       - run: bash hooks/glossary.test.sh
       - run: node --test show/*.test.mjs
-      - run: node --test herdr/mods/forge/*.test.js
       - run: node --test home/*.test.js
       - run: python3 home/save-document.test.py
       - run: node --experimental-strip-types --no-warnings --test pi/extensions/*.test.mjs

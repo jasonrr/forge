@@ -1,4 +1,4 @@
-## ui.js — from cockpit (https://github.com/quaresc/cockpit), MIT
+## design.js — adapted from cockpit (https://github.com/quaresc/cockpit), MIT
 
 MIT License
 

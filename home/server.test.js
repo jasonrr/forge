@@ -5,8 +5,8 @@ import { readFileSync } from "node:fs";
 import { createApp, gate, serve, muxes, linksOf } from "./server.js";
 import { esc, link, post, matchQ, homePage, homeTitle, trackPage, backlogPage } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
-import { tracks, homeRow, EMPTY } from "../herdr/mods/forge/model.js";
-import { emptyData } from "../herdr/mods/forge/load.js";
+import { tracks, homeRow, EMPTY } from "./model.js";
+import { emptyData } from "./load.js";
 
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const mk = (f) => createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
@@ -74,6 +74,14 @@ test("the page draws the lanes and escapes their text", async () => {
   assert.ok(r.body.includes('<script type="module" src="/home.js"></script>'));
   assert.ok(!(await mk(f)(rq({ query: new URLSearchParams("frame=1") }))).body.includes("<script"));
   for (const s of ["Backlog shows every label", "Stuck run", "Web home", "Seven", 'action="/refresh"']) assert.ok(r.body.includes(s), s);
+});
+
+test("a Home row renders the real external-link SVG", async () => {
+  const f = fakeCore(); seed(f);
+  const { body } = await mk(f)(rq({ query: new URLSearchParams("repo=/r/forge") }));
+  const row = body.match(/<div class="row dense"[^>]*data-row="backlog:#7".*?<\/div>/)?.[0];
+  assert.ok(row, "the seeded issue row is present");
+  assert.match(row, /aria-label="Open on GitHub"><svg class="i" aria-hidden="true"[^>]*><path d="M15 3h6v6"\/><path d="M10 14 21 3"\/>/);
 });
 
 test("an empty loaded Home is all clear", async () => {

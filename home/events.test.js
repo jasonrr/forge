@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./server.js";
-import { GH_TTL } from "../herdr/mods/forge/load.js";
+import { GH_TTL } from "./load.js";
 import { fakeCore, seed } from "./fake.js";
 
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
