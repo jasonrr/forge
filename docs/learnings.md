@@ -1108,3 +1108,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## home-retry-failed-launch (PR #651, 2026-12-15)
 
 - A plan that asserts the last toast after two overlapping taps → wrong: the slower first tap ends last and its toast wins; assert that some toast holds the refusal.
+- A race test that waits on a gate only the first call opens → on the old code a repeat call waits forever and the suite hangs instead of failing; open the gate only for the first call so the old code fails fast.

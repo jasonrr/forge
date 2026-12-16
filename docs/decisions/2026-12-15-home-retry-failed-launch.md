@@ -49,3 +49,4 @@ None.
 - T3 commit 866be04a — deviation: none — not fixed: none
 - T4 commit 1b4f91d3 — deviation: none — not fixed: none
 - T5 commit 9f968057 — deviation: the second-tap test asserts some toast has the refusal text, not the last toast: the first tap ends after the second, so its done toast is last (plan defect) — not fixed: none
+- review commit 8460de1a — deviation: native Home keeps its Try again guard as a Set of cards, not one card, so one run's end does not clear another's — not fixed: https://github.com/jasonrr/forge/issues/656 https://github.com/jasonrr/forge/issues/657 https://github.com/jasonrr/forge/issues/658
