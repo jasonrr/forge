@@ -1145,3 +1145,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A plan's Verify grep for a name the branch added (`^HELD = ` in release.py) also matched a constant of the same name that main already has → a revert check greps for the branch's own name in the one file it was added to, or compares the tree with the merge base.
 - A plan task that changes what a shared function prints (`decisions.shown` takes `recommended` away) listed only the test files it thought of → `test_review_end.py` held the old rule and failed; the task's Verify should run every test file that greps for the changed key.
+- muster: a refusal written for a tap (`--choice`) missed the same answer typed as a note, because `decisions.shape` counts a note equal to a label as that choice → a guard on a choice checks every input that `shape` maps to it, in the engine and in Home.
