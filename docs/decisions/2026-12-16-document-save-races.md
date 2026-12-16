@@ -35,3 +35,4 @@ None. Recovery consumes disk until the person removes it; unsupported filesystem
 - T1 commits 09d3d9fb, c01a0814 — deviation: preserves web read errors after stale too, because they must not masquerade as a missing file; native retains its legacy adapter behavior — not fixed: none
 - T2 commits cccf20e4, 29f922ad — deviation: verify published bytes as well as the displaced file; uncertain syscall outcomes retain their directory too, because a reported error need not mean no publication — not fixed: none
 - T1 integration commit 51faa884 — deviation: reject changed merge scratch inputs before git runs, and describe concurrent creation without claiming a prior version exists — not fixed: none
+- T3 commits 116b58b0, 49f728c0 — deviation: keep the editor after a completed save needing attention too; normalize track query encoding and return recovery details when newer typing prevents navigation — not fixed: none

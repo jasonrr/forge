@@ -1155,3 +1155,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A secret pattern that starts with \b misses a token right after an escape a repr writes (\n, \x0b): the escape ends in a letter, so there is no word break → redact.GITHUB also starts after those escapes.
 - A masked label can match two raw choices (two tokens that differ only in the secret) → decisions.shown numbers a repeat " (2)", so each shown label maps back to one choice.
+## document-save-races (PR #683, 2026-12-16)
+
+- Treating a publication error as proof that publication did not happen → cleanup can delete the displaced original; retain the directory after an attempted exchange or link whose outcome is uncertain.
+- Keeping the editor when a save completes while the person types → the success result must carry the recovery message too, rather than relying on a later navigation to show it.
+- Comparing URL strings made by URLSearchParams and encodeURIComponent → spaces become `+` in one and `%20` in the other; compare the query values before accepting a navigation.
+- A refusal form selected by the track's current document metadata → removing the document hides the retained text; an explicit edit takes precedence over the empty tab.
