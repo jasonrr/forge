@@ -33,6 +33,7 @@ def setup(parser):
     sub.add_parser("tick", help="poll the label and launch new work").add_argument("--dry-run", action="store_true")
     p = sub.add_parser("recover", help="resume or resend a launch")
     p.add_argument("card")
+    p.add_argument("--background", action="store_true", help="retry a failed launch in a detached process; Home shows its outcome")
     p.add_argument("--resend", action="store_true")
     p.add_argument("--adopt", action="store_true")
     p.add_argument("--state", help="name the stored state of a run that has none, or whose records do not fit it")

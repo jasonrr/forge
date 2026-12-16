@@ -28,11 +28,11 @@ export const CASES = [
   C("design needed in a repository Home does not have", "needs", "needed::o/other#13", bare({ root: null, needed: { kind: "design-needed", issue: 13, repo: "o/other" } }), {}),
   C("a draft", "flight", "draft::/r/forge:ring", bare({ draft: true, slug: "ring", design: "docs/decisions/ring.md", plan: null }), { kind: "draft", label: "Plan", web: { label: "Plan", href: "/start?repo=%2Fr%2Fforge&draft=ring" }, native: "Plan" }),
   C("a draft with its plan", "flight", "draft::/r/forge:lamp", bare({ draft: true, slug: "lamp", design: "docs/decisions/lamp.md", plan: "docs/plans/lamp.md" }), { kind: "draft", label: "Dispatch", web: { label: "Dispatch", href: "/start?repo=%2Fr%2Fforge&draft=lamp" }, native: "Dispatch" }),
-  C("a run that owns its worktree", "flight", "run::t_own:/r/forge", track({ path: "/w/own", run: { card: "t_own", state: "working" }, agents: [{ address: "t1", status: "working" }] }), { kind: "tab", label: "Open tab", web: focus("run::t_own:/r/forge", "Open tab"), native: "Open tab" }),
+  C("a run that owns its worktree", "flight", "run::t_own:/r/forge", track({ path: "/w/own", run: { card: "t_own", state: "working" }, agents: [{ address: "t1", status: "working" }] }), { kind: "tab", label: "Open tab", web: focus("run::t_own:/r/forge", "Open agent"), native: "Open agent" }),
   C("a run with no worktree", "flight", "run::t_bare:/r/forge", bare({ run: { card: "t_bare", state: "working" } }), { kind: "tab", label: "Open tab" }), // native Home finds no tab to open: no button
-  C("a track whose agent works", "flight", "t::/w/busy", track({ path: "/w/busy", agents: [{ address: "t2", status: "working" }] }), { kind: "focus", label: "Open tab", web: focus("t::/w/busy", "Open tab"), native: "Open tab" }),
-  { ...C("a track whose agent is a relay", "flight", "t::/w/relay", track({ path: "/w/relay", agents: [{ address: "r1", status: "working" }] }), { kind: "focus", label: "Open tab", web: { label: "Open tab", href: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Frelay&tab=chat" }, native: "Open tab" }), mux: "relay" },
-  C("a track whose agent asks", "needs", "t::/w/asks", track({ path: "/w/asks", agents: [{ address: "t3", status: "blocked" }] }), { kind: "focus", label: "Answer", web: focus("t::/w/asks", "Answer"), native: "Answer" }),
+  C("a track whose agent works", "flight", "t::/w/busy", track({ path: "/w/busy", agents: [{ address: "t2", status: "working" }] }), { kind: "focus", label: "Open agent", web: focus("t::/w/busy", "Open agent"), native: "Open agent" }),
+  { ...C("a track whose agent is a relay", "flight", "t::/w/relay", track({ path: "/w/relay", agents: [{ address: "r1", status: "working" }] }), { kind: "focus", label: "Open agent", web: { label: "Open agent", href: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Frelay&tab=chat" }, native: "Open agent" }), mux: "relay" },
+  C("a track whose agent asks", "needs", "t::/w/asks", track({ path: "/w/asks", agents: [{ address: "t3", status: "blocked" }] }), { kind: "focus", label: "Open agent", web: focus("t::/w/asks", "Open agent"), native: "Open agent" }),
   C("a merged track", "done", "t::/w/old", track({ path: "/w/old", branch: "feat/old", merged: true }), { kind: "remove", label: "Remove worktree", web: post("t::/w/old", "Remove worktree", "feat/old"), native: "Remove worktree" }),
   C("a track with no agent", "flight", "t::/w/x", track(), { kind: "agent", label: "Start", web: post("t::/w/x", "Start", "feat/x"), native: "Start" }),
   C("a merged run that still deploys keeps its worktree", "done", "run::t_dep:/r/forge", track({ path: "/w/dep", merged: true, run: { card: "t_dep", state: "deploying" } }), { kind: "tab", label: "Open tab" }),
@@ -60,7 +60,7 @@ test("the walk, model.js: rowAction says what each kind of row offers", () => {
   assert.deepEqual(step("a paused issue in Up next"), { kind: "issue", label: "Resume", issue: 8, root: "/r/forge", on: null });
   assert.deepEqual(step("design needed").task.skill, "brainstorm"); assert.deepEqual(step("start needed").task, { skill: "start", args: "#12 --build-with full-access" });
   assert.deepEqual(step("a draft"), { kind: "draft", label: "Plan", slug: "ring", root: "/r/forge" });
-  assert.deepEqual(step("a track whose agent asks"), { kind: "focus", label: "Answer", address: "t3" });
+  assert.deepEqual(step("a track whose agent asks"), { kind: "focus", label: "Open agent", address: "t3" });
   assert.match(step("a merged track").task, /git worktree remove "\/w\/old"/);
   assert.deepEqual(step("a track with no agent"), { kind: "agent", label: "Start", path: "/w/x", task: { skill: "start" } });
 });

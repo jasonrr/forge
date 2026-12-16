@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
-import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
+import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -1120,8 +1120,8 @@ test("retryable: only a run whose launch failed, with nothing asked; the argv na
   assert.equal(retryable(r("launch-failed"), [{ id: "r1" }]), false); // an open request keeps its run: it has Answer
   assert.equal(retryable({ card: "t_1", state: "launch-failed", blocked: "x" }), false); // a record with no run_state: the engine's state table does not cover it
   assert.equal(retryable(null), false);
-  assert.deepEqual(retryArgv({ card: "t_1" }), ["recover", "t_1"]);
-  assert.deepEqual(RETRY, { label: "Try again", tip: "Start this run's launch again", done: "The run started again.", refused: "That launch cannot be tried again now.", running: "That launch is being tried again now. Wait for it.", failed: "Try again failed" });
+  assert.deepEqual(retryArgv({ card: "t_1" }), ["recover", "t_1", "--background"]);
+  assert.deepEqual(RETRY, { label: "Try again", tip: "Start this run's launch again", done: "The launch is being tried again. Home will show its outcome.", refused: "That launch cannot be tried again now.", running: "That launch is being tried again now. Wait for it.", failed: "Try again failed" });
 });
 
 test("labelNames: every label of an issue, in its own order", () => {
@@ -1176,8 +1176,8 @@ test("nextStep: pr, focus, remove, agent", () => {
   assert.deepEqual(nextStep({ path: null, pr: { url: "u" } }), { kind: "pr", label: "Open PR", url: "u" });
   const t = (o) => ({ path: "/w", branch: "feat/x", agents: [], merged: false, pr: null, design: null, plan: null, ...o });
   let s = nextStep(t({ agents: [{ status: "blocked", address: "t1" }] }));
-  assert.equal(s.kind, "focus"); assert.equal(s.label, "Answer"); assert.equal(s.address, "t1");
-  assert.equal(nextStep(t({ agents: [{ status: "working", address: "t1" }] })).label, "Open tab");
+  assert.equal(s.kind, "focus"); assert.equal(s.label, "Open agent"); assert.equal(s.address, "t1");
+  assert.equal(nextStep(t({ agents: [{ status: "working", address: "t1" }] })).label, "Open agent");
   const m = t({ merged: true }); s = nextStep(m);
   assert.equal(s.kind, "remove"); assert.equal(s.task, removeTask(m)); assert.equal(s.model, "haiku");
   s = nextStep(t({})); assert.equal(s.kind, "agent"); assert.equal(s.label, nextLabel5(t({}))); assert.deepEqual(s.task, { skill: "start" });
@@ -1485,6 +1485,23 @@ test("answeredLine: Home's words first, the status word dropped, an outcome kept
   assert.equal(answeredLine(m, { picks: ["Merge"] }, ""), "Answered: Merge");
   assert.equal(answeredLine(q, pick, "answered · warning: x"), "Answered: Yes · warning: x");
   assert.equal(answeredLine(q, pick, "error: boom"), "Answered: Yes · error: boom");
+});
+
+test("openMarks: a terminal's first sight only remembers; a changed forge.open value is new", () => {
+  const T = (address, v) => ({ address, labels: v === undefined ? {} : { "forge.open": v } });
+  let r = openMarks(new Map(), [T("t1", "5"), T("t2")]);
+  assert.deepEqual(r.go, []); // an old mark never moves a window that just opened
+  r = openMarks(r.seen, [T("t1", "5"), T("t2")]);
+  assert.deepEqual(r.go, []);
+  r = openMarks(r.seen, [T("t1", "5"), T("t2", "7"), T("mini/t3", "9")]);
+  assert.deepEqual(r.go, ["t2"]); // t2 had no mark and has one now; mini/t3 is seen for the first time
+  r = openMarks(r.seen, [T("t1", "8"), T("t2", "7"), T("mini/t3", "10")]);
+  assert.deepEqual(r.go, ["t1", "mini/t3"]); // in the order of the values, so the newest tap is last
+  r = openMarks(r.seen, [T("t1"), T("t2", "7")]);
+  assert.deepEqual(r.go, []); // a label that went away is no tap, and a terminal that went away is forgotten
+  assert.deepEqual([...r.seen], [["t1", null], ["t2", "7"]]);
+  assert.deepEqual(openMarks(r.seen, undefined), { seen: new Map(), go: [] });
+  assert.deepEqual(openMarks(new Map([["t1", null]]), [{ address: "t1" }]).go, []); // a terminal with no labels key
 });
 
 test("a request's unready is its engine object or null, and notNow says why", () => {

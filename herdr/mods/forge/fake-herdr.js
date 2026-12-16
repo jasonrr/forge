@@ -4,8 +4,8 @@
 // From the script in docs/decisions/2026-12-11-home-answer-block-follows-its-request.md.
 import { registerHooks } from "node:module";
 
-// What the stand-ins answer. shared: what every view shares (shared(), setShared()); a test empties it to forget earlier taps. exec: each command Home runs. run: each Herdr action. spaces: Herdr's spaces. terminal: the terminal that has the keyboard, or null. drawing: a render runs now.
-export const herdr = globalThis.FAKE_HERDR = { exec: async () => ({ code: 0, stdout: "", stderr: "" }), terminal: null, drawing: false, shared: {}, run: () => {}, spaces: [] };
+// What the stand-ins answer. shared: what every view shares (shared(), setShared()); a test empties it to forget earlier taps. exec: each command Home runs. run: each Herdr action. spaces: Herdr's spaces. terminals: what terminals() gives. terminal: the terminal that has the keyboard, or null. drawing: a render runs now.
+export const herdr = globalThis.FAKE_HERDR = { exec: async () => ({ code: 0, stdout: "", stderr: "" }), terminal: null, drawing: false, shared: {}, run: () => {}, spaces: [], terminals: [] };
 const STUB = `
 export const mk = (extra = {}) => { const o = { kids: [], ...extra }; const p = new Proxy(o, { get(t, k) {
   if (k in t || typeof k === "symbol" || k === "then") return t[k];
@@ -24,6 +24,7 @@ export const InputState = { new: (o) => { still(); const s = { ...o, v: "", ons:
 export const Input = { new: (state) => mk({ state }) };
 export const TextareaState = InputState, EditorState = InputState, Textarea = Input, Editor = Input, Popover = { new: () => mk() };
 const list = () => [];
+export const terminals = () => globalThis.FAKE_HERDR.terminals;
 export const spaces = () => globalThis.FAKE_HERDR.spaces, panes = list, agents = list, knownAgents = list;
 export const focused = () => ({ terminal: globalThis.FAKE_HERDR.terminal }), theme = () => ({}), settings = () => ({ font_family: "m" }), props = () => ({ view: "home" });
 export const exec = (...a) => globalThis.FAKE_HERDR.exec(...a);

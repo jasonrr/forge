@@ -50,6 +50,28 @@ test("open sets dataset.live; a closed-for-good error removes it, a plain error 
   assert.equal("live" in p.doc.documentElement.dataset, false);
 });
 
+test("reopening refreshes without a changed event and preserves a busy field", async () => {
+  const p = page({ fields: [el({ value: "draft" })] });
+  p.es.on.open();
+  assert.equal(p.fetches.length, 0);
+  p.es.on.open(); await tick();
+  assert.equal(p.fetches.length, 1);
+  assert.equal(p.main.innerHTML, "old");
+  assert.equal(p.newdata.hidden, false);
+  p.es.on.open(); await tick();
+  assert.equal(p.fetches.length, 2);
+});
+
+test("reopens during a fetch coalesce into one additional fetch", async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const p = page({ respond: async () => { await gate; return { ok: true, url: "http://h/track", text: async () => "" }; } });
+  p.es.on.open(); changed(p); p.es.on.open(); p.es.on.open();
+  assert.equal(p.fetches.length, 1);
+  release(); await tick(); await tick();
+  assert.equal(p.fetches.length, 2);
+});
+
 test("changed with no busy field fetches the page's address with auto=1 and replaces main", async () => {
   const p = page();
   await changed(p); await tick();

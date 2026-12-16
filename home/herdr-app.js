@@ -62,9 +62,13 @@ export function herdrApp(exec, env = {}) {
       const st = await exec("herdr-app", ["status"]).catch(() => null);
       return st?.code === 0 ? stream("hc", ["events", "--json"]) : null;
     },
+    // Two ways to the agent's tab, and one is enough. The forge.open label (docs/decisions/2026-12-16-web-home-agent-link.md): the forge mod's Home in every Herdr window
+    // that shows this machine's terminals, also on another machine, sees a new value and shows the agent. agent.focus: the Herdr window of this machine, with no Home open.
+    // The value only has to differ from the last one; nothing clears the label.
     async focus(address) {
-      const r = await exec("herdr-app", ["do", "agent.focus", "--terminal", address]);
-      if (r.code !== 0) throw new Error((r.stderr || r.stdout || "the multiplexer refused").trim());
+      const tried = async (cmd, args) => { try { return await exec(cmd, args); } catch (e) { return { code: 1, stdout: "", stderr: String(e?.message ?? e) }; } };
+      const [mark, r] = await Promise.all([tried("hc", ["label", address, `forge.open=${Date.now()}`]), tried("herdr-app", ["do", "agent.focus", "--terminal", address])]); // together: a command that hangs holds the tap for one timeout, not two
+      if (r.code !== 0 && mark.code !== 0) throw new Error((r.stderr || r.stdout || "the multiplexer refused").trim());
     },
   };
 }

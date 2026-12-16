@@ -54,11 +54,22 @@ test("kinds", async () => {
   assert.equal(await t({}, { code: 1 }), null);
 });
 
-test("focus runs agent.focus on the terminal, and a refusal throws its text", async () => {
+test("focus puts the forge.open mark on the terminal, then runs agent.focus", async () => {
   const f = fx(base());
   await herdrApp(f.exec).focus("t7");
+  const mark = f.calls.at(-2);
+  assert.deepEqual(mark.slice(0, 3), ["hc", "label", "t7"]);
+  assert.match(mark[3], /^forge\.open=\d{13}$/);
+  assert.equal(mark.length, 4);
   assert.deepEqual(f.calls.at(-1), ["herdr-app", "do", "agent.focus", "--terminal", "t7"]);
-  await assert.rejects(herdrApp(fx(base({ "herdr-app do agent.focus": { code: 1, stdout: '{"error":"no such terminal"}' } })).exec).focus("t7"), /no such terminal/);
+});
+test("focus fails only when the mark and agent.focus both fail, with agent.focus's text", async () => {
+  const refused = { code: 1, stdout: '{"error":"no such terminal"}' };
+  await herdrApp(fx(base({ "herdr-app do agent.focus": refused })).exec).focus("t7"); // no window on this machine: the mark is enough
+  await herdrApp(fx(base({ "herdr-app do agent.focus": new Error("spawn herdr-app ENOENT") })).exec).focus("t7");
+  await herdrApp(fx(base({ "hc label": { code: 1, stderr: "x" } })).exec).focus("t7"); // the window here was moved
+  await assert.rejects(herdrApp(fx(base({ "herdr-app do agent.focus": refused, "hc label": { code: 1, stderr: "x" } })).exec).focus("t7"), /no such terminal/);
+  await assert.rejects(herdrApp(fx(base({ "herdr-app do agent.focus": refused, "hc label": new Error("spawn hc ENOENT") })).exec).focus("t7"), /no such terminal/);
 });
 
 test("open", async () => {

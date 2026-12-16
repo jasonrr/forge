@@ -23,9 +23,10 @@ test("POST /focus opens the tab of the row's agent and says nothing", async () =
   assert.ok(!(await said(app)).includes("did not open"));
 });
 
-test("the row of a track with an agent has the Open tab button", async () => {
+test("the row of a track with an agent has the Open agent button", async () => {
   const { app } = setup();
   assert.ok((await said(app)).includes('action="/focus"'));
+  assert.ok((await said(app)).includes("<button>Open agent</button>"));
 });
 
 test("POST /focus of a row with no agent runs nothing and says so", async () => {
