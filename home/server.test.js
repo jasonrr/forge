@@ -621,3 +621,11 @@ test("serve: a stream that throws after the head ends the answer and runs the cl
     assert.equal(seen.length, 0);
   } finally { process.off("unhandledRejection", on); await s.close(); }
 });
+
+test("GET /start still has its named agent menu with one radio checked", async () => {
+  const f = fakeCore(); seed(f);
+  const b = (await mk(f)(rq({ path: "/start", query: new URLSearchParams("repo=/r/forge") }))).body;
+  assert.ok(b.includes('<details class="menu">') && b.includes('id="ag0"'));
+  assert.equal(b.split(" checked>").length - 1 >= 1, true);
+  assert.equal(b.match(/<input type="radio" name="agent"[^>]*checked>/g).length, 1);
+});

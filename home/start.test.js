@@ -245,3 +245,29 @@ test("Where and How much are segments, each with one hint that the picked segmen
   assert.ok(!b.includes('class="lb"'));
   assert.ok(b.includes('<button class="primary">Start</button>'));
 });
+
+test("POST /next starts the agent the person picked, and the default for none or an unknown one", async () => {
+  const argvOf = async (extra) => {
+    const { f, app } = setup();
+    await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start", ...extra }));
+    assert.equal(f.opened.length, 1); return f.opened[0].argv;
+  };
+  const plain = await argvOf({});
+  assert.equal((await argvOf({ agent: "codex" }))[0], "codex");
+  assert.deepEqual(await argvOf({ agent: "nope" }), plain);
+});
+
+test("GET / puts the agent menu in the step's form only, and keeps the reload tag", async () => {
+  const { f, app } = setup();
+  f.store.get("forge.muster.").files.requests = []; // an answer form has a text field, which holds the tag back by itself
+  const b = await page(app), form = (a) => b.match(new RegExp(`<form[^>]*action="${a}".*?</form>`, "s"))?.[0] ?? "";
+  assert.ok(form("/next").includes('<details class="menu pick">'));
+  for (const a of ["/refresh", "/archive", "/retry", "/focus"]) assert.ok(!form(a).includes("menu pick"), a);
+  assert.ok(b.includes('name="forge-refresh"'));
+});
+
+test("with one installed agent kind there is no menu", async () => {
+  const { f, app } = setup();
+  f.store.set("forge.agents", { "": [{ key: "claude", name: "Claude Code", run: ["claude"], installed: true }] });
+  assert.ok(!(await page(app)).includes("menu pick"));
+});

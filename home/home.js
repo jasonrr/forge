@@ -107,7 +107,7 @@ if (typeof document !== "undefined") {
       try { sessionStorage.setItem(CUR, el.dataset.row); } catch { /* storage refused: the selection lasts until the next load */ }
       el.scrollIntoView({ block: "nearest" });
     };
-    // live.js's busy(), plus an open menu: a field or a menu has the keyboard.
+    // live.js has its own busy() (it also holds a swap for a checked agent pick; keys do not). Same as it, plus an open menu: a field or a menu has the keyboard.
     const busy = () => !!document.querySelector("details.reply[open], details.menu[open]") || [...document.querySelectorAll("input, textarea")].some((f) =>
       f === document.activeElement || (f.value && !["hidden", "radio", "checkbox", "submit"].includes(f.type) && !f.hasAttribute("hidden")));
     mark(curKey());

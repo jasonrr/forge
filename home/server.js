@@ -8,7 +8,7 @@ import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
-import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, TABS } from "./page.js";
+import { esc, link, post, agentMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, TABS } from "./page.js";
 import { archivable, retryable, RETRY, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass } from "../herdr/mods/forge/model.js";
 
@@ -107,11 +107,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (busy) return refuse("Another action is running. Wait, then try again.");
     busy = true; try { return await fn(); } finally { busy = false; }
   };
+  const pick = () => { const k = kindsNow(); return k.length > 1 ? agentMenu(k) : ""; };
+  const picked = (form) => kindsNow().find((a) => a.key === form.get("agent")) ?? null; // null: the loader core picks (the track's own agent first)
   // extra: the Track page's place, so that a tap there comes back there.
   const actions = (here, extra = {}) => (lane, row) => {
     const a = actOf(lane, row, { here, up: A.up(), started, agents: A.agents(null) });
     const o = rowAction(lane, row, here), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
-    const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, { ...a.fields, ...extra }, a.label, o.step?.kind === "remove" ? "nokey" : "");
+    const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, { ...a.fields, ...extra }, a.label, o.step?.kind === "remove" ? "nokey" : "", null, a.post === "/next" ? pick() : "");
     return step + (o.retry ? post("/retry", f, RETRY.label) : "") + (o.archive ? post("/archive", f, "Archive") : "");
   };
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
@@ -126,7 +128,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const { lane, row } = found, it = row.item, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
     const relay = relayOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text } : null; // a CRLF file gets no form: a browser sends back \n
-    const stepForm = actions(here, extra)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary");
+    const stepForm = actions(here, extra)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary", null, pick());
     const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live });
     if (!quiet) said = null;
     return { status: 200, body };
@@ -310,7 +312,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const here = hereOf(form), rowNow = () => trackOf(here, form.get("track"))?.row ?? null, was = rowNow();
       if (was && started(tapKey(was), "pause")) return gone("That was started already."); // the tap memory is web Home's own
       let row = null; // the loader core reads the engine first, then asks for the track: a run can own the worktree since the last read
-      const r = await core.pause(() => { row = A.up() ? rowNow() : null; return row?.item ?? null; }, { branch: form.get("branch") ?? "", on: null, call });
+      const r = await core.pause(() => { row = A.up() ? rowNow() : null; return row?.item ?? null; }, { branch: form.get("branch") ?? "", agent: picked(form), on: null, call });
       if (r.refused) return gone(r.refused);
       if (r.done.bad) said = { text: r.done.text, bad: true };
       else { tapped(tapKey(row), "pause", r.done.opened); said = startedText(r.done.folder); } // the key of the row's next step: for a minute, Pause and the step stop each other
@@ -398,7 +400,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { at = actOf(lane, row, { here, up: A.up(), started, agents: A.agents(null) })?.post === "/next" ? { lane, row } : null; return at; } }
         return null;
       };
-      const r = await core.step(find, { label, branch: form.get("branch") ?? "", on: null, call, script });
+      const r = await core.step(find, { label, branch: form.get("branch") ?? "", agent: picked(form), on: null, call, script });
       if (r.refused) return gone(r.refused);
       if (r.done.bad) { said = { text: r.done.text, bad: true }; return home; }
       tapped(tapKey(at.row), label, r.done.opened);

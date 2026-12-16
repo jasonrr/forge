@@ -16,8 +16,8 @@ export const link = (href, label, cls = "") => `<a href="${esc(href)}"${cls ? ` 
 
 // fields: name -> value, or name -> list of values (one hidden input each, as a multi-select sends them).
 // html: the button's content, already safe (an icon), with the label as its tooltip; else the label, escaped.
-export const post = (action, fields, label, cls = "", html = null) =>
-  `<form method="post" action="${esc(action)}">${Object.entries(fields).flatMap(([k, v]) => [v].flat().map((x) => `<input type="hidden" name="${esc(k)}" value="${esc(x)}">`)).join("")}<button${cls ? ` class="${esc(cls)}"` : ""}${html ? ` title="${esc(label)}" aria-label="${esc(label)}"` : ""}>${html ?? esc(label)}</button></form>`;
+export const post = (action, fields, label, cls = "", html = null, extra = "") =>
+  `<form method="post" action="${esc(action)}">${Object.entries(fields).flatMap(([k, v]) => [v].flat().map((x) => `<input type="hidden" name="${esc(k)}" value="${esc(x)}">`)).join("")}<button${cls ? ` class="${esc(cls)}"` : ""}${html ? ` title="${esc(label)}" aria-label="${esc(label)}"` : ""}>${html ?? esc(label)}</button>${extra}</form>`;
 
 export const matchQ = (issue, q) => {
   const n = String(q ?? "").toLowerCase();
@@ -41,7 +41,7 @@ button:hover,.btn:hover{background:var(--hover)}.icon{width:28px;padding:0}
 .primary,.rec{background:var(--primary);color:var(--primary-fg)}.primary:hover,.rec:hover{background:var(--primary);opacity:.9}
 .outline{border-color:var(--input)}.secondary,.bl .btn{background:var(--raised)}.danger{background:var(--blocked);color:var(--bg)}.danger:hover{background:var(--blocked);opacity:.9}
 .menu{position:relative}.menu summary{list-style:none}.menu summary::-webkit-details-marker{display:none}.menu summary span{display:none}
-.pop{position:absolute;right:0;bottom:calc(100% + 4px);z-index:2;display:flex;flex-direction:column;min-width:160px;padding:4px;border:1px solid var(--border);border-radius:6px;background:var(--surface);box-shadow:0 8px 24px #0006}.pop .opt{align-items:center;padding:5px 8px;border-radius:4px;font-size:12px}.pop .opt:hover{background:var(--hover)}@supports (anchor-name:--a){.menu>summary{anchor-name:--menu}.menu>.pop:not(.down){position-anchor:--menu;inset:auto;position-area:block-start span-inline-end;position-try-fallbacks:flip-block;margin:4px 0}}.pop.down{top:calc(100% + 4px);bottom:auto;left:0;right:auto}.pop a.opt{color:var(--fg);text-decoration:none}.pop .on{font-weight:600}.sec .menu .btn{margin-left:-6px;padding:0 6px;color:inherit}
+.pop{position:absolute;right:0;bottom:calc(100% + 4px);z-index:2;display:flex;flex-direction:column;min-width:160px;padding:4px;border:1px solid var(--border);border-radius:6px;background:var(--surface);box-shadow:0 8px 24px #0006}.pop .opt{align-items:center;padding:5px 8px;border-radius:4px;font-size:12px}.pop .opt:hover{background:var(--hover)}@supports (anchor-name:--a){.menu>summary{anchor-name:--menu}.menu>.pop:not(.down){position-anchor:--menu;inset:auto;position-area:block-start span-inline-end;position-try-fallbacks:flip-block;margin:4px 0}}.pop.down{top:calc(100% + 4px);bottom:auto;left:0;right:auto}.pop.down.r{left:auto;right:0}form:has(>.menu.pick){display:inline-flex;gap:4px;align-items:center}.pop a.opt{color:var(--fg);text-decoration:none}.pop .on{font-weight:600}.sec .menu .btn{margin-left:-6px;padding:0 6px;color:inherit}
 input[type=text],input[type=search],input[type=password],textarea{height:28px;min-width:0;padding:0 8px;border:1px solid var(--input);border-radius:6px;background:var(--bg);color:inherit;font:12px system-ui,-apple-system,sans-serif}
 input[type=text],input[type=search]{flex:1}textarea{display:block;width:100%;height:auto;padding:8px}input[type=radio],input[type=checkbox]{accent-color:var(--link);margin:0;flex:none}
 .sec{display:flex;align-items:center;gap:6px;height:28px;margin-top:10px;padding:0 8px;font-size:12px;font-weight:500;color:var(--muted);list-style:none}.sec::-webkit-details-marker{display:none}
@@ -136,7 +136,7 @@ export const trackHref = (repo, path, tab = "") => `/track?repo=${encodeURICompo
 // A page with a field to type or tick in must not load itself again (again). Backlog's search box counts.
 // A text input inside a details.reply does not count: the Reply form is in the page, closed. home.js reloads on its own timer and skips a tick while one is open or has text (holdReload).
 // With no script (the noscript tag) the reload can still close an open Reply.
-const typing = (html) => /<textarea|<input type="(?:text|search|radio|checkbox)"/.test(html.replace(/<details class="reply">.*?<\/details>/gs, ""));
+const typing = (html) => /<textarea|<input type="(?:text|search|radio|checkbox)"/.test(html.replace(/<details class="(?:reply|menu pick)">.*?<\/details>/gs, ""));
 
 // One request under its row: the same things native Home shows (main.js requestBlock), as forms. Every answer is POST /answer with the request's id.
 // repo: the repository Home shows now, so that the answer comes back to it; on the Track page, its place (repoField).
@@ -238,6 +238,14 @@ const saidToast = (said) => toasts([toastOf(said)].filter(Boolean));
 const segs = (list, name, on) => `<div class="seg">${list.map(([k, label]) => `<label><input type="radio" name="${esc(name)}" value="${esc(k)}"${k === on ? " checked" : ""}><span>${esc(label)}</span></label>`).join("")}</div>${list.map(([k, , text]) => `<p class="seg-hint" data-for="${esc(k)}">${esc(text)}</p>`).join("")}<style>${list.map(([k]) => `.seg:has(input[value="${esc(k)}"]:checked) ~ .seg-hint[data-for="${esc(k)}"]{display:block}`).join("")}</style>`;
 
 // Start work as a page: the questions of native Home's Start dialog, one POST form. No repo: the list of repositories to pick from.
+// The agent menu: radios in a <details> (no <select>: each browser draws its own arrow on one). def: the kind picked first; then the picked name shows on the button
+// through :has(), and the page may hold one such menu (the ids). With no def it is a bare ▾ with nothing picked, for a row's step and Pause: a form sent with
+// no pick starts the default agent. ponytail: the bare menu opens downward (.pop.down.r); a row at the foot of the page, or the Track rail (it scrolls), can need a scroll to see it.
+export const agentMenu = (kinds, def = null) => {
+  const opt = (a, i) => `<label class="opt"><input type="radio" name="agent"${def ? ` id="ag${i}"` : ""} value="${esc(a.key)}"${a.key === def?.key ? " checked" : ""}> ${esc(a.name)}</label>`;
+  if (!def) return `<details class="menu pick"><summary class="btn icon" title="Run with another agent" aria-label="Run with another agent">${icon("chevron-down")}</summary><div class="pop down r">${kinds.map(opt).join("")}</div></details>`;
+  return `<details class="menu"><summary class="btn" title="Run with another agent">${kinds.map((a, i) => `<span class="s${i}">${esc(a.name)}</span>`).join("")}${icon("chevron-down")}</summary><div class="pop">${kinds.map(opt).join("")}</div></details><style>${kinds.map((_, i) => `.menu:has(#ag${i}:checked) .s${i}{display:inline}`).join("")}</style>`;
+};
 export function startPage(view) {
   const { repo, draft, issues, q = "", picked, kinds, def, offer, way, mode, said, repos = [], typed = {} } = view; // typed: what a start that failed sent
   if (!repo) return dialog("Start work", "Start work", "pick a repo", "/", `<div class="list fill"><p class="note">Start work in…</p>${repos.map((r) => `<a class="opt" href="${esc("/start?repo=" + encodeURIComponent(r.root))}"><b>${esc(r.root.split("/").pop())}</b><span class="meta">${esc(r.root)}</span></a>`).join("")}</div>${saidToast(said)}`);
@@ -256,8 +264,7 @@ export function startPage(view) {
 <label class="opt"><input type="checkbox" name="also"${typed.also === "on" ? " checked" : ""}> Also open an issue so it shows in the backlog if this stalls</label></div>`;
   }
   const ways = segs(WAYS.filter(([k]) => k !== "sandboxed" || offer), "way", way), modes = segs(MODES, "mode", mode);
-  // The agent menu of native Home's Start button, with no script and no <select> (each browser draws its own arrow on one): radios in a <details>, and the picked name shows through :has().
-  const agents = `<details class="menu"><summary class="btn" title="Run with another agent">${kinds.map((a, i) => `<span class="s${i}">${esc(a.name)}</span>`).join("")}${icon("chevron-down")}</summary><div class="pop">${kinds.map((a, i) => `<label class="opt"><input type="radio" name="agent" id="ag${i}" value="${esc(a.key)}"${a.key === def.key ? " checked" : ""}> ${esc(a.name)}</label>`).join("")}</div></details><style>${kinds.map((_, i) => `.menu:has(#ag${i}:checked) .s${i}{display:inline}`).join("")}</style>`;
+  const agents = agentMenu(kinds, def);
   return dialog(`Start work · ${name}`, "Start work", name, back, `${search}<form method="post" action="/start" class="start">${hid("repo", repo.root)}${what}<div class="sect"><h2>${esc(WHERE)}</h2>${ways}</div><div class="sect"><h2>${esc(MODE_Q)}</h2>${modes}</div><div class="sect line"><span class="grow said${said?.bad ? " bad" : ""}" style="padding:0">${esc(said?.text ?? "")}</span>${link(back, "Cancel", "btn secondary")}<button class="primary">Start</button>${agents}</div></form>`);
 }
 
