@@ -211,13 +211,18 @@ def shape(t):
 
 
 def press(pane_id, key):
-    """Press one named key (y, esc) in a terminal: `hc keys`. Unlike send it pastes nothing and presses no Enter."""
+    """Press one named key (y, n) in a terminal: `hc keys`. Unlike send it pastes nothing and presses no Enter."""
     core.run(["hc", "keys", pane_id, key, "--json"], timeout=10)
 
 
 def screen(pane_id):
     """What a terminal shows now, with no history above it, as text (pipeline.lost reads it)."""
     return core.run(["hc", "read", pane_id], timeout=10)
+
+
+def width(pane_id):
+    """The terminal's columns (`cols` of `hc get`), or None when there is no such live terminal."""
+    return (get(pane_id) or {}).get("cols")
 
 
 def agent(target):

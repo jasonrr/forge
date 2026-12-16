@@ -27,6 +27,10 @@ class Mux:
     """A multiplexer that can read a screen and press a key."""
     def __init__(self):
         self.shown, self.pressed, self.prompts, self.raises, self.blocked, self.alive = "", [], [], None, 0, True
+        self.cols = 200
+
+    def width(self, pane):
+        return self.cols
 
     def agent(self, pane):
         return {"pane": pane, "agent_status": "blocked"} if self.alive else None
@@ -165,11 +169,11 @@ def test_allow_presses_y(card, mux, monkeypatch, capsys):
     assert capsys.readouterr().out.strip() == "Allowed."
 
 
-def test_deny_presses_esc(card, mux, monkeypatch, capsys):
+def test_deny_presses_n(card, mux, monkeypatch, capsys):
     asks(monkeypatch, card)
     mux.shown = DIALOG.format(command="touch x")
     assert tap(card, "--deny") == 0
-    assert mux.pressed == [("t1", "esc")] and mux.prompts == []
+    assert mux.pressed == [("t1", "n")] and mux.prompts == []
     assert capsys.readouterr().out.strip() == "Denied."
 
 
@@ -177,7 +181,7 @@ def test_deny_sends_the_reason_once_the_dialog_is_gone(card, mux, monkeypatch, c
     asks(monkeypatch, card)
     mux.shown, mux.blocked = DIALOG.format(command="touch x"), 2
     assert tap(card, "--deny", "--message", "  use\x1b mv\n instead ") == 0
-    assert mux.pressed == [("t1", "esc")] and mux.prompts == [("t1", "use mv instead")]
+    assert mux.pressed == [("t1", "n")] and mux.prompts == [("t1", "use mv instead")]
     assert capsys.readouterr().out.strip() == "Denied. The reason was sent to the agent."
 
 
@@ -185,15 +189,63 @@ def test_a_reason_that_never_gets_in(card, mux, monkeypatch, capsys):
     asks(monkeypatch, card)
     mux.shown, mux.blocked = DIALOG.format(command="touch x"), 99
     assert tap(card, "--deny", "--message", "no") == 1
-    assert mux.pressed == [("t1", "esc")] and mux.prompts == []
+    assert mux.pressed == [("t1", "n")] and mux.prompts == []
     assert capsys.readouterr().out.strip() == "Denied. The reason was not sent: use Reply"
 
 
 def test_a_long_command_wraps_on_the_screen(card, mux, monkeypatch):
     command = "git add docs/a.md docs/b.md && git commit -m 'plan: x' && git push -u origin HEAD"
     asks(monkeypatch, card, command=command)
-    mux.shown = DIALOG.format(command=command.replace(" && ", " &&\n  "))
+    mux.cols = 45   # Codex draws 41 columns of text: "$ git add docs/a.md docs/b.md && git" is 36, and "commit" does not fit
+    mux.shown = DIALOG.format(command="git add docs/a.md docs/b.md && git\n  commit -m 'plan: x' && git push -u origin\n  HEAD")
     assert tap(card, "--allow") == 0 and mux.pressed == [("t1", "y")]
+
+
+def test_a_word_longer_than_a_line_is_cut_at_the_width(card, mux, monkeypatch):
+    command = "touch " + "a" * 50 + " x"   # as Codex 0.178 drew it live: the long word starts a line of its own
+    asks(monkeypatch, card, command=command)
+    mux.cols = 44
+    mux.shown = DIALOG.format(command="touch\n  " + "a" * 40 + "\n  " + "a" * 10 + " x")
+    assert tap(card, "--allow") == 0 and mux.pressed == [("t1", "y")]
+
+
+def test_a_command_of_two_lines(card, mux, monkeypatch):
+    command = "printf 'a  b' && echo one\necho two"
+    asks(monkeypatch, card, command=command)
+    mux.shown = DIALOG.format(command=command.replace("\n", "\n  "))
+    assert tap(card, "--allow") == 0 and mux.pressed == [("t1", "y")]
+
+
+@pytest.mark.parametrize("asked, drawn, cols", [
+    ("rm -rf /tmp/ab", "rm -rf /tmp/a\n  b", 200),              # #697: the screen's command has a space where the ask has none
+    ("rm -rf /tmp/ab", "rm -rf /tmp/a\n  b", 19),               # also when the line is as wide as the text area
+    ("echo one echo two", "echo one\n  echo two", 200),          # the screen's command has a line break; the ask has a space
+    ("echo one\necho two", "echo one echo two", 200),            # and the other way round
+    ("touch " + "a" * 50, "touch\n  " + "a" * 40 + "\n  " + "a" * 10, None),  # no width known: a wrap proves nothing
+    ("python -c 'if x:\n  y()'", "python -c 'if x:\n  y()'", 200),  # the second line lost its two spaces
+])
+def test_white_space_that_differs_presses_nothing(asked, drawn, cols, card, mux, monkeypatch):
+    asks(monkeypatch, card, command=asked)
+    mux.cols = cols
+    mux.shown = DIALOG.format(command=drawn)
+    assert tap(card, "--allow") == 1 and tap(card, "--deny") == 1 and mux.pressed == []
+
+
+def test_a_multiplexer_with_no_width_answers_a_command_on_whole_lines(card, monkeypatch):
+    class NoWidth(Mux):
+        width = None
+    m = NoWidth()
+    monkeypatch.setattr(multiplexers, "get", lambda name: m)
+    asks(monkeypatch, card)
+    m.shown = DIALOG.format(command="touch x")
+    assert tap(card, "--allow") == 0 and m.pressed == [("t1", "y")]
+
+
+def test_a_message_with_allow_is_refused(card, mux, monkeypatch, capsys):
+    asks(monkeypatch, card)
+    mux.shown = DIALOG.format(command="touch x")
+    assert tap(card, "--allow", "--message", "hi") == 1 and mux.pressed == [] and mux.prompts == []
+    assert capsys.readouterr().out.strip() == "Not sent: a message goes only with --deny. Nothing was pressed"
 
 
 @pytest.mark.parametrize("screen", [
@@ -204,6 +256,8 @@ def test_a_long_command_wraps_on_the_screen(card, mux, monkeypatch):
     DIALOG.format(command="touch x").replace("Yes, proceed (y)", "Yes"),  # not the dialog this code knows
     DIALOG.format(command="touch x") + DIALOG.format(command="touch y"),  # an older dialog above a newer one
     DIALOG.format(command="touchx"),                           # white space removed, it would read the same
+    DIALOG.format(command="touch x") + "\n• Ran touch x\n\n› Ask Codex to do anything\n",  # #699: answered; newer output below
+    DIALOG.format(command="touch x").replace("  Press enter to confirm or esc to cancel\n", ""),  # no footer: not the open dialog
 ])
 def test_the_guard_presses_nothing(screen, card, mux, monkeypatch, capsys):
     asks(monkeypatch, card)

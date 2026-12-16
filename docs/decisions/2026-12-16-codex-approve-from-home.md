@@ -44,6 +44,14 @@ Followed: `docs/decisions/2026-12-09-full-access-engine-record.md`, `docs/decisi
 - Does Codex take text sent right after Esc as its next prompt? Yes (proved live on 2026-12-16, codex-cli 0.178.0, and by `engine/tests/test_approve_live.py`): Deny sends the reason.
 - If Codex changes its dialog words, the guard refuses every tap. The refusal line tells the human to use the terminal; nothing is logged beyond that.
 
+## Changed after review (#697, #699, #698; 2026-12-16)
+
+- **Deny presses `n`, not `esc`.** The read of the screen and the key are two commands, and neither `hc` nor herdr has a "press only if the screen is still this" call (both API schemas read). When the person answers the dialog in the terminal in that instant, a late `esc` interrupts Codex's turn. A late letter only lands in Codex's message box. Codex 0.178 takes `n` as its "No" (seen live; the live walk holds it). The instant itself stays: only a multiplexer call that checks and presses in one step could remove it.
+- **The dialog must be open and last.** The guard also wants the dialog's footer line as the screen's last line. An answered dialog with newer output below it is not answered again.
+- **The command is matched as Codex draws it.** The old guard ignored line ends, and dropped all spaces when the command spanned lines. So a command that differed by one space at a wrap, or by a line break in place of a space, matched. Measured live: Codex wraps at spaces, 4 columns short of the terminal's width; a word longer than a line starts a line of its own and is cut at the width; a line break in the command is a new line that looks like a wrap. The guard now draws the ask's command the same way at the terminal's width (`cols` of `hc get`) and wants the same lines. herdr gives no pane's width (its layout's width was one more than the pane's columns), so there a wrapped command is refused and the person answers in the terminal.
+- **What the screen cannot settle.** Two commands that Codex draws as the very same lines (a line break exactly where a wrap would fall, or a space exactly at the cut of a long word). A person who looks at the terminal cannot tell them apart either, and it needs the session file to be one ask behind the terminal. Accepted, and written here so that it is not filed again.
+- **`--allow --message` is refused** before any key. Home never sends it.
+
 ## Deviations
 - T1 commit b5d312f3 — deviation: none — not fixed: none
 - T2 commit 16cbdca9 — deviation: test_status.py had a second key-order assertion ([-9] release → [-10]) the task did not name; changed the same way — not fixed: none

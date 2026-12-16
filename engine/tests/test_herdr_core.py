@@ -272,9 +272,14 @@ def test_prompt_delivers_with_turn_proof(w):
 
 def test_press_sends_one_named_key(w):
     w.hc_live(w.clone, "muster/7", "run-x")
-    assert herdr_core.press("run-x", "esc") is None
-    assert w.pressed == [("run-x", "esc")]
-    assert w.calls[-1] == ["hc", "keys", "run-x", "esc", "--json"]
+    assert herdr_core.press("run-x", "n") is None
+    assert w.pressed == [("run-x", "n")]
+    assert w.calls[-1] == ["hc", "keys", "run-x", "n", "--json"]
+
+
+def test_width_is_the_terminals_columns(w):
+    w.hc_live(w.clone, "muster/7", "run-x")
+    assert herdr_core.width("run-x") == 200 and herdr_core.width("nope") is None
 
 
 def test_prompt_reports_blocked_when_the_turn_stops_at_a_dialog(w, monkeypatch):
