@@ -97,6 +97,7 @@ test("the walk, native Home: homeView gives each row its button, and Archive whe
     const r = v.h.homeView().lanes[0].rows[0];
     assert.equal(r.act?.label ?? null, c.native, c.name);
     assert.equal(r.drop?.label ?? null, c.archive ? "Archive" : null, c.name + ": Archive");
+    assert.equal(r.again?.label ?? null, c.retry ? "Try again" : null, c.name + ": Try again");
   }
   assert.deepEqual(Object.keys(v.h.stepTaps()).sort(), [...STEP_KINDS].sort()); // native Home has a tap for every kind
 });
@@ -165,6 +166,21 @@ test("native Home: a step, Pause and Archive use no cx of the tap after an await
   v.h.core.archive = async (_card, { call }) => { await null; call.changed(); return { refused: "NO" }; };
   await tap((cx) => v.h.archive({ card: "t_1" }, null, cx)); await tap((cx) => v.h.archive({ card: "t_1" }, null, cx));
   assert.equal(lastToast(v.h), "NO");
+  v.h.toasts = []; v.h.core.retry = async (_card, { call }) => { await null; call.changed(); return { refused: "NO AGAIN" }; };
+  await tap((cx) => v.h.retry({ card: "t_1" }, null, cx)); assert.equal(lastToast(v.h), "NO AGAIN"); // one tap: no arming
+  v.h.toasts = []; v.h.core.retry = async () => ({ done: { text: "The run started again.", bad: false } });
+  await tap((cx) => v.h.retry({ card: "t_1" }, null, cx)); assert.equal(v.h.toasts.at(-1)?.title, "The run started again."); // a done line is a toast too
+  let n = 0; v.h.core.retry = async () => { n++; await new Promise((r) => setTimeout(r, 5)); return { done: { text: "x", bad: false } }; };
+  const first = tap((cx) => v.h.retry({ card: "t_1" }, null, cx)); await tap((cx) => v.h.retry({ card: "t_1" }, null, cx)); await first;
+  assert.equal(n, 1); assert.ok(v.h.toasts.some((t) => t.text === "That launch is being tried again now. Wait for it.")); // a second tap while the first runs starts nothing and says so
+});
+
+test("native Home: a run whose launch failed is drawn with Try again beside Archive", () => {
+  const v = home({ runs: [], requests: [] }), c = caseOf("a run whose launch failed");
+  Object.assign(v.h, { data: { worktrees: [] }, hereRepo: () => here });
+  v.h.core.homeLanes = () => ({ errs: [], musterErrs: [], lanes: [{ key: c.lane.key, title: "", count: 1, rows: [c.row] }] });
+  const el = drawing(() => v.h.renderHome(cx));
+  assert.ok(find(el, "g-" + c.row.key)); assert.ok(find(el, "d-" + c.row.key));
 });
 
 test("the track pane: a refusal is a toast, not in the line under the tabs, and a refresh does not clear it; a save's message keeps the line", async () => {

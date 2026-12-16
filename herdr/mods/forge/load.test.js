@@ -309,8 +309,8 @@ test("main.js keeps no copy of the loader's base", () => {
   for (const re of [/async discoverRepos\(/, /saveHome\(\) \{/, /seedHome\(\) \{/, /homeModel\(\) \{/, /homeIssues\(cx\) \{/]) assert.doesNotMatch(text, re);
   for (const re of [/async hasBranch\(/, /async onOrigin\(/, /async homeOn\(/, /async startRun\(/, /"worktree", "add"/, /This branch is merged/]) assert.doesNotMatch(text, re);
   for (const re of [/this\.core\.refreshHome\(/, /this\.core\.homeLanes\(/, /this\.core\.prepareStart\(/, /this\.core\.draftRun\(/, /this\.core\.devLoop\(/, /draftStep\(/]) assert.match(text, re);
-  for (const re of [/answerArgv\(/, /replyArgv\(/, /archiveArgv\(/, /musterCmd\(/, /confirmOf\(/]) assert.doesNotMatch(text, re); // the engine actions are the loader core's
-  for (const re of [/this\.core\.answer\(/, /this\.core\.reply\(/, /this\.core\.archive\(/]) assert.match(text, re);
+  for (const re of [/answerArgv\(/, /replyArgv\(/, /archiveArgv\(/, /retryArgv\(/, /musterCmd\(/, /confirmOf\(/]) assert.doesNotMatch(text, re); // the engine actions are the loader core's
+  for (const re of [/this\.core\.answer\(/, /this\.core\.reply\(/, /this\.core\.archive\(/, /this\.core\.retry\(/]) assert.match(text, re);
   assert.match(text, /rowAction\(/); // what a row offers is model.js rowAction: homeView only maps it
   assert.doesNotMatch(text, /ownsTree\(|designStep\(|nextStep\(|skill: "pause"/); // Pause and a row's step run in the loader core; the step and the worktree-owner rule are model.js rowAction's and pausable's
   for (const re of [/this\.core\.pause\(/, /this\.core\.step\(/, /pausable\(/]) assert.match(text, re);

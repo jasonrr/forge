@@ -5,7 +5,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { askKey, chip, lead, kind, planTasks, tracks, trackState, tabStep, EMPTY, agentsOn, takenIssues, isAgentIssue, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, rowAction, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, pausable, draftStep, backlogCells, BACKLOG_FILTERS, backlogPass, toastOf, rowCard, HOME_GROUPS } from "./model.js";
+import { askKey, chip, lead, kind, planTasks, tracks, trackState, tabStep, EMPTY, agentsOn, takenIssues, isAgentIssue, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, rowAction, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, pausable, draftStep, backlogCells, BACKLOG_FILTERS, backlogPass, toastOf, rowCard, HOME_GROUPS, RETRY } from "./model.js";
 import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
 import { RAIL, TOAST_MS } from "./design.js";
 import { RADIUS, TEXT, tokens, Tone, Segments, toneColor, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio, Toast } from "./ui.js";
@@ -381,6 +381,18 @@ export default class Forge extends View {
       cx.notify();
     });
   }
+  // Try again button: one tap runs the loader core's retry (muster recover <card>) for a run whose launch failed. No arming: a retry removes nothing.
+  // A launch can take minutes, so a second tap on the same run while the first runs starts nothing. The line it gives is a toast, good or bad.
+  retry(run, on, cx) {
+    if (this.retrying === run.card) { this.toast({ refused: RETRY.running }, cx); return; }
+    this.retrying = run.card; cx.notify();
+    return cx.spawn(async (cx) => {
+      try { this.toast(await this.core.retry(run.card, { on, call: callOf(cx) }), cx); }
+      catch (e) { this.toast({ refused: `${RETRY.failed}: ${e?.message ?? e}` }, cx); }
+      finally { this.retrying = null; }
+      cx.notify();
+    });
+  }
   // The last answer's or Reply's line: in tokens().blocked when `bad`, else muted. null: nothing was sent yet. renderHome draws it at its request
   // (said.id), else under the row of the same run (said.card), until the person opens another block or presses Escape.
   askSaid() { const s = this.ask.said, k = tokens(); return s ? div().pl(32).py(2).text_size(TEXT.sm).text_color(s.bad ? k.blocked : k.mutedFg).child(s.text) : null; }
@@ -620,10 +632,11 @@ export default class Forge extends View {
       const ask = a.ask === "answer" ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) }
         : a.ask === "reply" ? { label: "Reply", go: (cx) => this.toggleReply(row.key, it.run, it.on ?? null, cx) } : null;
       const drop = a.archive ? { label: this.armed?.card === it.run.card && Date.now() - this.armed.at < 10000 ? "Archive?" : "Archive", go: (cx) => this.archive(it.run, it.on ?? null, cx) } : null; // a stale run: one tap arms, the second archives
+      const again = a.retry ? { label: RETRY.label, go: (cx) => this.retry(it.run, it.on ?? null, cx) } : null; // a run whose launch failed: one tap
       const act = ask ?? this.stepAct(a.step, it, tab, () => this.rowNow(row.key)), live = !!it.path && (lane.key === "needs" || lane.key === "flight");
       const shows = !ask && act && ["tab", "focus"].includes(a.step.kind); // the row's own button goes to the tab already
       // A tap on a live row opens its track, so each live row also has a button to its tab.
-      return { ...row, act, tab: (ask ? tab : null) ?? (live && !shows ? toTab(it) : null), drop, jump: live ? () => this.showTrack(it) : it.path ? () => toSpace(it) : null };
+      return { ...row, act, tab: (ask ? tab : null) ?? (live && !shows ? toTab(it) : null), drop, again, jump: live ? () => this.showTrack(it) : it.path ? () => toSpace(it) : null };
     }) }));
     return { lanes, errs: v.errs, musterErrs: v.musterErrs, order: lanes.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows)) };
   }
@@ -642,6 +655,7 @@ export default class Forge extends View {
       const actions = h_flex().id(`x-${r.key}`).flex_none().gap(4).items_center().on_mouse_down("left", (_e, cx) => cx.stop_propagation()) // a press on a button is not a press on the row (the same guard as button(), main.js)
         .when(r.act, (e) => e.child(Button(`a-${r.key}`, { label: r.act.label, iconRight: r.requests?.length ? "chevron-down" : undefined, size: "sm", variant: on ? "default" : "ghost", kbd: on && r.lane !== "done" ? "⏎" : undefined, onClick: (_e, cx) => { cx.stop_propagation(); r.act.go(cx); } })))
         .when(r.tab, (e) => e.child(Button(`t-${r.key}`, { label: r.tab.label, size: "sm", variant: "ghost", onClick: (_e, cx) => { cx.stop_propagation(); r.tab.go(cx); } })))
+        .when(r.again, (e) => e.child(Button(`g-${r.key}`, { label: r.again.label, size: "sm", variant: "ghost", tooltip: RETRY.tip, disabled: this.retrying === r.item?.run?.card, onClick: (_e, cx) => { cx.stop_propagation(); r.again.go(cx); } })))
         .when(r.drop, (e) => e.child(Button(`d-${r.key}`, { label: r.drop.label, size: "sm", variant: "ghost", tooltip: "Archive this run: it leaves Home. Cleanup removes its worktree once no pull request from it is open (unmerged work is kept as a bundle first)", onClick: (_e, cx) => { cx.stop_propagation(); r.drop.go(cx); } })))
         .children(this.agentMenu(`m-${r.key}`, r.act?.pick, r.act?.go))
         .when(r.url, (e) => e.child(Button(`o-${r.key}`, { icon: "external", size: "icon-sm", variant: "ghost", tooltip: r.urlLabel ?? "Open on GitHub", onClick: (_e, cx) => { cx.stop_propagation(); this.openGitHub(r.url); } })));
