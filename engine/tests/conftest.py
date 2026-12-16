@@ -1,3 +1,4 @@
+import copy
 import json
 import os
 import shutil
@@ -46,6 +47,10 @@ def sandbox(tmp_path, monkeypatch, clone_template):
     (bot / "hosts.yml").write_text("github.com:\n  user: candor-code-factory\n")
     shutil.copytree(clone_template, tmp_path / "clones")
     repos = [f"Radical-Candor-LLC/{name}={tmp_path / 'clones' / name}" for name in REPO_NAMES]
+    # Every test starts from the default settings: a test that assigns into config.settings (deploy_branch, release_rule)
+    # would otherwise leak into the next test on the same worker, and the order of tests decides what fails.
+    for key, value in copy.deepcopy(config.DEFAULTS).items():
+        monkeypatch.setitem(config.settings, key, value)
     for key, value in {
         "approver_login": "jasonrr", "approver_id": 108170, "repos": repos,
         "gh_config_dir": str(bot), "worktrees": str(tmp_path / "worktrees"),
@@ -237,3 +242,13 @@ def standalone_home(sandbox, monkeypatch):
     keys = ("repos", "worktrees", "gh_config_dir", "approver_login", "approver_id")
     (home / "config.toml").write_text("".join(f"{k} = {json.dumps(config.settings[k])}\n" for k in keys))
     return home
+
+
+@pytest.fixture
+def whole_module(request):
+    """For a check at the end of a module that reads what the module's tests saw (SEEN): skip it unless this process
+    ran the whole module. Under pytest-xdist that holds only with --dist loadgroup, as the module's xdist_group mark
+    keeps it on one worker. A worker does not see --dist itself, only the main command line."""
+    argv = getattr(request.config, "workerinput", {}).get("mainargv")
+    if argv is not None and not any(a in ("loadgroup", "--dist=loadgroup") for a in argv):
+        pytest.skip("SEEN is per process; run with --dist loadgroup or -n 0")

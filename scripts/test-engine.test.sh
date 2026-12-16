@@ -21,5 +21,7 @@ chmod +x "$t/copy/engine/.venv/bin/python"
 REC="$t/rec" MUSTER_PANE=1 MUSTER_RELAY=r1 bash "$t/copy/scripts/test-engine.sh" tests/test_cli.py
 [ "$(sed -n 1p "$t/rec")" = "$(cd "$t/copy/engine" && pwd -P)" ]
 grep -qx "pane=unset relay=unset" "$t/rec"
-[ "$(sed -n '3,$p' "$t/rec" | tr '\n' ' ')" = "-m pytest -q -n auto tests/test_cli.py " ]
+[ "$(sed -n '3,$p' "$t/rec" | tr '\n' ' ')" = "-m pytest -q tests/test_cli.py " ]
+REC="$t/rec" bash "$t/copy/scripts/test-engine.sh" -k cleanup
+[ "$(sed -n '3,$p' "$t/rec" | tr '\n' ' ')" = "-m pytest -q -n auto --dist loadgroup -k cleanup " ]
 echo "test-engine.test: ok"
