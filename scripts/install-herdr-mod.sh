@@ -4,7 +4,7 @@
 # `--watch` also turns on the show watcher: show pages from other machines open in local windows.
 set -euo pipefail
 usage() { echo "usage: install-herdr-mod.sh [--watch] [--home-url <web Home address>]" >&2; exit 2; }
-watch= home_url=http://127.0.0.1:8801 # web Home on this machine (scripts/install-home.sh); from another machine, its tailnet address
+watch= home_url= # none given: the address the keys hold now, else web Home on this machine (http://127.0.0.1:8801)
 while [ $# -gt 0 ]; do
   case "$1" in
     --watch) watch=1; shift ;;
@@ -12,7 +12,7 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
-[[ "$home_url" =~ ^https?://[^[:space:]]+$ ]] || usage
+[ -z "$home_url" ] || [[ "$home_url" =~ ^https?://[^[:space:]?#]+$ ]] || usage # the origin and an optional path: web-home.sh appends its own
 for mod in forge forge-show; do
   src="$(cd "$(dirname "$0")/.." && pwd)/herdr/mods/$mod"
   dst="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/$mod"
@@ -41,9 +41,9 @@ if [ -n "$watch" ]; then
 fi
 command -v node >/dev/null || { echo "install-herdr-mod: node not found; keys and the hide hint skipped" >&2; exit 0; }
 node - "$app" "$(cd "$(dirname "$0")" && pwd)/web-home.sh" "$home_url" <<'EOF'
-const fs = require("fs"), path = require("path"), { isDeepStrictEqual: same } = require("util"), [app, script, url] = process.argv.slice(2), f = path.join(app, "keys.json");
-const web = (page) => ({ command: "pane.split", args: { direction: "right", argv: ["/bin/bash", script, url, page] } });
-const page = { "cmd-shift-h": "home", "cmd-shift-n": "start", "cmd-shift-j": "track" }, want = Object.fromEntries(Object.entries(page).map(([key, p]) => [key, web(p)]));
+const fs = require("fs"), path = require("path"), { isDeepStrictEqual: same } = require("util"), [app, script, given] = process.argv.slice(2), f = path.join(app, "keys.json");
+const web = (url, page) => ({ command: "pane.split", args: { direction: "right", argv: ["/bin/bash", script, url, page] } });
+const page = { "cmd-shift-h": "home", "cmd-shift-n": "start", "cmd-shift-j": "track" };
 // What earlier versions of this script bound: ours, so it is replaced. Any other binding is the person's.
 const native = (view) => ({ command: "pane.split", args: { direction: "right", mod: "forge", props: { view } } });
 const old = {
@@ -61,7 +61,9 @@ const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 if (parsed && (!plain(k) || ("global" in k && !plain(k.global)))) { console.log(`install-herdr-mod: ${f} is not a keys object; keys not added.`); k = null; }
 if (k) {
   const g = (k.global ??= {}); let changed = false;
-  for (const [key, act] of Object.entries(want)) {
+  // A rerun with no --home-url keeps the address the keys hold (scripts/install.py runs this script with no flag).
+  const url = given || Object.keys(page).map((key) => ourWeb(key, g[key]) && g[key].args.argv[2]).find(Boolean) || "http://127.0.0.1:8801";
+  for (const [key, act] of Object.entries(page).map(([key, p]) => [key, web(url, p)])) {
     if (same(g[key], act)) continue; // same: whatever order the names are in
     if (key in g && !ours(key, g[key])) { console.log(`install-herdr-mod: ${key} is already bound to ${JSON.stringify(g[key])}; left it. Bind Forge yourself if you want it.`); continue; } // never replace a key they use
     g[key] = act; changed = true;

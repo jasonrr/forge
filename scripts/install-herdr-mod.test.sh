@@ -31,8 +31,12 @@ check moved-checkout '{"global":{"cmd-shift-j":{"command":"pane.split","args":{"
 changed='{"command":"pane.split","args":{"direction":"down","argv":["/bin/bash","/x/scripts/web-home.sh","http://127.0.0.1:8801","home"]}}'
 check own-web-direction "{\"global\":{\"cmd-shift-h\":$changed}}" cmd-shift-h "$changed"
 check own-web-page "{\"global\":{\"cmd-shift-n\":$(web "$local_url" home)}}" cmd-shift-n "$(web "$local_url" home)"
+# A rerun with no --home-url keeps the address the keys hold.
+check rerun-keeps-url "{\"global\":{\"cmd-shift-h\":$(web https://box.example.ts.net:8802 home)}}" cmd-shift-n "$(web https://box.example.ts.net:8802 start)"
 check own-binding '{"global":{"cmd-shift-h":"app.hide"}}' cmd-shift-h '"app.hide"'
 check own-split '{"global":{"cmd-shift-j":{"command":"pane.split","args":{"direction":"down"}}}}' cmd-shift-j '{"command":"pane.split","args":{"direction":"down"}}'
+if HERDR_APP_HOME="$tmp/bad-url" bash "$here/install-herdr-mod.sh" --home-url 'http://h:1/?a=b' >/dev/null 2>&1; then echo "FAIL query-url: exit 0" >&2; exit 1; fi
+echo "ok query-url"
 if HERDR_APP_HOME="$tmp/bad-url" bash "$here/install-herdr-mod.sh" --home-url not-a-url >/dev/null 2>&1; then echo "FAIL bad-url: exit 0" >&2; exit 1; fi
 [ ! -e "$tmp/bad-url" ] || { echo "FAIL bad-url: it made $tmp/bad-url" >&2; exit 1; }
 echo "ok bad-url"
