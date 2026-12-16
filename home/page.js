@@ -316,7 +316,7 @@ export function homePage(view) {
 
 const docForm = (place, edit, here) => `<form method="post" action="/doc" class="docedit" data-keep>${repoField(place)}<input type="hidden" name="file" value="${esc(edit.file)}"><div class="line dbar"><span class="grow"></span>${link(here, "Cancel", "btn secondary")}<button class="primary">Save</button></div><p class="meta">The document and its original version are each limited to 1 MiB UTF-8. Without JavaScript, requests over 20 MiB cannot be retained.</p><textarea name="base" hidden>\n${esc(edit.base)}</textarea><textarea name="text" rows="30" spellcheck="false">\n${esc(edit.text)}</textarea></form>`;
 
-export const docRecoveryPage = (place, edit) => layout("Recover document", `<main><h1>Track is gone</h1><p>Nothing was saved. Copy or keep your text; this track is no longer available.</p>${docForm(place, edit, "/")}</main>`);
+export const docRecoveryPage = (place, edit) => layout("Recover document", `<main><h1>Track is gone</h1><p>Nothing was saved. Copy or keep your text; this track is no longer available.</p>${docForm(place, edit, "/?repo=" + encodeURIComponent(place.repo))}</main>`);
 
 // One track as a page: what native Home's track pane shows, without what needs a Herdr window. place: { repo, track, tab }. acts, under: HTML, as on its Home row.
 export const TABS = ["chat", "design", "plan", "pr", "issues"];

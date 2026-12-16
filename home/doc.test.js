@@ -76,6 +76,7 @@ test("a track that is no row writes nothing", async () => {
     for (const value of ["repo", "track", "file", "text", "base"]) assert.ok(r.body.includes(`&lt;${value}&gt;`), value);
     assert.ok(r.body.includes(`name="tab" value="${tab}"`));
     assert.match(r.body, /copy|keep/i);
+    assert.ok(r.body.includes('href="/?repo=%3Crepo%3E"'));
   }
   assert.equal(wrote, 0);
   assert.equal(f.files.get(P), "# d\n");
