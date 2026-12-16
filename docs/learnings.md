@@ -1153,3 +1153,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## secret-masking (2026-12-16)
 
 - A secret pattern that starts with \b misses a token right after an escape a repr writes (\n, \x0b): the escape ends in a letter, so there is no word break → redact.GITHUB also starts after those escapes.
+- A masked label can match two raw choices (two tokens that differ only in the secret) → decisions.shown numbers a repeat " (2)", so each shown label maps back to one choice.

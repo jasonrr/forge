@@ -11,7 +11,7 @@ import re
 import sys
 import time
 
-from . import config, core, decisions
+from . import config, core, decisions, redact
 
 ID = re.compile(r"[0-9a-f]{16}")
 RUN_ID = re.compile(r"t_\w+", re.ASCII)  # an id names a folder: never a path
@@ -39,7 +39,7 @@ def requests():
         choices, shown = r.get("choices") or [], decisions.advised(r)
         out.append({"id": r["id"], "kind": r["kind"], "run_card": r["run_card"], "run": r.get("run"),
                     "questions": [masked(shown["questions"][n]) for n in keep],
-                    "choices": [[core.display(c) for c in choices[n]] for n in keep] if r.get("questions") else choices,
+                    "choices": [decisions.shown(choices[n]) for n in keep] if r.get("questions") else choices,
                     "actions": r.get("actions"), "recommended": shown.get("recommended"), "card": r.get("card"),
                     "tool": r.get("tool"), "checks": decisions.checks_of(r), "release": r.get("release"),
                     **({"with": "the run's orchestrator"} if r.get("holder") else {})})
@@ -48,11 +48,12 @@ def requests():
 
 def masked(q):
     """A question as a person is shown it: its text and each option through core.display (secrets hidden), as the chat
-    channels showed them. The request keeps the raw text; decisions.shape maps a shown label back to its choice."""
+    channels showed them, the labels as decisions.shown. The request keeps the raw text; decisions.shape maps a shown
+    label back to its choice."""
+    options = q.get("options") or []
     return {**q, "text": core.display(q["text"]),
-            "options": [{**o, "label": core.display(o["label"]),
-                         **({"description": core.display(o["description"])} if o.get("description") else {})}
-                        for o in q.get("options") or []]}
+            "options": [{**o, "label": label, **({"description": core.display(o["description"])} if o.get("description") else {})}
+                        for o, label in zip(options, decisions.shown([o["label"] for o in options]))]}
 
 
 def reviewed_run(card):
@@ -189,7 +190,7 @@ def list_(args):
 
 def show(args):
     try:
-        print(json.dumps(decisions.load(args.id), indent=2))
+        print(redact.secrets(json.dumps(decisions.load(args.id), indent=2)))  # the record, with its secrets hidden
     except FileNotFoundError:
         return fail(f"no request {args.id}")
     except ValueError as error:

@@ -62,6 +62,19 @@ def test_a_secret_in_a_question_is_masked_where_it_is_listed_and_its_shown_label
     assert listed["questions"][0]["options"][1] == {"label": "no", "description": ""}
     assert run(capsys, "decisions", "answer", rid, "--choice", "yes [redacted]")[0] == 0
     assert decisions.load(rid)["answer"] == {f"Use {token}?": f"yes {token}"}  # the agent gets its own choice back
+    assert token not in run(capsys, "decisions", "show", rid)[1]
+
+
+def test_two_choices_that_mask_alike_are_told_apart_and_each_answers_its_own(home, capsys):
+    a, b = "ghp_" + "A" * 36, "ghp_" + "B" * 36
+    q = {"text": "Which?", "header": "T", "multi": False,
+         "options": [{"label": f"use {a}", "description": ""}, {"label": f"use {b}", "description": ""}]}
+    rid = decisions.create("question", "t_1", questions=[q], choices=[[f"use {a}", f"use {b}"]], alive=time.time())["id"]
+    listed = json.loads(run(capsys, "decisions", "list", "--json")[1])["requests"][0]
+    assert listed["choices"] == [["use [redacted]", "use [redacted] (2)"]]
+    assert [o["label"] for o in listed["questions"][0]["options"]] == listed["choices"][0]
+    assert run(capsys, "decisions", "answer", rid, "--choice", "use [redacted] (2)")[0] == 0
+    assert decisions.load(rid)["answer"] == {"Which?": f"use {b}"}
 
 
 def test_free_text_answers_the_only_question(home, capsys):
