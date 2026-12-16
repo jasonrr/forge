@@ -1038,7 +1038,7 @@ def update_repo(updater):
                     self.network = []
 
                 def which(self, name):
-                    assert name in ("muster", "uv"), name
+                    assert name in ("muster", "uv") or name in install.NAMES, name
                     return None
 
                 def run(self, argv, timeout=120, cwd=None):
@@ -1832,6 +1832,407 @@ def update_checkout_muster_leaves_shadowed_replaced_and_foreign_tools():
             m.calls.clear()
             _, rows = integration_rows(u, m)
             assert "muster" in rows and not any(call[:2] == ("/test/uv", "pip") for call in m.calls), (case, rows)
+
+
+CLAUDE_PLUGIN_LIST = "claude plugin list --json"
+CLAUDE_MARKET_LIST = "claude plugin marketplace list --json"
+CLAUDE_MARKET_UPDATE = "claude plugin marketplace update forge"
+CLAUDE_PLUGIN_UPDATE = "claude plugin update forge@forge --scope user"
+CODEX_PLUGIN_LIST = "codex plugin list --marketplace forge --json"
+CODEX_MARKET_LIST = "codex plugin marketplace list --json"
+CODEX_MARKET_UPGRADE = "codex plugin marketplace upgrade forge"
+PI_PACKAGE_LIST = "pi list --no-approve"
+OMP_PLUGIN_LIST = "omp plugin list --json"
+OMP_MARKET_LIST = "omp plugin marketplace list"
+OMP_MARKET_UPDATE = "omp plugin marketplace update forge"
+OMP_PLUGIN_UPGRADE = "omp plugin upgrade forge@forge --scope=user"
+FORGE_GITHUB = "jasonrr/forge"
+PI_SOURCE = "git:github.com/jasonrr/forge"
+PLUGIN_VERSION = "0.21.3"
+CODEX_PAYLOAD = (".codex-plugin", "skills", "hooks", "multiplexers", "show")
+
+
+def save_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data))
+
+
+def forge_marketplace(path, ref="production"):
+    save_json(path, {"name": "forge", "plugins": [{"name": "forge", "source": {
+        "source": "github", "repo": FORGE_GITHUB, "ref": ref}}]})
+
+
+class HarnessScratch:
+    """Real scratch Git repos with exact, test-owned responses for the four native CLIs."""
+
+    def __init__(self, machine, remote, git):
+        self.machine, self.remote, self.git = machine, remote, git
+        self.claude = self.home / "custom-claude"
+        self.codex = self.home / "custom-codex"
+        self.pi = self.home / "custom-pi"
+        self.omp = self.home / "data/omp"
+        self.overrides = {"CLAUDE_CONFIG_DIR": self.claude, "CODEX_HOME": self.codex,
+                          "PI_CODING_AGENT_DIR": self.pi, "XDG_DATA_HOME": self.omp.parent}
+        self.bins, self.replies, self.calls = set(), {}, []
+        self.config = self.codex / "config.toml"
+        self.snapshot = self.codex / ".tmp/marketplaces/forge"
+        self.cache = self.codex / "plugins/cache/forge/forge" / PLUGIN_VERSION
+        self.claude_catalog = self.claude / "plugins/marketplaces/forge/.claude-plugin/marketplace.json"
+        self.omp_catalog = self.omp / "plugins/cache/marketplaces/forge/marketplace.json"
+        self.omp_cache = self.omp / "plugins/cache/plugins" / ("forge___forge___" + PLUGIN_VERSION)
+        self.pi_checkout = self.pi / "git/github.com/jasonrr/forge"
+        self.pi_settings = self.pi / "settings.json"
+
+    def __getattr__(self, name):
+        return getattr(self.machine, name)
+
+    def env(self, name):
+        value = self.overrides.get(name)
+        return str(value) if value is not None else self.machine.env(name)
+
+    def which(self, name):
+        return name if name in self.bins else None
+
+    def run(self, argv, timeout=120, cwd=None):
+        if argv[0] == "git":
+            if argv[1:3] == ["ls-remote", "--refs"]:
+                self.calls.append(" ".join(argv))
+                assert cwd == Path("/"), cwd
+            return self.machine.run(argv, timeout=timeout, cwd=cwd)
+        key = " ".join(argv)
+        self.calls.append(key)
+        assert cwd == Path("/") and 0 < timeout <= 300, (key, cwd, timeout)
+        assert key in self.replies, key
+        value = self.replies[key]
+        return value() if callable(value) else value
+
+    def reply(self, cmd, value):
+        self.replies[cmd] = (0, json.dumps(value))
+
+    def clone(self, to, branch):
+        to.parent.mkdir(parents=True, exist_ok=True)
+        self.git(self.home, "clone", "-qb", branch, str(self.remote), str(to))
+        self.git(to, "remote", "set-url", "origin", "https://github.com/jasonrr/forge.git")
+
+    def claude_plugin(self, sha, *, scope="user", enabled=False):
+        self.bins.add("claude")
+        location = self.claude / "plugins/cache/forge/forge" / sha[:12]
+        location.mkdir(parents=True, exist_ok=True)
+        self.reply(CLAUDE_PLUGIN_LIST, [{"id": "forge@forge", "scope": scope, "enabled": enabled,
+                                       "version": sha[:12], "installPath": str(location)}])
+
+    def claude_market(self, ref="production"):
+        forge_marketplace(self.claude_catalog, ref)
+        self.reply(CLAUDE_MARKET_LIST, [{"name": "forge", "source": "github", "repo": FORGE_GITHUB,
+                                        "installLocation": str(self.claude_catalog.parents[1])}])
+
+    def codex_registration(self, ref="production"):
+        self.config.parent.mkdir(parents=True, exist_ok=True)
+        self.config.write_text('[marketplaces.forge]\nsource_type = "git"\nsource = '
+                               '"https://github.com/jasonrr/forge.git"\nref = ' + json.dumps(ref)
+                               + '\n[plugins."forge@forge"]\nenabled = false\n')
+
+    def codex_inventory(self, enabled=False, version=PLUGIN_VERSION):
+        source = {"sourceType": "git", "source": "https://github.com/jasonrr/forge.git"}
+        self.reply(CODEX_PLUGIN_LIST, {"installed": [{"pluginId": "forge@forge", "installed": True,
+                   "enabled": enabled, "version": version, "marketplaceName": "forge",
+                   "source": {"source": "local", "path": str(self.snapshot)}, "marketplaceSource": source}]})
+        self.reply(CODEX_MARKET_LIST, {"marketplaces": [{"name": "forge", "root": str(self.snapshot),
+                                                        "marketplaceSource": source}]})
+
+    def codex_payload(self):
+        for tree in CODEX_PAYLOAD:
+            dest = self.cache / tree
+            if dest.exists():
+                shutil.rmtree(dest)
+            shutil.copytree(self.snapshot / tree, dest, symlinks=True)
+
+    def add_codex(self):
+        self.bins.add("codex")
+        save_json(self.remote / ".agents/plugins/marketplace.json", {"name": "forge", "plugins": [
+            {"name": "forge", "source": {"source": "local", "path": "./"}}]})
+        save_json(self.remote / ".codex-plugin/plugin.json", {"name": "forge", "version": PLUGIN_VERSION})
+        for tree in CODEX_PAYLOAD[1:]:
+            (self.remote / tree).mkdir()
+            (self.remote / tree / "entry").write_text("old")
+        self.git(self.remote, "add", ".")
+        self.git(self.remote, "commit", "-qm", "Forge catalog")
+        self.git(self.remote, "branch", "-f", "production", "HEAD")
+        self.clone(self.snapshot, "production")
+        self.codex_registration()
+        self.codex_inventory()
+        self.codex_payload()
+        return self.git(self.snapshot, "rev-parse", "HEAD")
+
+    def codex_release(self):
+        (self.remote / "skills/entry").write_text("new")
+        (self.remote / "hooks/entry").rename(self.remote / "hooks/replacement")
+        self.git(self.remote, "add", ".")
+        self.git(self.remote, "commit", "-qm", "same version with a skill edit and a deletion")
+        self.git(self.remote, "branch", "-f", "production", "HEAD")
+        return self.git(self.remote, "rev-parse", "HEAD")
+
+    def move_production(self, checkout):
+        self.git(checkout, "pull", "-q", "--ff-only", str(self.remote), "production")
+
+    def add_pi(self, checkout=True):
+        self.bins.add("pi")
+        save_json(self.remote / "package.json", {"name": "forge", "pi": {"skills": ["skills"]}})
+        self.git(self.remote, "add", "package.json")
+        self.git(self.remote, "commit", "-qm", "pi package")
+        if checkout:
+            self.clone(self.pi_checkout, "main")
+        save_json(self.pi_settings, {"packages": [{"source": PI_SOURCE, "skills": ["!debug"]}]})
+        self.replies[PI_PACKAGE_LIST] = (0, "User packages:\n  " + PI_SOURCE + " (filtered)\n"
+                                       + (f"    {self.pi_checkout}\n" if checkout else ""))
+        return self.git(self.remote, "rev-parse", "HEAD")
+
+    def add_omp(self):
+        self.bins.add("omp")
+        self.clone(self.omp_cache, "production")
+        forge_marketplace(self.omp_catalog)
+        self.reply(OMP_PLUGIN_LIST, {"marketplace": [{"id": "forge@forge", "scope": "user", "entries": [
+            {"scope": "user", "installPath": str(self.omp_cache), "version": PLUGIN_VERSION}]}]})
+        self.replies[OMP_MARKET_LIST] = (0, "Configured marketplaces:\n  forge  jasonrr/forge\n")
+        save_json(self.omp / "marketplaces.json", {"version": 1, "marketplaces": [
+            {"name": "forge", "sourceType": "github", "sourceUri": FORGE_GITHUB,
+             "catalogPath": str(self.omp_catalog)}]})
+        return self.git(self.omp_cache, "rev-parse", "HEAD")
+
+
+@contextlib.contextmanager
+def harness_scratch(u):
+    with update_repo(u) as (m, remote, git):
+        yield HarnessScratch(m, remote, git)
+
+
+def plugin_rows(u, m, refs, check=False):
+    rows = []
+    ok = u.plugins(m, refs, check, rows.append)
+    return ok, "\n".join(rows)
+
+
+@toml_test
+def update_plugins_claude_scoped_refresh_accepts_only_verified_revision():
+    u = load_updater()
+    with harness_scratch(u) as m:
+        m.claude_plugin(COMMIT)
+        m.claude_market()
+        assert plugin_rows(u, m, {"production": COMMIT}, check=True)[0]
+        next_sha = update_commit(m.remote, m.git)
+        later_sha = update_commit(m.remote, m.git, "later")
+        m.git(m.remote, "branch", "-f", "production", later_sha)
+        m.calls.clear()
+        ok, rows = plugin_rows(u, m, {"production": next_sha}, check=True)
+        assert not ok and "available: Claude Code" in rows, rows
+        assert m.calls == [CLAUDE_PLUGIN_LIST, CLAUDE_MARKET_LIST], m.calls
+        m.replies[CLAUDE_MARKET_UPDATE] = (0, "")
+        m.replies[CLAUDE_PLUGIN_UPDATE] = lambda: (m.claude_plugin(later_sha) or 0, "")
+        ok, rows = plugin_rows(u, m, {"production": next_sha})
+        assert ok and "updated: Claude Code" in rows and "/reload-plugins" in rows, rows
+        rereads = [cmd for cmd in m.calls if cmd.startswith("git ls-remote")]
+        assert rereads == ["git ls-remote --refs https://github.com/jasonrr/forge.git refs/heads/production"]
+        assert json.loads(m.replies[CLAUDE_PLUGIN_LIST][1])[0]["enabled"] is False
+
+
+@toml_test
+def update_plugins_refuse_failed_ambiguous_and_pinned_inventories():
+    u = load_updater()
+    with harness_scratch(u) as m:
+        m.bins.update(("claude", "codex", "pi"))
+        assert plugin_rows(u, m, {})[0] and not m.calls
+        m.claude_plugin("1" * 40, scope="project")
+        m.claude_market()
+        old = m.add_codex()
+        m.codex_registration("main")
+        old_main = m.add_pi()
+        save_json(m.pi_settings, {"packages": [PI_SOURCE, PI_SOURCE + "@main"]})
+        ok, rows = plugin_rows(u, m, {"production": old, "main": old_main})
+        assert not ok and all(f"manual: {label}" in rows for label in ("Claude Code", "Codex", "pi")), rows
+        m.replies[CLAUDE_PLUGIN_LIST] = (1, "[{\"id\":\"forge@forge\",\"private\":\"do-not-print\"}]")
+        m.replies[CODEX_PLUGIN_LIST] = (0, '{"installed":[null]}')
+        m.replies[PI_PACKAGE_LIST] = (1, "User packages:\n  " + PI_SOURCE)
+        ok, rows = plugin_rows(u, m, {"production": old, "main": old_main})
+        assert not ok and "unknown: Claude Code" in rows and "unknown: Codex" in rows, rows
+        assert "do-not-print" not in rows and m.git(m.snapshot, "rev-parse", "HEAD") == old
+
+
+@toml_test
+def update_plugins_codex_verifies_both_caches_and_disabled_state():
+    u = load_updater()
+    with harness_scratch(u) as m:
+        old = m.add_codex()
+        assert plugin_rows(u, m, {"production": old}, check=True)[0]
+        new = m.codex_release()
+        ok, rows = plugin_rows(u, m, {"production": new}, check=True)
+        assert not ok and "available: Codex" in rows, rows
+        assert m.git(m.snapshot, "rev-parse", "HEAD") == old
+        settings = m.config.read_bytes()
+
+        def upgrade():
+            m.move_production(m.snapshot)
+            save_json(m.snapshot / ".codex-marketplace-install.json", {
+                "source_type": "git", "source": "https://github.com/jasonrr/forge.git",
+                "ref_name": "production", "sparse_paths": [], "revision": new,
+            })
+            m.codex_payload()
+            return 0, ""
+
+        m.replies[CODEX_MARKET_UPGRADE] = upgrade
+        ok, rows = plugin_rows(u, m, {"production": new})
+        assert ok and "updated: Codex" in rows and "restart" in rows.lower(), rows
+        assert m.config.read_bytes() == settings and not (m.cache / "hooks/entry").exists()
+        assert (m.cache / "skills/entry").read_text() == "new"
+        (m.cache / "hooks/entry").write_text("deleted upstream")
+        m.calls.clear()
+        ok, rows = plugin_rows(u, m, {"production": new})
+        assert not ok and "reinstall" in rows and "enable" in rows, rows
+        assert CODEX_MARKET_UPGRADE not in m.calls and m.config.read_bytes() == settings
+
+
+@toml_test
+def update_plugins_codex_refuses_mismatched_native_snapshot_sidecar():
+    u = load_updater()
+    with harness_scratch(u) as m:
+        old = m.add_codex()
+        new = m.codex_release()
+        sidecar = m.snapshot / ".codex-marketplace-install.json"
+        metadata = {"source_type": "git", "source": "https://github.com/jasonrr/forge.git",
+                    "ref_name": "production", "sparse_paths": [], "revision": old}
+        for key, value in (("source_type", "local"), ("source", "https://example.invalid/forge"),
+                           ("ref_name", "main"), ("sparse_paths", ["skills"]), ("revision", new)):
+            save_json(sidecar, dict(metadata, **{key: value}))
+            ok, rows = plugin_rows(u, m, {"production": new})
+            assert not ok and "manual: Codex" in rows and "metadata" in rows, (key, rows)
+        save_json(sidecar, metadata)
+        (m.snapshot / "unrelated").touch()
+        ok, rows = plugin_rows(u, m, {"production": new})
+        assert not ok and "working tree is not clean" in rows, rows
+        assert CODEX_MARKET_UPGRADE not in m.calls and m.git(m.snapshot, "rev-parse", "HEAD") == old
+
+
+@toml_test
+def update_plugins_codex_skips_dirty_snapshot_and_rejects_stale_success():
+    u = load_updater()
+    with harness_scratch(u) as m:
+        old = m.add_codex()
+        new = m.codex_release()
+        (m.snapshot / ".git/info/exclude").write_text("keep\n")
+        local = m.snapshot / "keep"
+        local.write_text("mine")
+        ok, rows = plugin_rows(u, m, {"production": new})
+        assert not ok and "manual: Codex" in rows and local.read_text() == "mine", rows
+        assert m.git(m.snapshot, "rev-parse", "HEAD") == old
+        local.unlink()
+        m.replies[CODEX_MARKET_UPGRADE] = lambda: (m.move_production(m.snapshot) or 0, "")
+        ok, rows = plugin_rows(u, m, {"production": new})
+        assert not ok and "reinstall" in rows and "enable" in rows, rows
+        assert CODEX_MARKET_UPGRADE in m.calls and (m.cache / "skills/entry").read_text() == "old"
+
+
+@toml_test
+def update_plugins_pi_preserves_filtered_settings_and_local_work():
+    u = load_updater()
+    with harness_scratch(u) as m:
+        old = m.add_pi()
+        settings = m.pi_settings.read_bytes()
+        assert plugin_rows(u, m, {"main": old}, check=True)[0]
+        new = update_commit(m.remote, m.git)
+        ok, rows = plugin_rows(u, m, {"main": new}, check=True)
+        assert not ok and "available: pi" in rows and "fetch" not in m.network, rows
+        (m.pi_checkout / "initial").write_text("mine")
+        assert not plugin_rows(u, m, {"main": new})[0] and not m.network
+        assert (m.pi_checkout / "initial").read_text() == "mine"
+        (m.pi_checkout / "initial").write_text("initial")
+        (m.pi_checkout / ".git/info/exclude").write_text("incoming\n")
+        collision = m.pi_checkout / "incoming"
+        collision.write_text("ignored work")
+        assert not plugin_rows(u, m, {"main": new})[0]
+        assert collision.read_text() == "ignored work" and m.git(m.pi_checkout, "rev-parse", "HEAD") == old
+        collision.unlink()
+        ok, rows = plugin_rows(u, m, {"main": new})
+        assert ok and "updated: pi" in rows and "restart" in rows.lower(), rows
+        assert m.pi_settings.read_bytes() == settings and m.git(m.pi_checkout, "rev-parse", "HEAD") == new
+        save_json(m.remote / "package.json", {"name": "forge", "scripts": {"postinstall": "setup"}})
+        m.git(m.remote, "commit", "-qam", "pi now needs setup")
+        incompatible = m.git(m.remote, "rev-parse", "HEAD")
+        ok, rows = plugin_rows(u, m, {"main": incompatible})
+        assert not ok and "pi update git:github.com/jasonrr/forge --no-approve" in rows, rows
+        assert m.git(m.pi_checkout, "rev-parse", "HEAD") == new and m.pi_settings.read_bytes() == settings
+
+
+@toml_test
+def update_plugins_pi_missing_and_external_checkouts_are_not_moved():
+    u = load_updater()
+    with harness_scratch(u) as m:
+        old = m.add_pi(checkout=False)
+        ok, rows = plugin_rows(u, m, {"main": old})
+        assert ok and "not installed: pi" in rows and not m.network, rows
+        outside = m.home / "out/custom-packages"
+        m.overrides["PI_PACKAGE_DIR"] = outside
+        external = outside / "git/github.com/jasonrr/forge"
+        m.clone(external, "main")
+        m.replies[PI_PACKAGE_LIST] = (0, f"User packages:\n  {PI_SOURCE} (filtered)\n    {external}\n")
+        ok, rows = plugin_rows(u, m, {"main": "3" * 40})
+        assert not ok and "manual: pi" in rows and not m.network, rows
+        assert m.git(external, "rev-parse", "HEAD") == old
+
+
+@toml_test
+def update_plugins_omp_refuses_cleanup_risk_and_continues_after_claude_failure():
+    u = load_updater()
+    with harness_scratch(u) as m:
+        old = m.add_omp()
+        assert plugin_rows(u, m, {"production": old}, check=True)[0]
+        new = update_commit(m.remote, m.git)
+        m.git(m.remote, "branch", "-f", "production", new)
+        m.claude_plugin(old)
+        m.claude_market()
+        m.replies[CLAUDE_MARKET_UPDATE] = (4, "private tool output")
+        (m.omp_cache / ".git/info/exclude").write_text("local\n")
+        local = m.omp_cache / "local"
+        local.write_text("keep")
+        ok, rows = plugin_rows(u, m, {"production": new})
+        assert not ok and "manual: omp" in rows and local.read_text() == "keep", rows
+        local.unlink()
+        m.replies[OMP_MARKET_UPDATE] = (0, "")
+        m.replies[OMP_PLUGIN_UPGRADE] = lambda: (m.move_production(m.omp_cache) or 0, "")
+        ok, rows = plugin_rows(u, m, {"production": new})
+        assert not ok and "failed: Claude Code" in rows and "updated: omp" in rows and "new omp" in rows, rows
+        assert "private tool output" not in rows and m.git(m.omp_cache, "rev-parse", "HEAD") == new
+
+
+@toml_test
+def update_plugins_rechecks_catalog_and_activation_after_native_actions():
+    u = load_updater()
+    with harness_scratch(u) as m:
+        old = m.add_omp()
+        m.claude_plugin(old)
+        m.claude_market()
+        new = update_commit(m.remote, m.git)
+        m.git(m.remote, "branch", "-f", "production", new)
+        m.replies[CLAUDE_MARKET_UPDATE] = lambda: (m.claude_market("main") or 0, "")
+        m.replies[OMP_MARKET_UPDATE] = lambda: (forge_marketplace(m.omp_catalog, "main") or 0, "")
+        ok, rows = plugin_rows(u, m, {"production": new})
+        assert not ok and CLAUDE_PLUGIN_UPDATE not in m.calls and OMP_PLUGIN_UPGRADE not in m.calls, rows
+        m.claude_market()
+        m.replies[CLAUDE_MARKET_UPDATE] = (0, "")
+        m.replies[CLAUDE_PLUGIN_UPDATE] = lambda: (m.claude_plugin(new, enabled=True) or 0, "")
+        ok, rows = plugin_rows(u, m, {"production": new})
+        assert not ok and "updated: Claude Code" not in rows, rows
+
+
+@toml_test
+def update_cli_inventories_plugins_even_with_blocked_installation_checkout():
+    u = load_updater()
+    with harness_scratch(u) as m:
+        old = m.git(m.root, "rev-parse", "HEAD")
+        m.claude_plugin(old)
+        m.claude_market()
+        (m.root / "dirty").touch()
+        rows = []
+        assert u.main(["update", "--check"], m, rows.append) == 1
+        assert "current: Claude Code" in "\n".join(rows) and not m.share.exists(), rows
 
 
 if __name__ == "__main__":
