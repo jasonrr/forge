@@ -713,9 +713,16 @@ test("Home displays a failed Stop as escaped text and a confirmed Stop without a
   let { body } = await app(rq());
   assert.match(body, /Stopping failed — &lt;pane&gt;/);
   assert.match(body, /Retry stop/);
+  for (const phase of ["requested", "stopping"]) {
+    Object.assign(run, { actor: "engine", stop: { phase }, text: "Stop requested — Waiting for the current operation to settle" });
+    ({ body } = await app(rq()));
+    assert.match(body, /Stop requested — Waiting for the current operation to settle/);
+    assert.doesNotMatch(body, /action="\/stop"/);
+  }
   Object.assign(run, { runState: "stopped", actor: null, stop: { phase: "stopped" }, why: "Stopped — Sessions closed · Questions ended · Worktree retained" });
   ({ body } = await app(rq()));
   assert.match(body, /Stopped — Sessions closed/);
   assert.doesNotMatch(body, /Retry stop/);
-  assert.match(body, /action="\/archive"/);
+  const archive = await app(rq({ method: "POST", path: "/archive", form: new URLSearchParams({ card: run.card }) }));
+  assert.match(archive.body, /Archive this run\?/);
 });
