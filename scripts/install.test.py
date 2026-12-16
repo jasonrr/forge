@@ -1791,15 +1791,50 @@ def update_checkout_integrations_leave_absent_and_foreign_sources():
         assert ok and all(f"not installed: {name}" in rows for name in
                           ("Herdr mod forge-show", "Herdr mod forge-open", "Web Home", "muster")), rows
         assert "Herdr mod forge\n" not in rows, rows
+        assert rows.count("run scripts/install-herdr-mod.sh from this checkout to link it") == 2, rows
         m.mods.mkdir(parents=True)
         (m.mods / "forge-show").symlink_to(m.root / "herdr/mods/forge-show")
         m.add_home(Path("home/server.js"))  # A relative script is never ownership proof.
         for state in ("pending", "blocked"):
             _, rows = integration_rows(u, m, check=state == "pending", state=state)
             assert f"{state}: Herdr mod forge-show (" in rows, rows
+            assert "not installed: Herdr mod forge-open (run scripts/install-herdr-mod.sh" in rows, rows
             assert "manual: Web Home (" in rows and "kickstart" not in rows, rows
         assert not m.share.exists()
         assert not any(call[0] == "launchctl" for call in m.calls)
+
+
+@test
+def update_checkout_integrations_links_a_mod_missing_while_this_checkout_owns_the_others():
+    u = load_updater()
+    with checkout_install(u) as m:
+        for mod in ("forge-show", "forge-open"):
+            source = m.root / "herdr/mods" / mod
+            source.mkdir(parents=True)
+            (source / "main.js").write_text("// the mod\n")
+        m.mods.mkdir(parents=True)
+        (m.mods / "forge-show").symlink_to(m.root / "herdr/mods/forge-show")
+        m.add_home()
+        # --check says what the update would do, and changes nothing.
+        ok, rows = integration_rows(u, m, check=True, state="updated")
+        assert ok and ("updated: Herdr mod forge-open "
+                       "(not installed; a forge update would link it to this checkout)") in rows, rows
+        assert not os.path.lexists(m.mods / "forge-open")
+        # The update links it, as scripts/install-herdr-mod.sh would; the next run sees it linked.
+        ok, rows = integration_rows(u, m, state="updated")
+        assert ok and "updated: Herdr mod forge-open (was not installed; linked to this checkout)" in rows, rows
+        assert (m.mods / "forge-open").is_symlink()
+        _, rows = integration_rows(u, m, state="updated")
+        assert "updated: Herdr mod forge-open (linked to this checkout); reopen" in rows, rows
+        # A mod linked elsewhere is not proof this checkout owns the mods: a missing one stays unlinked.
+        (m.mods / "forge-open").unlink()
+        foreign = m.home / "elsewhere/herdr/mods/forge-show"
+        foreign.mkdir(parents=True)
+        (m.mods / "forge-show").unlink()
+        (m.mods / "forge-show").symlink_to(foreign)
+        _, rows = integration_rows(u, m, state="updated")
+        assert "manual: Herdr mod forge-show (" in rows, rows
+        assert "not installed: Herdr mod forge-open (run scripts/install-herdr-mod.sh" in rows, rows
 
 
 @test
@@ -2204,8 +2239,9 @@ class HarnessScratch:
         return getattr(self.machine, name)
 
     def env(self, name):
+        """The test's own value for a variable, or None: the machine's environment never leaks into the code."""
         value = self.overrides.get(name)
-        return str(value) if value is not None else self.machine.env(name)
+        return str(value) if value is not None else None
 
     def which(self, name):
         return name if name in self.bins else None
@@ -2545,7 +2581,8 @@ def update_plugins_pi_preserves_filtered_settings_and_local_work():
     with harness_scratch(u) as m:
         old = m.add_pi()
         settings = m.pi_settings.read_bytes()
-        assert plugin_rows(u, m, {"main": old}, check=True)[0]
+        ok, rows = plugin_rows(u, m, {"main": old}, check=True)
+        assert ok, rows
         new = update_commit(m.remote, m.git)
         ok, rows = plugin_rows(u, m, {"main": new}, check=True)
         assert not ok and "available: pi" in rows and "fetch" not in m.network, rows
@@ -2568,6 +2605,17 @@ def update_plugins_pi_preserves_filtered_settings_and_local_work():
         ok, rows = plugin_rows(u, m, {"main": incompatible})
         assert not ok and "pi update git:github.com/jasonrr/forge --no-approve" in rows, rows
         assert m.git(m.pi_checkout, "rev-parse", "HEAD") == new and m.pi_settings.read_bytes() == settings
+
+
+@toml_test
+def update_plugins_pi_ignores_an_ambient_package_dir():
+    # A PI_PACKAGE_DIR in the person's environment must not reach the scratch fixture.
+    u = load_updater()
+    with patch.dict(os.environ, {"PI_PACKAGE_DIR": "/tmp/ambient-pi-packages"}):
+        with harness_scratch(u) as m:
+            old = m.add_pi()
+            ok, rows = plugin_rows(u, m, {"main": old}, check=True)
+            assert ok, rows
 
 
 @toml_test
