@@ -81,9 +81,19 @@ def test_working_and_reviewing(run):
 def test_ready_with_check_words(run, monkeypatch):
     session("a")
     pr("ready")
-    assert got(run) == ("ready", "human", "PR #7 is ready: the merge is your decision")
+    assert got(run) == ("ready", "nobody", "PR #7 is ready")  # no Merge request yet: nothing for the human to tap
+    checks = runs.run_dir(CARD) / "checks.json"
+    core.save_json(checks, {"head": "h", "result": "running", "verdict": "wait"})
+    assert got(run) == ("ready", "nobody", "PR #7 is ready · checks running")
+    core.save_json(checks, {"head": "h", "result": "GitHub's merge state is DIRTY", "verdict": "no"})
+    assert got(run) == ("waiting", "human", "PR #7 cannot merge: it conflicts with its base branch")
+    core.save_json(checks, {"head": "h", "result": "the check ci did not pass", "verdict": "no"})
+    assert got(run)[2] == "PR #7 cannot merge: the check ci did not pass"
+    monkeypatch.setattr(progress, "build_request", lambda card: {"head": "old"})  # a request of a head that moved on
+    assert got(run)[0] == "waiting"
+    monkeypatch.setattr(progress, "build_request", lambda card: {"head": "h"})
     monkeypatch.setattr(progress, "checks_tail", lambda req, now: ({}, " · checks running"))
-    assert got(run)[2] == "PR #7 is ready: the merge is your decision · checks running"
+    assert got(run) == ("ready", "human", "PR #7 is ready: the merge is your decision · checks running")
 
 
 def test_ended_session(run):

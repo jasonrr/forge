@@ -322,7 +322,8 @@ by a release:
 `release_rule` decides what happens after a merge. `by-itself` releases each merged change
 when its CI has passed, and `never` stops at the merge. With `ask-me` there are two requests:
 
-- **One change.** A merged piece of work asks `Release now` or `Don't release`. Its request lists every change it
+- **One change.** A merged piece of work asks `Release now` or `Don't release`, once CI has a result for its merge
+  commit: while CI still runs there is no request, because its tap would be refused. Its request lists every change it
   would release. Only one release request is open at a time for a repository and its deploy branch. When work merges
   while a request is open, the new request lists the older changes too. The older requests close as `Out of date`,
   and those changes wait as held. A tap on a closed request releases nothing.

@@ -185,7 +185,12 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
     runs.flush()
     assert "reviews PR" in seen(card, "working", "session")["why"]
     assert builds(card) == []
+    passed, gh.pr["statusCheckRollup"] = gh.pr["statusCheckRollup"], [{"__typename": "CheckRun", "name": "ci", "status": "IN_PROGRESS", "conclusion": None}]
     hook(monkeypatch, wt, "stop", "s3")
+    runs.flush()
+    assert seen(card, "ready", "nobody")["why"] == "PR #3 is ready · checks running" and builds(card) == []  # no button a tap cannot use
+    gh.pr["statusCheckRollup"] = passed
+    clock[0] += 180
     runs.flush()
     assert seen(card, "ready", "human")["reply"] is False
     [req] = [r for r in status.snapshot()["requests"] if r["kind"] == "build"]
@@ -292,7 +297,7 @@ class ReleaseGh(FakeGh):
 
     def opens(self, number):
         url = URL.replace("/3", f"/{number}")
-        self.prs[url] = {**MergeGh().pr, "number": number, "url": url, "title": f"Change {number}"}
+        self.prs[url] = {**MergeGh().pr, "number": number, "url": url, "title": f"Change {number}", "headRefOid": f"h{number}"}
 
     def merge(self, number, title):
         url = URL.replace("/3", f"/{number}")

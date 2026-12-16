@@ -398,6 +398,9 @@ def ask(repo, rec, change):
         change.update(state="held", request=None)
         save(rec)
         return
+    if req is None and ci_waits(repo, rec, change):  # it stays `merged`: take asks on a later pass
+        save(rec)
+        return
     if req is None:
         entries = carries(repo, rec, change)
         n, base, branch = change["number"], rec["base"], rec["branch"]
@@ -551,6 +554,10 @@ def standing(repo, rec, refused=None):
         save(rec)
         return
     req = found(newest["card"], "waiting", newest["sha"])
+    if req is None and not refused and ci_waits(repo, rec, newest):  # made on a later pass (outdated)
+        rec.update(standing=None, refused=None)  # a refusal is never held back: its request says why at once
+        save(rec)
+        return
     if req is None:
         entries = carries(repo, rec, newest)
         text = (f"**Release what is waiting ({len(entries)} change{'s' * (len(entries) != 1)})**\n\n{lines(entries)}"
@@ -749,6 +756,23 @@ def tested(repo, base, sha):
                       f"{broke['conclusion']}, {broke['url']})")
     if any(r["status"] != "completed" for r in found):
         raise NotYet(f"CI still runs on {sha[:7]}")
+
+
+def ci_waits(repo, rec, change):
+    """True while CI has no result for the change's commit, so no request asks to release it yet: move refuses that
+    tap (NotYet), and a button that cannot work is not shown. A commit with no run at all is asked about after
+    RUN_GRACE, as a release by itself gives up on it then (wait_for_ci): [skip ci] starts none. A run that failed is
+    asked about: the tap's refusal names the run, and a person runs it again."""
+    try:
+        tested(repo, rec["base"], change["sha"])
+    except NoRun as why:
+        now = time.time()
+        return now - change.setdefault("run_since", now) <= why.limit
+    except NotYet:
+        return True
+    except Refused:
+        pass
+    return False
 
 
 def advance(repo, rec, sha):

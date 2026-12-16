@@ -82,6 +82,47 @@ def test_no_request_unless_ready(gh, change):
     assert builds() == []
 
 
+FAILED = [{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "FAILURE"}]
+CANNOT = [({"statusCheckRollup": RUNNING}, ("ready", "nobody", "PR #3 is ready · checks running")),
+          ({"mergeStateStatus": "DIRTY"}, ("waiting", "human", "PR #3 cannot merge: it conflicts with its base branch")),
+          ({"statusCheckRollup": FAILED}, ("waiting", "human", "PR #3 cannot merge: the check ci did not pass"))]
+
+
+def row():
+    a = track.answer(runs.load(CARD), NOW)
+    return a["state"], a["actor"], a["why"]
+
+
+@pytest.mark.parametrize("change, said", CANNOT)
+def test_a_pull_request_that_cannot_merge_now_gets_no_merge_request_until_it_can(gh, change, said):
+    gh.pr.update(change)
+    sweep()
+    assert builds() == [] and row() == said
+    gh.pr.update(statusCheckRollup=PASSED, mergeStateStatus="CLEAN")
+    sweep(NOW + 1000)
+    assert [r["status"] for r in builds()] == ["open"]
+    assert row() == ("ready", "human", "PR #3 is ready: the merge is your decision")
+
+
+@pytest.mark.parametrize("change", [c for c, _ in CANNOT] + ["working"])
+def test_an_open_merge_request_goes_while_no_tap_can_merge_and_comes_back(gh, change):
+    sweep()
+    assert [r["status"] for r in builds()] == ["open"]
+    agent = track.session_dir(CARD) / "a.json"
+    if change == "working":  # the agent took the work up again at the same head (a conflict it resolves, a review)
+        core.save_json(agent, {"state": "working", "at": NOW + 995, "agent": "claude", "address": None, "ask": None, "gone": False})
+    else:
+        gh.pr.update(change)
+    sweep(NOW + 1000)
+    (gone,) = builds()
+    assert (gone["status"], gone["outcome"]) == ("stale", track.HELD)
+    gh.pr.update(statusCheckRollup=PASSED, mergeStateStatus="CLEAN")
+    if change == "working":
+        core.save_json(agent, {"state": "stopped", "at": NOW + 1500, "agent": "claude", "address": None, "ask": None, "gone": False})
+    sweep(NOW + 2000)
+    assert sorted(r["status"] for r in builds()) == ["open", "stale"]
+
+
 def test_a_working_session_makes_no_request(gh):
     core.save_json(track.session_dir(CARD) / "a.json", {"state": "working", "at": NOW - 5, "agent": "claude",
                                                          "address": None, "ask": None, "gone": False})
@@ -272,8 +313,8 @@ def test_a_failed_tap_hands_back_one_card_and_the_sweeps_make_no_more(gh, capsys
         monkeypatch.setattr(core, "run", refuse)
     decisions.execute(req["id"])
     gh.pr["statusCheckRollup"] = PASSED
-    for i in range(3):
-        sweep(NOW + 1000 * (i + 1))
+    for i in range(3):  # on the clock the tap's reading was stamped with: each sweep reads the checks again
+        sweep(time.time() + 1000 * (i + 1))
     old, fresh = sorted(builds(), key=lambda r: r["created_at"])
     assert old["status"] == "failed" and "Not merged: " in old["outcome"] and fresh["status"] == "open"
     assert len(builds()) == 2
