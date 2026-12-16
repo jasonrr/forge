@@ -7,7 +7,29 @@ ARTIFICIAL = {}
 
 # A test that changes records by hand with no states.move, so its records do not fit its stored state on
 # purpose: node id -> why. Listed and not seen fails; seen and not listed fails (conftest.py state_problems).
+# the cleanup walk stores each state by hand, with records that do not fit every state
+WALK_BY_HAND = "the cleanup walk stores each state by hand"
 DIFFERS_ARTIFICIAL = {
+    "tests/test_cleanup_walk.py::test_a_merged_clean_worktree[launching]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_a_merged_clean_worktree[deciding-merge]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_a_merged_clean_worktree[finished-skipped]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_a_merged_clean_worktree[recommended]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_a_merged_clean_worktree[merging]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_a_merged_clean_worktree[merged]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_a_merged_clean_worktree[releasing]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_a_merged_clean_worktree[live]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_a_merged_clean_worktree[not-live]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_a_merged_clean_worktree[merging+build]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_merged_work_that_cannot_be_preserved[launching]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_merged_work_that_cannot_be_preserved[deciding-merge]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_merged_work_that_cannot_be_preserved[finished-skipped]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_merged_work_that_cannot_be_preserved[recommended]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_merged_work_that_cannot_be_preserved[merging]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_merged_work_that_cannot_be_preserved[merged]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_merged_work_that_cannot_be_preserved[releasing]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_merged_work_that_cannot_be_preserved[live]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_merged_work_that_cannot_be_preserved[not-live]": WALK_BY_HAND,
+    "tests/test_cleanup_walk.py::test_merged_work_that_cannot_be_preserved[merging+build]": WALK_BY_HAND,
     "tests/test_release.py::test_discover_never_enrolls_a_stopped_run_with_no_block":
         "the test stores stopped by hand, with no block",
     "tests/test_stored_state.py::test_status_shows_the_stored_state": "the test sets the stored name by hand",
