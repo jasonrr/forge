@@ -388,7 +388,8 @@ export const draftArgs = (d, mode = null) => `${d.plan ? `${d.design ?? d.plan} 
 export const removeTask = (t) => `${t.merged ? "This branch is merged." : "This branch has no commit of its own."} Run: git worktree remove "${t.path}" (never --force; if it refuses, say why and stop), then git branch -d ${t.branch} (never -D; if it refuses, say why and stop). Then stop.`;
 const removeStep = (t) => ({ kind: "remove", label: "Remove worktree", task: removeTask(t), model: "haiku" }); // two git commands: the cheapest model does them
 // An empty track: a worktree with no commit of its own, no pull request, no agent and no run (an archived run is not listed). Unknown ahead (null) is not empty.
-// Its files may still be unsaved: git worktree remove refuses those, and the agent says so (#663).
+// Its files may still be unsaved: git worktree remove refuses tracked edits and untracked files, and the agent says so (#663).
+// Files git ignores (.env, build output) go with the worktree, as cleanup treats them (engine/muster/cleanup.py docstring).
 export const isEmpty = (t) => !!t?.path && !t.merged && t.ahead === 0 && !t.pr && !t.run && !(t.agents ?? []).length;
 export const OPEN_AGENT = "Open agent"; // the one word on a button that goes to an agent, in both Homes
 // A track's next step, as data: every surface draws its own button from it. blocked first, then working: the same pick as the row's chip and reason.
