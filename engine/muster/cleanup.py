@@ -1020,7 +1020,9 @@ def resolve(dry):
             if progress.resolved_at(run_card) or retirement_complete(run_card):
                 continue  # recorded already, or retired: nothing left to resolve
             if states.standing(run_card) != "ended":
-                continue  # active, blocked, gone, or no Sandboxed run with a stored state. A revising run stands ended: its merge is the move revising > merged.
+                # Active, blocked, gone, or no Sandboxed run with a stored state. A revising run stands ended: its
+                # merge is the move revising > merged.
+                continue
             verified = progress.reviewed_pr(run_card)
             if verified is None:
                 continue  # no pull request this run verified: nothing of its own can have merged, no GitHub call
