@@ -3,8 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { rowAction, STEP_KINDS } from "./model.js";
-import { actOf, WEB_STEPS } from "./server.js";
+import { rowAction, STEP_KINDS, removeTask } from "./model.js";
+import { actOf, removeAct, WEB_STEPS } from "./server.js";
 
 const here = { root: "/r/forge", on: null };
 const track = (over = {}) => ({ path: "/w/x", branch: "feat/x", root: "/r/forge", on: null, agents: [], issues: [], merged: false, pr: null, design: null, plan: null, ...over });
@@ -88,4 +88,24 @@ test("the walk, web Home: actOf maps each row to its link, its post or nothing",
   assert.deepEqual(again(at("a draft"), "draft:/r/forge:ring"), { label: "Started", done: true });
   assert.deepEqual(Object.keys(WEB_STEPS).sort(), [...STEP_KINDS].sort()); // web Home names every kind: a link, a post, or nothing
   assert.ok(Object.values(WEB_STEPS).every((how) => ["link", "post", "focus", "none"].includes(how)));
+});
+
+test("an empty track also offers Remove worktree", () => {
+  const lane = { key: "flight" };
+  const rowOfT = (item) => ({ key: "t::/w/x", item, on: null, run: item.run ?? null });
+  const item = track({ ahead: 0 }), row = rowOfT(item);
+  const o = rowAction(lane, row, here);
+  assert.equal(o.step.kind, "agent"); assert.equal(o.step.label, "Start");
+  assert.deepEqual(o.remove, { kind: "remove", label: "Remove worktree", task: removeTask(item), model: "haiku" });
+  assert.match(o.remove.task, /no commit of its own/); assert.match(o.remove.task, /git worktree remove "\/w\/x"/); assert.doesNotMatch(o.remove.task, /merged/);
+  const none = [track(), track({ ahead: null }), track({ ahead: 1 }), track({ ahead: 0, pr: { number: 1, isDraft: true, url: "u" } }), track({ ahead: 0, agents: [{ status: "idle", address: "a" }] }),
+    track({ ahead: 0, run: { card: "t_x", state: "working" } }), track({ ahead: 0, merged: true })];
+  for (const it of none) assert.equal(rowAction(lane, rowOfT(it), here).remove, null, JSON.stringify(it));
+  assert.equal(rowAction({ key: "backlog" }, { key: "backlog:#7", issue: { number: 7, title: "S", labels: [], body: "" } }, here).remove, null);
+  const a = actOf(lane, row, { here, up: true });
+  assert.deepEqual(a, post("t::/w/x", "Start", "feat/x"));
+  assert.deepEqual(removeAct(a, o), { label: "Remove worktree", post: "/next", fields: { ...a.fields, step: "Remove worktree" } });
+  assert.equal(removeAct(actOf(lane, rowOfT(track()), { here, up: true }), rowAction(lane, rowOfT(track()), here)), null);
+  assert.equal(removeAct(null, o), null);
+  assert.equal(removeAct({ label: "Started", done: true }, o), null);
 });

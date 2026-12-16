@@ -384,8 +384,12 @@ export function nextLabel(t) {
 }
 // The args /forge:plan gets for a draft on main. mode: the Start dialog's pick, or null.
 export const draftArgs = (d, mode = null) => `${d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the build` : d.design}${mode ? ` --mode ${mode} --build-with full-access` : ""}`;
-// What an agent is told to do with a merged track's worktree.
-export const removeTask = (t) => `This branch is merged. Run: git worktree remove "${t.path}" (never --force; if it refuses, say why and stop), then git branch -d ${t.branch} (never -D). Then stop.`;
+// What an agent is told to do with a track's worktree that can go: a merged track's, or an empty one's (isEmpty).
+export const removeTask = (t) => `${t.merged ? "This branch is merged." : "This branch has no commit of its own."} Run: git worktree remove "${t.path}" (never --force; if it refuses, say why and stop), then git branch -d ${t.branch} (never -D; if it refuses, say why and stop). Then stop.`;
+const removeStep = (t) => ({ kind: "remove", label: "Remove worktree", task: removeTask(t), model: "haiku" }); // two git commands: the cheapest model does them
+// An empty track: a worktree with no commit of its own, no pull request, no agent and no run (an archived run is not listed). Unknown ahead (null) is not empty.
+// Its files may still be unsaved: git worktree remove refuses those, and the agent says so (#663).
+export const isEmpty = (t) => !!t?.path && !t.merged && t.ahead === 0 && !t.pr && !t.run && !(t.agents ?? []).length;
 export const OPEN_AGENT = "Open agent"; // the one word on a button that goes to an agent, in both Homes
 // A track's next step, as data: every surface draws its own button from it. blocked first, then working: the same pick as the row's chip and reason.
 export function nextStep(t) {
@@ -393,7 +397,7 @@ export function nextStep(t) {
   const a = lead(t);
   if (a?.status === "blocked") return { kind: "focus", label: OPEN_AGENT, address: a.address };
   if (a?.status === "working") return { kind: "focus", label: OPEN_AGENT, address: a.address };
-  if (t.merged) return { kind: "remove", label: "Remove worktree", task: removeTask(t), model: "haiku" }; // two git commands: the cheapest model does them
+  if (t.merged) return removeStep(t);
   return { kind: "agent", label: nextLabel(t), path: t.path, task: { skill: "start" } }; // /forge:start is the only begin verb: it reads the branch and routes
 }
 export const draftStep = (d, mode = null) => ({ label: d.plan ? "Dispatch" : "Plan", task: { skill: "plan", args: draftArgs(d, mode) } });
@@ -417,13 +421,14 @@ const rowStep = (lane, it) => {
   return it.path ? nextStep(it) : null; // a row with a worktree: focus, remove or agent (nextStep gives "pr" only with no worktree)
 };
 // What a row of Home offers, as data: every surface maps it to its own tap and draws nothing for what it cannot do. lane: its lane (only its key is read).
-// row: a row of homeLanes. here: the repository Home shows, or null. Gives { ask, step, archive, retry }:
+// row: a row of homeLanes. here: the repository Home shows, or null. Gives { ask, step, remove, archive, retry }:
 // ask: "answer" (the row has open requests), "approve" (none, and its run's Codex agent shows an approval dialog a key can answer), "reply" (none, and its run takes a Reply) or null. step: see rowStep and STEP_KINDS; a backlog row has an issue
-// and no item. archive: whether Archive is offered (archivable). retry: whether Try again is offered (retryable). ask and step are two fields because web Home shows a track's step beside a Reply.
+// and no item. remove: a second step, "Remove worktree", for an empty track whose step is an agent step (isEmpty), else null. archive: whether Archive is offered (archivable). retry: whether Try again is offered (retryable). ask and step are two fields because web Home shows a track's step beside a Reply.
 export function rowAction(lane, row, here = null) {
   const it = row.item ?? null;
-  if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, archive: false, retry: false };
-  return { ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step: rowStep(lane, it), archive: archivable(it.run, it.requests ?? []), retry: retryable(it.run, it.requests ?? []) };
+  if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, remove: null, archive: false, retry: false };
+  const step = rowStep(lane, it);
+  return { ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step, remove: step?.kind === "agent" && isEmpty(it) ? removeStep(it) : null, archive: archivable(it.run, it.requests ?? []), retry: retryable(it.run, it.requests ?? []) };
 }
 // --- what each screen shows, in order ---
 // gh's statusCheckRollup as counts, or null for no list or an empty one. An entry is a CheckRun {status, conclusion} or a status context {state}.

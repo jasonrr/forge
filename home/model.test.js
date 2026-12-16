@@ -1159,6 +1159,10 @@ test("draftArgs, draftStep, designStep", () => {
   assert.equal(draftStep({ plan: null, design: "d" }).label, "Plan");
   assert.deepEqual(designStep({ needed: { issue: 7 } }).task, { skill: "brainstorm", args: designArgs5(7) });
 });
+test("removeTask names why the worktree can go", () => {
+  assert.ok(removeTask({ merged: true, path: "/w/x", branch: "b" }).startsWith("This branch is merged."));
+  assert.ok(removeTask({ merged: false, path: "/w/x", branch: "b" }).startsWith("This branch has no commit of its own."));
+});
 test("nextStep: pr, focus, remove, agent", () => {
   assert.deepEqual(nextStep({ path: null, pr: { url: "u" } }), { kind: "pr", label: "Open PR", url: "u" });
   const t = (o) => ({ path: "/w", branch: "feat/x", agents: [], merged: false, pr: null, design: null, plan: null, ...o });
