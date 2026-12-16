@@ -568,7 +568,8 @@ STUCK_STATE = {"DIRTY": "it conflicts with {base}", "BEHIND": "it is behind {bas
 def unready(req, now=None):
     """Why a tap on the request's acting choice cannot work now, as {"label": that choice, "why": one line, "stuck":
     True when nothing but a person or an agent changes it}, else None. Saved readings only: no call to GitHub. It names
-    what decisions._merge refuses (MERGEABLE; for a Full access run also the checks verdict and an agent at work), so a
+    what decisions._merge refuses (MERGEABLE; for a Full access run also the checks verdict and an agent at work) and,
+    for a Release request, what release.tested refuses (no passed CI run on its commit), so a
     surface draws that button disabled and inbox.answer refuses it with the same words."""
     now = time.time() if now is None else now
     actions = req.get("actions") or []
