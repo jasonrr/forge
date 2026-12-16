@@ -57,3 +57,4 @@ When this is merged and Jason has used it, #634, #635 and #636 are closed by it.
 - T2 commit 352ba4ea — deviation: an old server.test.js regex for the dense row tag was widened to allow the new attributes — not fixed: none
 - T3 commit 60208522 — deviation: none — not fixed: none
 - T4 commit e97fb289 — deviation: the start.test.js reload-tag check clears the seeded requests first, since their answer form already holds the tag back — not fixed: none
+- T5 commit d34662fd — deviation: README.md has no install-home section, so it is unchanged (as the plan said) — not fixed: none
