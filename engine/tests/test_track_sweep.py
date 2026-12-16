@@ -213,12 +213,29 @@ def sweep_with(monkeypatch, mux):
 ADDRESS = {"multiplexer": "herdr-core", "pane": "t1"}
 
 
-@pytest.mark.parametrize("state", ["working", "asking"])
+@pytest.mark.parametrize("state", ["working", "asking", "stopped"])
 def test_a_quiet_session_whose_agent_is_gone_is_marked(run, monkeypatch, state):
     session("a", state, 900, ADDRESS)
     mux = Mux(None)
     sweep_with(monkeypatch, mux)
     assert mux.calls == ["t1"] and track.sessions(CARD)[0]["gone"] is True
+
+
+def test_a_stopped_session_whose_agent_is_gone_is_marked_at_once_and_reads_ended(run, monkeypatch):
+    """The agent stopped, then the person ended its chat: no event is still to come, so there is nothing to wait for.
+    The row then says the session ended, and takes no Reply."""
+    session("a", "stopped", 5, ADDRESS)
+    mux = Mux(None)
+    sweep_with(monkeypatch, mux)
+    assert mux.calls == ["t1"] and track.sessions(CARD)[0]["gone"] is True
+    rec = runs.load(CARD)
+    assert track.answer(rec, NOW)["state"] == "ended-session" and track.reply_to(rec, NOW) is None
+
+
+def test_a_stopped_session_whose_agent_is_there_stays(run, monkeypatch):
+    session("a", "stopped", 5, ADDRESS)
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    assert track.sessions(CARD)[0]["gone"] is False and track.answer(runs.load(CARD), NOW)["state"] == "waiting"
 
 
 def test_sessions_that_stay(run, monkeypatch):

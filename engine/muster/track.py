@@ -555,7 +555,11 @@ def gone(card, path, now):
         fcntl.flock(lock, fcntl.LOCK_EX)
         saved = json.loads(path.read_text())
         address = saved.get("address")
-        if (saved.get("state") not in ("working", "asking") or saved.get("gone") or now - (saved.get("at") or 0) < QUIET
+        # A working or asking agent can be between two events, so it is asked only once it is quiet. One that stopped
+        # sends no more events: it is asked at once, or a session the person ended reads "waits for your message" and
+        # takes a Reply that no agent gets (#662). A prompt in the same session takes "gone" back (hooked).
+        young = saved.get("state") != "stopped" and now - (saved.get("at") or 0) < QUIET
+        if (saved.get("state") not in ("working", "asking", "stopped") or saved.get("gone") or young
                 or not isinstance(address, dict)):
             return
         try:

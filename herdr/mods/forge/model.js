@@ -248,9 +248,10 @@ export const musterErrors = (entry) => BACKENDS.filter((b) => entry?.[b]?.error)
 const KINDS = { claude: "claude", codex: "codex", pi: "pi", omp: "omp" };
 export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
 // A run Home may archive: one the engine marked blocked (a failed launch, a session that ended before its pull request, a pipeline that stopped),
+// or a Full access run whose agent's session ended (the engine's run state ended-session: no agent is left to take a Reply, #662),
 // with no open request (it has Answer) and no release still pending. Nothing else:
 // a done run is retired by cleanup itself, and a turn/ended/reviewed run may be a pipeline between sessions or a merge already answered.
-export const archivable = (r, requests = []) => !!r && !!r.blocked && requests.length === 0
+export const archivable = (r, requests = []) => !!r && (!!r.blocked || r.runState === "ended-session") && requests.length === 0
   && (!r.release || ["live", "released", "rolled-back", "held", "unreleased"].includes(r.release.state));
 export const archiveArgv = (r) => ["archive", r.card];
 // A run Home may try again: one whose launch failed (the engine's state launch-failed, whose own words are "recover it or archive it"), with no open request.
