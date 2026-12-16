@@ -636,3 +636,12 @@ def test_pipeline_stop_answer_waits_for_checked_shutdown(monkeypatch):
     fail[0] = False
     assert stopping.advance(CARD, retry=True)["shutdown"]["phase"] == "stopped"
     assert decisions.load(question["id"])["outcome"] == "Stopped"
+
+
+@pytest.mark.parametrize("source_kind", ["missing", "other_run"])
+def test_stop_ignores_missing_or_foreign_source(source_kind):
+    save_run("asking", launch={})
+    source = decisions.create("question", "t_other", status="answered")
+    stopping.request(CARD, source=source["id"] if source_kind == "other_run" else "missing")
+    assert stopping.advance(CARD)["shutdown"]["phase"] == "stopped"
+    assert decisions.load(source["id"])["status"] == "answered"

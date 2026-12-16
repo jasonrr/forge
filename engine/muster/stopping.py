@@ -1,4 +1,5 @@
 """Durable Stop intent lives in the existing decisions store."""
+import contextlib
 import hashlib
 import json
 import os
@@ -149,8 +150,11 @@ def advance(card, retry=False):
             if done:
                 outcome = "merged" if states.name_of(card) == "merged" else "stopped"
                 if req.get("source"):
-                    decisions.transition(req["source"], ("answered",), "done",
-                                         outcome="Stopped" if outcome == "stopped" else "Merge already completed; sessions closed; worktree retained")
+                    with contextlib.suppress(FileNotFoundError):
+                        source = decisions.load(req["source"])
+                        if source["run_card"] == card:
+                            decisions.transition(source["id"], ("answered",), "done",
+                                                 outcome="Stopped" if outcome == "stopped" else "Merge already completed; sessions closed; worktree retained")
                 return decisions.transition(rid, ("executing",), "done",
                                             shutdown={"phase": outcome, "error": None})[0]
             move = (states.stored(card) or {}).get("next") or {}
