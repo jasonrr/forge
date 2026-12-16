@@ -66,3 +66,4 @@ None.
 - T5 commit f23c6ca1 — deviation: test_the_walk needed the s3 stop event to carry ADDRESS and the fake multiplexer alive for the reply assert; test-only — not fixed: none
 - T6 commit 209e844f — deviation: none; test_cards.py and test_state_walk_words.py fail when run after test_track_walk.py in one pytest process (also before this task); the full suite passes — not fixed: none
 - T7 commit 12398293 8ff6bd92 — deviation: fix round: a typed note equal to the unready label was not refused (engine inbox.answer and Home actions.js); both refuse it now — not fixed: none
+- T8 commit bd58c49c — deviation: learnings bullets went under the heading earlier tasks had opened; fixed a list comma in the ready clause — not fixed: none
