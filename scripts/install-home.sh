@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Installs Web Home as a launchd agent (macOS): starts at login, restarts on exit. --remove undoes it.
 set -euo pipefail
-usage() { echo "usage: install-home.sh [--allow <tailscale login>[,<login>]] [--port <n>] [--name <tailnet name>] [--multiplexer herdr-app|relay] | --remove" >&2; exit 2; }
-port=8801 allow="" name="" multiplexer="" remove=0
+usage() { echo "usage: install-home.sh [--allow <tailscale login>[,<login>]] [--port <n>] [--name <tailnet name>] [--multiplexer herdr-app|relay] [--link <name>=<address>]... | --remove" >&2; exit 2; }
+port=8801 allow="" name="" multiplexer="" remove=0 links=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --allow) [ $# -ge 2 ] || usage; allow="$2"; shift 2 ;;
     --port) [ $# -ge 2 ] || usage; port="$2"; shift 2 ;;
     --name) [ $# -ge 2 ] || usage; name="$2"; shift 2 ;;
     --multiplexer) [ $# -ge 2 ] || usage; multiplexer="$2"; shift 2 ;;
+    --link) [ $# -ge 2 ] || usage; [[ "$2" =~ ^[A-Za-z0-9._-]+=https?://[^[:space:]]+$ ]] || usage; links+=("$2"); shift 2 ;;
     --remove) remove=1; shift ;;
     *) usage ;;
   esac
@@ -47,6 +48,7 @@ fi
 x() { local s="$1"; s="${s//&/&amp;}"; s="${s//</&lt;}"; printf '%s' "${s//>/&gt;}"; }
 args=("$node" "$server" --port "$port")
 [ -z "$multiplexer" ] || args+=(--multiplexer "$multiplexer")
+if [ ${#links[@]} -gt 0 ]; then for l in "${links[@]}"; do args+=(--link "$l"); done; fi
 [ -z "$allow" ] || args+=(--allow "$allow" --origin "$origin")
 mkdir -p "$(dirname "$plist")" "$(dirname "$log")"
 {

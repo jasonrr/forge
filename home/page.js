@@ -32,6 +32,7 @@ a{color:inherit}.grow{flex:1;min-width:0}.i{width:14px;height:14px;flex:none}.sp
 body:has(#loading) .rf svg{animation:spin .9s linear infinite}
 .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 20px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:1}
 .bar h1{font-size:15px;font-weight:600;margin:0}.sub{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}
+.also{font-size:12px;color:var(--muted)}.also a{color:var(--link)}
 .warn{display:flex;align-items:center;gap:6px;min-width:0;font-size:11px;color:var(--working)}
 main{display:flex;flex-direction:column;gap:2px;padding:0 12px 12px}
 form{display:inline-flex;align-items:center;gap:6px;margin:0}
@@ -290,9 +291,10 @@ export const homeTitle = (view) => {
 export function homePage(view) {
   const { here, repos = [], said } = view, warns = [...view.errs, ...view.musterErrs];
   const warn = !warns.length ? "" : `<span class="warn" title="${esc(warns.join(" · "))}">${icon("triangle-alert")}<span class="t">${esc(warns.length === 1 ? warns[0] : `${warns.length} sources are stale`)}</span></span>`;
+  const also = (view.links ?? []).length ? `<span class="also">Also: ${view.links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noreferrer">${esc(l.name)} ↗</a>`).join(" ")}</span>` : "";
   const start = view.up ? `<a href="${esc("/start" + (here ? "?repo=" + encodeURIComponent(here.root) : ""))}" class="btn primary">${icon("plus")}Start work</a>` : "";
   const body = [
-    bar("Forge", "", warn + post("/refresh", { repo: here?.root ?? "" }, "Refresh", "icon rf", icon("refresh-cw")) + start),
+    bar("Forge", "", also + warn + post("/refresh", { repo: here?.root ?? "" }, "Refresh", "icon rf", icon("refresh-cw")) + start),
     "<main>",
     view.refreshing ? '<i id="loading" hidden></i>' : "",
     view.up ? "" : note("No multiplexer answers on this machine. Buttons that start an agent are hidden."),

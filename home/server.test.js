@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
 import { readFileSync } from "node:fs";
-import { createApp, gate, serve, muxes } from "./server.js";
+import { createApp, gate, serve, muxes, linksOf } from "./server.js";
 import { esc, link, post, matchQ, homePage, homeTitle } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
 import { tracks, homeRow, EMPTY } from "../herdr/mods/forge/model.js";
@@ -352,6 +352,20 @@ test("muxes: the relay or the Herdr app opens agents, the other one lists", asyn
     assert.equal(seen.includes("muster"), opener !== "muster");
   }
   assert.throws(() => muxes("orca", exec, {}), /--multiplexer is herdr-app or relay/);
+});
+
+test("linksOf: --link <name>=<http or https address>, any number of times", () => {
+  assert.deepEqual(linksOf(["--port", "1", "--link", "mini=https://mini.ts.net:8802", "--link", "vps=http://10.0.0.2:8801/"]), [{ name: "mini", url: "https://mini.ts.net:8802" }, { name: "vps", url: "http://10.0.0.2:8801/" }]);
+  assert.deepEqual(linksOf([]), []);
+  for (const bad of [["--link"], ["--link", "my mini=https://x"], ["--link", "mini=https://x y"], ["--link", "mini"], ["--link", "=https://x"], ["--link", "mini=javascript:alert(1)"], ["--link", "mini=ftp://x"], ["--link", "mini=notaurl"]]) assert.throws(() => linksOf(bad), /--link is <name>=<http or https address>/);
+});
+
+test("Home's bar links to the other Homes, escaped, and says nothing with none", async () => {
+  const f = fakeCore(); seed(f);
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", links: [{ name: "mi<ni", url: "https://mini.ts.net:8802" }] });
+  const body = (await app(rq())).body;
+  for (const s of ["Also:", 'href="https://mini.ts.net:8802"', "mi&lt;ni"]) assert.ok(body.includes(s), s);
+  assert.ok(!(await mk(f)(rq())).body.includes("Also:"));
 });
 
 // --- the Chat tab: the event stream and the forms' routes ---

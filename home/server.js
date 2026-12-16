@@ -81,7 +81,7 @@ const CHAT = {
   "/chat/end": (f, id) => ({ ask: "End this session? The agent stops and its chat is closed.", args: ["relay", "end", id] }),
 };
 
-export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval }) {
+export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [] }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   const retrying = new Set(); // cards whose Try again runs now
   // What each button started: a second tap must not start it again. For one minute a tap stops every button of its key, because the data still shows the old state.
@@ -147,7 +147,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
     const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
     if (issues) core.homeIssues(call, () => here);
-    const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost }); // a line that waits says more: what the tap that ended the track did
+    const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost, links }); // a line that waits says more: what the tap that ended the track did
     if (!quiet) said = null;
     return { status: 200, body };
   };
@@ -540,10 +540,24 @@ export function muxes(multiplexer, exec, env) {
   return multiplexer === "relay" ? { mux: relay, also: app } : { mux: app, also: relay };
 }
 
-export async function serve({ port, allow = [], origin, app, multiplexer }) {
+// --link <name>=<address>, any number of times: the other machines' web Homes, shown in Home's bar. Throws on a value that is not a name and an http(s) address.
+export function linksOf(argv) {
+  const out = [];
+  argv.forEach((a, i) => {
+    if (a !== "--link") return;
+    const v = argv[i + 1] ?? "", at = v.indexOf("="), name = v.slice(0, Math.max(0, at)), url = v.slice(at + 1);
+    let ok = false;
+    try { ok = /^[A-Za-z0-9._-]+$/.test(name) && !/\s/.test(url) && ["http:", "https:"].includes(new URL(url).protocol); } catch { /* not an address */ } // the same names and addresses as scripts/install-home.sh takes
+    if (!ok) throw new Error("--link is <name>=<http or https address>");
+    out.push({ name, url });
+  });
+  return out;
+}
+
+export async function serve({ port, allow = [], origin, app, multiplexer, links = [] }) {
   if (!app) {
     const A = nodeAdapter(muxes(multiplexer, run, process.env)); const core = createLoader(A);
-    app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, events: A.events }) });
+    app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, events: A.events }), links });
   }
   const local = { tailnet: false, allow: [], names: [], origins: [] };
   const servers = [http.createServer(handler(app, local))];
@@ -568,6 +582,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (allow.length && !origin) fail("--origin is required with --allow");
   const multiplexer = arg("--multiplexer");
   try { muxes(multiplexer, run, process.env); } catch (e) { fail(e.message); }
-  const s = await serve({ port, allow, origin, multiplexer });
+  let links;
+  try { links = linksOf(argv); } catch (e) { fail(e.message); }
+  const s = await serve({ port, allow, origin, multiplexer, links });
   process.stdout.write(`Web Home on http://127.0.0.1:${s.servers[0].address().port}${allow.length ? ` and the tailnet port ${s.servers[1].address().port}` : ""}\n`);
 }

@@ -742,6 +742,12 @@ def home_arg(m, flag):
     return args[args.index(flag) + 1] if flag in args[:-1] else None
 
 
+def home_links(m):
+    """Every value after a --link in web Home's arguments, in order."""
+    args = home_args(m)
+    return [args[i + 1] for i, v in enumerate(args[:-1]) if v == "--link"]
+
+
 def home_check(m, a):
     """Web Home loaded in launchd; the detail says its port and where it opens agents."""
     if m.run(["launchctl", "print", "gui/%d/com.forge.home" % m.uid])[0] != 0:
@@ -761,6 +767,8 @@ def home_act(m, a, ask):
         args += ["--allow", allow]
     if home_arg(m, "--port"):
         args += ["--port", home_arg(m, "--port")]
+    for link in home_links(m):
+        args += ["--link", link]
     return m.run(args, timeout=120)[0] == 0
 
 
