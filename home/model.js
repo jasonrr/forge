@@ -217,10 +217,15 @@ export function runs(status, backend) {
     choices: list(q.choices), actions: q.actions ?? null, recommended: q.recommended ?? null, card: q.card ?? null, unready: q.unready && typeof q.unready === "object" && str(q.unready.label) ? { label: str(q.unready.label), why: str(q.unready.why) ?? "", stuck: !!q.unready.stuck } : null, tool: q.tool?.name ?? null, note: q.note ?? null,
     checks: str(q.checks?.result), // what GitHub's checks said at the engine's last reading: "passed", "running", or why not. Its time is left out: it changes with each reading
     release: q.release && typeof q.release === "object" ? { ask: str(q.release.ask), branch: str(q.release.branch), changes: list(q.release.changes) } : null,
+    worktree: str(q.run?.worktree), workspace: str(q.run?.workspace),
     repo: str(q.run?.repo), // the repository of the request's run ("owner/name"): a cleanup request's row names it
   }));
   const needed = list(status.reviews).filter((v) => (v?.kind === "design-needed" || v?.kind === "start-needed") && str(v.card) && str(v.repo) && Number.isInteger(v.issue)).map((v) => ({ backend, kind: v.kind, card: v.card, run_card: str(v.run_card), repo: v.repo, issue: v.issue, title: str(v.title) ?? "", reason: str(v.reason) ?? "" }));
   const problems = list(status.problems).filter((p) => p && str(p.card) && str(p.text)).map((p) => ({ backend, card: p.card, kind: str(p.kind), text: p.text, at: Number(p.at) || 0 }));
+  for (const b of list(status.blocked)) {
+    if (!str(b?.card) || !str(b.reason) || rs.some((r) => r.card === b.card) || problems.some((p) => p.card === b.card) || qs.some((q) => q.id === b.card)) continue;
+    problems.push({ backend, card: b.card, kind: str(b.block_kind), text: b.reason, title: str(b.title), at: 0 });
+  }
   return { ok: true, runs: rs, requests: qs, needed, problems };
 }
 // MUSTER_SCRIPT's stdout and the entry stored before, as the next entry { files? }. null: muster is not configured here.
@@ -313,7 +318,7 @@ export function confirmOf(req, j, run) {
   if (isMerge(req, j)) return `Merge now, as it stands? ${!r?.branch ? "Nothing is deployed." : r.branch === run?.base ? `${r.branch} deploys: the deploy starts.` : `Nothing is deployed until it is released to ${r.branch}.`}`;
   if (r && label === "Release now") return `Release now? This moves ${r.branch} and starts the deploy.${r.changes?.length > 1 ? ` It releases ${r.changes.length} changes.` : ""}`;
   if (r && label === "Roll back") return `Roll back now? What that release carried is reverted, and ${r.branch} moves again.`;
-  if (req.kind === "cleanup" && label === "Back up and remove") return "Back up and remove? The run is archived, and its workspace is removed after a backup.";
+  if (req.kind === "cleanup" && label === "Back up and remove") return `Back up and remove? The run is archived, and its workspace is removed after a backup.${req.worktree ? ` Folder: ${req.worktree}.` : ""}${req.workspace ? ` Workspace: ${req.workspace}.` : ""}`;
   return null;
 }
 
@@ -377,7 +382,7 @@ export function draftBranch(planText, slug) {
 // The action button's label: the forge verb the branch is at. The PR decides first (docs vanish from `diff base...HEAD` after a rebase onto
 // merged docs, and fix/ branches never have any); then which docs exist. /forge:start routes by itself; this is for the human.
 export function nextLabel(t) {
-  if (t.pr) return t.pr.isDraft ? "Resume" : "Review";
+  if (t.pr) { const p = progress(t.pr.body); return !t.pr.isDraft || (p.total > 0 && p.done === p.total) ? "Review" : "Resume"; }
   if (!t.design) return "Start";
   if (!t.plan) return "Plan";
   return "Build";
@@ -599,7 +604,8 @@ export function takenIssues(ts) {
 export function pausedBranch(issue) {
   const paused = (issue?.labels ?? []).some((l) => l.name === "paused") || /^Paused:/.test(issue?.title ?? "");
   const m = paused ? /^Branch: `([^`\s]+)`/m.exec(issue?.body ?? "") : null;
-  return m && /^[A-Za-z0-9][A-Za-z0-9._\/-]*$/.test(m[1]) ? m[1] : null;
+  const branch = m?.[1] ?? (paused ? issue?.pausedBranch : null);
+  return branch && /^[A-Za-z0-9][A-Za-z0-9._\/-]*$/.test(branch) ? branch : null;
 }
 export function branchFor(issue, title) {
   const sb = pausedBranch(issue);
@@ -703,7 +709,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
   }
   for (const [m, st] of Object.entries(muster ?? {})) for (const p of st?.problems ?? []) { // a failure the engine reports: its own words, no filter; the run may be gone (an orphan)
     const r = st.runs?.find((x) => x.card === p.card), here = repos.find((x) => (x.on ?? "") === m && x.root === r?.clone);
-    items.needs.push({ problem: p, run: undefined, title: r?.title ?? null, repo: (r?.repo ?? "").split("/").pop() || null, root: here?.root ?? null, on: m || null, agents: [], issues: [], at: p.at });
+    items.needs.push({ problem: p, run: undefined, title: r?.title ?? p.title ?? null, repo: (r?.repo ?? "").split("/").pop() || null, root: here?.root ?? null, on: m || null, agents: [], issues: [], at: p.at });
   }
   for (const [m, st] of Object.entries(muster ?? {})) for (const q of st?.requests ?? []) { // a workspace that cleanup kept: a row of its own, also when its run has a row (asks leaves it out)
     if (q.kind === "cleanup") items.needs.push({ cleanup: q, run: undefined, repo: (q.repo ?? "").split("/").pop() || null, root: null, on: m || null, agents: [], issues: [], at: 0 });
@@ -848,7 +854,7 @@ export function parseRepo(out) {
 export const BODY_CAP = 20000, BODY_LONG = 300, LONG_LIST = 100;
 export function slimIssue(i, _n, all) {
   const cap = (all?.length ?? 0) > LONG_LIST ? BODY_LONG : BODY_CAP;
-  return { number: i.number, title: i.title, url: i.url, createdAt: i.createdAt, labels: (i.labels ?? []).map((l) => ({ name: l.name })), author: i.author ? { login: i.author.login } : null, body: (i.body ?? "").slice(0, cap) };
+  return { pausedBranch: pausedBranch(i), number: i.number, title: i.title, url: i.url, createdAt: i.createdAt, labels: (i.labels ?? []).map((l) => ({ name: l.name })), author: i.author ? { login: i.author.login } : null, body: (i.body ?? "").slice(0, cap) };
 }
 
 // The open space for a checkout or worktree `path` on machine `on`, or null. A space's `folder` is only where its new terminals start:

@@ -1184,12 +1184,17 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## codex-approve-from-home (2026-12-16)
 
-- Codex hides its own approval prompt while its PermissionRequest hook waits → a held hook cannot answer it from Home; one key in its terminal can (`y`, `esc`), and only after the engine read the screen and matched the whole command, because a key into a changed dialog approves another command.
+- Codex hides its own approval prompt while its PermissionRequest hook waits → a held hook cannot answer it from Home; one key in its terminal can (`y`, and `n` since #699; first `esc`), and only after the engine read the screen and matched the whole command, because a key into a changed dialog approves another command.
 - An action that answers "what the agent asks now" from a page that can be minutes old approves a command the person never saw → the tap carries the id of what was drawn (`--expect`), and the engine compares it before it acts. The same holds for a text the engine cut: what cannot be shown whole is not offered.
 - A screen match by "the command is somewhere in the dialog" passes a longer command that starts the same (`touch x` and `touch x && rm -rf y`) → compare the whole command of the last dialog.
 - Text sent from inside an hc terminal arrives wrapped as `<hc from="…">` → pop HC_TERMINAL_ID before a send, as `muster reply` does (seen again in the 2026-12-16 spike).
 - Codex shows a "Hooks need review" dialog the first time it runs in a new worktree path → a live walk that starts Codex in a fresh scratch repo must pass that dialog first (option 3, continue without trusting), or it waits on the wrong dialog.
 - A screen match that drops spaces to undo a terminal's line wrap also matches two commands that differ only by a space (`rm a b` and `rm ab`) → a wrap-tolerant compare needs the line width, not a blanket space strip (#697).
+- Codex's dialog shows a line break of the command and its own wrap as the same thing (a new line, 2 columns in) → a compare that ignores line ends takes `echo a` + line break + `rm x` for `echo a rm x`; draw the asked command as Codex would at the terminal's width (wrap at spaces 4 columns short, a too-long word on a line of its own and cut) and compare line for line. With no width, match only an unwrapped command.
+- A check of the screen and a key press are two commands in every multiplexer here → the key can land after the dialog closed; pick a key that does no harm there (a letter lands in the message box; `esc` interrupts the turn), and want the dialog's footer as the last line so an answered dialog is never answered again.
+- A screen parser that finds a dialog by its words (`rfind` of the heading, `find` of the first option) can be led by a command that holds those words → mark the dialog only by lines the command cannot draw (Codex puts every command line 2 columns in; the chosen option's `›` is at column 0), take the widest block, and let a longer block match nothing (review of PR #705).
+- Text the model writes in the same dialog (Codex's `Reason:`) can stand as the start of the command block → refuse an asked command whose later line could be such a start, so a match proves where the block starts (review of PR #705).
+- A wrap loop that cuts `row[:width]` never ends at a width of 0 or less → check the width before the loop; a width comes from a multiplexer unchecked (review of PR #705).
 ## web-home-agent-link (PR #689, 2026-12-16)
 
 - A plan step that says "after <quoted text>, add one sentence" inside a long paragraph → the coder inserts at the literal spot, even mid-sentence; quote the end of the whole sentence (its period) as the anchor.
@@ -1220,3 +1225,12 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: a pytest-xdist worker's `setup_config` overwrites `config.option.dist` with `"no"`, and `workerinput`'s `mainargv` is the raw main command line → the `whole_module` fixture (`tests/conftest.py`) that parses `mainargv` for `--dist loadgroup` skips its check when the flag comes from `PYTEST_ADDOPTS` or the ini `addopts` (#676); the worker's reliable signal is `config.option.loadgroup`, which xdist sets from the worker's own parse of all three sources.
 - An integration step that wrote ran for every checkout state, because `main` calls `checkout_integrations` even when the update refused the checkout → a write that enables code must check the state that verified it, not only the link evidence beside it; `checkout_mods` now links only from `current`/`updated` (`pending` previews) (PR #708 review).
 - Ownership evidence recorded in a first pass can be repointed by the installer before the link is created → re-read it at the moment of the write; the re-read→link window is inherent without a shared lock, the same one `scripts/install-herdr-mod.sh` has between its `readlink` and `ln -s` (PR #708 review).
+## home-boundary-fixes (PR #707, 2026-12-16)
+
+- When a cleanup location affects the confirmation digest, show that location on the confirmation page → a changed target is visible before the person confirms again.
+- A GitHub repository name can be shared by multiple checkouts → key backlog requests and failures by machine and checkout even when their issue data shares a cache.
+- A worktree can switch branches without changing its path or document filename → carry the editor’s branch through submission and recovery, and compare it before saving.
+
+## codex-ask-title (2026-12-16)
+
+- muster: Codex's `request_user_input_async` names a question's text `title`, and `request_user_input` names it `question` → `track.ask_of` read only `question`, so Home showed "The agent asks you a question" with no text; read a real rollout (`~/.codex/sessions`) for a tool's argument names, never the other tool's.

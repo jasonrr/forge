@@ -1490,3 +1490,27 @@ test("a request's unready is its engine object or null, and notNow says why", ()
   assert.equal(parse({}).unready, null);
   assert.equal(notNow(parse({ unready })), "Not now: its checks still run");
 });
+
+test("slimming retains a paused branch beyond both body caps", () => {
+  const issue = { title: "Paused: x", labels: [], body: "x".repeat(21000) + "\nBranch: `feat/x`" };
+  for (const list of [undefined, Array(101)]) {
+    const slim = slimIssue(issue, 0, list);
+    assert.equal(pausedBranch(slim), "feat/x");
+    assert.equal(pausedBranch(slimIssue(JSON.parse(JSON.stringify(slim)))), "feat/x");
+    assert.equal(pausedBranch(slimIssue({ ...issue, title: "Ordinary" }, 0, list)), null);
+    assert.equal(pausedBranch(slimIssue({ ...issue, body: issue.body.replace("feat/x", "--bad") }, 0, list)), null);
+  }
+});
+
+
+test("orphan blocked facts and cleanup locations survive normalization", () => {
+  const st = runs({ api: 3, runs: [{ card: "r", branch: "x" }], requests: [{ id: "wait", run_card: "r" }, { ...KEPT, run: { worktree: "/<folder>", workspace: "<space>" } }], problems: [{ card: "persist", text: "saved" }], blocked: [{ card: "r", reason: "run" }, { card: "persist", reason: "saved" }, { card: "wait", run_card: "r", reason: "waiting" }, { card: "start", title: "START FAILED", reason: "failed" }, { card: "r:activation", run_card: "r", reason: "activate" }] }, "files");
+  assert.deepEqual(st.problems.map(p => p.card), ["persist", "start", "r:activation"]);
+  assert.equal(st.requests[1].worktree, "/<folder>");
+  assert.equal(st.requests[1].workspace, "<space>");
+});
+
+test("draft review requires a complete nonempty task checklist", () => {
+  for (const [body, label] of [["", "Resume"], ["- [x] T1\n- [ ] T2", "Resume"], ["- [X] T1", "Review"]])
+    assert.equal(nextLabel({ pr: { isDraft: true, body } }), label);
+});

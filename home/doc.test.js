@@ -6,7 +6,7 @@ import { fakeCore, seed } from "./fake.js";
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const mk = (f) => createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
 const GET = (q) => rq({ path: "/track", query: new URLSearchParams({ repo: "/r/forge", path: "/w/feat-x", tab: "design", ...q }) });
-const POST = (body) => rq({ method: "POST", path: "/doc", form: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "design", file: "docs/decisions/d.md", text: "# d\nnew\n", base: "# d\n", ...body }) });
+const POST = (body) => rq({ method: "POST", path: "/doc", form: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "design", branch: "feat/x", file: "docs/decisions/d.md", text: "# d\nnew\n", base: "# d\n", ...body }) });
 const P = "/w/feat-x/docs/decisions/d.md";
 // The seeded track /w/feat-x with the design docs/decisions/d.md.
 const setup = (text = "# d\n", run) => {
@@ -204,4 +204,35 @@ test("JSON saves report a server track location and preserve completed warnings"
   assert.equal(JSON.parse(r.body).ok, false);
   r = await app(POST({ base: "# d\nnew\n" }));
   assert.ok(r.body.includes('action="/doc"'));
+});
+
+test("an editor from an earlier branch refuses and retains its text", async () => {
+  const { f, app } = setup();
+  const page = (await app(GET({ edit: "1" }))).body;
+  assert.match(page, /name="branch" value="feat\/x"/);
+  const tree = f.core.repos[0].data.worktrees.find((w) => w.path === "/w/feat-x");
+  tree.branch = "feat/other";
+  const response = await app(POST({ branch: "feat/x", text: "my text" }));
+  assert.equal(response.status, 200);
+  assert.match(response.body, /my text/);
+  assert.equal(f.files.get(P), "# d\n");
+});
+
+test("an owned track shows its document but no editor, even with edit=1", async () => {
+  const { f, app } = setup();
+  f.store.get("forge.muster.").files.runs.push({ card: "owned", backend: "files", state: "waiting", repo: "o/forge", clone: "/r/forge", branch: "feat/x" });
+  for (const query of [{}, { edit: "1" }]) {
+    const body = (await app(GET(query))).body;
+    assert.ok(body.includes("<h1>d</h1>"));
+    assert.ok(!body.includes(">Edit</a>"));
+    assert.ok(!body.includes('action="/doc"'));
+  }
+});
+
+test("an older form without a branch retains its text and refuses", async () => {
+  const { f, app } = setup();
+  const response = await app(POST({ branch: "", text: "kept text" }));
+  assert.equal(response.status, 200);
+  assert.match(response.body, /kept text/);
+  assert.equal(f.files.get(P), "# d\n");
 });

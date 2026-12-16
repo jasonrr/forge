@@ -5,7 +5,7 @@
 import { musterCmd, answerArgv, answeredLine, replyArgv, approveArgv, archiveArgv, archivable, retryable, retryArgv, RETRY, asks, confirmOf, notNow, isMerge, RELEASE_CODE, rowAction, pausable } from "./model.js";
 
 // The line an engine command printed, as Home shows it. what: "answer", "reply" or "approval".
-const printed = (r, what) => ({ text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the ${what} command exited ${r.code}`, bad: r.code !== 0 });
+const printed = (r, what) => ({ text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || (r.code === 0 && what === "answer" ? "" : `the ${what} command exited ${r.code}`), bad: r.code !== 0 });
 // Runs one engine command of an answer or a Reply, then reads the engine again: the request or the run it was for may be gone from the next status.
 async function engine(core, A, argv, what, timeout, on, call) {
   const [cmd, args] = musterCmd(argv);
@@ -44,7 +44,7 @@ export const engineActions = (A) => ({
           const label = [input.picks[0] ?? []].flat().find((v) => confirmOf(q, q.choices[0].indexOf(v), of)); // confirmOf reads question 0's choices and actions, so only its picks can ask
           const j = label == null ? -1 : q.choices[0].indexOf(label), checks = isMerge(q, j) && q.checks ? ` Checks: ${q.checks}.` : "";
           const text = label == null ? null : confirmOf(q, j, of) + checks;
-          const token = (A.digest ?? ((s) => s))(JSON.stringify([text, label ?? null, q.questions, q.choices, q.release ?? null])); // the pick too: a yes for one choice is never a yes for another
+          const token = (A.digest ?? ((s) => s))(JSON.stringify([text, label ?? null, q.questions, q.choices, q.release ?? null, ...(q.kind === "cleanup" ? [q.worktree, q.workspace] : [])])); // the pick too: a yes for one choice is never a yes for another
           const ask = !!(q.release && (label === "Release now" || label === "Roll back") && A.checkCode); // a Release and a roll back both move the deploy branch: each asks for the release code when this surface can check one
           const stop = confirmed !== null && confirmed !== token && text === null ? { refused: "That request changed. Nothing ran. Read it again, then answer." }
             : text !== null && confirmed !== token ? { confirm: { text, token, label, again: confirmed !== null, ...(ask ? { code: true } : {}) } } : null;
