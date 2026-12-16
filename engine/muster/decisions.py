@@ -406,6 +406,7 @@ RULE_LINES = {"merge": "**By itself:** this repo's merge rule holds. It is merge
 SUMMARY_MAX = 900  # characters: the card shows this summary whole; the full review is attached as a Markdown file
 PR_FIELDS = "url,state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository"  # what refusal checks
 CHECK_FIELDS = "mergeStateStatus,statusCheckRollup"  # what release.checks reads
+CHECKS_SOON = 60  # s: a reading that is not green (verdict "wait" or "no") is read again after this, so a button is not grey long after the checks passed
 CHECKS_OLD = 180  # s: a reading (or a failed try) older than this is read again when status is asked
 CHECKS_WAIT = 8  # s one read of GitHub may take when status is asked: Home gives muster status 20 s in all
 CHECKS_MOST = 1  # reads of GitHub that one muster status may make: CHECKS_WAIT s each, under Home's 20 s
@@ -797,7 +798,8 @@ def reading(req, pr, now=None):
     verdict, why = release.checks(pr)
     failed = release.rollup(pr)[1] if verdict == "no" else []
     got = {"head": req["head"], "result": {"green": "passed", "wait": "running"}.get(verdict, why), "verdict": verdict,
-           "failed": failed[0] if failed else None, "at": now, "tried": now}
+           "failed": failed[0] if failed else None, "at": now, "tried": now,
+           "state": pr.get("mergeStateStatus"), "waiting": bool(release.rollup(pr)[0])}
     core.save_json(checks_path(req), got)
     return checks_of(req)
 
@@ -808,7 +810,8 @@ def read_checks(req, now=None):
     CHECKS_OLD. reading: the new one, the old one when GitHub cannot be read, or None. asked: GitHub was asked."""
     now = time.time() if now is None else now
     have, saved = checks_of(req), checks_file(req)
-    fresh = saved.get("head") == req.get("head") and now - max(saved.get("at", 0), saved.get("tried", 0)) < CHECKS_OLD
+    fresh = saved.get("head") == req.get("head") and now - max(saved.get("at", 0), saved.get("tried", 0)) < (
+        CHECKS_SOON if saved.get("verdict") in ("wait", "no") else CHECKS_OLD)
     if not ASK_GITHUB or fresh or req.get("kind") != "build" or not req.get("head") or not req.get("pr"):
         return have, False
     try:

@@ -61,6 +61,28 @@ def sweep(now=NOW):
     assert track.sweep(now) is not False
 
 
+def test_the_sweep_keeps_the_reading_of_the_open_merge_request(gh):
+    gh.pr.update(mergeStateStatus="DIRTY")
+    sweep()
+    (req,) = builds()
+
+    def saved():
+        got = decisions.checks_file(req)
+        return got["verdict"], got["state"], got["waiting"]
+
+    assert saved() == ("no", "DIRTY", False)
+    gh.pr.update(mergeStateStatus="CLEAN", statusCheckRollup=RUNNING)
+    sweep(NOW + 30)  # any reading is kept CHECKS_SOON at least
+    assert saved() == ("no", "DIRTY", False)
+    sweep(NOW + 200)
+    assert saved() == ("wait", "CLEAN", True)
+    gh.pr.update(statusCheckRollup=PASSED)
+    sweep(NOW + 230)  # 30 s after a waiting reading: kept
+    assert saved()[0] == "wait"
+    sweep(NOW + 265)  # 65 s after it: read again (CHECKS_SOON)
+    assert saved() == ("green", "CLEAN", False)
+
+
 def test_a_ready_pull_request_gets_one_merge_request(gh):
     sweep()
     sweep(NOW + 1000)

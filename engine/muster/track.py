@@ -660,6 +660,8 @@ def unsettled(card, run, now):
 def sweep(now=None):
     """For each live Full access run: read its pull request, ask whether a quiet agent is gone, and end the run
     when its worktree is gone and no release of it is on its way (unsettled). One broken run never stops the next."""
+    from . import decisions, progress  # lazy: both import runs
+
     now = time.time() if now is None else now
     for card, run in records():
         try:
@@ -671,6 +673,8 @@ def sweep(now=None):
                     runs.log(f"{card} session {path.name}: {error}")
             if answer(run, now)["state"] == "ready":
                 ask_merge(card, run, pr_of(card))
+            if req := progress.build_request(card):  # its checks, so the request and the row say what a tap would meet
+                decisions.read_checks(req, now)
             if worktree_gone(run) and not unsettled(card, run, now):
                 with launcher.launch_lock(runs.run_dir(card)):
                     end(card, "worktree gone")
