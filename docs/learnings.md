@@ -1189,3 +1189,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A screen match by "the command is somewhere in the dialog" passes a longer command that starts the same (`touch x` and `touch x && rm -rf y`) → compare the whole command of the last dialog.
 - Text sent from inside an hc terminal arrives wrapped as `<hc from="…">` → pop HC_TERMINAL_ID before a send, as `muster reply` does (seen again in the 2026-12-16 spike).
 - Codex shows a "Hooks need review" dialog the first time it runs in a new worktree path → a live walk that starts Codex in a fresh scratch repo must pass that dialog first (option 3, continue without trusting), or it waits on the wrong dialog.
+- A screen match that drops spaces to undo a terminal's line wrap also matches two commands that differ only by a space (`rm a b` and `rm ab`) → a wrap-tolerant compare needs the line width, not a blanket space strip (#697).
