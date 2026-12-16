@@ -303,8 +303,8 @@ test("Start and the confirm page do not refresh", async () => {
 
 test("web Home runs no engine action by itself: an answer, a Reply and an archive go through the loader core", () => {
   const text = readFileSync(new URL("./server.js", import.meta.url), "utf8");
-  assert.doesNotMatch(text, /answerArgv|replyArgv|archiveArgv|musterCmd|confirmOf|isMerge|createHash/);
-  for (const re of [/core\.answer\(/, /core\.reply\(/, /core\.archive\(/]) assert.match(text, re);
+  assert.doesNotMatch(text, /answerArgv|replyArgv|archiveArgv|retryArgv|musterCmd|confirmOf|isMerge|createHash/);
+  for (const re of [/core\.answer\(/, /core\.reply\(/, /core\.archive\(/, /core\.retry\(/]) assert.match(text, re);
 });
 
 test("web Home keeps no rule of its own for a row's step: actOf and POST /next map model.js rowAction", () => {

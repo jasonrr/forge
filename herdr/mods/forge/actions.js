@@ -1,0 +1,128 @@
+// The engine actions of both Homes (docs/decisions/2026-12-13-home-engine-actions.md). They were in load.js until a sixth action came (docs/decisions/2026-12-15-home-retry-failed-launch.md).
+// Each action does the whole thing: its checks, the command, the printed line, the read of the engine after. Each gives exactly one of
+// { done: { text, bad } } (it ran: the line to show), { confirm: { text, token, label, again } } (ask first, then send token back as confirmed) and
+// { refused: text } (nothing ran). A Home gives the input and draws the result. It runs none of these commands by itself.
+import { musterCmd, answerArgv, answeredLine, replyArgv, archiveArgv, archivable, retryable, retryArgv, RETRY, asks, confirmOf, isMerge, RELEASE_CODE, rowAction, pausable } from "./model.js";
+
+// The line an engine command printed, as Home shows it. what: "answer" or "reply".
+const printed = (r, what) => ({ text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the ${what} command exited ${r.code}`, bad: r.code !== 0 });
+// Runs one engine command of an answer or a Reply, then reads the engine again: the request or the run it was for may be gone from the next status.
+async function engine(core, A, argv, what, timeout, on, call) {
+  const [cmd, args] = musterCmd(argv);
+  try { return printed(await A.exec(cmd, args, { on, timeout }), what); }
+  catch (e) { return { text: `The ${what} could not be sent: ${e?.message ?? e}`, bad: true }; }
+  finally { await core.loadMuster(on, call, true); }
+}
+
+// The step kinds of a row that start an agent (model.js rowAction): the design-needed start, the removal of a merged worktree, the track's next skill.
+const AGENT_STEPS = ["design", "remove", "agent"];
+// The end of Pause and of a row's step: the two checks that stand in front of every agent start in a track's worktree, then the start.
+// read: what the read of the engine gave. it: the track or the row's item. start(): starts the agent, or does the step in the surface's own way.
+async function startAgent(core, read, on, it, branch, folder, start) {
+  const no = core.unread(on, read) ?? (it.path ? await core.moved(it.path, branch, on) : null);
+  if (no) return { refused: no };
+  try { return { done: { text: null, bad: false, folder, opened: await start() } }; }
+  catch (e) { return { done: { text: `The agent did not start: ${e?.message ?? e}`, bad: true } }; }
+}
+export const engineActions = (A) => ({
+    // One answer to a request. input: { allow } | { deny, message? } | { text } | { picks: [label | [labels]] }, or a function that gives it for the request as
+    // the engine has it now (web Home reads its form by that request's questions). confirmed: the token of the confirm the person said yes to, or null.
+    // A pick must be one of its question's choices. A pick that confirmOf asks about gives confirm first; a yes counts only when the token is that of the
+    // request as it is now (the engine is read first: a confirm can be open for long). The token covers the words shown, the pick, the questions, the choices and the release.
+    async answer(id, input, { on = null, call, confirmed = null, code = null } = {}) {
+      if (confirmed !== null) { const no = this.unread(on, await this.loadMuster(on, call, true)); if (no) return { refused: no }; } // #571: a yes over a failed read could count for a request that changed
+      const m = this.musterOf(on), q = (m?.requests ?? []).find((x) => x.id === id);
+      if (!q) return { refused: "That request is gone: it was answered or it ended." };
+      if (typeof input === "function") input = input(q);
+      if (q.release && input.text != null) return { refused: "A release request takes a choice, not a note." }; // a note equal to a choice's label counts as that choice and skips the confirm and the code
+      if (input.picks) {
+        if (input.picks.some((p, i) => [p ?? []].flat().some((v) => !(q.choices[i] ?? []).includes(v)))) return { refused: "That choice is not one of this request's." };
+        const of = (m.runs ?? []).find((r) => r.card === q.run_card) ?? null; // the request's run, for its base branch
+        const look = (q, mm) => {
+          const of = (mm.runs ?? []).find((r) => r.card === q.run_card) ?? null; // the request's run, for its base branch
+          const label = [input.picks[0] ?? []].flat().find((v) => confirmOf(q, q.choices[0].indexOf(v), of)); // confirmOf reads question 0's choices and actions, so only its picks can ask
+          const j = label == null ? -1 : q.choices[0].indexOf(label), checks = isMerge(q, j) && q.checks ? ` Checks: ${q.checks}.` : "";
+          const text = label == null ? null : confirmOf(q, j, of) + checks;
+          const token = (A.digest ?? ((s) => s))(JSON.stringify([text, label ?? null, q.questions, q.choices, q.release ?? null])); // the pick too: a yes for one choice is never a yes for another
+          const ask = !!(q.release && (label === "Release now" || label === "Roll back") && A.checkCode); // a Release and a roll back both move the deploy branch: each asks for the release code when this surface can check one
+          const stop = confirmed !== null && confirmed !== token && text === null ? { refused: "That request changed. Nothing ran. Read it again, then answer." }
+            : text !== null && confirmed !== token ? { confirm: { text, token, label, again: confirmed !== null, ...(ask ? { code: true } : {}) } } : null;
+          return { token, ask, stop };
+        };
+        const first = look(q, m);
+        if (first.stop) return first.stop;
+        if (first.ask) {
+          const c = await A.checkCode(code);
+          if (c !== "ok") return { refused: RELEASE_CODE[c] ?? RELEASE_CODE.failed };
+          const no = this.unread(on, await this.loadMuster(on, call, true)); if (no) return { refused: no }; // the check took time: read the engine again
+          const m2 = this.musterOf(on), q2 = (m2?.requests ?? []).find((x) => x.id === id);
+          if (!q2) return { refused: "That request is gone: it was answered or it ended." };
+          const again = look(q2, m2);
+          if (again.token !== first.token) return again.stop;
+        }
+      }
+      const a = answerArgv(q, input);
+      if (a.error) return { refused: a.error };
+      const done = await engine(this, A, a.argv, "answer", 120000, on, call); // a Merge runs gh pr merge inside this call
+      return { done: done.bad ? done : { ...done, text: answeredLine(q, input, done.text) } };
+    },
+    // One Reply to the agent of a Full access run. The engine's reply key says when a Reply is safe; Home never decides that by itself.
+    async reply(card, text, { on = null, call } = {}) {
+      const of = (this.musterOf(on)?.runs ?? []).find((r) => r.card === card);
+      if (!of || !of.reply) return { refused: "A reply cannot be sent to that run now." };
+      const a = replyArgv(of, text);
+      if (a.error) return { refused: a.error };
+      return { done: await engine(this, A, a.argv, "reply", 60000, on, call) };
+    },
+    // Archives one run, after a read of the engine: the run can work again since the surface drew it. The surface asks first in its own way (web Home: a
+    // confirm page; native Home: a second tap). done.text is null when it worked.
+    async archive(card, { on = null, call } = {}) {
+      const no = this.unread(on, await this.loadMuster(on, call, true)); // #572: the run can work again since the last read
+      if (no) return { refused: no };
+      const m = this.musterOf(on), of = (m?.runs ?? []).find((r) => r.card === card);
+      if (!of || !archivable(of, asks(m.requests, of))) return { refused: "That run cannot be archived now." };
+      const [cmd, args] = musterCmd(archiveArgv(of));
+      let done = { text: null, bad: false };
+      try { const r = await A.exec(cmd, args, { on, timeout: 30000 }); if (r.code !== 0) done = { text: `Archive failed: ${(r.stderr || r.stdout || `exit ${r.code}`).trim()}`, bad: true }; }
+      catch (e) { done = { text: `Archive failed: ${e?.message ?? e}`, bad: true }; }
+      await this.loadMuster(on, call, true);
+      return { done };
+    },
+    // Tries the launch of one run again (muster recover), after a read of the engine: only a run whose launch failed (retryable). No confirm: a retry removes
+    // nothing. The time limit is a launch's: the command returns once the agent has its brief, and the repository's prepare command can take minutes. When the
+    // launch fails again the engine keeps the run in launch-failed with the new reason, so the row and its button stay.
+    // ponytail: one time limit of 600 s; a launch that takes longer is cut off and shows as failed. muster recover can be run again. A longer limit when a real prepare needs it.
+    async retry(card, { on = null, call } = {}) {
+      const no = this.unread(on, await this.loadMuster(on, call, true));
+      if (no) return { refused: no };
+      const m = this.musterOf(on), of = (m?.runs ?? []).find((r) => r.card === card);
+      if (!of || !retryable(of, asks(m.requests, of))) return { refused: RETRY.refused };
+      const [cmd, args] = musterCmd(retryArgv(of));
+      let done = { text: RETRY.done, bad: false };
+      try { const r = await A.exec(cmd, args, { on, timeout: 600000 }); if (r.code !== 0) done = { text: `${RETRY.failed}: ${(r.stderr || r.stdout || `exit ${r.code}`).trim()}`, bad: true }; }
+      catch (e) { done = { text: `${RETRY.failed}: ${e?.message ?? e}`, bad: true }; }
+      await this.loadMuster(on, call, true);
+      return { done };
+    },
+    // Pause: the pause skill in a track's worktree. find(): the track as the surface's data has it now, or null; it is called after the read of the engine,
+    // because a run can own the worktree since the last read. branch: the branch the surface showed. agent: the agent kind the person picked, or null.
+    // done: { text: null, bad: false, folder, opened } (opened: what the adapter's openAgent gave), or { text, bad: true } when the agent did not start.
+    // Nothing is read after the start: an agent that started a moment ago has changed nothing in the engine.
+    async pause(find, { branch = "", agent = null, on = null, call } = {}) {
+      const read = await this.loadMuster(on, call, true), it = find();
+      if (!pausable(it)) return { refused: "That track cannot be paused now." };
+      return startAgent(this, read, on, it, branch, it.path, () => this.openAgent(it.path, { skill: "pause" }, { agent, on, track: it }));
+    },
+    // A row's step that starts an agent (AGENT_STEPS). find(): { lane, row } as the surface's data has them now, or null; called after the read of the engine.
+    // label: the step's label the surface showed (a row that now offers another step runs nothing). branch: the branch it showed, for a row with a worktree.
+    // root: the main checkout that a design start and a removal work from (default: the item's). instead(s, it): the surface's own way to do the step, after
+    // the checks: true when it did it (native Home: Herdr's Remove worktree dialog), false to let the agent start. done: as for pause; opened is null when
+    // instead did it. script: the path of hooks/dev-loop.sh, for a step that names a model (openAgent).
+    async step(find, { label, branch = "", agent = null, on = null, call, root = null, instead = null, script = null } = {}) {
+      const read = await this.loadMuster(on, call, true), at = find(), s = at ? rowAction(at.lane, at.row).step : null;
+      if (!s || !AGENT_STEPS.includes(s.kind)) return { refused: "That row has no step to start now." };
+      if (s.label !== label) return { refused: `This row changed. It now shows “${s.label}”. Nothing ran.` };
+      const it = at.row.item, folder = s.kind === "agent" ? s.path : root ?? it.root; // an agent step works in the track's worktree; the design start and the removal work from the main checkout
+      return startAgent(this, read, on, it, branch, folder, async () => (instead && await instead(s, it) ? null : this.openAgent(folder, s.task, { agent, on, model: s.model, script, ...(s.kind === "design" ? {} : { track: it }) })));
+    },
+});

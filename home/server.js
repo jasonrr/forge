@@ -9,7 +9,7 @@ import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
 import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, TABS } from "./page.js";
-import { archivable, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+import { archivable, retryable, RETRY, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
@@ -83,6 +83,7 @@ const CHAT = {
 
 export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
+  const retrying = new Set(); // cards whose Try again runs now
   // What each button started: a second tap must not start it again. For one minute a tap stops every button of its key, because the data still shows the old state.
   // After that it stops only its own button (what: Pause, or the step's label), and only while the agent it opened is at work.
   // ponytail: in memory, so a restart of the server forgets it; an agent that stopped with a plain-text question reads as done. A label on the terminal when that hurts.
@@ -110,7 +111,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const actions = (here, extra = {}) => (lane, row) => {
     const a = actOf(lane, row, { here, up: A.up(), started, agents: A.agents(null) });
     const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, { ...a.fields, ...extra }, a.label);
-    return step + (rowAction(lane, row, here).archive ? post("/archive", { card: row.item.run.card, repo: here?.root ?? "", ...extra }, "Archive") : "");
+    const o = rowAction(lane, row, here), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
+    return step + (o.retry ? post("/retry", f, RETRY.label) : "") + (o.archive ? post("/archive", f, "Archive") : "");
   };
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
   const trackOf = (here, path) => {
@@ -366,6 +368,17 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (r.done.bad) said = r.done;
       return home;
     }, gone);
+    // Try again on a run whose launch failed: no confirm (a retry removes nothing) and no release code (it moves no deploy branch). The card is found again in the server's own rows.
+    // Not through act: a launch can take minutes, and its busy flag would refuse every other tap (an answer to a permission request too) for that time.
+    // retrying holds the cards whose launch runs now, so a second tap on the same run starts nothing; the engine's launch lock is behind it.
+    if (method === "POST" && path === "/retry") {
+      const row = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows).find((r) => r.run?.card === form.get("card") && retryable(r.item.run, r.item.requests ?? []));
+      if (!row) return gone(RETRY.refused);
+      if (retrying.has(row.run.card)) return gone(RETRY.running);
+      retrying.add(row.run.card);
+      try { const r = await core.retry(row.run.card, { on: null, call }); if (r.refused) return gone(r.refused); said = r.done; return home; }
+      finally { retrying.delete(row.run.card); }
+    }
     if (method === "POST" && path === "/focus") return act(async () => {
       await A.look();
       const here = hereOf(form), key = form.get("key"), agents = A.agents(null);

@@ -289,7 +289,7 @@ test("load.js holds no Herdr name", () => {
 // learnings.md line 41: a name used but not imported throws only at render, which no check sees.
 const imported = (text, from) => new Set([...text.matchAll(/import \{([^}]*)\} from "([^"]+)"/g)].filter((m) => m[2] === from).flatMap((m) => m[1].split(",").map((s) => s.trim()).filter(Boolean)));
 // Export names that a file also uses as a local word (a variable, a word in a string). Checked by hand; keep it short.
-const LOCAL = { "./main.js": ["linked"], "./load.js": ["runs"] };
+const LOCAL = { "./main.js": ["linked"], "./load.js": ["runs"], "./actions.js": [] };
 // The names of `names` that `body` uses as a bare word. A member access (a.name) and a quoted word do not count; a spread (...name) counts (#343).
 const missing = (body, names) => names.filter((n) => new RegExp("(?<![\\w$\"'`])(?<!(?<!\\.\\.)\\.)" + n + "\\b(?![\"'`:])").test(body));
 function unimported(file, mod, from) {
@@ -309,8 +309,8 @@ test("main.js keeps no copy of the loader's base", () => {
   for (const re of [/async discoverRepos\(/, /saveHome\(\) \{/, /seedHome\(\) \{/, /homeModel\(\) \{/, /homeIssues\(cx\) \{/]) assert.doesNotMatch(text, re);
   for (const re of [/async hasBranch\(/, /async onOrigin\(/, /async homeOn\(/, /async startRun\(/, /"worktree", "add"/, /This branch is merged/]) assert.doesNotMatch(text, re);
   for (const re of [/this\.core\.refreshHome\(/, /this\.core\.homeLanes\(/, /this\.core\.prepareStart\(/, /this\.core\.draftRun\(/, /this\.core\.devLoop\(/, /draftStep\(/]) assert.match(text, re);
-  for (const re of [/answerArgv\(/, /replyArgv\(/, /archiveArgv\(/, /musterCmd\(/, /confirmOf\(/]) assert.doesNotMatch(text, re); // the engine actions are the loader core's
-  for (const re of [/this\.core\.answer\(/, /this\.core\.reply\(/, /this\.core\.archive\(/]) assert.match(text, re);
+  for (const re of [/answerArgv\(/, /replyArgv\(/, /archiveArgv\(/, /retryArgv\(/, /musterCmd\(/, /confirmOf\(/]) assert.doesNotMatch(text, re); // the engine actions are the loader core's
+  for (const re of [/this\.core\.answer\(/, /this\.core\.reply\(/, /this\.core\.archive\(/, /this\.core\.retry\(/]) assert.match(text, re);
   assert.match(text, /rowAction\(/); // what a row offers is model.js rowAction: homeView only maps it
   assert.doesNotMatch(text, /ownsTree\(|designStep\(|nextStep\(|skill: "pause"/); // Pause and a row's step run in the loader core; the step and the worktree-owner rule are model.js rowAction's and pausable's
   for (const re of [/this\.core\.pause\(/, /this\.core\.step\(/, /pausable\(/]) assert.match(text, re);
@@ -322,6 +322,10 @@ test("main.js keeps no copy of the loader's base", () => {
 test("load.js imports every model.js name it uses, and only names model.js exports", () => {
   assert.deepEqual(unimported("./load.js", model, "./model.js"), []);
   for (const n of imported(src("./load.js"), "./model.js")) assert.ok(n in model, n);
+});
+test("actions.js imports every model.js name it uses, and only names model.js exports", () => {
+  assert.deepEqual(unimported("./actions.js", model, "./model.js"), []);
+  for (const n of imported(src("./actions.js"), "./model.js")) assert.ok(n in model, n);
 });
 
 const SS = (f) => f.calls.filter((c) => c.cmd === "git").map((c) => c.args.slice(3).join(" "));
@@ -557,6 +561,24 @@ test("archive: a read of the engine, only a run that archivable allows, then the
   assert.deepEqual(await e.L.archive("t_1", e.o), { done: { text: "Archive failed: no", bad: true } }); assert.equal(e.reads(), 2);
 });
 
+test("retry: a read of the engine, only a run whose launch failed, then muster recover and one more read", async () => {
+  const failed = { card: "t_1", state: "ended", runState: "launch-failed", blocked: "The coding agent did not start" };
+  let e = engineOf([], [failed]);
+  assert.deepEqual(await e.L.retry("t_1", e.o), { done: { text: "The run started again.", bad: false } });
+  assert.deepEqual(e.sent(), [["recover", "t_1"]]); assert.deepEqual(e.f.calls.find((c) => c.cmd === "muster").opts, { on: null, timeout: 600000 }); assert.equal(e.reads(), 2);
+  assert.deepEqual(await e.L.retry("t_9", e.o), { refused: "That launch cannot be tried again now." });
+  e = engineOf([{ id: "q1", kind: "question", run_card: "t_1", questions: [], choices: [] }], [failed]);
+  assert.deepEqual(await e.L.retry("t_1", e.o), { refused: "That launch cannot be tried again now." }); assert.deepEqual(e.sent(), []); // an open request keeps its run
+  e = engineOf([], [{ ...failed, runState: "stopped" }]);
+  assert.deepEqual(await e.L.retry("t_1", e.o), { refused: "That launch cannot be tried again now." }); assert.deepEqual(e.sent(), []);
+  e = engineOf([], [failed], (cmd) => (cmd === "muster" ? { code: 1, stdout: "", stderr: "recover t_1: failed at tab: no window\n" } : bad));
+  assert.deepEqual(await e.L.retry("t_1", e.o), { done: { text: "Try again failed: recover t_1: failed at tab: no window", bad: true } }); assert.equal(e.reads(), 2);
+  e = engineOf([], [failed], (cmd) => { if (cmd === "muster") throw new Error("no"); return bad; });
+  assert.deepEqual(await e.L.retry("t_1", e.o), { done: { text: "Try again failed: no", bad: true } });
+  e = engineOf([], [failed], undefined, {}, false); // the read of the engine failed
+  assert.deepEqual(await e.L.retry("t_1", e.o), { refused: "The runs on this machine could not be read. Nothing ran. Try again." }); assert.deepEqual(e.sent(), []);
+});
+
 test("#571, #572: a failed read of the engine stops a confirmed answer and an archive", async () => {
   const pick = { picks: ["Merge PR #7"] };
   let e = engineOf([build()], [c1], undefined, {}, false);
@@ -653,9 +675,13 @@ test("step: reads the engine, checks the row, its label and its branch, then sta
 });
 
 // The human's request of 2026-12-13: a part that stays in a shared file says that it can move out, and when. Do not delete the comment; move it with the code.
-test("the engine actions say in load.js when they move to a file of their own", () => {
-  assert.match(src("./load.js"), /ponytail: the engine actions \(answer, reply, archive, pause, step\) live in the loader core/);
-  assert.match(src("./load.js"), /candidate for a file of their own\. Move them out when/);
+test("the engine actions are in actions.js, and load.js keeps none", () => {
+  const a = src("./actions.js"), l = src("./load.js");
+  assert.match(a, /The engine actions of both Homes \(docs\/decisions\/2026-12-13-home-engine-actions\.md\)/);
+  for (const name of ["answer", "reply", "archive", "retry", "pause", "step"]) { assert.match(a, new RegExp(`^ +async ${name}\\(`, "m"), name); assert.doesNotMatch(l, new RegExp(`^ +async ${name}\\(`, "m"), name); }
+  assert.match(l, /\.\.\.engineActions\(A\)/);
+  assert.doesNotMatch(a, /from "(herdr|gpui-kit|gpui-base|fs|fs\/promises|node:[^"]*)"/); // as load.js: no module of Herdr or Node
+  assert.deepEqual([...a.matchAll(/from "([^"]+)"/g)].map((m) => m[1]), ["./model.js"]); // it imports nothing but model.js
 });
 
 test("the agent files and the glossary say how Home is built", () => {
@@ -670,8 +696,8 @@ test("the agent files and the glossary say how Home is built", () => {
   assert.match(rd("../../../home/AGENTS.md"), /The loader core's .answer. makes that digest/);
   assert.match(mod, /each row's action \(.rowAction.:/);
   assert.match(rd("../../../home/AGENTS.md"), /.actOf. in .server\.js. only maps its step kinds \(.WEB_STEPS.\)/);
-  assert.match(mod, /The engine actions are .answer., .reply., .archive., .pause. and .step./);
-  assert.match(rd("../../../home/AGENTS.md"), /run in the loader core \(.pause. and .step. in .load\.js.\)/);
+  assert.match(mod, /The engine actions are .answer., .reply., .archive., .retry., .pause. and .step./);
+  assert.match(rd("../../../home/AGENTS.md"), /run in the loader core \(.pause. and .step. in .actions\.js.\)/);
 });
 
 test("openAgent gives back the adapter's result, and its failure", async () => {

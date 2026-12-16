@@ -106,6 +106,40 @@ test("Archive: only the blocked run without a request, confirmed first", async (
   assert.equal(musters(f).length, 1);
 });
 
+const launchFailed = (f) => { const e = f.store.get("forge.muster."); e.files.runs = e.files.runs.map((r) => (r.card === "c2" ? { ...r, runState: "launch-failed", actor: "human", why: "the launch failed: recover it or archive it" } : r)); }; // the store holds slim rows (musterEntry): runState, not run_state
+
+test("Try again: only on a run whose launch failed, one tap, no confirm, and its line is a toast", async () => {
+  const { f, app } = setup((cmd) => (cmd === "muster" ? { code: 0, stdout: "{}" } : {}));
+  assert.equal((await app(rq())).body.split('action="/retry"').length - 1, 0); // the seeded blocked run has no run_state: no button
+  launchFailed(f);
+  const b = (await app(rq())).body;
+  assert.equal(b.split('action="/retry"').length - 1, 1);
+  assert.ok(b.includes(">Try again</button>"));
+  assert.ok(b.indexOf('action="/retry"') < b.indexOf('action="/archive"')); // Try again stands before Archive
+  const r = await app(POST("/retry", "card=c2&repo=%2Fr%2Fforge"));
+  assert.equal(r.headers.location, "/?repo=%2Fr%2Fforge");
+  assert.deepEqual(musters(f).map((c) => c.args), [["recover", "c2"]]);
+  assert.ok((await app(rq())).body.includes("The run started again."));
+  for (const card of ["c1", "nope"]) await app(POST("/retry", `card=${card}&repo=%2Fr%2Fforge`));
+  assert.equal(musters(f).length, 1);
+});
+
+test("Try again: other taps are not refused while a launch runs, and a second tap on the same run starts nothing", async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { f, app } = setup((cmd, args) => (cmd === "muster" && args?.[0] === "recover" ? gate.then(() => ({ code: 0, stdout: "{}" })) : cmd === "muster" ? { code: 0, stdout: "{}" } : {}));
+  launchFailed(f);
+  const first = app(POST("/retry", "card=c2&repo=%2Fr%2Fforge"));
+  await new Promise((r) => setTimeout(r, 5));
+  await app(POST("/retry", "card=c2&repo=%2Fr%2Fforge"));
+  assert.ok((await app(rq())).body.includes("That launch is being tried again now. Wait for it."));
+  assert.equal(musters(f).filter((c) => c.args[0] === "recover").length, 1);
+  await app(POST("/refresh", "repo=%2Fr%2Fforge"));
+  assert.ok(!(await app(rq())).body.includes("Another action is running"));
+  release();
+  await first;
+});
+
 // #350: the q0… path (several questions, or one multi-select question) checks its choices and asks before a Merge or a Release now, as pick does.
 const multi = (f) => { const q = f.core.musterOf(null).requests[0]; q.questions = [{ text: "Which?", multi: true }]; return q; };
 

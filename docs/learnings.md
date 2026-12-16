@@ -1105,6 +1105,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A git command inside the wall on a repository with Git LFS files → for a file git must hash again, the LFS clean filter writes under the clone's `.git/lfs/tmp`, the wall refuses it and git exits 128 (radicalcandorai#723: the launch failed at role_prepare's untracked list). Turn the filter off for that command (`-c filter.lfs.process= -c filter.lfs.clean= -c filter.lfs.required=false`) when only the untracked lines are read.
 
+## home-retry-failed-launch (PR #651, 2026-12-15)
+
+- A plan that asserts the last toast after two overlapping taps → wrong: the slower first tap ends last and its toast wins; assert that some toast holds the refusal.
+- A race test that waits on a gate only the first call opens → on the old code a repeat call waits forever and the suite hangs instead of failing; open the gate only for the first call so the old code fails fast.
 ## forge-keys-web-home (PR #654, 2026-12-15)
 
 - A "this binding is ours" rule that matches on one field (a script path suffix) also takes the person's edits of that binding (another direction, another page) → match the whole action we write, letting only the fields that legitimately vary (checkout path, address) differ.

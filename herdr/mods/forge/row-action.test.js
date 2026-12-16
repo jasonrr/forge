@@ -16,7 +16,7 @@ const Q = { id: "q1", kind: "question", run_card: "t_ask", questions: [{ text: "
 // One case for each kind of row. lane, row: what homeLanes gives. ask, kind, label, archive: what rowAction says (kind and label are the step's).
 // web: what actOf gives when the multiplexer answers. native: the label of the row's button in native Home, or null.
 // A row is shaped as load.js homeLanes makes it: a backlog row has an issue and no item; every other row has its item, on and run.
-const C = (name, lane, key, item, says, extra = {}) => ({ name, lane: { key: lane }, row: item ? { key, item, on: item.on ?? null, run: item.run ?? null, ...extra } : { key, ...extra }, ask: null, kind: null, label: null, archive: false, web: null, native: null, ...says });
+const C = (name, lane, key, item, says, extra = {}) => ({ name, lane: { key: lane }, row: item ? { key, item, on: item.on ?? null, run: item.run ?? null, ...extra } : { key, ...extra }, ask: null, kind: null, label: null, archive: false, retry: false, web: null, native: null, ...says });
 export const CASES = [
   C("an issue of the backlog", "backlog", "backlog:#7", undefined, { kind: "issue", label: "Start", web: { label: "Start", href: "/start?repo=%2Fr%2Fforge&issue=7" }, native: "Start" }, { issue: { number: 7, title: "Seven", labels: [], body: "" } }),
   C("a paused issue on web Home's Backlog page", "backlog", "backlog:#3", undefined, { kind: "issue", label: "Resume", web: { label: "Resume", href: "/start?repo=%2Fr%2Fforge&issue=3" }, native: "Resume" }, { issue: { number: 3, title: "Paused: three", labels: [{ name: "paused" }], body: "Branch: `feat/three`" } }), // homeLanes drops a paused issue from the backlog lane: only GET /backlog draws this row
@@ -44,12 +44,13 @@ export const CASES = [
   C("a workspace that cleanup kept", "needs", "cleanup::k1", bare({ root: null, cleanup: { ...Q, id: "k1", kind: "cleanup" }, run: undefined }), { ask: "answer", native: "Answer" }, { requests: [{ ...Q, id: "k1", kind: "cleanup" }] }),
   C("a Full access run that takes a Reply", "flight", "run::t_rep:/r/forge", track({ path: "/w/rep", branch: "feat/rep", run: { card: "t_rep", state: "turn", reply: true } }), { ask: "reply", kind: "agent", label: "Start", web: post("run::t_rep:/r/forge", "Start", "feat/rep"), native: "Reply" }, { reply: "t_rep" }),
   C("a blocked run with nothing asked", "needs", "run::t_stuck:/r/forge", bare({ run: { card: "t_stuck", state: "ended", blocked: "the session ended" }, requests: [] }), { kind: "tab", label: "Open tab", archive: true }),
+  C("a run whose launch failed", "needs", "run::t_fail:/r/forge", bare({ run: { card: "t_fail", state: "ended", runState: "launch-failed", actor: "human", blocked: "The coding agent did not start" }, requests: [] }), { kind: "tab", label: "Open tab", archive: true, retry: true }),
 ];
 
 test("the walk, model.js: rowAction says what each kind of row offers", () => {
   for (const c of CASES) {
     const a = rowAction(c.lane, c.row, here);
-    assert.deepEqual({ ask: a.ask, kind: a.step?.kind ?? null, label: a.step?.label ?? null, archive: a.archive }, { ask: c.ask, kind: c.kind, label: c.label, archive: c.archive }, c.name);
+    assert.deepEqual({ ask: a.ask, kind: a.step?.kind ?? null, label: a.step?.label ?? null, archive: a.archive, retry: a.retry }, { ask: c.ask, kind: c.kind, label: c.label, archive: c.archive, retry: c.retry }, c.name);
     assert.ok(!a.step || STEP_KINDS.includes(a.step.kind), c.name + ": a step kind that STEP_KINDS does not name");
   }
   const step = (name) => { const c = CASES.find((x) => x.name === name); return rowAction(c.lane, c.row, here).step; };
@@ -96,6 +97,7 @@ test("the walk, native Home: homeView gives each row its button, and Archive whe
     const r = v.h.homeView().lanes[0].rows[0];
     assert.equal(r.act?.label ?? null, c.native, c.name);
     assert.equal(r.drop?.label ?? null, c.archive ? "Archive" : null, c.name + ": Archive");
+    assert.equal(r.again?.label ?? null, c.retry ? "Try again" : null, c.name + ": Try again");
   }
   assert.deepEqual(Object.keys(v.h.stepTaps()).sort(), [...STEP_KINDS].sort()); // native Home has a tap for every kind
 });
@@ -164,6 +166,25 @@ test("native Home: a step, Pause and Archive use no cx of the tap after an await
   v.h.core.archive = async (_card, { call }) => { await null; call.changed(); return { refused: "NO" }; };
   await tap((cx) => v.h.archive({ card: "t_1" }, null, cx)); await tap((cx) => v.h.archive({ card: "t_1" }, null, cx));
   assert.equal(lastToast(v.h), "NO");
+  v.h.toasts = []; v.h.core.retry = async (_card, { call }) => { await null; call.changed(); return { refused: "NO AGAIN" }; };
+  await tap((cx) => v.h.retry({ card: "t_1" }, null, cx)); assert.equal(lastToast(v.h), "NO AGAIN"); // one tap: no arming
+  v.h.toasts = []; v.h.core.retry = async () => ({ done: { text: "The run started again.", bad: false } });
+  await tap((cx) => v.h.retry({ card: "t_1" }, null, cx)); assert.equal(v.h.toasts.at(-1)?.title, "The run started again."); // a done line is a toast too
+  let n = 0; v.h.core.retry = async () => { n++; await new Promise((r) => setTimeout(r, 5)); return { done: { text: "x", bad: false } }; };
+  const first = tap((cx) => v.h.retry({ card: "t_1" }, null, cx)); await tap((cx) => v.h.retry({ card: "t_1" }, null, cx)); await first;
+  assert.equal(n, 1); assert.ok(v.h.toasts.some((t) => t.text === "That launch is being tried again now. Wait for it.")); // a second tap while the first runs starts nothing and says so
+  const gate = {}; v.h.core.retry = async (card) => { if (card === "t_2" && !gate.go) await new Promise((r) => { gate.go = r; }); else await new Promise((r) => setTimeout(r, 1)); return { done: { text: "x", bad: false } }; };
+  const slow = tap((cx) => v.h.retry({ card: "t_2" }, null, cx)); await tap((cx) => v.h.retry({ card: "t_3" }, null, cx)); // t_3 ends while t_2 still runs
+  v.h.toasts = []; await tap((cx) => v.h.retry({ card: "t_2" }, null, cx)); assert.equal(v.h.toasts.at(-1)?.text, "That launch is being tried again now. Wait for it."); // the guard of t_2 holds
+  gate.go(); await slow;
+});
+
+test("native Home: a run whose launch failed is drawn with Try again beside Archive", () => {
+  const v = home({ runs: [], requests: [] }), c = caseOf("a run whose launch failed");
+  Object.assign(v.h, { data: { worktrees: [] }, hereRepo: () => here });
+  v.h.core.homeLanes = () => ({ errs: [], musterErrs: [], lanes: [{ key: c.lane.key, title: "", count: 1, rows: [c.row] }] });
+  const el = drawing(() => v.h.renderHome(cx));
+  assert.ok(find(el, "g-" + c.row.key)); assert.ok(find(el, "d-" + c.row.key));
 });
 
 test("the track pane: a refusal is a toast, not in the line under the tabs, and a refresh does not clear it; a save's message keeps the line", async () => {

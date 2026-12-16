@@ -36,7 +36,7 @@ export function stream(cmd, args, env = process.env) {
   return { onLine: (fn) => lines.push(fn), onEnd: (fn) => (ended ? fn() : ends.push(fn)), stop: () => { child.kill("SIGTERM"); } };
 }
 
-// The token of a confirm page (load.js answer): short enough for a hidden field. It tells a changed request from the one shown; the lock is what stops another sender.
+// The token of a confirm page (actions.js answer): short enough for a hidden field. It tells a changed request from the one shown; the lock is what stops another sender.
 // A pid that no process has (a server that crashed). EPERM: the process is there but is another user's.
 let saves = Date.now(); // each save's own temp name, across every adapter in this process; from the clock, so a server that gets a crashed server's pid starts past its names
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
