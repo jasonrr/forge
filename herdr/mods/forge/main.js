@@ -45,10 +45,10 @@ const agentRows = (on, labels = {}) => { const ps = panes(); return agentsOn(age
 const keptPicks = (picks = [], choices = []) => picks.map((p, i) => (Array.isArray(p) ? p.filter((v) => (choices[i] ?? []).includes(v)) : (choices[i] ?? []).includes(p) ? p : undefined));
 // The call object load.js takes (load.js never keeps a cx: Herdr forbids it).
 const callOf = (cx) => ({ changed: () => cx.notify(), spawn: (fn) => { cx.spawn((cx) => fn(callOf(cx))); }, cx });
+const OPEN_LOOK = 1000; // ms between Home's looks for a new forge.open mark: terminals() is in memory, so a look runs no program
 // Each step kind of a row (model.js rowAction, STEP_KINDS) as native Home's tap. What only shows a Herdr window is here: a focus, the run's tab, the Start
 // dialog, the agent picker, Herdr's own Remove dialog. v: the view. s: the step. it: the row's item. tab: the run's tab (runTab), or null.
 // find: gives the row as Home's data has it now, for a step that starts an agent (the loader core's checks). row-action.test.js fails when a kind has no entry.
-const OPEN_LOOK = 1000; // ms between Home's looks for a new forge.open mark: terminals() is in memory, so a look runs no program
 const STEP_TAPS = {
   issue: (v, s) => ({ label: s.label, go: () => v.openStart(s.issue, s.root, s.on) }),
   design: (v, s, it, tab, find) => v.agentStep(s, it, find),
@@ -230,9 +230,6 @@ export default class Forge extends View {
     this.watched = key; const gen = ++this.watchGen;
     for (const p of paths) cx.spawn(async (cx) => { while (gen === this.watchGen) { try { await watchFolder(p); if (gen === this.watchGen) this.refresh(cx); } catch { await cx.sleep(5000); } } });
   }
-  // Live: agents() and panes() change on their own and re-render this view; join them to tracks by cwd, on this view's machine only.
-  // forge.track: the worktree a session moved into while Herdr still reports its first folder (multiplexers/herdr-app.md, Track).
-  // ponytail: local terminals only, one hc get per agent, in turn; a remote session's label is not read (web Home is one machine too). If it gets slow, ask hc for a listing with labels.
   // Web Home's "Open agent" reaches this window through the forge.open label (home/herdr-app.js focus): show the agent of the newest tap and bring Herdr in front of the browser.
   // Only Home looks, so one tap is one agent.focus in a window. open -b is macOS's; where it cannot run, the agent is still shown.
   followOpen() {
@@ -242,6 +239,9 @@ export default class Forge extends View {
     run("agent.focus", { terminal: address });
     exec("open", ["-b", "dev.herdr.app"]).catch(() => {});
   }
+  // Live: agents() and panes() change on their own and re-render this view; join them to tracks by cwd, on this view's machine only.
+  // forge.track: the worktree a session moved into while Herdr still reports its first folder (multiplexers/herdr-app.md, Track).
+  // ponytail: local terminals only, one hc get per agent, in turn; a remote session's label is not read (web Home is one machine too). If it gets slow, ask hc for a listing with labels.
   async loadTrackLabels(on) {
     if (on || this.labelsBusy) return; // one pass at a time: refresh() and refreshHome() both call this
     this.labelsBusy = true;
