@@ -27,6 +27,7 @@
       "actor": "human",
       "why": "a question waits for you",
       "kind": "sandboxed",
+      "approve": null,
       "reply": false,
       "problems": [],
       "worktree_own": false
@@ -56,6 +57,7 @@
       "actor": "session",
       "why": "an agent is working",
       "kind": "sandboxed",
+      "approve": null,
       "reply": false,
       "problems": [],
       "worktree_own": false
@@ -85,6 +87,7 @@
       "actor": "human",
       "why": "the agent stopped and waits for your message · 1 of 4 tasks done",
       "kind": "full-access",
+      "approve": null,
       "reply": true,
       "problems": [],
       "worktree_own": false

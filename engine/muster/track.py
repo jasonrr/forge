@@ -193,6 +193,30 @@ def reply_to(run, now):
     return max(typed, key=seen, default=None)
 
 
+def approve_of(run, now):
+    """The Codex session whose open approval dialog a key can answer (`muster approve`), or None. Codex's
+    PermissionRequest hook only reports (hooks/track.sh: a held hook hides Codex's own prompt), so there is no
+    request to answer: the dialog is answered by one key in its terminal. Only a multiplexer that can read the
+    screen and press a key qualifies (design docs/decisions/2026-12-16-codex-approve-from-home.md)."""
+    from . import multiplexers  # lazy, as in gone()
+
+    if answer(run, now)["state"] != "asking":
+        return None
+    asking = next((s for s in sessions(run["card"]) if not s.get("gone") and s.get("state") == "asking"), None)  # the session answer() names
+    ask, address = (asking or {}).get("ask") or {}, (asking or {}).get("address")
+    text, sha = ask.get("text"), ask.get("sha")
+    if (asking is None or asking.get("agent") != "codex" or ask.get("kind") != "approval" or ask.get("held")
+            or not isinstance(text, str) or len(text) >= ASK_CUT  # cut: Home could show only its start
+            or not isinstance(sha, str) or not sha or not isinstance(address, dict)
+            or not isinstance(address.get("multiplexer"), str) or not isinstance(address.get("pane"), str)):
+        return None
+    try:
+        mux = multiplexers.get(address["multiplexer"])
+    except Exception:  # noqa: BLE001 - a multiplexer name this engine does not know
+        return None
+    return asking if callable(getattr(mux, "press", None)) and callable(getattr(mux, "screen", None)) else None
+
+
 def reply(args):
     """`muster reply <card> --text <text>`: type the human's text into the terminal of the run's agent.
     Prints one line for Home; 0 when it was sent."""
@@ -281,11 +305,14 @@ def fingerprint(name, spec):
     return tool_sha(name, spec)
 
 
+ASK_CUT = 300  # an ask's text is cut to this many characters
+
+
 def ask_of(payload):
     """The ask this event opens, as the session file keeps it."""
     given = payload.get("ask")
     if isinstance(given, dict):
-        return {"kind": given.get("kind"), "text": redact.secrets(given.get("text"))[:300],
+        return {"kind": given.get("kind"), "text": redact.secrets(given.get("text"))[:ASK_CUT],
                 "options": [redact.secrets(o) for o in given.get("options") or [] if isinstance(o, str)],
                 "nowait": given.get("nowait") is True, "tool": None}
     tool, spec = payload.get("tool_name"), payload.get("tool_input")
@@ -300,7 +327,7 @@ def ask_of(payload):
     else:
         detail = spec.get("command") or (json.dumps(spec) if spec else "")
         text, kind, options = f"{tool}: {detail}", "approval", []
-    return {"kind": kind, "text": redact.secrets(text)[:300], "options": [redact.secrets(o) for o in options if isinstance(o, str)],
+    return {"kind": kind, "text": redact.secrets(text)[:ASK_CUT], "options": [redact.secrets(o) for o in options if isinstance(o, str)],
             "nowait": nowait, "tool": None if nowait else tool, "sha": None if nowait else fingerprint(tool, payload.get("tool_input"))}
 
 
