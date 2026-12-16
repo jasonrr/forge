@@ -10,8 +10,10 @@ record. No pane is started here. Nothing is retried until the approver labels ag
 import contextlib
 import fcntl
 import json
+import os
 import re
 import sys
+import traceback
 import urllib.parse
 
 from . import config, core, launcher, states
@@ -352,6 +354,8 @@ def start():
 def recover(args):
     """Resume the run of one card (adhoc.recover). 1 for a card with no run record."""
     start()
+    if getattr(args, "background", False):
+        return background_recover(args)
     with open(core.lock_path("tick"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # never beside a cron tick: both may touch the issue branch
         if (config.data_dir() / "runs" / args.card / "run.json").is_file():  # an intake record's id may have an outbox there
@@ -362,6 +366,60 @@ def recover(args):
             return 1
         print(f"muster recover: {args.card}: no run record (runs/{args.card}/run.json); an issue run from before is not "
               f"resumed: put the label on the issue again", file=sys.stderr)
+        return 1
+
+
+def background_recover(args):
+    """Return after forking; the child keeps both locks, so another tap never queues a recovery."""
+    from . import adhoc, runs
+
+    if args.resend or args.adopt or getattr(args, "state", None) is not None:
+        print("muster recover: --background cannot be combined with --resend, --adopt or --state", file=sys.stderr)
+        return 1
+    try:
+        runs.load(args.card)  # A missing run must not create a directory just to lock it.
+        with launcher.launch_lock(runs.run_dir(args.card)), open(core.lock_path("tick"), "a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print("muster recover: intake is busy; try again when it finishes", file=sys.stderr)
+                return 1
+            run = runs.load(args.card)
+            if states.name_of(args.card) != "launch-failed" or not (run.get("role") or run.get("pipeline")):
+                print("muster recover: --background needs a launch-failed run", file=sys.stderr)
+                return 1
+            path = core.log_path("recover")
+            with open(path, "a") as log:
+                sys.stdout.flush()
+                sys.stderr.flush()
+                pid = os.fork()
+                if pid:
+                    print(f"Recovery {pid} started; Home shows its outcome. Log: {path}")
+                    return 0
+                code = 1
+                try:
+                    os.setsid()
+                    with open(os.devnull) as empty:
+                        os.dup2(empty.fileno(), 0)
+                    os.dup2(log.fileno(), 1)
+                    os.dup2(log.fileno(), 2)
+                    sys.stdin = open(0, closefd=False)
+                    sys.stdout = open(1, "w", closefd=False)
+                    sys.stderr = open(2, "w", closefd=False)
+                    # The inherited tick lock must not be acquired again through intake.recover.
+                    code = adhoc.recover(args.card)
+                except Exception as error:  # noqa: BLE001 — detached failures must reach the run and the log
+                    traceback.print_exc(file=log)
+                    launcher.report_failure(args.card, "recovery", error)
+                finally:
+                    try:
+                        sys.stdout.flush()
+                        sys.stderr.flush()
+                        log.flush()
+                    finally:
+                        os._exit(code)
+    except (OSError, ValueError, launcher.LaunchFailure) as error:
+        print(f"muster recover: {error}", file=sys.stderr)
         return 1
 
 
