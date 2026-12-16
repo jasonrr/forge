@@ -58,3 +58,4 @@ When this is merged and Jason has used it, #634, #635 and #636 are closed by it.
 - T3 commit 60208522 — deviation: none — not fixed: none
 - T4 commit e97fb289 — deviation: the start.test.js reload-tag check clears the seeded requests first, since their answer form already holds the tag back — not fixed: none
 - T5 commit d34662fd — deviation: README.md has no install-home section, so it is unchanged (as the plan said) — not fixed: none
+- review commit bed91480 — deviation: install-home.sh checks each --link with the server's linksOf (the plan had only a shell regex, which let a bad port crash-loop the server); linksOf refuses user:pass; the key listener keys on <main data-home> instead of a first [data-row]; the 60 s reload holds for an open or picked agent menu — not fixed: https://github.com/jasonrr/forge/issues/660
