@@ -21,6 +21,8 @@ from pathlib import Path
 
 AGENTS = (("claude", "Claude Code"), ("codex", "Codex"), ("pi", "pi"), ("omp", "omp"))
 MULTIPLEXERS = (("herdr-core", "Herdr desktop app (herdr-core)"), ("herdr", "herdr TUI"), ("orca", "Orca"))
+HERDR_MIN = (0, 9, 3)
+HC_MIN = (0, 1, 20)
 
 
 class Machine:
@@ -519,11 +521,15 @@ def versioned(m, command, least, name, before=" "):
     return ("done" if found >= least else "old"), detail
 
 
-def herdr_core_check(m, a):
-    """hc 0.1.20 or later, and the app itself."""
-    state, detail = versioned(m, "hc", (0, 1, 20), "Herdr desktop app", ", hc ")
+def herdr_app_installed(m):
     apps = ("/Applications/Herdr.app", m.home / "Applications/Herdr.app")
-    if state == "done" and not (m.which("herdr-app") or any(m.exists(app) for app in apps)):
+    return m.which("herdr-app") or any(m.exists(app) for app in apps)
+
+
+def herdr_core_check(m, a):
+    """Check the hc floor and the app itself."""
+    state, detail = versioned(m, "hc", HC_MIN, "Herdr desktop app", ", hc ")
+    if state == "done" and not herdr_app_installed(m):
         state = "missing"
     return state, detail
 
@@ -574,7 +580,7 @@ SERVICE = "Library/LaunchAgents/com.stablyai.orca.serve.plist"
 
 PARTS += [
     Part("herdr", "Install the herdr TUI", multiplexer("herdr"),
-         lambda m, a: versioned(m, "herdr", (0, 9, 3), "herdr TUI"),
+         lambda m, a: versioned(m, "herdr", HERDR_MIN, "herdr TUI"),
          lambda m, a, ask: installer(m, "https://herdr.dev/install.sh")),
     Part("orca", "Install Orca", multiplexer("orca"), lambda m, a: present("Orca", orca_bin(m)), orca_act),
     Part("orca-service", "Install Orca's service", multiplexer("orca"),
@@ -706,13 +712,47 @@ PARTS += [
     Part("timers", "Add the three timers", always, timers_check, timers_act, needs=("muster", "muster-settings")),
 ]
 
-# The relay's adapter of each agent: (npm package, version, command). omp needs none (`omp --mode acp`).
-ADAPTERS = {
-    "claude": ("@agentclientprotocol/claude-agent-acp", "0.117.1", "claude-agent-acp"),
-    "codex": ("@agentclientprotocol/codex-acp", "2.15.0", "codex-acp"),
-    "pi": ("pi-acp", "0.0.36", "pi-acp"),
-}
+# omp needs no adapter (`omp --mode acp`).
+ADAPTER_AGENTS = ("claude", "codex", "pi")
+REQUIREMENTS_PATH = "scripts/forge-requirements.json"
+NPM_NAME = re.compile(r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*")
+EXECUTABLE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
+VERSION_NUMBER = r"(?:0|[1-9][0-9]{0,15})"
+RELEASE_VERSION = VERSION_NUMBER + (r"\." + VERSION_NUMBER) * 2
 SRT = ("@anthropic-ai/sandbox-runtime", "0.0.83", "srt")
+
+
+def adapter_pins(m):
+    """Read the current checkout's adapter packages, exact versions and executable names."""
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError
+        return result
+
+    try:
+        data = json.loads(m.read(m.root / REQUIREMENTS_PATH), object_pairs_hook=unique)
+        if not isinstance(data, dict) or data.keys() != {"adapters"}:
+            raise ValueError
+        adapters = data["adapters"]
+        if not isinstance(adapters, dict) or adapters.keys() != set(ADAPTER_AGENTS):
+            raise ValueError
+        pins = {}
+        for agent in ADAPTER_AGENTS:
+            entry = adapters[agent]
+            if not isinstance(entry, list) or len(entry) != 3 or not all(isinstance(x, str) for x in entry):
+                raise ValueError
+            package, pinned, command = entry
+            if (len(package) > 214 or not NPM_NAME.fullmatch(package)
+                    or package.rsplit("/", 1)[-1] in ("node_modules", "favicon.ico")
+                    or not re.fullmatch(RELEASE_VERSION, pinned) or not EXECUTABLE_NAME.fullmatch(command)):
+                raise ValueError
+            pins[agent] = package, pinned, command
+        if any(len({entry[index] for entry in pins.values()}) != len(pins) for index in (0, 2)):
+            raise ValueError
+    except (TypeError, ValueError, RecursionError):
+        raise ValueError("missing or invalid " + REQUIREMENTS_PATH) from None
+    return pins
 
 
 def npm_has(m, package, version):
@@ -797,15 +837,26 @@ def tailnet_act(m, a, ask):
 
 def adapter_part(agent):
     """The part that installs the relay's adapter of one agent."""
-    package, pinned, command = ADAPTERS[agent]
+    def check(m, a):
+        try:
+            package, pinned, command = adapter_pins(m)[agent]
+        except ValueError as error:
+            return "cannot", "Relay adapters: " + str(error)
+        return present("Relay adapter: %s %s" % (command, pinned), npm_has(m, package, pinned))
+
+    def act(m, a, ask):
+        try:
+            pin = adapter_pins(m)[agent]
+        except ValueError:
+            return False
+        return npm_global(m, *pin)
+
     return Part("adapter-" + agent, "Install the relay's adapter for " + NAMES[agent],
-                lambda a: a["home"] and agent in a["agents"],
-                lambda m, a: present("Relay adapter: %s %s" % (command, pinned), npm_has(m, package, pinned)),
-                lambda m, a, ask: npm_global(m, *ADAPTERS[agent]), needs=("node",))
+                lambda a: a["home"] and agent in a["agents"], check, act, needs=("node",))
 
 
 PARTS += [Part("home", "Install web Home", lambda a: a["home"], home_check, home_act, needs=("node",))]
-PARTS += [adapter_part(agent) for agent in ADAPTERS]
+PARTS += [adapter_part(agent) for agent in ADAPTER_AGENTS]
 PARTS += [
     Part("tailnet", "Share web Home on the tailnet", lambda a: a["home"], tailnet_check, tailnet_act,
          needs=("home",), optional=True),

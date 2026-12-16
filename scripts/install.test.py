@@ -16,6 +16,8 @@ from unittest.mock import patch
 
 sys.dont_write_bytecode = True  # no __pycache__ beside the script
 
+REQUIREMENTS = Path(__file__).with_name("forge-requirements.json")
+
 spec = importlib.util.spec_from_file_location("install", Path(__file__).with_name("install.py"))
 install = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(install)
@@ -65,7 +67,11 @@ class Fake:
         return url not in self.broken
 
     def read(self, path):
-        return self.files.get(str(path))
+        if str(path) in self.files:
+            return self.files[str(path)]
+        if path == self.root / "scripts/forge-requirements.json":
+            return REQUIREMENTS.read_text()
+        return None
 
     def write(self, path, text):
         self.files[str(path)] = text
@@ -713,7 +719,7 @@ def listing_home_parts():
 @test
 def npm_global_links_into_local_bin():
     m = Fake(runs={("npm", "i", "-g"): (0, ""), ("npm", "prefix", "-g"): (0, "/h/.local/share/forge/node\n")})
-    assert install.npm_global(m, *install.ADAPTERS["pi"]) is True
+    assert find("adapter-pi").act(m, HOME_ANSWERS, Script()) is True
     assert calls_of(m, "run", "npm", "i") == [("npm", "i", "-g", "pi-acp@0.0.36")], m.calls
     assert m.links["/h/.local/bin/pi-acp"] == "/h/.local/share/forge/node/bin/pi-acp", m.links
     m = Fake(runs={("npm", "i", "-g"): (1, "")})
@@ -990,13 +996,32 @@ def whole_failure_does_not_stop_the_rest():
 def versions_held_to_the_manual_and_the_relay():
     here = Path(__file__).resolve().parent
     manual = (here / "../docs/muster/setup.md").read_text()
-    for package, pinned, _ in install.ADAPTERS.values():
+    adapters = install.adapter_pins(Fake())
+    for package, pinned, _ in adapters.values():
         assert "npm i -g %s@%s" % (package, pinned) in manual, package
     assert "npm install -g %s@%s" % install.SRT[:2] in manual, install.SRT
     line = next(line for line in (here / "../engine/muster/relay.py").read_text().splitlines()
                 if line.startswith("PINNED = "))
     pinned = ast.literal_eval(line[len("PINNED = "):])
-    assert pinned == {command: v for _, v, command in install.ADAPTERS.values()}, pinned
+    assert pinned == {command: v for _, v, command in adapters.values()}, pinned
+
+
+@test
+def adapter_bad_requirements_are_reported_without_using_npm():
+    pins = {"claude": ["@agentclientprotocol/claude-agent-acp", "0.117.1", "claude-agent-acp"],
+            "codex": ["@agentclientprotocol/codex-acp", "2.15.0", "codex-acp"],
+            "pi": ["pi-acp", "0.0.36", "pi-acp"]}
+    for text in (None, "{", json.dumps({"adapters": pins, "other": {}}),
+                 json.dumps({"adapters": dict(pins, omp=pins["pi"])}),
+                 json.dumps({"adapters": dict(pins, pi=["--prefix", "0.0.36", "pi-acp"])}),
+                 json.dumps({"adapters": dict(pins, pi=["pi-acp", "latest", "pi-acp"])}),
+                 json.dumps({"adapters": dict(pins, pi=["pi-acp", "0.0.36", "../pi-acp"])}),
+                 json.dumps({"adapters": dict(pins, pi=pins["claude"])})):
+        m = Fake(files={"/repo/scripts/forge-requirements.json": text}, bins=("srt", "npm"))
+        state, detail = find("adapter-claude").check(m, HOME_ANSWERS)
+        assert state == "cannot" and "forge-requirements.json" in detail, (text, state, detail)
+        assert find("srt").check(m, {})[0] == "done"
+        assert not m.calls, m.calls
 
 
 def load_updater():
@@ -1025,6 +1050,8 @@ def update_repo(updater):
 
             git(base, "init", "-q", "-b", "main", str(remote))
             (remote / "initial").write_text("initial")
+            (remote / "scripts").mkdir()
+            shutil.copyfile(REQUIREMENTS, remote / "scripts" / REQUIREMENTS.name)
             git(remote, "add", ".")
             git(remote, "commit", "-qm", "initial")
             git(remote, "branch", "production")
@@ -1038,8 +1065,12 @@ def update_repo(updater):
                     self.network = []
 
                 def which(self, name):
-                    assert name in ("muster", "uv") or name in install.NAMES, name
                     return None
+
+                def exists(self, path):
+                    if Path(path).is_relative_to("/Applications"):
+                        return False
+                    return super().exists(path)
 
                 def run(self, argv, timeout=120, cwd=None):
                     if argv[:3] == ["git", "ls-remote", "--refs"] or argv[:3] == ["git", "fetch", "--no-tags"]:
@@ -2655,10 +2686,344 @@ def update_cli_inventories_plugins_even_with_blocked_installation_checkout():
         old = m.git(m.root, "rev-parse", "HEAD")
         m.claude_plugin(old)
         m.claude_market()
+        m.replies["claude --version"] = (0, "2.1.340 (Claude Code)")
         (m.root / "dirty").touch()
         rows = []
         assert u.main(["update", "--check"], m, rows.append) == 1
         assert "current: Claude Code" in "\n".join(rows) and not m.share.exists(), rows
+        assert "Claude Code" in next(row for row in rows if "2.1.340" in row), rows
+        assert "claude --version" in m.calls and "unknown" not in "\n".join(rows), rows
+
+
+def compatibility_rows(u, m, check=False):
+    rows = []
+    ok = u.compatibility(m, check, rows.append)
+    return ok, "\n".join(rows)
+
+
+@test
+def update_native_floors_preserve_the_herdr_install_manager():
+    u = load_updater()
+    with tempfile.TemporaryDirectory() as tmp:
+        cellar = Path(tmp) / "Cellar/herdr/0.9.2/bin/herdr"
+        cellar.parent.mkdir(parents=True)
+        cellar.touch()
+        alias = Path(tmp) / "herdr"
+        alias.symlink_to(cellar)
+
+        class Native(Fake):
+            def which(self, name):
+                return str(alias) if name == "herdr" else super().which(name)
+
+        m = Native(bins=("hc", "codex"),
+                   runs={(str(alias), "--version"): (0, "herdr 0.9.2"),
+                         ("/bin/hc", "--version"): (0, "hc 0.1.19"),
+                         ("/bin/codex", "--version"): (0, "codex-cli 0.1.0")},
+                   files={"/h/Applications/Herdr.app": ""})
+        ok, rows = compatibility_rows(u, m)
+        assert not ok and "0.9.3" in rows and "brew upgrade herdr" in rows, rows
+        assert "hc update --version 0.1.20" in rows and "restart" in rows, rows
+        assert "Codex" in rows and "0.1.0" in rows, rows
+        assert len(calls_of(m, "run")) == 3 and all(cmd[-1] == "--version" for cmd in calls_of(m, "run"))
+        m.runs.update({(str(alias), "--version"): (0, "herdr 0.9.3"),
+                       ("/bin/hc", "--version"): (0, "hc 0.1.20")})
+        ok, rows = compatibility_rows(u, m, check=True)
+        assert ok and "0.1.20" in rows and "0.9.3" in rows and "upgrade" not in rows, rows
+        m.files.clear()
+        ok, rows = compatibility_rows(u, m)
+        assert not ok and "Herdr desktop app" in rows and "missing" in rows, rows
+
+
+@test
+def update_native_reports_real_omp_version_format():
+    u = load_updater()
+    m = Fake(bins=("omp",), runs={("/bin/omp", "--version"): (0, "omp/19.7.0\n")})
+    ok, rows = compatibility_rows(u, m, check=True)
+    assert ok and "observed: omp CLI (19.7.0)" in rows, rows
+
+
+@test
+def update_native_unreadable_versions_cannot_prove_compatibility():
+    u = load_updater()
+    m = Fake(bins=("herdr", "hc", "pi"),
+             runs={("/bin/herdr", "--version"): (1, "herdr 0.9.99\nsecret"),
+                   ("/bin/hc", "--version"): (0, "error: cannot read version, exit 9\nsecret"),
+                   ("/bin/pi", "--version"): (124, "secret")},
+             files={"/Applications/Herdr.app": ""})
+    ok, rows = compatibility_rows(u, m, check=True)
+    assert not ok and rows.count("unknown:") == 3, rows
+    assert "herdr update" in rows and "original" in rows and "stop" in rows, rows
+    assert "hc update --version 0.1.20" in rows and "secret" not in rows and "0.9.99" not in rows, rows
+
+
+@test
+def update_orca_checks_local_runtime_using_app_bundle_fallback():
+    u = load_updater()
+    status = (ORCA_BIN, "status", "--environment", "local", "--json")
+
+    class Orca(Fake):
+        def run(self, argv, timeout=120, cwd=None):
+            assert argv[0] == ORCA_BIN and 0 < timeout <= 15 and cwd == Path("/"), argv
+            return super().run(argv, timeout, cwd)
+
+    m = Orca(files={ORCA_BIN: "", ORCA_SERVICE: ""},
+             runs={(ORCA_BIN, "--version"): (0, "orca 1.4.272"),
+                   status: (0, '{"result":{"runtime":{"appVersion":"1.4.259"}}}')})
+    m.environ["ORCA_ENVIRONMENT"] = "remote-production"
+    ok, rows = compatibility_rows(u, m)
+    assert not ok and "1.4.272" in rows and "1.4.259" in rows, rows
+    assert "launchctl kickstart -k gui/501/com.stablyai.orca.serve" in rows and "ends Orca" in rows, rows
+    assert calls_of(m, "run") == [(ORCA_BIN, "--version"), status], m.calls
+    m.runs[status] = (0, '{"result":{"runtime":{"appVersion":"1.4.272"}}}')
+    ok, rows = compatibility_rows(u, m, check=True)
+    assert ok and "runtime" in rows and "1.4.272" in rows and "kickstart" not in rows, rows
+    m.runs[status] = (124, "do not display")
+    ok, rows = compatibility_rows(u, m)
+    assert not ok and "unknown: Orca" in rows and "service" in rows and "do not display" not in rows, rows
+    del m.files[ORCA_SERVICE]
+    ok, rows = compatibility_rows(u, m)
+    assert ok and "no running runtime verified" in rows and "current" not in rows, rows
+
+
+RELAY_PACKAGES = {
+    "claude-agent-acp": "@agentclientprotocol/claude-agent-acp",
+    "codex-acp": "@agentclientprotocol/codex-acp",
+    "pi-acp": "pi-acp",
+}
+
+
+class RelayScratch:
+    """Model npm's replies separately from the bin links it actually owns."""
+    def __init__(self, root, home):
+        self.root, self.home = root, home
+        self.bin, self.prefix = home / "user-bin", home / "npm prefix"
+        self.npm = str(home / "command-bin/npm")
+        self.lib = self.prefix / "lib"
+        self.modules = self.lib / "node_modules"
+        self.modules.mkdir(parents=True, exist_ok=True)
+        self.bindir = self.prefix / "bin"
+        self.bindir.mkdir(exist_ok=True)
+        self.bin.mkdir(exist_ok=True)
+        self.calls, self.active, self.dependencies, self.results = [], {}, {}, {}
+        self.inventory_resolved = "file:" + os.path.relpath(self.lib, "/")
+
+    def which(self, name):
+        return self.npm if name == "npm" else self.active.get(name)
+
+    def read(self, path):
+        return path.read_text() if path.is_file() else None
+
+    def readlink(self, path):
+        return os.readlink(path) if path.is_symlink() else None
+
+    def package(self, cmd, version):
+        pkg = self.modules / RELAY_PACKAGES[cmd]
+        target = pkg / "dist/index.js"
+        target.parent.mkdir(parents=True)
+        target.write_text("#!/usr/bin/env node\n")
+        target.chmod(0o755)
+        save_json(pkg / "package.json", {"name": RELAY_PACKAGES[cmd], "version": version, "bin": {cmd: "dist/index.js"}})
+        native = self.bindir / cmd
+        native.symlink_to(os.path.relpath(target, self.bindir))
+        active = self.bin / cmd
+        active.symlink_to(native)
+        self.active[cmd] = str(active)
+        self.dependencies[RELAY_PACKAGES[cmd]] = {"version": version, "overridden": False}
+        return pkg
+
+    def run(self, argv, timeout=120, cwd=None):
+        assert cwd == Path("/") and 0 < timeout <= 600 and argv[0] == self.npm, argv
+        self.calls.append(tuple(argv[1:]))
+        if argv[1:3] == ["prefix", "-g"]:
+            return 0, str(self.prefix) + "\n"
+        if argv[1:3] == ["ls", "-g"]:
+            assert {"--depth=0", "--json", "--logs-max=0", "--timing=false"} <= set(argv), argv
+            if "--prefix" in argv:
+                assert Path(argv[argv.index("--prefix") + 1]) == self.prefix
+            return 0, json.dumps({"resolved": self.inventory_resolved, "dependencies": self.dependencies})
+        assert argv[1:5] == ["install", "-g", "--prefix", str(self.prefix)], argv
+        assert "--ignore-scripts" in argv and "--no-force" in argv, argv
+        package, version = argv[5].rsplit("@", 1)
+        assert package in self.dependencies, argv
+        status, installed = self.results.get(package, (0, version))
+        if installed is not None:
+            self.dependencies[package]["version"] = installed
+            manifest = self.modules / package / "package.json"
+            info = json.loads(manifest.read_text())
+            info["version"] = installed
+            save_json(manifest, info)
+        return status, "private npm output"
+
+
+@contextlib.contextmanager
+def relay_scratch():
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp).resolve()
+        root = base / "repo"
+        (root / "scripts").mkdir(parents=True)
+        shutil.copyfile(REQUIREMENTS, root / "scripts" / REQUIREMENTS.name)
+        yield RelayScratch(root, base / "home")
+
+
+def relay_rows(u, m, check=False, state="current"):
+    rows = []
+    ok = u.relay_packages(m, check, (state, COMMIT, COMMIT if state == "current" else None), rows.append)
+    return ok, "\n".join(rows)
+
+
+def npm_installs(m):
+    return [call[4] for call in m.calls if call[:2] == ("install", "-g")]
+
+
+@test
+def update_relay_does_not_install_absent_packages_and_reconciles_newer_pin():
+    u = load_updater()
+    with relay_scratch() as m:
+        m.package("pi-acp", "8.0.0")
+        ok, rows = relay_rows(u, m, check=True)
+        assert not ok and "8.0.0" in rows and "0.0.36" in rows and "newer" in rows and npm_installs(m) == [], rows
+        assert rows.count("not installed:") == 2, rows
+        ok, rows = relay_rows(u, m, check=True, state="pending")
+        assert "latest pins will be read after" in rows and "current:" not in rows and npm_installs(m) == [], rows
+        ok, rows = relay_rows(u, m)
+        assert ok and "updated:" in rows and npm_installs(m) == ["pi-acp@0.0.36"], rows
+        ok, rows = relay_rows(u, m)
+        assert ok and "current:" in rows and npm_installs(m) == ["pi-acp@0.0.36"], rows
+
+
+@test
+def update_relay_refuses_unverified_ownership_per_adapter():
+    u = load_updater()
+    for case in ("wrong-prefix", "shadow", "missing", "externally-linked", "local-link", "bin-dir-link",
+                 "scope-dir-link", "direct-link", "missing-inventory"):
+        with relay_scratch() as m:
+            m.package("pi-acp", "0.0.35")
+            pkg = m.package("claude-agent-acp", "0.115.0")
+            foreign = m.home / "foreign"
+            foreign.mkdir()
+            cmd = "claude-agent-acp"
+            if case == "wrong-prefix":
+                m.inventory_resolved = "file:" + str(foreign)
+            elif case == "shadow":
+                shadow = foreign / cmd
+                shadow.touch()
+                m.active[cmd] = str(shadow)
+            elif case == "missing":
+                del m.active[cmd]
+            elif case == "externally-linked":
+                pkg.rename(foreign / pkg.name)
+                pkg.symlink_to(foreign / pkg.name)
+                m.dependencies[RELAY_PACKAGES[cmd]]["resolved"] = "file:" + str(foreign / pkg.name)
+            elif case == "local-link":
+                m.dependencies[RELAY_PACKAGES[cmd]]["resolved"] = "file:../../../project"
+            elif case == "bin-dir-link":
+                m.bindir.rename(foreign / "bin")
+                m.bindir.symlink_to(foreign / "bin")
+                for name in m.active:
+                    (m.bindir / name).unlink()
+                    (m.bindir / name).symlink_to(m.modules / RELAY_PACKAGES[name] / "dist/index.js")
+            elif case == "scope-dir-link":
+                scope = pkg.parent
+                scope.rename(foreign / scope.name)
+                scope.symlink_to(foreign / scope.name)
+            elif case == "direct-link":
+                Path(m.active[cmd]).unlink()
+                Path(m.active[cmd]).symlink_to(pkg / "dist/index.js")
+            elif case == "missing-inventory":
+                del m.dependencies[RELAY_PACKAGES[cmd]]
+            ok, rows = relay_rows(u, m)
+            assert not ok and ("manual:" in rows or "unknown:" in rows), (case, rows)
+            assert npm_installs(m) == ([] if case in ("wrong-prefix", "bin-dir-link") else ["pi-acp@0.0.36"]), (case, rows)
+
+
+@test
+def update_relay_requires_verified_exact_pin_and_preserved_active_path():
+    u = load_updater()
+    for case in ("near-pin", "shadowed", "moved-prefix"):
+        with relay_scratch() as m:
+            pkg = m.package("pi-acp", "0.0.35")
+            original = m.run
+
+            def run(argv, timeout=120, cwd=None):
+                if argv[1:3] == ["install", "-g"] and case == "near-pin":
+                    m.results["pi-acp"] = (0, "0.0.360")
+                reply = original(argv, timeout, cwd)
+                if argv[1:3] == ["install", "-g"]:
+                    if case == "shadowed":
+                        Path(m.active["pi-acp"]).unlink()
+                        Path(m.active["pi-acp"]).symlink_to(pkg / "dist/index.js")
+                    elif case == "moved-prefix":
+                        m.inventory_resolved = "file:/external/prefix/lib"
+                return reply
+
+            m.run = run
+            ok, rows = relay_rows(u, m)
+            assert not ok and "updated:" not in rows and "private npm output" not in rows, (case, rows)
+            assert npm_installs(m) == ["pi-acp@0.0.36"], (case, rows)
+
+
+@test
+def update_relay_does_not_trust_npm_version_without_matching_disk_package():
+    u = load_updater()
+    with relay_scratch() as m:
+        pkg = m.package("pi-acp", "0.0.36")
+        manifest = pkg / "package.json"
+        data = json.loads(manifest.read_text())
+        data["version"] = "0.0.35"
+        save_json(manifest, data)
+        ok, rows = relay_rows(u, m)
+        assert not ok and "current:" not in rows and npm_installs(m) == [], rows
+
+
+@test
+def update_relay_stops_writing_if_native_prefix_changes():
+    u = load_updater()
+    with relay_scratch() as m:
+        m.package("claude-agent-acp", "0.115.0")
+        m.package("pi-acp", "0.0.35")
+        original = m.run
+
+        def run(argv, timeout=120, cwd=None):
+            if argv[1:3] == ["prefix", "-g"] and npm_installs(m):
+                return 0, str(m.home / "other-prefix") + "\n"
+            return original(argv, timeout, cwd)
+
+        m.run = run
+        ok, rows = relay_rows(u, m)
+        assert not ok and npm_installs(m) == ["@agentclientprotocol/claude-agent-acp@0.117.1"], rows
+        assert "global npm prefix changed" in rows and "updated:" not in rows, rows
+
+
+@test
+def update_relay_retries_failed_packages_after_main_already_advanced():
+    u = load_updater()
+    with update_repo(u) as (m, remote, git):
+        npm = RelayScratch(m.root, m.home)
+        npm.package("claude-agent-acp", "0.110.0")
+        npm.package("pi-acp", "0.0.35")
+        req = remote / "scripts" / REQUIREMENTS.name
+        pins = json.loads(req.read_text())
+        pins["adapters"]["claude"][1] = "0.120.0"
+        save_json(req, pins)
+        git(remote, "add", str(req.relative_to(remote)))
+        git(remote, "commit", "-qm", "fresh adapter pin")
+        sha = git(remote, "rev-parse", "HEAD")
+        git_run = m.run
+        m.which = npm.which
+
+        def run(argv, timeout=120, cwd=None):
+            return (npm.run if argv[0] == npm.npm else git_run)(argv, timeout, cwd)
+
+        m.run = run
+        npm.results[RELAY_PACKAGES["claude-agent-acp"]] = (1, None)
+        rows = []
+        assert u.main(["update"], m, rows.append) == 1
+        assert git(m.root, "rev-parse", "HEAD") == sha
+        assert npm_installs(npm) == ["@agentclientprotocol/claude-agent-acp@0.120.0", "pi-acp@0.0.36"], rows
+        del npm.results[RELAY_PACKAGES["claude-agent-acp"]]
+        assert u.main(["update"], m, rows.append) == 0
+        assert npm_installs(npm)[2:] == ["@agentclientprotocol/claude-agent-acp@0.120.0"], rows
+        assert "private npm output" not in "\n".join(rows), rows
 
 
 if __name__ == "__main__":

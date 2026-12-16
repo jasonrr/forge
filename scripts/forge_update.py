@@ -15,8 +15,9 @@ from typing import NamedTuple
 from urllib.parse import unquote, urlsplit
 from xml.parsers.expat import ExpatError
 
-from install import AGENTS, CLAUDE_UPDATE
+from install import AGENTS, CLAUDE_UPDATE, HC_MIN, HERDR_MIN, RELEASE_VERSION, SERVICE
 from install import Machine as InstallMachine
+from install import adapter_pins, herdr_app_installed, orca_bin, version
 
 OFFICIAL_URL = "https://github.com/jasonrr/forge.git"
 OFFICIAL_ORIGINS = {
@@ -666,7 +667,7 @@ PI_INSTALL_SCRIPTS = {"preinstall", "install", "postinstall", "prepublish", "pre
 
 
 class PluginProblem(Exception):
-    """A safe, user-facing failure for a single harness."""
+    """A safe, user-facing failure for a native plugin or package."""
 
     def __init__(self, state, detail):
         self.state, self.detail = state, detail
@@ -1365,6 +1366,286 @@ def plugins(m, refs, check, out):
     return ok
 
 
+SEMVER = RELEASE_VERSION + r"(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
+PROBE_TIMEOUT = 5
+LOCAL_CWD = Path("/")
+
+
+def cli_version(m, executable, *names):
+    status, text = m.run([executable, "--version"], timeout=PROBE_TIMEOUT, cwd=LOCAL_CWD)
+    if status == 0:
+        labels = "|".join(re.escape(name) for name in names)
+        match = re.fullmatch(rf"(?:(?:{labels})(?:[ \t]+|/))?v?({SEMVER})(?:[ \t]+\([^\n]*\))?",
+                             text.strip().partition("\n")[0], re.IGNORECASE)
+        if match:
+            return match[1]
+    return None
+
+
+def meets_floor(found, floor):
+    numbers = version(found)
+    return numbers > floor or (numbers == floor and "-" not in found.split("+", 1)[0])
+
+
+def herdr_compatibility(m, out):
+    ok = True
+    if executable := m.which("herdr"):
+        found = cli_version(m, executable, "herdr")
+        if found and meets_floor(found, HERDR_MIN):
+            out(f"compatible: herdr TUI ({found})")
+        else:
+            floor = ".".join(map(str, HERDR_MIN))
+            path = resolved(Path(executable).absolute())
+            action = ("run brew upgrade herdr when it is safe to replace the binary"
+                      if path and path.parts[-5:-3] == ("Cellar", "herdr") else
+                      "run herdr update for the vendor install (older servers may need to stop), "
+                      "or update via the original manager")
+            state, value = ("manual", found) if found else ("unknown", "version not verified")
+            out(f"{state}: herdr TUI ({value}; requires {floor} or later; {action})")
+            ok = False
+
+    app = herdr_app_installed(m)
+    if executable := m.which("hc"):
+        found = cli_version(m, executable, "hc")
+        floor = ".".join(map(str, HC_MIN))
+        if found and meets_floor(found, HC_MIN):
+            if app:
+                out(f"compatible: Herdr desktop app (hc {found})")
+        else:
+            state, value = ("manual", found) if found else ("unknown", "version not verified")
+            out(f"{state}: hc ({value}; requires {floor} or later; run hc update --version {floor} "
+                "only when safe to restart the core; it interrupts active sessions)")
+            ok = False
+        if not app:
+            out("manual: Herdr desktop app (missing; install or restore the app in addition to hc)")
+            ok = False
+    elif app:
+        out("manual: Herdr desktop app (hc missing from PATH; restore the app's hc command)")
+        ok = False
+    return ok
+
+
+def orca_compatibility(m, out):
+    executable = orca_bin(m)
+    service = m.exists(m.home / SERVICE)
+    if not executable:
+        if service:
+            out("unknown: Orca (local service configured but CLI missing; restore the CLI from Orca.app)")
+        return not service
+
+    found = cli_version(m, executable, "orca", "orca cli")
+    if not found:
+        out("unknown: Orca (CLI version not verified; check orca --version and update via the original manager)")
+        return False
+    status, text = m.run([executable, "status", "--environment", "local", "--json"],
+                         timeout=PROBE_TIMEOUT, cwd=LOCAL_CWD)
+    value = None
+    if status == 0:
+        try:
+            reply = strict_json(text)
+        except PluginProblem:
+            reply = None
+        result = reply.get("result") if isinstance(reply, dict) else None
+        runtime = result.get("runtime") if isinstance(result, dict) else None
+        value = runtime.get("appVersion") if isinstance(runtime, dict) else None
+    if not isinstance(value, str) or not re.fullmatch(SEMVER, value):
+        if service:
+            out(f"unknown: Orca (CLI {found}; local service configured but no running runtime verified; "
+                f"inspect it with launchctl print gui/{m.uid}/com.stablyai.orca.serve, then rerun "
+                "orca status --environment local --json)")
+        else:
+            out(f"observed: Orca (CLI {found}; no running runtime verified)")
+        return not service
+    if found != value:
+        out(f"manual: Orca (CLI {found}; local runtime {value}; when safe, run "
+            f"launchctl kickstart -k gui/{m.uid}/com.stablyai.orca.serve; this ends Orca terminals)")
+        return False
+    out(f"compatible: Orca (CLI and local runtime {found})")
+    return True
+
+
+def compatibility(m, check, out):
+    """Report installed tools in either mode; no runtime-safe native replacement is known."""
+    ok = True
+    for tool, label in AGENTS:
+        if executable := m.which(tool):
+            found = cli_version(m, executable, "codex-cli" if tool == "codex" else tool, label)
+            if found:
+                out(f"observed: {label} CLI ({found})")
+            else:
+                out(f"unknown: {label} CLI (version not verified)")
+                ok = False
+    herdr_ok = herdr_compatibility(m, out)
+    orca_ok = orca_compatibility(m, out)
+    return ok and herdr_ok and orca_ok
+
+
+NPM_READ_OPTIONS = ("--logs-max=0", "--timing=false")
+
+
+def npm_prefix(m, npm, cache):
+    status, text = m.run([npm, "prefix", "-g", *NPM_READ_OPTIONS, "--cache", cache],
+                         timeout=PROBE_TIMEOUT, cwd=LOCAL_CWD)
+    prefix = resolved(text.strip()) if status == 0 and len(text.splitlines()) == 1 else None
+    if prefix is None:
+        raise PluginProblem("unknown", "could not verify the global npm prefix")
+    return prefix
+
+
+def npm_inventory(m, npm, prefix, cache):
+    status, text = m.run([npm, "ls", "-g", "--depth=0", "--json", *NPM_READ_OPTIONS,
+                          "--prefix", str(prefix), "--cache", cache], timeout=15, cwd=LOCAL_CWD)
+    if status:
+        raise PluginProblem("unknown", f"npm ls -g exited {status}")
+    inventory = strict_json(text)
+    if not isinstance(inventory, dict) or "error" in inventory:
+        raise PluginProblem("unknown", "unrecognized global npm inventory")
+    # npm's root is the prefix's lib, not its node_modules. Newer npm includes a
+    # file: path relative to cwd; older releases may omit this field.
+    if "resolved" in inventory:
+        found = inventory["resolved"]
+        lib = resolved(LOCAL_CWD / found[5:]) if isinstance(found, str) and found.startswith("file:") else None
+        if lib != prefix / "lib":
+            raise PluginProblem("manual", "npm inventory does not match the verified global prefix")
+    if "path" in inventory and resolved(inventory["path"]) != prefix / "lib":
+        raise PluginProblem("manual", "npm inventory does not match the verified global prefix")
+    packages = inventory.get("dependencies", {})
+    if not isinstance(packages, dict):
+        raise PluginProblem("unknown", "unrecognized global npm dependencies")
+    return packages
+
+
+class RelayEntry(NamedTuple):
+    version: str
+    active: Path
+
+
+def installed_relay(m, prefix, packages, package, command):
+    active = m.which(command)
+    lib = prefix / "lib"
+    modules = lib / "node_modules"
+    directory = modules / package
+    native_bin = prefix / "bin" / command
+    if package not in packages:
+        if active or has_path(directory) or has_path(native_bin):
+            raise PluginProblem("manual", "command or package exists outside verified npm inventory")
+        return None
+
+    entry = packages[package]
+    found = entry.get("version") if isinstance(entry, dict) else None
+    if not isinstance(found, str) or not re.fullmatch(SEMVER, found):
+        raise PluginProblem("unknown", "npm did not report an installed version")
+    source = entry.get("resolved")
+    if (entry.get("linked") or entry.get("link") or entry.get("overridden")
+            or (isinstance(source, str) and source.startswith("file:"))):
+        raise PluginProblem("manual", "npm package is linked or customized; update it via the original manager")
+    if "path" in entry and resolved(entry["path"]) != directory:
+        raise PluginProblem("manual", "npm package path does not match the verified global prefix")
+
+    # The bootstrap's user-bin link is safe only when it goes through npm's
+    # command. A direct link to a package file can go stale on npm replacement.
+    active_name = link_name(active)
+    if active_name != native_bin:
+        active_target = active_name and m.readlink(active_name)
+        if not active_target or link_name(active_name.parent / active_target) != native_bin:
+            raise PluginProblem("manual", "active command is missing or shadows npm's command")
+    target = resolved(native_bin)
+    if (resolved(directory) != directory or resolved(native_bin.parent) != native_bin.parent
+            or target is None or not target.is_relative_to(directory) or not target.is_file()
+            or resolved(active) != target):
+        raise PluginProblem("manual", "command or package points outside the verified npm installation")
+    manifest = directory / "package.json"
+    info = json_file(manifest) if resolved(manifest) == manifest else None
+    if not isinstance(info, dict) or (info.get("name"), info.get("version")) != (package, found):
+        raise PluginProblem("unknown", "npm inventory does not match the package on disk")
+    entry_point = info.get("bin")
+    if isinstance(entry_point, dict):
+        entry_point = entry_point.get(command)
+    elif command != package.rsplit("/", 1)[-1]:
+        entry_point = None
+    if not isinstance(entry_point, str) or not entry_point or resolved(directory / entry_point) != target:
+        raise PluginProblem("manual", "active command does not match the package's declared executable")
+    return RelayEntry(found, active_name)
+
+
+def update_relay(m, npm, prefix, cache, packages, pin, check, out):
+    package, pinned, command = pin
+    label = f"relay adapter {command}"
+    before = installed_relay(m, prefix, packages, package, command)
+    if before is None:
+        out(f"not installed: {label}")
+        return True
+    if before.version == pinned:
+        out(f"current: {label} ({pinned})")
+        return True
+    if check:
+        newer = "reconcile newer version " if version(before.version) > version(pinned) else ""
+        out(f"available: {label} ({newer}{before.version} → tested pin {pinned})")
+        return False
+
+    if npm_prefix(m, npm, cache) != prefix:
+        raise PluginProblem("unknown", "global npm prefix changed before install")
+    status, _ = m.run([npm, "install", "-g", "--prefix", str(prefix), f"{package}@{pinned}",
+                       "--ignore-scripts", "--no-force", *NPM_READ_OPTIONS],
+                      timeout=300, cwd=LOCAL_CWD)
+    if status:
+        raise PluginProblem("failed", f"npm install exited {status}; rerun forge update to retry")
+    if npm_prefix(m, npm, cache) != prefix:
+        raise PluginProblem("unknown", "global npm prefix changed after install")
+    inventory = npm_inventory(m, npm, prefix, cache)
+    if installed_relay(m, prefix, inventory, package, command) != RelayEntry(pinned, before.active):
+        raise PluginProblem("unknown", f"could not verify tested pin {pinned} and preserved command")
+    out(f"updated: {label} ({before.version} → {pinned}; new relay sessions use the refreshed adapter)")
+    return True
+
+
+def relay_packages(m, check, result, out):
+    """Refresh only independently proved global npm installations, using the synced pins."""
+    state = result[0]
+    if state == "pending":
+        out("available: relay adapters (latest pins will be read after Forge source sync)")
+        return False
+    if state not in ("current", "updated"):
+        out("manual: relay adapters (Forge checkout not verified; no packages changed)")
+        return False
+    try:
+        pins = adapter_pins(m)
+    except ValueError as problem:
+        out(f"unknown: relay adapters ({problem})")
+        return False
+
+    npm = m.which("npm")
+    if not npm:
+        ok = True
+        for _, _, command in pins.values():
+            if m.which(command):
+                out(f"manual: relay adapter {command} (npm unavailable; use the original manager)")
+                ok = False
+            else:
+                out(f"not installed: relay adapter {command}")
+        return ok
+
+    ok = True
+    # npm read commands can otherwise create a cache directory even with logging off.
+    with tempfile.TemporaryDirectory(prefix="forge-npm.") as cache:
+        try:
+            prefix = npm_prefix(m, npm, cache)
+            packages = npm_inventory(m, npm, prefix, cache)
+        except PluginProblem as problem:
+            out(f"{problem.state}: relay adapters ({problem.detail})")
+            return False
+        for pin in pins.values():
+            try:
+                ok = update_relay(m, npm, prefix, cache, packages, pin, check, out) and ok
+            except PluginProblem as problem:
+                out(f"{problem.state}: relay adapter {pin[2]} ({problem.detail})")
+                ok = False
+            except OSError:
+                out(f"unknown: relay adapter {pin[2]} (cannot inspect package or command paths)")
+                ok = False
+    return ok
+
+
 def main(argv, m=None, out=print):
     argv = list(argv)
     if argv in (["--help"], ["update", "--help"]):
@@ -1383,7 +1664,10 @@ def main(argv, m=None, out=print):
         result = checkout(m, refs, check, out)
         integrations_ok = checkout_integrations(m, check, result, out)
         plugins_ok = plugins(m, refs, check, out)
-        return 0 if result[0] in ("current", "updated") and integrations_ok and plugins_ok else 1
+        compatibility_ok = compatibility(m, check, out)
+        relay_ok = relay_packages(m, check, result, out)
+        return 0 if result[0] in ("current", "updated") and all((
+            integrations_ok, plugins_ok, compatibility_ok, relay_ok)) else 1
 
 
 if __name__ == "__main__":
