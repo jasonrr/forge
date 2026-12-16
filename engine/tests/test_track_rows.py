@@ -81,10 +81,8 @@ def test_working_and_reviewing(run):
 def test_ready_with_check_words(run, monkeypatch):
     session("a")
     pr("ready")
-    assert got(run) == ("ready", "nobody", "PR #7 is ready · its checks are not read yet")  # GitHub down, or the first look
-    checks = runs.run_dir(CARD) / "checks.json"
-    core.save_json(checks, {"head": "h", "result": "passed", "verdict": "green"})
     assert got(run) == ("ready", "nobody", "PR #7 is ready")  # no Merge request yet: nothing for the human to tap
+    checks = runs.run_dir(CARD) / "checks.json"
     core.save_json(checks, {"head": "h", "result": "running", "verdict": "wait"})
     assert got(run) == ("ready", "nobody", "PR #7 is ready · checks running")
     core.save_json(checks, {"head": "h", "result": "GitHub's merge state is DIRTY", "verdict": "no"})

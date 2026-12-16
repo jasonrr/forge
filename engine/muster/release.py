@@ -554,6 +554,10 @@ def standing(repo, rec, refused=None):
         save(rec)
         return
     req = found(newest["card"], "waiting", newest["sha"])
+    if req is None and not refused and ci_waits(repo, rec, newest):  # made on a later pass (outdated)
+        rec.update(standing=None, refused=None)  # a refusal is never held back: its request says why at once
+        save(rec)
+        return
     if req is None:
         entries = carries(repo, rec, newest)
         text = (f"**Release what is waiting ({len(entries)} change{'s' * (len(entries) != 1)})**\n\n{lines(entries)}"
@@ -756,15 +760,16 @@ def tested(repo, base, sha):
 
 def ci_waits(repo, rec, change):
     """True while CI has no result for the change's commit, so no request asks to release it yet: move refuses that
-    tap (NotYet), and a button that cannot work is not shown. The wait ends after the refusal's own limit, from the
-    first look (`ci_since`): RUN_GRACE for a commit with no run at all ([skip ci] starts none), DEPLOY_WAIT for a run
-    that does not end or a GitHub that cannot be read. Then the request is made, and its tap's refusal says why: a wait
-    with no end would hide the change. A run that failed is asked about at once: the refusal names the run."""
+    tap (NotYet), and a button that cannot work is not shown. A commit with no run at all is asked about after
+    RUN_GRACE, as a release by itself gives up on it then (wait_for_ci): [skip ci] starts none. A run that failed is
+    asked about: the tap's refusal names the run, and a person runs it again."""
     try:
         tested(repo, rec["base"], change["sha"])
-    except NotYet as why:
+    except NoRun as why:
         now = time.time()
-        return now - change.setdefault("ci_since", now) <= why.limit
+        return now - change.setdefault("run_since", now) <= why.limit
+    except NotYet:
+        return True
     except Refused:
         pass
     return False
