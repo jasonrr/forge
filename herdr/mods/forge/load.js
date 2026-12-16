@@ -364,14 +364,16 @@ export function createLoader(A) {
     async saveDoc(it, tab, text, base, { agent = null, on = null, file = it?.[tab] } = {}) {
       if (file !== it?.[tab] || (tab !== "design" && tab !== "plan") || !it?.path || !it?.[tab]) return { refused: "That file is not on this track now. Nothing was saved." };
       const path = `${it.path}/${it[tab]}`, saved = { done: { text: "Saved.", bad: false } }; let tmp = null;
-      const result = (write, message, bad = false) => ({ done: { text: message + (write?.recovery ? ` Previous version retained at ${write.recovery}; an agent with the old file open can still edit it.` : "") + (write?.concurrent ? " The file changed during saving; review the retained version." : "") + (write?.warning ? ` ${write.warning}` : ""), bad: bad || !!write?.concurrent } });
+      const result = (write, message, bad = false) => ({ done: { text: message + (write?.recovery ? ` Previous version retained at ${write.recovery}; an agent with the old file open can still edit it.` : "") + (write?.concurrent ? (write.recovery ? " The file changed during saving; review the retained version." : " The file changed during saving. Review the saved file and your text.") : "") + (write?.warning ? ` ${write.warning}` : ""), bad: bad || !!write?.concurrent } });
       try {
         try { return result(await A.writeText(path, text, base), "Saved."); } catch (e) { if (A.isStale && !A.isStale(e)) throw e; }
         const raw = await A.readText(path, on).catch((e) => { if (A.isStale && e?.code !== "ENOENT") throw e; return null; }), theirs = raw ?? "";
         if (raw === text) return saved; // a Save sent twice
         if (raw?.includes("\n<<<<<<< yours\n") || raw?.startsWith("<<<<<<< yours\n")) return { refused: "The file still has conflict markers that an agent is resolving. Nothing was saved. Your text is still in the box." }; // a second Save after a conflict: no nested markers, no second agent
         tmp = `${await A.scratch()}/${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        await Promise.all([A.writeText(`${tmp}.base`, base, null), A.writeText(`${tmp}.ours`, text, null), A.writeText(`${tmp}.theirs`, theirs, null)]);
+        const scratch = await Promise.all([A.writeText(`${tmp}.base`, base, null), A.writeText(`${tmp}.ours`, text, null), A.writeText(`${tmp}.theirs`, theirs, null)]);
+        const problem = scratch.find((write) => write?.concurrent || write?.warning);
+        if (problem) return { refused: `The merge inputs changed: ${problem.warning || "concurrent write"}. Nothing was saved. Your text is still in the box.` };
         const r = await A.exec("git", ["merge-file", "-p", "-L", "yours", "-L", "before", "-L", "agent", `${tmp}.ours`, `${tmp}.base`, `${tmp}.theirs`], { on });
         // merge-file exits with the conflict count (0..127); anything else (a null code from a kill, 255) is an error with empty stdout, never written over the file.
         if (!(Number.isInteger(r.code) && r.code >= 0 && r.code <= 127)) return { refused: `The merge failed: ${(r.stderr || "git merge-file error").trim()}. Nothing was saved. Your text is still in the box.` };

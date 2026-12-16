@@ -188,3 +188,20 @@ test("web second write EACCES preserves the error and typed stale refuses change
     assert.equal(s.f.opened.length, 0);
   }
 });
+
+test("concurrent creation asks to review without claiming a retained version", async () => {
+  const s = setup(undefined, "old", { writeText: async () => ({ recovery: null, concurrent: true }) });
+  const r = await s.loader.saveDoc(it, "design", "new", "old");
+  assert.match(r.done.text, /Review the saved file and your text/);
+  assert.doesNotMatch(r.done.text, /retained version/);
+});
+
+test("changed scratch inputs refuse before merging", async () => {
+  for (const result of [{ concurrent: true }, { warning: "scratch changed" }]) {
+    const s = setup(undefined, "agent", { isStale: e => e.code === "STALE", writeText: async path => { if (path === P) throw Object.assign(new Error("stale"), { code: "STALE" }); return result; } });
+    const r = await s.loader.saveDoc(it, "design", "mine", "base");
+    assert.match(r.refused, /scratch changed|merge inputs/);
+    assert.equal(s.f.calls.filter(c => c.cmd === "git").length, 0);
+    assert.equal(s.f.opened.length, 0);
+  }
+});
