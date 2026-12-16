@@ -1,0 +1,22 @@
+# Retire native Home
+
+## Problem
+
+[#633](https://github.com/jasonrr/forge/issues/633) calls for one Home after a daily-use trial in the terminal browser inside Herdr. The operator confirmed that the trial passed and approved removal on 2026-12-16. The keyboard shortcuts, Needs-you count in the page title, links to separate Homes on other machines, and agent picker shipped in #659. The trial is acceptance of that behavior, not proof that the previously recorded remote/phone blank frames are fixed.
+
+This follows `2026-12-15-forge-keys-web-home.md`, `2026-12-15-web-home-native-gaps.md`, `2026-12-13-home-engine-actions.md`, and the `show-pane-remote` learning in `docs/learnings.md`.
+
+## Chosen approach
+
+- Delete the native Home mod and its drawing-only tests. Move its loader, model, actions, design tokens, Web Home's icons and applicable notices to `home/`. Keep the shared behavior tests and engine contract fixtures, and retain the Web Home assertions of the row-action test. Update imports, CI and agent instructions; do not change the Home routes, engine contract, or the independent `forge-show` mod.
+- Fresh Herdr installs link only `forge-show` and still set up the three existing Web Home shortcuts (Home, Start work, and Track). On an explicit installer rerun, unlink only an old `mods/forge` symlink verified to point at the former native mod path in that Forge checkout, even if the target no longer exists. Preserve foreign links, real directories, custom bindings and saved layouts. Keep the existing guidance for hiding an obsolete docked block. The updater reports any legacy install that needs migration without changing machine settings; the publish check validates `forge-show` only.
+- Prove fresh install and upgrade in scratch homes, including preservation of custom bindings and mods. Run the Web Home, contract, installer, updater and release checks. Smoke-test the same Home, Start work and Track shortcuts inside Herdr after refreshing the local service. Document how to restore the old mod from an older checkout if needed. Close #633 when the change lands.
+
+## Cut and why
+
+- No replacement view or toggle: the existing Web Home is the replacement. No new cross-machine aggregation or badge integration: per-machine links and the page-title count passed the trial. No attempt to fix Herdr's remote rendering in this removal.
+- No automatic layout edits or updater unlink: an explicit installer rerun can retire the checkout's own symlink, and the operator decides what to do with any obsolete docked block or custom setup.
+
+## Open questions
+
+None for this removal. #636 remains separate; this change does not claim that Web Home aggregates other machines into one page.
