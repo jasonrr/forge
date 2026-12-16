@@ -111,6 +111,12 @@ def released(run, pr):
     return {"state": state, "actor": actor, "why": states.why(state, actor) or "not live", "text": text}
 
 
+def busy(card, now):
+    """True while an agent of the run is at work on it: a live session that asks, or one that worked within QUIET."""
+    return any(s.get("state") == "asking" or (s.get("state") == "working" and now - (s.get("at") or 0) < QUIET)
+               for s in sessions(card) if not s.get("gone"))
+
+
 def answer(run, now):
     """{state, actor, why, text} of a Full access run, worked out from its files each time it is asked."""
     from . import progress  # lazy: progress imports runs at the top of the module

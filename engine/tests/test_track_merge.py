@@ -419,3 +419,63 @@ def test_a_pull_request_merged_after_the_run_was_made_is_merged(gh):
 def test_a_record_with_no_made_time_keeps_reading_any_merged_pull_request(gh):
     gh.pr.update(state="MERGED", closedAt="1970-01-02T00:00:00Z")
     assert track.read_pr(runs.load(CARD), NOW, force=True)[0]["state"] == "merged"
+
+
+FAILED = [{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "FAILURE"}]
+UNREADY = [  # (change to the pull request, the agent works, why, stuck)
+    ({"statusCheckRollup": RUNNING}, False, "its checks still run", False),
+    ({"mergeStateStatus": "DIRTY"}, False, "it conflicts with main", True),
+    ({"mergeStateStatus": "BEHIND"}, False, "it is behind main", True),
+    ({"statusCheckRollup": FAILED}, False, "the check ci did not pass", True),
+    ({"mergeStateStatus": "BLOCKED"}, False, "GitHub blocks the merge: a required check or review is missing", True),
+    ({}, True, "the agent works on it", False)]
+
+
+@pytest.mark.parametrize("change, works, why, stuck", UNREADY)
+def test_a_merge_request_says_why_its_tap_cannot_work_and_the_tap_agrees(gh, change, works, why, stuck):
+    sweep()
+    (req,) = builds()
+    assert decisions.unready(req, NOW) is None  # passed checks, a clean merge state, no agent at work
+    gh.pr.update(change)
+    if works:  # on the real clock: decisions._merge asks track.busy with time.time()
+        core.save_json(track.session_dir(CARD) / "a.json", {"state": "working", "at": time.time(), "agent": "claude",
+                                                             "address": None, "ask": None, "gone": False})
+    sweep(NOW + 200)
+    assert decisions.unready(decisions.load(req["id"]), time.time() if works else NOW + 200) == {
+        "label": LABEL, "why": why, "stuck": stuck}
+    decisions.transition(req["id"], ("open",), "answered", answer={"action": "merge"})
+    decisions.execute(req["id"])
+    assert gh.merges == []  # the tap refuses what unready named
+
+
+@pytest.mark.parametrize("state", ["CLEAN", "HAS_HOOKS"])
+def test_a_merge_request_whose_tap_can_work_is_not_unready_and_the_tap_merges(gh, state):
+    gh.pr.update(mergeStateStatus=state)
+    sweep()
+    (req,) = builds()
+    assert decisions.unready(req, NOW) is None
+    decisions.transition(req["id"], ("open",), "answered", answer={"action": "merge"})
+    decisions.execute(req["id"])
+    assert len(gh.merges) == 1
+
+
+def test_a_sandboxed_merge_request_is_unready_only_on_a_merge_state_its_tap_refuses(gh):
+    req = {"id": "r1", "kind": "build", "run_card": CARD, "head": "h1", "actions": ["merge", "send-back"],
+           "choices": [["Merge PR #3", "Send it back"]], "run": {"kind": "adhoc", "base": "main"}}
+
+    def saved(**keys):
+        core.save_json(decisions.checks_path(req), {"head": "h1", "result": "x", "verdict": "wait", "failed": None,
+                                                    "waiting": False, **keys})
+
+    saved(state="UNSTABLE", verdict="no", failed="lint")  # its tap takes UNSTABLE: GitHub decides on checks
+    assert decisions.unready(req) is None
+    saved(state="CLEAN", waiting=True)
+    assert decisions.unready(req) is None
+    saved(state="DIRTY")
+    assert decisions.unready(req) == {"label": "Merge PR #3", "why": "it conflicts with main", "stuck": True}
+    saved(state="BLOCKED", waiting=True)
+    assert decisions.unready(req) == {"label": "Merge PR #3", "why": "its checks still run", "stuck": False}
+    assert decisions.unready({**req, "rule": {"state": "wait"}}) is None  # it merges by itself: the engine acts
+    saved(head="h0", state="DIRTY")  # a reading of another head says nothing
+    assert decisions.unready(req) is None
+    assert decisions.unready({**req, "actions": ["send-back"], "choices": [["Send it back"]]}) is None

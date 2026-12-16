@@ -562,6 +562,52 @@ def advised_by(req):
     return req.get("advised_by")
 
 
+STUCK_STATE = {"DIRTY": "it conflicts with {base}", "BEHIND": "it is behind {base}"}  # GitHub's merge states no wait clears
+
+
+def unready(req, now=None):
+    """Why a tap on the request's acting choice cannot work now, as {"label": that choice, "why": one line, "stuck":
+    True when nothing but a person or an agent changes it}, else None. Saved readings only: no call to GitHub. It names
+    what decisions._merge refuses (MERGEABLE; for a Full access run also the checks verdict and an agent at work), so a
+    surface draws that button disabled and inbox.answer refuses it with the same words."""
+    now = time.time() if now is None else now
+    actions = req.get("actions") or []
+    if req.get("kind") != "build" or "merge" not in actions or (req.get("rule") or {}).get("state") == "wait":
+        return None
+    label = ((req.get("choices") or [[]])[0] + [None] * len(actions))[actions.index("merge")]
+    run = req.get("run") or {}
+    own, base = run.get("kind") == "full-access", run.get("base") or req.get("base") or "its base branch"
+
+    def no(why, stuck):
+        return {"label": label, "why": why, "stuck": stuck}
+
+    if own:
+        from . import track  # lazy: track imports this module lazily too
+
+        if track.busy(req["run_card"], now):
+            return no("the agent works on it", False)
+    got = checks_file(req)
+    read = bool(req.get("head")) and got.get("head") == req.get("head") and bool(got.get("verdict"))
+    state = got.get("state") if read else None
+    if own and read and got.get("failed"):
+        return no(f"the check {got['failed']} did not pass", True)
+    if state in STUCK_STATE:
+        return no(STUCK_STATE[state].format(base=base), True)
+    if state == "BLOCKED":
+        return (no("its checks still run", False) if got.get("waiting")
+                else no("GitHub blocks the merge: a required check or review is missing", True))
+    if state not in (None, "UNKNOWN", "DRAFT", *MERGEABLE):
+        return no(f"GitHub's merge state is {state}", True)
+    if own and not read:
+        return no("its checks are not read yet", False)
+    if own and got["verdict"] == "wait" and got.get("waiting") is False and state != "UNKNOWN":
+        return no(f"GitHub's merge state is {state}", True)  # nothing runs and nothing failed (UNSTABLE): no wait clears it
+    if own and got["verdict"] != "green":
+        return no("its checks still run" if got["verdict"] == "wait" else got.get("result") or "its checks did not pass",
+                  got["verdict"] == "no")
+    return None
+
+
 # -- the one-time steps: facts that older records kept only in words become fields. Issue #585 deletes them: carry_facts,
 # old_request, old_move, old_reading, carry_facts_2, old_question, old_move_2, states.old_problem, pipeline.old_steps,
 # pipeline.old_findings and pipeline.OLD_BY_ORCH ------------------------------------------------------------------
@@ -1398,6 +1444,11 @@ def _merge(req, boot):
         stop(why, code=code)
         return
     if own:  # a Full access run merges only on passed checks
+        from . import track  # lazy: track imports this module lazily too
+
+        if track.busy(req["run_card"], time.time()):
+            stop("the agent works on it", refused=True)
+            return
         got = reading(req, pr)
         verdict = verdict_of(req)[0] if got else None
         if verdict != "green":
