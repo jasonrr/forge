@@ -26,6 +26,15 @@ report() {
   cwd="$(jq -r '.cwd // empty' <<<"$payload")"; [ -n "$cwd" ] || cwd="$PWD"
   gd="$(git -C "$cwd" rev-parse --absolute-git-dir 2>/dev/null)" || return 0
   common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
+  if [ "$gd" = "$common" ] && [ -n "${HC_TERMINAL_ID:-}" ] && [ -z "${MUSTER_RELAY:-}" ]; then
+    # A session that moved into a worktree with cd (pi, omp, Codex) keeps its first folder; its terminal's forge.track label names
+    # the worktree (multiplexers/herdr-app.md, Track). It counts only for a linked worktree of this repository.
+    # ponytail: one hc call for each event in a main checkout; cache it by terminal if that is ever slow
+    to="$(hc get "$HC_TERMINAL_ID" --json 2>/dev/null | jq -r '.labels["forge.track"] // empty' 2>/dev/null)"
+    [ -n "$to" ] && [ "$(git -C "$to" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$common" ] || return 0
+    cwd="$to"; gd="$(git -C "$cwd" rev-parse --absolute-git-dir 2>/dev/null)" || return 0
+    payload="$(jq -c --arg cwd "$cwd" '.cwd = $cwd' <<<"$payload")"
+  fi
   [ "$gd" != "$common" ] || return 0
   no="${TMPDIR:-/tmp}/forge-no-track-$(printf %s "$gd" | cksum | cut -d' ' -f1)"  # outside the repository: no opt-in, no write there
   if [ ! -f "$gd/muster-card.json" ]; then
