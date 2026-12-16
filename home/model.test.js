@@ -1490,3 +1490,14 @@ test("a request's unready is its engine object or null, and notNow says why", ()
   assert.equal(parse({}).unready, null);
   assert.equal(notNow(parse({ unready })), "Not now: its checks still run");
 });
+
+test("slimming retains a paused branch beyond both body caps", () => {
+  const issue = { title: "Paused: x", labels: [], body: "x".repeat(21000) + "\nBranch: `feat/x`" };
+  for (const list of [undefined, Array(101)]) {
+    const slim = slimIssue(issue, 0, list);
+    assert.equal(pausedBranch(slim), "feat/x");
+    assert.equal(pausedBranch(slimIssue(JSON.parse(JSON.stringify(slim)))), "feat/x");
+    assert.equal(pausedBranch(slimIssue({ ...issue, title: "Ordinary" }, 0, list)), null);
+    assert.equal(pausedBranch(slimIssue({ ...issue, body: issue.body.replace("feat/x", "--bad") }, 0, list)), null);
+  }
+});

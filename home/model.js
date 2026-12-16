@@ -599,7 +599,8 @@ export function takenIssues(ts) {
 export function pausedBranch(issue) {
   const paused = (issue?.labels ?? []).some((l) => l.name === "paused") || /^Paused:/.test(issue?.title ?? "");
   const m = paused ? /^Branch: `([^`\s]+)`/m.exec(issue?.body ?? "") : null;
-  return m && /^[A-Za-z0-9][A-Za-z0-9._\/-]*$/.test(m[1]) ? m[1] : null;
+  const branch = m?.[1] ?? (paused ? issue?.pausedBranch : null);
+  return branch && /^[A-Za-z0-9][A-Za-z0-9._\/-]*$/.test(branch) ? branch : null;
 }
 export function branchFor(issue, title) {
   const sb = pausedBranch(issue);
@@ -848,7 +849,7 @@ export function parseRepo(out) {
 export const BODY_CAP = 20000, BODY_LONG = 300, LONG_LIST = 100;
 export function slimIssue(i, _n, all) {
   const cap = (all?.length ?? 0) > LONG_LIST ? BODY_LONG : BODY_CAP;
-  return { number: i.number, title: i.title, url: i.url, createdAt: i.createdAt, labels: (i.labels ?? []).map((l) => ({ name: l.name })), author: i.author ? { login: i.author.login } : null, body: (i.body ?? "").slice(0, cap) };
+  return { pausedBranch: pausedBranch(i), number: i.number, title: i.title, url: i.url, createdAt: i.createdAt, labels: (i.labels ?? []).map((l) => ({ name: l.name })), author: i.author ? { login: i.author.login } : null, body: (i.body ?? "").slice(0, cap) };
 }
 
 // The open space for a checkout or worktree `path` on machine `on`, or null. A space's `folder` is only where its new terminals start:
