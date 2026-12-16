@@ -640,7 +640,8 @@ def given(warned, key, dry, make):
 
 
 def live(run_card):
-    """Whether the run goes on or waits for a person (states.standing): cleanup never offers it for removal."""
+    """Whether the run goes on or waits for a person (states.standing): cleanup never offers it for removal, and removes
+    its workspace only once it ended, or when it stands at stopped or finished-skipped (states.NEVER_GO_ON)."""
     return bool(run_card) and states.standing(run_card) in ("active", "blocked")
 
 
@@ -771,13 +772,13 @@ def step(target, state, dry):
     if gate:
         say(f"{name}: kept, {gate}")
         return False
-    # A merged pull request alone never removes the workspace of a run that goes on (#558). Stopped and skipped runs
-    # never go on: their merge removes them (states.MOVES, to gone by the cleanup pass's own rules).
-    if alive and (states.stored(run_card) or {}).get("name") not in ("stopped", "finished-skipped"):
-        say(f"{name}: kept, its run is live")
-        return False
     try:
         with run_card_lock(run_card) if run_card else contextlib.nullcontext():
+            # Read again under the lock: a merged pull request alone never removes the workspace of a run that goes on
+            # (#558). Stopped and skipped runs never go on: their merge removes them (states.NEVER_GO_ON).
+            if live(run_card) and (states.stored(run_card) or {}).get("name") not in states.NEVER_GO_ON:
+                say(f"{name}: kept, its run is live")
+                return False
             return remove(target, fingerprint, (now, since), new, dry)
     except launcher.LaunchFailure:
         say(f"{name}: kept, a launch or recover holds the run")

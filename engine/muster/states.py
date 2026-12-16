@@ -296,7 +296,8 @@ def fits(state, facts):
 
 
 ACTIVE = ("launching", "working", "deciding-merge")  # the run's own steps go on
-BLOCKED = ("launch-failed", "stopped", "finished-skipped")  # always blocked: they stand so even before the block is saved
+NEVER_GO_ON = ("stopped", "finished-skipped")  # blocked, but no move goes on from them: cleanup moves them to gone (#558)
+BLOCKED = ("launch-failed", *NEVER_GO_ON)  # always blocked: they stand so even before the block is saved
 
 
 def standing_of(name, blocked, step, revising):
