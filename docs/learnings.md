@@ -1219,6 +1219,12 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - muster: a release request listed only the commits GitHub's compare of the deploy branch gave → after a push by hand moved the branch past an asked change, the next request did not carry that change, so its own request stayed open beside it; `release.carries` now adds the waiting changes the branch already holds, as `begin_deploy` releases them with the move.
 
+## home-boundary-fixes (PR #707, 2026-12-16)
+
+- When a cleanup location affects the confirmation digest, show that location on the confirmation page → a changed target is visible before the person confirms again.
+- A GitHub repository name can be shared by multiple checkouts → key backlog requests and failures by machine and checkout even when their issue data shares a cache.
+- A worktree can switch branches without changing its path or document filename → carry the editor’s branch through submission and recovery, and compare it before saving.
+
 ## codex-ask-title (2026-12-16)
 
 - muster: Codex's `request_user_input_async` names a question's text `title`, and `request_user_input` names it `question` → `track.ask_of` read only `question`, so Home showed "The agent asks you a question" with no text; read a real rollout (`~/.codex/sessions`) for a tool's argument names, never the other tool's.
