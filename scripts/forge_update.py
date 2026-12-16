@@ -697,8 +697,9 @@ class PluginProblem(Exception):
 
 
 class Harness:
-    def __init__(self, m, executable, label, out, ancestry):
-        self.m, self.executable, self.label, self.out, self.ancestry = m, executable, label, out, ancestry
+    def __init__(self, m, executable, label, out, replacement):
+        self.m, self.executable, self.label, self.out = m, executable, label, out
+        self.replacement = replacement
 
     def report(self, state, detail=None):
         self.out(f"{state}: {self.label}" + (f" ({detail})" if detail else ""))
@@ -899,13 +900,46 @@ def native_checkout(m, path, branch, *, sidecar=None):
     return shas[0].lower()
 
 
-class ReplacementAncestry:
-    """Use local commits when conclusive, or fetch official history only into scratch."""
+def ref_map(text, separator):
+    refs = {}
+    for line in text.splitlines():
+        sha, _, name = line.partition(separator)
+        if not SHA.fullmatch(sha) or not name.startswith("refs/") or name in refs:
+            return None
+        refs[name] = sha.lower()
+    return refs
+
+
+class ReplacementProof:
+    """Check what native cache swaps discard; fetch needed history only into scratch."""
 
     def __init__(self, m, check, cleanup):
         self.m, self.check, self.cleanup = m, check, cleanup
         self.scratch = None
         self.fetched = set()
+        self.tags = None
+
+    def official_tags(self):
+        if self.tags is None:
+            status, text = self.m.run(["git", "ls-remote", "--refs", OFFICIAL_URL, "refs/tags/*"], cwd=Path("/"))
+            self.tags = {} if status else ref_map(text, "\t") or {}
+        return self.tags
+
+    def check_refs(self, path, branch, before, label, *, codex=False):
+        """Allow only the native branch layout and refs supplied by the clone."""
+        status, text = self.m.run(["git", "show-ref"], cwd=path)
+        refs = None if status else ref_map(text, " ")
+        if refs is None or refs.pop(f"refs/heads/{branch}", None) != before:
+            raise PluginProblem("manual", f"cannot verify Git refs in the {label}")
+        # Codex clones the default branch before checking out production.
+        if codex and MAIN_REF in refs and refs[MAIN_REF] == refs.get("refs/remotes/origin/main"):
+            del refs[MAIN_REF]
+        for name, sha in refs.items():
+            if name.startswith("refs/remotes/origin/"):
+                continue
+            if name.startswith("refs/tags/") and self.official_tags().get(name) == sha:
+                continue
+            raise PluginProblem("manual", f"replacing the {label} could erase local Git refs; preserve them first")
 
     def prove(self, path, branch, before, expected):
         if before == expected:
@@ -1050,12 +1084,14 @@ def codex_payload(home, snapshot, version):
         raise PluginProblem("manual", "installed payload differs from the verified snapshot" + CODEX_REINSTALL)
 
 
-def codex_replacement(home, snapshot, version):
+def codex_replacement(p, home, snapshot, version, before):
     cache = home / "plugins/cache/forge/forge" / version
     # Codex can swap the entire plugin root or prune old versions. No sibling
     # entry is safe to discard, regardless of the version currently published.
     if any(entry != cache for entry in cache.parent.iterdir()) or not same_payload(snapshot, cache, native_copy=True):
         raise PluginProblem("manual", "replacing the Codex cache could erase local data" + CODEX_REINSTALL)
+    p.replacement.check_refs(snapshot, "production", before, "Codex marketplace snapshot", codex=True)
+    p.replacement.check_refs(cache, "production", before, "Codex plugin cache", codex=True)
 
 
 def codex_package(p, refs, check, reread):
@@ -1070,15 +1106,15 @@ def codex_package(p, refs, check, reread):
     if before == expected:
         p.report("current", before[:12])
         return True
-    codex_replacement(home, snapshot, version)
-    proved = p.ancestry.prove(snapshot, "production", before, expected)
+    codex_replacement(p, home, snapshot, version, before)
+    proved = p.replacement.prove(snapshot, "production", before, expected)
     if check:
         note = "" if proved else "; ancestry requires a scratch fetch"
         p.report("available", f"{before[:12]} → {expected[:12]}{note}")
         return False
     if (codex_install(p, home) != found or codex_snapshot(p, home, source) != (snapshot, before)):
         raise PluginProblem("manual", "Codex installation changed during the ancestry check")
-    codex_replacement(home, snapshot, version)
+    codex_replacement(p, home, snapshot, version, before)
     p.run("plugin", "marketplace", "upgrade", "forge", write=True,
           help_text="; upgrade Codex if named marketplace upgrades are unsupported")
     found = codex_install(p, home)
@@ -1330,9 +1366,11 @@ def omp_package(p, refs, check, reread):
         p.report("current", before[:12])
         return True
     omp_replacement(root, path)
+    p.replacement.check_refs(path, "production", before, "omp plugin cache")
+    p.replacement.check_refs(catalog, "main", catalog_before, "omp marketplace cache")
     main = tip(refs, "main")
-    plugin_proved = p.ancestry.prove(path, "production", before, expected)
-    catalog_proved = p.ancestry.prove(catalog, "main", catalog_before, main)
+    plugin_proved = p.replacement.prove(path, "production", before, expected)
+    catalog_proved = p.replacement.prove(catalog, "main", catalog_before, main)
     if check:
         note = "" if plugin_proved and catalog_proved else "; ancestry requires a scratch fetch"
         p.report("available", f"{before[:12]} → {expected[:12]}{note}")
@@ -1342,10 +1380,12 @@ def omp_package(p, refs, check, reread):
         if omp_install(p, root) != path or native_checkout(m, path, "production") != before:
             raise PluginProblem("manual", "omp installation changed during the update check")
         omp_replacement(root, path)
+        p.replacement.check_refs(path, "production", before, "omp plugin cache")
 
     if omp_catalog(p, root) != (catalog, catalog_before):
         raise PluginProblem("manual", "omp marketplace checkout changed during the ancestry check")
     recheck_install()
+    p.replacement.check_refs(catalog, "main", catalog_before, "omp marketplace cache")
     p.run("plugin", "marketplace", "update", "forge", write=True)
     omp_catalog(p, root)
     recheck_install()
@@ -1372,10 +1412,10 @@ def plugins(m, refs, check, out):
     ok = True
     refreshers = {"claude": claude_package, "codex": codex_package, "pi": pi_package, "omp": omp_package}
     with contextlib.ExitStack() as cleanup:
-        ancestry = ReplacementAncestry(m, check, cleanup)
+        replacement = ReplacementProof(m, check, cleanup)
         for tool, label in AGENTS:
             executable = m.which(tool)
-            p = Harness(m, executable, label, out, ancestry)
+            p = Harness(m, executable, label, out, replacement)
             if not executable:
                 p.report("not installed", f"{tool} command not on PATH")
                 continue

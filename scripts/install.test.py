@@ -2085,6 +2085,12 @@ class HarnessScratch:
         self.git(self.home, "clone", "-qb", branch, str(self.remote), str(to))
         self.git(to, "remote", "set-url", "origin", "https://github.com/jasonrr/forge.git")
 
+    def unpublished_branch(self, repo, name="scratch-only"):
+        self.git(repo, "switch", "-qc", name)
+        sha = update_commit(repo, self.git, "unpublished")
+        self.git(repo, "switch", "-q", "-")
+        return sha
+
     def claude_plugin(self, sha, *, scope="user", enabled=False, payload=True):
         self.bins.add("claude")
         location = self.claude / "plugins/cache/forge/forge" / sha[:12]
@@ -2633,11 +2639,14 @@ def update_plugins_codex_accepts_native_payload_omissions_and_receipts():
     with harness_scratch(u) as m:
         m.prepare_codex_copy()
         old = m.add_codex()
+        m.git(m.remote, "tag", "-a", "-m", "official release", "release")
+        m.git(m.snapshot, "fetch", "-q", "--no-write-fetch-head", str(m.remote), "refs/tags/release:refs/tags/release")
+        m.git(m.snapshot, "branch", "main", "refs/remotes/origin/main")
         save_json(m.snapshot / ".codex-marketplace-install.json", {
             "source_type": "git", "source": u.OFFICIAL_URL, "ref_name": "production",
             "sparse_paths": [], "revision": old})
-        (m.cache / ".codex-marketplace-install.json").write_bytes(
-            (m.snapshot / ".codex-marketplace-install.json").read_bytes())
+        m.codex_payload()
+        assert m.git(m.cache, "rev-parse", "refs/heads/main", "refs/remotes/origin/main") == f"{old}\n{old}"
         assert not (m.cache / "engine/skills/coordinate/task").exists()
         new = m.codex_release()
 
@@ -2651,10 +2660,60 @@ def update_plugins_codex_accepts_native_payload_omissions_and_receipts():
             return 0, ""
 
         m.replies[CODEX_MARKET_UPGRADE] = upgrade
-        assert plugin_rows(u, m, {"production": new}, check=True)[0] is False and not m.network
+        ok, rows = plugin_rows(u, m, {"production": new}, check=True)
+        assert not ok and "available: Codex" in rows and m.network == ["ls-remote"], rows
         ok, rows = plugin_rows(u, m, {"production": new})
-        assert ok and "updated: Codex" in rows and m.network == ["fetch"], rows
+        assert ok and "updated: Codex" in rows and m.network == ["ls-remote", "ls-remote", "fetch"], rows
         assert (m.cache / "skills/entry").read_text() == "new"
+
+
+@toml_test
+def update_plugins_codex_preserves_copied_local_branch():
+    u = load_updater()
+    with harness_scratch(u) as m:
+        m.add_codex()
+        local = m.unpublished_branch(m.snapshot)
+        m.git(m.snapshot, "pack-refs", "--all")
+        m.codex_payload()
+        refs = {"production": m.codex_release()}
+
+        def replace():
+            shutil.rmtree(m.snapshot)
+            m.clone(m.snapshot, "production")
+            m.codex_payload()
+            return 0, ""
+
+        m.replies[CODEX_MARKET_UPGRADE] = replace
+        for check in (False, True):
+            ok, rows = plugin_rows(u, m, refs, check=check)
+            assert CODEX_MARKET_UPGRADE not in m.calls, rows
+            assert not ok and "manual: Codex" in rows and "Git refs" in rows, rows
+            for repo in (m.snapshot, m.cache):
+                assert m.git(repo, "rev-parse", "refs/heads/scratch-only") == local
+
+
+@toml_test
+def update_plugins_codex_rechecks_copied_refs_after_ancestry():
+    u = load_updater()
+    with harness_scratch(u) as m:
+        m.add_codex()
+        refs = {"production": m.codex_release()}
+        m.replies[CODEX_MARKET_UPGRADE] = (0, "")
+        run = m.run
+        local = []
+
+        def branch_after_fetch(argv, **kwargs):
+            result = run(argv, **kwargs)
+            if argv[:2] == ["git", "fetch"]:
+                local.append(m.unpublished_branch(m.snapshot, "main"))
+                m.codex_payload()
+            return result
+
+        m.run = branch_after_fetch
+        ok, rows = plugin_rows(u, m, refs)
+        assert not ok and "manual: Codex" in rows and "Git refs" in rows, rows
+        assert CODEX_MARKET_UPGRADE not in m.calls
+        assert [m.git(m.cache, "rev-parse", "refs/heads/main")] == local
 
 
 @toml_test
@@ -2743,6 +2802,79 @@ def update_plugins_omp_protects_catalog_and_checks_ancestry_in_scratch():
             assert not ok and "manual: omp" in rows and OMP_MARKET_UPDATE not in m.calls, (modified, rows)
             assert m.git(catalog, "rev-parse", "HEAD") == before and not (catalog / ".git/FETCH_HEAD").exists()
             assert m.git(m.omp_cache, "rev-parse", "HEAD") == old and not (m.omp_cache / ".git/FETCH_HEAD").exists()
+
+
+@toml_test
+def update_plugins_omp_preserves_local_refs_in_both_checkouts():
+    u = load_updater()
+    for location, ref in (("plugin", "refs/heads/scratch-only"), ("catalog", "refs/heads/scratch-only"),
+                          ("plugin", "refs/stash"), ("catalog", "refs/notes/commits"),
+                          ("plugin", "refs/tags/local-only"), ("catalog", "refs/remotes/other/main")):
+        with harness_scratch(u) as m:
+            old = m.add_omp()
+            catalog = m.omp_catalog.parent
+            repo = m.omp_cache if location == "plugin" else catalog
+            if ref.startswith("refs/heads/"):
+                saved = m.unpublished_branch(repo)
+            elif ref == "refs/stash":
+                (repo / "initial").write_text("mine")
+                m.git(repo, "stash", "push", "-qm", "local work")
+                saved = m.git(repo, "rev-parse", ref)
+            else:
+                m.git(repo, "update-ref", ref, old)
+                saved = old
+            new = update_commit(m.remote, m.git)
+            m.git(m.remote, "branch", "-f", "production", new)
+            refs = {"production": new, "main": new}
+
+            def replace(checkout, branch):
+                shutil.rmtree(checkout)
+                m.clone(checkout, branch)
+                if checkout == catalog:
+                    catalog_json = json.loads((catalog / ".claude-plugin/marketplace.json").read_bytes())
+                    m.omp_catalog.write_text(json.dumps(catalog_json, indent=2) + "\n")
+                return 0, ""
+
+            m.replies[OMP_MARKET_UPDATE] = lambda: replace(catalog, "main")
+            m.replies[OMP_PLUGIN_UPGRADE] = lambda: replace(m.omp_cache, "production")
+            for check in (False, True):
+                ok, rows = plugin_rows(u, m, refs, check=check)
+                assert OMP_MARKET_UPDATE not in m.calls and OMP_PLUGIN_UPGRADE not in m.calls, (location, ref, rows)
+                assert not ok and "manual: omp" in rows and "Git refs" in rows, (location, ref, rows)
+                assert m.git(repo, "rev-parse", ref) == saved
+
+
+@toml_test
+def update_plugins_omp_rechecks_catalog_and_plugin_refs_before_replacement():
+    u = load_updater()
+    for location in ("catalog", "plugin"):
+        with harness_scratch(u) as m:
+            m.add_omp()
+            catalog = m.omp_catalog.parent
+            new = update_commit(m.remote, m.git)
+            m.git(m.remote, "branch", "-f", "production", new)
+            repo = catalog if location == "catalog" else m.omp_cache
+            local = []
+            run = m.run
+
+            def branch_after_fetch(argv, **kwargs):
+                result = run(argv, **kwargs)
+                if location == "catalog" and argv[:2] == ["git", "fetch"] and argv[-1].endswith("refs/heads/main"):
+                    local.append(m.unpublished_branch(repo))
+                return result
+
+            def refresh():
+                if location == "plugin":
+                    local.append(m.unpublished_branch(repo))
+                return 0, ""
+
+            m.run = branch_after_fetch
+            m.replies[OMP_MARKET_UPDATE] = refresh
+            m.replies[OMP_PLUGIN_UPGRADE] = (0, "")
+            ok, rows = plugin_rows(u, m, {"production": new, "main": new})
+            assert not ok and "manual: omp" in rows and "Git refs" in rows, (location, rows)
+            assert OMP_PLUGIN_UPGRADE not in m.calls and (OMP_MARKET_UPDATE in m.calls) == (location == "plugin")
+            assert [m.git(repo, "rev-parse", "refs/heads/scratch-only")] == local
 
 
 @toml_test
