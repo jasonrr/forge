@@ -21,3 +21,7 @@ No wholesale rewrite: existing platform boundaries and engine facts suffice. No 
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 64ec421d — deviation: none — not fixed: none
