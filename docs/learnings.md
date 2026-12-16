@@ -1219,6 +1219,12 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - muster: a release request listed only the commits GitHub's compare of the deploy branch gave → after a push by hand moved the branch past an asked change, the next request did not carry that change, so its own request stayed open beside it; `release.carries` now adds the waiting changes the branch already holds, as `begin_deploy` releases them with the move.
 
+## harness-env-and-xdist-loadgroup (PR #708, 2026-12-16)
+
+- A test-harness machine whose `env()` falls back to the real `os.environ` → the operator's ambient selector (`PI_PACKAGE_DIR` here) reaches the code under test and fails pi's ownership check intermittently, reading as a stale checkout (#694); a harness's environment must be exactly its own overrides, never a merge with the machine's.
+- muster: a pytest-xdist worker's `setup_config` overwrites `config.option.dist` with `"no"`, and `workerinput`'s `mainargv` is the raw main command line → the `whole_module` fixture (`tests/conftest.py`) that parses `mainargv` for `--dist loadgroup` skips its check when the flag comes from `PYTEST_ADDOPTS` or the ini `addopts` (#676); the worker's reliable signal is `config.option.loadgroup`, which xdist sets from the worker's own parse of all three sources.
+- An integration step that wrote ran for every checkout state, because `main` calls `checkout_integrations` even when the update refused the checkout → a write that enables code must check the state that verified it, not only the link evidence beside it; `checkout_mods` now links only from `current`/`updated` (`pending` previews) (PR #708 review).
+- Ownership evidence recorded in a first pass can be repointed by the installer before the link is created → re-read it at the moment of the write; the re-read→link window is inherent without a shared lock, the same one `scripts/install-herdr-mod.sh` has between its `readlink` and `ln -s` (PR #708 review).
 ## home-boundary-fixes (PR #707, 2026-12-16)
 
 - When a cleanup location affects the confirmation digest, show that location on the confirmation page → a changed target is visible before the person confirms again.
