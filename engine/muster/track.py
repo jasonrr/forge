@@ -548,23 +548,38 @@ def end(card, reason):
 
 
 def gone(card, path, now):
-    """Mark one session file gone when its agent no longer answers; any error leaves it as it is."""
+    """Mark one session file gone when its agent no longer answers; any error leaves it as it is. A stopped session is
+    asked at each sweep and its mark follows the answer both ways."""
     from . import multiplexers  # lazy: multiplexers imports core only, but keeps the top of this module small
 
     with open(path.with_name(path.name + ".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         saved = json.loads(path.read_text())
-        address = saved.get("address")
-        if (saved.get("state") not in ("working", "asking") or saved.get("gone") or now - (saved.get("at") or 0) < QUIET
-                or not isinstance(address, dict)):
+        address, stopped, pid = saved.get("address"), saved.get("state") == "stopped", saved.get("pid")
+        own = isinstance(pid, int) and not isinstance(pid, bool)  # the agent's own process is known (hooks/track.sh)
+        if saved.get("state") not in ("working", "asking", "stopped") or not isinstance(address, dict):
+            return
+        # A working or asking agent can be between two events, so it is asked once, when it is quiet, and only a prompt
+        # takes its mark back (hooked). One that stopped sends no more events: it is asked at once, or a session the
+        # person ended reads "waits for your message" and takes a Reply that no agent gets (#662). And it is asked
+        # again at each sweep: a multiplexer that did not list a live agent for a moment (a pane that restarts) must
+        # not leave the run reading "the session ended" until the person types into it. The mark is taken back only
+        # for a session whose own process still runs: an agent in the pane can be a later one, and a Reply must never
+        # reach that one. A session with no known process keeps its mark, as a crashed one does.
+        if saved.get("gone") and not (stopped and own):
+            return
+        if not stopped and now - (saved.get("at") or 0) < QUIET:
             return
         try:
-            if multiplexers.get(address["multiplexer"]).agent(address["pane"]) is not None:
-                return
+            there = multiplexers.get(address["multiplexer"]).agent(address["pane"]) is not None
         except Exception as error:  # noqa: BLE001 - an adapter that cannot tell (orca) is "no change"
             runs.log(f"{card} session check: {error}")
             return
-        saved["gone"] = True
+        if stopped and own:
+            there = there and alive(pid, saved.get("started"))
+        if bool(saved.get("gone")) == (not there):
+            return
+        saved["gone"] = not there
         core.save_json(path, saved)
 
 

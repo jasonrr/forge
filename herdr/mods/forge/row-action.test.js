@@ -45,6 +45,7 @@ export const CASES = [
   C("a Full access run that takes a Reply", "flight", "run::t_rep:/r/forge", track({ path: "/w/rep", branch: "feat/rep", run: { card: "t_rep", state: "turn", reply: true } }), { ask: "reply", kind: "agent", label: "Start", web: post("run::t_rep:/r/forge", "Start", "feat/rep"), native: "Reply" }, { reply: "t_rep" }),
   C("a blocked run with nothing asked", "needs", "run::t_stuck:/r/forge", bare({ run: { card: "t_stuck", state: "ended", blocked: "the session ended" }, requests: [] }), { kind: "tab", label: "Open tab", archive: true }),
   C("a run whose launch failed", "needs", "run::t_fail:/r/forge", bare({ run: { card: "t_fail", state: "ended", runState: "launch-failed", actor: "human", blocked: "The coding agent did not start" }, requests: [] }), { kind: "tab", label: "Open tab", archive: true, retry: true }),
+  C("a Full access run whose session ended (#662)", "needs", "run::t_end:/r/forge", bare({ run: { card: "t_end", state: "ended-session", runState: "ended-session", actor: "human", kind: "full-access", reply: false }, requests: [] }), { kind: "tab", label: "Open tab", archive: true }),
 ];
 
 test("the walk, model.js: rowAction says what each kind of row offers", () => {

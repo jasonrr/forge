@@ -1105,6 +1105,12 @@ test("archivable: only a blocked run with nothing asked and no release pending; 
   assert.equal(archivable(r("ended", { release: { state: "merged" } })), false);
   assert.equal(archivable(r("ended", { release: { state: "live" } })), true);
   assert.equal(archivable(null), false);
+  // a Full access run whose agent's session ended (#662): no agent is left to take a Reply, so the person may end the run
+  const ended = { card: "t_fa", state: "ended-session", runState: "ended-session", kind: "full-access", blocked: null };
+  assert.equal(archivable(ended), true);
+  assert.equal(archivable(ended, [{ id: "r1" }]), false);
+  assert.equal(archivable({ ...ended, release: { state: "merged" } }), false);
+  for (const s of ["waiting", "working", "idle", "quiet", "asking", "ready"]) assert.equal(archivable({ ...ended, state: s, runState: s }), false, s); // an agent may still be there
 });
 
 test("retryable: only a run whose launch failed, with nothing asked; the argv names its id", () => {

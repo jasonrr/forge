@@ -1124,3 +1124,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A shell regex that pre-checks a value the server later parses (`--link` in install-home.sh vs `new URL` in linksOf) drifts from it → a value the regex lets through crash-loops a launchd agent; have the script run the server's own parser.
 - A page feature gated on "a row exists at load" (`[data-row]`) misses rows a live swap brings later → gate on a page marker (`<main data-home>`), not on content.
 - A new control that holds the live swap (`busy` in live.js) also needs the no-stream 60 s reload (`holdReload` in home.js) → the two holds are separate lists; change both.
+
+## ended-session-row (PR #664, 2026-12-15)
+
+- muster: a check that asks "is the agent gone" only for sessions in a busy state (`gone()` asked for `working` and `asking`) never sees an agent that stopped first and ended after → the run reads "waits for your message" and takes a Reply no agent gets; ask for every state in which the agent can end, and wait for quiet only where another event can still come.
+- An engine command that ends a run (`muster archive` on a Full access run) is no way out until a surface offers it → when a state has the human as its actor, check that Home gives that row a button that ends it.
+- muster: a mark set from one answer of the multiplexer (`gone`) that only an agent's event can take back sticks for an agent that sends no events (one that waits at its prompt) → when a check moves from "once, after quiet" to "at once", make it follow the answer both ways at each sweep.
+- muster: "an agent answers in the pane" is not "this session's agent answers": a later agent in the same pane took an ended session's mark back, and a Reply could reach it → a check that brings a session back must also see the session's own process (`alive(pid, started)`), and a session with no known process keeps its mark.
