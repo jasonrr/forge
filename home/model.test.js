@@ -1159,6 +1159,10 @@ test("draftArgs, draftStep, designStep", () => {
   assert.equal(draftStep({ plan: null, design: "d" }).label, "Plan");
   assert.deepEqual(designStep({ needed: { issue: 7 } }).task, { skill: "brainstorm", args: designArgs5(7) });
 });
+test("removeTask names why the worktree can go", () => {
+  assert.ok(removeTask({ merged: true, path: "/w/x", branch: "b" }).startsWith("This branch is merged."));
+  assert.ok(removeTask({ merged: false, path: "/w/x", branch: "b" }).startsWith("This branch has no commit of its own."));
+});
 test("nextStep: pr, focus, remove, agent", () => {
   assert.deepEqual(nextStep({ path: null, pr: { url: "u" } }), { kind: "pr", label: "Open PR", url: "u" });
   const t = (o) => ({ path: "/w", branch: "feat/x", agents: [], merged: false, pr: null, design: null, plan: null, ...o });
@@ -1531,6 +1535,6 @@ test("a worktree whose HEAD left the run's branch is still that run's track: one
   const other = tracks({ worktrees: wts("feat/other"), prs: [pr(5, "feat/x"), pr(7, "feat/other")], runs: [mine], requests: [], agents: [], ages: { [path]: 200 }, ahead: {}, now: 300000, root: "/r", nwo: "o/r" })[0];
   assert.equal(other.run?.card, "t_1"); assert.equal(other.pr.number, 5); // the other branch's own pull request does not take the run away
   const done = tracks({ worktrees: wts(null), prs: [], runs: [{ ...mine, state: "merged", runState: "merged", actor: "cleanup" }], requests: [], agents: [], ages: { [path]: 200 }, ahead: {}, now: 300000, root: "/r", nwo: "o/r" })[0];
-  assert.equal(done.merged, true); assert.match(removeTask(done), /HEAD is not on feat\/x: first run git -C "\/wt\/forge\/feat-x" rev-list HEAD --not --remotes --branches.*git branch -d feat\/x \(never -D\)/);
+  assert.equal(done.merged, true); assert.match(removeTask(done), /HEAD is not on feat\/x: first run git -C "\/wt\/forge\/feat-x" rev-list HEAD --not --remotes --branches.*git branch -d feat\/x \(never -D; if it refuses, say why and stop\)/);
   assert.doesNotMatch(removeTask({ path, branch: "feat/x", run: mine }), /HEAD is not on/);
 });

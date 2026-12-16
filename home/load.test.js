@@ -680,6 +680,15 @@ test("step: reads the engine, checks the row, its label and its branch, then sta
   await e.L.step(rowOf(merged, "done"), { ...e.o, label: "Remove worktree", branch: "feat/x", instead: async () => false }); assert.equal(openedBy(e).length, 1); // false: the agent does it
   e = engineOf([], [], onBranch("feat/x"), { openAgent: () => { throw new Error("no window"); } });
   assert.deepEqual(await e.L.step(rowOf(aTrack()), { ...e.o, label: "Start", branch: "feat/x" }), { done: { text: "The agent did not start: no window", bad: true } });
+  // an empty track: Remove worktree beside Start (#663)
+  const empty = aTrack({ ahead: 0, merged: false, pr: null, run: null, agents: [] });
+  e = engineOf([], [], onBranch("feat/x"));
+  assert.equal((await e.L.step(rowOf(empty), { ...e.o, label: "Remove worktree", branch: "feat/x" })).done.folder, "/r");
+  assert.match(openedBy(e)[0][1], /git worktree remove "\/w\/x"/);
+  e = engineOf([], [], onBranch("feat/x"));
+  await e.L.step(rowOf(empty), { ...e.o, label: "Start", branch: "feat/x" }); assert.equal(openedBy(e)[0][0], "/w/x");
+  e = engineOf([], [], onBranch("feat/x"));
+  assert.match((await e.L.step(rowOf(aTrack({ ahead: 1, merged: false, pr: null, run: null, agents: [] })), { ...e.o, label: "Remove worktree", branch: "feat/x" })).refused, /This row changed/); assert.deepEqual(openedBy(e), []);
 });
 
 // The human's request of 2026-12-13: a part that stays in a shared file says that it can move out, and when. Do not delete the comment; move it with the code.

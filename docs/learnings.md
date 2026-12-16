@@ -1144,10 +1144,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## muster: revising stands ended (2026-12-16)
 
-- `states.standing` reads a run that revises after a send-back (stored `revising`, or `asking` with a revision due) as `ended` → a check that keys only on `active`/`blocked` treats a working agent as finished; `cleanup.live` also reads the stored name (#559).
+- `states.standing` reads a run that revises after a send-back (stored `revising`, or `asking` with a revision due) as `ended` → a check that keys only on `active`/`blocked` treats a working agent as finished; `states.holds_worktree` is the one check that knows (#559).
 ## cleanup-live-run (2026-12-16)
 
 - muster: `cleanup.step` read `live()` only on the warning path, and `coding()` clears the warning when preserve() can keep the work → a live run whose pull request merged lost its workspace. A guard that must hold for every removal goes right before `remove()`, not inside one branch.
+- muster: cleanup asked "does this run still hold its worktree" in three places with three tests (cleanup.live, the removal guard, answered) → a stopped run's merged worktree that could not be backed up stayed for ever with no request (#674). One question gets one function in states (holds_worktree), and tests/test_cleanup_walk.py drives every stored state through it.
 ## track-moved-session (PR #668, 2026-12-16)
 
 - A pi, omp or Codex session moves into a worktree with `cd`, and its events go on naming its first folder (only Claude's `EnterWorktree` changes the `cwd` an event carries) → `hooks/track.sh` saw the main checkout and made no run, so Home drew the working agent with no engine status and the age of the branch's last commit; a rule that keys on a session's folder must also read the `forge.track` label.
@@ -1219,6 +1220,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - muster: a release request listed only the commits GitHub's compare of the deploy branch gave → after a push by hand moved the branch past an asked change, the next request did not carry that change, so its own request stayed open beside it; `release.carries` now adds the waiting changes the branch already holds, as `begin_deploy` releases them with the move.
 
+## one-rule-for-a-runs-worktree (PR #711, 2026-12-16)
+- muster: a plan said `progress.touch(card, "revision")` makes a revision due → it does not until `progress.touch(card, "launched")` came first (sendback.state compares the two). A plan that makes a revision due in a test names both touches.
+- Home: a comment said `git worktree remove` refuses "unsaved files" → it refuses only tracked edits and untracked files; ignored files (.env, build output) are deleted with the worktree. Say which kind when a rule leans on git refusing.
 ## merge-release-consistency (PR #706, 2026-12-16)
 
 - Check failure words also reach sandboxed run status, inbox and automatic merge rules → verify those consumers when the check sentence changes.

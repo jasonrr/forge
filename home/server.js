@@ -46,6 +46,8 @@ export function agentOf(row, step, agents) {
   const w = row.item?.run?.worktree;
   return w ? agents.find((a) => a.track === w || a.cwd === w) ?? null : null;
 }
+// The second button of an empty track (rowAction's remove), or null: drawn only while the row's own step is still a live post to /next (not "Started", not a link).
+export const removeAct = (a, o) => (o?.remove && a?.post === "/next" ? { label: o.remove.label, post: "/next", fields: { ...a.fields, step: o.remove.label } } : null);
 // A row's step on the page: null, a link, a post to /next, or "Started". What the row offers is model.js rowAction; this only maps it.
 // No multiplexer (up is false): no step. A row with open requests shows its Answer form, and no step.
 export function actOf(lane, row, { here, up, started = () => false, agents = null }) {
@@ -114,7 +116,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const a = actOf(lane, row, { here, up: A.up(), started, agents: A.agents(null) });
     const o = rowAction(lane, row, here), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
     const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, { ...a.fields, ...extra }, a.label, o.step?.kind === "remove" ? "nokey" : "", null, a.post === "/next" ? pick() : "");
-    return step + (o.retry ? post("/retry", f, RETRY.label) : "") + (o.archive ? post("/archive", f, "Archive") : "");
+    const r = removeAct(a, o), remove = r ? post(r.post, { ...r.fields, ...extra }, r.label, "nokey", null, pick()) : ""; // nokey: Enter never presses it (home.js); pick(): the same agent menu as the step's form
+    return step + remove + (o.retry ? post("/retry", f, RETRY.label) : "") + (o.archive ? post("/archive", f, "Archive") : "");
   };
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
   const trackOf = (here, path) => {

@@ -320,7 +320,7 @@ def standing(card):
     (its steps ended and its pull request stands), or None (no Sandboxed run with a stored state). A view of the stored
     state: nothing stores it. It answers what the old card's status answered (design
     docs/decisions/2026-12-12-one-run-record-no-cards.md, point 5)."""
-    from . import pipeline, progress, runs, sendback  # lazy: see told_path
+    from . import pipeline, runs  # lazy: see told_path
 
     try:
         run = runs.load(card)
@@ -333,8 +333,37 @@ def standing(card):
     state = run.get("state")
     name = state.get("name") if isinstance(state, dict) else None
     step = pipeline.load(card)["step"] if name == "merging" and pipeline.exists(card) else None
-    revising = name == "asking" and sendback.state(progress.mtimes(card)) is not None
+    revising = name == "asking" and in_revision(name, card)
     return standing_of(name, run.get("blocked"), step, revising)
+
+
+def in_revision(name, card):
+    """Whether the stored name is a run that revises after a send-back: "revising", or "asking" with a revision due.
+    The one copy of that rule: standing() and revising() read it."""
+    from . import progress, sendback  # lazy: see told_path
+
+    return name == "revising" or name == "asking" and sendback.state(progress.mtimes(card)) is not None
+
+
+def revising(card):
+    """Whether the run revises after a send-back. Its standing reads "ended" (its pull request stands), but its agent
+    still works (#559)."""
+    return bool(card) and in_revision(name_of(card), card)
+
+
+def holds_worktree(card):
+    """Whether the run still holds its worktree: its own steps go on, a person must act before it goes on, or it
+    revises. The one answer for cleanup: it neither removes such a worktree nor asks a person about it. A run at
+    stopped or finished-skipped (NEVER_GO_ON) stands blocked but never goes on, so it holds nothing (#558, #674).
+    False for no card, no Sandboxed run with a stored state, and a run that is gone."""
+    if not card:
+        return False
+    how = standing(card)
+    if how == "active":
+        return True
+    if how == "blocked":
+        return name_of(card) not in NEVER_GO_ON
+    return how == "ended" and revising(card)
 
 
 def block(card, why):

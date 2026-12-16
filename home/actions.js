@@ -127,7 +127,7 @@ export const engineActions = (A) => ({
     // the checks: true when it did it (for example, a removal dialog), false to let the agent start. done: as for pause; opened is null when
     // instead did it. script: the path of hooks/dev-loop.sh, for a step that names a model (openAgent).
     async step(find, { label, branch = "", agent = null, on = null, call, root = null, instead = null, script = null } = {}) {
-      const read = await this.loadMuster(on, call, true), at = find(), s = at ? rowAction(at.lane, at.row).step : null;
+      const read = await this.loadMuster(on, call, true), at = find(), a = at ? rowAction(at.lane, at.row) : null, s = a ? (a.remove && a.remove.label === label ? a.remove : a.step) : null;
       if (!s || !AGENT_STEPS.includes(s.kind)) return { refused: "That row has no step to start now." };
       if (s.label !== label) return { refused: `This row changed. It now shows “${s.label}”. Nothing ran.` };
       const it = at.row.item, folder = s.kind === "agent" ? s.path : root ?? it.root; // an agent step works in the track's worktree; the design start and the removal work from the main checkout
