@@ -1213,3 +1213,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## release-request-carries-hand-pushed (2026-12-16)
 
 - muster: a release request listed only the commits GitHub's compare of the deploy branch gave → after a push by hand moved the branch past an asked change, the next request did not carry that change, so its own request stayed open beside it; `release.carries` now adds the waiting changes the branch already holds, as `begin_deploy` releases them with the move.
+
+## codex-ask-title (2026-12-16)
+
+- muster: Codex's `request_user_input_async` names a question's text `title`, and `request_user_input` names it `question` → `track.ask_of` read only `question`, so Home showed "The agent asks you a question" with no text; read a real rollout (`~/.codex/sessions`) for a tool's argument names, never the other tool's.
