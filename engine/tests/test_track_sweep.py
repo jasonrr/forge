@@ -50,9 +50,9 @@ def saved_pr(card=CARD):
     return json.loads((runs.run_dir(card) / "pr.json").read_text())
 
 
-def session(name, state="working", age=1000, address=None, card=CARD, gone=False):
+def session(name, state="working", age=1000, address=None, card=CARD, gone=False, **more):
     core.save_json(track.session_dir(card) / f"{name}.json", {
-        "state": state, "at": NOW - age, "agent": "claude", "address": address, "ask": None, "gone": gone})
+        "state": state, "at": NOW - age, "agent": "claude", "address": address, "ask": None, "gone": gone, **more})
 
 
 def card_on_board(name="x"):
@@ -235,13 +235,31 @@ def test_a_stopped_session_whose_agent_is_gone_is_marked_at_once_and_reads_ended
 def test_a_stopped_session_marked_gone_is_taken_back_when_its_agent_answers_again(run, monkeypatch):
     """A multiplexer that did not list a live agent for one sweep (a pane that restarts) must not end the run's row for
     good: no event comes from an agent that waits at its prompt."""
-    session("a", "stopped", 5, ADDRESS)
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: True)
+    session("a", "stopped", 5, ADDRESS, pid=4242, started="then")
     sweep_with(monkeypatch, Mux(None))
     assert track.answer(runs.load(CARD), NOW)["state"] == "ended-session"
     sweep_with(monkeypatch, Mux({"agent": "claude"}))
     rec = runs.load(CARD)
     assert track.sessions(CARD)[0]["gone"] is False and track.answer(rec, NOW)["state"] == "waiting"
     assert track.reply_to(rec, NOW) is not None
+
+
+def test_a_later_agent_in_the_pane_never_takes_an_ended_session_back(run, monkeypatch):
+    """The pane answers, but with another agent: the session's own process is over, so the run still reads ended and
+    takes no Reply (a Reply would reach the later agent). The same holds for a session whose process is not known."""
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: False)
+    session("a", "stopped", 5, ADDRESS, pid=4242, started="then")
+    mux = Mux({"agent": "claude"})
+    sweep_with(monkeypatch, mux)  # the dead process alone marks it, whatever the pane holds
+    rec = runs.load(CARD)
+    assert track.sessions(CARD)[0]["gone"] is True and track.answer(rec, NOW)["state"] == "ended-session"
+    sweep_with(monkeypatch, mux)
+    assert track.sessions(CARD)[0]["gone"] is True and track.reply_to(rec, NOW) is None
+    session("a", "stopped", 5, ADDRESS, gone=True)  # no pid (Codex, an older file): the mark is one way
+    mux = Mux({"agent": "codex"})
+    sweep_with(monkeypatch, mux)
+    assert mux.calls == [] and track.sessions(CARD)[0]["gone"] is True and track.reply_to(rec, NOW) is None
 
 
 @pytest.mark.parametrize("state", ["working", "asking"])
