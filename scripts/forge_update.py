@@ -652,9 +652,10 @@ CODEX_TREES = (".codex-plugin", "skills", "hooks", "multiplexers", "show")
 CODEX_SNAPSHOT_METADATA = ".codex-marketplace-install.json"
 OMP_CACHE_PREFIX = "forge___forge___"
 OMP_PROFILE_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+# Recognize a selector key, not the full dotenv assignment syntax (Bun supports `:` too).
 OMP_DOTENV_SELECTOR = re.compile(
     rb"^\s*(?:export\s+)?(?:HOME|NODE_ENV|XDG_(?:DATA|CONFIG|STATE|CACHE)_HOME|"
-    rb"(?:PI|OMP)_(?:PROFILE|CONFIG_DIR|CODING_AGENT_DIR))\s*="
+    rb"(?:PI|OMP)_(?:PROFILE|CONFIG_DIR|CODING_AGENT_DIR))\b"
 )
 PI_SOURCE = "git:github.com/jasonrr/forge"
 PI_FORGE = re.compile(

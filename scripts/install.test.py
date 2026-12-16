@@ -2357,19 +2357,20 @@ def update_plugins_omp_refuses_inventory_when_dotenv_selects_a_data_root():
             save_json(registry, {"version": 1, "marketplaces": []})
             dotenv = m.home / location
             dotenv.parent.mkdir(parents=True, exist_ok=True)
-            dotenv.write_text(f'export XDG_DATA_HOME="{m.omp.parent}"\nPRIVATE_TOKEN=never-print-this\n')
 
             def migrate():
                 shutil.copyfile(registry, active / "marketplaces.json")
                 return 0, '{"marketplace":[]}'
 
             m.replies[OMP_PLUGIN_LIST] = migrate
-            for check in (True, False):
-                ok, rows = plugin_rows(u, m, {}, check=check)
-                assert not ok and "manual: omp" in rows and ".env" in rows, (location, rows)
-                assert "never-print-this" not in rows and not m.calls, rows
-                assert not (active / "marketplaces.json").exists(), location
-            dotenv.write_text("PRIVATE_TOKEN=never-print-this\n")
+            for selector in (f'export XDG_DATA_HOME="{m.omp.parent}"', f"XDG_DATA_HOME: {m.omp.parent}"):
+                dotenv.write_text(f"{selector}\nPRIVATE_TOKEN=never-print-this\n")
+                for check in (True, False):
+                    ok, rows = plugin_rows(u, m, {}, check=check)
+                    assert not ok and "manual: omp" in rows and ".env" in rows, (location, rows)
+                    assert "never-print-this" not in rows and not m.calls, rows
+                    assert not (active / "marketplaces.json").exists(), location
+            dotenv.write_text("# XDG_DATA_HOME example\nPRIVATE_TOKEN=never-print-this\n")
             m.replies[OMP_PLUGIN_LIST] = (0, '{"marketplace":[]}')
             ok, rows = plugin_rows(u, m, {}, check=True)
             assert ok and "not installed: omp" in rows and m.calls == [OMP_PLUGIN_LIST], rows
