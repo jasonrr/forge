@@ -359,6 +359,14 @@ def source_note(changed, paths):
     return "; source changed" if any(path.startswith(paths) for path in changed) else ""
 
 
+def mod_linked_here(m, mods, name):
+    """Whether the mod's link still points at this checkout, read fresh: the proof can go stale while the update runs."""
+    path = mods / name
+    target = m.readlink(path)
+    expected = resolved(m.root / MOD_PATHS[name][0])
+    return target is not None and expected is not None and resolved(path.absolute().parent / target) == expected
+
+
 def checkout_mods(m, check, state, changed, out):
     mods = Path(m.env("HERDR_APP_HOME") or m.home / ".config/herdr-app") / "mods"
     ok = True
@@ -367,8 +375,7 @@ def checkout_mods(m, check, state, changed, out):
         path = mods / name
         target = m.readlink(path)
         label = f"Herdr mod {name}"
-        expected = resolved(m.root / paths[0])
-        if target is not None and expected is not None and resolved(path.absolute().parent / target) == expected:
+        if mod_linked_here(m, mods, name):
             linked.append(name)
             out(f"{state}: {label} (linked to this checkout{source_note(changed, paths)}); reopen existing panes "
                 "if they still use old code")
@@ -382,10 +389,12 @@ def checkout_mods(m, check, state, changed, out):
     # this checkout: leave it and say how to link it.
     for name, paths, label in missing:
         source = m.root / paths[0]
-        if not linked or not m.exists(source / "main.js"):
+        if (state not in ("current", "updated", "pending") or not m.exists(source / "main.js")
+                or not any(mod_linked_here(m, mods, name) for name in linked)):
             out(f"not installed: {label} (run scripts/install-herdr-mod.sh from this checkout to link it)")
         elif check:
             out(f"{state}: {label} (not installed; a forge update would link it to this checkout)")
+        # The re-read-to-link window is inherent without a shared lock with install-herdr-mod.sh, which has the same window.
         elif m.link_exclusive(source, mods / name):
             out(f"{state}: {label} (was not installed; linked to this checkout)")
         else:

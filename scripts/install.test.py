@@ -1815,6 +1815,10 @@ def update_checkout_integrations_links_a_mod_missing_while_this_checkout_owns_th
         m.mods.mkdir(parents=True)
         (m.mods / "forge-show").symlink_to(m.root / "herdr/mods/forge-show")
         m.add_home()
+        for check in (False, True):
+            _, rows = integration_rows(u, m, check=check, state="blocked")
+            assert "not installed: Herdr mod forge-open (run scripts/install-herdr-mod.sh" in rows, rows
+            assert "would link" not in rows and not os.path.lexists(m.mods / "forge-open"), rows
         # --check says what the update would do, and changes nothing.
         ok, rows = integration_rows(u, m, check=True, state="updated")
         assert ok and ("updated: Herdr mod forge-open "
@@ -1835,6 +1839,54 @@ def update_checkout_integrations_links_a_mod_missing_while_this_checkout_owns_th
         _, rows = integration_rows(u, m, state="updated")
         assert "manual: Herdr mod forge-show (" in rows, rows
         assert "not installed: Herdr mod forge-open (run scripts/install-herdr-mod.sh" in rows, rows
+
+
+@test
+def update_mod_linked_here_reads_current_link():
+    u = load_updater()
+    with checkout_install(u) as m:
+        source = m.root / "herdr/mods/forge-show"
+        source.mkdir(parents=True)
+        m.mods.mkdir(parents=True)
+        link = m.mods / "forge-show"
+        link.symlink_to(source)
+        assert u.mod_linked_here(m, m.mods, "forge-show")
+        link.unlink()
+        foreign = m.home / "foreign"
+        foreign.mkdir()
+        link.symlink_to(foreign)
+        assert not u.mod_linked_here(m, m.mods, "forge-show")
+        link.unlink()
+        assert not u.mod_linked_here(m, m.mods, "forge-show")
+        link.symlink_to(m.home / "missing")
+        assert not u.mod_linked_here(m, m.mods, "forge-show")
+
+
+@test
+def update_checkout_mods_rechecks_ownership_before_linking():
+    u = load_updater()
+    with checkout_install(u) as m:
+        for name in ("forge-show", "forge-open"):
+            source = m.root / "herdr/mods" / name
+            source.mkdir(parents=True)
+            (source / "main.js").touch()
+        m.mods.mkdir(parents=True)
+        link = m.mods / "forge-show"
+        link.symlink_to(m.root / "herdr/mods/forge-show")
+        original = u.mod_linked_here
+        calls = []
+
+        def repoint(machine, mods, name):
+            calls.append(name)
+            if calls.count("forge-show") == 2:
+                link.unlink()
+                link.symlink_to(m.home / "elsewhere")
+            return original(machine, mods, name)
+
+        with patch.object(u, "mod_linked_here", side_effect=repoint):
+            _, rows = integration_rows(u, m, state="updated")
+        assert "not installed: Herdr mod forge-open (run scripts/install-herdr-mod.sh" in rows, rows
+        assert not os.path.lexists(m.mods / "forge-open")
 
 
 @test
