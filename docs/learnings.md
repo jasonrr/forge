@@ -1104,3 +1104,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## lfs-status-in-sandbox (2026-12-15)
 
 - A git command inside the wall on a repository with Git LFS files → for a file git must hash again, the LFS clean filter writes under the clone's `.git/lfs/tmp`, the wall refuses it and git exits 128 (radicalcandorai#723: the launch failed at role_prepare's untracked list). Turn the filter off for that command (`-c filter.lfs.process= -c filter.lfs.clean= -c filter.lfs.required=false`) when only the untracked lines are read.
+
+## forge-keys-web-home (PR #654, 2026-12-15)
+
+- A "this binding is ours" rule that matches on one field (a script path suffix) also takes the person's edits of that binding (another direction, another page) → match the whole action we write, letting only the fields that legitimately vary (checkout path, address) differ.
+- `printf '%02X' "'c"` on macOS /bin/bash 3.2 sign-extends a byte over 0x7F (`%FFFFFFFFFFFFFFC3`) → mask with `& 255`, and keep `LC_ALL=C` local to the function so an exec'd program keeps the person's locale.
