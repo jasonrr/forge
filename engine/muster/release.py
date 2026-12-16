@@ -357,11 +357,13 @@ def named(rec, commits):
 
 def carries(repo, rec, change):
     """What a release as of `change` carries, as entries. A branch that holds the commit already (a push by hand) leaves
-    GitHub no commit to list: then every change no release of muster's carried, up to it, so one request lists them all."""
+    GitHub no commit to list: then every change no release of muster's carried, up to it, so one request lists them all.
+    A push by hand that stopped before the commit leaves GitHub the commits after it: the waiting changes it passed come
+    first, since the move releases them too (begin_deploy) and their own request must close (roll_up)."""
     state, commits, _ = waiting(repo, rec["branch"], change["sha"])
-    if state in ("identical", "behind"):
-        commits = [{"sha": c["sha"], "title": c["title"]} for c in upto(rec, change)]
-    return named(rec, commits)
+    listed = set() if state in ("identical", "behind") else {c["sha"] for c in commits}
+    passed = [{"sha": c["sha"], "title": c["title"]} for c in upto(rec, change, listed) if c["sha"] not in listed]
+    return named(rec, passed + (commits if listed else []))
 
 
 def lines(entries):
