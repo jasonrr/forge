@@ -28,3 +28,4 @@ None.
 
 - T1 commit 94ecfde51e — deviation: suppress ancestry overrides, reject index entries that hide edits, disable clean filters during status, and recheck `main` after target validation — not fixed: none.
 - T2 commit f187a2ba23 — deviation: isolate `uv pip` from destination overrides and quarantine only identified uninstall debris on retry; refuse custom tool receipts — not fixed: none.
+- T3 commit 3b54d8edb7 — deviation: verify only Codex's exact native snapshot receipt, check ancestry and all replaceable cache data before native actions, and refuse omp registry migration (including dotenv-selected profiles). Native omp 19.7 can rewrite tracked Forge symlinks when materializing its cache; that cache is dirty and stays manual — not fixed: none.
