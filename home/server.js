@@ -127,7 +127,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const trackView = async (here, found, tab, { quiet, framed, edit = null, live = true }) => {
     const { lane, row } = found, it = { ...row.item }, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
     const relay = relayOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
-    if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab] } : null; // a CRLF file gets no form: a browser sends back \n
+    if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab], branch: it.branch } : null; // a CRLF file gets no form: a browser sends back \n
     const stepForm = actions(here, extra)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary", null, pick());
     const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live });
     if (!quiet) said = null;
@@ -323,11 +323,11 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const here = hereOf(form), found = trackOf(here, form.get("track"));
       const json = (req.headers.accept ?? "").includes("application/json");
       const answer = (value) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
-      if (!found) return json ? answer({ ok: false, said: "That track is gone (paused, merged or removed). Nothing was saved." }) : { status: 200, headers: { "content-type": "text/html; charset=utf-8" }, body: docRecoveryPage({ repo: form.get("repo") ?? "", track: form.get("track") ?? "", tab: form.get("tab") ?? "" }, { file: form.get("file") ?? "", text: (form.get("text") ?? "").replaceAll("\r\n", "\n"), base: (form.get("base") ?? "").replaceAll("\r\n", "\n") }) };
+      if (!found) return json ? answer({ ok: false, said: "That track is gone (paused, merged or removed). Nothing was saved." }) : { status: 200, headers: { "content-type": "text/html; charset=utf-8" }, body: docRecoveryPage({ repo: form.get("repo") ?? "", track: form.get("track") ?? "", tab: form.get("tab") ?? "" }, { file: form.get("file") ?? "", branch: form.get("branch") ?? "", text: (form.get("text") ?? "").replaceAll("\r\n", "\n"), base: (form.get("base") ?? "").replaceAll("\r\n", "\n") }) };
       const tab = form.get("tab"), text = (form.get("text") ?? "").replaceAll("\r\n", "\n"), base = (form.get("base") ?? "").replaceAll("\r\n", "\n"); // a browser sends a textarea's line ends as CRLF
-      const r = Buffer.byteLength(text) > 1048576 || Buffer.byteLength(base) > 1048576 ? { refused: "The document and its original version must each be at most 1 MiB. Nothing was saved." } : await core.saveDoc(found.row.item, tab, text, base, { on: null, file: form.get("file") ?? "" });
+      const r = !form.get("branch") || form.get("branch") !== found.row.item.branch ? { refused: "The branch changed or was not recorded. Nothing was saved. Copy your text and reopen the editor." } : Buffer.byteLength(text) > 1048576 || Buffer.byteLength(base) > 1048576 ? { refused: "The document and its original version must each be at most 1 MiB. Nothing was saved." } : await core.saveDoc(found.row.item, tab, text, base, { on: null, file: form.get("file") ?? "" });
       const problem = r.refused ?? (r.done?.bad ? r.done.text : null);
-      if (problem) { if (json) return answer({ ok: false, said: problem }); said = { text: problem, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, framed: false, edit: { text, base, file: form.get("file") ?? "" }, live: false }); } // no redirect: the text stays in the box
+      if (problem) { if (json) return answer({ ok: false, said: problem }); said = { text: problem, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, framed: false, edit: { text, base, file: form.get("file") ?? "", branch: form.get("branch") ?? "" }, live: false }); } // no redirect: the text stays in the box
       said = { text: r.done.text, bad: r.done.bad };
       core.force = true; try { await core.trackDetail(found.row.item, tab); } finally { core.force = false; }
       return json ? answer({ ok: true, location: home.headers.location, said: r.done.text }) : home;

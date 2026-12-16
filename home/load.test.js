@@ -775,3 +775,44 @@ test("backlog failures and throttling belong to each checkout and machine", asyn
   assert.deepEqual(L.homeLanes(b).errs, []);
   assert.deepEqual(L.homeLanes(a).errs, ["gh unavailable — the backlog may be stale"]);
 });
+
+test("saveDoc refuses when a run owns the worktree before writing", async () => {
+  const f = fake(), loader = createLoader(f.A);
+  loader.loadMuster = async () => true;
+  loader.homeModel = () => [{ items: [{ path: "/w/x", run: { state: "waiting" } }] }];
+  loader.moved = async () => null;
+  let wrote = false; f.A.writeText = async () => { wrote = true; };
+  const result = await loader.saveDoc({ path: "/w/x", branch: "feat/x", design: "d" }, "design", "new", "old");
+  assert.ok(result.refused);
+  assert.equal(wrote, false);
+});
+
+test("saveDoc checks again before merge publication and conflict agent", async () => {
+  for (const acquireAt of [2, 3]) {
+    const f = fake((cmd) => cmd === "git" ? { code: 1, stdout: "conflicts", stderr: "" } : ok(""));
+    const loader = createLoader(f.A); let checks = 0, targetWrites = 0, opened = 0;
+    loader.loadMuster = async () => { checks++; return true; };
+    loader.homeModel = () => [{ items: [{ path: "/w/x", run: checks >= acquireAt ? { state: "waiting" } : null }] }];
+    loader.moved = async () => null; loader.openAgent = async () => { opened++; };
+    f.A.scratch = async () => "/tmp";
+    f.A.readText = async () => "theirs";
+    f.A.writeText = async (path) => { if (path === "/w/x/d" && ++targetWrites === 1) throw Error("stale"); };
+    const result = await loader.saveDoc({ path: "/w/x", branch: "feat/x", design: "d" }, "design", "mine", "base");
+    if (acquireAt === 2) { assert.ok(result.refused); assert.equal(targetWrites, 1); }
+    else { assert.match(result.done.text, /Saved with conflict markers\. No agent started/); assert.equal(result.done.bad, true); assert.equal(targetWrites, 2); }
+    assert.equal(opened, 0);
+  }
+});
+
+test("saveDoc refuses an unread engine or moved branch before writing", async () => {
+  for (const unread of [true, false]) {
+    const f = fake(), loader = createLoader(f.A); let wrote = false;
+    loader.loadMuster = async () => !unread;
+    loader.homeModel = () => [{ items: [{ path: "/w/x" }] }];
+    loader.moved = async () => "branch moved";
+    f.A.writeText = async () => { wrote = true; };
+    const result = await loader.saveDoc({ path: "/w/x", branch: "feat/x", design: "d" }, "design", "mine", "base");
+    assert.match(result.refused, unread ? /could not be read/ : /branch moved/);
+    assert.equal(wrote, false);
+  }
+});

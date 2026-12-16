@@ -36,7 +36,8 @@ function setup(merge = { code: 0, stdout: "", stderr: "" }, start, extra = {}) {
     scratch: async () => "/tmp/s",
     ...extra,
   });
-  return { f, files, writes, loader: createLoader(f.A) };
+  const loader = createLoader(f.A); loader.homeModel = () => [{ items: [it] }]; loader.loadMuster = async () => true; loader.moved = async () => null;
+  return { f, files, writes, loader };
 }
 const rms = (f) => f.calls.filter((c) => c.cmd === "rm");
 
@@ -228,7 +229,8 @@ test("a later save uses submitted text as base and keeps a clean agent merge", a
           disk = text;
         },
       });
-      const loader = createLoader(f.A), base = "a\nkeep\n", submitted = "ab\nkeep\n", pending = "abc\nkeep\n";
+      const loader = createLoader(f.A); loader.homeModel = () => [{ items: [it] }]; loader.loadMuster = async () => true; loader.moved = async () => null;
+      const base = "a\nkeep\n", submitted = "ab\nkeep\n", pending = "abc\nkeep\n";
       assert.equal((await loader.saveDoc(it, "design", submitted, base)).done.bad, false);
       assert.equal((await loader.saveDoc(it, "design", pending, submitted)).done.bad, false);
       assert.equal(disk, agentEdit ? "abc\nkeep\nagent\n" : pending);
