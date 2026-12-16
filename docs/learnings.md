@@ -1234,3 +1234,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## codex-ask-title (2026-12-16)
 
 - muster: Codex's `request_user_input_async` names a question's text `title`, and `request_user_input` names it `question` → `track.ask_of` read only `question`, so Home showed "The agent asks you a question" with no text; read a real rollout (`~/.codex/sessions`) for a tool's argument names, never the other tool's.
+
+## home-detached-run-row (2026-12-16)
+
+- Web Home joined a run to its worktree by branch name only → when the agent ran `git checkout origin/main` in the worktree (detached HEAD), Home drew the run and the worktree as two rows; a run with `worktree_own` true is joined by worktree path first (`tracks` in `home/model.js`).
+- A rule that reads the commit time of a worktree's HEAD (`stale`, `over`) or names its branch (`removeTask`) is wrong once HEAD is not the run's branch → check each reader of `t.branch` and of the HEAD time when a track can carry a run from another branch.

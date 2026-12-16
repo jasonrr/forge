@@ -390,7 +390,8 @@ export function nextLabel(t) {
 // The args /forge:plan gets for a draft on main. mode: the Start dialog's pick, or null.
 export const draftArgs = (d, mode = null) => `${d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the build` : d.design}${mode ? ` --mode ${mode} --build-with full-access` : ""}`;
 // What an agent is told to do with a merged track's worktree.
-export const removeTask = (t) => `This branch is merged. Run: git worktree remove "${t.path}" (never --force; if it refuses, say why and stop), then git branch -d ${t.branch} (never -D). Then stop.`;
+// A track whose HEAD left its run's branch (tracks): the branch to delete is the run's, and commits that only HEAD holds must not go with the worktree.
+export const removeTask = (t) => { const b = t.run?.branch ?? t.branch; return `This branch is merged. ${b === t.branch ? "" : `The worktree's HEAD is not on ${b}: first run git -C "${t.path}" rev-list HEAD --not --remotes --branches, and if it prints any commit, say so and stop. `}Run: git worktree remove "${t.path}" (never --force; if it refuses, say why and stop), then git branch -d ${b} (never -D). Then stop.`; };
 export const OPEN_AGENT = "Open agent"; // the one word on a button that goes to an agent, in both Homes
 // A track's next step, as data: every surface draws its own button from it. blocked first, then working: the same pick as the row's chip and reason.
 export function nextStep(t) {
@@ -549,12 +550,15 @@ export function tracks(input) {
   const now = input.now ?? Date.now();
   const ts = input.worktrees.filter((w) => !w.main).map((w) => {
     const d = input.docs?.[w.path] ?? {};
-    const mine = (input.prs ?? []).filter((p) => p.headRefName === w.branch);
+    const own = (input.runs ?? []).filter((r) => r.worktreeOwn === true && r.worktree === w.path).sort((a, b) => b.at - a.at)[0]; // the engine says this worktree is the run's
+    const wb = own?.branch ?? w.branch; // the branch whose run and pull request this track shows: the owning run's when HEAD left it (an agent ran `git checkout origin/main`), else Home drew the run and the worktree as two rows
+    const mine = (input.prs ?? []).filter((p) => p.headRefName === wb);
     const at = input.ages?.[w.path] ?? 0; // HEAD's commit time
-    const stale = (p) => at > 0 && p.mergedAt && at > Date.parse(p.mergedAt) / 1000; // a merged PR older than this worktree's HEAD: an earlier track that reused the branch name. Equal: HEAD is the merge commit itself (pulled after a merge-commit merge) — still this PR. ponytail: commit time, not ancestry; a worktree that pulls main after its own merge reads as fresh
-    const disowned = (p) => { const rs = (input.runs ?? []).filter(covered), of = (r) => runPr(p, r, input.nwo) || (!r.pr && !!w.branch && !!runFor([r], { root: input.root, nwo: input.nwo }, w.branch)); return rs.some((r) => !claims(r) && of(r)) && !rs.some((r) => claims(r) && of(r)); }; // the merged pull request of a run that does not own this worktree: an earlier track that reused the branch name; a run that prints no pr is matched by its branch
-    const pr = w.branch ? mine.find((p) => p.state === "OPEN") ?? mine.find((p) => p.state === "MERGED" && !stale(p) && !disowned(p)) ?? null : null; // a paused track's closed draft PR is history, not state
-    const run = (() => { const r = w.branch ? runFor((input.runs ?? []).filter(claims), { root: input.root, nwo: input.nwo }, w.branch) : null; return r && !over(r, pr, at) && !(r.pr && pr && !(prNumber(r.pr) ? prNumber(r.pr) === String(pr.number) : r.pr === pr.url)) ? r : null; })(); // a finished run, or one of another PR, is an earlier track that reused the branch name
+    const left = !!own && own.branch !== w.branch; // HEAD left the run's branch: its commit time says nothing about that branch, so the two reused-name rules below do not read it
+    const stale = (p) => !left && at > 0 && p.mergedAt && at > Date.parse(p.mergedAt) / 1000; // a merged PR older than this worktree's HEAD: an earlier track that reused the branch name. Equal: HEAD is the merge commit itself (pulled after a merge-commit merge) — still this PR. ponytail: commit time, not ancestry; a worktree that pulls main after its own merge reads as fresh
+    const disowned = (p) => { const rs = (input.runs ?? []).filter(covered), of = (r) => runPr(p, r, input.nwo) || (!r.pr && !!wb && !!runFor([r], { root: input.root, nwo: input.nwo }, wb)); return rs.some((r) => !claims(r) && of(r)) && !rs.some((r) => claims(r) && of(r)); }; // the merged pull request of a run that does not own this worktree: an earlier track that reused the branch name; a run that prints no pr is matched by its branch
+    const pr = wb ? mine.find((p) => p.state === "OPEN") ?? mine.find((p) => p.state === "MERGED" && !stale(p) && !disowned(p)) ?? null : null; // a paused track's closed draft PR is history, not state
+    const run = (() => { const r = wb ? runFor((input.runs ?? []).filter(claims), { root: input.root, nwo: input.nwo }, wb) : null; return r && !over(r, pr, left ? 0 : at) && !(r.pr && pr && !(prNumber(r.pr) ? prNumber(r.pr) === String(pr.number) : r.pr === pr.url)) ? r : null; })(); // a finished run, or one of another PR, is an earlier track that reused the branch name
     const t = {
       path: w.path, branch: w.branch ?? "(detached)", slug: w.branch ? w.branch.replace(/^[^/]+\//, "") : w.path.split("/").filter(Boolean).pop(),
       design: d.design ?? null, plan: d.plan ?? null, pr,
