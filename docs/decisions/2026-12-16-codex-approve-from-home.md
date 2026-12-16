@@ -48,3 +48,4 @@ Followed: `docs/decisions/2026-12-09-full-access-engine-record.md`, `docs/decisi
 - T1 commit b5d312f3 — deviation: none — not fixed: none
 - T2 commit 16cbdca9 — deviation: test_status.py had a second key-order assertion ([-9] release → [-10]) the task did not name; changed the same way — not fixed: none
 - T3 commit 54587228 — deviation: none (review p3s left for review-branch: dialog-not-last-on-screen guard, --allow drops --message silently) — not fixed: none
+- T4 commit 09f751d9 — deviation: caption table hoisted to module-level CAPTIONS in main.js so approveBlock reuses Permission; load.test.js action lists gained approve — not fixed: none
