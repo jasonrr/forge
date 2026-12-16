@@ -35,6 +35,21 @@ UV_PIP_SELECTORS = {
     "UV_SYSTEM_PYTHON", "UV_TARGET", "UV_TOOL_BIN_DIR", "UV_TOOL_DIR", "UV_WORKING_DIR",
 }
 USAGE = "usage: forge update [--check]"
+NATIVE_GIT_ACTIONS = {
+    "claude": {tuple(CLAUDE_UPDATE[0][1:]), (*CLAUDE_UPDATE[1][1:], "--scope", "user")},
+    "codex": {("plugin", "marketplace", "upgrade", "forge")},
+    "omp": {("plugin", "marketplace", "update", "forge"), ("plugin", "upgrade", "forge@forge", "--scope=user")},
+}
+
+
+def git_environment(*, isolated=False):
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    # Legacy grafts also replace ancestry, independently of the replace refs.
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1",
+               GIT_GRAFT_FILE=os.devnull)
+    if isolated:
+        env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    return env
 
 
 class Machine(InstallMachine):
@@ -53,12 +68,16 @@ class Machine(InstallMachine):
     def run(self, argv, timeout=120, cwd=None):
         env = None
         if argv[0] == "git":
-            env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-            # Legacy grafts also replace ancestry, independently of the replace refs.
-            env.update(GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1",
-                       GIT_GRAFT_FILE=os.devnull)
-            if list(argv[1:3]) == ["ls-remote", "--refs"]:
-                env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+            env = git_environment(isolated=(
+                argv[1:3] in (["ls-remote", "--refs"], ["init", "--bare"])
+                or (argv[1:2] == ["fetch"] and "--no-write-fetch-head" in argv)))
+        elif tuple(argv[1:]) in NATIVE_GIT_ACTIONS.get(os.path.basename(argv[0]), ()):
+            # Keep the native user profile, but never let its Git child select a
+            # different repository, URL rewrite, transport, or global/system config.
+            env = git_environment(isolated=True)
+            env.update(GIT_ALLOW_PROTOCOL="https", GIT_CONFIG_COUNT="1",
+                       GIT_CONFIG_KEY_0="http.followRedirects", GIT_CONFIG_VALUE_0="false",
+                       GH_HOST="github.com")
         elif len(argv) > 1 and argv[1] == "pip" and os.path.basename(argv[0]) == "uv":
             # Tool discovery uses the user's namespace; pip must use the proved interpreter instead.
             env = {key: value for key, value in os.environ.items() if key not in UV_PIP_SELECTORS}
@@ -126,7 +145,7 @@ def guarded_git_status(git, *, ignored=False, known_untracked=None):
     status, text = git("config", "--null", "--name-only", "--get-regexp", r"^filter\..*\.(clean|process)$")
     if status not in (0, 1):
         return "unknown", f"git config exited {status}"
-    options = ["-c", "core.fsmonitor=false"]
+    options = ["-c", "core.fsmonitor=false", "-c", "core.filemode=true"]
     if status == 0:
         drivers = sorted({key[len("filter."):key.rfind(".")] for key in text.split("\0") if key})
         if any(not FILTER_NAME.fullmatch(driver) for driver in drivers):
@@ -631,9 +650,11 @@ REVISION_PREFIX = re.compile(r"[0-9a-fA-F]{7,40}")
 CACHE_SEGMENT = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._+-]{0,127}")
 CODEX_TREES = (".codex-plugin", "skills", "hooks", "multiplexers", "show")
 CODEX_SNAPSHOT_METADATA = ".codex-marketplace-install.json"
+OMP_CACHE_PREFIX = "forge___forge___"
+OMP_PROFILE_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 PI_SOURCE = "git:github.com/jasonrr/forge"
 PI_FORGE = re.compile(
-    r"(?:(?:git:|git\+)?(?:https?://|ssh://git@|git@)?github\.com[/:]|github:)"
+    r"\s*(?:(?:git:\s*|git\+)?(?:https?://|ssh://git@|git@)?github\.com[/:]|github:)"
     r"jasonrr/forge(?:\.git)?(?:$|[@#/?])", re.IGNORECASE)
 PI_INSTALL_SCRIPTS = {"preinstall", "install", "postinstall", "prepublish", "preprepare",
                       "prepare", "postprepare", "dependencies"}
@@ -647,8 +668,8 @@ class PluginProblem(Exception):
 
 
 class Harness:
-    def __init__(self, m, tool, label, out):
-        self.m, self.tool, self.label, self.out = m, tool, label, out
+    def __init__(self, m, tool, label, out, ancestry):
+        self.m, self.tool, self.label, self.out, self.ancestry = m, tool, label, out, ancestry
 
     def report(self, state, detail=None):
         self.out(f"{state}: {self.label}" + (f" ({detail})" if detail else ""))
@@ -727,6 +748,7 @@ def exact_catalog(path, *, codex=False):
     if (catalog.get("name") != "forge" or entry is None or entry.get("source") != source
             or (codex and len(entries) != 1)):
         raise PluginProblem("manual", "catalog does not select the official Forge production package")
+    return catalog
 
 
 def tip(refs, branch):
@@ -755,17 +777,40 @@ def claude_install(p, home):
     path = resolved(rec.get("installPath"))
     if path != home / "plugins/cache/forge/forge" / version or not path.is_dir():
         raise PluginProblem("manual", "cannot verify the user Forge cache")
-    return version.lower(), rec["enabled"]
+    for rel in (".claude-plugin/plugin.json", "hooks/claude-hooks.json", "hooks/session-start.sh", "skills/start/SKILL.md"):
+        item = path / rel
+        if resolved(item) != item or not item.is_file() or not item.stat().st_size:
+            raise PluginProblem("manual", "Claude Code cache is missing Forge payload; manually reinstall Forge")
+    manifest = json_file(path / ".claude-plugin/plugin.json")
+    if not isinstance(manifest, dict) or manifest.get("name") != "forge":
+        raise PluginProblem("manual", "Claude Code cache is missing the Forge plugin manifest")
+    return version.lower(), rec["enabled"], path
 
 
 def claude_catalog(p, home):
     market = one_record(record_list(p.inventory("plugin", "marketplace", "list", "--json")), "name", "forge")
     path = home / "plugins/marketplaces/forge"
+    manifest = path / ".claude-plugin/marketplace.json"
     if (not market or market.get("source") != "github" or market.get("repo") != FORGE_REPO
-            or resolved(market.get("installLocation")) != path
-            or resolved(path / ".claude-plugin") != path / ".claude-plugin"):
+            or resolved(market.get("installLocation")) != path or resolved(manifest) != manifest):
         raise PluginProblem("manual", "marketplace is not the official user Forge registration")
-    exact_catalog(path / ".claude-plugin/marketplace.json")
+    exact_catalog(manifest)
+    if has_path(path / ".git"):
+        # Claude can refresh through an existing clone. Its local origin and URL
+        # rewrites would still apply even without inherited Git or global config.
+        status, origin = p.m.run(["git", "config", "--local", "--get-all", "remote.origin.url"], cwd=path)
+        # The native GitHub marketplace normally records the official SSH URL.
+        if (status or origin.removesuffix("\n") not in OFFICIAL_ORIGINS
+                or p.m.run(["git", "remote", "get-url", "origin"], cwd=path) != (0, origin)):
+            raise PluginProblem("manual", "Claude Code marketplace Git origin redirects the official Forge source")
+
+
+def claude_cache_targets(cache, expected):
+    # Claude Code can reuse an existing directory based only on its revision name.
+    revisions = {entry.name.lower() for entry in cache.iterdir() if REVISION_PREFIX.fullmatch(entry.name)}
+    if any(expected.startswith(revision) for revision in revisions):
+        raise PluginProblem("manual", "a Claude Code cache already exists for the target revision; inspect it first")
+    return revisions
 
 
 def claude_package(p, refs, check, reread):
@@ -773,62 +818,116 @@ def claude_package(p, refs, check, reread):
     if not has_path(home / "plugins") or (found := claude_install(p, home)) is None:
         p.report("not installed")
         return True
-    before, enabled = found
+    before, enabled, path = found
     claude_catalog(p, home)
     expected = tip(refs, "production")
     if expected.startswith(before):
         p.report("current", before[:12])
         return True
+    claude_cache_targets(path.parent, expected)
     if check:
         p.report("available", f"{before[:12]} → {expected[:12]}")
         return False
     p.run(*CLAUDE_UPDATE[0][1:], write=True)
+    if claude_install(p, home) != found:
+        raise PluginProblem("manual", "Claude Code installation changed during the catalog refresh")
     claude_catalog(p, home)
+    previous_caches = claude_cache_targets(path.parent, expected)
     p.run(*CLAUDE_UPDATE[1][1:], "--scope", "user", write=True)
     found = claude_install(p, home)
     if found is None or found[1] != enabled:
         raise PluginProblem("unknown", "cannot verify the user install and unchanged enablement after update")
+    if found[0] != before and found[0] in previous_caches:
+        raise PluginProblem("unknown", "Claude Code reused a pre-existing cache; manually verify the Forge payload")
     verify_production(found[0], before, expected, reread)
     p.report("updated", f"{found[0][:12]}; run /reload-plugins or restart Claude Code")
     return True
 
 
-def production_checkout(m, path, *, codex_source=None):
-    """Only use a primary, clean Forge production checkout as cache proof."""
+def native_checkout(m, path, branch, *, sidecar=None):
+    """Verify a primary, clean official checkout before a native cache swap."""
     def git(*args):
         return m.run(["git", *args], cwd=path)
 
+    gitdir = path / ".git"
     status, text = git("rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir", "--show-toplevel")
-    fields = text.splitlines()
-    if status or fields != [str(path / ".git"), str(path / ".git"), str(path)]:
+    if (status or text.splitlines() != [str(gitdir), str(gitdir), str(path)]
+            or resolved(gitdir) != gitdir or not gitdir.is_dir()):
         raise PluginProblem("manual", "cache is not an independent Git checkout")
     status, text = git("config", "--local", "--get-all", "remote.origin.url")
-    if status or text.removesuffix("\n") not in OFFICIAL_ORIGINS:
-        raise PluginProblem("manual", "cache origin is not the official Forge repository")
-    if git("symbolic-ref", "-q", "HEAD") != (0, PRODUCTION_REF + "\n"):
-        raise PluginProblem("manual", "cache is not on production")
-    status, text = git("rev-parse", "HEAD", PRODUCTION_REF)
+    if status or text.removesuffix("\n") != OFFICIAL_URL:
+        raise PluginProblem("manual", "cache origin is not the official Forge HTTPS repository")
+    ref = f"refs/heads/{branch}"
+    if git("symbolic-ref", "-q", "HEAD") != (0, ref + "\n"):
+        raise PluginProblem("manual", f"cache is not on {branch}")
+    status, text = git("rev-parse", "HEAD", ref)
     shas = text.splitlines()
     if status or len(shas) != 2 or shas[0] != shas[1] or not SHA.fullmatch(shas[0]):
-        raise PluginProblem("unknown", "cannot verify the cache production HEAD")
-    sha = shas[0].lower()
-    sidecar = None
-    if codex_source is not None and has_path(metadata := path / CODEX_SNAPSHOT_METADATA):
-        # Codex writes this receipt on named upgrade, beside (not into) the catalog payload.
-        expected = {"source_type": "git", "source": codex_source, "ref_name": "production",
-                    "sparse_paths": [], "revision": sha}
-        if not stat.S_ISREG(metadata.lstat().st_mode) or json_file(metadata) != expected:
-            raise PluginProblem("manual", "Codex snapshot metadata does not match the user registration and Git HEAD")
-        sidecar = CODEX_SNAPSHOT_METADATA
+        raise PluginProblem("unknown", f"cannot verify the cache {branch} HEAD")
     problem = guarded_git_status(git, ignored=True, known_untracked=sidecar)
     if problem:
         raise PluginProblem(*problem)
-    return sha
+    return shas[0].lower()
+
+
+class ReplacementAncestry:
+    """Use local commits when conclusive, or fetch official history only into scratch."""
+
+    def __init__(self, m, check, cleanup):
+        self.m, self.check, self.cleanup = m, check, cleanup
+        self.scratch = None
+        self.fetched = set()
+
+    def prove(self, path, branch, before, expected):
+        if before == expected:
+            return True
+
+        def git(repo, *args):
+            return self.m.run(["git", *args], timeout=60, cwd=repo)
+
+        def ancestor_status(repo):
+            return git(repo, "merge-base", "--is-ancestor", before, expected)[0]
+
+        def divergent():
+            return PluginProblem("manual", f"cache {branch} HEAD is ahead of or diverges from official Forge")
+
+        if (git(path, "cat-file", "-t", expected) == (0, "commit\n")
+                and git(path, "rev-parse", "--is-shallow-repository") == (0, "false\n")):
+            status = ancestor_status(path)
+            if status == 0:
+                return True
+            if status == 1:
+                raise divergent()
+        if self.check:
+            return False
+        if self.scratch is None:
+            scratch = Path(self.cleanup.enter_context(tempfile.TemporaryDirectory(prefix="forge-ancestry-")))
+            if git(scratch, "init", "--bare", "--template=", "--quiet")[0]:
+                raise PluginProblem("unknown", "cannot prepare scratch Git ancestry proof")
+            self.scratch = scratch
+        ref = f"refs/heads/{branch}"
+        key = (branch, expected)
+        if key not in self.fetched:
+            status, _ = git(self.scratch, "fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
+                            "--no-auto-maintenance", "--filter=blob:none", OFFICIAL_URL, f"+{ref}:{ref}")
+            if status:
+                raise PluginProblem("unknown", f"scratch fetch of official {branch} exited {status}")
+            if git(self.scratch, "rev-parse", "--verify", ref + "^{commit}") != (0, expected + "\n"):
+                raise PluginProblem("unknown", f"official {branch} moved; run forge update again")
+            self.fetched.add(key)
+        if git(self.scratch, "cat-file", "-e", before)[0] == 1:
+            raise PluginProblem("manual", f"cache {branch} HEAD is not in official Forge history")
+        status = ancestor_status(self.scratch)
+        if status == 1:
+            raise divergent()
+        if status:
+            raise PluginProblem("unknown", f"cannot verify cache {branch} ancestry")
+        return True
 
 
 def codex_git_source(source):
     return (isinstance(source, dict) and source.get("sourceType") == "git"
-            and isinstance(source.get("source"), str) and source["source"] in OFFICIAL_ORIGINS)
+            and source.get("source") == OFFICIAL_URL)
 
 
 def cache_segment(value):
@@ -873,24 +972,35 @@ def codex_snapshot(p, home, source):
     if (not market or resolved(market.get("root")) != path or not codex_git_source(market.get("marketplaceSource"))
             or market["marketplaceSource"]["source"] != source):
         raise PluginProblem("manual", "active marketplace is not the user Forge snapshot")
-    sha = production_checkout(p.m, path, codex_source=source)
+    metadata = path / CODEX_SNAPSHOT_METADATA
+    sidecar = metadata.name if has_path(metadata) else None
+    sha = native_checkout(p.m, path, "production", sidecar=sidecar)
+    if sidecar:
+        expected = {"source_type": "git", "source": source, "ref_name": "production",
+                    "sparse_paths": [], "revision": sha}
+        if not stat.S_ISREG(metadata.lstat().st_mode) or json_file(metadata) != expected:
+            raise PluginProblem("manual", "Codex snapshot metadata does not match the user registration and Git HEAD")
     exact_catalog(path / ".agents/plugins/marketplace.json", codex=True)
     return path, sha
 
 
-def same_payload(left, right):
-    """Compare directory entries (including removed ones), link targets, and file bytes."""
+def same_payload(left, right, *, native_copy=False):
+    """Compare bytes, executable mode and entries; Codex's copy skips source symlinks."""
     try:
-        a, b = left.lstat(), right.lstat()
+        a = left.lstat()
     except FileNotFoundError:
         return False
+    try:
+        b = right.lstat()
+    except FileNotFoundError:
+        return native_copy and stat.S_ISLNK(a.st_mode)
     kind = stat.S_IFMT(a.st_mode)
     if kind != stat.S_IFMT(b.st_mode):
         return False
     if kind == stat.S_IFDIR:
         names = {path.name for path in left.iterdir()}
-        return names == {path.name for path in right.iterdir()} and all(
-            same_payload(left / name, right / name) for name in names)
+        return (all(path.name in names for path in right.iterdir())
+                and all(same_payload(left / name, right / name, native_copy=native_copy) for name in names))
     if kind == stat.S_IFLNK:
         return left.readlink() == right.readlink()
     if kind != stat.S_IFREG or a.st_size != b.st_size or (a.st_mode ^ b.st_mode) & 0o111:
@@ -911,6 +1021,14 @@ def codex_payload(home, snapshot, version):
         raise PluginProblem("manual", "installed payload differs from the verified snapshot" + CODEX_REINSTALL)
 
 
+def codex_replacement(home, snapshot, version):
+    cache = home / "plugins/cache/forge/forge" / version
+    # Codex can swap the entire plugin root or prune old versions. No sibling
+    # entry is safe to discard, regardless of the version currently published.
+    if any(entry != cache for entry in cache.parent.iterdir()) or not same_payload(snapshot, cache, native_copy=True):
+        raise PluginProblem("manual", "replacing the Codex cache could erase local data" + CODEX_REINSTALL)
+
+
 def codex_package(p, refs, check, reread):
     home = p.profile("CODEX_HOME", ".codex")
     if not has_path(home) or (found := codex_install(p, home)) is None:
@@ -923,9 +1041,15 @@ def codex_package(p, refs, check, reread):
     if before == expected:
         p.report("current", before[:12])
         return True
+    codex_replacement(home, snapshot, version)
+    proved = p.ancestry.prove(snapshot, "production", before, expected)
     if check:
-        p.report("available", f"{before[:12]} → {expected[:12]}")
+        note = "" if proved else "; ancestry requires a scratch fetch"
+        p.report("available", f"{before[:12]} → {expected[:12]}{note}")
         return False
+    if (codex_install(p, home) != found or codex_snapshot(p, home, source) != (snapshot, before)):
+        raise PluginProblem("manual", "Codex installation changed during the ancestry check")
+    codex_replacement(home, snapshot, version)
     p.run("plugin", "marketplace", "upgrade", "forge", write=True,
           help_text="; upgrade Codex if named marketplace upgrades are unsupported")
     found = codex_install(p, home)
@@ -940,21 +1064,25 @@ def codex_package(p, refs, check, reread):
 
 def pi_install_path(text):
     """Read pi's user package list, which can show configured sources without a path."""
-    user, found, selected = False, [], False
+    scope, rows, selected = None, [], None
     for line in text.splitlines():
         if line and not line.startswith(" "):
-            user = line == "User packages:"
-            selected = False
-        elif user and line.startswith("  ") and not line.startswith("   "):
-            source = line[2:].removesuffix(" (filtered)")
-            selected = bool(PI_FORGE.match(source))
-            if selected:
-                found.append((source, []))
+            scope = line if line in ("User packages:", "Project packages:") else None
+            selected = None
+        elif scope and line.startswith("  ") and not line.startswith("   "):
+            selected = (scope, line[2:].removesuffix(" (filtered)"), [])
+            rows.append(selected)
         elif selected and line.startswith("    "):
-            found[-1][1].append(line[4:])
-    if len(found) != 1 or found[0][0] != PI_SOURCE or len(found[0][1]) > 1:
+            selected[2].append(line[4:])
+    found = [row for row in rows if row[0] == "User packages:" and PI_FORGE.match(row[1])]
+    if len(found) != 1 or found[0][1] != PI_SOURCE or len(found[0][2]) > 1:
         raise PluginProblem("manual", "cannot verify one unpinned Forge entry in pi's user inventory")
-    return next(iter(found[0][1]), None)
+    path = next(iter(found[0][2]), None)
+    if (checkout := resolved(path)) is not None and any(
+        resolved(other) == checkout for row in rows if row is not found[0] for other in row[2]
+    ):
+        raise PluginProblem("manual", "another pi entry uses the Forge checkout")
+    return path
 
 
 def pi_package(p, refs, check, _reread):
@@ -1000,8 +1128,9 @@ def pi_package(p, refs, check, _reread):
                 or any(package.get(field) not in (None, {}) for field in ("dependencies", "optionalDependencies"))):
             raise PluginProblem("manual", f"target needs package-manager work; check the checkout, then run "
                                 f"pi update {PI_SOURCE} --no-approve")
-        if settings.read_bytes() != original:
-            raise PluginProblem("manual", "user package settings changed during the check")
+        if (settings.read_bytes() != original
+                or resolved(pi_install_path(p.run("list", "--no-approve"))) != path):
+            raise PluginProblem("manual", "user package settings or inventory changed during the check")
         return True
 
     expected = tip(refs, "main")
@@ -1016,7 +1145,56 @@ def pi_package(p, refs, check, _reread):
     return True
 
 
-def omp_install(p):
+def omp_profile_name(value):
+    value = (value or "").strip()
+    if value in ("", "default"):
+        return None
+    if not OMP_PROFILE_NAME.fullmatch(value) or value.endswith("."):
+        raise PluginProblem("manual", "cannot identify the active omp profile")
+    return value
+
+
+def omp_user_root(p):
+    """Resolve omp 19.7's data root before any CLI call that could adopt a registry."""
+    m = p.m
+    config = m.home / (m.env("PI_CONFIG_DIR") or ".omp").lstrip("/")
+    config = Path(os.path.normpath(config))
+    omp_profile, pi_profile = m.env("OMP_PROFILE"), m.env("PI_PROFILE")
+    profile = omp_profile_name(pi_profile if omp_profile is None else omp_profile)
+    agent = m.env("PI_CODING_AGENT_DIR")
+    xdg = m.env("XDG_DATA_HOME")
+    legacy = config
+    if profile:
+        legacy = config / "profiles" / profile
+    elif agent:
+        # An inherited agent directory derived from a bypassed PI_PROFILE is
+        # not a custom default-profile override in omp.
+        try:
+            inherited = omp_profile_name(pi_profile)
+        except PluginProblem:
+            inherited = None
+        derived = inherited is not None and Path(agent) == config / "profiles" / inherited / "agent"
+        if not derived and Path(os.path.normpath(Path("/") / agent)) != config / "agent":
+            xdg = None
+    active = legacy
+    if xdg:
+        initialized = Path(os.path.normpath(Path("/") / xdg / "omp"))
+        if profile:
+            initialized = initialized / "profiles" / profile
+        if initialized.exists():
+            active = initialized
+    legacy_registry = legacy / "marketplaces.json"
+    if active != legacy and legacy_registry.exists() and not (active / "marketplaces.json").exists():
+        raise PluginProblem("manual", "omp would migrate the legacy marketplace registry; migrate it in omp first")
+    active = resolved(active)
+    if active is None or resolved(active / "plugins") != active / "plugins":
+        raise PluginProblem("manual", "cannot identify a regular omp plugin data root")
+    return active / "plugins"
+
+
+def omp_install(p, root):
+    if omp_user_root(p) != root:
+        raise PluginProblem("manual", "omp's active plugin profile changed")
     entries = record_list(p.inventory("plugin", "list", "--json"), "marketplace")
     rec = one_record(entries, "id", FORGE_ID)
     if rec is None:
@@ -1027,60 +1205,106 @@ def omp_install(p):
     version, raw = installs[0].get("version"), installs[0].get("installPath")
     if not cache_segment(version) or not isinstance(raw, str):
         raise PluginProblem("manual", "cannot identify omp's user plugin cache")
-    install = Path(raw)
-    path = resolved(install)
-    if len(install.parents) < 3 or (root := resolved(install.parents[2])) is None or root.name != "plugins":
+    path = resolved(raw)
+    if path != root / "cache/plugins" / (OMP_CACHE_PREFIX + version):
         raise PluginProblem("manual", "cache is not in omp's user plugin layout")
-    if path != root / "cache/plugins" / f"forge___forge___{version}":
-        raise PluginProblem("manual", "cache is not in omp's user plugin layout")
-    return root, path
+    return path
 
 
 def omp_catalog(p, root):
+    if omp_user_root(p) != root:
+        raise PluginProblem("manual", "omp's active plugin profile changed")
     text = p.run("plugin", "marketplace", "list")
     found = [fields for line in text.splitlines() if (fields := line.split()) and fields[0].casefold() == "forge"]
-    registry = json_file(root.parent / "marketplaces.json")
+    registry_path = root.parent / "marketplaces.json"
+    registry = json_file(registry_path)
     if (found != [["forge", FORGE_REPO]] or not isinstance(registry, dict)
-            or type(registry.get("version")) is not int or registry["version"] != 1):
+            or type(registry.get("version")) is not int or registry["version"] != 1
+            or resolved(registry_path) != registry_path):
         raise PluginProblem("manual", "unsupported or foreign omp marketplace registration")
     market = one_record(record_list(registry, "marketplaces"), "name", "forge")
-    path = root / "cache/marketplaces/forge/marketplace.json"
+    repo = root / "cache/marketplaces/forge"
+    path = repo / "marketplace.json"
     if (not market or market.get("sourceType") != "github" or market.get("sourceUri") != FORGE_REPO
-            or resolved(market.get("catalogPath")) != path):
+            or resolved(market.get("catalogPath")) != path or resolved(path) != path):
         raise PluginProblem("manual", "registry does not select the official Forge marketplace")
-    exact_catalog(path)
+    source = repo / ".omp-plugin/marketplace.json"
+    if not has_path(source):
+        source = repo / ".claude-plugin/marketplace.json"
+    if resolved(source) != source:
+        raise PluginProblem("manual", "cannot verify the source of omp's marketplace JSON")
+    catalog = exact_catalog(source)
+    # omp writes JSON.stringify(catalog, null, 2) plus a newline in its checkout.
+    # No altered, symlinked, or unrelated data qualifies for this exemption.
+    if (not has_path(path) or not stat.S_ISREG(path.lstat().st_mode)
+            or path.read_bytes() != (json.dumps(catalog, indent=2, ensure_ascii=False) + "\n").encode()):
+        raise PluginProblem("manual", "omp's generated marketplace JSON differs from its checkout")
+    return repo, native_checkout(p.m, repo, "main", sidecar=path.name)
+
+
+def omp_replacement(root, path):
+    """The native version can change again between our lookup and its clone."""
+    if any(entry != path and entry.name.casefold().startswith(OMP_CACHE_PREFIX) for entry in path.parent.iterdir()):
+        raise PluginProblem("manual", "another Forge cache destination already exists")
+    index_path = root / "project_registries.json"
+    if not has_path(index_path):
+        return
+    index = json_file(index_path)
+    if (not isinstance(index, dict) or type(index.get("version")) is not int or index["version"] != 1
+            or not isinstance(index.get("registries"), list)):
+        raise PluginProblem("manual", "cannot verify omp's project registry index")
+    for name in index["registries"]:
+        registry_path = resolved(name)
+        registry = json_file(registry_path) if registry_path is not None else None
+        if (not isinstance(registry, dict) or type(registry.get("version")) is not int or registry["version"] != 2
+                or not isinstance(registry.get("plugins"), dict)):
+            raise PluginProblem("manual", "cannot verify an indexed omp project registry")
+        for plugin_id, entries in registry["plugins"].items():
+            for entry in record_list(entries):
+                installed = resolved(entry.get("installPath"))
+                if entry.get("scope") != "project" or installed is None:
+                    raise PluginProblem("manual", "cannot verify an indexed omp project installation")
+                if plugin_id.casefold() == FORGE_ID or installed == path:
+                    raise PluginProblem("manual", "an omp project shares the Forge plugin cache")
 
 
 def omp_package(p, refs, check, reread):
     m = p.m
-    xdg = Path(m.env("XDG_DATA_HOME") or m.home / ".local/share")
-    if (xdg.is_absolute() and not has_path(xdg / "omp") and not has_path(m.home / ".omp")
-            and not any(m.env(name) for name in ("PI_CONFIG_DIR", "PI_CODING_AGENT_DIR", "OMP_PROFILE"))):
+    root = omp_user_root(p)
+    if not has_path(root.parent) or (path := omp_install(p, root)) is None:
         p.report("not installed")
         return True
-    found = omp_install(p)
-    if found is None:
-        p.report("not installed")
-        return True
-    root, path = found
-    omp_catalog(p, root)
-    before = production_checkout(m, path)
+    catalog, catalog_before = omp_catalog(p, root)
+    before = native_checkout(m, path, "production")
     expected = tip(refs, "production")
     if before == expected:
         p.report("current", before[:12])
         return True
+    omp_replacement(root, path)
+    main = tip(refs, "main")
+    plugin_proved = p.ancestry.prove(path, "production", before, expected)
+    catalog_proved = p.ancestry.prove(catalog, "main", catalog_before, main)
     if check:
-        p.report("available", f"{before[:12]} → {expected[:12]}")
+        note = "" if plugin_proved and catalog_proved else "; ancestry requires a scratch fetch"
+        p.report("available", f"{before[:12]} → {expected[:12]}{note}")
         return False
+
+    def recheck_install():
+        if omp_install(p, root) != path or native_checkout(m, path, "production") != before:
+            raise PluginProblem("manual", "omp installation changed during the update check")
+        omp_replacement(root, path)
+
+    if omp_catalog(p, root) != (catalog, catalog_before):
+        raise PluginProblem("manual", "omp marketplace checkout changed during the ancestry check")
+    recheck_install()
     p.run("plugin", "marketplace", "update", "forge", write=True)
     omp_catalog(p, root)
-    if omp_install(p) != found or production_checkout(m, path) != before:
-        raise PluginProblem("manual", "omp installation changed during the catalog refresh")
+    recheck_install()
     p.run("plugin", "upgrade", FORGE_ID, "--scope=user", write=True)
-    refreshed = omp_install(p)
-    if refreshed is None or refreshed[0] != root:
+    refreshed = omp_install(p, root)
+    if refreshed is None:
         raise PluginProblem("unknown", "cannot verify the user cache after upgrade")
-    after = production_checkout(m, refreshed[1])
+    after = native_checkout(m, refreshed, "production")
     verify_production(after, before, expected, reread)
     p.report("updated", f"{after[:12]}; start a new omp process to load the extension hooks")
     return True
@@ -1098,19 +1322,21 @@ def plugins(m, refs, check, out):
 
     ok = True
     refreshers = {"claude": claude_package, "codex": codex_package, "pi": pi_package, "omp": omp_package}
-    for tool, label in AGENTS:
-        p = Harness(m, tool, label, out)
-        if not m.which(tool):
-            p.report("not installed", f"{tool} command not on PATH")
-            continue
-        try:
-            ok = refreshers[tool](p, refs, check, reread) and ok
-        except PluginProblem as problem:
-            p.report(problem.state, problem.detail)
-            ok = False
-        except OSError:
-            p.report("unknown", "cannot read the user plugin inventory or cache")
-            ok = False
+    with contextlib.ExitStack() as cleanup:
+        ancestry = ReplacementAncestry(m, check, cleanup)
+        for tool, label in AGENTS:
+            p = Harness(m, tool, label, out, ancestry)
+            if not m.which(tool):
+                p.report("not installed", f"{tool} command not on PATH")
+                continue
+            try:
+                ok = refreshers[tool](p, refs, check, reread) and ok
+            except PluginProblem as problem:
+                p.report(problem.state, problem.detail)
+                ok = False
+            except OSError:
+                p.report("unknown", "cannot read the user plugin inventory or cache")
+                ok = False
     return ok
 
 
