@@ -1100,3 +1100,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## web-home-design-fixes (PR #645, 2026-12-15)
 
 - A plan step that says "add X next to Y" where Y has a comment block above it → the coder put X between Y's comment and Y; say "above the comment of Y".
+
+## lfs-status-in-sandbox (2026-12-15)
+
+- A git command inside the wall on a repository with Git LFS files → for a file git must hash again, the LFS clean filter writes under the clone's `.git/lfs/tmp`, the wall refuses it and git exits 128 (radicalcandorai#723: the launch failed at role_prepare's untracked list). Turn the filter off for that command (`-c filter.lfs.process= -c filter.lfs.clean= -c filter.lfs.required=false`) when only the untracked lines are read.

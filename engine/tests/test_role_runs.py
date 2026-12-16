@@ -199,6 +199,29 @@ def test_with_no_prepare_command_the_marker_is_still_written(unprepared, srt, mo
     assert (runs.run_dir(CARD) / "prepared").read_text() == ""
 
 
+def test_the_untracked_list_never_runs_the_lfs_filter(unprepared, srt, tmp_path):
+    """A Git LFS file that git must hash again made the launch fail: its clean filter writes under the clone's .git,
+    which the wall refuses. Here a filter that always fails stands for it."""
+    run, tree = unprepared
+    adhoc.role_prepare(run, str(tree), "/clone/.git/worktrees/wt")
+    repo = tmp_path / "lfs"
+    repo.mkdir()
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=repo, check=True,
+                              capture_output=True, text=True).stdout
+    git("init", "-q")
+    (repo / "a.bin").write_text("data")
+    git("add", "a.bin")
+    git("commit", "-qm", "init")
+    (repo / ".gitattributes").write_text("*.bin filter=lfs\n")
+    for key, value in (("clean", "false"), ("process", "false"), ("required", "true")):
+        git("config", f"filter.lfs.{key}", value)
+    (repo / "a.bin").write_text("more")  # git must hash it again
+    done = subprocess.run(["bash", "-c", srt[-1]["command"]], cwd=repo, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert "?? .gitattributes" in publish.untracked(done.stdout)
+
+
 def test_a_role_runs_stop_hook_saves_the_event_and_delivers_nothing(board, run1, monkeypatch):
     monkeypatch.setattr(adhoc, "finish", lambda run: pytest.fail("a hook must not run the finish"))
     before = len(board["calls"])
