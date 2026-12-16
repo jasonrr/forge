@@ -1213,3 +1213,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## release-request-carries-hand-pushed (2026-12-16)
 
 - muster: a release request listed only the commits GitHub's compare of the deploy branch gave → after a push by hand moved the branch past an asked change, the next request did not carry that change, so its own request stayed open beside it; `release.carries` now adds the waiting changes the branch already holds, as `begin_deploy` releases them with the move.
+
+## merge-release-consistency (PR #706, 2026-12-16)
+
+- Check failure words also reach sandboxed run status, inbox and automatic merge rules → verify those consumers when the check sentence changes.
