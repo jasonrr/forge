@@ -35,3 +35,7 @@ Separate symptom patches leave the same disagreement across callers. A whole-eng
 ## Open questions
 
 Approved by the human on 2026-12-16, including the shown rows and timing choices. Zero new defects cannot be guaranteed; regression coverage and independent review are the acceptance evidence.
+
+## Deviations
+
+- T1 commit 830ede09 — deviation: none — not fixed: none
