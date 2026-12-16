@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
-import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, isMerge, releaseWord, confirmOf, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
+import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, isMerge, releaseWord, confirmOf, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -1475,4 +1475,21 @@ test("answeredLine: Home's words first, the status word dropped, an outcome kept
   assert.equal(answeredLine(m, { picks: ["Merge"] }, ""), "Answered: Merge");
   assert.equal(answeredLine(q, pick, "answered · warning: x"), "Answered: Yes · warning: x");
   assert.equal(answeredLine(q, pick, "error: boom"), "Answered: Yes · error: boom");
+});
+
+test("openMarks: a terminal's first sight only remembers; a changed forge.open value is new", () => {
+  const T = (address, v) => ({ address, labels: v === undefined ? {} : { "forge.open": v } });
+  let r = openMarks(new Map(), [T("t1", "5"), T("t2")]);
+  assert.deepEqual(r.go, []); // an old mark never moves a window that just opened
+  r = openMarks(r.seen, [T("t1", "5"), T("t2")]);
+  assert.deepEqual(r.go, []);
+  r = openMarks(r.seen, [T("t1", "5"), T("t2", "7"), T("mini/t3", "9")]);
+  assert.deepEqual(r.go, ["t2"]); // t2 had no mark and has one now; mini/t3 is seen for the first time
+  r = openMarks(r.seen, [T("t1", "8"), T("t2", "7"), T("mini/t3", "10")]);
+  assert.deepEqual(r.go, ["t1", "mini/t3"]); // in the order of the values, so the newest tap is last
+  r = openMarks(r.seen, [T("t1"), T("t2", "7")]);
+  assert.deepEqual(r.go, []); // a label that went away is no tap, and a terminal that went away is forgotten
+  assert.deepEqual([...r.seen], [["t1", null], ["t2", "7"]]);
+  assert.deepEqual(openMarks(r.seen, undefined), { seen: new Map(), go: [] });
+  assert.deepEqual(openMarks(new Map([["t1", null]]), [{ address: "t1" }]).go, []); // a terminal with no labels key
 });

@@ -3,9 +3,9 @@
 // from git worktrees, the docs on each branch, gh PRs/issues and the multiplexer's agents.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
-import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
+import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge, terminals } from "herdr";
 import { mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { askKey, chip, lead, kind, planTasks, tracks, trackState, tabStep, EMPTY, agentsOn, takenIssues, isAgentIssue, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, rowAction, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, pausable, draftStep, backlogCells, BACKLOG_FILTERS, backlogPass, toastOf, rowCard, HOME_GROUPS, RETRY, OPEN_AGENT } from "./model.js";
+import { askKey, chip, lead, kind, planTasks, tracks, trackState, tabStep, EMPTY, agentsOn, takenIssues, isAgentIssue, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, rowAction, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, pausable, draftStep, backlogCells, BACKLOG_FILTERS, backlogPass, toastOf, rowCard, HOME_GROUPS, RETRY, OPEN_AGENT, openMarks } from "./model.js";
 import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
 import { RAIL, TOAST_MS } from "./design.js";
 import { RADIUS, TEXT, tokens, Tone, Segments, toneColor, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio, Toast } from "./ui.js";
@@ -48,6 +48,7 @@ const callOf = (cx) => ({ changed: () => cx.notify(), spawn: (fn) => { cx.spawn(
 // Each step kind of a row (model.js rowAction, STEP_KINDS) as native Home's tap. What only shows a Herdr window is here: a focus, the run's tab, the Start
 // dialog, the agent picker, Herdr's own Remove dialog. v: the view. s: the step. it: the row's item. tab: the run's tab (runTab), or null.
 // find: gives the row as Home's data has it now, for a step that starts an agent (the loader core's checks). row-action.test.js fails when a kind has no entry.
+const OPEN_LOOK = 1000; // ms between Home's looks for a new forge.open mark: terminals() is in memory, so a look runs no program
 const STEP_TAPS = {
   issue: (v, s) => ({ label: s.label, go: () => v.openStart(s.issue, s.root, s.on) }),
   design: (v, s, it, tab, find) => v.agentStep(s, it, find),
@@ -95,6 +96,8 @@ export default class Forge extends View {
       this.core.seedHome();
       this.refreshHome(cx);
       cx.timer.every(GH_TTL, (cx) => { if (!this.core.refreshing) this.refreshHome(cx); });
+      this.openSeen = new Map(); // terminal address -> its last forge.open value (model.js openMarks)
+      cx.timer.every(OPEN_LOOK, () => this.followOpen()); // a timer and no render: a Home tab that is not the shown one does not render, and its timer still runs (checked in Herdr 2026-12-16)
       return;
     }
     if (!props()?.root) {
@@ -230,6 +233,15 @@ export default class Forge extends View {
   // Live: agents() and panes() change on their own and re-render this view; join them to tracks by cwd, on this view's machine only.
   // forge.track: the worktree a session moved into while Herdr still reports its first folder (multiplexers/herdr-app.md, Track).
   // ponytail: local terminals only, one hc get per agent, in turn; a remote session's label is not read (web Home is one machine too). If it gets slow, ask hc for a listing with labels.
+  // Web Home's "Open agent" reaches this window through the forge.open label (home/herdr-app.js focus): show the agent of the newest tap and bring Herdr in front of the browser.
+  // Only Home looks, so one tap is one agent.focus in a window. open -b is macOS's; where it cannot run, the agent is still shown.
+  followOpen() {
+    const r = openMarks(this.openSeen, terminals()); this.openSeen = r.seen;
+    const address = r.go.at(-1);
+    if (!address) return;
+    run("agent.focus", { terminal: address });
+    exec("open", ["-b", "dev.herdr.app"]).catch(() => {});
+  }
   async loadTrackLabels(on) {
     if (on || this.labelsBusy) return; // one pass at a time: refresh() and refreshHome() both call this
     this.labelsBusy = true;
