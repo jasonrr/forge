@@ -43,3 +43,6 @@ Followed: `docs/decisions/2026-12-09-full-access-engine-record.md`, `docs/decisi
 
 - Does Codex take text sent right after Esc as its next prompt? The build proves it (point 3 says what happens either way).
 - If Codex changes its dialog words, the guard refuses every tap. The refusal line tells the human to use the terminal; nothing is logged beyond that.
+
+## Deviations
+- T1 commit b5d312f3 — deviation: none — not fixed: none
