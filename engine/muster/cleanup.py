@@ -67,8 +67,8 @@ once per state, a request of kind cleanup (ask) tells the person the branch and 
 and remove for a Sandboxed run whose work can be preserved. Keep it is read from the request (kept): no new request while
 a warning applies, whatever it then says ("do not ask again"). Back up and remove archives the run (answered), and the
 next passes preserve and remove the worktree. The open request ends when that state changes, or when the worktree is gone
-from the disk; a new problem opens a new request, unless the person answered Keep it. A run at stopped or finished-skipped holds nothing, so it is asked like any other (#674). This job
-never pushes, commits, discards, deletes a branch, merges or deploys.
+from the disk; a new problem opens a new request, unless the person answered Keep it. A run at stopped or
+finished-skipped holds nothing, so it is asked like any other (#674). This job never pushes, commits, discards, deletes a branch, merges or deploys.
 """
 
 import contextlib
@@ -768,7 +768,8 @@ def step(target, state, dry):
         return False
     try:
         with run_card_lock(run_card) if run_card else contextlib.nullcontext():
-            # Read again under the lock: a merged pull request alone never removes the workspace of a run that still holds it (#558; states.holds_worktree is the one rule).
+            # Read again under the lock: a merged pull request alone never removes the workspace of a run that still
+            # holds it (#558; states.holds_worktree is the one rule).
             if states.holds_worktree(run_card):
                 say(f"{name}: kept, its run is live")
                 return False
