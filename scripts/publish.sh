@@ -15,7 +15,7 @@ sha=$(git rev-parse HEAD)
 git merge-base --is-ancestor origin/production "$sha" || die "production has commits main does not"
 
 bash scripts/ci-passed.sh "$sha"
-if command -v herdr-app >/dev/null; then herdr-app check herdr/mods/forge-show; else echo "publish: no herdr-app here; skipping the forge-show check"; fi
+if command -v herdr-app >/dev/null; then herdr-app check herdr/mods/forge-show; herdr-app check herdr/mods/forge-open; else echo "publish: no herdr-app here; skipping the mod checks"; fi
 
 git push -q origin "$sha:refs/heads/production" # never forced: GitHub refuses a move that is not a fast-forward
 echo "publish: production is at ${sha:0:12}"

@@ -628,10 +628,12 @@ def fzf_act_skips_clone_when_there():
 
 
 @test
-def herdr_mods_check_only_needs_forge_show_on_fresh_install():
+def herdr_mods_check_requires_both_current_links():
     check = find("herdr-mods").check
-    assert check(Fake(links=MODS), {}) == ("done", "Herdr mod: forge-show")
-    assert check(Fake(links={"/h/.config/herdr-app/mods/forge-show": "/elsewhere/forge-show"}), {})[0] == "missing"
+    assert check(Fake(links=MODS), {}) == ("done", "Herdr mods: forge-show, forge-open")
+    for link in MODS:
+        assert check(Fake(links={**MODS, link: "/elsewhere/" + Path(link).name}), {})[0] == "missing"
+        assert check(Fake(links={key: value for key, value in MODS.items() if key != link}), {})[0] == "missing"
 
 
 @contextlib.contextmanager
@@ -641,9 +643,10 @@ def herdr_mods_scratch():
         m = object.__new__(install.Machine)
         m.root, m.home = base / "checkout", base / "home"
         src, app = m.root / "herdr/mods", base / "app"
-        (src / "forge-show").mkdir(parents=True)
         (app / "mods").mkdir(parents=True)
-        (app / "mods/forge-show").symlink_to(src / "forge-show")
+        for mod in ("forge-show", "forge-open"):
+            (src / mod).mkdir(parents=True)
+            (app / "mods" / mod).symlink_to(src / mod)
         with patch.dict(os.environ, HERDR_APP_HOME=str(app)):
             yield base, m, src, app / "mods"
 
@@ -685,7 +688,7 @@ def herdr_mods_check_does_not_schedule_retirement_through_a_regular_file():
         main.touch()
         (mods / "forge").symlink_to(main / "../../forge")
         state = find("herdr-mods").check(m, {})
-        assert state == ("done", "Herdr mod: forge-show"), state
+        assert state == ("done", "Herdr mods: forge-show, forge-open"), state
 
 
 @test
@@ -993,7 +996,7 @@ SIGNED_IN = {("gh", "auth", "status"): (0, ""), ("claude", "auth", "status"): (0
              ("codex", "login", "status"): (0, ""), ("sqlite3", "-readonly"): (0, "1\n")}
 PI_AUTH, PI_SETTINGS = "/h/.pi/agent/auth.json", "/h/.pi/agent/settings.json"
 PI_PLUGIN = '{"packages": ["git:github.com/jasonrr/forge"]}'
-MODS = {"/h/.config/herdr-app/mods/forge-show": "/repo/herdr/mods/forge-show"}
+MODS = {"/h/.config/herdr-app/mods/" + mod: "/repo/herdr/mods/" + mod for mod in ("forge-show", "forge-open")}
 NO_SETTINGS = "muster: no settings file"
 ORCA_SERVICE = "/h/Library/LaunchAgents/com.stablyai.orca.serve.plist"
 CODEX_FORGE, OMP_FORGE = "forge@forge  installed, enabled\n", '{"marketplace": [{"id": "forge@forge"}]}'
@@ -1756,15 +1759,17 @@ def update_checkout_integrations_links_and_home():
     with checkout_install(u) as m:
         m.mods.mkdir(parents=True)
         (m.mods / "forge-show").symlink_to(m.root / "herdr/mods/forge-show")
+        (m.mods / "forge-open").symlink_to(m.root / "herdr/mods/forge-open")
         m.add_home()
         settings = m.plist.read_bytes()
-        m.diff = "home/model.js\0show/cli.mjs\0"
+        m.diff = "home/model.js\0show/cli.mjs\0herdr/mods/forge-open/main.js\0"
         ok, rows = integration_rows(u, m, state="updated")
         assert ok and "updated: Herdr mod forge-show (linked to this checkout; source changed); reopen" in rows, rows
+        assert "updated: Herdr mod forge-open (linked to this checkout; source changed); reopen" in rows, rows
         assert "updated: Web Home (loaded; source changed)" in rows, rows
         assert "launchctl kickstart -k gui/501/com.forge.home" in rows, rows
         diff = next(call for call in m.calls if call[:2] == ("git", "diff"))
-        assert diff[diff.index("--") + 1:] == ("home/", "herdr/mods/forge-show/", "show/", "engine/"), diff
+        assert diff[diff.index("--") + 1:] == ("home/", "herdr/mods/forge-show/", "show/", "herdr/mods/forge-open/", "engine/"), diff
         assert "private-login" not in rows and m.plist.read_bytes() == settings and not m.share.exists()
         assert not any(call[:2] == ("launchctl", "kickstart") for call in m.calls)
         m.diff_status = 128
@@ -1784,7 +1789,7 @@ def update_checkout_integrations_leave_absent_and_foreign_sources():
     with checkout_install(u) as m:
         ok, rows = integration_rows(u, m)
         assert ok and all(f"not installed: {name}" in rows for name in
-                          ("Herdr mod forge-show", "Web Home", "muster")), rows
+                          ("Herdr mod forge-show", "Herdr mod forge-open", "Web Home", "muster")), rows
         assert "Herdr mod forge\n" not in rows, rows
         m.mods.mkdir(parents=True)
         (m.mods / "forge-show").symlink_to(m.root / "herdr/mods/forge-show")

@@ -315,6 +315,7 @@ def checkout(m, refs, check, out):
 
 MOD_PATHS = {
     "forge-show": ("herdr/mods/forge-show/", "show/"),
+    "forge-open": ("herdr/mods/forge-open/",),
 }
 HOME_PATHS = ("home/",)
 MUSTER_PATHS = ("engine/",)
@@ -348,7 +349,7 @@ def changed_paths(m, before, after):
         return ()
     status, text = m.run(["git", "diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv", "--no-renames",
                           before, after,
-                          "--", *HOME_PATHS, *MOD_PATHS["forge-show"], *MUSTER_PATHS], cwd=m.root)
+                          "--", *HOME_PATHS, *MOD_PATHS["forge-show"], *MOD_PATHS["forge-open"], *MUSTER_PATHS], cwd=m.root)
     return None if status else text.split("\0")
 
 

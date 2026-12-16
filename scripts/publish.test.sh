@@ -23,7 +23,7 @@ publish() { bash scripts/publish.sh "$@" >/dev/null 2>&1; }
 
 commit README; git push -q origin main
 publish; [ "$(prod)" = "$(git rev-parse HEAD)" ]
-diff -u <(printf '%s\n' 'check herdr/mods/forge-show') "$t/herdr-app"
+diff -u <(printf '%s\n' 'check herdr/mods/forge-show' 'check herdr/mods/forge-open') "$t/herdr-app"
 grep -qx 'plugin list -m forge' "$t/codex" # without -m, codex also reads its remote marketplaces over the network: minutes (2026-12-08)
 
 before=$(prod)

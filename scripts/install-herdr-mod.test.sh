@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Web Home keys, forge-show and legacy mod migration, all in scratch Herdr homes.
+# Web Home keys, current mods and legacy mod migration, all in scratch Herdr homes.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/forge-keys.XXXXXX")"; trap 'rm -rf "$tmp"' EXIT
@@ -19,6 +19,11 @@ check() { # name, keys.json before, key, that key after, then install-herdr-mod.
   echo "ok $name"
 }
 check new-home '{}' cmd-shift-h "$(web "$local_url" home)"
+[ "$(ls -A "$tmp/new-home/mods")" = $'forge-open\nforge-show' ] || fail 'fresh install must link only forge-show and forge-open'
+for mod in forge-show forge-open; do
+  [ "$(readlink "$tmp/new-home/mods/$mod")" = "$(cd "$here/.." && pwd)/herdr/mods/$mod" ] || { echo "FAIL link $mod: $(readlink "$tmp/new-home/mods/$mod" 2>&1)" >&2; exit 1; }
+done
+echo "ok fresh forge-show and forge-open links"
 check new-start '{}' cmd-shift-n "$(web "$local_url" start)"
 check new-track '{}' cmd-shift-j "$(web "$local_url" track)"
 check native-home "{\"global\":{\"cmd-shift-h\":$(native home)}}" cmd-shift-h "$(web "$local_url" home)"
@@ -44,15 +49,11 @@ if HERDR_APP_HOME="$tmp/bad-url" bash "$here/install-herdr-mod.sh" --home-url no
 [ ! -e "$tmp/bad-url" ] || { echo "FAIL bad-url: it made $tmp/bad-url" >&2; exit 1; }
 echo "ok bad-url"
 
-[ "$(ls -A "$tmp/new-home/mods")" = forge-show ] || fail 'fresh install must link only forge-show'
-[ "$(readlink "$tmp/new-home/mods/forge-show")" = "$(cd "$here/.." && pwd)/herdr/mods/forge-show" ] || fail 'fresh forge-show target'
-echo 'ok fresh forge-show only (Web Home keys above)'
-
 checkout="$tmp/checkout with spaces"
-mkdir -p "$checkout/scripts" "$checkout/herdr" "$tmp/source-mods/forge-show"
+mkdir -p "$checkout/scripts" "$checkout/herdr" "$tmp/source-mods/forge-show" "$tmp/source-mods/forge-open"
 ln -s "$tmp/source-mods" "$checkout/herdr/mods"
 cp "$here/install-herdr-mod.sh" "$checkout/scripts/"
-touch "$tmp/source-mods/forge-show/main.js"
+touch "$tmp/source-mods/forge-show/main.js" "$tmp/source-mods/forge-open/main.js"
 installer="$checkout/scripts/install-herdr-mod.sh"
 legacy="$checkout/herdr/mods/forge"
 app="$tmp/upgrade"
@@ -64,14 +65,14 @@ printf '%s' "{\"global\":{\"cmd-shift-h\":$(web "$remote_url" home "$checkout/sc
 printf '%s\n' '[{"type":"block","id":"visible-old-block","content":{"mod":"forge"}},{"type":"block","id":"hidden-old-block","hidden":true,"content":{"mod":"forge"}}]' >"$tmp/layout.json"
 cp "$tmp/layout.json" "$app/layouts/saved.json"
 out="$(HERDR_APP_HOME="$app" bash "$installer" 2>&1)" || fail "absolute upgrade: $out"
-[ "$(ls -A "$app/mods")" = forge-show ] || fail 'absolute retirement left the owned link or a backup'
+[ "$(ls -A "$app/mods")" = $'forge-open\nforge-show' ] || fail 'absolute retirement left the owned link or a backup'
 [[ "$out" = *'layout saved.json still has the old docked Forge block'*'layout.hide'*'visible-old-block'* && "$out" != *hidden-old-block* ]] || fail "obsolete block hint: $out"
 cmp "$tmp/layout.json" "$app/layouts/saved.json"
 got="$(node -p 'JSON.stringify(Object.values(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).global))' "$app/keys.json")"
 [ "$got" = "[$(web "$remote_url" home "$checkout/scripts"),\"app.hide\",$(web "$remote_url" track "$checkout/scripts")]" ] || fail "upgrade keys: $got"
 cp "$app/keys.json" "$tmp/upgraded-keys.json"
 HERDR_APP_HOME="$app" bash "$installer" >/dev/null
-[ "$(ls -A "$app/mods")" = forge-show ] || fail 'rerun recreated legacy link'
+[ "$(ls -A "$app/mods")" = $'forge-open\nforge-show' ] || fail 'rerun recreated legacy link'
 cmp "$tmp/upgraded-keys.json" "$app/keys.json"
 cmp "$tmp/layout.json" "$app/layouts/saved.json"
 echo 'ok absolute dangling upgrade, keys, layout hint and rerun'
@@ -84,7 +85,7 @@ ln -s '../../../source-mods/forge' "$app/mods/forge"
 for cmd in dirname ln mkdir mktemp mv readlink rm rmdir; do ln -s "$(command -v "$cmd")" "$tmp/no-node/$cmd"; done
 out="$(PATH="$tmp/no-node" HERDR_APP_HOME="$app" /bin/bash "$installer" 2>&1)" || fail "relative upgrade without Node: $out"
 [[ "$out" = *'node not found'* ]] || fail "expected no Node: $out"
-[ "$(ls -A "$tmp/actual/config/mods")" = forge-show ] || fail 'relative retirement left the owned link or a backup under the alias'
+[ "$(ls -A "$tmp/actual/config/mods")" = $'forge-open\nforge-show' ] || fail 'relative retirement left the owned link or a backup under the alias'
 [ "$(readlink "$app/mods/forge-show")" = "$checkout/herdr/mods/forge-show" ] || fail 'forge-show not linked without Node'
 echo 'ok relative dangling upgrade under aliased mods without Node'
 
@@ -108,7 +109,7 @@ for case_name in foreign-link source-target-link newline-target-link directory; 
   else
     [ ! -L "$dst" ] && [ -f "$dst/custom" ] || fail 'custom directory was changed'
   fi
-  [ "$(ls -A "$app/mods")" = $'forge\nforge-show' ] || fail "$case_name left a backup"
+  [ "$(ls -A "$app/mods")" = $'forge\nforge-open\nforge-show' ] || fail "$case_name left a backup"
   echo "ok preserved $case_name"
 done
 

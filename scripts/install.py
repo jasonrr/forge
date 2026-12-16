@@ -608,18 +608,19 @@ def fzf_act(m, a, ask):
 
 
 def mods_check(m, a):
-    """Keep forge-show linked and retire only this checkout's legacy Home link."""
+    """Keep both current mods linked and retire only this checkout's legacy Home link."""
     mods = Path(m.env("HERDR_APP_HOME") or m.home / ".config/herdr-app") / "mods"
     src = m.root / "herdr/mods"
-    there = m.readlink(mods / "forge-show") == str(src / "forge-show")
+    name = "Herdr mods: forge-show, forge-open"
+    there = all(m.readlink(mods / mod) == str(src / mod) for mod in ("forge-show", "forge-open"))
     legacy = m.readlink(mods / "forge") if there else None
     if legacy:
         parent, leaf = os.path.split(legacy.rstrip("/"))
         if leaf == "forge":
             actual = m.physical_dir(mods / parent)
             if actual is not None and actual == m.physical_dir(src):
-                return "missing", "Herdr mod: forge-show (retire legacy Home link)"
-    return present("Herdr mod: forge-show", there)
+                return "missing", f"{name} (retire legacy Home link)"
+    return present(name, there)
 
 
 def present(name, there):

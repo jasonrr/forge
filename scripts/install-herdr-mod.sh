@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Point Herdr at forge-show in this checkout and retire this checkout's old native Home link.
+# Point Herdr at forge-show and forge-open in this checkout and retire this checkout's old native Home link.
 # Add the Forge keys (web Home in terminal-browser, through scripts/web-home.sh) and print how to hide the old docked block. Idempotent.
 # `--watch` also turns on the show watcher: show pages from other machines open in local windows.
 set -euo pipefail
@@ -15,17 +15,19 @@ done
 [ -z "$home_url" ] || [[ "$home_url" =~ ^https?://[^[:space:]?#]+$ ]] || usage # the origin and an optional path: web-home.sh appends its own
 root="$(cd "$(dirname "$0")/.." && pwd)"
 app="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
-src="$root/herdr/mods/forge-show"
-dst="$app/mods/forge-show"
-[ -f "$src/main.js" ] || { echo "install-herdr-mod: $src/main.js missing" >&2; exit 1; }
-mkdir -p "$app/mods"
-linked=
-if [ -L "$dst" ]; then
-  if [ "$(readlink "$dst")" = "$src" ]; then linked=1; echo "install-herdr-mod: forge-show already linked"; else rm "$dst"; fi
-elif [ -e "$dst" ]; then
-  mv "$dst" "$app/forge-show-mod.bak-$(date +%Y%m%d%H%M%S)" # out of mods/, or Herdr loads the backup as a second mod
-fi
-[ -n "$linked" ] || { ln -s "$src" "$dst"; echo "install-herdr-mod: $dst -> $src"; }
+for mod in forge-show forge-open; do
+  src="$root/herdr/mods/$mod"
+  dst="$app/mods/$mod"
+  [ -f "$src/main.js" ] || { echo "install-herdr-mod: $src/main.js missing" >&2; exit 1; }
+  mkdir -p "$app/mods"
+  linked=
+  if [ -L "$dst" ]; then
+    if [ "$(readlink "$dst")" = "$src" ]; then linked=1; echo "install-herdr-mod: $mod already linked"; else rm "$dst"; fi
+  elif [ -e "$dst" ]; then
+    mv "$dst" "$app/$mod-mod.bak-$(date +%Y%m%d%H%M%S)" # out of mods/, or Herdr loads the backup as a second mod
+  fi
+  [ -n "$linked" ] || { ln -s "$src" "$dst"; echo "install-herdr-mod: $dst -> $src"; }
+done
 
 # Compare physical parents and the literal leaf: it can be missing or itself a symlink.
 # The suffix keeps command substitution from stripping newlines in path names.
