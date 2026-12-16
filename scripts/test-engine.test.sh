@@ -23,5 +23,5 @@ REC="$t/rec" MUSTER_PANE=1 MUSTER_RELAY=r1 bash "$t/copy/scripts/test-engine.sh"
 grep -qx "pane=unset relay=unset" "$t/rec"
 [ "$(sed -n '3,$p' "$t/rec" | tr '\n' ' ')" = "-m pytest -q tests/test_cli.py " ]
 REC="$t/rec" bash "$t/copy/scripts/test-engine.sh" -k cleanup
-[ "$(sed -n '3,$p' "$t/rec" | tr '\n' ' ')" = "-m pytest -q -n auto --dist loadgroup -k cleanup " ]
+[ "$(sed -n '3,$p' "$t/rec" | tr '\n' ' ')" = "-m pytest -q -n 6 --dist loadgroup -k cleanup " ]
 echo "test-engine.test: ok"
