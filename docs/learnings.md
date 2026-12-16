@@ -1248,3 +1248,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - Web Home joined a run to its worktree by branch name only → when the agent ran `git checkout origin/main` in the worktree (detached HEAD), Home drew the run and the worktree as two rows; a run with `worktree_own` true is joined by worktree path first (`tracks` in `home/model.js`).
 - A rule that reads the commit time of a worktree's HEAD (`stale`, `over`) or names its branch (`removeTask`) is wrong once HEAD is not the run's branch → check each reader of `t.branch` and of the HEAD time when a track can carry a run from another branch.
+
+## home-activate-done-button (PR #714, 2026-12-16)
+
+- A change that makes hidden engine rows show in Home (#707: every `blocked` row with no run) and gives them no action → the person sees a Your move row with nothing to tap; each new kind of row needs its action, or its reason for none, in the same change.
+- `muster activated --unverified` took any activation of kind steps or unknown, verified or not → a late report could replace the checked evidence; a command a tap can reach must refuse the state the tap did not see.

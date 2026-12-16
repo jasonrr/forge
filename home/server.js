@@ -388,9 +388,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "POST" && path === "/activated") return act(async () => {
       const row = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows).find((r) => r.item?.problem?.run && r.item.problem.card === form.get("card"));
       if (!row) return gone(ACTIVATED.refused);
-      if (form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: ACTIVATED.confirm, action: "/activated", fields: { card: row.item.problem.card, repo: form.get("repo") ?? "", ...place, confirmed: "1" }, label: ACTIVATED.label, back: home.headers.location }) };
-      const r = await core.activated(row.item.problem.card, { on: null, call });
+      const r = await core.activated(row.item.problem.card, { on: null, call, confirmed: form.get("confirmed") });
       if (r.refused) return gone(r.refused);
+      if (r.confirm) return { status: 200, body: confirmPage({ text: r.confirm.text, action: "/activated", fields: { card: row.item.problem.card, repo: form.get("repo") ?? "", ...place, confirmed: r.confirm.token }, label: r.confirm.label, back: home.headers.location }) };
       if (r.done.bad) said = r.done;
       return home;
     }, gone);

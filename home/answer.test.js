@@ -108,13 +108,21 @@ test("Done on an Activate row: confirmed first, then muster activated --unverifi
   assert.equal(b.split('action="/activated"').length - 1, 1); // the other problem row has no button
   const r = await app(POST("/activated", "card=t_m:activation"));
   assert.equal(r.status, 200);
-  assert.ok(r.body.includes("Mark this change as done?"));
+  assert.ok(r.body.includes("Mark this change as done?") && r.body.includes("Activate · x (PR #1)"));
   assert.equal(musters(f).length, 0);
-  await app(POST("/activated", "card=t_m:activation&confirmed=1"));
+  await app(POST("/activated", "card=t_m:activation&confirmed=1")); // not the token of the row as it is
+  assert.equal(musters(f).length, 0);
+  const yes = hidden(r.body, "/activated");
+  e.files.problems[0].text = "Merged; activation not verified. A later merge."; // the same run merged again: the yes was for the older text
+  await app(rq({ method: "POST", path: "/activated", form: yes }));
+  assert.equal(musters(f).length, 0);
+  assert.ok((await app(rq())).body.includes("That row changed."));
+  e.files.problems[0].text = "Merged; activation not verified.";
+  await app(rq({ method: "POST", path: "/activated", form: yes }));
   const calls = musters(f);
   assert.deepEqual(calls.map((c) => c.args), [["activated", "t_m", "--evidence", "/dev/stdin", "--unverified"]]);
   assert.match(calls[0].opts.input, /not checked/);
-  for (const card of ["start", "nope"]) await app(POST("/activated", `card=${card}&confirmed=1`));
+  for (const card of ["start", "nope"]) await app(POST("/activated", `card=${card}&confirmed=${yes.get("confirmed")}`));
   assert.equal(musters(f).length, 1);
 });
 

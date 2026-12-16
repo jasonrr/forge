@@ -263,7 +263,7 @@ export const archiveArgv = (r) => ["archive", r.card];
 // Done on an Activate row: the person says the merged change is active, and Home checked nothing. So it is always --unverified, and the
 // evidence (read from stdin) says so. A checked activation is the coordinator's: muster activated with the live check's output.
 export const activatedArgv = (p) => ["activated", p.run, "--evidence", "/dev/stdin", "--unverified"];
-export const ACTIVATED = { label: "Done", evidence: "The human marked this done in Home. It was not checked.", confirm: "Mark this change as done? Home records that you reported it active and that nobody checked it. The row leaves Home.", refused: "That row is gone, or it is not an activation. Nothing ran.", failed: "Done failed" };
+export const ACTIVATED = { label: "Done", evidence: "The human marked this done in Home. It was not checked.", confirm: "Mark this change as done? Home records that you reported it active and that nobody checked it. The row leaves Home.", refused: "That row is gone, or it is not an activation. Nothing ran.", changed: "That row changed. Nothing ran. Read it again, then tap Done.", failed: "Done failed" };
 // A run Home may try again: one whose launch failed (the engine's state launch-failed, whose own words are "recover it or archive it"), with no open request.
 // No other blocked state: muster recover means other things there (docs/decisions/2026-12-15-home-retry-failed-launch.md).
 export const retryable = (r, requests = []) => covered(r) && r.runState === "launch-failed" && requests.length === 0;
