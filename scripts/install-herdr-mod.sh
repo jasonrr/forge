@@ -64,7 +64,7 @@ if (k) {
     if (key in g && !ours(key, g[key])) { console.log(`install-herdr-mod: ${key} is already bound to ${JSON.stringify(g[key])}; left it. Bind Forge yourself if you want it.`); continue; } // never replace a key they use
     g[key] = act; changed = true;
   }
-  if (changed) { const real = fs.realpathSync(f), tmp = real + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(k, null, 2) + "\n"); fs.renameSync(tmp, real); console.log("install-herdr-mod: added Forge keys (cmd-shift-h web Home, cmd-shift-n Start, cmd-shift-j track page, at ${url}). keys.json is now yours: new Herdr default shortcuts won't arrive automatically."); }
+  if (changed) { const real = fs.realpathSync(f), tmp = real + ".tmp"; fs.writeFileSync(tmp, JSON.stringify(k, null, 2) + "\n"); fs.renameSync(tmp, real); console.log(`install-herdr-mod: added Forge keys (cmd-shift-h web Home, cmd-shift-n Start, cmd-shift-j track page, at ${url}). keys.json is now yours: new Herdr default shortcuts won't arrive automatically.`); }
 }
 // The old docked block: print how to hide it; never hide it ourselves (the person decides; layout.show undoes it).
 const dir = path.join(app, "layouts");
