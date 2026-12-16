@@ -2,7 +2,7 @@
 // Each action does the whole thing: its checks, the command, the printed line, the read of the engine after. Each gives exactly one of
 // { done: { text, bad } } (it ran: the line to show), { confirm: { text, token, label, again } } (ask first, then send token back as confirmed) and
 // { refused: text } (nothing ran). A Home gives the input and draws the result. It runs none of these commands by itself.
-import { musterCmd, answerArgv, answeredLine, replyArgv, archiveArgv, archivable, asks, confirmOf, isMerge, RELEASE_CODE, rowAction, pausable } from "./model.js";
+import { musterCmd, answerArgv, answeredLine, replyArgv, archiveArgv, archivable, retryable, retryArgv, RETRY, asks, confirmOf, isMerge, RELEASE_CODE, rowAction, pausable } from "./model.js";
 
 // The line an engine command printed, as Home shows it. what: "answer" or "reply".
 const printed = (r, what) => ({ text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the ${what} command exited ${r.code}`, bad: r.code !== 0 });
@@ -85,6 +85,22 @@ export const engineActions = (A) => ({
       let done = { text: null, bad: false };
       try { const r = await A.exec(cmd, args, { on, timeout: 30000 }); if (r.code !== 0) done = { text: `Archive failed: ${(r.stderr || r.stdout || `exit ${r.code}`).trim()}`, bad: true }; }
       catch (e) { done = { text: `Archive failed: ${e?.message ?? e}`, bad: true }; }
+      await this.loadMuster(on, call, true);
+      return { done };
+    },
+    // Tries the launch of one run again (muster recover), after a read of the engine: only a run whose launch failed (retryable). No confirm: a retry removes
+    // nothing. The time limit is a launch's: the command returns once the agent has its brief, and the repository's prepare command can take minutes. When the
+    // launch fails again the engine keeps the run in launch-failed with the new reason, so the row and its button stay.
+    // ponytail: one time limit of 600 s; a launch that takes longer is cut off and shows as failed. muster recover can be run again. A longer limit when a real prepare needs it.
+    async retry(card, { on = null, call } = {}) {
+      const no = this.unread(on, await this.loadMuster(on, call, true));
+      if (no) return { refused: no };
+      const m = this.musterOf(on), of = (m?.runs ?? []).find((r) => r.card === card);
+      if (!of || !retryable(of, asks(m.requests, of))) return { refused: RETRY.refused };
+      const [cmd, args] = musterCmd(retryArgv(of));
+      let done = { text: RETRY.done, bad: false };
+      try { const r = await A.exec(cmd, args, { on, timeout: 600000 }); if (r.code !== 0) done = { text: `${RETRY.failed}: ${(r.stderr || r.stdout || `exit ${r.code}`).trim()}`, bad: true }; }
+      catch (e) { done = { text: `${RETRY.failed}: ${e?.message ?? e}`, bad: true }; }
       await this.loadMuster(on, call, true);
       return { done };
     },

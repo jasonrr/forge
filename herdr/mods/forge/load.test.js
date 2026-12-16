@@ -561,6 +561,24 @@ test("archive: a read of the engine, only a run that archivable allows, then the
   assert.deepEqual(await e.L.archive("t_1", e.o), { done: { text: "Archive failed: no", bad: true } }); assert.equal(e.reads(), 2);
 });
 
+test("retry: a read of the engine, only a run whose launch failed, then muster recover and one more read", async () => {
+  const failed = { card: "t_1", state: "ended", runState: "launch-failed", blocked: "The coding agent did not start" };
+  let e = engineOf([], [failed]);
+  assert.deepEqual(await e.L.retry("t_1", e.o), { done: { text: "The run started again.", bad: false } });
+  assert.deepEqual(e.sent(), [["recover", "t_1"]]); assert.deepEqual(e.f.calls.find((c) => c.cmd === "muster").opts, { on: null, timeout: 600000 }); assert.equal(e.reads(), 2);
+  assert.deepEqual(await e.L.retry("t_9", e.o), { refused: "That launch cannot be tried again now." });
+  e = engineOf([{ id: "q1", kind: "question", run_card: "t_1", questions: [], choices: [] }], [failed]);
+  assert.deepEqual(await e.L.retry("t_1", e.o), { refused: "That launch cannot be tried again now." }); assert.deepEqual(e.sent(), []); // an open request keeps its run
+  e = engineOf([], [{ ...failed, runState: "stopped" }]);
+  assert.deepEqual(await e.L.retry("t_1", e.o), { refused: "That launch cannot be tried again now." }); assert.deepEqual(e.sent(), []);
+  e = engineOf([], [failed], (cmd) => (cmd === "muster" ? { code: 1, stdout: "", stderr: "recover t_1: failed at tab: no window\n" } : bad));
+  assert.deepEqual(await e.L.retry("t_1", e.o), { done: { text: "Try again failed: recover t_1: failed at tab: no window", bad: true } }); assert.equal(e.reads(), 2);
+  e = engineOf([], [failed], (cmd) => { if (cmd === "muster") throw new Error("no"); return bad; });
+  assert.deepEqual(await e.L.retry("t_1", e.o), { done: { text: "Try again failed: no", bad: true } });
+  e = engineOf([], [failed], undefined, {}, false); // the read of the engine failed
+  assert.deepEqual(await e.L.retry("t_1", e.o), { refused: "The runs on this machine could not be read. Nothing ran. Try again." }); assert.deepEqual(e.sent(), []);
+});
+
 test("#571, #572: a failed read of the engine stops a confirmed answer and an archive", async () => {
   const pick = { picks: ["Merge PR #7"] };
   let e = engineOf([build()], [c1], undefined, {}, false);
@@ -660,7 +678,7 @@ test("step: reads the engine, checks the row, its label and its branch, then sta
 test("the engine actions are in actions.js, and load.js keeps none", () => {
   const a = src("./actions.js"), l = src("./load.js");
   assert.match(a, /The engine actions of both Homes \(docs\/decisions\/2026-12-13-home-engine-actions\.md\)/);
-  for (const name of ["answer", "reply", "archive", "pause", "step"]) { assert.match(a, new RegExp(`^ +async ${name}\\(`, "m"), name); assert.doesNotMatch(l, new RegExp(`^ +async ${name}\\(`, "m"), name); }
+  for (const name of ["answer", "reply", "archive", "retry", "pause", "step"]) { assert.match(a, new RegExp(`^ +async ${name}\\(`, "m"), name); assert.doesNotMatch(l, new RegExp(`^ +async ${name}\\(`, "m"), name); }
   assert.match(l, /\.\.\.engineActions\(A\)/);
   assert.doesNotMatch(a, /from "(herdr|gpui-kit|gpui-base|fs|fs\/promises|node:[^"]*)"/); // as load.js: no module of Herdr or Node
   assert.deepEqual([...a.matchAll(/from "([^"]+)"/g)].map((m) => m[1]), ["./model.js"]); // it imports nothing but model.js
@@ -678,7 +696,7 @@ test("the agent files and the glossary say how Home is built", () => {
   assert.match(rd("../../../home/AGENTS.md"), /The loader core's .answer. makes that digest/);
   assert.match(mod, /each row's action \(.rowAction.:/);
   assert.match(rd("../../../home/AGENTS.md"), /.actOf. in .server\.js. only maps its step kinds \(.WEB_STEPS.\)/);
-  assert.match(mod, /The engine actions are .answer., .reply., .archive., .pause. and .step./);
+  assert.match(mod, /The engine actions are .answer., .reply., .archive., .retry., .pause. and .step./);
   assert.match(rd("../../../home/AGENTS.md"), /run in the loader core \(.pause. and .step. in .actions\.js.\)/);
 });
 
