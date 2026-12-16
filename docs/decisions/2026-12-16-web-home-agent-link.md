@@ -39,3 +39,4 @@ None.
 ## Deviations
 - T1 commit c1b73c60 — deviation: none — not fixed: none
 - T2 commit 9701d91c — deviation: home/AGENTS.md: the plan put the new sentence inside the sentence that ends 'or nothing, and row-action.test.js walks every kind of row through it'; moved after it (review p3, fixed) — not fixed: none
+- T3 commit ca6280f3 — deviation: OPEN_LOOK and followOpen moved so they no longer split the comments of STEP_TAPS and loadTrackLabels (review p3 x2, fixed; the plan named the spot) — not fixed: none
