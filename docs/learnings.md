@@ -1132,6 +1132,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Named plugin upgrades can replace complete cache trees, and native inventory can migrate a registry selected by dotenv → use disposable native profiles to verify writes as well as response formats; check ownership of the whole replacement destination.
 - An absolute CLI path does not fix a relative `PATH` for its `env` shebang → keep interpreter lookup anchored to the caller for harness probes, but exclude relative entries from isolated Git calls.
 - A fixed launcher path can hold the command the installer refused to replace → check its symlink and marker before running either preview or apply, even when the path is absolute.
+- A clean cache can hold unpublished commits outside its checked-out branch, even in a remote-tracking namespace → verify the refs a native directory replacement will discard, not just the working tree and `HEAD`.
 
 ## ended-session-row (PR #664, 2026-12-15)
 
