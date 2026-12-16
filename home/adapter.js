@@ -4,7 +4,7 @@ import { createInterface } from "node:readline";
 import { createHash } from "node:crypto";
 import { readFile, readdir, writeFile, rename, rm, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname, basename } from "node:path";
 import { makeCheck } from "./release-code.js";
 import { herdrApp } from "./herdr-app.js";
 import { localFolders } from "../herdr/mods/forge/load.js";
@@ -40,7 +40,7 @@ export function stream(cmd, args, env = process.env) {
 export const digest = (text) => createHash("sha1").update(text).digest("hex");
 
 export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux = herdrApp(exec, env), also = null } = {}) {
-  const store = new Map();
+  const store = new Map(), saving = new Map(); // saving: each document's last save, so the next one waits for it
   let last = { up: false, agents: [], folders: [], spaces: [] }, first = []; // first: the last good agents of the first multiplexer
   const look = async () => {
     const [now, more] = await Promise.all([mux.look(), also ? also.look().catch(() => null) : null]); // a second multiplexer that cannot be read adds nothing
@@ -54,13 +54,22 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
     cache: { get: (k) => store.get(k), set: (k, v) => { if (v === null) store.delete(k); else store.set(k, v); } },
     home: () => env.HOME,
     readText: (path, on = null) => on ? Promise.reject(new Error("web Home reads files on its own machine only")) : fs.readText(path),
-    // ponytail: compare, then rename: an agent's write in the few milliseconds between the two is replaced unseen, and a symlink becomes a plain file. Upgrade to a lock file beside the document if that is ever seen.
-    writeText: async (path, text, expected) => {
-      const now = await fs.readText(path).catch((e) => { if (e?.code === "ENOENT") return null; throw e; });
-      if (now !== expected) throw new Error("stale");
-      const tmp = `${path}.forge-${process.pid}-${Date.now()}`;
-      await fs.writeFile(tmp, text);
-      try { await fs.rename(tmp, path); } catch (e) { await fs.rm(tmp, { force: true }); throw e; }
+    // One save per document at a time in this server (`saving`), so two taps never both pass the compare. The temp file has a fixed name, so a crash leaves one file that the next save of that document overwrites and renames. The compare runs after the temp write, just before the rename.
+    // ponytail: an agent does not wait for this server: its write in the gap between the compare and the rename (a read and a rename long) is still replaced unseen, and a symlink becomes a plain file. No lock file closes that gap, because agents would not take it.
+    writeText: (path, text, expected) => {
+      const save = (saving.get(path) ?? Promise.resolve()).then(async () => {
+        const tmp = join(dirname(path), `.${basename(path)}.forge-save`);
+        await fs.writeFile(tmp, text);
+        try {
+          const now = await fs.readText(path).catch((e) => { if (e?.code === "ENOENT") return null; throw e; });
+          if (now !== expected) throw new Error("stale");
+          await fs.rename(tmp, path);
+        } catch (e) { await fs.rm(tmp, { force: true }); throw e; }
+      });
+      const done = save.catch(() => {});
+      saving.set(path, done);
+      done.then(() => { if (saving.get(path) === done) saving.delete(path); });
+      return save;
     },
     scratch: async () => { const dir = join(tmpdir(), "forge-merge"); await fs.mkdir(dir, { recursive: true }); return dir; },
     look,

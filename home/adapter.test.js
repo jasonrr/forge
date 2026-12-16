@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { run, nodeAdapter, stream } from "./adapter.js";
 import { createLoader } from "../herdr/mods/forge/load.js";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 
 const agent = { address: "t1", status: "idle", key: "claude", cwd: "/a" };
 const mkMux = () => {
@@ -135,6 +137,22 @@ test("writeText writes when the file is as expected, else throws stale; scratch 
   assert.equal(disk.get("/d/new.md"), "x");
   await assert.rejects(a.writeText("/d/new.md", "y", null), /stale/);
   assert.match(await a.scratch(), /forge-merge$/);
+});
+
+test("writeText on disk: two saves from the same text, one wins; a crash's temp file is gone after the next save (#642)", async () => {
+  const { mkdtemp, writeFile, readFile, readdir } = await import("node:fs/promises");
+  const dir = await mkdtemp(join(tmpdir(), "forge-642-")), doc = join(dir, "a.md");
+  await writeFile(doc, "one");
+  const a = nodeAdapter({ env });
+  const r = await Promise.allSettled([a.writeText(doc, "two", "one"), a.writeText(doc, "three", "one")]);
+  assert.deepEqual(r.map((x) => x.status).sort(), ["fulfilled", "rejected"]);
+  assert.match(r.find((x) => x.status === "rejected").reason.message, /stale/);
+  const won = r[0].status === "fulfilled" ? "two" : "three";
+  assert.equal(await readFile(doc, "utf8"), won);
+  await writeFile(join(dir, ".a.md.forge-save"), "half"); // what a crash between the temp write and the rename leaves
+  await a.writeText(doc, "four", won);
+  assert.deepEqual(await readdir(dir), ["a.md"]);
+  assert.equal(await readFile(doc, "utf8"), "four");
 });
 
 test("events: the first multiplexer's stream, else the second's, else null (#643)", async () => {
