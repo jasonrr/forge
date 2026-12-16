@@ -1202,3 +1202,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A pi agent with a second question tool installed (`ask_user` of pi-ask-user) picked it over `forge_ask`, whatever the routing block says → its dialog is `ctx.ui.custom`, with no title and no handle, so Home showed "a question" and only Open tab; refuse the call in `tool_call` with a reason that names `forge_ask`, since words in a prompt do not hold.
 - Sending an agent from one tool to another by a refused call → check the other tool is active (`pi.getActiveTools`), and say in the reason what the other tool cannot take (object options, a free-text answer), or the agent is left with no way to ask.
+
+## p1-give-web-home-a-reliable-cross-machin (PR #703, 2026-12-16)
+
+- A `place: bottom` mod linked under ~/.config/herdr-app/mods is docked by Herdr into the shown layout's file and `seen.json` within seconds, and its timer runs with no tab shown → a listener that must run with the window can be a 1 px docked mod; the block stays named in the layout after the link is removed, and a new link acts again with no restart.
+- `/forge:update` (`checkout_mods`) only reports a mod with no link as "not installed" → a new mod reaches an existing machine only through `scripts/install-herdr-mod.sh` or `scripts/install.sh`; say so in the plan's human steps (#704).

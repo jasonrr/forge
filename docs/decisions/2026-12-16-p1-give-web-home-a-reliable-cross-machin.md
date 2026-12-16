@@ -46,6 +46,7 @@ None. The unknown (does Herdr start a docked 1 px block with the window, in a sh
 - T2 commit 456f1b9e — deviation: the Proof section follows Deviations (Deviations was made by T1, before it); no reviewer subagent, as the proof is measured live and the build agent checked its verify, the removed link and the shot — not fixed: none
 - T3 commit 9c937bcd — deviation: none — not fixed: none
 - T4 commit bc899f24 — deviation: none — not fixed: none
+- review commit a2511c64 — deviation: README.md names the forge-open mod that the installer links (review p3; the plan's Task 4 named only the AGENTS.md files) — not fixed: https://github.com/jasonrr/forge/issues/704
 
 ## Proof
 
