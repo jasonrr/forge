@@ -628,12 +628,82 @@ def fzf_act_skips_clone_when_there():
 
 
 @test
-def herdr_mods_check_wrong_link():
-    links = {"/h/.config/herdr-app/mods/forge": "/elsewhere/forge",
-             "/h/.config/herdr-app/mods/forge-show": "/repo/herdr/mods/forge-show"}
-    assert find("herdr-mods").check(Fake(links=links), {})[0] == "missing"
-    links["/h/.config/herdr-app/mods/forge"] = "/repo/herdr/mods/forge"
-    assert find("herdr-mods").check(Fake(links=links), {}) == ("done", "Herdr mods: forge, forge-show")
+def herdr_mods_check_only_needs_forge_show_on_fresh_install():
+    check = find("herdr-mods").check
+    assert check(Fake(links=MODS), {}) == ("done", "Herdr mod: forge-show")
+    assert check(Fake(links={"/h/.config/herdr-app/mods/forge-show": "/elsewhere/forge-show"}), {})[0] == "missing"
+
+
+@contextlib.contextmanager
+def herdr_mods_scratch():
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp).resolve()
+        m = object.__new__(install.Machine)
+        m.root, m.home = base / "checkout", base / "home"
+        src, app = m.root / "herdr/mods", base / "app"
+        (src / "forge-show").mkdir(parents=True)
+        (app / "mods").mkdir(parents=True)
+        (app / "mods/forge-show").symlink_to(src / "forge-show")
+        with patch.dict(os.environ, HERDR_APP_HOME=str(app)):
+            yield base, m, src, app / "mods"
+
+
+@test
+def herdr_mods_check_schedules_retirement_for_dangling_absolute_link():
+    with herdr_mods_scratch() as (_, m, src, mods):
+        legacy = mods / "forge"
+        legacy.symlink_to(src / "forge")
+        assert legacy.is_symlink() and not legacy.exists()
+        state = find("herdr-mods").check(m, {})
+        assert state[0] == "missing", state
+        assert legacy.is_symlink()
+
+
+@test
+def herdr_mods_check_resolves_dotdot_from_the_aliased_parent():
+    with herdr_mods_scratch() as (base, m, src, mods):
+        real_mods = base / "actual/config/mods"
+        real_mods.parent.mkdir(parents=True)
+        mods.rename(real_mods)
+        mods.symlink_to(real_mods)
+        real_src = base / "source-mods"
+        src.rename(real_src)
+        src.symlink_to(real_src)
+        legacy = mods / "forge"
+        legacy.symlink_to("../../../source-mods/forge")
+        assert legacy.is_symlink() and not legacy.exists()
+        check = find("herdr-mods").check
+        assert check(m, {})[0] == "missing"
+        legacy.unlink()
+        assert check(m, {})[0] == "done"
+
+
+@test
+def herdr_mods_check_does_not_schedule_retirement_through_a_regular_file():
+    with herdr_mods_scratch() as (_, m, src, mods):
+        main = src / "forge-show/main.js"
+        main.touch()
+        (mods / "forge").symlink_to(main / "../../forge")
+        state = find("herdr-mods").check(m, {})
+        assert state == ("done", "Herdr mod: forge-show"), state
+
+
+@test
+def herdr_mods_check_does_not_schedule_retirement_for_custom_entries():
+    with herdr_mods_scratch() as (base, m, src, mods):
+        foreign = base / "foreign/forge"
+        foreign.mkdir(parents=True)
+        (src / "forge").symlink_to(foreign)
+        legacy = mods / "forge"
+        for target in (base / "elsewhere/forge", foreign, str(src / "forge") + "\n"):
+            legacy.symlink_to(target)
+            state = find("herdr-mods").check(m, {})
+            assert state[0] == "done", (target, state)
+            assert os.readlink(legacy) == str(target)
+            legacy.unlink()
+        legacy.mkdir()
+        assert find("herdr-mods").check(m, {})[0] == "done"
+        assert legacy.is_dir() and not legacy.is_symlink()
 
 
 @test
@@ -923,7 +993,7 @@ SIGNED_IN = {("gh", "auth", "status"): (0, ""), ("claude", "auth", "status"): (0
              ("codex", "login", "status"): (0, ""), ("sqlite3", "-readonly"): (0, "1\n")}
 PI_AUTH, PI_SETTINGS = "/h/.pi/agent/auth.json", "/h/.pi/agent/settings.json"
 PI_PLUGIN = '{"packages": ["git:github.com/jasonrr/forge"]}'
-MODS = {"/h/.config/herdr-app/mods/" + mod: "/repo/herdr/mods/" + mod for mod in ("forge", "forge-show")}
+MODS = {"/h/.config/herdr-app/mods/forge-show": "/repo/herdr/mods/forge-show"}
 NO_SETTINGS = "muster: no settings file"
 ORCA_SERVICE = "/h/Library/LaunchAgents/com.stablyai.orca.serve.plist"
 CODEX_FORGE, OMP_FORGE = "forge@forge  installed, enabled\n", '{"marketplace": [{"id": "forge@forge"}]}'

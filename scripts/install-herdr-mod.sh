@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Point Herdr at the forge and forge-show mods in this checkout: ~/.config/herdr-app/mods/<mod> -> herdr/mods/<mod>.
-# Also adds the Forge keys (web Home in terminal-browser, through scripts/web-home.sh) to keys.json and prints how to hide the old docked block. Idempotent. A real folder already there (e.g. the old hand-made forge mod) is moved aside, never deleted.
+# Point Herdr at forge-show in this checkout and retire this checkout's old native Home link.
+# Add the Forge keys (web Home in terminal-browser, through scripts/web-home.sh) and print how to hide the old docked block. Idempotent.
 # `--watch` also turns on the show watcher: show pages from other machines open in local windows.
 set -euo pipefail
 usage() { echo "usage: install-herdr-mod.sh [--watch] [--home-url <web Home address>]" >&2; exit 2; }
@@ -13,21 +13,38 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -z "$home_url" ] || [[ "$home_url" =~ ^https?://[^[:space:]?#]+$ ]] || usage # the origin and an optional path: web-home.sh appends its own
-for mod in forge forge-show; do
-  src="$(cd "$(dirname "$0")/.." && pwd)/herdr/mods/$mod"
-  dst="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/$mod"
-  [ -f "$src/main.js" ] || { echo "install-herdr-mod: $src/main.js missing" >&2; exit 1; }
-  mkdir -p "$(dirname "$dst")"
-  linked=
-  if [ -L "$dst" ]; then
-    if [ "$(readlink "$dst")" = "$src" ]; then linked=1; echo "install-herdr-mod: $mod already linked"; else rm "$dst"; fi
-  elif [ -e "$dst" ]; then
-    mv "$dst" "$(dirname "$(dirname "$dst")")/$mod-mod.bak-$(date +%Y%m%d%H%M%S)" # out of mods/, or Herdr loads the backup as a second mod
-  fi
-  [ -n "$linked" ] || { ln -s "$src" "$dst"; echo "install-herdr-mod: $dst -> $src"; }
-done
-
+root="$(cd "$(dirname "$0")/.." && pwd)"
 app="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+src="$root/herdr/mods/forge-show"
+dst="$app/mods/forge-show"
+[ -f "$src/main.js" ] || { echo "install-herdr-mod: $src/main.js missing" >&2; exit 1; }
+mkdir -p "$app/mods"
+linked=
+if [ -L "$dst" ]; then
+  if [ "$(readlink "$dst")" = "$src" ]; then linked=1; echo "install-herdr-mod: forge-show already linked"; else rm "$dst"; fi
+elif [ -e "$dst" ]; then
+  mv "$dst" "$app/forge-show-mod.bak-$(date +%Y%m%d%H%M%S)" # out of mods/, or Herdr loads the backup as a second mod
+fi
+[ -n "$linked" ] || { ln -s "$src" "$dst"; echo "install-herdr-mod: $dst -> $src"; }
+
+# Compare physical parents and the literal leaf: it can be missing or itself a symlink.
+# The suffix keeps command substitution from stripping newlines in path names.
+physical_dir() ( CDPATH= cd -P -- "$1" && printf '%s.' "$PWD" ) 2>/dev/null
+legacy="$app/mods/forge"
+if [ -L "$legacy" ] && target="$(readlink -n "$legacy" && printf '.')"; then
+  target="${target%.}"
+  while [[ "$target" = */ ]]; do target="${target%/}"; done
+  [[ "$target" = /* ]] || target="${legacy%/*}/$target"
+  if [[ "$target" = */forge ]] && actual="$(physical_dir "${target%/*}/")" &&
+    expected="$(physical_dir "$root/herdr/mods")" && [ "$actual" = "$expected" ]; then
+    rm "$legacy"
+    echo "install-herdr-mod: retired the old native Home link at $legacy"
+  fi
+fi
+if [ -L "$legacy" ] || [ -e "$legacy" ]; then
+  echo "install-herdr-mod: $legacy is not this checkout's old native Home link; left alone"
+fi
+
 # --watch: this machine shows other machines' show pages in local floating windows (show/show.mjs watch). Use it on
 # the machine you sit at, not on a box you reach over Herdr. To turn it off: rm ~/.cache/forge/show/watch-on; hc kill forge-show-watch
 if [ -n "$watch" ]; then

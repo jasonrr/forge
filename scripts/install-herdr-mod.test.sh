@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# The keys install-herdr-mod.sh writes, in a scratch Herdr home: new ones, its own older bindings, and a binding of the person's.
+# Web Home keys, forge-show and legacy mod migration, all in scratch Herdr homes.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/forge-keys.XXXXXX")"; trap 'rm -rf "$tmp"' EXIT
-web() { printf '{"command":"pane.split","args":{"direction":"right","argv":["/bin/bash","%s","%s","%s"]}}' "$here/web-home.sh" "$1" "$2"; }
+tmp="$(cd "$tmp" && pwd)"
+export HOME="$tmp/home"
+web() { printf '{"command":"pane.split","args":{"direction":"right","argv":["/bin/bash","%s","%s","%s"]}}' "${3:-$here}/web-home.sh" "$1" "$2"; }
+fail() { echo "FAIL $*" >&2; exit 1; }
 native() { printf '{"command":"pane.split","args":{"direction":"right","mod":"forge","props":{"view":"%s"}}}' "$1"; }
 tab='{"command":"tab.new","args":{"name":"Forge","mod":"forge","props":{"view":"home"}}}'
 local_url=http://127.0.0.1:8801
@@ -40,3 +43,70 @@ echo "ok query-url"
 if HERDR_APP_HOME="$tmp/bad-url" bash "$here/install-herdr-mod.sh" --home-url not-a-url >/dev/null 2>&1; then echo "FAIL bad-url: exit 0" >&2; exit 1; fi
 [ ! -e "$tmp/bad-url" ] || { echo "FAIL bad-url: it made $tmp/bad-url" >&2; exit 1; }
 echo "ok bad-url"
+
+[ "$(ls -A "$tmp/new-home/mods")" = forge-show ] || fail 'fresh install must link only forge-show'
+[ "$(readlink "$tmp/new-home/mods/forge-show")" = "$(cd "$here/.." && pwd)/herdr/mods/forge-show" ] || fail 'fresh forge-show target'
+echo 'ok fresh forge-show only (Web Home keys above)'
+
+checkout="$tmp/checkout with spaces"
+mkdir -p "$checkout/scripts" "$checkout/herdr" "$tmp/source-mods/forge-show"
+ln -s "$tmp/source-mods" "$checkout/herdr/mods"
+cp "$here/install-herdr-mod.sh" "$checkout/scripts/"
+touch "$tmp/source-mods/forge-show/main.js"
+installer="$checkout/scripts/install-herdr-mod.sh"
+legacy="$checkout/herdr/mods/forge"
+app="$tmp/upgrade"
+mkdir -p "$app/mods" "$app/layouts"
+ln -s "$legacy" "$app/mods/forge"
+[ ! -e "$app/mods/forge" ] || fail 'absolute legacy target must be dangling'
+remote_url=https://box.example.ts.net:8802
+printf '%s' "{\"global\":{\"cmd-shift-h\":$(web "$remote_url" home "$checkout/scripts"),\"cmd-shift-n\":\"app.hide\",\"cmd-shift-j\":$(native track)}}" >"$app/keys.json"
+printf '%s\n' '[{"type":"block","id":"visible-old-block","content":{"mod":"forge"}},{"type":"block","id":"hidden-old-block","hidden":true,"content":{"mod":"forge"}}]' >"$tmp/layout.json"
+cp "$tmp/layout.json" "$app/layouts/saved.json"
+out="$(HERDR_APP_HOME="$app" bash "$installer" 2>&1)" || fail "absolute upgrade: $out"
+[ ! -L "$app/mods/forge" ] && [ ! -e "$app/mods/forge" ] || fail 'absolute owned link remained'
+[[ "$out" = *'layout saved.json still has the old docked Forge block'*'layout.hide'*'visible-old-block'* && "$out" != *hidden-old-block* ]] || fail "obsolete block hint: $out"
+cmp "$tmp/layout.json" "$app/layouts/saved.json"
+got="$(node -p 'JSON.stringify(Object.values(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).global))' "$app/keys.json")"
+[ "$got" = "[$(web "$remote_url" home "$checkout/scripts"),\"app.hide\",$(web "$remote_url" track "$checkout/scripts")]" ] || fail "upgrade keys: $got"
+cp "$app/keys.json" "$tmp/upgraded-keys.json"
+HERDR_APP_HOME="$app" bash "$installer" >/dev/null
+[ "$(ls -A "$app/mods")" = forge-show ] || fail 'rerun recreated legacy link'
+cmp "$tmp/upgraded-keys.json" "$app/keys.json"
+cmp "$tmp/layout.json" "$app/layouts/saved.json"
+echo 'ok absolute dangling upgrade, keys, layout hint and rerun'
+
+app="$tmp/relative-app"
+mkdir -p "$app" "$tmp/actual/config/mods" "$tmp/no-node"
+ln -s "$tmp/actual/config/mods" "$app/mods"
+ln -s '../../../source-mods/forge' "$app/mods/forge"
+[ ! -e "$app/mods/forge" ] || fail 'relative legacy target must be dangling'
+for cmd in dirname ln mkdir readlink rm; do ln -s "$(command -v "$cmd")" "$tmp/no-node/$cmd"; done
+out="$(PATH="$tmp/no-node" HERDR_APP_HOME="$app" /bin/bash "$installer" 2>&1)" || fail "relative upgrade without Node: $out"
+[[ "$out" = *'node not found'* ]] || fail "expected no Node: $out"
+[ ! -L "$app/mods/forge" ] && [ ! -e "$app/mods/forge" ] || fail 'relative owned link remained under alias'
+[ "$(readlink "$app/mods/forge-show")" = "$checkout/herdr/mods/forge-show" ] || fail 'forge-show not linked without Node'
+echo 'ok relative dangling upgrade under aliased mods without Node'
+
+mkdir -p "$tmp/foreign/forge"
+ln -s "$tmp/foreign/forge" "$legacy"
+for case_name in foreign-link source-target-link newline-target-link directory; do
+  app="$tmp/$case_name"
+  dst="$app/mods/forge"
+  mkdir -p "$app/mods"
+  case "$case_name" in
+    foreign-link) target="$tmp/elsewhere/forge" ;;
+    source-target-link) target="$tmp/foreign/forge" ;;
+    newline-target-link) target="$legacy"$'\n' ;;
+    directory) target= ;;
+  esac
+  if [ -n "$target" ]; then ln -s "$target" "$dst"; else mkdir "$dst"; touch "$dst/custom"; fi
+  out="$(HERDR_APP_HOME="$app" bash "$installer")" || fail "$case_name: $out"
+  [[ "$out" = *'left alone'* ]] || fail "$case_name not reported: $out"
+  if [ -n "$target" ]; then
+    [ -L "$dst" ] && [ "$(readlink -n "$dst" && printf '.')" = "$target." ] || fail "$case_name was changed"
+  else
+    [ ! -L "$dst" ] && [ -f "$dst/custom" ] || fail 'custom directory was changed'
+  fi
+  echo "ok preserved $case_name"
+done
