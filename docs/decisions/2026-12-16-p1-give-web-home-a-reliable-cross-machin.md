@@ -39,3 +39,7 @@ Accepted: a 1 px strip at the bottom of the layout on each machine that has the 
 ## Open questions
 
 None. The unknown (does Herdr start a docked 1 px block with the window, in a shipped and in a personal layout) is the proof in 6.
+
+## Deviations
+
+- T1 commit 44c74381, 29806060 — deviation: .gitignore lists the files herdr-app check writes in herdr/mods/forge-open/ (review p3) — not fixed: none
