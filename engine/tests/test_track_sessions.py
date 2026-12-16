@@ -71,6 +71,12 @@ def test_a_nowait_ask_is_a_question_with_its_text_or_none(card, monkeypatch):
     assert saved(card)["ask"]["text"] == "Which?" and saved(card)["ask"]["options"] == ["A", "B"]
 
 
+def test_a_codex_async_ask_keeps_its_title(card, monkeypatch):
+    spec = {"questions": [{"title": "Approve the design?", "options": ["Approve", "Revise"]}]}  # Codex 0.178, from a real rollout
+    hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input=spec)
+    assert saved(card)["ask"]["text"] == "Approve the design?" and saved(card)["ask"]["options"] == ["Approve", "Revise"]
+
+
 def test_a_payload_ask_without_text_does_not_raise(card, monkeypatch):
     hook(monkeypatch, card, "ask", ask={"kind": "question", "options": ["A", 3, None]})
     assert saved(card)["ask"]["text"] == "" and saved(card)["ask"]["options"] == ["A"]

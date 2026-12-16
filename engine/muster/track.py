@@ -405,7 +405,7 @@ def ask_of(payload):
     first = questions[0] if isinstance(questions, list) and questions and isinstance(questions[0], dict) else None
     if first is not None or nowait:  # a nowait ask is always a question, even with no text
         first = first or {}
-        text, kind = first.get("question"), "question"
+        text, kind = first.get("question") or first.get("title"), "question"  # title: Codex's request_user_input_async
         options = [o.get("label") if isinstance(o, dict) else o for o in first.get("options") or []]
     else:
         detail = spec.get("command") or (json.dumps(spec) if spec else "")
