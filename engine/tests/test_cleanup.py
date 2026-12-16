@@ -585,6 +585,27 @@ def test_a_live_runs_unsaved_work_is_kept_and_asks_no_one(world, state):
     assert [r["status"] for r in cleanup_requests()] == ["open"] and removes(world) == []
 
 
+@pytest.mark.parametrize("state", ["working", "launch-failed"])  # active, blocked
+@pytest.mark.parametrize("dirty", [True, False])
+def test_a_live_runs_workspace_stays_after_its_pull_request_merged(world, state, dirty):
+    """Issue #558: a merged pull request alone does not remove a live run's workspace, backed up or clean."""
+    card = "t_run1" if dirty else "t_1"
+    if dirty:  # unsaved work preserve() can keep, in a real checkout at the merged head
+        real_checkouts(world)
+        standing(world, state, card)
+        put(world.path, "notes.md", "my work\n")
+    else:
+        launched(world, state)
+    if state == "launch-failed":
+        stored.block(card, "capability")
+    window(world, runs=12)
+    assert cleanup_requests() == [] and removes(world) == [] and not cleanup.backups_dir().exists()
+    stored.block(card, None)
+    stored.put(card, "finished")  # the run ended: the merged work is removed
+    window(world)
+    assert removes(world) != []
+
+
 def test_a_run_that_is_live_again_ends_its_cleanup_request(world):
     launched(world, "finished")
     unfinished(world)
