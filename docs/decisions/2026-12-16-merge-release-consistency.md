@@ -39,3 +39,4 @@ Approved by the human on 2026-12-16, including the shown rows and timing choices
 ## Deviations
 
 - T1 commit 830ede09 — deviation: none — not fixed: none
+- T2 commit 7d9e75d4 — deviation: none — not fixed: none
