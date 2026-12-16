@@ -43,6 +43,7 @@ None. The unknown (does Herdr start a docked 1 px block with the window, in a sh
 ## Deviations
 
 - T1 commit 44c74381, 29806060 — deviation: .gitignore lists the files herdr-app check writes in herdr/mods/forge-open/ (review p3) — not fixed: none
+- T2 commit 456f1b9e — deviation: the Proof section follows Deviations (Deviations was made by T1, before it); no reviewer subagent, as the proof is measured live and the build agent checked its verify, the removed link and the shot — not fixed: none
 
 ## Proof
 
