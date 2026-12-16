@@ -17,6 +17,8 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True  # no __pycache__ beside the script
 
 REQUIREMENTS = Path(__file__).with_name("forge-requirements.json")
+FORGE_SOURCE = "/repo/scripts/forge"
+FORGE_LINK = "/h/.local/bin/forge"
 
 spec = importlib.util.spec_from_file_location("install", Path(__file__).with_name("install.py"))
 install = importlib.util.module_from_spec(spec)
@@ -88,6 +90,12 @@ class Fake:
         self.links[str(dst)] = str(src)
         if Path(dst).parent == Path("/h/.local/bin"):
             self.bins.add(Path(dst).name)
+        return True
+
+    def link_exclusive(self, src, dst):
+        if self.exists(dst):
+            return False
+        self.links[str(dst)] = str(src)
         return True
 
     def sha256(self, path):
@@ -434,7 +442,39 @@ def listing_only_picked_agents():
     a = {"agents": ["claude"], "multiplexers": ["herdr"], "starts": "herdr", "home": False, "sandboxed": False}
     keys = [part.key for part, _, _ in install.listing(Fake(), a)]
     assert keys == ["node", "gh", "gh-signin", "claude", "claude-signin", "claude-plugin", "herdr", "muster",
-                    "muster-settings", "timers"], keys
+                    "forge", "muster-settings", "timers"], keys
+
+
+@test
+def forge_launcher_install_and_collisions():
+    part = find("forge")
+    files = {FORGE_SOURCE: "# forge-updater: jasonrr/forge\n"}
+    m = Fake(files=files)
+    assert part.check(m, {})[0] == "missing"
+    assert part.act(m, {}, Script())
+    assert m.links == {FORGE_LINK: FORGE_SOURCE}
+    assert part.check(m, {})[0] == "done"
+    assert part.act(m, {}, Script())
+    for extra, links in (({FORGE_LINK: "Foundry"}, {}),
+                         ({"/foreign/forge": "Foundry"}, {FORGE_LINK: "/foreign/forge"}),
+                         ({}, {FORGE_LINK: "/gone/forge"})):
+        m = Fake(files=dict(files, **extra), links=links)
+        assert part.check(m, {})[0] == "cannot"
+        assert not part.act(m, {}, Script())
+        assert m.files == dict(files, **extra) and m.links == links
+    m = Fake()
+    state, detail = part.check(m, {})
+    assert state == "cannot" and "main" in detail and "bash scripts/install.sh" in detail, detail
+    assert not part.act(m, {}, Script()) and not m.links
+
+
+@test
+def forge_bootstrap_check_does_not_link():
+    m = Fake(files={FORGE_SOURCE: "# forge-updater: jasonrr/forge\n"})
+    with parts(find("forge")):
+        code, out = printed(lambda: install.main(["--check"], Script(), m))
+    assert code == 1 and "Forge command" in out, out
+    assert not m.links and m.files == {FORGE_SOURCE: "# forge-updater: jasonrr/forge\n"}
 
 
 @test
@@ -831,6 +871,7 @@ def npm_installed(fake, argv):
 
 def effects_for(fake, multiplexer, agent):
     """Fill fake.effects and fake.runs so each command the script runs changes the fake as the real one would."""
+    fake.files[FORGE_SOURCE] = "# forge-updater: jasonrr/forge\n"
     fake.ok(("mkdir",), ("rm",), ("tar",), ("mv",), ("unzip",), ("hdiutil",), ("git", "clone"),
             ("launchctl", "bootout"), ("/h/.local/share/forge/fzf/install",), ("claude", "plugin", "marketplace"))
     node, gh = "node-v26.15.0-darwin-arm64.tar.gz", "gh_2.107.0_macOS_arm64.zip"
@@ -953,7 +994,7 @@ def whole_design_mac():
          "sandboxed": False}
     rows = install.listing(m, a)
     left = [(state, detail) for _, state, detail in rows if state != "done"]
-    want = ["Forge plugin in Claude Code", "muster command", "muster settings", "Timers",
+    want = ["Forge plugin in Claude Code", "muster command", "Forge command", "muster settings", "Timers",
             "Relay adapter: claude-agent-acp", "Relay adapter: codex-acp", "Web Home on the tailnet"]
     assert len(left) == len(want) and all(d.startswith(w) for (_, d), w in zip(left, want)), left
     assert left[0][0] == "old", left
@@ -963,7 +1004,7 @@ def whole_design_mac():
     code, out = whole(m, ask)
     assert code == 0, out
     assert out.rstrip().endswith("Forge is fully running. Restart Claude Code, or run /reload-plugins."), out
-    assert [q for q in ask.asked if q.startswith("Do these")] == ["Do these 7 things now?"], ask.asked
+    assert [q for q in ask.asked if q.startswith("Do these")] == ["Do these 8 things now?"], ask.asked
 
 
 @test
@@ -3202,6 +3243,47 @@ def update_relay_retries_failed_packages_after_main_already_advanced():
         assert u.main(["update"], m, rows.append) == 0
         assert npm_installs(npm)[2:] == ["@agentclientprotocol/claude-agent-acp@0.120.0"], rows
         assert "private npm output" not in "\n".join(rows), rows
+
+
+@toml_test
+def installed_forge_launcher_smoke():
+    with tempfile.TemporaryDirectory(prefix="forge launcher ") as tmp:
+        root = Path(tmp)
+        scripts = root / "source checkout" / "scripts"
+        scripts.mkdir(parents=True)
+        for name in ("forge", "forge_update.py", "install.py"):
+            shutil.copy2(Path(__file__).with_name(name), scripts / name)
+        caller, home, commands = (root / name for name in ("caller", "home", "commands"))
+        for folder in (caller, home, commands):
+            folder.mkdir()
+        (caller / ".python-version").write_text("0.0.1\n")
+
+        def command(name, body):
+            path = commands / name
+            path.write_text("#!/bin/sh\nset -eu\n" + body)
+            path.chmod(0o755)
+            return path
+
+        python = command("python", '[ "$PWD" = "$CALLER" ]\n'
+                         '[ "$1 $2 $3" = "-E -s -B" ]\nexec ' + shlex.quote(sys.executable) + ' "$@"\n')
+        command("uv", '[ "$PWD" = "$SCRIPTS" ]\n'
+                '[ "$*" = "python find --system --no-project --no-config --no-python-downloads >=3.11" ]\n'
+                "printf '%s\\n' " + shlex.quote(str(python)) + "\n")
+        command("git", "exit 1\n")
+        command("forge", ': > "$HOME/foreign-ran"\nexit 0\n')
+        (commands / "readlink").symlink_to(shutil.which("readlink"))
+        machine = install.Machine.__new__(install.Machine)
+        machine.root, machine.bin = scripts.parent, home / ".local/bin"
+        assert find("forge").act(machine, {}, Script())
+        launcher = machine.bin / "forge"
+        env = {"HOME": str(home), "PATH": str(commands), "SCRIPTS": str(scripts.resolve()),
+               "CALLER": str(caller.resolve()), "VIRTUAL_ENV": str(caller / "venv")}
+        for argv, expected, text in ((["update", "--help"], 0, "usage: forge update [--check]"),
+                                     (["update", "--bad"], 2, "usage: forge update [--check]"),
+                                     (["update", "--check"], 1, "official Forge refs")):
+            actual = subprocess.run([str(launcher), *argv], env=env, cwd=caller, capture_output=True, text=True)
+            assert actual.returncode == expected and text in actual.stdout, actual
+        assert not (home / "foreign-ran").exists()
 
 
 if __name__ == "__main__":

@@ -95,6 +95,15 @@ class Machine:
         dst.symlink_to(src)
         return True
 
+    def link_exclusive(self, src, dst):
+        """Create a symlink without replacing anything, including a dangling link."""
+        try:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.symlink_to(src)
+        except OSError:
+            return False
+        return True
+
     def fetch(self, url, dest):
         """Download url to dest; whether it worked."""
         return self.run(["curl", "-fsSL", "-o", str(dest), url], timeout=900)[0] == 0
@@ -705,8 +714,28 @@ def timers_act(m, a, ask):
     return True
 
 
+def forge_check(m, a):
+    """Only accept the launcher from the primary checkout at the fixed install path."""
+    src, dst = m.root / "scripts/forge", m.bin / "forge"
+    if (not src.is_absolute() or m.readlink(src) is not None
+            or "# forge-updater: jasonrr/forge" not in (m.read(src) or "").splitlines()):
+        return "cannot", "Forge command: update the Forge main checkout, then run bash scripts/install.sh there"
+    target = m.readlink(dst)
+    if target == str(src):
+        return "done", "Forge command (%s)" % dst
+    if target is not None or m.exists(dst):
+        return "cannot", "Forge command: %s already exists and will not be replaced" % dst
+    return "missing", "Forge command (%s)" % dst
+
+
+def forge_act(m, a, ask):
+    state, _ = forge_check(m, a)
+    return state == "done" or (state == "missing" and m.link_exclusive(m.root / "scripts/forge", m.bin / "forge"))
+
+
 PARTS += [
     Part("muster", "Install muster", always, muster_check, muster_act),
+    Part("forge", "Link the Forge command", always, forge_check, forge_act),
     Part("muster-settings", "Write muster's settings", always, settings_check, settings_act,
          needs=("muster", "gh-signin")),
     Part("timers", "Add the three timers", always, timers_check, timers_act, needs=("muster", "muster-settings")),
