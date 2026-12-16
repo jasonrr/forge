@@ -1202,3 +1202,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A pi agent with a second question tool installed (`ask_user` of pi-ask-user) picked it over `forge_ask`, whatever the routing block says → its dialog is `ctx.ui.custom`, with no title and no handle, so Home showed "a question" and only Open tab; refuse the call in `tool_call` with a reason that names `forge_ask`, since words in a prompt do not hold.
 - Sending an agent from one tool to another by a refused call → check the other tool is active (`pi.getActiveTools`), and say in the reason what the other tool cannot take (object options, a free-text answer), or the agent is left with no way to ask.
+
+## release-request-carries-hand-pushed (2026-12-16)
+
+- muster: a release request listed only the commits GitHub's compare of the deploy branch gave → after a push by hand moved the branch past an asked change, the next request did not carry that change, so its own request stayed open beside it; `release.carries` now adds the waiting changes the branch already holds, as `begin_deploy` releases them with the move.

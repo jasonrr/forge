@@ -688,6 +688,17 @@ def test_the_request_names_everything_a_release_would_carry(shipped):
                                                          {"number": 9, "title": "Import CSV", "sha": "c9"}]
 
 
+def test_a_newer_request_lists_a_waiting_change_a_push_by_hand_released(shipped):
+    """production was pushed by hand past the asked #7. The request for #9 must still carry it, so one request is open."""
+    old = merged_and_asked(shipped, "t_1", 7)
+    shipped.branches["main"].append("c8")
+    shipped.branches["production"] = list(shipped.branches["main"])
+    rid = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    assert [e["sha"] for e in decisions.load(rid)["release"]["changes"]] == ["c7", "c9"]
+    assert [r["id"] for r in opened()] == [rid] and decisions.load(old)["status"] == "stale"
+    assert (changes()[7]["state"], changes()[9]["state"]) == ("held", "asked")
+
+
 def test_hold_for_later_collects_into_one_standing_request(shipped):
     rid = merged_and_asked(shipped, "t_1", 7)
     answer_later(rid)
