@@ -1130,6 +1130,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Porcelain status can hide index-marked edits and execute clean filters; legacy grafts can make distinct histories look related → guard those inputs before authorizing a read-only Git preview or fast-forward.
 - uv can honor a configured pip prefix even with `--python` set, and an interrupted uninstall can leave a second `.dist-info` after a retry → isolate the destination and prove which incomplete metadata belongs to the prior attempt.
 - Named plugin upgrades can replace complete cache trees, and native inventory can migrate a registry selected by dotenv → use disposable native profiles to verify writes as well as response formats; check ownership of the whole replacement destination.
+- An absolute CLI path does not fix a relative `PATH` for its `env` shebang → keep interpreter lookup anchored to the caller for harness probes, but exclude relative entries from isolated Git calls.
 
 ## ended-session-row (PR #664, 2026-12-15)
 
