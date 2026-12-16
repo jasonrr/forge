@@ -1104,3 +1104,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## lfs-status-in-sandbox (2026-12-15)
 
 - A git command inside the wall on a repository with Git LFS files → for a file git must hash again, the LFS clean filter writes under the clone's `.git/lfs/tmp`, the wall refuses it and git exits 128 (radicalcandorai#723: the launch failed at role_prepare's untracked list). Turn the filter off for that command (`-c filter.lfs.process= -c filter.lfs.clean= -c filter.lfs.required=false`) when only the untracked lines are read.
+
+## web-home-save-race (PR #650, 2026-12-15)
+
+- A fixed temp-file name beside a document (to make a crash leftover reusable) is a predictable name: another server, another path spelling or an agent can share it, put a link or pipe there, and turn a save into a false Saved, a write elsewhere or a hang → give each save its own name, create it only when new (`wx`), and clean up leftovers by a dead pid.
