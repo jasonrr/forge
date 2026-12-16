@@ -25,6 +25,12 @@ OFFICIAL_REFS = {f"refs/heads/{branch}": branch for branch in ("main", "producti
 MAIN_REF = "refs/heads/main"
 SHA = re.compile(r"[0-9a-fA-F]{40}")
 FILTER_NAME = re.compile(r"[A-Za-z0-9_.-]+")
+UV_PIP_SELECTORS = {
+    "CONDA_PREFIX", "PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV",
+    "UV_BREAK_SYSTEM_PACKAGES", "UV_CONFIG_FILE", "UV_MANAGED_PYTHON", "UV_NO_EDITABLE",
+    "UV_NO_MANAGED_PYTHON", "UV_PREFIX", "UV_PROJECT", "UV_PYTHON", "UV_PYTHON_INSTALL_DIR",
+    "UV_SYSTEM_PYTHON", "UV_TARGET", "UV_TOOL_BIN_DIR", "UV_TOOL_DIR", "UV_WORKING_DIR",
+}
 USAGE = "usage: forge update [--check]"
 
 
@@ -50,6 +56,9 @@ class Machine(InstallMachine):
                        GIT_GRAFT_FILE=os.devnull)
             if list(argv[1:3]) == ["ls-remote", "--refs"]:
                 env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        elif len(argv) > 1 and argv[1] == "pip" and os.path.basename(argv[0]) == "uv":
+            # Tool discovery uses the user's namespace; pip must use the proved interpreter instead.
+            env = {key: value for key, value in os.environ.items() if key not in UV_PIP_SELECTORS}
         try:
             result = subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -349,11 +358,19 @@ def uv_receipt(path, engine):
         import tomllib  # The bootstrap can still import this module without inspecting a uv tool.
 
         data = path.read_bytes()
-        tool = tomllib.loads(data.decode())["tool"]
+        receipt = tomllib.loads(data.decode())
+        if receipt.keys() != {"tool"}:
+            return None
+        tool = receipt["tool"]
+        python = tool.get("python")
+        if tool.keys() - {"requirements", "entrypoints", "python"} or (
+                python is not None and (not isinstance(python, str) or not python)):
+            return None
         [requirement] = tool["requirements"]
         [entry] = tool["entrypoints"]
         if (requirement.keys() != {"name", "editable"} or requirement["name"] != MUSTER_DIST
                 or resolved(requirement["editable"]) != engine
+                or entry.keys() != {"name", "from", "install-path"}
                 or entry["name"] != "muster" or entry["from"] != MUSTER_DIST
                 or not isinstance(entry["install-path"], str)):
             return None
@@ -366,25 +383,31 @@ def uv_receipt(path, engine):
     return (name, hashlib.sha256(data).hexdigest()) if name is not None else None
 
 
-DIRECT_URL = """from importlib.metadata import distribution, PackageNotFoundError
-try:
-    dist = distribution('hermes-muster')
-except PackageNotFoundError:
-    print('null')
-else:
-    print(dist.read_text('direct_url.json') or '{}')
+DIRECT_URL = """import json
+from importlib.metadata import distributions
+
+candidates = []
+for dist in distributions(name='hermes-muster'):
+    direct_url = dist.read_text('direct_url.json')
+    # An interrupted uninstall can leave .dist-info debris without package metadata.
+    # An intact non-editable distribution still counts as a candidate.
+    if direct_url is not None or dist.read_text('METADATA') is not None or dist.read_text('PKG-INFO') is not None:
+        candidates.append(direct_url)
+print(json.dumps(candidates))
 """
 
 
 def editable_source(m, python, engine):
-    """True for this source, None for a missing distribution, False for unproven metadata."""
+    """True for this source, None for no intact candidate, False for unproven metadata."""
     code, text = m.run([str(python), "-E", "-s", "-B", "-c", DIRECT_URL], cwd=Path("/"))
     if code:
         return False
     try:
-        data = json.loads(text)
-        if data is None:
+        candidates = json.loads(text)
+        if candidates == []:
             return None
+        [direct_url] = candidates
+        data = json.loads(direct_url)
         url = urlsplit(data["url"])
         return (url.scheme == "file" and not (url.netloc or url.query or url.fragment)
                 and resolved(unquote(url.path)) == engine and data["dir_info"]["editable"] is True)
@@ -504,7 +527,7 @@ def checkout_muster(m, check, state, changed, out):
         same_link = on_path(now) if active is not None else now is None and retryable_link()
         if not same_link or environment_identity(venv) != identity or uv_receipt(receipt_path, engine) != receipt:
             return unproven()
-        code, _ = m.run([uv, "pip", "install", "--python", str(python), "--editable", str(engine),
+        code, _ = m.run([uv, "pip", "install", "--no-config", "--python", str(python), "--editable", str(engine),
                          "--reinstall-package", MUSTER_DIST, "--no-python-downloads"], timeout=600, cwd=neutral)
         if code:
             report("failed", f"in-place dependency refresh exited {code}; run forge update again")
@@ -512,7 +535,7 @@ def checkout_muster(m, check, state, changed, out):
         if (uv_receipt(receipt_path, engine) != receipt or not on_path(m.which("muster"))
                 or environment_identity(venv) != identity
                 or not editable_source(m, python, engine)
-                or m.run([uv, "pip", "check", "--python", str(python)], cwd=neutral)[0]
+                or m.run([uv, "pip", "check", "--no-config", "--python", str(python)], cwd=neutral)[0]
                 or m.sha256(engine / "pyproject.toml") != metadata_hash):
             report("failed", "could not verify the refreshed environment; run forge update again")
             return False

@@ -1455,17 +1455,19 @@ def checkout_install(updater):
                     return 0, str(self.tools) + "\n"
                 if argv[:5] == [str(self.py), "-E", "-s", "-B", "-c"]:
                     assert "importlib.metadata" in argv[-1] and "from muster" not in argv[-1]
-                    return (0, json.dumps(self.metadata)) if self.metadata else (1, "")
+                    return (0, json.dumps([json.dumps(self.metadata)])) if self.metadata else (1, "")
                 if argv[:3] == ["/test/uv", "pip", "install"]:
-                    assert argv[3:] == ["--python", str(self.py), "--editable", str(self.engine),
-                                        "--reinstall-package", "hermes-muster", "--no-python-downloads"]
+                    assert [arg for arg in argv[3:] if arg != "--no-config"] == [
+                        "--python", str(self.py), "--editable", str(self.engine),
+                        "--reinstall-package", "hermes-muster", "--no-python-downloads"]
                     code = self.pip_codes.pop(0) if self.pip_codes else 0
                     if code:
                         self.entry.unlink()
                         return code, ""
                     self.entry.touch()
                     return 0, ""
-                if argv == ["/test/uv", "pip", "check", "--python", str(self.py)]:
+                if argv[:3] == ["/test/uv", "pip", "check"]:
+                    assert [arg for arg in argv[3:] if arg != "--no-config"] == ["--python", str(self.py)]
                     return self.pip_check, ""
                 raise AssertionError(f"unexpected command: {argv}")
 
@@ -1547,8 +1549,56 @@ def update_checkout_integrations_leave_absent_and_foreign_sources():
         assert not any(call[0] == "launchctl" for call in m.calls)
 
 
+@test
+def test_selection_rejects_any_unregistered_name_before_running():
+    script = str(Path(__file__).resolve())
+    toml_case = "update_checkout_muster_preview_retry_and_fingerprint"
+    legacy_runner = [sys.executable, "-c",
+                     "import runpy, sys; sys.version_info = (3, 10); "
+                     "runpy.run_path(sys.argv.pop(1), run_name='__main__')", script]
+    for runner, unknown in (([sys.executable, script], "survey_brae"), (legacy_runner, toml_case)):
+        result = subprocess.run([*runner, "survey_bare", unknown], capture_output=True, text=True)
+        assert result.returncode != 0 and unknown in result.stderr, result
+        assert "ok survey_bare" not in result.stdout and "OK" not in result.stdout, result
+
+
 def toml_test(fn):
     return test(fn) if sys.version_info >= (3, 11) else fn
+
+
+@toml_test
+def update_checkout_muster_refresh_ignores_uv_config():
+    u = load_updater()
+    with checkout_install(u) as m:
+        m.add_muster()
+        ok, rows = integration_rows(u, m)
+        assert ok and "updated: muster" in rows, rows
+        writes_and_checks = [call for call in m.calls if call[:2] == ("/test/uv", "pip")]
+        assert [call[2] for call in writes_and_checks] == ["install", "check"], writes_and_checks
+        assert all("--no-config" in call for call in writes_and_checks), writes_and_checks
+
+
+@test
+def update_uv_pip_ignores_environment_selectors():
+    u = load_updater()
+    m = u.Machine()
+    selectors = dict.fromkeys(("UV_CONFIG_FILE", "UV_PREFIX", "UV_TARGET", "UV_WORKING_DIR", "UV_PROJECT",
+                               "UV_SYSTEM_PYTHON", "UV_PYTHON", "UV_NO_EDITABLE", "UV_MANAGED_PYTHON",
+                               "UV_NO_MANAGED_PYTHON", "VIRTUAL_ENV", "CONDA_PREFIX", "PYTHONHOME", "PYTHONPATH"),
+                              "/test/wrong")
+    selectors["UV_TOOL_DIR"] = "/test/tools"
+    with patch.dict(os.environ, {**selectors, "UV_OFFLINE": "1"}, clear=True):
+        with patch.object(u.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "")) as run:
+            m.run(["/test/uv", "tool", "dir"], cwd=Path("/"))
+            m.run(["/test/uv", "pip", "install", "--python", "/test/tools/venv/bin/python"], cwd=Path("/"))
+            m.run(["/test/uv", "pip", "check", "--python", "/test/tools/venv/bin/python"], cwd=Path("/"))
+        for index, call in enumerate(run.call_args_list):
+            env = os.environ if call.kwargs["env"] is None else call.kwargs["env"]
+            if index == 0:
+                assert env.get("UV_TOOL_DIR") == "/test/tools"
+            else:
+                assert selectors.keys().isdisjoint(env), selectors.keys() & env.keys()
+                assert env.get("UV_OFFLINE") == "1"
 
 
 @toml_test
@@ -1581,6 +1631,75 @@ def update_checkout_muster_preview_retry_and_fingerprint():
         m.pip_check = 0
         ok, rows = integration_rows(u, m)
         assert ok and "updated: muster" in rows, rows
+
+
+@toml_test
+def update_checkout_muster_recovers_partial_uninstall_without_hiding_foreign_dist():
+    u = load_updater()
+    with checkout_install(u) as m:
+        m.add_muster()
+        site = m.venv / "site-packages"
+        dist = site / "hermes_muster-1.0.dist-info"
+        dist.mkdir(parents=True)
+
+        def install_metadata():
+            (dist / "METADATA").write_text("Name: hermes-muster\nVersion: 1.0\n")
+            (dist / "direct_url.json").write_text(json.dumps(m.metadata))
+
+        install_metadata()
+        run = m.run
+
+        def run_with_metadata(argv, **kwargs):
+            if argv[0] == str(m.py):
+                probe = subprocess.run(
+                    [sys.executable, "-E", "-s", "-B", "-S", "-c",
+                     f"import sys; sys.path.insert(0, {str(site)!r})\n" + argv[-1]],
+                    capture_output=True, text=True, check=True, cwd=kwargs["cwd"])
+                return 0, probe.stdout
+            code, out = run(argv, **kwargs)
+            if argv[:3] == ["/test/uv", "pip", "install"]:
+                if code:
+                    (dist / "METADATA").unlink()
+                    (dist / "direct_url.json").unlink()
+                    (dist / "zlast").touch()  # Native uninstall can stop partway through .dist-info.
+                else:
+                    install_metadata()
+            return code, out
+
+        with patch.object(m, "run", side_effect=run_with_metadata):
+            m.pip_codes = [1]
+            ok, rows = integration_rows(u, m)
+            assert not ok and "failed: muster" in rows and m.active.is_symlink() and not m.active.exists(), rows
+            assert [child.name for child in dist.iterdir()] == ["zlast"]
+            foreign = site / "hermes_muster-2.0.dist-info"
+            foreign.mkdir()
+            (foreign / "METADATA").write_text("Name: hermes-muster\nVersion: 2.0\n")
+            _, rows = integration_rows(u, m)
+            assert "manual: muster" in rows and not m.active.exists(), rows
+            (foreign / "METADATA").unlink()
+            foreign.rmdir()
+            ok, rows = integration_rows(u, m, check=True)
+            assert not ok and "available: muster" in rows and not m.active.exists(), rows
+            ok, rows = integration_rows(u, m)
+            assert ok and "updated: muster" in rows and m.active.exists(), rows
+
+
+@toml_test
+def update_checkout_muster_rejects_custom_uv_receipts():
+    u = load_updater()
+    for settings in ('constraints = [{name = "example", specifier = "==1.0"}]',
+                     'overrides = [{name = "example", specifier = "==1.0"}]',
+                     "options = {resolution = 'lowest'}"):
+        with checkout_install(u) as m:
+            m.add_muster()
+            receipt = m.venv / "uv-receipt.toml"
+            original = receipt.read_text() + 'python = "3.13"\n'
+            receipt.write_text(original + settings + "\n")
+            _, rows = integration_rows(u, m)
+            assert "manual: muster" in rows and not m.share.exists(), rows
+            receipt.write_text(original)
+            ok, rows = integration_rows(u, m, check=True)
+            assert not ok and "available: muster" in rows and not m.share.exists(), rows
 
 
 @toml_test
@@ -1646,9 +1765,13 @@ def update_checkout_muster_leaves_shadowed_replaced_and_foreign_tools():
 
 
 if __name__ == "__main__":
+    selected = set(sys.argv[1:])
+    if selected:
+        unregistered = selected.difference(fn.__name__ for fn in TESTS)
+        if unregistered:
+            sys.exit("Unknown installer test(s): " + ", ".join(sorted(unregistered)))
     for fn in TESTS:
-        if sys.argv[1:] and fn.__name__ not in sys.argv[1:]:
-            continue
-        fn()
-        print("ok " + fn.__name__)
+        if not selected or fn.__name__ in selected:
+            fn()
+            print("ok " + fn.__name__)
     print("install.test.py: OK")
