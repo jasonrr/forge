@@ -47,3 +47,4 @@ None.
 - T1 commit dab078da — deviation: actions.js also updated two comments in main.js and one in home/adapter.js, and model.test.js file scans read actions.js too; homeRow and backlogRow stay imported in load.js (already unused before) — not fixed: none
 - T2 commit 1f302128 — deviation: none (model.test.js import had no archiveArgv; the new names went after archivable) — not fixed: none
 - T3 commit 866be04a — deviation: none — not fixed: none
+- T4 commit 1b4f91d3 — deviation: none — not fixed: none
