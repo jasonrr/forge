@@ -64,3 +64,4 @@ No new control, process, state machine or second copy of state. The walk is a te
 - T3 commit b984077a — deviation: none (two long comments moved above their lines after review) — not fixed: none
 - T4 commit ac0775ef — deviation: 20 DIFFERS_ARTIFICIAL entries (the 18 the plan foresaw plus merging+build twice); mutation check failed only stopped and finished-skipped cases, as meant; the review p3 (progress.touch for the revision file) was tried and left out: it changes which cases conftest flags — not fixed: none
 - T5 commit 9c5e34de — deviation: none — not fixed: none
+- review commit b39d31e6 — deviation: the isEmpty comment now says ignored files go with the worktree (git worktree remove refuses only tracked edits and untracked files), as cleanup treats them — not fixed: none

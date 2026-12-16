@@ -1217,3 +1217,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## one-rule-for-a-runs-worktree (PR #711, 2026-12-16)
 - muster: a plan said `progress.touch(card, "revision")` makes a revision due → it does not until `progress.touch(card, "launched")` came first (sendback.state compares the two). A plan that makes a revision due in a test names both touches.
+- Home: a comment said `git worktree remove` refuses "unsaved files" → it refuses only tracked edits and untracked files; ignored files (.env, build output) are deleted with the worktree. Say which kind when a rule leans on git refusing.
