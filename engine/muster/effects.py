@@ -186,7 +186,7 @@ def save_step(card, args, n):
 def close_sessions(card, args, n):
     """Close the tabs of the step's sessions that are still recorded, then clear them. A role run has one session, its
     pane: that tab is closed (a tab that is already gone is logged, not an error) and its session credential goes."""
-    from . import core, launcher, multiplexers, pi, pipeline, runs  # lazy: see the module docstring
+    from . import core, launcher, multiplexers, pi, pipeline, runs, stopping  # lazy: see the module docstring
 
     if not pipeline.exists(card):
         run = runs.load(card)
@@ -203,8 +203,10 @@ def close_sessions(card, args, n):
         return
     state = pipeline.load(card)
     if state["sessions"]:
-        pipeline.close_tabs(runs.load(card), state["sessions"])
-        pipeline.save(card, {**state, "sessions": []})
+        pipeline.close_tabs(runs.load(card), state["sessions"], stopping_sensitive=True)
+        with stopping.locked(card):
+            stopping.check(card)
+            pipeline.save(card, {**state, "sessions": []})
 
 
 @effect("checked")
@@ -272,7 +274,7 @@ def stop_requests(card, args, n):
     runs.cancel_events(card)
     events.close_wait(card, "The run is stopping.")
     for req in decisions.for_run_card(card):
-        if req["kind"] == "cleanup" or req.get("release") and (
+        if req["kind"] == "cleanup" or req.get("release") and req.get("ask") != "root-cause" and (
             req["release"].get("ask") != "merge" or req["status"] == "executing"
         ):
             continue
@@ -287,7 +289,7 @@ def stop_requests(card, args, n):
 
 @effect("checked")
 def stop_step(card, args, n):
-    from . import lands, pipeline, runs, states, stopping
+    from . import lands, pipeline, release, runs, states, stopping
 
     run = runs.load(card)
     req = stopping.load(card)
@@ -305,6 +307,9 @@ def stop_step(card, args, n):
         outcome = "The pull request is closed."
     else:
         outcome = "No pull request was opened." + pipeline.saved(card)
+    if run.get("deploy") and state["step"] == "debug":
+        release.unfound(run["deploy"], "the debugger was stopped before it found one")
+    pipeline.post_orchestrator_answers(run, state)
     text = f"The pipeline was stopped by {pipeline._who(state)} at {pipeline.where(state)}. {lands.stopped_says(run) or outcome}"
     states.block(card, None if req.get("merged_pr") else {"kind": "needs_input", "text": text})
     save_step(card, {"patch": {**dict.fromkeys(("request", "why", "code", "decision", "by", "asking")),

@@ -49,10 +49,11 @@ def test_cli_saves_stop_while_another_process_holds_launch_lock(board, clone, sr
 @pytest.mark.parametrize(("name", "eligible"), [
     ("launching", True), ("working", True), ("asking", True), ("deciding-merge", True),
     ("launch-failed", True), ("stopped", True), ("finished", False), ("merged", False),
-    ("releasing", False), ("gone", False), ("merging", False),
+    ("releasing", False), ("gone", False), ("merging", False), ("finished-skipped", False),
+    ("recommended", False), ("revising", False), ("dismissed", False),
 ])
 def test_stop_eligibility(name, eligible):
-    save_run(name)
+    save_run(name, launch={} if name == "stopped" else {"pane": "p1"})
     if eligible:
         assert bool(stopping.request(CARD)) is (name != "stopped")
     else:
@@ -514,3 +515,100 @@ def test_stop_replays_between_clearing_step_and_launch_mirror(monkeypatch):
     monkeypatch.setattr(pipeline, "save", save)
     assert stopping.advance(CARD)["shutdown"]["phase"] == "stopped"
     assert runs.load(CARD)["pane"] is None and runs.load(CARD)["launch"]["pane"] is None
+
+
+def test_stop_during_conclude_verify_leaves_orchestrator_for_checked_shutdown(monkeypatch):
+    save_run(pipeline=True, launch={})
+    rec = {"pane": "orchestrator", "dialog": True}
+    state = {**pipeline.new_state([]), "orchestrator": rec, "step": "conclude", "blocking": None}
+    monkeypatch.setattr(pipeline, "record", lambda *_: None)
+    monkeypatch.setattr(pipeline.publish, "ready", lambda *_: None)
+
+    def verify(*_):
+        stopping.request(CARD)
+        return {"headRefOid": "reviewed"}, None
+
+    monkeypatch.setattr(adhoc, "verify", verify)
+    monkeypatch.setattr(pipeline, "close_orchestrator", lambda *_: pytest.fail("unchecked close after Stop"))
+    with launcher.launch_lock(runs.run_dir(CARD)), pytest.raises(stopping.Cancelled):
+        pipeline.conclude_step(runs.load(CARD), state)
+    assert state["orchestrator"] == rec and states.name_of(CARD) == "working"
+
+
+@pytest.mark.parametrize("target", ["finished", "finished-skipped", "recommended", "revising", "dismissed"])
+def test_accepted_stop_settles_after_admitted_move_finishes(monkeypatch, tmp_path, target):
+    from muster import effects
+
+    work = tmp_path / "work"
+    work.mkdir()
+    edited = work / "edited"
+    edited.write_text("keep this edit")
+    save_run(worktree=str(work), launch={})
+    stopping.request(CARD)
+    states.write_state(CARD, name=target)
+    calls = []
+
+    def close(*_):
+        calls.append("close")
+        if len(calls) == 1:
+            raise RuntimeError("uncertain closure")
+
+    monkeypatch.setitem(effects.EFFECTS, "stop_sessions", ("checked", close))
+    monkeypatch.setitem(effects.EFFECTS, "stop_pr", ("checked", lambda *_: None))
+    failed = stopping.advance(CARD)
+    assert failed["shutdown"] == {"phase": "failed", "error": "stop_sessions: uncertain closure"}
+    assert stopping.advance(CARD) == failed and calls == ["close"]
+    assert stopping.advance(CARD, retry=True)["shutdown"]["phase"] == "stopped"
+    assert calls == ["close", "close"] and states.name_of(CARD) == "stopped"
+    assert edited.read_text() == "keep this edit"
+
+
+def test_stop_during_failed_ordinary_orchestrator_close_retains_ownership(monkeypatch):
+    from types import SimpleNamespace
+
+    from muster import multiplexers, pi
+
+    save_run(pipeline=True, launch={})
+    record = {"pane": "orch", "settings": "settings", "kind": "pi"}
+    state = {**pipeline.new_state([]), "orchestrator": record}
+
+    def close(_):
+        stopping.request(CARD)
+        raise core.CommandError("transport broke")
+
+    monkeypatch.setattr(multiplexers, "of", lambda _: SimpleNamespace(close_tab=close))
+    monkeypatch.setattr(pi, "forget", lambda *_: pytest.fail("revoked an uncertain session credential"))
+    with launcher.launch_lock(runs.run_dir(CARD)), pytest.raises(stopping.Cancelled):
+        pipeline.save(CARD, state)
+        pipeline.close_orchestrator(runs.load(CARD), state)
+    assert pipeline.load(CARD)["orchestrator"] == record
+
+
+def test_stop_during_failed_goto_closure_preserves_sessions(monkeypatch):
+    from types import SimpleNamespace
+
+    from muster import multiplexers
+
+    rec = {"pane": "reviewer", "kind": "claude"}
+    state = {**pipeline.new_state([]), "sessions": [rec]}
+    save_run(pipeline=True, launch={})
+
+    def close(_):
+        stopping.request(CARD)
+        raise core.CommandError("transport broke")
+
+    monkeypatch.setattr(multiplexers, "of", lambda _: SimpleNamespace(close_tab=close))
+    monkeypatch.setattr(pipeline, "clear_blocked", lambda *_: None)
+    monkeypatch.setattr(pipeline, "begin", lambda *_: None)
+    with launcher.launch_lock(runs.run_dir(CARD)):
+        pipeline.save(CARD, state)
+        pipeline.goto(runs.load(CARD), state, "review")
+    assert stopping.pending(CARD)
+    assert pipeline.load(CARD)["sessions"] == [rec]
+
+
+def test_a_legacy_stopped_state_cannot_confirm_a_recorded_owner(capsys):
+    save_run("stopped")
+    assert stopping.stop(argparse.Namespace(card=CARD)) == 1
+    assert "session" in capsys.readouterr().err
+    assert stopping.load(CARD) is None

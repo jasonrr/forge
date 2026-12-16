@@ -765,9 +765,13 @@ def move(card, to, args=None, effects=(), wait=0):
                 return True
             state = stored(card)
             number = max(number, state["count"] + 1)
-        settling_merge = (to == "stopped" and (args or {}).get("stop_rid") == stopping.rid_of(card)
-                          and stopping.pending(card) and state["name"] in ("merging", "merged"))
-        if not settling_merge and not legal(state["name"], to):
+        # A move admitted before Stop was saved can reach one of these states while it holds the run lock.
+        settling_stop = (
+            to == "stopped" and (args or {}).get("stop_rid") == stopping.rid_of(card) and stopping.pending(card)
+            and state["name"] in ("finished", "finished-skipped", "recommended", "revising",
+                                  "recorded", "dismissed", "merging", "merged")
+        )
+        if not settling_stop and not legal(state["name"], to):
             problem(card, "refused", f"{state['name']} > {to}")
             return False
         write_state(card, next={"to": to, "args": args or {}, "n": number, "effects": list(effects),

@@ -24,8 +24,6 @@ def w(tmp_path, monkeypatch):
     world = HcWorld(tmp_path)
 
     def run(argv, env=None, timeout=300):
-        if argv[:4] == ["ps", "-o", "lstart=", "-p"]:
-            return f"start-{argv[4]}" if int(argv[4]) in world.procs else ""
         out = world.handle(argv)
         if out is None:
             raise AssertionError(argv)

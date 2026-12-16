@@ -75,12 +75,15 @@ def request(card):
             raise ValueError(f"{card}: the run is archived")
         if (req := load(card)) is not None:
             return req
-        if name == "stopped":
-            return None
-        if name == "launch-failed":
+        if name in ("stopped", "launch-failed"):
             state = pipeline.load(card) if run.get("pipeline") else {}
             sessions = [run.get("launch"), *state.get("sessions", ()), state.get("orchestrator")]
-            if not any(rec and rec.get("pane") for rec in sessions):
+            recorded = run.get("pane") or any(rec and rec.get("pane") for rec in sessions)
+            if name == "stopped":
+                if recorded:
+                    raise ValueError(f"{card}: its historical Stop did not verify the recorded sessions; inspect their panes")
+                return None
+            if not recorded:
                 raise ValueError(f"{card}: the failed launch owns no session")
         elif name not in ("launching", "working", "asking", "deciding-merge"):
             raise ValueError(f"{card}: cannot stop a run in state {name or 'unknown'}")

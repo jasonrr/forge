@@ -85,6 +85,8 @@ class HcWorld(OrcaWorld):
             del self.procs[pid]
 
     def dispatch(self, argv):
+        if argv[:4] == ["ps", "-o", "lstart=", "-p"]:
+            return f"start-{argv[4]}" if int(argv[4]) in self.procs else ""
         if argv[0] == "hc":
             return self.hc_cmd(argv)
         if argv[0] == "herdr-app":

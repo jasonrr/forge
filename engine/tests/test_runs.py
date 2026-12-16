@@ -72,7 +72,8 @@ def board(tmp_path, monkeypatch):
         if argv[:2] == ["gh", "api"] and argv[3:] == ["-q", ".permissions.push"]:
             return "true\n"
         if argv[:3] == ["gh", "pr", "list"]:
-            assert argv[argv.index("--head") + 1] == "fix/x" and argv[argv.index("--state") + 1] == "all"
+            assert argv[argv.index("--head") + 1] in ("fix/x", "fix/not-live-ccccccc")
+            assert argv[argv.index("--state") + 1] == "all"
             assert "state" in argv[argv.index("--json") + 1].split(","), argv
             if state["gh_fail"]:
                 state["gh_fail"] -= 1

@@ -836,13 +836,20 @@ def close_sessions(run, state):
     save(run["card"], state)
 
 
-def close_tabs(run, recs):
+def close_tabs(run, recs, *, stopping_sensitive=False):
     for rec in recs:
+        if stopping_sensitive:
+            stopping.check(run["card"])
         if rec.get("pane"):
             try:
                 multiplexers.of(rec).close_tab(rec["pane"])
             except core.CommandError as error:
                 runs.log(f"{run['card']} pipeline: could not close pane {rec['pane']}: {error}")
+                if stopping_sensitive:
+                    stopping.check(run["card"])
+                    continue
+        if stopping_sensitive:
+            stopping.check(run["card"])
         if core.adapter(core.kind_of(rec)).SESSION_CREDENTIAL:
             pi.forget(runs.run_dir(run["card"]), rec["settings"])  # the session is over: its credential goes
 
@@ -1591,8 +1598,10 @@ def conclude_step(run, state):
     finish goes to the step "build" first, with the run still active, and build_done finishes it. Every other end
     closes the orchestrator before the run finishes: a closed run gets no more flushes."""
     card = run["card"]
+    stopping.check(card)
     if what := skipped(state):
         close_orchestrator(run, state)
+        stopping.check(card)
         move(run, state, "finished-skipped", {
             "status": "blocked", "patch": {"step": "finished"},
             "text": f"The pipeline finished with {what} skipped, so the pull request stays a draft: "
@@ -1602,20 +1611,28 @@ def conclude_step(run, state):
         if not states.due(card, what):
             return
         try:
+            stopping.check(card)
             record(run, state)
+            stopping.check(card)
             publish.ready(run)
+        except stopping.Cancelled:
+            raise
         except core.CommandError as error:  # unknown is never success: the next flush tries again, with the back-off
+            stopping.check(card)
             runs.log(f"{card} pipeline: the pull request not marked ready yet: {error}")
             states.failed(card, what, error, "check `gh auth status` and GitHub; muster tries again each hour")
             return
         except core.LaunchError as error:  # a pull request closed by hand, or a refused push: the human decides
+            stopping.check(card)
             return stop(run, state, adhoc.said(error), "publish" if isinstance(error, PublishFailed) else None,
                         unpushed=error.block if isinstance(error, Unpushed) else False)
         states.worked(card, what)
         for attempt in range(READBACK_TRIES):  # GitHub can take a moment to show the push and the ready mark
             if attempt:
                 time.sleep(READBACK_WAIT)
+            stopping.check(card)
             pr, why = adhoc.verify(run)
+            stopping.check(card)
             if not why:
                 break
         if why:
@@ -1631,11 +1648,13 @@ def conclude_step(run, state):
         save(card, state)
         if state["verdict"]["clean"] and orchestrator.may_ask(orchestrator.mode(run), "build", None):
             # build_step asks the orchestrator; build_done finishes the run
+            stopping.check(card)
             move(run, state, "deciding-merge", {"patch": {"step": "build"}}, ["save_step"])
             return
         close_orchestrator(run, state)
         # the standby session stays open: it is run["launch"], the pane a send-back reaches
         args, names = adhoc.completion(pr)
+        stopping.check(card)
         move(run, state, "finished", {**args, "patch": {"step": "finished"}}, [*names, "save_step"])
 
 
@@ -1856,18 +1875,21 @@ def file_unfixed(run, state, task, found):
 
 
 def goto(run, state, step):
-    """A transition: the step, and any "at" the caller changed, land in one save with the sessions cleared; begin then
-    starts the new step's sessions (advance repeats it). A crash after the save leaves only the old tabs open, never a
-    new step judged by the old sessions. For a run stored working the save is the move working > working (#480)."""
-    old = state["sessions"]
+    """Close the recorded sessions before saving the next step. A working run journals closure and the step save
+    in its working > working move (#480). begin starts the next sessions, and advance can repeat that start."""
+    card = run["card"]
+    stopping.check(card)
     patch = {"step": step, "idle_since": None, "sessions": []}
-    if (states.stored(run["card"]) or {}).get("name") == "working":
-        if move(run, state, "working", {"patch": patch}, ["save_step"]) is False:
+    if (states.stored(card) or {}).get("name") == "working":
+        if move(run, state, "working", {"patch": patch}, ["close_sessions", "save_step"]) is False:
             return  # refused, or the save failed: nothing starts; the next flush finishes the move or tells
     else:  # stored elsewhere, or no stored state: the step alone, as before stored states
-        state.update(patch)
-        save(run["card"], state)
-    close_tabs(run, old)
+        close_tabs(run, state["sessions"], stopping_sensitive=True)
+        with stopping.locked(card):
+            stopping.check(card)
+            state.update(patch)
+            save(card, state)
+    stopping.check(card)
     clear_blocked(run)
     begin(run, state)
 
@@ -2382,10 +2404,12 @@ def orchestrator_failed(run, state, why):
     stopping.check(run["card"])
     asking = state["asking"]
     asking["failed"] += 1
-    rec, state["orchestrator"] = state.get("orchestrator"), None
-    save(run["card"], state)
-    if rec:
-        close_tabs(run, [rec])
+    if rec := state.get("orchestrator"):
+        close_tabs(run, [rec], stopping_sensitive=True)
+    with stopping.locked(run["card"]):
+        stopping.check(run["card"])
+        state["orchestrator"] = None
+        save(run["card"], state)
     if asking["failed"] >= 2:
         return "failed", f"its session failed twice ({why})"
     runs.log(f"{run['card']} pipeline: the orchestrator's session failed, a fresh one is asked again: {why}")
@@ -2510,10 +2534,18 @@ def close_orchestrator(run, state):
     unless it shows a dialog (left for the human to read), and its answers go into one pull request comment. Tried
     once: a comment that fails is logged, never retried."""
     if rec := state.get("orchestrator"):
-        state["orchestrator"] = None
-        save(run["card"], state)
+        stopping.check(run["card"])
         if not rec.get("dialog"):
-            close_tabs(run, [rec])
+            close_tabs(run, [rec], stopping_sensitive=True)
+        with stopping.locked(run["card"]):
+            stopping.check(run["card"])
+            state["orchestrator"] = None
+            save(run["card"], state)
+    if not stopping.cancelled(run["card"]):
+        post_orchestrator_answers(run, state)
+
+
+def post_orchestrator_answers(run, state):
     log = runs.run_dir(run["card"]) / ORCHESTRATOR_LOG
     if state.get("answers_posted") or not (state.get("pr") and log.is_file()):
         return
@@ -2719,6 +2751,7 @@ def build_finish(run, state):
     """build_done's steps from the saved outcome, the block and the step in one move. advance runs this again while the
     step is still build: a crash before the move began."""
     card, out = run["card"], state["build_outcome"]
+    stopping.check(card)
     why, ans = out["why"], out["ans"]
     close_orchestrator(run, state)
     args, names = adhoc.completion({"url": state["pr"], "state": "MERGED" if out["merged"] else "OPEN"})
@@ -2731,6 +2764,7 @@ def build_finish(run, state):
     elif stored == "deciding-merge" and sendback.state(progress.mtimes(card)) is not None:
         to = "revising"  # its own agent's send-back reached the coder (deciding-merge > revising): no review is due until it revises
         names.remove("touch")
+    stopping.check(card)
     move(run, state, to, {**args, "patch": {"step": "finished"}}, [*names, "save_step"])
 
 
