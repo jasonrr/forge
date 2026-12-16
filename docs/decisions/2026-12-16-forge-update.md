@@ -23,3 +23,7 @@ No package manager of our own, forced app upgrades, fleet updates, automatic rel
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 94ecfde51e — deviation: suppress ancestry overrides, reject index entries that hide edits, disable clean filters during status, and recheck `main` after target validation — not fixed: none.
