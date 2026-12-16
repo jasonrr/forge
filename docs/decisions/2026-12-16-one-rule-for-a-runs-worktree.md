@@ -60,3 +60,4 @@ No new control, process, state machine or second copy of state. The walk is a te
 
 ## Deviations
 - T1 commit 04171b8f — deviation: tests also touch "launched" before "revision" (a revision counts only after launch); the non-Sandboxed case uses a hand-written full-access run.json — not fixed: none
+- T2 commit 99eee73f — deviation: none (wrapped two long lines after review) — not fixed: none
