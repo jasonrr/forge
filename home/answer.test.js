@@ -355,3 +355,12 @@ test("one question keeps its buttons and shows each hint under them", () => {
   assert.ok(h.includes('<p class="hints"><b>Yes</b>: now</p>'));
   assert.ok(!h.includes("<b>No</b>"));
 });
+
+test("a request's question text is markdown, and its own HTML never gets through", () => {
+  const h = requestBlock(Q([{ text: "**Bold** and `code`\n\n- one\n- two\n\n<script>alert(1)</script>", multi: false, hints: [] }], [["Yes", "No"]]));
+  assert.ok(h.includes("<strong>Bold</strong>"));
+  assert.ok(h.includes("<code>code</code>"));
+  assert.ok(h.includes("<li>one</li>"));
+  assert.ok(h.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
+  assert.ok(!h.includes("<script>"));
+});
