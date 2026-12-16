@@ -1173,3 +1173,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A successful save followed by newer typing kept the pre-save merge base → the next save conflicted with the person's own already-saved edit; the submitted text is the common ancestor for pending typing and any clean merge of the submission.
 - A track disappearing took the redirect path before the edit refusal renderer → a no-script save discarded the text; retain it in a recovery page even when no trusted track row exists.
 - An early return for concurrent publication ran before the merge-conflict branch → it preserved the bytes but hid unresolved markers; report both the conflict and the concurrent change.
+
+## web-home-agent-link (PR #689, 2026-12-16)
+
+- A plan step that says "after <quoted text>, add one sentence" inside a long paragraph → the coder inserts at the literal spot, even mid-sentence; quote the end of the whole sentence (its period) as the anchor.
