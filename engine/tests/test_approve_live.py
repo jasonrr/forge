@@ -81,6 +81,8 @@ def test_the_walk_of_a_codex_approval(card, tree, monkeypatch, capsys):  # noqa:
             text = screen()
             if "Trust this folder?" in text:
                 REAL_RUN(["hc", "keys", NAME, "enter", "--json"], timeout=10)
+            elif "Hooks need review" in text:  # a new worktree path: go on without the person's hooks
+                REAL_RUN(["hc", "keys", NAME, "3" if "› 3." not in text else "enter", "--json"], timeout=10)
             return DIALOG in text
 
         wait_for("the approval dialog", 90, ready)
