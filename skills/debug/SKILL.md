@@ -38,7 +38,7 @@ Find the cause where you are: read, run and reproduce there. Then, before the fi
 
 ## Fix and exit
 
-- Small fix: failing test reproducing the bug first (watch it fail), then the fix, then the full suite. Fresh output before claiming fixed.
+- Small fix: failing test reproducing the bug first (watch it fail), then the fix, then the full suite. Fresh output before claiming fixed. Run the suite once with its output in a log file (`> <log> 2>&1`), then read that file. Never run the suite again only to read its result.
 - Fix too big for inline (architectural, multi-file): take the diagnosis to /forge:plan — the root-cause writeup is the design input. Put the failing test's code in that writeup when you wrote one: a Sandboxed run that starts later does not see this worktree. /forge:plan makes the track's worktree itself, or works in place when you already moved into one.
 - Genuinely environmental/external (rare — most "no root cause" is incomplete investigation): list what you ruled out in the learnings bullet below, add handling (retry, timeout, clear error) and logging for next time.
 

@@ -735,7 +735,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## engine-ruff-in-ci (PR #399, 2026-12-07)
 
-- A verify command with `-n auto` assumes pytest-xdist in the interpreter `scripts/test-engine.sh` picks; that is Hermes's venv first, which has no xdist → the run fails with "unrecognized arguments: -n". Write plan verifies without `-n auto`, or set `HERMES_PYTHON=engine/.venv/bin/python`.
+- A verify command with `-n auto` assumes pytest-xdist in the interpreter `scripts/test-engine.sh` picks; that is Hermes's venv first, which has no xdist → the run fails with "unrecognized arguments: -n". Write plan verifies without `-n auto`, or set `HERMES_PYTHON=engine/.venv/bin/python`. (Since PR #675 the script adds `-n auto` itself, only when xdist imports and no test file is named.)
 - A step a plan marks "after the merge (not a task)" lives only in the plan, and review-branch removes the plan before the merge → open its GitHub issue at plan time, not at review (#400).
 
 ## run-state-five (PR #407, 2026-12-08)
@@ -1143,3 +1143,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A pi, omp or Codex session moves into a worktree with `cd`, and its events go on naming its first folder (only Claude's `EnterWorktree` changes the `cwd` an event carries) → `hooks/track.sh` saw the main checkout and made no run, so Home drew the working agent with no engine status and the age of the branch's last commit; a rule that keys on a session's folder must also read the `forge.track` label.
 - A hook that must do nothing without opt-in gained a multiplexer call ahead of the opt-in check → a new early branch in `hooks/track.sh` needs its own `routing: on` check before it asks anything outside the repository.
 - A label that a session sets and must clear is trusted only as far as its agent cannot say where it is → Claude's events carry its real folder, so the label is for pi, omp and Codex only.
+
+## faster-test-runs (PR #675, 2026-12-16)
+
+- An agent cut the suite's output with `tail`, could not see the pass count, and ran the whole suite again → three 9-minute runs where one was enough. Run the suite once into a log file and read the file.
+- Checks that read a module's SEEN skipped under xdist, and CI always ran with `-n auto` → the walk completeness checks ran nowhere but a local serial run. `xdist_group` plus `--dist loadgroup` keeps a module on one worker. A worker does not see `--dist` in its config; it reads it from `workerinput["mainargv"]`.
+- Tests that assign into `config.settings` leaked into the next test on the same worker → a change in test order failed 23 tests. The sandbox fixture now resets every key of `config.DEFAULTS` per test.

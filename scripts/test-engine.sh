@@ -13,4 +13,8 @@ if ! { [ -x "$py" ] && "$py" -c 'import pytest' 2>/dev/null; }; then
   echo "test-engine: $why; run: cd engine && uv sync" >&2; exit 1
 fi
 # MUSTER_PANE and MUSTER_RELAY make muster decisions answer refuse an agent, and tests answer as the person.
-exec env -u MUSTER_PANE -u MUSTER_RELAY "$py" -m pytest -q ${1+"$@"}
+# A run that names no test file goes in parallel, as CI does (about 2 min, not 9); loadgroup keeps each walk module on one
+# worker so its SEEN check runs. A named file (a live test) or -s/--pdb/--trace (a debug run) stays in one process. -n 0 forces one process.
+par=(); "$py" -c 'import xdist' 2>/dev/null && par=(-n auto --dist loadgroup)
+for a in "$@"; do case "$a" in tests*|*.py|*::*|-s|--pdb|--trace) par=() ;; esac; done
+exec env -u MUSTER_PANE -u MUSTER_RELAY "$py" -m pytest -q ${par[@]+"${par[@]}"} ${1+"$@"}

@@ -1,5 +1,4 @@
 """track.answer: the rows of a Full access run's state, from session files and pr.json."""
-import os
 
 import pytest
 
@@ -28,6 +27,7 @@ def pr(state, **fields):
 
 
 SEEN = set()  # the states answer gave in this module's tests
+pytestmark = pytest.mark.xdist_group("track_rows")  # one worker runs this module, so the SEEN check at its end sees every walk
 
 
 def got(run):
@@ -165,8 +165,6 @@ def test_a_merged_pull_request_reads_its_release(run, monkeypatch, state, owned,
     assert got(run) == (row if owned else ("ended", None, "ended"))
 
 
-def test_states_are_the_rows():
+def test_states_are_the_rows(whole_module):
     """Last in the file: SEEN holds what answer gave in every test above."""
-    if os.environ.get("PYTEST_XDIST_WORKER"):  # each worker fills its own SEEN; the serial run (scripts/test-engine.sh) checks it
-        pytest.skip("SEEN is per process under pytest-xdist")
     assert SEEN == {state for state, _ in track.ROWS}
