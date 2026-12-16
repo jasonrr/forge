@@ -38,7 +38,7 @@ QUIET = 900
 IDLE = 86400
 # the first seven are a merged pull request's, by its change in the release record (released); ("merged", "cleanup") is also
 # the row of one with no change there
-ROWS = (("merged", "human"), ("merged", "cleanup"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
+ROWS = (("merged", "human"), ("merged", "nobody"), ("merged", "cleanup"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
         ("not-live", "human"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("ready", "nobody"), ("ready", "human"),
         ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
 ACTORS = dict(ROWS)
@@ -106,8 +106,9 @@ def released(run, pr):
     if state == "not-live" and not release.owns(card):
         actor = None  # answered (Leave it), or a newer release took its place: nobody acts
     said = release.words(change)  # None while nothing is released
-    text = said[1] if said else (f"PR #{change['number']} merged · the release is your decision" if actor == "human"
-                                 else f"Merged · PR #{change['number']}")
+    n = change["number"]
+    text = said[1] if said else (f"PR #{n} merged · the release is your decision" if actor == "human"
+                                 else f"PR #{n} merged · it cannot be released yet" if actor == "nobody" else f"Merged · PR #{n}")
     return {"state": state, "actor": actor, "why": states.why(state, actor) or "not live", "text": text}
 
 

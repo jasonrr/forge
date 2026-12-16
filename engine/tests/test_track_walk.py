@@ -357,6 +357,24 @@ def asked(card, choice):
     cli.standalone(["decisions", "answer", req["id"], "--choice", choice])
 
 
+def test_the_walk_of_a_release_that_waits_for_ci(ships):
+    s, card = ships, ships["card"]
+    s["gh"].ci["c3"] = [deploy_run("in_progress", "")]
+    assert tap(builds(card)[0])["status"] == "done"
+    passes(s, 1)
+    run = seen(card, "merged", "nobody")
+    assert run["text"] == "PR #3 merged · it cannot be released yet"
+    [req] = [r for r in status.snapshot()["requests"] if r["release"]]
+    assert req["unready"] == {"label": release.NOW, "why": "CI still runs on c3", "stuck": False}
+    assert cli.standalone(["decisions", "answer", req["id"], "--choice", release.NOW]) == 1
+    del s["gh"].ci["c3"]
+    passes(s, 60)
+    assert seen(card, "merged", "human")["text"] == "PR #3 merged · the release is your decision"
+    asked(card, release.NOW)
+    passes(s, 0)
+    seen(card, "releasing", "engine")
+
+
 def remove(s):
     sh("git", "-C", str(s["main"]), "worktree", "remove", "--force", str(s["wt"]))
 

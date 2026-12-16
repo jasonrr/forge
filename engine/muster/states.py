@@ -471,6 +471,7 @@ WHY = {
     ("revising", "session"): "an agent is revising after a send back",
     ("merging", "engine"): "merging",
     ("merged", "human"): "merged: the release is your decision",
+    ("merged", "nobody"): "merged: it cannot be released yet, CI has no result",
     ("merged", "cleanup"): "merged",
     ("not-released", None): "merged, not released",
     ("releasing", "engine"): "releasing",

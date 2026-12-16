@@ -572,6 +572,15 @@ def unready(req, now=None):
     surface draws that button disabled and inbox.answer refuses it with the same words."""
     now = time.time() if now is None else now
     actions = req.get("actions") or []
+    rel = req.get("release") or {}
+    if req.get("kind") == "question" and rel.get("ask") in ("release", "waiting"):
+        from . import release  # lazy: release imports this module
+
+        got = release.ci_of(req)
+        if got is None or got["kind"] == "passed":  # no reading: the pass that made the request reads CI right after it (release.ci_read)
+            return None
+        stuck = got["kind"] == "failed" or (got["kind"] == "none" and now - got["since"] > release.RUN_GRACE)
+        return {"label": release.NOW, "why": got["why"], "stuck": stuck}
     if req.get("kind") != "build" or "merge" not in actions or (req.get("rule") or {}).get("state") == "wait":
         return None
     label = ((req.get("choices") or [[]])[0] + [None] * len(actions))[actions.index("merge")]
@@ -610,6 +619,10 @@ def unready(req, now=None):
 
 def unready_text(req, text, stop):
     """The question text a person is shown while the request is unready (stop: unready()'s answer)."""
+    rel = req.get("release")
+    if rel:
+        ask, cannot = f"Release it to {rel.get('branch')} now?", f"It cannot be released yet: {stop['why']}."
+        return text.replace(ask, cannot, 1) if ask in text else f"**{cannot}**\n\n{text}"
     name = progress.pr_name(req["pr"])
     if (req.get("run") or {}).get("kind") == "full-access":  # its text is one sentence (track.ask_merge): say the other one
         if stop["stuck"]:

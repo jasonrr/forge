@@ -14,6 +14,7 @@ import muster.bridge as bridge
 import muster.config as config
 import muster.core as core
 import muster.decisions as decisions
+import muster.inbox as inbox
 import muster.launcher as launcher
 import muster.pipeline as pipeline
 import muster.progress as progress
@@ -1162,6 +1163,47 @@ def test_a_release_by_itself_is_refused_when_the_commits_ci_run_failed(shipped):
     merged_and_asked(shipped, "t_1", 7)
     assert patches(shipped) == [] and changes()[7]["state"] == "held"
     assert "CI did not pass on c7 (the workflow deploy ended with: failure, " in standing_text()
+
+
+def listed(rid):
+    return next(r for r in inbox.requests() if r["id"] == rid)
+
+
+def test_a_release_request_is_unready_while_ci_still_runs(shipped, monkeypatch):
+    clock = [time.time()]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    shipped.ci["c7"] = [deploy_run("in_progress", "")]
+    rid = merged_and_asked(shipped, "t_1", 7)
+    assert listed(rid)["unready"] == {"label": release.NOW, "why": "CI still runs on c7", "stuck": False}
+    assert "It cannot be released yet: CI still runs on c7." in listed(rid)["questions"][0]["text"]
+    assert "Release it to production now?" not in listed(rid)["questions"][0]["text"]
+    assert "Release it to production now?" in decisions.load(rid)["questions"][0]["text"]  # the saved text stays
+    del shipped.ci["c7"]
+    release.releases()  # read less than CI_AGAIN ago: not read again
+    assert listed(rid)["unready"] is not None
+    clock[0] += release.CI_AGAIN
+    release.releases()
+    assert listed(rid)["unready"] is None and "Release it to production now?" in listed(rid)["questions"][0]["text"]
+    calls = len(shipped.calls)
+    clock[0] += 10 * release.CI_AGAIN
+    release.releases()
+    assert not any(argv[:3] == ["gh", "run", "list"] for argv, *_ in shipped.calls[calls:])  # a passed commit is not asked about again
+
+
+def test_a_release_request_whose_ci_failed_or_never_ran_is_stuck(shipped, monkeypatch):
+    shipped.ci["c7"] = [deploy_run(conclusion="failure")]
+    rid = merged_and_asked(shipped, "t_1", 7)
+    stop = listed(rid)["unready"]
+    assert stop["stuck"] is True and stop["why"].startswith("CI did not pass on c7 (the workflow deploy ended with: failure, ")
+    del shipped.ci["c7"]
+    shipped.untested.add("c7")
+    clock = [time.time() + release.CI_AGAIN]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    release.releases()
+    assert listed(rid)["unready"]["stuck"] is False  # GitHub lists a run some seconds after the push
+    clock[0] += release.RUN_GRACE + 1
+    release.releases()
+    assert listed(rid)["unready"]["stuck"] is True and "no CI run tested c7" in listed(rid)["unready"]["why"]
 
 
 def test_release_now_is_refused_at_once_while_ci_still_runs(shipped):
