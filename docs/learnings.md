@@ -1161,3 +1161,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Keeping the editor when a save completes while the person types → the success result must carry the recovery message too, rather than relying on a later navigation to show it.
 - Comparing URL strings made by URLSearchParams and encodeURIComponent → spaces become `+` in one and `%20` in the other; compare the query values before accepting a navigation.
 - A refusal form selected by the track's current document metadata → removing the document hides the retained text; an explicit edit takes precedence over the empty tab.
+- A successful save followed by newer typing kept the pre-save merge base → the next save conflicted with the person's own already-saved edit; the submitted text is the common ancestor for pending typing and any clean merge of the submission.
+- A track disappearing took the redirect path before the edit refusal renderer → a no-script save discarded the text; retain it in a recovery page even when no trusted track row exists.
+- An early return for concurrent publication ran before the merge-conflict branch → it preserved the bytes but hid unresolved markers; report both the conflict and the concurrent change.
