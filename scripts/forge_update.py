@@ -652,6 +652,10 @@ CODEX_TREES = (".codex-plugin", "skills", "hooks", "multiplexers", "show")
 CODEX_SNAPSHOT_METADATA = ".codex-marketplace-install.json"
 OMP_CACHE_PREFIX = "forge___forge___"
 OMP_PROFILE_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+OMP_DOTENV_SELECTOR = re.compile(
+    rb"^\s*(?:export\s+)?(?:HOME|NODE_ENV|XDG_(?:DATA|CONFIG|STATE|CACHE)_HOME|"
+    rb"(?:PI|OMP)_(?:PROFILE|CONFIG_DIR|CODING_AGENT_DIR))\s*="
+)
 PI_SOURCE = "git:github.com/jasonrr/forge"
 PI_FORGE = re.compile(
     r"\s*(?:(?:git:\s*|git\+)?(?:https?://|ssh://git@|git@)?github\.com[/:]|github:)"
@@ -1154,6 +1158,25 @@ def omp_profile_name(value):
     return value
 
 
+def check_omp_dotenv(m, config, legacy, active, agent):
+    """Do not start omp when its dotenv files can override the preflight profile."""
+    node_env = m.env("NODE_ENV") or "development"
+    if not cache_segment(node_env):
+        raise PluginProblem("manual", "cannot verify omp's launch environment")
+    files = {Path(f"/{name}") for name in (".env", ".env.local", f".env.{node_env}", f".env.{node_env}.local")}
+    files.update(root / ".env" for root in (m.home, config, legacy, active, legacy / "agent", active / "agent"))
+    if agent:
+        files.add(Path("/") / agent / ".env")
+    for path in files:
+        if not has_path(path):
+            continue
+        if path.is_file():
+            with path.open("rb") as source:
+                if not any(OMP_DOTENV_SELECTOR.match(line.removeprefix(b"\xef\xbb\xbf")) for line in source):
+                    continue
+        raise PluginProblem("manual", "omp's .env may change the active profile; verify it in omp first")
+
+
 def omp_user_root(p):
     """Resolve omp 19.7's data root before any CLI call that could adopt a registry."""
     m = p.m
@@ -1183,6 +1206,7 @@ def omp_user_root(p):
             initialized = initialized / "profiles" / profile
         if initialized.exists():
             active = initialized
+    check_omp_dotenv(m, config, legacy, active, agent)
     legacy_registry = legacy / "marketplaces.json"
     if active != legacy and legacy_registry.exists() and not (active / "marketplaces.json").exists():
         raise PluginProblem("manual", "omp would migrate the legacy marketplace registry; migrate it in omp first")

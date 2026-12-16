@@ -2340,6 +2340,43 @@ def update_plugins_omp_refuses_inventory_that_migrates_registry():
 
 
 @toml_test
+def update_plugins_omp_refuses_inventory_when_dotenv_selects_a_data_root():
+    u = load_updater()
+    for location in (".env", ".omp/.env", ".omp/agent/.env", ".omp/profiles/work/agent/.env"):
+        with harness_scratch(u) as m:
+            m.bins.add("omp")
+            m.overrides.pop("PI_CODING_AGENT_DIR")
+            m.overrides["XDG_DATA_HOME"] = ""
+            legacy, active = m.home / ".omp", m.omp
+            if "/work/" in location:
+                m.overrides["OMP_PROFILE"] = "work"
+                legacy /= "profiles/work"
+                active /= "profiles/work"
+            active.mkdir(parents=True)
+            registry = legacy / "marketplaces.json"
+            save_json(registry, {"version": 1, "marketplaces": []})
+            dotenv = m.home / location
+            dotenv.parent.mkdir(parents=True, exist_ok=True)
+            dotenv.write_text(f'export XDG_DATA_HOME="{m.omp.parent}"\nPRIVATE_TOKEN=never-print-this\n')
+
+            def migrate():
+                shutil.copyfile(registry, active / "marketplaces.json")
+                return 0, '{"marketplace":[]}'
+
+            m.replies[OMP_PLUGIN_LIST] = migrate
+            for check in (True, False):
+                ok, rows = plugin_rows(u, m, {}, check=check)
+                assert not ok and "manual: omp" in rows and ".env" in rows, (location, rows)
+                assert "never-print-this" not in rows and not m.calls, rows
+                assert not (active / "marketplaces.json").exists(), location
+            dotenv.write_text("PRIVATE_TOKEN=never-print-this\n")
+            m.replies[OMP_PLUGIN_LIST] = (0, '{"marketplace":[]}')
+            ok, rows = plugin_rows(u, m, {}, check=True)
+            assert ok and "not installed: omp" in rows and m.calls == [OMP_PLUGIN_LIST], rows
+            assert "never-print-this" not in rows and not (active / "marketplaces.json").exists()
+
+
+@toml_test
 def update_plugins_native_git_isolation_preserves_profiles():
     u = load_updater()
     with harness_scratch(u) as m:
