@@ -381,12 +381,13 @@ export function nextLabel(t) {
 export const draftArgs = (d, mode = null) => `${d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the build` : d.design}${mode ? ` --mode ${mode} --build-with full-access` : ""}`;
 // What an agent is told to do with a merged track's worktree.
 export const removeTask = (t) => `This branch is merged. Run: git worktree remove "${t.path}" (never --force; if it refuses, say why and stop), then git branch -d ${t.branch} (never -D). Then stop.`;
+export const OPEN_AGENT = "Open agent"; // the one word on a button that goes to an agent, in both Homes
 // A track's next step, as data: every surface draws its own button from it. blocked first, then working: the same pick as the row's chip and reason.
 export function nextStep(t) {
   if (!t.path) return { kind: "pr", label: "Open PR", url: t.pr.url };
   const a = lead(t);
-  if (a?.status === "blocked") return { kind: "focus", label: "Answer", address: a.address };
-  if (a?.status === "working") return { kind: "focus", label: "Open tab", address: a.address };
+  if (a?.status === "blocked") return { kind: "focus", label: OPEN_AGENT, address: a.address };
+  if (a?.status === "working") return { kind: "focus", label: OPEN_AGENT, address: a.address };
   if (t.merged) return { kind: "remove", label: "Remove worktree", task: removeTask(t), model: "haiku" }; // two git commands: the cheapest model does them
   return { kind: "agent", label: nextLabel(t), path: t.path, task: { skill: "start" } }; // /forge:start is the only begin verb: it reads the branch and routes
 }
@@ -521,6 +522,18 @@ const under = (cwd, path) => cwd === path || cwd.startsWith(path.endsWith("/") ?
 // A terminal's forge.track label (docs/decisions/2026-12-06-worktree-from-the-start.md): the worktree a session moved into while Herdr still
 // reports its first folder. It counts only when it names a linked worktree of this repository; a label left on a removed worktree counts for nothing.
 export const labelTrack = (worktrees, track) => (track && (worktrees ?? []).some((w) => !w.main && w.path === track) ? track : null);
+// The forge.open mark (docs/decisions/2026-12-16-web-home-agent-link.md): web Home's tap on "Open agent" writes a new value of this label on the agent's terminal, and Home in each
+// Herdr window shows the agent of a value it has not seen. seen: terminal address -> the last value (null: no label), from the look before. A terminal's first sight only
+// remembers, so an old mark never moves a window that just opened (and a tap in the second before a first sight is lost: the person taps again). go: the addresses with a new value, lowest value first (the value is the tap's time), so the last is the newest tap.
+export function openMarks(seen, terminals) {
+  const next = new Map(), go = [];
+  for (const t of terminals ?? []) {
+    const v = t.labels?.["forge.open"] ?? null;
+    next.set(t.address, v);
+    if (v !== null && seen.has(t.address) && seen.get(t.address) !== v) go.push([Number(v) || 0, t.address]);
+  }
+  return { seen: next, go: go.sort((a, b) => a[0] - b[0]).map((x) => x[1]) };
+}
 
 export function tracks(input) {
   const now = input.now ?? Date.now();

@@ -10,7 +10,7 @@ import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
 import { esc, link, post, agentMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
 import { archivable, retryable, RETRY, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass } from "../herdr/mods/forge/model.js";
+  MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -58,7 +58,7 @@ export function actOf(lane, row, { here, up, started = () => false, agents = nul
   if (how === "focus") {
     const a = agentOf(row, s, agents);
     if (!a) return null;
-    return a.mux === "relay" ? { label: s.label, href: trackHref(here.root, row.item.path, "chat") } : { label: s.label, post: "/focus", fields: { key: row.key, repo: here?.root ?? "" } };
+    return a.mux === "relay" ? { label: OPEN_AGENT, href: trackHref(here.root, row.item.path, "chat") } : { label: OPEN_AGENT, post: "/focus", fields: { key: row.key, repo: here?.root ?? "" } };
   }
   if (how !== "post") return null;
   // label: the one shown; branch: the one the row's worktree is on. Both are sent back only as a check (POST /next acts when they still hold), never as what runs.

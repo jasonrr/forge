@@ -25,8 +25,9 @@ test("the open tab of another track with the same branch name, or on another mac
 test("done: a tap still goes to the worktree's space", () => assert.deepEqual(home("done").tap(), [["space.new", { folder: "/w/a", machine: "" }]]));
 test("a live row whose own button does not go to its tab has an Open tab button", () => {
   const idle = home("flight", { ...it, agents: [{ address: "t1", status: "idle" }] });
+  assert.equal(idle.row().tab.label, "Open agent");
   idle.row().tab.go(); assert.deepEqual(idle.ran, [["agent.focus", { terminal: "t1" }]]);
-  const none = home("flight"); none.row().tab.go(); assert.equal(none.ran[0][0], "space.new");
+  const none = home("flight"); assert.equal(none.row().tab.label, "Open tab"); none.row().tab.go(); assert.equal(none.ran[0][0], "space.new");
   assert.equal(home("flight", { ...it, agents: [{ address: "t1", status: "working" }] }).row().tab, null); // its own button is Open tab
   assert.equal(home("done").row().tab, null);
 });
