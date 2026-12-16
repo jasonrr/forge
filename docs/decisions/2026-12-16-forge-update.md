@@ -27,3 +27,4 @@ None.
 ## Deviations
 
 - T1 commit 94ecfde51e — deviation: suppress ancestry overrides, reject index entries that hide edits, disable clean filters during status, and recheck `main` after target validation — not fixed: none.
+- T2 commit f187a2ba23 — deviation: isolate `uv pip` from destination overrides and quarantine only identified uninstall debris on retry; refuse custom tool receipts — not fixed: none.

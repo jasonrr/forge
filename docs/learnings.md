@@ -1128,6 +1128,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## forge-update (PR #672, 2026-12-16)
 
 - Porcelain status can hide index-marked edits and execute clean filters; legacy grafts can make distinct histories look related → guard those inputs before authorizing a read-only Git preview or fast-forward.
+- uv can honor a configured pip prefix even with `--python` set, and an interrupted uninstall can leave a second `.dist-info` after a retry → isolate the destination and prove which incomplete metadata belongs to the prior attempt.
 
 ## ended-session-row (PR #664, 2026-12-15)
 
