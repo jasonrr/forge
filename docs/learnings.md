@@ -1217,3 +1217,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## home-boundary-fixes (PR #707, 2026-12-16)
 
 - When a cleanup location affects the confirmation digest, show that location on the confirmation page → a changed target is visible before the person confirms again.
+- A GitHub repository name can be shared by multiple checkouts → key backlog requests and failures by machine and checkout even when their issue data shares a cache.
