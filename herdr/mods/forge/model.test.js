@@ -1176,8 +1176,8 @@ test("nextStep: pr, focus, remove, agent", () => {
   assert.deepEqual(nextStep({ path: null, pr: { url: "u" } }), { kind: "pr", label: "Open PR", url: "u" });
   const t = (o) => ({ path: "/w", branch: "feat/x", agents: [], merged: false, pr: null, design: null, plan: null, ...o });
   let s = nextStep(t({ agents: [{ status: "blocked", address: "t1" }] }));
-  assert.equal(s.kind, "focus"); assert.equal(s.label, "Answer"); assert.equal(s.address, "t1");
-  assert.equal(nextStep(t({ agents: [{ status: "working", address: "t1" }] })).label, "Open tab");
+  assert.equal(s.kind, "focus"); assert.equal(s.label, "Open agent"); assert.equal(s.address, "t1");
+  assert.equal(nextStep(t({ agents: [{ status: "working", address: "t1" }] })).label, "Open agent");
   const m = t({ merged: true }); s = nextStep(m);
   assert.equal(s.kind, "remove"); assert.equal(s.task, removeTask(m)); assert.equal(s.model, "haiku");
   s = nextStep(t({})); assert.equal(s.kind, "agent"); assert.equal(s.label, nextLabel5(t({}))); assert.deepEqual(s.task, { skill: "start" });
