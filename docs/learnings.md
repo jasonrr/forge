@@ -1207,3 +1207,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A `place: bottom` mod linked under ~/.config/herdr-app/mods is docked by Herdr into the shown layout's file and `seen.json` within seconds, and its timer runs with no tab shown → a listener that must run with the window can be a 1 px docked mod; the block stays named in the layout after the link is removed, and a new link acts again with no restart.
 - `/forge:update` (`checkout_mods`) only reports a mod with no link as "not installed" → a new mod reaches an existing machine only through `scripts/install-herdr-mod.sh` or `scripts/install.sh`; say so in the plan's human steps (#704).
+## release-request-carries-hand-pushed (2026-12-16)
+
+- muster: a release request listed only the commits GitHub's compare of the deploy branch gave → after a push by hand moved the branch past an asked change, the next request did not carry that change, so its own request stayed open beside it; `release.carries` now adds the waiting changes the branch already holds, as `begin_deploy` releases them with the move.
