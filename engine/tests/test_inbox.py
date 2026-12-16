@@ -75,6 +75,10 @@ def test_two_choices_that_mask_alike_are_told_apart_and_each_answers_its_own(hom
     assert [o["label"] for o in listed["questions"][0]["options"]] == listed["choices"][0]
     assert run(capsys, "decisions", "answer", rid, "--choice", "use [redacted] (2)")[0] == 0
     assert decisions.load(rid)["answer"] == {"Which?": f"use {b}"}
+    lit = {"text": "Which?", "header": "T", "multi": False,
+           "options": [{"label": x, "description": ""} for x in (f"use {a}", f"use {b}", "use [redacted] (2)")]}
+    req = {"questions": [lit], "choices": [[o["label"] for o in lit["options"]]]}
+    assert decisions.shape(req, 0, "use [redacted] (2)")[1] == [1]  # the shown label, not a raw choice that reads alike
 
 
 def test_free_text_answers_the_only_question(home, capsys):

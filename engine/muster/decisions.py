@@ -183,7 +183,7 @@ def shape(req, n, value):
         except ValueError:
             pass
     seen = shown(choices)  # what inbox.requests listed (masked): the raw choice at the same index
-    labels = [label if label in choices or label not in seen else choices[seen.index(label)] for label in labels]
+    labels = [choices[seen.index(label)] if label in seen else label for label in labels]  # the shown label first
     if not all(label in choices for label in labels):
         return value, None
     chosen = [choices.index(label) for label in labels]
