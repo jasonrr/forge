@@ -1819,6 +1819,10 @@ def update_checkout_integrations_links_a_mod_missing_while_this_checkout_owns_th
             _, rows = integration_rows(u, m, check=check, state="blocked")
             assert "not installed: Herdr mod forge-open (run scripts/install-herdr-mod.sh" in rows, rows
             assert "would link" not in rows and not os.path.lexists(m.mods / "forge-open"), rows
+        # A healthy --check preview (pending) says what the update would do.
+        _, rows = integration_rows(u, m, check=True, state="pending")
+        assert "pending: Herdr mod forge-open (not installed; a forge update would link it to this checkout)" in rows, rows
+        assert not os.path.lexists(m.mods / "forge-open")
         # --check says what the update would do, and changes nothing.
         ok, rows = integration_rows(u, m, check=True, state="updated")
         assert ok and ("updated: Herdr mod forge-open "
