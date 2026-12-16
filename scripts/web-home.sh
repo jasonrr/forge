@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Opens web Home in terminal-browser in this pane, on the page for the folder the pane started in.
+# The forge keys in Herdr run it (scripts/install-herdr-mod.sh writes them). usage: web-home.sh <address> home|start|track
+set -uo pipefail
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" # a key's pane may start with a short PATH
+die() { echo "web-home: $1" >&2; read -r -p "Press Enter to close. " _ || true; exit 1; }
+[ $# -eq 2 ] || die "usage: web-home.sh <address> home|start|track"
+url="${1%/}" page="$2"
+# enc walks bytes (LC_ALL=C, only inside it, so terminal-browser keeps the person's locale); "& 255" because bash 3.2 sign-extends a byte over 0x7F
+enc() { local LC_ALL=C s="$1" out="" c i n; for ((i = 0; i < ${#s}; i++)); do c="${s:i:1}"; case "$c" in [A-Za-z0-9._~/-]) out+="$c" ;; *) printf -v n '%d' "'$c"; printf -v c '%%%02X' $((n & 255)); out+="$c" ;; esac; done; printf '%s' "$out"; }
+root="" here=""
+if common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then root="$(dirname "$common")"; here="$(git rev-parse --show-toplevel 2>/dev/null)"; fi
+repo=""; [ -z "$root" ] || repo="?repo=$(enc "$root")"
+case "$page" in
+  home) path="/$repo" ;;
+  start) path="/start$repo" ;;
+  track) if [ -n "$here" ] && [ "$here" != "$root" ]; then path="/track?repo=$(enc "$root")&path=$(enc "$here")"; else path="/$repo"; fi ;;
+  *) die "unknown page '$page' (home, start or track)" ;;
+esac
+tb="$(command -v terminal-browser)" || die "terminal-browser not found on PATH"
+export PIXEL_SKIP_GRAPHICS_CHECK=1 # a new Herdr terminal answers the graphics check "no" at first (docs/learnings.md)
+exec "$tb" open "$url$path"
