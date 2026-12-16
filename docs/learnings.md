@@ -1219,6 +1219,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - muster: a release request listed only the commits GitHub's compare of the deploy branch gave → after a push by hand moved the branch past an asked change, the next request did not carry that change, so its own request stayed open beside it; `release.carries` now adds the waiting changes the branch already holds, as `begin_deploy` releases them with the move.
 
+## merge-release-consistency (PR #706, 2026-12-16)
+
+- Check failure words also reach sandboxed run status, inbox and automatic merge rules → verify those consumers when the check sentence changes.
+- Review sessions can stop at Codex's hook trust prompt before running any probe → disabling hooks for the read-only review session lets it run without changing hook trust.
+
 ## harness-env-and-xdist-loadgroup (PR #708, 2026-12-16)
 
 - A test-harness machine whose `env()` falls back to the real `os.environ` → the operator's ambient selector (`PI_PACKAGE_DIR` here) reaches the code under test and fails pi's ownership check intermittently, reading as a stale checkout (#694); a harness's environment must be exactly its own overrides, never a merge with the machine's.

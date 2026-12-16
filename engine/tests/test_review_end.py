@@ -290,10 +290,10 @@ def shown(card):
 def test_a_failed_check_takes_the_advice_to_merge_back(ship, tmp_path):
     rid = cancelled_checks(ship, tmp_path)
     line, req = shown(ship["card"])
-    assert line.endswith(" · reviewed: don't merge yet · the check ci did not pass")
+    assert line.endswith(" · reviewed: don't merge yet · the check `ci` did not pass")
     assert req["recommended"] is None and req["actions"][0] == "merge"  # no main button, and the human can still merge
     text = req["questions"][0]["text"]
-    assert ("**Don't merge it yet:** the check ci did not pass. Coordinator recommended merging it before that."
+    assert ("**Don't merge it yet:** the check `ci` did not pass. Coordinator recommended merging it before that."
             in text.splitlines()) and "recommends merging" not in text
     saved = decisions.load(rid)
     assert saved["recommended"] == "merge" and "**Coordinator recommends merging it.**" in saved["questions"][0]["text"]
@@ -321,10 +321,12 @@ def test_a_merge_state_its_tap_refuses_takes_the_button_and_says_why(ship, tmp_p
     line, req = shown(ship["card"])
     why = {"BEHIND": "it is behind main", "DIRTY": "it conflicts with main", "BLOCKED": "GitHub blocks the merge: a required check or review is missing"}.get(merge_state)
     text = req["questions"][0]["text"]
-    assert "reviewed: merge · " in line
     if why:
+        assert line == f"🟡 Your decision: PR #1 cannot merge yet: {why}"
         assert req["recommended"] is None and text.startswith(f"**Not ready to merge:** {why}.\n\n")
+        assert req["unready"] == {"label": req["choices"][0][0], "why": why, "stuck": True}
     else:
+        assert "reviewed: merge · " in line
         assert req["recommended"] == "merge" and not text.startswith("**Not ready")
     assert "**Coordinator recommends merging it.**" in text
 
@@ -336,4 +338,4 @@ def test_other_advice_is_shown_as_saved_whatever_the_checks_say(ship, tmp_path):
                                                 "failed": "ci", "at": time.time()})
     assert decisions.advised(decisions.load(req["id"])) == decisions.load(req["id"])
     line, req = shown(ship["card"])
-    assert "reviewed: send-back · the check ci did not pass" in line and req["recommended"] == "send-back"
+    assert "reviewed: send-back · the check `ci` did not pass" in line and req["recommended"] == "send-back"

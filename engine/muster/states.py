@@ -467,6 +467,7 @@ WHY = {
     ("finished", None): "finished, nothing to decide",
     ("finished-skipped", "human"): "finished with skipped work: your decision",
     ("recommended", "human"): "reviewed: the merge is your decision",
+    ("recommended", "nobody"): "waiting to merge",
     ("recommended", "engine"): "it merges by itself once its checks pass",
     ("revising", "session"): "an agent is revising after a send back",
     ("merging", "engine"): "merging",

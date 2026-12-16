@@ -479,6 +479,55 @@ def recommended_run(ship, tmp_path):
     return ship
 
 
+def test_a_recommended_run_waits_until_its_merge_needs_a_decision(recommended_run):
+    from muster import progress, status
+
+    p = recommended_run
+    card = p["card"]
+    [req] = builds(p)
+    pr = p["gh"].prs[PR]
+
+    def shown():
+        snap = status.snapshot()
+        row = next(r for r in snap["runs"] if r["card"] == card)
+        request = next(r for r in snap["requests"] if r["id"] == req["id"])
+        assert row["run_state"] == "recommended" and decisions.load(req["id"])["status"] == "open"
+        return row, request["unready"]
+
+    pr.update(mergeStateStatus="BLOCKED", statusCheckRollup=[{"__typename": "CheckRun", "name": "ci",
+                                                        "status": "IN_PROGRESS"}])
+    old = time.time() - 900
+    decisions.reading(req, pr, old)
+    row, stop = shown()
+    assert (row["actor"], stop["stuck"]) == ("nobody", False)
+    assert stop["why"] in row["why"] and stop["why"] in row["text"]
+    assert row["why"].endswith(f" (read {progress.hm(old)})") and row["text"].endswith(row["why"])
+    assert "Your decision" not in row["text"]
+    assert state_of(card) == "recommended"
+
+    question = decisions.create("question", card, questions=[{"text": "Choose a name"}], choices=[[]])
+    row, _ = shown()
+    assert row["actor"] == "human" and "a request waits for you" in row["why"] and row["why"] in row["text"]
+    decisions.transition(question["id"], ("open",), "done")
+    assert shown()[0]["actor"] == "nobody"
+
+    got = ("recommended", "human", None, {"build": "waiting"}, 0.0)
+    assert progress.who_acts(got, [], card) == "engine"
+
+    pr["statusCheckRollup"][0].update(status="COMPLETED", conclusion="FAILURE")
+    decisions.reading(req, pr)
+    row, stop = shown()
+    assert (row["actor"], stop["stuck"]) == ("human", True)
+    assert stop["why"] in row["why"] and stop["why"] in row["text"]
+    assert "Your decision" in row["text"]
+
+    pr.update(mergeStateStatus="CLEAN", statusCheckRollup=[])
+    decisions.reading(req, pr)
+    row, stop = shown()
+    assert (row["actor"], stop) == ("human", None)
+    assert row["why"] == states.why("recommended", "human") and "Your decision" in row["text"]
+
+
 @walks("merging", "recommended")
 def test_merging_to_recommended(recommended_run):
     recommended_run["gh"].merge_error = "gh pr merge: exit 1\nthe base branch policy prohibits the merge"
@@ -1458,5 +1507,6 @@ def test_deciding_merge_to_revising(yship):
 def test_the_walk_saw_who_acts(whole_module):
     assert ("asking", "human") in SEEN
     assert ("recommended", "human") in SEEN
+    assert ("recommended", "nobody") in SEEN
     assert ("finished", "coordinator") in SEEN
     assert len(SEEN) >= 10, SEEN

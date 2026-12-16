@@ -225,9 +225,11 @@ def checks_tail(req, now):
     if verdict in (None, "green"):
         return c, ""
     tail = " · checks running" if verdict == "wait" else f" · {c['result']}"
-    if now - c.get("at", now) >= 600:
-        tail += f" (read {hm(c['at'])})"
-    return c, tail
+    return c, tail + checks_age(c, now)
+
+
+def checks_age(reading, now):
+    return f" (read {hm(reading['at'])})" if now - reading.get("at", now) >= 600 else ""
 
 
 def why_line(state, actor, run_card, now):
@@ -238,7 +240,21 @@ def why_line(state, actor, run_card, now):
     line = states.why(state, actor)
     if line is None or state != "recommended":
         return line
-    return line + checks_tail(build_request(run_card), now)[1]
+    req = build_request(run_card)
+    return merge_wait_line(req, actor, now) or line + checks_tail(req, now)[1]
+
+
+def merge_wait_line(req, actor, now):
+    """The saved reason a recommended merge cannot go ahead, in both the row and its message."""
+    from . import decisions  # lazy: decisions imports progress
+
+    if req and actor in ("human", "nobody") and (stop := decisions.unready(req, now)):
+        line = f"{pr_name(req.get('pr'))} cannot merge yet: {stop['why']}"
+        line += checks_age(decisions.checks_of(req) or {}, now)
+        if actor == "human" and not stop["stuck"]:
+            return f"a request waits for you · {line}"
+        return line
+    return None
 
 
 def told(got, run_card, now, waits, m, read, rel, who):
@@ -299,6 +315,9 @@ def told(got, run_card, now, waits, m, read, rel, who):
         return f"finished:review:{m.get('review', 0)}", f"🔍 {who} is reviewing {pr} · nothing to decide yet", False
     if (state, actor) == ("finished", None):
         return "finished:open", (f"{pr} open · nothing to decide" if "review" in m else "Finished · nothing to decide"), False
+    if state == "recommended" and (line := merge_wait_line(req, actor, now)):
+        prefix = "🟡 Your decision: " if actor == "human" else ""
+        return f"recommended:{actor}:{line}", prefix + line, False
     if (state, actor) == ("recommended", "human"):
         return f"recommended:{m.get('recommended', 0)}:{c.get('result')}", f"🟡 Your decision: {pr} · {who} reviewed it{reviewed}", False
     if (state, actor) == ("recommended", "engine"):
@@ -324,8 +343,8 @@ def told(got, run_card, now, waits, m, read, rel, who):
 
 
 def who_acts(got, waits, run_card):
-    """The one answer to who must act for a covered run (states.check's tuple `got`): states.acts(), then the two
-    things only the open requests show. status.entry() (actor, why) and told() (words) both call this, so they agree."""
+    """Who must act for a covered run (states.check's tuple `got`), including what its open requests say.
+    status.entry() (actor, why) and told() (words) both call this, so they agree."""
     from . import (
         decisions,  # lazy: decisions imports progress
         states,  # lazy: states imports this module's neighbours
@@ -334,6 +353,10 @@ def who_acts(got, waits, run_card):
     state, actor = got[0], states.acts(got[0], got[1], got[3])
     if waits and state in HELD_BY_OTHERS and actor in ("session", "coordinator", None):
         return "human"  # a permission, a role's question, a send-back retry: open requests the table does not read
+    if state == "recommended" and actor == "human" and (req := build_request(run_card)):
+        merge = (req.get("created_at", 0), pr_name(req.get("pr")))
+        if all(wait == merge for wait in waits) and (stop := decisions.unready(req)) and not stop["stuck"]:
+            return "nobody"
     if state == "merged" and actor == "human":
         asks = [r for r in decisions.for_run_card(run_card)
                 if r.get("status") == "open" and (r.get("release") or {}).get("ask") not in (None, "merge")]
