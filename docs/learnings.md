@@ -1131,6 +1131,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - uv can honor a configured pip prefix even with `--python` set, and an interrupted uninstall can leave a second `.dist-info` after a retry → isolate the destination and prove which incomplete metadata belongs to the prior attempt.
 - Named plugin upgrades can replace complete cache trees, and native inventory can migrate a registry selected by dotenv → use disposable native profiles to verify writes as well as response formats; check ownership of the whole replacement destination.
 - An absolute CLI path does not fix a relative `PATH` for its `env` shebang → keep interpreter lookup anchored to the caller for harness probes, but exclude relative entries from isolated Git calls.
+- A fixed launcher path can hold the command the installer refused to replace → check its symlink and marker before running either preview or apply, even when the path is absolute.
 
 ## ended-session-row (PR #664, 2026-12-15)
 
