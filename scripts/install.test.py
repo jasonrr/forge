@@ -1755,15 +1755,16 @@ def update_checkout_integrations_links_and_home():
     u = load_updater()
     with checkout_install(u) as m:
         m.mods.mkdir(parents=True)
-        (m.mods / "forge").symlink_to(os.path.relpath(m.root / "herdr/mods/forge", m.mods))
         (m.mods / "forge-show").symlink_to(m.root / "herdr/mods/forge-show")
         m.add_home()
         settings = m.plist.read_bytes()
-        m.diff = "herdr/mods/forge/model.js\0show/cli.mjs\0"
+        m.diff = "home/model.js\0show/cli.mjs\0"
         ok, rows = integration_rows(u, m, state="updated")
-        assert ok and "updated: Herdr mod forge (" in rows and "updated: Herdr mod forge-show (" in rows, rows
-        assert rows.lower().count("reopen") >= 2 and "source changed" in rows, rows
-        assert "loaded" in rows and "launchctl kickstart -k gui/501/com.forge.home" in rows, rows
+        assert ok and "updated: Herdr mod forge-show (linked to this checkout; source changed); reopen" in rows, rows
+        assert "updated: Web Home (loaded; source changed)" in rows, rows
+        assert "launchctl kickstart -k gui/501/com.forge.home" in rows, rows
+        diff = next(call for call in m.calls if call[:2] == ("git", "diff"))
+        assert diff[diff.index("--") + 1:] == ("home/", "herdr/mods/forge-show/", "show/", "engine/"), diff
         assert "private-login" not in rows and m.plist.read_bytes() == settings and not m.share.exists()
         assert not any(call[:2] == ("launchctl", "kickstart") for call in m.calls)
         m.diff_status = 128
@@ -1783,18 +1784,85 @@ def update_checkout_integrations_leave_absent_and_foreign_sources():
     with checkout_install(u) as m:
         ok, rows = integration_rows(u, m)
         assert ok and all(f"not installed: {name}" in rows for name in
-                          ("Herdr mod forge", "Herdr mod forge-show", "Web Home", "muster")), rows
+                          ("Herdr mod forge-show", "Web Home", "muster")), rows
+        assert "Herdr mod forge\n" not in rows, rows
         m.mods.mkdir(parents=True)
-        foreign = m.mods / "forge"
-        foreign.symlink_to("/other/forge")
         (m.mods / "forge-show").symlink_to(m.root / "herdr/mods/forge-show")
         m.add_home(Path("home/server.js"))  # A relative script is never ownership proof.
         for state in ("pending", "blocked"):
             _, rows = integration_rows(u, m, check=state == "pending", state=state)
-            assert "manual: Herdr mod forge (" in rows and f"{state}: Herdr mod forge-show (" in rows, rows
+            assert f"{state}: Herdr mod forge-show (" in rows, rows
             assert "manual: Web Home (" in rows and "kickstart" not in rows, rows
-        assert foreign.readlink() == Path("/other/forge") and not m.share.exists()
+        assert not m.share.exists()
         assert not any(call[0] == "launchctl" for call in m.calls)
+
+
+@test
+def update_legacy_home_advice_is_read_only_and_nonfatal():
+    u = load_updater()
+    with checkout_install(u) as m:
+        physical_mods = m.home / "physical/config/mods"
+        physical_source = m.root / "physical-source"
+        (physical_source / "forge-show").mkdir(parents=True)
+        physical_mods.mkdir(parents=True)
+        m.mods.parent.mkdir()
+        m.mods.symlink_to(physical_mods)
+        source = m.root / "herdr/mods"
+        source.parent.mkdir()
+        source.symlink_to(physical_source)
+        show = m.mods / "forge-show"
+        show.symlink_to(source / "forge-show")
+        show_target = os.readlink(show)
+        legacy = m.mods / "forge"
+
+        def assert_advice(advice):
+            inode = legacy.lstat().st_ino if os.path.lexists(legacy) else None
+            for args in (["update", "--check"], ["update"]):
+                rows = []
+                call_count = len(m.calls)
+                assert u.main(args, m, rows.append) == 0, (args, rows)
+                new_calls = m.calls[call_count:]
+                assert new_calls == [("/test/uv", "tool", "dir")], (args, new_calls)
+                assert any(row.startswith("current: Herdr mod forge-show (") for row in rows), rows
+                assert not any(row.startswith("current: Herdr mod forge (") for row in rows), rows
+                if advice is None:
+                    assert not any("native Home" in row or row.endswith("Herdr mod forge") for row in rows), rows
+                    assert not os.path.lexists(legacy)
+                else:
+                    assert any("native Home" in row and advice in row for row in rows), rows
+                    assert legacy.lstat().st_ino == inode
+                assert os.readlink(show) == show_target and not m.share.exists()
+
+        with patch.multiple(u, official_refs=lambda *_: {}, checkout=lambda *_: ("current", COMMIT, COMMIT),
+                            plugins=lambda *_: True, compatibility=lambda *_: True, relay_packages=lambda *_: True):
+            with patch.object(m, "update_lock", side_effect=lambda: contextlib.nullcontext(True)):
+                target = os.path.relpath(physical_source / "forge", physical_mods)
+                legacy.symlink_to(target)
+                assert not legacy.exists()
+                assert_advice("scripts/install-herdr-mod.sh")
+                assert os.readlink(legacy) == target
+                legacy.unlink()
+                assert_advice(None)
+
+                foreign = m.root / "foreign/forge"
+                foreign.mkdir(parents=True)
+                (source / "forge").symlink_to(foreign)
+                (source / "regular-file").touch()
+                for target, advice in ((str(source / "forge") + "/", "scripts/install-herdr-mod.sh"),
+                                       (str(foreign), "left alone"),
+                                       (str(source / "regular-file/../forge"), "left alone"),
+                                       (str(source / "missing/../forge"), "left alone"),
+                                       (str(source / "forge") + "/.", "left alone")):
+                    legacy.symlink_to(target)
+                    assert_advice(advice)
+                    assert os.readlink(legacy) == target and (source / "forge").readlink() == foreign
+                    legacy.unlink()
+
+                legacy.mkdir()
+                marker = legacy / "custom.txt"
+                marker.write_text("keep me")
+                assert_advice("left alone")
+                assert not legacy.is_symlink() and marker.read_text() == "keep me"
 
 
 @test

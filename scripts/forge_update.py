@@ -314,10 +314,9 @@ def checkout(m, refs, check, out):
 
 
 MOD_PATHS = {
-    "forge": ("herdr/mods/forge/",),
     "forge-show": ("herdr/mods/forge-show/", "show/"),
 }
-HOME_PATHS = ("home/", *MOD_PATHS["forge"])
+HOME_PATHS = ("home/",)
 MUSTER_PATHS = ("engine/",)
 MUSTER_DIST = "hermes-muster"
 
@@ -376,6 +375,22 @@ def checkout_mods(m, state, changed, out):
         else:
             out(f"{state}: {label} (linked to this checkout{source_note(changed, paths)}); reopen existing panes "
                 "if they still use old code")
+
+    legacy = mods / "forge"
+    target = m.readlink(legacy)
+    if target is not None or os.path.lexists(legacy):
+        target = (target or "").rstrip("/")
+        candidate = mods / target
+        source = m.root / "herdr/mods/forge"
+        # Probe through each parent before resolving: a missing component before `..` must not disappear.
+        if (os.path.basename(target) == "forge"
+                and os.path.isdir(os.path.join(candidate.parent, "."))
+                and os.path.isdir(os.path.join(source.parent, "."))
+                and (name := link_name(candidate)) is not None and name == link_name(source)):
+            out(f"advisory: legacy native Home ({legacy}; run scripts/install-herdr-mod.sh from this checkout "
+                "to retire the old link)")
+        else:
+            out(f"advisory: legacy native Home ({legacy} is not this checkout's old link; left alone)")
     return ok
 
 
