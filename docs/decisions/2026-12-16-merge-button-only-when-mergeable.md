@@ -63,3 +63,4 @@ None.
 - T2 commit 2d3164c0 — deviation: none — not fixed: none
 - T3 commit 45179df1 — deviation: none — not fixed: none
 - T4 commit f21a63ed 54f809dc — deviation: test_review_end.py asserted a Sandboxed Merge request keeps its recommended button on BEHIND/DIRTY/BLOCKED; updated to the design (no recommended button while unready, the text says why); test_cards.py fails after test_track_walk.py in one run, also on main — not fixed: none
+- T5 commit f23c6ca1 — deviation: test_the_walk needed the s3 stop event to carry ADDRESS and the fake multiplexer alive for the reply assert; test-only — not fixed: none
