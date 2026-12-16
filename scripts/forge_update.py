@@ -1,11 +1,17 @@
-"""Update the installed Forge checkout without merging user changes."""
+"""Update installed Forge integrations without overwriting user changes."""
 import contextlib
 import fcntl
+import hashlib
+import json
 import os
+import plistlib
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
+from xml.parsers.expat import ExpatError
 
 from install import Machine as InstallMachine
 
@@ -244,6 +250,290 @@ def checkout(m, refs, check, out):
     return sync_main(m, m.root, refs.get("main"), check, out, "Forge checkout")
 
 
+MOD_PATHS = {
+    "forge": ("herdr/mods/forge/",),
+    "forge-show": ("herdr/mods/forge-show/", "show/"),
+}
+HOME_PATHS = ("home/", *MOD_PATHS["forge"])
+MUSTER_PATHS = ("engine/",)
+MUSTER_DIST = "hermes-muster"
+
+
+def resolved(path):
+    """Resolve absolute paths, including filesystem aliases; reject unusable values."""
+    if not isinstance(path, (str, Path)):
+        return None
+    try:
+        path = Path(path)
+        return path.resolve() if path.is_absolute() else None
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def link_name(path):
+    """Canonicalize a PATH entry's directory, not the entry's own name or target."""
+    if not isinstance(path, (str, Path)):
+        return None
+    path = Path(path)
+    parent = resolved(path.absolute().parent)
+    return parent / path.name if parent is not None else None
+
+
+def changed_paths(m, before, after):
+    if before is None or after is None:
+        return None
+    if before == after:
+        return ()
+    status, text = m.run(["git", "diff", "--name-only", "-z", "--no-ext-diff", "--no-textconv", "--no-renames",
+                          before, after,
+                          "--", *HOME_PATHS, *MOD_PATHS["forge-show"], *MUSTER_PATHS], cwd=m.root)
+    return None if status else text.split("\0")
+
+
+def source_note(changed, paths):
+    if changed is None:
+        return "; source changes unknown"
+    return "; source changed" if any(path.startswith(paths) for path in changed) else ""
+
+
+def checkout_mods(m, state, changed, out):
+    mods = Path(m.env("HERDR_APP_HOME") or m.home / ".config/herdr-app") / "mods"
+    ok = True
+    for name, paths in MOD_PATHS.items():
+        path = mods / name
+        target = m.readlink(path)
+        label = f"Herdr mod {name}"
+        if target is None and not m.exists(path):
+            out(f"not installed: {label}")
+            continue
+        expected = resolved(m.root / paths[0])
+        if expected is None or target is None or resolved(path.absolute().parent / target) != expected:
+            out(f"manual: {label} (not linked to this checkout; left alone)")
+            ok = False
+        else:
+            out(f"{state}: {label} (linked to this checkout{source_note(changed, paths)}); reopen existing panes "
+                "if they still use old code")
+    return ok
+
+
+def checkout_home(m, state, changed, out):
+    plist = m.home / "Library/LaunchAgents/com.forge.home.plist"
+    try:
+        with plist.open("rb") as fp:
+            args = plistlib.load(fp)["ProgramArguments"]
+            script = args[1] if isinstance(args, list) else None
+    except FileNotFoundError:
+        if not plist.is_symlink():
+            out("not installed: Web Home")
+            return True
+        script = None
+    except (OSError, KeyError, IndexError, ValueError, TypeError, OverflowError, ExpatError):
+        script = None
+    expected = resolved(m.root / "home/server.js")
+    if expected is None or resolved(script) != expected:
+        out("manual: Web Home (cannot verify the launch agent points to this checkout; left alone)")
+        return False
+    service = f"gui/{m.uid}/com.forge.home"
+    status, _ = m.run(["launchctl", "print", service], cwd=Path("/"))
+    loaded = {0: "loaded", 113: "unloaded"}.get(status, "load state unknown")
+    label = "unknown" if state in ("current", "updated") and status not in (0, 113) else state
+    out(f"{label}: Web Home ({loaded}{source_note(changed, HOME_PATHS)})")
+    if status != 113:
+        out(f"  If Web Home still uses old code, restart it manually: launchctl kickstart -k {service}")
+    return status in (0, 113)
+
+
+def uv_receipt(path, engine):
+    """Return only the proved entry point and a digest of the receipt, never other data."""
+    try:
+        import tomllib  # The bootstrap can still import this module without inspecting a uv tool.
+
+        data = path.read_bytes()
+        tool = tomllib.loads(data.decode())["tool"]
+        [requirement] = tool["requirements"]
+        [entry] = tool["entrypoints"]
+        if (requirement.keys() != {"name", "editable"} or requirement["name"] != MUSTER_DIST
+                or resolved(requirement["editable"]) != engine
+                or entry["name"] != "muster" or entry["from"] != MUSTER_DIST
+                or not isinstance(entry["install-path"], str)):
+            return None
+        install_path = Path(entry["install-path"])
+        if not install_path.is_absolute() or install_path.name != "muster":
+            return None
+    except (ImportError, OSError, AttributeError, KeyError, ValueError, TypeError):
+        return None
+    name = link_name(install_path)
+    return (name, hashlib.sha256(data).hexdigest()) if name is not None else None
+
+
+DIRECT_URL = """from importlib.metadata import distribution, PackageNotFoundError
+try:
+    dist = distribution('hermes-muster')
+except PackageNotFoundError:
+    print('null')
+else:
+    print(dist.read_text('direct_url.json') or '{}')
+"""
+
+
+def editable_source(m, python, engine):
+    """True for this source, None for a missing distribution, False for unproven metadata."""
+    code, text = m.run([str(python), "-E", "-s", "-B", "-c", DIRECT_URL], cwd=Path("/"))
+    if code:
+        return False
+    try:
+        data = json.loads(text)
+        if data is None:
+            return None
+        url = urlsplit(data["url"])
+        return (url.scheme == "file" and not (url.netloc or url.query or url.fragment)
+                and resolved(unquote(url.path)) == engine and data["dir_info"]["editable"] is True)
+    except (AttributeError, KeyError, ValueError, TypeError):
+        return False
+
+
+def environment_identity(venv):
+    def identity(path):
+        stat = path.stat()
+        return [stat.st_dev, stat.st_ino]
+
+    return [identity(venv), identity(venv / "pyvenv.cfg")]
+
+
+def refresh_record(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def write_refresh_record(path, record):
+    """Replace the tiny record atomically; an interrupted refresh retains its pending intent."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as fp:
+        tmp = Path(fp.name)
+        try:
+            json.dump(record, fp)
+            fp.close()
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def checkout_muster(m, check, state, changed, out):
+    active = m.which("muster")
+    uv = m.which("uv")
+    if uv:
+        uv = str(Path(uv).absolute())
+    neutral = Path("/")
+    code, text = m.run([uv, "tool", "dir"], cwd=neutral) if uv else (127, "")
+    tools = resolved(text.strip()) if code == 0 else None
+    venv = tools / MUSTER_DIST if tools is not None else None
+    receipt_path = venv / "uv-receipt.toml" if venv is not None else None
+
+    def unproven():
+        out("manual: muster (cannot verify this checkout owns the uv tool on PATH; left alone)")
+        return False
+
+    if receipt_path is None or not os.path.lexists(receipt_path):
+        if active is not None:
+            return unproven()
+        if uv and tools is None:
+            out("unknown: muster (cannot locate the uv tool directory)")
+            return False
+        out("not installed: muster")
+        return True
+    engine = resolved(m.root / "engine")
+    receipt = uv_receipt(receipt_path, engine) if engine is not None and resolved(venv) == venv else None
+    if receipt is None:
+        return unproven()
+    install_path, receipt_hash = receipt
+    python, target = venv / "bin/python", venv / "bin/muster"
+    try:
+        identity = environment_identity(venv)
+    except OSError:
+        return unproven()
+    key = hashlib.sha256(os.fsencode(resolved(m.root)) + b"\0" + os.fsencode(venv)).hexdigest()
+    record_path = m.share / f"muster-update-{key}.json"
+    intent = {"pending": True, "environment": identity, "receipt": receipt_hash}
+    record = refresh_record(record_path)
+
+    def on_path(command):
+        return (command is not None and link_name(command) == install_path
+                and resolved(Path(command).absolute()) == target)
+
+    def retryable_link():
+        # Only prior intent can authorize a missing entry point. The original PATH
+        # link must still point at the same, now missing, venv entry.
+        path = m.env("PATH")
+        folders = os.get_exec_path({} if path is None else {"PATH": path})
+        return (record == intent and not os.path.lexists(target) and install_path.is_symlink()
+                and resolved(install_path) == target
+                and any(resolved(Path(folder).absolute()) == install_path.parent for folder in folders))
+
+    if active is None:
+        if not retryable_link() or editable_source(m, python, engine) is False:
+            return unproven()
+    elif not on_path(active) or not editable_source(m, python, engine):
+        return unproven()
+
+    note = source_note(changed, MUSTER_PATHS)
+
+    def report(status, detail):
+        out(f"{status}: muster ({detail}{note}); existing muster serve and relay processes keep their imports")
+
+    if state not in ("current", "updated"):
+        report(state, "editable source follows this checkout")
+        return True
+    try:
+        metadata_hash = m.sha256(engine / "pyproject.toml")
+    except OSError:
+        report("unknown", "cannot fingerprint engine package metadata")
+        return False
+    installed = {"environment": identity, "receipt": receipt_hash, "metadata": metadata_hash}
+    if active is not None and record == installed:
+        report("current", "editable metadata verified")
+        return True
+    if check:
+        report("available", "refresh editable metadata and dependencies in place")
+        return False
+
+    try:
+        write_refresh_record(record_path, intent)
+        now = m.which("muster")
+        same_link = on_path(now) if active is not None else now is None and retryable_link()
+        if not same_link or environment_identity(venv) != identity or uv_receipt(receipt_path, engine) != receipt:
+            return unproven()
+        code, _ = m.run([uv, "pip", "install", "--python", str(python), "--editable", str(engine),
+                         "--reinstall-package", MUSTER_DIST, "--no-python-downloads"], timeout=600, cwd=neutral)
+        if code:
+            report("failed", f"in-place dependency refresh exited {code}; run forge update again")
+            return False
+        if (uv_receipt(receipt_path, engine) != receipt or not on_path(m.which("muster"))
+                or environment_identity(venv) != identity
+                or not editable_source(m, python, engine)
+                or m.run([uv, "pip", "check", "--python", str(python)], cwd=neutral)[0]
+                or m.sha256(engine / "pyproject.toml") != metadata_hash):
+            report("failed", "could not verify the refreshed environment; run forge update again")
+            return False
+        write_refresh_record(record_path, installed)
+    except OSError:
+        report("failed", "could not read the environment or save the refresh record")
+        return False
+    report("updated", "editable metadata and dependencies verified")
+    return True
+
+
+def checkout_integrations(m, check, result, out):
+    """Inventory all checkout-backed integrations; refresh only proved editable metadata."""
+    state, before, after = result
+    changed = changed_paths(m, before, after)
+    mods_ok = checkout_mods(m, state, changed, out)
+    home_ok = checkout_home(m, state, changed, out)
+    muster_ok = checkout_muster(m, check, state, changed, out)
+    return mods_ok and home_ok and muster_ok
+
+
 def main(argv, m=None, out=print):
     argv = list(argv)
     if argv in (["--help"], ["update", "--help"]):
@@ -259,8 +549,9 @@ def main(argv, m=None, out=print):
             out("failed: Forge update lock (busy or unavailable)")
             return 1
         refs = official_refs(m, out)
-        state, _, _ = checkout(m, refs, check, out)
-        return 0 if state in ("current", "updated") else 1
+        result = checkout(m, refs, check, out)
+        integrations_ok = checkout_integrations(m, check, result, out)
+        return 0 if result[0] in ("current", "updated") and integrations_ok else 1
 
 
 if __name__ == "__main__":

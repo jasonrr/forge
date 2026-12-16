@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import plistlib
 import shlex
 import subprocess
 import sys
@@ -1035,6 +1036,10 @@ def update_repo(updater):
                     self.root, self.share = local, home / "share"
                     self.network = []
 
+                def which(self, name):
+                    assert name in ("muster", "uv"), name
+                    return None
+
                 def run(self, argv, timeout=120, cwd=None):
                     if argv[:3] == ["git", "ls-remote", "--refs"] or argv[:3] == ["git", "fetch", "--no-tags"]:
                         assert argv.count("https://github.com/jasonrr/forge.git") == 1, argv
@@ -1406,8 +1411,244 @@ def update_verifies_main_ref_after_merge():
         assert git(m.root, "rev-parse", "HEAD", "refs/heads/main") == f"{new}\n{old}"
 
 
+@contextlib.contextmanager
+def checkout_install(updater):
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp).resolve()
+
+        class Scratch(updater.Machine):
+            def __init__(self):
+                self.root, self.home = base / "repo", base / "home"
+                self.bin, self.share, self.uid = self.home / "bin", self.home / "share", 501
+                self.tools = self.home / "uv tools"
+                self.venv = self.tools / "hermes-muster"
+                self.py, self.entry = (self.venv / "bin" / cmd for cmd in ("python", "muster"))
+                self.active = self.bin / "muster"
+                self.install_path = self.active
+                self.search_path = str(self.bin)
+                self.mods = self.home / "custom-herdr/mods"
+                self.plist = self.home / "Library/LaunchAgents/com.forge.home.plist"
+                self.engine = self.root / "engine"
+                self.calls, self.pip_codes = [], []
+                self.home_status, self.diff_status, self.diff = 0, 0, ""
+                self.metadata = {"url": self.engine.as_uri(), "dir_info": {"editable": True}}
+                self.pip_check = 0
+
+            def env(self, name):
+                return {"HERDR_APP_HOME": str(self.mods.parent), "PATH": self.search_path}.get(name)
+
+            def which(self, name):
+                if name == "uv":
+                    return "/test/uv"
+                assert name == "muster", name
+                return next((str(p) for folder in self.search_path.split(os.pathsep)
+                             if (p := Path(folder) / "muster").is_file()), None)
+
+            def run(self, argv, timeout=120, cwd=None):
+                self.calls.append(tuple(argv))
+                if argv == ["launchctl", "print", "gui/501/com.forge.home"]:
+                    return self.home_status, ""
+                if argv[:2] == ["git", "diff"]:
+                    assert cwd == self.root and "--name-only" in argv, argv
+                    return self.diff_status, self.diff
+                if argv[:3] == ["/test/uv", "tool", "dir"]:
+                    return 0, str(self.tools) + "\n"
+                if argv[:5] == [str(self.py), "-E", "-s", "-B", "-c"]:
+                    assert "importlib.metadata" in argv[-1] and "from muster" not in argv[-1]
+                    return (0, json.dumps(self.metadata)) if self.metadata else (1, "")
+                if argv[:3] == ["/test/uv", "pip", "install"]:
+                    assert argv[3:] == ["--python", str(self.py), "--editable", str(self.engine),
+                                        "--reinstall-package", "hermes-muster", "--no-python-downloads"]
+                    code = self.pip_codes.pop(0) if self.pip_codes else 0
+                    if code:
+                        self.entry.unlink()
+                        return code, ""
+                    self.entry.touch()
+                    return 0, ""
+                if argv == ["/test/uv", "pip", "check", "--python", str(self.py)]:
+                    return self.pip_check, ""
+                raise AssertionError(f"unexpected command: {argv}")
+
+            def add_muster(self):
+                self.engine.mkdir(parents=True)
+                (self.engine / "pyproject.toml").write_text("[project]\nname = 'hermes-muster'\n")
+                self.py.parent.mkdir(parents=True)
+                self.py.touch()
+                self.entry.touch()
+                (self.venv / "pyvenv.cfg").touch()
+                self.active.parent.mkdir(parents=True)
+                self.install_path.symlink_to(self.entry)
+                (self.venv / "uv-receipt.toml").write_text(
+                    '[tool]\nrequirements = [{name = "hermes-muster", editable = '
+                    + json.dumps(str(self.engine))
+                    + '}]\nentrypoints = [{name = "muster", from = "hermes-muster", install-path = '
+                    + json.dumps(str(self.install_path)) + '}]\n')
+
+            def add_home(self, script=None):
+                self.plist.parent.mkdir(parents=True)
+                with self.plist.open("wb") as fp:
+                    plistlib.dump({"ProgramArguments": ["/bin/node", str(script or self.root / "home/server.js"),
+                                                        "--allow", "private-login"]}, fp, fmt=plistlib.FMT_BINARY)
+
+        yield Scratch()
+
+
+def integration_rows(u, m, check=False, state="current"):
+    rows = []
+    after = {"current": COMMIT, "updated": "2" * 40}.get(state)
+    ok = u.checkout_integrations(m, check, (state, COMMIT, after), rows.append)
+    return ok, "\n".join(rows)
+
+
+@test
+def update_checkout_integrations_links_and_home():
+    u = load_updater()
+    with checkout_install(u) as m:
+        m.mods.mkdir(parents=True)
+        (m.mods / "forge").symlink_to(os.path.relpath(m.root / "herdr/mods/forge", m.mods))
+        (m.mods / "forge-show").symlink_to(m.root / "herdr/mods/forge-show")
+        m.add_home()
+        settings = m.plist.read_bytes()
+        m.diff = "herdr/mods/forge/model.js\0show/cli.mjs\0"
+        ok, rows = integration_rows(u, m, state="updated")
+        assert ok and "updated: Herdr mod forge (" in rows and "updated: Herdr mod forge-show (" in rows, rows
+        assert rows.lower().count("reopen") >= 2 and "source changed" in rows, rows
+        assert "loaded" in rows and "launchctl kickstart -k gui/501/com.forge.home" in rows, rows
+        assert "private-login" not in rows and m.plist.read_bytes() == settings and not m.share.exists()
+        assert not any(call[:2] == ("launchctl", "kickstart") for call in m.calls)
+        m.diff_status = 128
+        _, rows = integration_rows(u, m, state="updated")
+        assert "changes unknown" in rows and "reopen" in rows, rows
+        m.home_status = 113
+        ok, rows = integration_rows(u, m, check=True)
+        assert ok and "unloaded" in rows and "kickstart" not in rows and "reopen" in rows, rows
+        m.home_status = 1
+        _, rows = integration_rows(u, m, check=True)
+        assert "unknown" in rows and "launchctl kickstart -k gui/501/com.forge.home" in rows, rows
+
+
+@test
+def update_checkout_integrations_leave_absent_and_foreign_sources():
+    u = load_updater()
+    with checkout_install(u) as m:
+        ok, rows = integration_rows(u, m)
+        assert ok and all(f"not installed: {name}" in rows for name in
+                          ("Herdr mod forge", "Herdr mod forge-show", "Web Home", "muster")), rows
+        m.mods.mkdir(parents=True)
+        foreign = m.mods / "forge"
+        foreign.symlink_to("/other/forge")
+        (m.mods / "forge-show").symlink_to(m.root / "herdr/mods/forge-show")
+        m.add_home(Path("home/server.js"))  # A relative script is never ownership proof.
+        for state in ("pending", "blocked"):
+            _, rows = integration_rows(u, m, check=state == "pending", state=state)
+            assert "manual: Herdr mod forge (" in rows and f"{state}: Herdr mod forge-show (" in rows, rows
+            assert "manual: Web Home (" in rows and "kickstart" not in rows, rows
+        assert foreign.readlink() == Path("/other/forge") and not m.share.exists()
+        assert not any(call[0] == "launchctl" for call in m.calls)
+
+
+def toml_test(fn):
+    return test(fn) if sys.version_info >= (3, 11) else fn
+
+
+@toml_test
+def update_checkout_muster_preview_retry_and_fingerprint():
+    u = load_updater()
+    with checkout_install(u) as m:
+        m.add_muster()
+        ok, rows = integration_rows(u, m, check=True)
+        assert not ok and "available: muster" in rows and not m.share.exists(), rows
+        for state in ("pending", "blocked"):
+            _, rows = integration_rows(u, m, check=state == "pending", state=state)
+            assert f"{state}: muster" in rows and not m.share.exists(), rows
+        assert not any(call[:2] == ("/test/uv", "pip") for call in m.calls)
+        m.pip_codes = [1, 0]
+        ok, rows = integration_rows(u, m, state="updated")
+        assert not ok and "failed: muster" in rows and not m.active.exists(), rows
+        assert m.active.is_symlink() and any(m.share.iterdir())
+        # The same checkout and uv environment can finish the pending update.
+        ok, rows = integration_rows(u, m)
+        assert ok and "updated: muster" in rows and m.active.exists(), rows
+        assert "muster serve" in rows and "relay" in rows, rows
+        m.calls.clear()
+        m.diff = "engine/muster/config.py\0"
+        ok, rows = integration_rows(u, m, state="updated")
+        assert ok and "current: muster" in rows and not any(call[:2] == ("/test/uv", "pip") for call in m.calls), rows
+        (m.engine / "pyproject.toml").write_text("[project]\nname = 'hermes-muster'\ndependencies = ['new-dep']\n")
+        m.pip_check = 1
+        ok, rows = integration_rows(u, m)
+        assert not ok and "failed: muster" in rows, rows
+        m.pip_check = 0
+        ok, rows = integration_rows(u, m)
+        assert ok and "updated: muster" in rows, rows
+
+
+@toml_test
+def update_checkout_muster_refuses_ownership_changes_before_pip():
+    u = load_updater()
+    with checkout_install(u) as m:
+        m.add_muster()
+        write = u.write_refresh_record
+
+        def replace_entry(path, record):
+            write(path, record)
+            foreign = m.home / "foreign"
+            foreign.touch()
+            m.active.unlink()
+            m.active.symlink_to(foreign)
+
+        with patch.object(u, "write_refresh_record", side_effect=replace_entry):
+            ok, rows = integration_rows(u, m)
+        assert not ok and not any(call[:2] == ("/test/uv", "pip") for call in m.calls), rows
+
+
+@toml_test
+def update_checkout_muster_accepts_path_aliases_not_link_aliases():
+    u = load_updater()
+    with checkout_install(u) as m:
+        m.add_muster()
+        alias = m.home / "alias"
+        alias.symlink_to(m.bin)
+        m.search_path = os.path.relpath(alias)
+        # The on-PATH link name is unchanged; the spelling of its parent may differ.
+        ok, rows = integration_rows(u, m, check=True)
+        assert not ok and "available: muster" in rows, rows
+
+
+@toml_test
+def update_checkout_muster_leaves_shadowed_replaced_and_foreign_tools():
+    u = load_updater()
+    for case in ("shadowed", "replaced", "pathname", "foreign"):
+        with checkout_install(u) as m:
+            m.add_muster()
+            if case in ("shadowed", "replaced"):
+                m.pip_codes = [1]
+                assert not integration_rows(u, m)[0]
+                if case == "shadowed":
+                    other = m.home / "other"
+                    other.mkdir()
+                    (other / "muster").touch()
+                    m.search_path = str(other) + os.pathsep + str(m.bin)
+                else:
+                    cfg = m.venv / "pyvenv.cfg"
+                    cfg.rename(cfg.with_suffix(".old"))
+                    cfg.touch()
+            elif case == "pathname":
+                alternate = m.home / "path-alias"
+                alternate.mkdir()
+                (alternate / "muster").symlink_to(m.entry)
+                m.search_path = str(alternate)
+            else:
+                m.metadata["url"] = (m.root / "foreign").as_uri()
+            m.calls.clear()
+            _, rows = integration_rows(u, m)
+            assert "muster" in rows and not any(call[:2] == ("/test/uv", "pip") for call in m.calls), (case, rows)
+
+
 if __name__ == "__main__":
     for fn in TESTS:
+        if sys.argv[1:] and fn.__name__ not in sys.argv[1:]:
+            continue
         fn()
         print("ok " + fn.__name__)
     print("install.test.py: OK")
