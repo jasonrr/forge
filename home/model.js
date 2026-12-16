@@ -259,7 +259,7 @@ export const archiveArgv = (r) => ["archive", r.card];
 // No other blocked state: muster recover means other things there (docs/decisions/2026-12-15-home-retry-failed-launch.md).
 export const retryable = (r, requests = []) => covered(r) && r.runState === "launch-failed" && requests.length === 0;
 export const retryArgv = (r) => ["recover", r.card, "--background"];
-// The words of Try again, for both Homes.
+// The words of Try again.
 export const RETRY = { label: "Try again", tip: "Start this run's launch again", done: "The launch is being tried again. Home will show its outcome.", refused: "That launch cannot be tried again now.", running: "That launch is being tried again now. Wait for it.", failed: "Try again failed" };
 // The arguments of a Reply (engine/muster/track.py reply): the human's text, typed into the terminal of a Full access run's agent.
 // `=` keeps a text that starts with "-". Returns { argv } or { error }: the words the row shows.
@@ -405,9 +405,9 @@ export const designStep = (it) => it.needed.kind === "start-needed"
 // that Home shows. It is a candidate for a file of its own. Move it out when a row's action needs more than those three: the state of a surface (a tap that was
 // remembered, a field that is open), or anything read from the machine.
 // The kinds of step a row can have. Each Home names every one: how it does it, or that it draws nothing (WEB_STEPS in home/server.js, STEP_TAPS in main.js).
-// row-action.test.js walks every kind through both Homes.
+// row-action.test.js walks every kind through Web Home.
 export const STEP_KINDS = ["issue", "design", "draft", "tab", "focus", "remove", "agent"];
-// A row's step: what its button starts or opens, apart from Answer and Reply. it: the row's item. The order is the one both Homes had.
+// A row's step: what its button starts or opens, apart from Answer and Reply. it: the row's item.
 // A run that owns its worktree, or has none, gets "tab": a second agent must never start in the engine's worktree, so only the run's own tab can be opened.
 const rowStep = (lane, it) => {
   if (it.needed) return it.root ? { kind: "design", ...designStep(it) } : null;
@@ -425,7 +425,7 @@ export function rowAction(lane, row, here = null) {
   if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, archive: false, retry: false };
   return { ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step: rowStep(lane, it), archive: archivable(it.run, it.requests ?? []), retry: retryable(it.run, it.requests ?? []) };
 }
-// --- what each screen shows: both Homes draw these words, in this order ---
+// --- what each screen shows, in order ---
 // gh's statusCheckRollup as counts, or null for no list or an empty one. An entry is a CheckRun {status, conclusion} or a status context {state}.
 const FAILED = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
 export function checksOf(rollup) {
@@ -510,7 +510,7 @@ export function toastOf(result) {
 // The step an empty tab draws as a button, or null: only an agent step (nextStep gives one only when no agent works and the track is not merged),
 // on an empty design tab, or an empty plan tab after a design.
 export const tabStep = (t, tab, step) => (step?.kind === "agent" && ((tab === "design" && !t.design) || (tab === "plan" && !t.plan && t.design)) ? step : null);
-// The Backlog's filters and cells, the same on both Homes.
+// The Backlog's filters and cells.
 export const BACKLOG_FILTERS = [["all", "All"], ["agent", "Created by agents"], ["yours", "Yours"]];
 export const backlogPass = (i, filter, me) => filter === "all" || (filter === "agent" && isAgentIssue(i)) || (filter === "yours" && me != null && i.author?.login === me);
 export function backlogCells(i, { me = null, now = Date.now() } = {}) {

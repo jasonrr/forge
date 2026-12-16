@@ -357,7 +357,7 @@ export function createLoader(A) {
       const now = r.out || "(detached)"; // as tracks() names it
       return now === branch ? null : `That worktree is now on ${now}, not on ${branch || "the branch the page showed"}. Nothing ran. Try again after the next refresh.`;
     },
-    // Saves the text of a track's design or plan (native Home's save rule, for both Homes): write when the file is still what the person started from, else
+    // Saves the text of a track's design or plan: write when the file is still what the person started from, else
     // 3-way merge (git merge-file) and, on a conflict, an agent resolves the markers. it: the track's item. tab: "design" | "plan". text: what the person wrote.
     // base: the file's text when they started. Gives exactly one of { done: { text, bad } } or { refused: text }. The agent start has no `unread` or `moved` check:
     // the file is already written.

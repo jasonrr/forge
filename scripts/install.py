@@ -109,6 +109,14 @@ class Machine:
         except OSError:
             return None
 
+    def physical_dir(self, path):
+        """An existing directory's canonical path, or None."""
+        try:
+            path = Path(path)
+            return path.resolve(strict=True) if path.is_dir() else None
+        except (OSError, RuntimeError):
+            return None
+
     def link(self, src, dst):
         """Make dst a symlink to src, unless a real file or folder is there."""
         dst = Path(dst)
@@ -600,10 +608,19 @@ def fzf_act(m, a, ask):
 
 
 def mods_check(m, a):
-    """The Herdr mods linked to this checkout."""
+    """Keep both current mods linked and retire only this checkout's legacy Home link."""
     mods = Path(m.env("HERDR_APP_HOME") or m.home / ".config/herdr-app") / "mods"
-    there = all(m.readlink(mods / mod) == str(m.root / "herdr/mods" / mod) for mod in ("forge", "forge-show", "forge-open"))
-    return present("Herdr mods: forge, forge-show, forge-open", there)
+    src = m.root / "herdr/mods"
+    name = "Herdr mods: forge-show, forge-open"
+    there = all(m.readlink(mods / mod) == str(src / mod) for mod in ("forge-show", "forge-open"))
+    legacy = m.readlink(mods / "forge") if there else None
+    if legacy:
+        parent, leaf = os.path.split(legacy.rstrip("/"))
+        if leaf == "forge":
+            actual = m.physical_dir(mods / parent)
+            if actual is not None and actual == m.physical_dir(src):
+                return "missing", f"{name} (retire legacy Home link)"
+    return present(name, there)
 
 
 def present(name, there):

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./server.js";
 import { fakeCore } from "./fake.js";
-import { emptyData } from "../herdr/mods/forge/load.js";
+import { emptyData } from "./load.js";
 
 const mk = (i) => ({ url: `https://github.com/o/forge/issues/${i.number}`, createdAt: "2026-12-01T00:00:00Z", body: "", ...i });
 const ISSUES = [

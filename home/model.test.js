@@ -356,7 +356,7 @@ test("issueFrom shows a source for every body isAgentIssue accepts (#12)", () =>
 });
 
 test("the start skill states the slug rule model.js implements (#13)", () => {
-  const skill = readFileSync(new URL("../../../skills/start/SKILL.md", import.meta.url), "utf8");
+  const skill = readFileSync(new URL("../skills/start/SKILL.md", import.meta.url), "utf8");
   assert.match(skill, /outside `a-z0-9` → `-`/);
   assert.match(skill, /cut to 40 characters/);
   assert.equal(slugify("a".repeat(60)).length, 40);
@@ -531,7 +531,7 @@ test("launchArgv: Codex gets full access once; every other agent's command is pa
   assert.deepEqual(launchArgv({ key: "codex", run: ["codex", BYPASS] }), ["codex", BYPASS]);
   for (const own of [["--yolo"], ["-a", "on-request"], ["--approve-for-me"], ["--sandbox", "read-only"], ["-s", "workspace-write"], ["--sandbox=read-only"], ["-p", "mine"]]) // the person's own programs.json choice; Codex exits on the first three beside the bypass
     assert.deepEqual(launchArgv({ key: "codex", run: ["codex", ...own] }), ["codex", ...own]);
-  for (const f of ["main.js", "load.js", "actions.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /argv: agent\.run/); // every launch goes through launchArgv
+  for (const f of ["load.js", "actions.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /argv: agent\.run/); // every launch goes through launchArgv
   assert.deepEqual(launchArgv({ key: "claude", run: ["claude"] }), ["claude"]);
   assert.deepEqual(launchArgv({ key: "codex-alt", run: ["codex"] }), ["codex"]); // a custom programs.json entry is the person's own command
 });
@@ -547,7 +547,7 @@ test("pickAgent: the track's agent when installed, else the most-picked installe
   assert.equal(pickAgent([{ key: "pi", installed: false, run: ["pi"] }]), null);
 });
 
-const fx = (name) => JSON.parse(readFileSync(new URL(`../../../engine/tests/contract/${name}`, import.meta.url), "utf8"));
+const fx = (name) => JSON.parse(readFileSync(new URL(`../engine/tests/contract/${name}`, import.meta.url), "utf8"));
 test("runs: a status fixture as plain data, tagged with its backend; another API number is refused", () => {
   const s = runs(fx("status/files.json"), "files");
   assert.equal(s.ok, true); assert.deepEqual(s.runs.map((r) => r.lockedIn), [true, true, false]);
@@ -817,8 +817,8 @@ test("tracks: a renamed repository's run keeps its worktree by pull request numb
   assert.equal(tr(`https://github.com/old/x/pull/${n}`).run.card, "t_1");
   assert.equal(tr(`https://github.com/old/x/pull/${n + 1}`).run, null);
 });
-test("words a person reads: the mod never says ad hoc, supervised, walled or grade", () => {
-  for (const f of ["model.js", "main.js", "ui.js", "load.js", "actions.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /\b(ad[ -]hoc|supervised|walled|grades?)\b/i, f); // "sandboxed" is no longer retired: it is the window's label (decide-together design)
+test("words a person reads: Home never says ad hoc, supervised, walled or grade", () => {
+  for (const f of ["model.js", "load.js", "actions.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /\b(ad[ -]hoc|supervised|walled|grades?)\b/i, f); // "sandboxed" is no longer retired: it is the window's label (decide-together design)
 });
 
 test("Start: who can start a run, and the repo's preselected answer", () => {
@@ -828,15 +828,10 @@ test("Start: who can start a run, and the repo's preselected answer", () => {
   assert.equal(buildWith("build-with: sandboxed please\n"), null); assert.equal(buildWith("build-with: walled\n"), null); assert.equal(buildWith(null), null);
 });
 
-test("Start dialog: no file fields, and a start from an issue or a brief always goes through /forge:start", () => {
-  const main = readFileSync(new URL("./main.js", import.meta.url), "utf8"), model = readFileSync(new URL("./model.js", import.meta.url), "utf8");
-  assert.doesNotMatch(main, /\b(startsFrom|handOffGap|docFor|HAND_OVER|designDoc|planDoc|writeBrief|handOffInput|fromNow|fillDocs)\b/);
+test("model.js and load.js keep starts from an issue or a brief on /forge:start", () => {
+  const model = readFileSync(new URL("./model.js", import.meta.url), "utf8");
   assert.doesNotMatch(model, /export (const|function) (startsFrom|handOffGap|docFor|HAND_OVER)\b/);
-  assert.equal((main.match(/startArgs\(/g) ?? []).length, 0);
   assert.equal((readFileSync(new URL("./load.js", import.meta.url), "utf8").match(/startArgs\(/g) ?? []).length, 2); // Full access and Sandboxed
-  assert.match(main, /MODES\.map\(/); assert.match(main, /WAYS\.map\(/);
-  assert.doesNotMatch(main, /\bwayOf\(/); assert.doesNotMatch(main, /cannot start a run/); assert.match(main, /startWay\(/);
-  assert.doesNotMatch(main, /tally-dev-loop/); assert.match(main, /hooks\/dev-loop\.sh/);
 });
 
 test("Start: the two questions, the answer picked first, the line under Sandboxed, what Start sends to /forge:start", () => {
@@ -1153,14 +1148,6 @@ test("backlogRow: the meta shows every label", () => {
   assert.equal(backlogRow({ number: 9, title: "t", url: "u", labels: [], createdAt }, now).meta, "5d");
 });
 
-test("the Backlog tab shows every label and filters by label", () => {
-  const src = readFileSync(new URL("./main.js", import.meta.url), "utf8");
-  const imports = src.split("\n").find((l) => l.includes('from "./model.js"'));
-  for (const name of ["labelNames", "withLabels", "labelCounts"]) { assert.match(imports, new RegExp(`\\b${name}\\b`), `${name} is imported`); assert.ok(src.includes(`${name}(`), `${name} is called`); }
-  assert.match(src, /this\.labels = \[\]/);
-  assert.doesNotMatch(src, /"Bugs"|"Features"|"KIND"/);
-});
-
 import { draftArgs, removeTask, nextStep, draftStep, designStep, designArgs as designArgs5, nextLabel as nextLabel5 } from "./model.js";
 test("draftArgs, draftStep, designStep", () => {
   assert.equal(draftArgs({ design: "docs/decisions/a.md", plan: null }), "docs/decisions/a.md");
@@ -1183,15 +1170,6 @@ test("nextStep: pr, focus, remove, agent", () => {
   s = nextStep(t({})); assert.equal(s.kind, "agent"); assert.equal(s.label, nextLabel5(t({}))); assert.deepEqual(s.task, { skill: "start" });
 });
 
-test("main.js reads each local agent terminal's forge.track label and uses it for rows and for the key-opened track pane", () => {
-  const main = readFileSync(new URL("./main.js", import.meta.url), "utf8");
-  assert.match(main, /exec\("hc", \["get", a\.address, "--json"\]/);
-  assert.match(main, /labels\?\.\["forge\.track"\]/);
-  assert.match(main, /agentRows\(on, view\.trackLabels\)/);
-  assert.match(main, /agentRows\(this\.on, this\.trackLabels\)/);
-  assert.match(main, /trackFor\(this\.data\.worktrees, this\.here\?\.cwd\) \?\? labelTrack\(this\.data\.worktrees, this\.trackLabels\[this\.here\?\.agent\]\)/);
-  assert.equal((main.match(/await this\.loadTrackLabels\(/g) ?? []).length, 2); // refresh() and refreshHome()
-});
 
 test("a run whose PR is in the merged list leaves In progress, even past Done's window (an ended session is not settled)", () => {
   const run = { backend: "files", card: "t_1", repo: "o/r", clone: "/r", branch: "muster/696", state: "ended", text: "Session ended", pr: "https://github.com/o/r/pull/697", at: 1, tasks: null, blocked: null, release: null };

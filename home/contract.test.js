@@ -5,10 +5,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { pickAgent, planTasks, progress, taskFor, tracks, launchArgv } from "./model.js";
 
-const fixture = (...p) => readFileSync(new URL(`../../../engine/tests/contract/${p.join("/")}`, import.meta.url), "utf8");
-const skill = (name) => readFileSync(new URL(`../../../skills/${name}/SKILL.md`, import.meta.url), "utf8");
-const standard = (name, file = "standard.md") => readFileSync(new URL(`../../../skills/${name}/${file}`, import.meta.url), "utf8");
-const adapter = (name) => readFileSync(new URL(`../../../multiplexers/${name}.md`, import.meta.url), "utf8");
+const fixture = (...p) => readFileSync(new URL(`../engine/tests/contract/${p.join("/")}`, import.meta.url), "utf8");
+const skill = (name) => readFileSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url), "utf8");
+const standard = (name, file = "standard.md") => readFileSync(new URL(`../skills/${name}/${file}`, import.meta.url), "utf8");
+const adapter = (name) => readFileSync(new URL(`../multiplexers/${name}.md`, import.meta.url), "utf8");
 
 test("plan: planTasks reads the valid fixture as the engine does", () => {
   const want = JSON.parse(fixture("plan", "valid.tasks.json")).map((t) => ({ n: t.n, title: t.title, done: false }));
@@ -158,8 +158,8 @@ const LOWER = /full access/; // case-sensitive: "Full access" is the name of an 
 test("full-access-sandboxed: no skill names the old question or its old answers", () => {
   for (const name of [...HAND, "setup", "coordinate"]) for (const rx of [OLD_ANSWERS, LOWER]) assert.doesNotMatch(skill(name), rx, name);
   assert.ok(skill("coordinate").includes('Offer "Full access" only when you are a session that can build in that checkout with forge\'s skills.'), "coordinate keeps the guard");
-  assert.doesNotMatch(readFileSync(new URL("../../../README.md", import.meta.url), "utf8"), /hand this over|hand the work over/i, "README.md");
-  const routing = readFileSync(new URL("../../../hooks/routing.md", import.meta.url), "utf8");
+  assert.doesNotMatch(readFileSync(new URL("../README.md", import.meta.url), "utf8"), /hand this over|hand the work over/i, "README.md");
+  const routing = readFileSync(new URL("../hooks/routing.md", import.meta.url), "utf8");
   for (const rx of [OLD_ANSWERS, LOWER]) assert.doesNotMatch(routing, rx, "hooks/routing.md");
   assert.ok(routing.includes('the answer to "Where does it work?" that the `build-with:` line names'), "hooks/routing.md");
   assert.ok(skill("setup").includes('when a skill asks "Where does it work?": **Full access** (the default) or **Sandboxed**'));
@@ -182,7 +182,7 @@ test("mode: the ask points of plan, build, review-branch and debug read the mode
   assert.ok(skill("plan").includes("ask neither question: take Dispatch with the default build model"));
   assert.equal(skill("plan").split("the line `mode: <mode>` (always, `mode: ask` too: main's dev-loop file must not win over the mode you were given)").length, 2); // the one Dispatch brief, ask too
   assert.ok(skill("build").includes("when exactly one plan was found, take it"));
-  const rb = skill("review-branch"), routing = readFileSync(new URL("../../../hooks/routing.md", import.meta.url), "utf8");
+  const rb = skill("review-branch"), routing = readFileSync(new URL("../hooks/routing.md", import.meta.url), "utf8");
   for (const w of ["run `gh pr ready <n>`, then `gh pr merge <n> --squash --match-head-commit \"$(git rev-parse HEAD)\"`", "statusCheckRollup",
     "or the merge does not happen for any reason", "do not try another way: do as `auto`"]) assert.ok(rb.includes(w), w);
   assert.ok(skill("debug").includes("or you were started with `--sandboxed`"));

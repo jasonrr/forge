@@ -2,7 +2,7 @@
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createLoader, GH_TTL, CLAUDE } from "../herdr/mods/forge/load.js";
+import { createLoader, GH_TTL, CLAUDE } from "./load.js";
 import { nodeAdapter, run } from "./adapter.js";
 import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
@@ -10,7 +10,7 @@ import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
 import { esc, link, post, agentMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
 import { archivable, retryable, RETRY, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT } from "../herdr/mods/forge/model.js";
+  MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -36,7 +36,7 @@ const CSP = "frame-ancestors 'self'; script-src 'self'";
 const tapKey = (row) => (row.item.path ? `track:${row.item.path}` : row.key);
 
 // How web Home does each step kind of a row (model.js rowAction, STEP_KINDS): a link to the Start form, a post to /next, or nothing for what only shows a
-// Herdr window. herdr/mods/forge/row-action.test.js fails when a kind has no entry here.
+// Herdr window. row-action.test.js fails when a kind has no entry here.
 export const WEB_STEPS = { issue: "link", draft: "link", design: "post", remove: "post", agent: "post", tab: "focus", focus: "focus" };
 // The agent (a row of the adapter's agents) that a tab or focus step goes to, or null: the step's own address, else the track's lead agent, else the agent in the run's worktree.
 export function agentOf(row, step, agents) {
@@ -101,7 +101,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return pending;
   };
   const fresh = async (here) => { if (core.refreshing) await pending; await refresh(here); };
-  // One action at a time (native Home's busy and launching flags): a double tap must not answer twice or start two agents.
+  // One action at a time: a double tap must not answer twice or start two agents.
   // refuse(text): the answer to a tap that comes while another action runs.
   const act = async (fn, refuse) => {
     if (busy) return refuse("Another action is running. Wait, then try again.");

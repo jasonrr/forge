@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { run, nodeAdapter, stream } from "./adapter.js";
-import { createLoader } from "../herdr/mods/forge/load.js";
+import { createLoader } from "./load.js";
 import { dirname, join } from "node:path";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, readlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

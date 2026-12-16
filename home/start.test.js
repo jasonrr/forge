@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp, actOf } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
-import { REFUSED } from "../herdr/mods/forge/model.js";
+import { REFUSED } from "./model.js";
 
 const here = { root: "/r/forge", on: null };
 const setup = (over = {}, run) => {

@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# The keys install-herdr-mod.sh writes, in a scratch Herdr home: new ones, its own older bindings, and a binding of the person's.
+# Web Home keys, current mods and legacy mod migration, all in scratch Herdr homes.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/forge-keys.XXXXXX")"; trap 'rm -rf "$tmp"' EXIT
-web() { printf '{"command":"pane.split","args":{"direction":"right","argv":["/bin/bash","%s","%s","%s"]}}' "$here/web-home.sh" "$1" "$2"; }
+tmp="$(cd -P "$tmp" && pwd)"
+export HOME="$tmp/home"
+web() { printf '{"command":"pane.split","args":{"direction":"right","argv":["/bin/bash","%s","%s","%s"]}}' "${3:-$here}/web-home.sh" "$1" "$2"; }
+fail() { echo "FAIL $*" >&2; exit 1; }
 native() { printf '{"command":"pane.split","args":{"direction":"right","mod":"forge","props":{"view":"%s"}}}' "$1"; }
 tab='{"command":"tab.new","args":{"name":"Forge","mod":"forge","props":{"view":"home"}}}'
 local_url=http://127.0.0.1:8801
@@ -16,10 +19,11 @@ check() { # name, keys.json before, key, that key after, then install-herdr-mod.
   echo "ok $name"
 }
 check new-home '{}' cmd-shift-h "$(web "$local_url" home)"
-for mod in forge forge-show forge-open; do
+[ "$(ls -A "$tmp/new-home/mods")" = $'forge-open\nforge-show' ] || fail 'fresh install must link only forge-show and forge-open'
+for mod in forge-show forge-open; do
   [ "$(readlink "$tmp/new-home/mods/$mod")" = "$(cd "$here/.." && pwd)/herdr/mods/$mod" ] || { echo "FAIL link $mod: $(readlink "$tmp/new-home/mods/$mod" 2>&1)" >&2; exit 1; }
 done
-echo "ok links"
+echo "ok fresh forge-show and forge-open links"
 check new-start '{}' cmd-shift-n "$(web "$local_url" start)"
 check new-track '{}' cmd-shift-j "$(web "$local_url" track)"
 check native-home "{\"global\":{\"cmd-shift-h\":$(native home)}}" cmd-shift-h "$(web "$local_url" home)"
@@ -44,3 +48,115 @@ echo "ok query-url"
 if HERDR_APP_HOME="$tmp/bad-url" bash "$here/install-herdr-mod.sh" --home-url not-a-url >/dev/null 2>&1; then echo "FAIL bad-url: exit 0" >&2; exit 1; fi
 [ ! -e "$tmp/bad-url" ] || { echo "FAIL bad-url: it made $tmp/bad-url" >&2; exit 1; }
 echo "ok bad-url"
+
+checkout="$tmp/checkout with spaces"
+mkdir -p "$checkout/scripts" "$checkout/herdr" "$tmp/source-mods/forge-show" "$tmp/source-mods/forge-open"
+ln -s "$tmp/source-mods" "$checkout/herdr/mods"
+cp "$here/install-herdr-mod.sh" "$checkout/scripts/"
+touch "$tmp/source-mods/forge-show/main.js" "$tmp/source-mods/forge-open/main.js"
+installer="$checkout/scripts/install-herdr-mod.sh"
+legacy="$checkout/herdr/mods/forge"
+app="$tmp/upgrade"
+mkdir -p "$app/mods" "$app/layouts"
+ln -s "$legacy" "$app/mods/forge"
+[ ! -e "$app/mods/forge" ] || fail 'absolute legacy target must be dangling'
+remote_url=https://box.example.ts.net:8802
+printf '%s' "{\"global\":{\"cmd-shift-h\":$(web "$remote_url" home "$checkout/scripts"),\"cmd-shift-n\":\"app.hide\",\"cmd-shift-j\":$(native track)}}" >"$app/keys.json"
+printf '%s\n' '[{"type":"block","id":"visible-old-block","content":{"mod":"forge"}},{"type":"block","id":"hidden-old-block","hidden":true,"content":{"mod":"forge"}}]' >"$tmp/layout.json"
+cp "$tmp/layout.json" "$app/layouts/saved.json"
+out="$(HERDR_APP_HOME="$app" bash "$installer" 2>&1)" || fail "absolute upgrade: $out"
+[ "$(ls -A "$app/mods")" = $'forge-open\nforge-show' ] || fail 'absolute retirement left the owned link or a backup'
+[[ "$out" = *'layout saved.json still has the old docked Forge block'*'layout.hide'*'visible-old-block'* && "$out" != *hidden-old-block* ]] || fail "obsolete block hint: $out"
+cmp "$tmp/layout.json" "$app/layouts/saved.json"
+got="$(node -p 'JSON.stringify(Object.values(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).global))' "$app/keys.json")"
+[ "$got" = "[$(web "$remote_url" home "$checkout/scripts"),\"app.hide\",$(web "$remote_url" track "$checkout/scripts")]" ] || fail "upgrade keys: $got"
+cp "$app/keys.json" "$tmp/upgraded-keys.json"
+HERDR_APP_HOME="$app" bash "$installer" >/dev/null
+[ "$(ls -A "$app/mods")" = $'forge-open\nforge-show' ] || fail 'rerun recreated legacy link'
+cmp "$tmp/upgraded-keys.json" "$app/keys.json"
+cmp "$tmp/layout.json" "$app/layouts/saved.json"
+echo 'ok absolute dangling upgrade, keys, layout hint and rerun'
+
+app="$tmp/relative-app"
+mkdir -p "$app" "$tmp/actual/config/mods" "$tmp/no-node"
+ln -s "$tmp/actual/config/mods" "$app/mods"
+ln -s '../../../source-mods/forge' "$app/mods/forge"
+[ ! -e "$app/mods/forge" ] || fail 'relative legacy target must be dangling'
+for cmd in dirname ln mkdir mktemp mv readlink rm rmdir; do ln -s "$(command -v "$cmd")" "$tmp/no-node/$cmd"; done
+out="$(PATH="$tmp/no-node" HERDR_APP_HOME="$app" /bin/bash "$installer" 2>&1)" || fail "relative upgrade without Node: $out"
+[[ "$out" = *'node not found'* ]] || fail "expected no Node: $out"
+[ "$(ls -A "$tmp/actual/config/mods")" = $'forge-open\nforge-show' ] || fail 'relative retirement left the owned link or a backup under the alias'
+[ "$(readlink "$app/mods/forge-show")" = "$checkout/herdr/mods/forge-show" ] || fail 'forge-show not linked without Node'
+echo 'ok relative dangling upgrade under aliased mods without Node'
+
+mkdir -p "$tmp/foreign/forge"
+ln -s "$tmp/foreign/forge" "$legacy"
+for case_name in foreign-link source-target-link newline-target-link directory; do
+  app="$tmp/$case_name"
+  dst="$app/mods/forge"
+  mkdir -p "$app/mods"
+  case "$case_name" in
+    foreign-link) target="$tmp/elsewhere/forge" ;;
+    source-target-link) target="$tmp/foreign/forge" ;;
+    newline-target-link) target="$legacy"$'\n' ;;
+    directory) target= ;;
+  esac
+  if [ -n "$target" ]; then ln -s "$target" "$dst"; else mkdir "$dst"; touch "$dst/custom"; fi
+  out="$(HERDR_APP_HOME="$app" bash "$installer")" || fail "$case_name: $out"
+  [[ "$out" = *'left alone'* ]] || fail "$case_name not reported: $out"
+  if [ -n "$target" ]; then
+    [ -L "$dst" ] && [ "$(readlink -n "$dst" && printf '.')" = "$target." ] || fail "$case_name was changed"
+  else
+    [ ! -L "$dst" ] && [ -f "$dst/custom" ] || fail 'custom directory was changed'
+  fi
+  [ "$(ls -A "$app/mods")" = $'forge\nforge-open\nforge-show' ] || fail "$case_name left a backup"
+  echo "ok preserved $case_name"
+done
+
+# Swap at the first destructive operation on the checked path. The shim delegates
+# the original operation to the real command, after changing the directory entry.
+mkdir "$tmp/race-bin"
+cat >"$tmp/race-bin/mv" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+cmd="${0##*/}"
+if [ "$1" = "$RACE_LIVE" ]; then
+  /bin/mv "$RACE_LIVE" "$HERDR_APP_HOME/owned"
+  /bin/ln -s "$RACE_TARGET" "$RACE_LIVE"
+  printf '%s\n' swapped >"$HERDR_APP_HOME/swapped"
+  if [ "$cmd" = mv ]; then
+    /bin/mv "$@"
+    if [ -n "$RACE_NEWER" ]; then /bin/ln -s "$RACE_NEWER" "$RACE_LIVE"; fi
+    exit 0
+  fi
+fi
+exec "/bin/$cmd" "$@"
+EOF
+chmod +x "$tmp/race-bin/mv"
+ln -s mv "$tmp/race-bin/rm"
+for case_name in rollback-replacement newer-live-entry; do
+  app="$tmp/$case_name"
+  dst="$app/mods/forge"
+  mkdir -p "$app/mods"
+  ln -s '../../source-mods/forge' "$dst"
+  replacement='../../foreign/forge' newer=
+  if [ "$case_name" = newer-live-entry ]; then
+    # Same normalized target as the checked link, but not the same raw target.
+    replacement='../../source-mods/forge/' newer='../../newer/forge'
+  fi
+  status=0
+  out="$(PATH="$tmp/race-bin:$PATH" HERDR_APP_HOME="$app" RACE_LIVE="$dst" \
+    RACE_TARGET="$replacement" RACE_NEWER="$newer" bash "$installer" 2>&1)" || status=$?
+  [ -f "$app/swapped" ] || fail "$case_name: did not swap at the retirement operation: $out"
+  if [ -z "$newer" ]; then
+    [ ! -L "$dst" ] && [ ! -e "$dst" ] || fail "$case_name: replacement was not isolated"
+  else
+    [ -L "$dst" ] && [ "$(readlink "$dst")" = "$newer" ] || fail "$case_name: newer live entry was changed"
+  fi
+  saved=("$app/mods"/.[!.]*/*)
+  [ "${#saved[@]}" = 1 ] && [ -L "${saved[0]}" ] && [ "$(readlink "${saved[0]}")" = "$replacement" ] ||
+    fail "$case_name: replacement installed at the retirement operation was lost, not preserved in a private directory"
+  [ "$status" -ne 0 ] || fail "$case_name: unexpected entry did not stop the installer"
+  [[ "$out" = *"${saved[0]}"*"$dst"*'only if'*'relative to'* ]] || fail "$case_name: no safe recovery guidance: $out"
+  echo "ok preserved $case_name"
+done

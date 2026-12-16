@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Release forge: move the production branch to main's newest commit, then refresh the local Claude Code, Codex and omp installs.
-# CI tested that commit (.github/workflows/ci.yml). Only what CI cannot run runs here: the mod check.
+# CI tested that commit (.github/workflows/ci.yml). The local Herdr checks cover forge-show and forge-open.
 # Usage: scripts/publish.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -15,7 +15,7 @@ sha=$(git rev-parse HEAD)
 git merge-base --is-ancestor origin/production "$sha" || die "production has commits main does not"
 
 bash scripts/ci-passed.sh "$sha"
-if command -v herdr-app >/dev/null; then herdr-app check herdr/mods/forge; herdr-app check herdr/mods/forge-show; herdr-app check herdr/mods/forge-open; else echo "publish: no herdr-app here; skipping the mod check"; fi
+if command -v herdr-app >/dev/null; then herdr-app check herdr/mods/forge-show; herdr-app check herdr/mods/forge-open; else echo "publish: no herdr-app here; skipping the mod checks"; fi
 
 git push -q origin "$sha:refs/heads/production" # never forced: GitHub refuses a move that is not a fast-forward
 echo "publish: production is at ${sha:0:12}"

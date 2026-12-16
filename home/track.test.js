@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { trackPage } from "./page.js";
-import { EMPTY } from "../herdr/mods/forge/model.js";
-import { TONE_LABEL } from "../herdr/mods/forge/design.js";
+import { EMPTY } from "./model.js";
+import { TONE_LABEL } from "./design.js";
 
 const PLAN = "# Plan\n\n## Task 1\n**First <b>thing</b>**\n\n## Task 2\n**Second thing**\n";
 const FILES = { "/w/feat-x/docs/decisions/x.md": "# The design\n\n<script>alert(1)</script>", "/w/feat-x/docs/plans/x.md": PLAN };

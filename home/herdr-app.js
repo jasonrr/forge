@@ -48,7 +48,7 @@ export function herdrApp(exec, env = {}) {
     },
     async open({ folder, argv, task }) {
       const ls = await json(exec("herdr-app", ["ls"]));
-      // ponytail: a space is matched by its folder only; native Home also matches by its terminals (model.js spaceFor). Upgrade when a second space for one folder shows up.
+      // ponytail: a space is matched by its folder only; model.js spaceFor also matches by terminals. Upgrade when a second space for one folder shows up.
       const space = spacesOf(ls).find((s) => s.folder === folder);
       const tail = ["--argv", JSON.stringify(argv), "--task", task, "--focus", "false"];
       const r = await exec("herdr-app", space
