@@ -87,16 +87,16 @@ if (typeof document !== "undefined") {
     const keys = ["text", "base", "file"], before = keys.map((key) => form.querySelector(`[name=${key}]`).value);
     const data = new URLSearchParams(new FormData(form)), button = form.querySelector("button.primary");
     const toast = (text, tone = "stop") => document.dispatchEvent(new CustomEvent("forge-toast", { detail: { tone, title: "Save needs attention", text, sticky: true } }));
-    if (["text", "base"].some((key) => new TextEncoder().encode((data.get(key) ?? "").replaceAll("\r\n", "\n")).length > 1048576)) return toast("Each document field must be at most 1 MiB UTF-8.");
+    if (["text", "base"].some((key) => new TextEncoder().encode((data.get(key) ?? "").replaceAll("\r\n", "\n")).length > 1048576)) return toast("The document and its original version must each be at most 1 MiB UTF-8.");
     saving.add(form); button.disabled = true;
     try {
       const response = await fetch(form.action, { method: "POST", body: data, headers: { accept: "application/json" } });
       if (!response.ok) return toast(response.status === 413 ? "The request is too large. Your edit is still here." : "The save could not be completed. Your edit is still here.");
       const result = await response.json();
       if (!result.ok) return toast(result.said);
-      if (keys.some((key, i) => form.querySelector(`[name=${key}]`).value !== before[i])) return toast("The submitted edit was saved. Newer typing remains unsaved.");
+      if (keys.some((key, i) => form.querySelector(`[name=${key}]`).value !== before[i])) return toast(`${result.said} Newer typing remains unsaved.`);
       const location = "/track?" + new URLSearchParams({ repo: data.get("repo"), path: data.get("track"), tab: data.get("tab") });
-      if (result.location !== location) return toast("The edit was saved. Open the track to see it.");
+      if (typeof result.location !== "string" || !result.location.startsWith("/track?") || new URLSearchParams(result.location.slice(7)).toString() !== location.slice(7)) return toast(`${result.said} Open the track to see it.`);
       globalThis.location.assign(location);
     } catch { toast("The save could not be confirmed. Your edit is still here."); }
     finally { saving.delete(form); button.disabled = false; }

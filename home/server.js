@@ -325,12 +325,12 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const answer = (value) => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
       if (!found) return json ? answer({ ok: false, said: "That track is gone (paused, merged or removed). Nothing was saved." }) : gone("That track is gone (paused, merged or removed). Nothing was saved.");
       const tab = form.get("tab"), text = (form.get("text") ?? "").replaceAll("\r\n", "\n"), base = (form.get("base") ?? "").replaceAll("\r\n", "\n"); // a browser sends a textarea's line ends as CRLF
-      const r = Buffer.byteLength(text) > 1048576 || Buffer.byteLength(base) > 1048576 ? { refused: "Each document field must be at most 1 MiB. Nothing was saved." } : await core.saveDoc(found.row.item, tab, text, base, { on: null, file: form.get("file") ?? "" });
+      const r = Buffer.byteLength(text) > 1048576 || Buffer.byteLength(base) > 1048576 ? { refused: "The document and its original version must each be at most 1 MiB. Nothing was saved." } : await core.saveDoc(found.row.item, tab, text, base, { on: null, file: form.get("file") ?? "" });
       const problem = r.refused ?? (r.done?.bad ? r.done.text : null);
       if (problem) { if (json) return answer({ ok: false, said: problem }); said = { text: problem, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, framed: false, edit: { text, base, file: form.get("file") ?? "" }, live: false }); } // no redirect: the text stays in the box
       said = { text: r.done.text, bad: r.done.bad };
       core.force = true; try { await core.trackDetail(found.row.item, tab); } finally { core.force = false; }
-      return json ? answer({ ok: true, location: home.headers.location }) : home;
+      return json ? answer({ ok: true, location: home.headers.location, said: r.done.text }) : home;
     }, gone);
     if (method === "POST" && path === "/refresh") return act(async () => {
       const here = hereOf(form);

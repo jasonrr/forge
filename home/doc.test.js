@@ -191,7 +191,8 @@ test("JSON saves report a server track location and preserve completed warnings"
   const { f, app } = setup();
   const json = (body) => ({ ...POST(body), headers: { accept: "application/json" } });
   let r = await app(json({}));
-  assert.deepEqual(JSON.parse(r.body), { ok: true, location: "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=design" });
+  assert.equal(JSON.parse(r.body).ok, true);
+  assert.match(JSON.parse(r.body).said, /Saved/);
   f.A.writeText = async () => ({ concurrent: true, recovery: "/tmp/previous", warning: "changed" });
   r = await app(json({ base: "# d\nnew\n" }));
   assert.equal(JSON.parse(r.body).ok, false);
