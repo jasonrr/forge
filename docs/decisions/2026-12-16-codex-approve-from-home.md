@@ -59,4 +59,6 @@ Followed: `docs/decisions/2026-12-09-full-access-engine-record.md`, `docs/decisi
 - T3 commit 54587228 — deviation: none (review p3s left for review-branch: dialog-not-last-on-screen guard, --allow drops --message silently) — not fixed: none
 - T4 commit 09f751d9 — deviation: caption table hoisted to module-level CAPTIONS in main.js so approveBlock reuses Permission; load.test.js action lists gained approve — not fixed: none
 - T5 commit 6d8ee070 — deviation: home/approve.test.js keeps only muster calls whose first argument is approve (allowed by the task) — not fixed: none
+- review commit 7ff72afc — deviation: `shown` marks the dialog by its own lines (first heading, first `$ ` line, last `› 1.` line) and refuses a pane of 4 columns or fewer, after review of PR #705 found that dialog words inside a command split the block and that a narrow width hung the wrap — not fixed: none
+- review commit 8bf38c02 — deviation: an asked command with a later line that starts with `$ ` is refused, after the re-review showed that the reason's text could stand as the block's start — not fixed: none
 - T6 commit a3691769 — deviation: live walk passes Codex's "Hooks need review" dialog (option 3) for a new worktree path, which the plan did not name; live walk run and passed twice (builder and orchestrator) — not fixed: none
