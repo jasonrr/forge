@@ -917,29 +917,58 @@ class ReplacementProof:
         self.m, self.check, self.cleanup = m, check, cleanup
         self.scratch = None
         self.fetched = set()
-        self.tags = None
+        self.upstream = None
 
-    def official_tags(self):
-        if self.tags is None:
-            status, text = self.m.run(["git", "ls-remote", "--refs", OFFICIAL_URL, "refs/tags/*"], cwd=Path("/"))
-            self.tags = {} if status else ref_map(text, "\t") or {}
-        return self.tags
+    def official_inventory(self):
+        if self.upstream is None:
+            status, text = self.m.run(["git", "ls-remote", "--refs", OFFICIAL_URL,
+                                       "refs/heads/*", "refs/tags/*"], cwd=Path("/"))
+            self.upstream = {} if status else ref_map(text, "\t") or {}
+        return self.upstream
 
     def check_refs(self, path, branch, before, label, *, codex=False):
-        """Allow only the native branch layout and refs supplied by the clone."""
+        """Return whether every ref the native replacement would discard is proved."""
         status, text = self.m.run(["git", "show-ref"], cwd=path)
         refs = None if status else ref_map(text, " ")
         if refs is None or refs.pop(f"refs/heads/{branch}", None) != before:
             raise PluginProblem("manual", f"cannot verify Git refs in the {label}")
+
+        def unsafe():
+            return PluginProblem("manual", f"replacing the {label} could erase local Git refs; preserve them first")
+
+        origin = "refs/remotes/origin/"
+        remote_head = origin + "HEAD"
+        remote_main = origin + "main"
+        status, target = self.m.run(["git", "symbolic-ref", "--quiet", "--no-recurse", remote_head], cwd=path)
+        head = refs.pop(remote_head, None)
+        if status != 1 or head is not None:
+            target = target.removesuffix("\n")
+            if status or head is None or not target.startswith(origin) or refs.get(target) != head:
+                raise unsafe()
+
         # Codex clones the default branch before checking out production.
-        if codex and MAIN_REF in refs and refs[MAIN_REF] == refs.get("refs/remotes/origin/main"):
+        mirror = refs.get(MAIN_REF)
+        if codex and mirror is not None and mirror == refs.get(remote_main):
             del refs[MAIN_REF]
+        else:
+            mirror = None
+        main_tip = None
         for name, sha in refs.items():
-            if name.startswith("refs/remotes/origin/"):
+            if name.startswith(origin):
+                official = "refs/heads/" + name[len(origin):]
+                # The caller separately requires the active HEAD's official ancestry.
+                if official in OFFICIAL_REFS and sha == before:
+                    continue
+                expected = self.official_inventory().get(official)
+                if expected == sha:
+                    continue
+                if name == remote_main and mirror is not None and expected is not None:
+                    main_tip = expected
+                    continue
+            if name.startswith("refs/tags/") and self.official_inventory().get(name) == sha:
                 continue
-            if name.startswith("refs/tags/") and self.official_tags().get(name) == sha:
-                continue
-            raise PluginProblem("manual", f"replacing the {label} could erase local Git refs; preserve them first")
+            raise unsafe()
+        return main_tip is None or self.prove(path, "main", mirror, main_tip)
 
     def prove(self, path, branch, before, expected):
         if before == expected:
@@ -1090,8 +1119,9 @@ def codex_replacement(p, home, snapshot, version, before):
     # entry is safe to discard, regardless of the version currently published.
     if any(entry != cache for entry in cache.parent.iterdir()) or not same_payload(snapshot, cache, native_copy=True):
         raise PluginProblem("manual", "replacing the Codex cache could erase local data" + CODEX_REINSTALL)
-    p.replacement.check_refs(snapshot, "production", before, "Codex marketplace snapshot", codex=True)
-    p.replacement.check_refs(cache, "production", before, "Codex plugin cache", codex=True)
+    snapshot_proved = p.replacement.check_refs(snapshot, "production", before, "Codex marketplace snapshot", codex=True)
+    cache_proved = p.replacement.check_refs(cache, "production", before, "Codex plugin cache", codex=True)
+    return snapshot_proved and cache_proved
 
 
 def codex_package(p, refs, check, reread):
@@ -1106,10 +1136,10 @@ def codex_package(p, refs, check, reread):
     if before == expected:
         p.report("current", before[:12])
         return True
-    codex_replacement(p, home, snapshot, version, before)
+    refs_proved = codex_replacement(p, home, snapshot, version, before)
     proved = p.replacement.prove(snapshot, "production", before, expected)
     if check:
-        note = "" if proved else "; ancestry requires a scratch fetch"
+        note = "" if refs_proved and proved else "; ancestry requires a scratch fetch"
         p.report("available", f"{before[:12]} → {expected[:12]}{note}")
         return False
     if (codex_install(p, home) != found or codex_snapshot(p, home, source) != (snapshot, before)):

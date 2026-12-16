@@ -2693,6 +2693,70 @@ def update_plugins_codex_preserves_copied_local_branch():
 
 
 @toml_test
+def update_plugins_codex_preserves_unproved_tracking_refs():
+    u = load_updater()
+    for name in ("local-only", "production", "main", "HEAD"):
+        with harness_scratch(u) as m:
+            m.add_codex()
+            local = m.unpublished_branch(m.snapshot)
+            ref = f"refs/remotes/origin/{name}"
+            m.git(m.snapshot, "update-ref", "--no-deref", ref, local)
+            m.git(m.snapshot, "branch", "-D", "scratch-only")
+            m.git(m.snapshot, "pack-refs", "--all")
+            m.codex_payload()
+            refs = {"production": m.codex_release()}
+
+            def replace():
+                shutil.rmtree(m.snapshot)
+                m.clone(m.snapshot, "production")
+                m.codex_payload()
+                return 0, ""
+
+            m.replies[CODEX_MARKET_UPGRADE] = replace
+            for check in (True, False):
+                ok, rows = plugin_rows(u, m, refs, check=check)
+                assert CODEX_MARKET_UPGRADE not in m.calls, (name, rows)
+                assert not ok and "manual: Codex" in rows and "Git refs" in rows, (name, rows)
+                for repo in (m.snapshot, m.cache):
+                    assert m.git(repo, "rev-parse", ref) == local
+
+
+@toml_test
+def update_plugins_codex_proves_native_main_mirror_and_exact_official_refs():
+    u = load_updater()
+    with harness_scratch(u) as m:
+        old = m.add_codex()
+        mirror = update_commit(m.remote, m.git, "main-mirror")
+        m.git(m.remote, "branch", "official-extra", mirror)
+        m.git(m.snapshot, "fetch", "-q", "--no-write-fetch-head", str(m.remote),
+              "+refs/heads/*:refs/remotes/origin/*")
+        m.git(m.snapshot, "branch", "main", "refs/remotes/origin/main")
+        m.codex_payload()
+        new = m.codex_release()
+        m.git(m.remote, "branch", "-f", "production", old)
+        m.git(m.remote, "switch", "-q", "production")
+        production = update_commit(m.remote, m.git, "production-release")
+        m.git(m.remote, "switch", "-q", "main")
+        refs = {"main": new, "production": production}
+
+        def replace():
+            shutil.rmtree(m.snapshot)
+            m.clone(m.snapshot, "production")
+            m.codex_payload()
+            return 0, ""
+
+        m.replies[CODEX_MARKET_UPGRADE] = replace
+        ok, rows = plugin_rows(u, m, refs, check=True)
+        assert not ok and "available: Codex" in rows and "scratch fetch" in rows, rows
+        assert m.network == ["ls-remote"] and CODEX_MARKET_UPGRADE not in m.calls
+        assert m.git(m.snapshot, "rev-parse", "origin/HEAD") == mirror
+        assert not (m.snapshot / ".git/FETCH_HEAD").exists()
+        ok, rows = plugin_rows(u, m, refs)
+        assert ok and "updated: Codex" in rows, rows
+        assert m.network == ["ls-remote", "ls-remote", "fetch", "fetch"], m.network
+
+
+@toml_test
 def update_plugins_codex_rechecks_copied_refs_after_ancestry():
     u = load_updater()
     with harness_scratch(u) as m:
@@ -2740,8 +2804,10 @@ def update_plugins_codex_refuses_divergent_history_without_writing_snapshot():
             new = m.codex_release()
             if local_target:
                 m.git(m.snapshot, "fetch", "-q", "--no-write-fetch-head", str(m.remote), "production")
-            # Model a native copy whose on-disk payload matches the snapshot.
-            # This case isolates history from the separate payload discard guard.
+            # Isolate active-HEAD ancestry from the separate ref and payload guards.
+            m.git(m.snapshot, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+            for branch in ("main", "production"):
+                m.git(m.snapshot, "update-ref", "-d", f"refs/remotes/origin/{branch}")
             m.codex_payload()
             m.replies[CODEX_MARKET_UPGRADE] = (0, "")
             ok, rows = plugin_rows(u, m, {"production": new}, check=True)
