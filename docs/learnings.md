@@ -1181,3 +1181,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A successful save followed by newer typing kept the pre-save merge base → the next save conflicted with the person's own already-saved edit; the submitted text is the common ancestor for pending typing and any clean merge of the submission.
 - A track disappearing took the redirect path before the edit refusal renderer → a no-script save discarded the text; retain it in a recovery page even when no trusted track row exists.
 - An early return for concurrent publication ran before the merge-conflict branch → it preserved the bytes but hid unresolved markers; report both the conflict and the concurrent change.
+
+## codex-approve-from-home (2026-12-16)
+
+- Codex hides its own approval prompt while its PermissionRequest hook waits → a held hook cannot answer it from Home; one key in its terminal can (`y`, `esc`), and only after the engine read the screen and matched the whole command, because a key into a changed dialog approves another command.
+- An action that answers "what the agent asks now" from a page that can be minutes old approves a command the person never saw → the tap carries the id of what was drawn (`--expect`), and the engine compares it before it acts. The same holds for a text the engine cut: what cannot be shown whole is not offered.
+- A screen match by "the command is somewhere in the dialog" passes a longer command that starts the same (`touch x` and `touch x && rm -rf y`) → compare the whole command of the last dialog.
+- Text sent from inside an hc terminal arrives wrapped as `<hc from="…">` → pop HC_TERMINAL_ID before a send, as `muster reply` does (seen again in the 2026-12-16 spike).
