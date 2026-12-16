@@ -51,3 +51,4 @@ None.
 
 - T1 commit 4580f383 — deviation: none — not fixed: none
 - T2 commit 32fc0baa, 1fc3c9da, 63f29a99 — deviation: the plan's success message used a quoted string, so `${url}` printed as text (1fc3c9da makes it a template string); the plan's `ours` rule took any `web-home.sh` binding as forge's and so replaced a key the person changed (63f29a99 counts it as ours only when its checkout path or address is the only difference) — not fixed: none
+- review commit 2f597ba9 — deviation: a rerun with no `--home-url` keeps the address the keys hold; the repo root strips `/.git` like web Home; `--home-url` refuses `?` and `#`; every trailing slash is stripped — not fixed: https://github.com/jasonrr/forge/issues/655

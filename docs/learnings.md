@@ -1109,3 +1109,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A "this binding is ours" rule that matches on one field (a script path suffix) also takes the person's edits of that binding (another direction, another page) → match the whole action we write, letting only the fields that legitimately vary (checkout path, address) differ.
 - `printf '%02X' "'c"` on macOS /bin/bash 3.2 sign-extends a byte over 0x7F (`%FFFFFFFFFFFFFFC3`) → mask with `& 255`, and keep `LC_ALL=C` local to the function so an exec'd program keeps the person's locale.
+- An install flag whose value is written into a config (`--home-url` into keys.json) is lost on the next run without the flag, and `scripts/install.py` reruns installers with no flags → a rerun with no flag keeps the value the config already holds.
+- A script that computes a repository root must strip `/.git` from the common git folder, as `herdr/mods/forge/load.js` does, not take its `dirname` → else a bare repository's worktree names a folder web Home does not know.
