@@ -20,3 +20,7 @@ This follows `2026-12-15-forge-keys-web-home.md`, `2026-12-15-web-home-native-ga
 ## Open questions
 
 None for this removal. #636 remains separate; this change does not claim that Web Home aggregates other machines into one page.
+
+## Deviations
+
+- T1 commit 19d4cdb4 — deviation: validate the legacy parent before resolving it so Python and Bash agree on an untraversable path — not fixed: #694 (intermittent baseline Pi fixture; full Task 1 verification passed on rerun).
