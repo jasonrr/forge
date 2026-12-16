@@ -164,3 +164,54 @@ def test_a_flush_does_not_carry_a_run_whose_move_could_not_finish(run1, monkeypa
     monkeypatch.setattr(states, "finish", lambda card: False)
     runs.flush()
     assert runs.load(CARD)["carried"] is False  # settle left the move; carry waited
+
+
+def test_revising_is_true_for_a_stored_revising_run_and_for_asking_with_a_revision_due(run1):
+    stored.put(CARD, "revising")
+    assert states.revising(CARD) is True
+    stored.put(CARD, "asking")
+    assert states.revising(CARD) is False
+    progress.touch(CARD, "launched")
+    progress.touch(CARD, "revision")
+    assert states.revising(CARD) is True
+    stored.put(CARD, "finished")
+    assert states.revising(CARD) is False
+    assert states.revising("t_none") is False
+
+
+HOLDS = {"launching", "launch-failed", "working", "asking", "deciding-merge", "revising"}
+
+
+@pytest.mark.parametrize("name", [s["name"] for s in states.STATES])
+def test_holds_worktree(run1, name):
+    stored.put(CARD, name)
+    if name in states.BLOCKED:
+        stored.block(CARD, "capability", "x")
+    assert states.holds_worktree(CARD) is (name in HOLDS)
+
+
+def test_holds_worktree_for_the_facts_beside_the_name(run1):
+    from tests import steps
+
+    stored.put(CARD, "merging")
+    steps.save(CARD, {"step": "build", "pr": "u", "tasks": []})
+    assert states.standing(CARD) == "active"
+    assert states.holds_worktree(CARD) is True
+    stored.put(CARD, "asking")
+    progress.touch(CARD, "launched")
+    progress.touch(CARD, "revision")
+    assert states.holds_worktree(CARD) is True
+    stored.put(CARD, "finished")
+    stored.block(CARD, "capability", "x")
+    assert states.holds_worktree(CARD) is True  # a blocked run waits for a person
+
+
+def test_holds_worktree_is_false_for_no_run_and_for_a_run_that_is_not_sandboxed_or_is_gone(run1):
+    assert states.holds_worktree(None) is False and states.holds_worktree("") is False
+    assert states.holds_worktree("t_none") is False
+    core.save_json(runs.run_dir("t_full") / "run.json", {"kind": "full-access", "card": "t_full"})
+    assert states.holds_worktree("t_full") is False
+    stored.put(CARD, "working")
+    with states.lock(CARD):
+        runs.save_key(CARD, "retired", {"archived": True})
+    assert states.holds_worktree(CARD) is False
