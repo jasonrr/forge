@@ -1222,6 +1222,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## merge-release-consistency (PR #706, 2026-12-16)
 
 - Check failure words also reach sandboxed run status, inbox and automatic merge rules → verify those consumers when the check sentence changes.
+- Review sessions can stop at Codex's hook trust prompt before running any probe → disabling hooks for the read-only review session lets it run without changing hook trust.
+
 ## home-boundary-fixes (PR #707, 2026-12-16)
 
 - When a cleanup location affects the confirmation digest, show that location on the confirmation page → a changed target is visible before the person confirms again.
