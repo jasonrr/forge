@@ -1213,3 +1213,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## release-request-carries-hand-pushed (2026-12-16)
 
 - muster: a release request listed only the commits GitHub's compare of the deploy branch gave → after a push by hand moved the branch past an asked change, the next request did not carry that change, so its own request stayed open beside it; `release.carries` now adds the waiting changes the branch already holds, as `begin_deploy` releases them with the move.
+
+## home-boundary-fixes (PR #707, 2026-12-16)
+
+- When a cleanup location affects the confirmation digest, show that location on the confirmation page → a changed target is visible before the person confirms again.

@@ -25,3 +25,4 @@ None.
 ## Deviations
 
 - T1 commit 64ec421d — deviation: none — not fixed: none
+- T2 commits 361f7685 and 5a1cc9e2 — deviation: include cleanup locations in the confirmation so a changed target is shown before a new answer — not fixed: none
