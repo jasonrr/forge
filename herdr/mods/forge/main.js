@@ -20,6 +20,7 @@ const since = (iso) => ago(Date.parse(iso) / 1000);
 const NONE = "#00000000"; // gpui takes only #rgb/#rrggbb/#rrggbbaa literals — never "transparent"
 const alpha = (c, aa) => (/^#[0-9a-f]{6}$/i.test(c) ? c + aa : c);
 // A request's note field: the placeholder of each kind, and the kind a request takes (null: no field, its answer is in its buttons).
+const CAPTIONS = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back", cleanup: "Cleanup" };
 const NOTES = { permission: "reason, if you deny", question: "or type an answer", change: "or type what to change: it is sent back" };
 const noteKind = (q) => (q.kind === "cleanup" || (q.kind !== "permission" && q.questions.length !== 1) ? null : NOTES[q.kind] ? q.kind : "change"); // a cleanup request takes a choice only
 
@@ -272,11 +273,11 @@ export default class Forge extends View {
   // --- actions: every write is an agent's or the person's, never the panel's bookkeeping ---
   // open: the key under which a block is open. ids: the requests that block draws. said: the last printed line (askSaid). typing: whose field has the keyboard (keysBack), or false.
   // spare, dropped: see makeFields.
-  initAsk() { this.ask = { open: null, card: null, on: null, ids: [], notes: {}, spare: {}, dropped: [], reply: null, picks: {}, busy: new Set(), said: null, confirm: null, asked: null, typing: false }; }
+  initAsk() { this.ask = { open: null, card: null, on: null, ids: [], notes: {}, spare: {}, dropped: [], reply: null, approve: null, picks: {}, busy: new Set(), said: null, confirm: null, asked: null, typing: false }; }
   // Closes the open block. The printed line (said) and the running commands (busy: the ids of requests and of runs) stay: neither belongs to the block.
   closeAsk() {
     this.ask.dropped.push(...Object.values(this.ask.notes), ...Object.values(this.ask.spare).map((f) => f.s));
-    Object.assign(this.ask, { open: null, card: null, ids: [], notes: {}, spare: {}, reply: null, picks: {}, confirm: null, asked: null, typing: false });
+    Object.assign(this.ask, { open: null, card: null, ids: [], notes: {}, spare: {}, reply: null, approve: null, picks: {}, confirm: null, asked: null, typing: false });
   }
   // Opens or closes the request blocks under `key` (a Home row's key, or "rail" in a track pane).
   toggleAsk(key, reqs, on, cx) {
@@ -312,6 +313,7 @@ export default class Forge extends View {
   // one of them is still open joins the block.
   syncAsk(row) {
     if (!this.ask.open) return;
+    if (this.ask.approve) { if (!row || row.requests?.length || !row.approve) this.closeAsk(); return; }
     const reqs = row?.requests ?? [];
     if (!row || (this.ask.reply ? reqs.length : !reqs.some((q) => this.ask.ids.includes(q.id)))) this.closeAsk();
     else if (!this.ask.reply) this.holdRequests(reqs);
@@ -326,6 +328,17 @@ export default class Forge extends View {
       const s = this.ask.notes.reply = InputState.new({ placeholder: "message to the agent" });
       s.on("focus", () => { this.ask.typing = run.card; }); s.on("blur", () => { if (this.ask.typing === run.card) this.ask.typing = false; });
       s.on("submit", (_e, cx) => { cx.spawn((cx) => this.sendReply(run, on, s.value(), cx)); });
+    }
+    cx.notify();
+  }
+  // Opens or closes the Allow and Deny block under `key`: one key in the terminal of a Full access run's Codex agent. The field holds the reason of a Deny.
+  toggleApprove(key, run, on, cx) {
+    const open = this.ask.open === key;
+    this.closeAsk(); this.freeFields(); Object.assign(this.ask, { on, said: null });
+    if (!open) {
+      Object.assign(this.ask, { open: key, card: run.card, approve: run });
+      const s = this.ask.notes.approve = InputState.new({ placeholder: NOTES.permission });
+      s.on("focus", () => { this.ask.typing = run.card; }); s.on("blur", () => { if (this.ask.typing === run.card) this.ask.typing = false; });
     }
     cx.notify();
   }
@@ -347,6 +360,29 @@ export default class Forge extends View {
       else { say(r.done.text, r.done.bad); if (!r.done.bad && field && this.ask.notes.reply === field) field.set_value(""); } // another run's Reply field may be open by now
     } catch (e) { say(`The reply could not be sent: ${e?.message ?? e}`, true); }
     finally { this.keysBack(run.card); this.ask.busy.delete(run.card); cx.notify(); } // the busy spinner replaces the focused field without a blur: give the keys back
+  }
+  // Runs one approval (`muster approve`); input.expect is the id of the command that was drawn. Its printed line stays with the run (askSaid).
+  async sendApprove(run, on, input, cx) {
+    const say = (t, bad) => { this.ask.said = { id: null, card: run.card, text: t, bad }; };
+    if (this.ask.busy.has(run.card)) return; // a second tap before the spinner is drawn
+    this.ask.busy.add(run.card); cx.notify();
+    try {
+      const r = await this.core.approve(run.card, input, { on, call: callOf(cx) });
+      if (r.refused) say(r.refused, true); else say(r.done.text, r.done.bad);
+    } catch (e) { say(`The approval could not be sent: ${e?.message ?? e}`, true); }
+    finally { this.keysBack(run.card); this.ask.busy.delete(run.card); cx.notify(); }
+  }
+  // The approval under an open row: the command the row drew, Allow, Deny and the reason field, or a spinner while it sends. shown: the row's approve ({ card, text, id }).
+  approveBlock(run, shown, on) {
+    const k = tokens(), s = this.ask.notes.approve, box = v_flex().gap(6).py(6).pl(32).pr(8).min_w(0).flex_none();
+    if (!s) return null;
+    box.child(h_flex().gap(6).items_center().text_size(TEXT.xs).text_color(k.mutedFg).child(div().font_medium().child(CAPTIONS.permission))).child(Mono(shown.text));
+    if (this.ask.busy.has(run.card)) return box.child(h_flex().gap(6).items_center().text_size(TEXT.sm).text_color(k.mutedFg).child(Spinner({ size: 14, color: k.working })).child("Sending…"));
+    const send = (input) => (_e, cx) => { cx.stop_propagation(); cx.spawn((cx) => this.sendApprove(run, on, input, cx)); };
+    return box.child(h_flex().gap(6).items_center()
+      .child(Button("ap-allow", { label: "Allow", size: "sm", onClick: send({ expect: shown.id, allow: true }) }))
+      .child(Button("ap-deny", { label: "Deny", size: "sm", variant: "outline", onClick: (e, cx) => send({ expect: shown.id, deny: true, message: s.value() })(e, cx) }))
+      .child(Field(s)));
   }
   // The Reply line under an open row: the field and Send, or a spinner while it sends.
   replyBlock(run, on) {
@@ -399,7 +435,7 @@ export default class Forge extends View {
   askSaid() { const s = this.ask.said, k = tokens(); return s ? div().pl(32).py(2).text_size(TEXT.sm).text_color(s.bad ? k.blocked : k.mutedFg).child(s.text) : null; }
   // One request as a block under its row: the question or review request, one button per choice, and a note field.
   requestBlock(q, on) {
-    const k = tokens(), caption = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back", cleanup: "Cleanup" }[q.kind] ?? q.kind;
+    const k = tokens(), caption = CAPTIONS[q.kind] ?? q.kind;
     const head = h_flex().gap(6).items_center().text_size(TEXT.xs).text_color(k.mutedFg).child(div().font_medium().child(caption)).when(q.tool, (e) => e.child(Mono(q.tool))).when(q.note, (e) => e.child(div().truncate().child(q.note)));
     const box = v_flex().gap(6).py(6).pl(32).pr(8).min_w(0).flex_none().child(head);
     const send = (input) => (_e, cx) => { cx.stop_propagation(); cx.spawn((cx) => this.sendAnswer(q, on, input(), cx)); };
@@ -631,6 +667,7 @@ export default class Forge extends View {
       if (!it) return { ...row, act: this.stepAct(a.step, null, null), jump: null }; // a backlog row has an issue and no item
       const tab = it.run ? this.runTab(it) : null;
       const ask = a.ask === "answer" ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) }
+        : a.ask === "approve" ? { label: "Answer", go: (cx) => this.toggleApprove(row.key, it.run, it.on ?? null, cx) }
         : a.ask === "reply" ? { label: "Reply", go: (cx) => this.toggleReply(row.key, it.run, it.on ?? null, cx) } : null;
       const drop = a.archive ? { label: this.armed?.card === it.run.card && Date.now() - this.armed.at < 10000 ? "Archive?" : "Archive", go: (cx) => this.archive(it.run, it.on ?? null, cx) } : null; // a stale run: one tap arms, the second archives
       const again = a.retry ? { label: RETRY.label, go: (cx) => this.retry(it.run, it.on ?? null, cx) } : null; // a run whose launch failed: one tap
@@ -713,10 +750,11 @@ export default class Forge extends View {
       if (l.key === "backlog" && l.loading) kids.push(this.core.hereErr ? note(this.core.hereErr) : v_flex().px(8).py(4).gap(8).child(Skeleton({ h: 14 })).child(Skeleton({ h: 14, w: 320 })));
       if (l.key === "backlog" && !l.loading && !l.rows.length) kids.push(note("No open issues."));
       if (!folded) for (const r of l.rows) { at[r.key] = kids.length; kids.push(rowEl(r));
-        const open = this.ask.open === r.key, reply = open ? this.ask.reply : null, reqs = open && !reply ? r.requests ?? [] : [];
-        const inBlock = said && (reply ? !said.id && said.card === reply.card : reqs.some((q) => q.id === said.id)); // the line's own request (or Reply field) is drawn: the line goes there
+        const open = this.ask.open === r.key, reply = open ? this.ask.reply : null, approve = open ? this.ask.approve : null, reqs = open && !reply && !approve ? r.requests ?? [] : [];
+        const inBlock = said && (reply || approve ? !said.id && said.card === (reply ?? approve).card : reqs.some((q) => q.id === said.id)); // the line's own request (or Reply field) is drawn: the line goes there
         if (r === saidRow && !inBlock) kids.push(this.askSaid());
         if (reply) { kids.push(this.replyBlock(reply, r.on) ?? div()); if (inBlock) kids.push(this.askSaid()); }
+        if (approve && r.approve) { kids.push(this.approveBlock(approve, r.approve, r.on) ?? div()); if (inBlock) kids.push(this.askSaid()); }
         for (const q of reqs) { kids.push(this.requestBlock(q, r.on)); if (q.id === said?.id) kids.push(this.askSaid()); } }
       if (l.key === "backlog" && l.count > l.rows.length) kids.push(note(`${l.count - l.rows.length} more in the backlog`));
     }
