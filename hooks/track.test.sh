@@ -96,11 +96,23 @@ NOLINK=1 fire UserPromptSubmit "{\"cwd\":\"$t/feat-c\"}"; sleep 1
 [ ! -e "$gc/muster-no-track" ] || bad "marker written into the git folder"
 ls "$t"/forge-no-track-* >/dev/null 2>&1 || bad "marker missing outside the repository"
 : > "$log"; printf '{"cwd":"%s"}' "$t/feat-c" | bash "$here/track.sh" Stop; sleep 1; [ ! -s "$log" ] || bad "second event reached muster"
+# a session that moved into a worktree with cd (pi, omp, Codex) keeps its first folder: its terminal's forge.track label names the worktree
+wt feat-m; printf '#!/usr/bin/env bash\n[ "$1" = get ] && printf %%s "$HCGET"\n' > "$t/bin/hc"; chmod +x "$t/bin/hc"
+moved="{\"labels\":{\"forge.track\":\"$t/feat-m\"}}"
+HCGET="$moved" HC_TERMINAL_ID=t9 fire Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}"
+[ "$(sed -n 1p "$log")" = "track --cwd $t/feat-m" ] && [ "$(sed -n 2p "$log")" = "hook stop" ] || bad "moved session: $(cat "$log")"
+sed -n 3p "$log" | jq -e '.cwd=="'"$t/feat-m"'" and .agent=="omp" and .address.pane=="t9"' >/dev/null || bad "moved session payload: $(sed -n 3p "$log")"
+HCGET='{"labels":{}}' HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}" "main checkout, no label"
+HCGET="$moved" HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$main\"}" "a Claude event from the main checkout, old label"
+HCGET="$moved" none Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}" "label with no terminal"
+HCGET="$moved" HC_TERMINAL_ID=t9 MUSTER_RELAY=r7 none Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}" "label under a relay"
 # main checkout, routing off, MUSTER_PANE
 none UserPromptSubmit "{\"cwd\":\"$main\"}" "main checkout"
 mkdir -p "$t/off/.claude"; git -C "$t/off" init -q -b main; printf 'routing: off\n' > "$t/off/.claude/dev-loop.md"; $g -C "$t/off" add -f .claude; $g -C "$t/off" commit -qm a
 git -C "$t/off" worktree add -q -b feat-o "$t/feat-o"
 none UserPromptSubmit "{\"cwd\":\"$t/feat-o\"}" "routing off"
+printf '#!/usr/bin/env bash\necho called >> "%s/hc-called"\n' "$t" > "$t/bin/hc"
+HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$t/off\",\"agent\":\"omp\"}" "routing off, main checkout"; [ ! -e "$t/hc-called" ] || bad "routing off: the multiplexer was asked"
 go="$(git -C "$t/feat-o" rev-parse --absolute-git-dir)"; [ ! -e "$go/muster-no-track" ] || bad "routing off: marker in the git folder"
 # the marker stops a second dev-loop.sh run within 10 minutes
 cp -R "$here" "$t/hooks"; printf '#!/usr/bin/env bash\necho x >> "$DLOG"\nexec bash "%s/dev-loop.sh"\n' "$here" > "$t/hooks/dev-loop.sh"

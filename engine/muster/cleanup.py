@@ -59,6 +59,8 @@ change keeps it. Files git ignores (.env, build output, dependencies) are never 
 the run (owner_free). A conflict in progress, an intent-to-add entry, a file flagged assume-unchanged or
 skip-worktree (git hides its edits), a repository inside the checkout or submodules cannot be preserved faithfully:
 those, and work that is not finished, keep the worktree.
+A run that goes on (states.standing active or blocked, not stopped or finished-skipped) keeps its worktree, merged or
+not: its own steps still need it (issue #558).
 
 A coding worktree kept that way is never removed. Unless a pull request from its branch is open (work under way),
 once per state, a request of kind cleanup (ask) tells the person the branch and the reason, and asks: Keep it, and Back up
@@ -638,7 +640,8 @@ def given(warned, key, dry, make):
 
 
 def live(run_card):
-    """Whether the run goes on or waits for a person (states.standing): cleanup never offers it for removal. A run that
+    """Whether the run goes on or waits for a person (states.standing): cleanup never offers it for removal, and removes
+    its workspace only once it ended, or when it stands at stopped or finished-skipped (states.NEVER_GO_ON). A run that
     revises after a send-back stands ended, but its agent still works: stored "revising", or "asking" during a
     revision (#559). With its pull request closed, nothing else stops the question."""
     if not run_card:
@@ -776,6 +779,11 @@ def step(target, state, dry):
         return False
     try:
         with run_card_lock(run_card) if run_card else contextlib.nullcontext():
+            # Read again under the lock: a merged pull request alone never removes the workspace of a run that goes on
+            # (#558). Stopped and skipped runs never go on: their merge removes them (states.NEVER_GO_ON).
+            if live(run_card) and (states.stored(run_card) or {}).get("name") not in states.NEVER_GO_ON:
+                say(f"{name}: kept, its run is live")
+                return False
             return remove(target, fingerprint, (now, since), new, dry)
     except launcher.LaunchFailure:
         say(f"{name}: kept, a launch or recover holds the run")
