@@ -279,6 +279,12 @@ export function backlogPage({ here, issues, shown, picked, q, by = "all", me = n
 <div class="chips"><span class="caps">SHOW</span>${filters}</div>${chips ? `<div class="chips"><span class="caps">LABELS</span>${chips}</div>` : ""}<main id="bl" class="bl list fill" style="padding-top:8px">${stale ? note("gh unavailable — the backlog may be stale") : ""}${header}${rows}${invite}</main>`, search, "wide");
 }
 
+// Home's title: the Needs-you count, then the repository. No count when it is zero or not known (a failed source, or nothing loaded yet).
+const countKnown = (view) => !!view.loaded && !view.errs.length && !view.musterErrs.length; // requests come from the engine's read: a failed one hides Needs-you rows
+export const homeTitle = (view) => {
+  const n = countKnown(view) ? view.lanes.find((l) => l.key === "needs")?.rows.length ?? 0 : 0, name = view.here ? view.here.root.split("/").pop() : "";
+  return `${n ? `(${n}) ` : ""}Home${name ? ` · ${name}` : ""}`;
+};
 export function homePage(view) {
   const { here, repos = [], said } = view, warns = [...view.errs, ...view.musterErrs];
   const warn = !warns.length ? "" : `<span class="warn" title="${esc(warns.join(" · "))}">${icon("triangle-alert")}<span class="t">${esc(warns.length === 1 ? warns[0] : `${warns.length} sources are stale`)}</span></span>`;
@@ -294,7 +300,7 @@ export function homePage(view) {
   ];
   const q = here ? `repo=${encodeURIComponent(here.root)}&` : "", l = live("/events?" + q + "at=home");
   const html = body.join("");
-  return layout("Forge", html + (view.framed ? "" : l.foot), view.framed ? "" : l.head + (typing(html) ? "" : again("/?" + q + "auto=1")), view.framed);
+  return layout(homeTitle(view), html + (view.framed ? "" : l.foot), (countKnown(view) ? "" : '<meta name="forge-count" content="unknown">') + (view.framed ? "" : l.head + (typing(html) ? "" : again("/?" + q + "auto=1"))), view.framed);
 }
 
 // One track as a page: what native Home's track pane shows, without what needs a Herdr window. place: { repo, track, tab }. acts, under: HTML, as on its Home row.

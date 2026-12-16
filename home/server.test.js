@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import { readFileSync } from "node:fs";
 import { createApp, gate, serve, muxes } from "./server.js";
-import { esc, link, post, matchQ, homePage } from "./page.js";
+import { esc, link, post, matchQ, homePage, homeTitle } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
 import { tracks, homeRow, EMPTY } from "../herdr/mods/forge/model.js";
 import { emptyData } from "../herdr/mods/forge/load.js";
@@ -107,6 +107,18 @@ test("a row in Needs you and In progress is a card with its tone, title, reason 
   const fact = homePage({ lanes: [{ key: "flight", title: "In progress", count: 1, rows: [{ key: "k", lane: "flight", dense: false, tone: "idle", title: "T", meta: "m",
     item: { group: "flight", repo: "forge", reason: "Building", progress: { done: 2, total: 5 }, pr: { number: 3, checks: { failed: 1 } } } }] }], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null });
   assert.ok(fact.includes('<span class="fact t-stop">1 checks failed</span>') && fact.includes("2 of 5 tasks") && /<i class="d"><\/i><i class="d"><\/i><i class="n"><\/i>/.test(fact));
+});
+
+test("homeTitle puts the Needs-you count first, and none when it is zero or not known", () => {
+  const v = (o) => ({ lanes: [{ key: "needs", rows: [{}, {}] }], errs: [], musterErrs: [], loaded: true, here: { root: "/r/forge" }, ...o });
+  assert.equal(homeTitle(v()), "(2) Home · forge");
+  assert.equal(homeTitle(v({ lanes: [{ key: "needs", rows: [] }] })), "Home · forge");
+  assert.equal(homeTitle(v({ here: null })), "(2) Home");
+  for (const o of [{ errs: ["gh failed"] }, { musterErrs: ["status exited 1"] }, { loaded: false }]) assert.equal(homeTitle(v(o)), "Home · forge");
+  const page = (o) => homePage({ lanes: [], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null, ...o });
+  const ok = page({});
+  assert.ok(ok.includes("<title>Home</title>") && !ok.includes("forge-count"));
+  for (const o of [{ errs: ["x"] }, { musterErrs: ["x"] }, { loaded: false }]) assert.ok(page(o).includes('<meta name="forge-count" content="unknown">'));
 });
 
 test("refreshing draws a hidden marker inside main and a Refresh icon that can turn, not a line", () => {

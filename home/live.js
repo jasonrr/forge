@@ -15,8 +15,9 @@ if (tag && typeof EventSource !== "undefined") {
     url.searchParams.set("auto", "1");
     const response = await fetch(url, { headers: { accept: "text/html" } });
     if (!response.ok || new URL(response.url).pathname !== location.pathname) return reload(force); // a redirect: the track is gone
-    if (!force && busy()) { newdata.hidden = false; return; } // typing began during the fetch: hold, as on changed
     const fresh = new DOMParser().parseFromString(await response.text(), "text/html");
+    if (!fresh.querySelector("meta[name=forge-count][content=unknown]")) document.title = fresh.title; // the count is known also while a field holds the swap back; an unknown count keeps the last title
+    if (!force && busy()) { newdata.hidden = false; return; } // typing began during the fetch: hold, as on changed
     const pairs = (new URLSearchParams(location.search).get("tab") === "chat" ? ["aside.rail", "nav.tabs"] : ["main"]).map((s) => [document.querySelector(s), fresh.querySelector(s)]);
     if (pairs.some(([a, b]) => !a || !b)) return reload(force);
     for (const [old, next] of pairs) {
@@ -28,8 +29,8 @@ if (tag && typeof EventSource !== "undefined") {
       [...old.querySelectorAll(SCROLLERS)].forEach((e, i) => { if (i < scrolls.length) e.scrollTop = scrolls[i]; });
       old.scrollTop = top;
     }
-    document.title = fresh.title;
     newdata.hidden = true;
+    document.dispatchEvent(new Event("forge-swap")); // home.js puts the key selection back
   };
   let swapping = false, more = false;
   const swap = async (force = false) => { // force: the person asked for it (the pill)
@@ -39,7 +40,7 @@ if (tag && typeof EventSource !== "undefined") {
       do { more = false; await once(force); } while (more);
     } catch { reload(force); } finally { swapping = false; }
   };
-  es.addEventListener("changed", () => { if (busy()) newdata.hidden = false; else swap(); });
+  es.addEventListener("changed", () => { swap(); }); // once() holds the swap back while a field is busy, after it has set the title
   newdata.addEventListener("click", () => {
     if (document.querySelector("[data-keep]") && !confirm("Your text is not saved. Load the new data and lose it?")) return;
     swap(true);
