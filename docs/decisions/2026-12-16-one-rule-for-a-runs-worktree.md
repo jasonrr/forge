@@ -62,3 +62,4 @@ No new control, process, state machine or second copy of state. The walk is a te
 - T1 commit 04171b8f — deviation: tests also touch "launched" before "revision" (a revision counts only after launch); the non-Sandboxed case uses a hand-written full-access run.json — not fixed: none
 - T2 commit 99eee73f — deviation: none (wrapped two long lines after review) — not fixed: none
 - T3 commit b984077a — deviation: none (two long comments moved above their lines after review) — not fixed: none
+- T4 commit ac0775ef — deviation: 20 DIFFERS_ARTIFICIAL entries (the 18 the plan foresaw plus merging+build twice); mutation check failed only stopped and finished-skipped cases, as meant; the review p3 (progress.touch for the revision file) was tried and left out: it changes which cases conftest flags — not fixed: none
