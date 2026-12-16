@@ -8,6 +8,9 @@ herdr/mods/forge/herdr.d.ts
 herdr/mods/forge-show/jsconfig.json
 herdr/mods/forge-show/gpui-kit.d.ts
 herdr/mods/forge-show/herdr.d.ts
+herdr/mods/forge-open/jsconfig.json
+herdr/mods/forge-open/gpui-kit.d.ts
+herdr/mods/forge-open/herdr.d.ts
 
 # worktree bootstrap
 .worktree-bootstrapped

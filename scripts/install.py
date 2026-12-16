@@ -600,10 +600,10 @@ def fzf_act(m, a, ask):
 
 
 def mods_check(m, a):
-    """Both Herdr mods linked to this checkout."""
+    """The Herdr mods linked to this checkout."""
     mods = Path(m.env("HERDR_APP_HOME") or m.home / ".config/herdr-app") / "mods"
-    there = all(m.readlink(mods / mod) == str(m.root / "herdr/mods" / mod) for mod in ("forge", "forge-show"))
-    return present("Herdr mods: forge, forge-show", there)
+    there = all(m.readlink(mods / mod) == str(m.root / "herdr/mods" / mod) for mod in ("forge", "forge-show", "forge-open"))
+    return present("Herdr mods: forge, forge-show, forge-open", there)
 
 
 def present(name, there):
