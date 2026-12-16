@@ -36,7 +36,7 @@ export function stream(cmd, args, env = process.env) {
   return { onLine: (fn) => lines.push(fn), onEnd: (fn) => (ended ? fn() : ends.push(fn)), stop: () => { child.kill("SIGTERM"); } };
 }
 
-// The token of a confirm page (load.js answer): short enough for a hidden field. It tells a changed request from the one shown; the lock is what stops another sender.
+// The token of a confirm page (actions.js answer): short enough for a hidden field. It tells a changed request from the one shown; the lock is what stops another sender.
 export const digest = (text) => createHash("sha1").update(text).digest("hex");
 
 export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux = herdrApp(exec, env), also = null } = {}) {

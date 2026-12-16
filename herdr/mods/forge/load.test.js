@@ -289,7 +289,7 @@ test("load.js holds no Herdr name", () => {
 // learnings.md line 41: a name used but not imported throws only at render, which no check sees.
 const imported = (text, from) => new Set([...text.matchAll(/import \{([^}]*)\} from "([^"]+)"/g)].filter((m) => m[2] === from).flatMap((m) => m[1].split(",").map((s) => s.trim()).filter(Boolean)));
 // Export names that a file also uses as a local word (a variable, a word in a string). Checked by hand; keep it short.
-const LOCAL = { "./main.js": ["linked"], "./load.js": ["runs"] };
+const LOCAL = { "./main.js": ["linked"], "./load.js": ["runs"], "./actions.js": [] };
 // The names of `names` that `body` uses as a bare word. A member access (a.name) and a quoted word do not count; a spread (...name) counts (#343).
 const missing = (body, names) => names.filter((n) => new RegExp("(?<![\\w$\"'`])(?<!(?<!\\.\\.)\\.)" + n + "\\b(?![\"'`:])").test(body));
 function unimported(file, mod, from) {
@@ -322,6 +322,10 @@ test("main.js keeps no copy of the loader's base", () => {
 test("load.js imports every model.js name it uses, and only names model.js exports", () => {
   assert.deepEqual(unimported("./load.js", model, "./model.js"), []);
   for (const n of imported(src("./load.js"), "./model.js")) assert.ok(n in model, n);
+});
+test("actions.js imports every model.js name it uses, and only names model.js exports", () => {
+  assert.deepEqual(unimported("./actions.js", model, "./model.js"), []);
+  for (const n of imported(src("./actions.js"), "./model.js")) assert.ok(n in model, n);
 });
 
 const SS = (f) => f.calls.filter((c) => c.cmd === "git").map((c) => c.args.slice(3).join(" "));
@@ -653,9 +657,13 @@ test("step: reads the engine, checks the row, its label and its branch, then sta
 });
 
 // The human's request of 2026-12-13: a part that stays in a shared file says that it can move out, and when. Do not delete the comment; move it with the code.
-test("the engine actions say in load.js when they move to a file of their own", () => {
-  assert.match(src("./load.js"), /ponytail: the engine actions \(answer, reply, archive, pause, step\) live in the loader core/);
-  assert.match(src("./load.js"), /candidate for a file of their own\. Move them out when/);
+test("the engine actions are in actions.js, and load.js keeps none", () => {
+  const a = src("./actions.js"), l = src("./load.js");
+  assert.match(a, /The engine actions of both Homes \(docs\/decisions\/2026-12-13-home-engine-actions\.md\)/);
+  for (const name of ["answer", "reply", "archive", "pause", "step"]) { assert.match(a, new RegExp(`^ +async ${name}\\(`, "m"), name); assert.doesNotMatch(l, new RegExp(`^ +async ${name}\\(`, "m"), name); }
+  assert.match(l, /\.\.\.engineActions\(A\)/);
+  assert.doesNotMatch(a, /from "(herdr|gpui-kit|gpui-base|fs|fs\/promises|node:[^"]*)"/); // as load.js: no module of Herdr or Node
+  assert.deepEqual([...a.matchAll(/from "([^"]+)"/g)].map((m) => m[1]), ["./model.js"]); // it imports nothing but model.js
 });
 
 test("the agent files and the glossary say how Home is built", () => {
@@ -671,7 +679,7 @@ test("the agent files and the glossary say how Home is built", () => {
   assert.match(mod, /each row's action \(.rowAction.:/);
   assert.match(rd("../../../home/AGENTS.md"), /.actOf. in .server\.js. only maps its step kinds \(.WEB_STEPS.\)/);
   assert.match(mod, /The engine actions are .answer., .reply., .archive., .pause. and .step./);
-  assert.match(rd("../../../home/AGENTS.md"), /run in the loader core \(.pause. and .step. in .load\.js.\)/);
+  assert.match(rd("../../../home/AGENTS.md"), /run in the loader core \(.pause. and .step. in .actions\.js.\)/);
 });
 
 test("openAgent gives back the adapter's result, and its failure", async () => {

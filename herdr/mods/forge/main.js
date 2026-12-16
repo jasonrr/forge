@@ -477,7 +477,7 @@ export default class Forge extends View {
       if (r.refused || r.done.bad) this.toast(r, cx); cx.notify();
     });
   }
-  // A step that starts an agent (model.js rowAction: design, remove, agent), as this surface's button. The loader core does it (step in load.js): it reads
+  // A step that starts an agent (model.js rowAction: design, remove, agent), as this surface's button. The loader core does it (step in actions.js): it reads
   // the engine, checks that the row still offers this step and that the worktree is on the branch shown here, then starts the agent. find(): { lane, row }
   // as the data has them now. root: the main checkout a removal works from.
   agentStep(s, it, find, { root = it.root, on = it.on ?? null } = {}) {
@@ -507,7 +507,7 @@ export default class Forge extends View {
     if (!canStartRun({ muster: !!this.core.musterOf(on)?.starts, kind: kindFor(agent.key) })) return { ...ds, go: (cx, agent) => this.startOnce({ root, slug: d.slug }, on, cx, "The draft", async () => ({ done: { opened: await ds.go(cx, agent) } })) };
     return { label: ds.label, pick: null, go: () => this.openStart(null, root, on, { slug: d.slug, design: d.design, plan: d.plan }) };
   }
-  // Pause → issue, through the loader core (pause in load.js): it reads the engine, checks the track as the data has it then and its branch, then starts the
+  // Pause → issue, through the loader core (pause in actions.js): it reads the engine, checks the track as the data has it then and its branch, then starts the
   // pause skill.
   pause(tr, cx, agent = null) {
     return this.startOnce(tr, this.on, cx, "Pause", (call) => this.core.pause(() => this.track(), { branch: tr.branch, agent, on: this.on, call }));

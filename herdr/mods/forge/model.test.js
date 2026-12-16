@@ -531,7 +531,7 @@ test("launchArgv: Codex gets full access once; every other agent's command is pa
   assert.deepEqual(launchArgv({ key: "codex", run: ["codex", BYPASS] }), ["codex", BYPASS]);
   for (const own of [["--yolo"], ["-a", "on-request"], ["--approve-for-me"], ["--sandbox", "read-only"], ["-s", "workspace-write"], ["--sandbox=read-only"], ["-p", "mine"]]) // the person's own programs.json choice; Codex exits on the first three beside the bypass
     assert.deepEqual(launchArgv({ key: "codex", run: ["codex", ...own] }), ["codex", ...own]);
-  for (const f of ["main.js", "load.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /argv: agent\.run/); // every launch goes through launchArgv
+  for (const f of ["main.js", "load.js", "actions.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /argv: agent\.run/); // every launch goes through launchArgv
   assert.deepEqual(launchArgv({ key: "claude", run: ["claude"] }), ["claude"]);
   assert.deepEqual(launchArgv({ key: "codex-alt", run: ["codex"] }), ["codex"]); // a custom programs.json entry is the person's own command
 });
@@ -818,7 +818,7 @@ test("tracks: a renamed repository's run keeps its worktree by pull request numb
   assert.equal(tr(`https://github.com/old/x/pull/${n + 1}`).run, null);
 });
 test("words a person reads: the mod never says ad hoc, supervised, walled or grade", () => {
-  for (const f of ["model.js", "main.js", "ui.js", "load.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /\b(ad[ -]hoc|supervised|walled|grades?)\b/i, f); // "sandboxed" is no longer retired: it is the window's label (decide-together design)
+  for (const f of ["model.js", "main.js", "ui.js", "load.js", "actions.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /\b(ad[ -]hoc|supervised|walled|grades?)\b/i, f); // "sandboxed" is no longer retired: it is the window's label (decide-together design)
 });
 
 test("Start: who can start a run, and the repo's preselected answer", () => {
