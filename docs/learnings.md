@@ -1104,3 +1104,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## lfs-status-in-sandbox (2026-12-15)
 
 - A git command inside the wall on a repository with Git LFS files → for a file git must hash again, the LFS clean filter writes under the clone's `.git/lfs/tmp`, the wall refuses it and git exits 128 (radicalcandorai#723: the launch failed at role_prepare's untracked list). Turn the filter off for that command (`-c filter.lfs.process= -c filter.lfs.clean= -c filter.lfs.required=false`) when only the untracked lines are read.
+
+## home-retry-failed-launch (PR #651, 2026-12-15)
+
+- A plan that asserts the last toast after two overlapping taps → wrong: the slower first tap ends last and its toast wins; assert that some toast holds the refusal.
