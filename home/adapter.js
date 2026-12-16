@@ -60,6 +60,7 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
     readText: (path, on = null) => on ? Promise.reject(new Error("web Home reads files on its own machine only")) : fs.readText(path),
     // One save per document at a time in this server (`saving`, by resolved path), so two taps never both pass the compare. The compare runs after the temp write, just before the rename. The temp name holds this server's pid, so two servers never share one; a save removes the temp files that a server no longer running left beside its document.
     // ponytail: an agent does not wait for this server: its write in the gap between the compare and the rename (a read and a rename long) is still replaced unseen, and a symlink becomes a plain file. No lock file closes that gap, because agents would not take it.
+    isStale: (e) => e?.code === "STALE",
     writeText: (path, text, expected) => {
       path = resolve(path);
       const save = (saving.get(path) ?? Promise.resolve()).then(async () => {
@@ -67,7 +68,7 @@ export function nodeAdapter({ exec = run, env = process.env, fs = defaultFs, mux
         try {
           await fs.writeFile(tmp, text, { flag: "wx" }); // a new file only: never through a link, a pipe or a folder put at that name
           const now = await fs.readText(path).catch((e) => { if (e?.code === "ENOENT") return null; throw e; });
-          if (now !== expected) throw new Error("stale");
+          if (now !== expected) throw Object.assign(new Error("stale"), { code: "STALE" });
           await fs.rename(tmp, path);
         } catch (e) { await fs.rm(tmp, { force: true }); throw e; }
         for (const name of await fs.readdir(dir).catch(() => [])) {

@@ -6,7 +6,7 @@ import { fakeCore, seed } from "./fake.js";
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const mk = (f) => createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
 const GET = (q) => rq({ path: "/track", query: new URLSearchParams({ repo: "/r/forge", path: "/w/feat-x", tab: "design", ...q }) });
-const POST = (body) => rq({ method: "POST", path: "/doc", form: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "design", text: "# d\nnew\n", base: "# d\n", ...body }) });
+const POST = (body) => rq({ method: "POST", path: "/doc", form: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "design", file: "docs/decisions/d.md", text: "# d\nnew\n", base: "# d\n", ...body }) });
 const P = "/w/feat-x/docs/decisions/d.md";
 // The seeded track /w/feat-x with the design docs/decisions/d.md.
 const setup = (text = "# d\n", run) => {
@@ -88,7 +88,7 @@ test("a refused save answers 200 with the person's text still in the box, and no
   const { f, app } = setup("# d\nagent\n", (cmd, args) => (cmd === "git" && args[0] === "merge-file" ? { code: 255, stderr: "boom" } : {}));
   const w = f.A.writeText;
   let first = true;
-  f.A.writeText = async (...a) => { if (first) { first = false; throw new Error("stale"); } return w(...a); };
+  f.A.writeText = async (...a) => { if (first) { first = false; throw Object.assign(new Error("stale"), { code: "STALE" }); } return w(...a); };
   const r = await app(POST({ text: "# d\n<mine>\n" }));
   assert.equal(r.status, 200);
   assert.ok(r.body.includes('<textarea name="text" rows="30" spellcheck="false">\n# d\n&lt;mine&gt;\n</textarea>'));
@@ -124,4 +124,15 @@ test("a refused Save keeps the text in the box even when the file is gone now", 
   f.core.saveDoc = async () => { f.files.delete(P); return { refused: "x" }; };
   const b = (await app(POST())).body;
   assert.ok(b.includes('action="/doc"') && b.includes("\n# d\nnew\n</textarea>"));
+});
+
+test("file identity stays bound to the editor across refusals", async () => {
+  const { f, app } = setup();
+  assert.match((await app(GET({ edit: "1" }))).body, /name="file" value="docs\/decisions\/d.md"/);
+  for (const file of ["", "forged.md"]) {
+    const r = await app(POST({ file }));
+    assert.match(r.body, /Nothing was saved/);
+    assert.ok(r.body.includes(`name="file" value="${file}"`));
+    assert.equal(f.files.get(P), "# d\n");
+  }
 });

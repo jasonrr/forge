@@ -129,3 +129,31 @@ test("saveDoc: a Save while the file still holds conflict markers is refused: no
   assert.equal(f.calls.filter((c) => c.cmd === "git").length, 0);
   assert.equal(f.opened.length, 0);
 });
+
+test("saveDoc: web rejects a changed file identity and preserves write errors", async () => {
+  const s = setup(undefined, "old", { isStale: e => e.code === "STALE", writeText: async () => { throw new Error("EACCES"); } });
+  assert.match((await s.loader.saveDoc(it, "design", "new", "old", { file: "other" })).refused, /not on this track/);
+  assert.match((await s.loader.saveDoc(it, "design", "new", "old", { file: it.design })).refused, /EACCES/);
+  assert.equal(s.f.calls.length, 0);
+});
+
+test("saveDoc: typed stale merges, write errors refuse, and recovery is reported", async () => {
+  for (const secondError of [false, true]) {
+    let count = 0;
+    const s = setup({ code: 1, stdout: "markers", stderr: "" }, "agent", {
+      isStale: e => e.code === "STALE",
+      writeText: async path => {
+        if (path !== P) return;
+        if (++count === 1) throw Object.assign(new Error("stale"), { code: "STALE" });
+        if (secondError) throw new Error("EACCES");
+        return { recovery: "/tmp/previous.md", concurrent: true };
+      },
+    });
+    const r = await s.loader.saveDoc(it, "design", "mine", "base");
+    if (secondError) assert.match(r.refused, /EACCES/);
+    else { assert.match(r.done.text, /previous.md/); assert.equal(r.done.bad, true); }
+    assert.equal(s.f.opened.length, 0);
+  }
+  const s = setup(undefined, "old", { writeText: async () => ({ recovery: "/tmp/previous.md", concurrent: false }) });
+  assert.match((await s.loader.saveDoc(it, "design", "new", "old")).done.text, /previous.md/);
+});

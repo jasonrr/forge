@@ -125,9 +125,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const relayOf = (row) => A.relays().filter((r) => r.cwd === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
   // The Track page of a found row. edit: true draws the form with the file as read; { text, base } draws it with those; live: false for a page whose address no GET serves.
   const trackView = async (here, found, tab, { quiet, framed, edit = null, live = true }) => {
-    const { lane, row } = found, it = row.item, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
+    const { lane, row } = found, it = { ...row.item }, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
     const relay = relayOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
-    if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text } : null; // a CRLF file gets no form: a browser sends back \n
+    if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab] } : null; // a CRLF file gets no form: a browser sends back \n
     const stepForm = actions(here, extra)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary", null, pick());
     const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live });
     if (!quiet) said = null;
@@ -323,8 +323,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const here = hereOf(form), found = trackOf(here, form.get("track"));
       if (!found) return gone("That track is gone (paused, merged or removed). Nothing was saved.");
       const tab = form.get("tab"), text = (form.get("text") ?? "").replaceAll("\r\n", "\n"), base = (form.get("base") ?? "").replaceAll("\r\n", "\n"); // a browser sends a textarea's line ends as CRLF
-      const r = await core.saveDoc(found.row.item, tab, text, base, { on: null });
-      if (r.refused) { said = { text: r.refused, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, framed: false, edit: { text, base }, live: false }); } // no redirect: the text stays in the box
+      const r = await core.saveDoc(found.row.item, tab, text, base, { on: null, file: form.get("file") ?? "" });
+      if (r.refused) { said = { text: r.refused, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, framed: false, edit: { text, base, file: form.get("file") ?? "" }, live: false }); } // no redirect: the text stays in the box
       said = { text: r.done.text, bad: r.done.bad };
       core.force = true; try { await core.trackDetail(found.row.item, tab); } finally { core.force = false; }
       return home;

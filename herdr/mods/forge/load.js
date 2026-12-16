@@ -361,11 +361,12 @@ export function createLoader(A) {
     // 3-way merge (git merge-file) and, on a conflict, an agent resolves the markers. it: the track's item. tab: "design" | "plan". text: what the person wrote.
     // base: the file's text when they started. Gives exactly one of { done: { text, bad } } or { refused: text }. The agent start has no `unread` or `moved` check:
     // the file is already written.
-    async saveDoc(it, tab, text, base, { agent = null, on = null } = {}) {
-      if ((tab !== "design" && tab !== "plan") || !it?.path || !it?.[tab]) return { refused: "That file is not on this track now. Nothing was saved." };
+    async saveDoc(it, tab, text, base, { agent = null, on = null, file = it?.[tab] } = {}) {
+      if (file !== it?.[tab] || (tab !== "design" && tab !== "plan") || !it?.path || !it?.[tab]) return { refused: "That file is not on this track now. Nothing was saved." };
       const path = `${it.path}/${it[tab]}`, saved = { done: { text: "Saved.", bad: false } }; let tmp = null;
+      const result = (write, message) => ({ done: { text: message + (write?.recovery ? ` Previous version retained at ${write.recovery}; an agent with the old file open can still edit it.` : "") + (write?.concurrent ? " The file changed during saving; review the retained version." : ""), bad: !!write?.concurrent } });
       try {
-        try { await A.writeText(path, text, base); return saved; } catch { /* stale: merge below */ }
+        try { return result(await A.writeText(path, text, base), "Saved."); } catch (e) { if (A.isStale && !A.isStale(e)) throw e; }
         const raw = await A.readText(path, on).catch(() => null), theirs = raw ?? "";
         if (raw === text) return saved; // a Save sent twice
         if (raw?.includes("\n<<<<<<< yours\n") || raw?.startsWith("<<<<<<< yours\n")) return { refused: "The file still has conflict markers that an agent is resolving. Nothing was saved. Your text is still in the box." }; // a second Save after a conflict: no nested markers, no second agent
@@ -374,12 +375,13 @@ export function createLoader(A) {
         const r = await A.exec("git", ["merge-file", "-p", "-L", "yours", "-L", "before", "-L", "agent", `${tmp}.ours`, `${tmp}.base`, `${tmp}.theirs`], { on });
         // merge-file exits with the conflict count (0..127); anything else (a null code from a kill, 255) is an error with empty stdout, never written over the file.
         if (!(Number.isInteger(r.code) && r.code >= 0 && r.code <= 127)) return { refused: `The merge failed: ${(r.stderr || "git merge-file error").trim()}. Nothing was saved. Your text is still in the box.` };
-        try { await A.writeText(path, r.stdout, raw); }
-        catch { return { refused: "The file changed again while it was saved. Nothing was saved. Your text is still in the box. Save again." }; }
-        if (r.code === 0) return { done: { text: "Merged with the agent's edit and saved.", bad: false } };
+        let write;
+        try { write = await A.writeText(path, r.stdout, raw); }
+        catch (e) { if (A.isStale && !A.isStale(e)) throw e; return { refused: "The file changed again while it was saved. Nothing was saved. Your text is still in the box. Save again." }; }
+        if (write?.concurrent || r.code === 0) return result(write, "Merged with the agent's edit and saved.");
         try {
           await this.openAgent(it.path, `Resolve the conflict markers in ${it[tab]} (yours = the person's edit, agent = your earlier write); keep both intents, then stop.`, { agent, on, track: it });
-          return { done: { text: "Saved with conflict markers. An agent is resolving them.", bad: false } };
+          return result(write, "Saved with conflict markers. An agent is resolving them.");
         } catch (e) { return { done: { text: `Saved with conflict markers, and no agent started: ${e?.message ?? e}`, bad: true } }; }
       } catch (e) { return { refused: `The save failed: ${e?.message ?? e}. Your text is still in the box.` }; }
       finally { if (tmp) A.exec("rm", ["-f", `${tmp}.base`, `${tmp}.ours`, `${tmp}.theirs`]).catch(() => {}); }
