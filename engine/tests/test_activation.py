@@ -94,6 +94,8 @@ def test_muster_activated_records_the_evidence_and_ends_the_row(home, capsys, pr
     assert path.read_bytes() == before
     assert run(capsys, "activated", "t_1", "--evidence", proof)[0] == 0  # a report can be verified later
     assert kept()["verified"] is True
+    code, _, err = run(capsys, "activated", "t_1", "--evidence", proof, "--unverified")  # a report never replaces a check
+    assert code == 1 and "already verified" in err and kept()["verified"] is True
 
 
 def test_muster_activated_refuses(home, capsys, tmp_path, proof, monkeypatch):  # noqa: F811

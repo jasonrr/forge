@@ -2,7 +2,7 @@
 // Each action does the whole thing: its checks, the command, the printed line, the read of the engine after. Each gives exactly one of
 // { done: { text, bad } } (it ran: the line to show), { confirm: { text, token, label, again } } (ask first, then send token back as confirmed) and
 // { refused: text } (nothing ran). A Home gives the input and draws the result. It runs none of these commands by itself.
-import { musterCmd, answerArgv, answeredLine, replyArgv, approveArgv, archiveArgv, archivable, retryable, retryArgv, RETRY, asks, confirmOf, notNow, isMerge, RELEASE_CODE, rowAction, pausable } from "./model.js";
+import { musterCmd, answerArgv, answeredLine, replyArgv, approveArgv, archiveArgv, activatedArgv, ACTIVATED, archivable, retryable, retryArgv, RETRY, asks, confirmOf, notNow, isMerge, RELEASE_CODE, rowAction, pausable } from "./model.js";
 
 // The line an engine command printed, as Home shows it. what: "answer", "reply" or "approval".
 const printed = (r, what) => ({ text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || (r.code === 0 && what === "answer" ? "" : `the ${what} command exited ${r.code}`), bad: r.code !== 0 });
@@ -95,6 +95,23 @@ export const engineActions = (A) => ({
       let done = { text: null, bad: false };
       try { const r = await A.exec(cmd, args, { on, timeout: 30000 }); if (r.code !== 0) done = { text: `Archive failed: ${(r.stderr || r.stdout || `exit ${r.code}`).trim()}`, bad: true }; }
       catch (e) { done = { text: `Archive failed: ${e?.message ?? e}`, bad: true }; }
+      await this.loadMuster(on, call, true);
+      return { done };
+    },
+    // Done on an Activate row: records that the person reported the merged change active (never as checked). card: the row's id.
+    // confirmed: the token of the confirm the person said yes to, or null: then it gives confirm first. The token covers the row's id, run and text,
+    // so a yes for one merge is never a yes for a later merge of the same run. done.text is null when it worked.
+    async activated(card, { on = null, call, confirmed = null } = {}) {
+      const no = this.unread(on, await this.loadMuster(on, call, true));
+      if (no) return { refused: no };
+      const p = (this.musterOf(on)?.problems ?? []).find((x) => x.card === card && x.run);
+      if (!p) return { refused: ACTIVATED.refused };
+      const token = (A.digest ?? ((s) => s))(JSON.stringify([p.card, p.run, p.text]));
+      if (confirmed !== token) return confirmed === null ? { confirm: { text: `${p.title ?? p.card}: ${ACTIVATED.confirm}`, token, label: ACTIVATED.label } } : { refused: ACTIVATED.changed };
+      const [cmd, args] = musterCmd(activatedArgv(p));
+      let done = { text: null, bad: false };
+      try { const r = await A.exec(cmd, args, { on, timeout: 30000, input: ACTIVATED.evidence }); if (r.code !== 0) done = { text: `${ACTIVATED.failed}: ${(r.stderr || r.stdout || `exit ${r.code}`).trim()}`, bad: true }; }
+      catch (e) { done = { text: `${ACTIVATED.failed}: ${e?.message ?? e}`, bad: true }; }
       await this.loadMuster(on, call, true);
       return { done };
     },

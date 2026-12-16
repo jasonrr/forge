@@ -64,6 +64,12 @@ test("the walk, model.js: rowAction says what each kind of row offers", () => {
   assert.deepEqual(step("a track with no agent"), { kind: "agent", label: "Start", path: "/w/x", task: { skill: "start" } });
 });
 
+test("an Activate row offers Done and no step; another problem row offers nothing", () => {
+  const p = (run) => ({ key: "problem::x", item: bare({ problem: { card: "t_m:activation", kind: "needs_input", text: "Merged; activation not verified.", at: 0, run } }), on: null, run: null });
+  assert.deepEqual(rowAction({ key: "needs" }, p("t_m"), here), { ask: null, step: null, remove: null, archive: false, retry: false, activated: true });
+  assert.equal(rowAction({ key: "needs" }, p(null), here).activated, false);
+});
+
 test("the walk covers every step kind, and no other", () => {
   assert.deepEqual([...new Set(CASES.map((c) => c.kind).filter(Boolean))].sort(), [...STEP_KINDS].sort());
 });

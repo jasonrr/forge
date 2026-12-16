@@ -1510,6 +1510,7 @@ test("slimming retains a paused branch beyond both body caps", () => {
 test("orphan blocked facts and cleanup locations survive normalization", () => {
   const st = runs({ api: 3, runs: [{ card: "r", branch: "x" }], requests: [{ id: "wait", run_card: "r" }, { ...KEPT, run: { worktree: "/<folder>", workspace: "<space>" } }], problems: [{ card: "persist", text: "saved" }], blocked: [{ card: "r", reason: "run" }, { card: "persist", reason: "saved" }, { card: "wait", run_card: "r", reason: "waiting" }, { card: "start", title: "START FAILED", reason: "failed" }, { card: "r:activation", run_card: "r", reason: "activate" }] }, "files");
   assert.deepEqual(st.problems.map(p => p.card), ["persist", "start", "r:activation"]);
+  assert.deepEqual(st.problems.map(p => p.run ?? null), [null, null, "r"]); // only an activation row names its run: Done records it
   assert.equal(st.requests[1].worktree, "/<folder>");
   assert.equal(st.requests[1].workspace, "<space>");
 });

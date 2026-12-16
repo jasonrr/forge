@@ -1782,6 +1782,8 @@ def activated(args):
             act = runs.load(args.card).get("activation") or {}
             if act.get("kind") not in ("steps", "unknown"):
                 return refuse(f"{args.card}: no activation waits for this run", 1)
+            if args.unverified and act.get("verified") is True:  # Home's Done after the coordinator's check: keep the check
+                return refuse(f"{args.card}: its activation is already verified; a report does not replace the check", 1)
             states.keep(args.card, "activation", {**act, "verified": not args.unverified, "evidence": evidence,
                                                   "verified_at": time.time()})
     except (OSError, ValueError, AttributeError):  # AttributeError: JSON that is no object
