@@ -279,6 +279,8 @@ def values(req, args, keep):
 
 
 def answer(args):
+    from . import stopping
+
     if os.environ.get("MUSTER_PANE"):
         return fail("an agent pane cannot answer its own request")
     try:
@@ -286,6 +288,9 @@ def answer(args):
     except FileNotFoundError:
         return fail(f"no request {args.id}")
     rid, kind = args.id, req["kind"]
+    card = req["run_card"]
+    if kind == "stop" or stopping.cancelled(card):
+        return fail("Stop requested: the run is no longer accepting answers", 1)
     if kind == "permission" and core.agent_calling():
         return fail("an agent cannot answer a permission request; the person answers it in Home or in the agent's terminal", 1)
     if kind == decisions.WAIT:
@@ -322,21 +327,24 @@ def answer(args):
     if req["status"] == "open" and (why := stale(req)):
         print(why)
         return 1
-    if kind == "permission":
-        result = "completed" if decisions.transition(rid, ("open",), "answered", answer=got)[1] else "closed"
-    else:
-        total, results, lost = len(req["questions"]), [], []
-        for n, value in zip(keep, got):
-            _, result = decisions.answer_part(rid, n, decisions.shape(req, n, value), total,
-                                              lambda parts: decisions.compose(req, parts))
-            if result == "closed":
-                break
-            if result == "duplicate":  # answered meanwhile: the first answer stands, the rest still count
-                lost.append(req["questions"][n]["text"])
-            results.append(result)
-        result = "completed" if "completed" in results else "accepted" if "accepted" in results else "closed"
-        if lost and result != "closed":
-            fail(f"already answered, your choice not sent: {' | '.join(lost)}")
+    with stopping.locked(card):
+        if stopping.cancelled(card):
+            return fail("Stop requested: the run is no longer accepting answers", 1)
+        if kind == "permission":
+            result = "completed" if decisions.transition(rid, ("open",), "answered", answer=got)[1] else "closed"
+        else:
+            total, results, lost = len(req["questions"]), [], []
+            for n, value in zip(keep, got):
+                _, result = decisions.answer_part(rid, n, decisions.shape(req, n, value), total,
+                                                  lambda parts: decisions.compose(req, parts))
+                if result == "closed":
+                    break
+                if result == "duplicate":  # answered meanwhile: the first answer stands, the rest still count
+                    lost.append(req["questions"][n]["text"])
+                results.append(result)
+            result = "completed" if "completed" in results else "accepted" if "accepted" in results else "closed"
+            if lost and result != "closed":
+                fail(f"already answered, your choice not sent: {' | '.join(lost)}")
     if result == "closed":
         print("already answered or ended")
         return 1

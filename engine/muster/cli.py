@@ -22,6 +22,7 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "status": ("status", "main"),
     "track": ("track", "track"),
     "reply": ("track", "reply"),
+    "stop": ("stopping", "stop"),
     "approve": ("track", "approve"),
     "relay": ("relay", "main"),
     "serve": ("serve", "serve"),
@@ -31,6 +32,7 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
 def setup(parser):
     sub = parser.add_subparsers(dest="muster_command", required=True)
     sub.add_parser("tick", help="poll the label and launch new work").add_argument("--dry-run", action="store_true")
+    sub.add_parser("stop", help="stop a Sandboxed run and keep its worktree").add_argument("card")
     p = sub.add_parser("recover", help="resume or resend a launch")
     p.add_argument("card")
     p.add_argument("--background", action="store_true", help="retry a failed launch in a detached process; Home shows its outcome")

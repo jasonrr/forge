@@ -181,7 +181,7 @@ def drain(card, wait=False):
     A card with no run.json delivers nothing. False when another hook or the flush held the lock (`wait` blocks for it
     instead).
     """
-    from . import adhoc  # lazy: adhoc imports runs at the top of the module
+    from . import adhoc, stopping  # lazy: adhoc imports runs at the top of the module
 
     directory = run_dir(card)
     if not (directory / "run.json").is_file():
@@ -193,6 +193,8 @@ def drain(card, wait=False):
             return False  # the holder or the next flush delivers what is left
         run = load(card)
         for path in pending(card):
+            if stopping.pending(card):
+                return False
             entry = read_entry(card, path)
             if entry is None:
                 continue
@@ -277,6 +279,7 @@ def flush(args=None):
         decisions,
         pipeline,
         states,
+        stopping,
         track,
     )
 
@@ -314,6 +317,9 @@ def flush(args=None):
                             track.carry(card, rec)
                         except Exception as error:  # noqa: BLE001 - the carry never stops a flush
                             log(f"{card} carry: {error}")
+                    continue
+                if stopping.pending(card):
+                    stopping.advance(card)
                     continue
                 if states.name_of(card) is None:  # no stored state: a run from before stored states, or one nobody could name
                     if states.standing(card) == "gone":  # archived with no stored state: its queued events are dropped

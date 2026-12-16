@@ -226,10 +226,10 @@ def note(rid, step, result):
         save(req)
 
 
-def read_all(archive, waits=False):
+def read_all(archive, waits=False, stops=False):
     """Every readable request in decisions/ (or archive/); a file that does not parse is logged and skipped. Not a wait
     (kind "wait") unless waits: a wait asks no question, so no list or count of requests shows it. wait() and
-    waits() read the open ones."""
+    waits() read the open ones. Stop records are likewise excluded from ordinary counts unless stops is set."""
     out = []
     for path in sorted((root() / "archive" if archive else root()).glob("*.json")):
         try:
@@ -237,7 +237,8 @@ def read_all(archive, waits=False):
         except (OSError, ValueError) as error:
             core.log("decisions", f"{path.name}: unreadable, skipped: {error}")
             continue
-        if waits or not (isinstance(req, dict) and req.get("kind") == WAIT):
+        kind = req.get("kind") if isinstance(req, dict) else None
+        if (waits or kind != WAIT) and (stops or kind != "stop"):
             out.append(req)
     return out
 
@@ -265,7 +266,7 @@ def open_requests(orchestrated=False):
 
 def for_run_card(run_card, kind=None):
     """Every request of a run, archived ones too, newest first."""
-    found = [r for r in read_all(False) + read_all(True)
+    found = [r for archived in (False, True) for r in read_all(archived, stops=kind == "stop")
              if r.get("run_card") == run_card and kind in (None, r.get("kind"))]
     return sorted(found, key=lambda r: r.get("created_at", 0), reverse=True)
 
@@ -1271,8 +1272,12 @@ def tapped(req, end, fields, to, when):
 def execute(rid, boot=""):
     """Carry out an `answered` build or feedback request. Never raises: anything that goes wrong is `failed`, except a
     run's lock that stayed busy after the act (launcher.LaunchFailure): the request stays as it is, for recover."""
+    from . import stopping
+
     try:
         _execute(rid, boot)
+    except stopping.Cancelled:
+        return
     except launcher.LaunchFailure as caught:
         core.log("decisions", f"execute {rid}: {caught}")
         req = load(rid)
@@ -1289,6 +1294,8 @@ def execute(rid, boot=""):
 
 def recover(req):
     """Settle a request left `executing` by an earlier boot by reading the world back; never repeats an effect."""
+    if req["kind"] == "stop":
+        return
     try:
         _recover(req)
     except launcher.LaunchFailure as caught:  # the run's lock stayed busy: the next pass recovers it
@@ -1325,8 +1332,11 @@ def make_feedback(req, text, failed=None, **extra):
 
 def _execute(rid, boot):
     req = load(rid)
-    if req["status"] != "answered":
-        return  # a second delivery of the same tap: nothing new happens
+    from . import stopping
+
+    if req["status"] != "answered" or req["kind"] == "stop":
+        return
+    stopping.check(req["run_card"])
     answer = req.get("answer") or {}
     action, text = answer.get("action"), answer.get("text")
     cancels = req["kind"] != "build" and text is None and action == "cancel"
@@ -1440,6 +1450,24 @@ def merging(card):
 
 
 def _merge(req, boot):
+    from . import stopping
+
+    card = req["run_card"]
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(run_lock(card, TAP_WAIT))
+        except launcher.LaunchFailure:
+            stopping.check(card)
+            if fail(req["id"], BUSY_TAP)[1]:
+                fresh(req)
+            return
+        _merge_locked(req, boot)
+
+
+def _merge_locked(req, boot):
+    from . import stopping
+
+    stopping.check(req["run_card"])
     rid, head = req["id"], req["head"]
     if not tapped(req, "executing", {"executing_boot": boot, "intent": {"action": "merge", "head": head}}, "merging",
                   () if piped(req["run_card"]) else ("recommended",)):
@@ -1478,6 +1506,7 @@ def _merge(req, boot):
     if not why and draft_ok and pr.get("isDraft"):  # a pipeline with skipped work left its pull request a draft
         from . import publish, runs
 
+        stopping.check(req["run_card"])
         try:
             publish.ready(runs.load(req["run_card"]))
         except (core.CommandError, core.LaunchError) as caught:
@@ -1545,6 +1574,7 @@ def _merge(req, boot):
             stop("checks running" if verdict == "wait" else got and got["result"] or "the checks were not read yet",
                  refused=True)
             return
+    stopping.check(req["run_card"])
     try:
         core.run(["gh", "pr", "merge", req["pr"], "--squash", "--match-head-commit", head], env=env)
         error = None
@@ -1850,6 +1880,8 @@ def type_prompt(rid, run, text, since=0):
     is seen, else why not. Typed only to an agent that is there and ready (multiplexers.READY): not at work, not at a
     dialog, not in a state Muster does not know. Text the hook already saw (at or after `since`, epoch seconds) is
     never typed again. run carries evidence_dir."""
+    from . import stopping
+
     evidence, sha = run["evidence_dir"], hashlib.sha256(text.encode()).hexdigest()
     if not launcher.seen(evidence, sha, since):
         multiplexer = multiplexers.of(run)
@@ -1865,6 +1897,9 @@ def type_prompt(rid, run, text, since=0):
             if status in multiplexers.DELIVERED:  # at work or at a dialog: "done" is ready, so it is not here
                 return "Not sent: the agent was busy, so Muster did not send it"
             return "Not sent: Muster cannot tell if the agent is ready, so Muster did not send it"
+        card = run["card"]
+        with stopping.locked(card):
+            stopping.check(card)
         try:
             multiplexer.prompt(run["pane"], text)
         except core.CommandError as caught:  # not proof the prompt did not arrive: the hook's evidence decides

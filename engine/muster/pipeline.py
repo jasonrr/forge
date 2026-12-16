@@ -34,6 +34,7 @@ from . import (
     sandbox,
     sendback,
     states,
+    stopping,
 )
 
 # The models the pipeline itself starts sessions with, whatever the plan says (adhoc.launch_run checks both).
@@ -686,6 +687,7 @@ def new_state(tasks, design=None, bug=None):
 def start_session(run, state, role, model, brief, out=None, label="run"):
     """A new session record, saved before anything starts, then launched. Returns the record."""
     card, directory = run["card"], runs.run_dir(run["card"])
+    stopping.check(card)
     kind = core.kind_of(run["launch"])
     model = roles.mapped_model(kind, model)  # first: a missing name refuses before the counter or the sessions change
     state["seq"] += 1
@@ -714,6 +716,7 @@ def ensure_sessions(run, state):
     errors propagate. The run's own pane (run["launch"], run["pane"]) is a step's, the one a send-back reaches: never
     the orchestrator's, which also leaves the run's shared settings.json alone."""
     card, directory = run["card"], runs.run_dir(run["card"])
+    stopping.check(card)
     hook = [*core.hook_cmd(), "--card", card]
 
     def own(rec):
@@ -873,6 +876,7 @@ def lens_text(run):
 def begin(run, state):
     """Start what the current step needs and state["sessions"] lacks: the only place sessions start, so calling it
     again repairs a crash between "step saved" and "session started"."""
+    stopping.check(run["card"])
     step, directory = state["step"], runs.run_dir(run["card"])
     if step == "branch-review":  # side by side, read-only; sessions[i] reviews through lenses[i]
         if not state["sessions"]:  # the commit the reviewers read: HEAD as the first starts, saved with its record
@@ -960,6 +964,8 @@ def advance(run):
     """One flush's work for one pipeline run. A step failure never raises: it is recorded and the human is asked. A
     multiplexer or git failure does (runs.flush logs it), and the next flush tries again."""
     card, directory = run["card"], runs.run_dir(run["card"])
+    if stopping.pending(card):
+        return stopping.advance(card)
     if not run.get("launched"):  # the launch command is still at work, or failed and blocked the run
         with contextlib.suppress(launcher.LaunchFailure):  # busy: the next flush
             states.finish(card)  # a cut-off launching > launch-failed
@@ -972,6 +978,8 @@ def advance(run):
         except launcher.LaunchFailure:  # busy: a launch, recover or earlier flush holds it; the next flush tries
             return
         run = runs.load(card)  # loaded by the flush before the lock: a recover may have saved a newer one since
+        if stopping.pending(card):
+            return stopping.advance(card)
         if not states.finish(card):  # a move cut off or failing: nothing else until it is done
             return
         state = load(card)
@@ -1007,7 +1015,11 @@ def advance(run):
             if not state["sessions"] or len(state["sessions"]) < wanted:
                 return begin(run, state)
             ensure_sessions(run, state)
+        except stopping.Cancelled:
+            return stopping.advance(card)
         except runs.ERRORS as error:
+            if stopping.pending(card):
+                return stopping.advance(card)
             return stop(run, state, f"a session did not start: {adhoc.said(error)}", "session")
         if turn_ended(run, state):
             STEPS[state["step"]](run, state)
@@ -2363,7 +2375,10 @@ def ask_orchestrator(run, state, question=None):
             rec["open"] = True
             save(card, state)
             why = decisions.type_prompt(asking.get("request") or card, {
-                "evidence_dir": str(runs.run_dir(card)), "pane": rec["pane"], "multiplexer": rec.get("multiplexer")}, text)
+                "card": card, "evidence_dir": str(runs.run_dir(card)), "pane": rec["pane"],
+                "multiplexer": rec.get("multiplexer")}, text)
+    except stopping.Cancelled:
+        raise
     except runs.ERRORS as error:
         why = adhoc.said(error)
     return orchestrator_failed(run, state, f"the question did not reach it: {why}") if why else ("wait", None)
@@ -2490,8 +2505,10 @@ def apply_answer(run, state, req, ans):
     if note and ((asking["ask"] == "pipeline" and value == LABELS["retry"] and kind(note) == "note")
                  or (asking["ask"] == "root-cause" and value == LABELS["fix"] and root_kind(note) == "note")):
         value = note  # typed words are a retry, or a fix, with that note (kind, root_kind)
-    decisions.answer_part(req["id"], 0, decisions.shape(req, 0, value), 1,
-                          lambda parts: decisions.compose(req, parts), by="orchestrator", reason=ans["reason"])
+    with stopping.locked(run["card"]):
+        stopping.check(run["card"])
+        decisions.answer_part(req["id"], 0, decisions.shape(req, 0, value), 1,
+                              lambda parts: decisions.compose(req, parts), by="orchestrator", reason=ans["reason"])
     return answer(run, state, ans)
 
 
@@ -2606,6 +2623,7 @@ def build_merge(run, state, ans):
     under way, the next flush reads again."""
     from . import release  # lazy: release imports adhoc
 
+    stopping.check(run["card"])
     pr, head = state["pr"], state["verdict"]["head"]
     req = own_build(run, head, "merge")
     merged = merged_on_github(pr)
@@ -2614,12 +2632,14 @@ def build_merge(run, state, ans):
     if merged:  # merged by its request (maybe before a crash), or by a person while the question waited
         if req is not None and req["status"] == "executing":
             decisions.recover(req)  # cut off after GitHub merged: the request ends done before the move to merged
+        stopping.check(run["card"])
         return build_done(run, state, None, ans, merged=True, ask=False)
     if req is None:  # a repeat after a crash finds its request first: GitHub reads UNKNOWN on a PR it merged
         try:
             word, why = release.merge_rule(run, pr, head, by="orchestrator")
         except (OSError, ValueError, KeyError, core.CommandError) as error:  # unknown is never yes
             word, why = "ask", f"its conditions could not be checked ({adhoc.said(error, 200)})"
+        stopping.check(run["card"])
         if word == "wait" and time.time() - ans["since"] <= release.WAIT_MAX:
             return  # the next flush reads the checks again
         if word != "merge":
@@ -2641,6 +2661,7 @@ def build_merge(run, state, ans):
             return
     if not merged and decisions.load(req["id"])["status"] not in decisions.TERMINAL:
         return  # still under way (unconfirmed, or cut mid-merge): it may yet merge
+    stopping.check(run["card"])
     # Not merged: decisions already left the human a fresh Build card (handed_back), so no wait here.
     build_done(run, state, None, ans, merged=merged, ask=False)
 

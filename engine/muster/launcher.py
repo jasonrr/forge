@@ -369,6 +369,8 @@ def check_agent(rec, agent):
 
 def take_agent(rec, save, hook, env):
     """The agent in the pane, ready for its first prompt: started here with no task, or adopted."""
+    from . import stopping
+
     multiplexer = multiplexers.of(rec)
     kind = core.kind_of(rec)
     adapter = core.adapter(kind)
@@ -380,6 +382,7 @@ def take_agent(rec, save, hook, env):
             raise LaunchFailure("refused", f"agent name {rec['name']} already runs in pane {elsewhere.get('pane_id')}")
         rec["step"] = "agent"
         save(rec)
+        stopping.check(rec["owner"])
         try:
             multiplexer.start_agent(rec["name"], kind, rec["pane"],
                              adapter.command(rec["model"], hook, rec["settings"], rec.get("tools"), cwd=rec["path"]), env,
@@ -423,6 +426,8 @@ def delivered(rec, directory):
 
 
 def send_prompt(rec, save, directory, agent):
+    from . import stopping
+
     name = core.adapter(core.kind_of(rec)).NAME
     rec["phase"] = "prompt"
     prompt = rec.get("prompt") or {}
@@ -444,6 +449,7 @@ def send_prompt(rec, save, directory, agent):
     rec["prompt"] = {"state": "sending", "at": int(time.time()), "seq": agent.get("state_change_seq")}
     save(rec)
     multiplexer = multiplexers.of(rec)
+    stopping.check(rec["owner"])
     try:
         state = multiplexer.prompt(rec["pane"], rec["text"])
         if state not in ("working", "blocked"):
@@ -481,20 +487,26 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
     hook: the argv every muster hook of this pane runs; the adapter puts it on the agent's command line or in its env
     pairs.
     """
-    from . import progress  # progress imports core
+    from . import progress, stopping
 
+    card = rec["owner"]
+    stopping.check(card)
     state = (rec.get("prompt") or {}).get("state")
     if state in DELIVERED:
         progress.launched(rec["owner"], directory, rec.get("sha256"), again=True)  # a crash may have come before the first
         return state
     env = [*rec["env"], *core.adapter(core.kind_of(rec)).env(hook)]  # the pane's pairs, then the kind's own
+    stopping.check(card)
     git_dir = take_worktree(rec, save, known)
+    stopping.check(card)
     take_pane(rec, save, env)
+    stopping.check(card)
     text = prepare(rec, git_dir)  # rewrites the caller's files (links name the pane) every attempt
     if not rec.get("text"):  # fixed once: a retry sends, and checks evidence against, the same bytes
         rec["text"] = startup_prompt(text + (reuse_note(rec["reused"]) if rec.get("reused") else ""))
         rec["sha256"] = hashlib.sha256(rec["text"].encode()).hexdigest()
         save(rec)
+    stopping.check(card)
     if state in ("sending", "unknown"):
         agent = multiplexers.of(rec).agent(rec["pane"])
         if agent:
@@ -506,8 +518,11 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
                                                     f"sent before. Look at the pane, then recover with --resend")
     else:
         agent = take_agent(rec, save, hook, env)
+    stopping.check(card)
     progress.activity(rec["owner"]).mkdir(parents=True, exist_ok=True)  # a turn can end before send_prompt returns
+    stopping.check(card)
     state = send_prompt(rec, save, directory, agent)
+    stopping.check(card)
     rec["step"] = "done"
     save(rec)
     progress.launched(rec["owner"], directory, rec.get("sha256"))

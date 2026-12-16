@@ -322,9 +322,11 @@ def discover(repo, rec):
     stopped run, or one finished with skipped work, is never enrolled, merged by hand or not: its change goes out with
     the next release (#395). One muster's Merge tap merged is (tapped), blocked or not (#378). A Full access run has no
     standing: its merged pull request enrolls it (merged_own)."""
+    from . import stopping
+
     known = {c["card"] for c in rec["changes"]}
     for card, run, _ in status.records():
-        if run["repo"].lower() != repo.lower():
+        if run["repo"].lower() != repo.lower() or stopping.cancelled(card):
             continue
         own = merged_own(card, run, rec) if track.is_ours(run) else None
         if not own:
@@ -345,6 +347,9 @@ def discover(repo, rec):
             continue
         merged = (pr["state"] == "MERGED" and pr.get("baseRefName") == rec["base"] and (pr.get("mergeCommit") or {})
                   .get("oid") and (pr.get("mergedAt") or "") >= rec["since"])
+        with stopping.locked(card):
+            if stopping.cancelled(card):
+                continue
         if card in known:  # a Full access run's next pull request: its settled change goes, from the last deploy too
             rec["changes"] = [c for c in rec["changes"] if c["card"] != card]
             if rec["deploy"]:

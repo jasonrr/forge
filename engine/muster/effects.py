@@ -117,18 +117,20 @@ def merge_request(card, args, n):
     failed try, which finish runs again."""
     import os
 
-    from . import decisions, pipeline  # lazy: see the module docstring
+    from . import decisions, pipeline, stopping  # lazy: see the module docstring
 
     want = args["request"]
     req = next((r for r in decisions.for_run_card(card, "build") if r["id"] == decisions.move_rid(card, n) or not n and
                 r.get("head") == want["head"] and r.get("answer") == want["answer"]), None)
     if req is None or req["status"] != "answered":
         return
+    stopping.check(card)
     merged = pipeline.merged_on_github(req["pr"])
     if merged is None:
         raise RuntimeError(f"{req['pr']}: GitHub could not be read")
     if merged:
         return
+    stopping.check(card)
     decisions.execute(req["id"], f"cli:{os.getpid()}")  # never raises; a failed merge comes back as a fresh card
 
 
