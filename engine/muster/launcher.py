@@ -376,7 +376,8 @@ def take_agent(rec, save, hook, env):
     adapter = core.adapter(kind)
     rec["phase"] = "agent"
     agent = multiplexer.agent(rec["pane"])
-    if agent is None:
+    started = agent is None
+    if started:
         elsewhere = multiplexer.agent(rec["name"])
         if elsewhere:
             raise LaunchFailure("refused", f"agent name {rec['name']} already runs in pane {elsewhere.get('pane_id')}")
@@ -401,6 +402,9 @@ def take_agent(rec, save, hook, env):
     else:
         note(rec, f"adopted the agent already in pane {rec['pane']} ({agent.get('agent_status')})")
     check_agent(rec, agent)
+    if started:
+        rec["identity"] = stopping.session_identity(rec)
+        save(rec)
     status = agent.get("agent_status")
     if status in READY:
         return agent

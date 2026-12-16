@@ -78,8 +78,11 @@ def test_a_skip_works_on_with_the_next_task(pipe):
     assert same(pipe["card"]) == "working" and state(pipe)["at"] == 1
 
 
-def test_stop_the_pipeline_stops_the_run(pipe):
+def test_stop_the_pipeline_stops_the_run(pipe, monkeypatch):
+    from tests.test_pipeline_loop import draft_pr
+
     stuck(pipe)
+    draft_pr(pipe, monkeypatch)
     answer(pipe, "Stop the pipeline")
     advance(pipe)
     assert same(pipe["card"]) == "stopped" and state(pipe)["step"] == "stopped"

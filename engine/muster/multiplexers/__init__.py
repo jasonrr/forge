@@ -15,6 +15,7 @@ shapes and fills only the fields it really has. A record made before this seam n
 - `panes(workspace) -> [{"pane_id", "workspace_id", "terminal_id", "agent"}]`: agent is the kind, or None.
 - `pane(pane) -> {"pane_id", "workspace_id"} | None`: None only when the pane is gone.
 - `open_tab(workspace, path, label, env, title) -> pane`: a shell tab in the checkout; title names the agent.
+- `session(rec) -> (present, identity)`: native incarnation evidence for Stop. False presence requires native absence.
 - `close_tab(pane)`: end and remove one pane muster opened (open_tab); one already gone counts as closed.
 - `agent(target) -> {"agent", "name", "cwd", "foreground_cwd", "agent_status", "state_change_seq",
   "completion_seq", "pane_id", "workspace_id"} | None`: target is a pane or an agent name. None only when there is
@@ -186,3 +187,10 @@ def wrapped(rest, kind):
     script = SH_WRAPPER.split()
     after = 3 if rest[2:3] == [SH_WRAPPER] else 2 + len(script) if rest[2:2 + len(script)] == script else None
     return after is not None and after < len(rest) and program(rest[after]) == kind
+
+
+def process_identity(multiplexer, pane, pid):
+    from .. import track
+
+    started = track.start_time(pid) if type(pid) is int and pid > 0 else None
+    return {"multiplexer": multiplexer, "pane": pane, "pid": pid, "started": started} if started else None

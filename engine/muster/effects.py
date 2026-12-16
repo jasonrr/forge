@@ -99,13 +99,14 @@ def note_merged(card, args, n):
     merged (decisions.ended_as). Its answer "by": "outside" keeps release.tapped from reading it as muster's own merge."""
     from . import decisions  # lazy: see the module docstring
 
+    outcome = args.get("outcome") or decisions.MERGED_OUTSIDE.format(url=args["url"])
     for r in decisions.for_run_card(card, "build"):
         if r["status"] in decisions.PENDING:
             decisions.transition(r["id"], decisions.PENDING, "stale",
-                                 outcome="The pull request was merged outside muster.")
+                                 outcome=args.get("outcome") or "The pull request was merged outside muster.")
     req = decisions.create("build", card, rid=decisions.move_rid(card, n), status="done", pr=args["url"],
                            head=args["head"], base=args["base"], answer={"by": "outside"},
-                           **decisions.ended_as("merged", decisions.MERGED_OUTSIDE.format(url=args["url"])))
+                           **decisions.ended_as("merged", outcome))
     decisions.save(req)  # create writes to decisions/; a done request belongs in archive/
 
 
@@ -204,3 +205,107 @@ def close_sessions(card, args, n):
     if state["sessions"]:
         pipeline.close_tabs(runs.load(card), state["sessions"])
         pipeline.save(card, {**state, "sessions": []})
+
+
+@effect("checked")
+def stop_sessions(card, args, n):
+    from . import core, pi, pipeline, runs, stopping
+
+    run = runs.load(card)
+    if run.get("pipeline"):
+        state = pipeline.load(card)
+        launch = run.get("launch") or {}
+        records = [*state["sessions"]]
+        if state.get("orchestrator"):
+            records.append(state["orchestrator"])
+        # run.json is written before the steps record. Use the newer mirror when both describe that same launch.
+        mirror_pane = launch.get("pane") or run.get("pane")
+        mirror = next((rec for rec in state["sessions"]
+                       if mirror_pane and rec.get("settings") and rec["settings"] == launch.get("settings")), None)
+        mirror_only = {**launch, "pane": mirror_pane} if mirror_pane and mirror is None else None
+        if mirror_only:
+            records.append(mirror_only)
+        errors = []
+        for rec in records:
+            saved = {**rec, **launch, "pane": mirror_pane} if rec is mirror else rec
+            try:
+                stopping.close_session(saved)
+            except (core.CommandError, RuntimeError, OSError) as error:
+                errors.append(f"{saved.get('role', 'session')} {saved.get('pane')}: {error}")
+                continue
+            if saved.get("settings"):
+                pi.forget(runs.run_dir(card), saved["settings"])
+            if rec is state.get("orchestrator"):
+                state["orchestrator"] = None
+            elif rec in state["sessions"]:
+                state["sessions"].remove(rec)
+            pipeline.save(card, state)
+            if rec is mirror or rec is mirror_only:
+                runs.patch(card, launch={**launch, "pane": None}, pane=None)
+        if errors:
+            raise RuntimeError("; ".join(errors))
+    else:
+        launch = run.get("launch") or {}
+        stopping.close_session({**launch, "pane": launch.get("pane") or run.get("pane")})
+        pi.forget(runs.run_dir(card))
+        runs.patch(card, launch={**launch, "pane": None}, pane=None)
+
+
+@effect("checked")
+def stop_pr(card, args, n):
+    from . import decisions, runs, stopping
+
+    if pr := stopping.disarm_pr(card, runs.load(card)):
+        outcome = f"GitHub confirmed the pull request merged: {pr['url']}"
+        for req in decisions.for_run_card(card, "build"):
+            if req.get("pr") == pr["url"] and (req["status"] == "executing" or decisions.result_of(req) == "queued"):
+                decisions.transition(req["id"], ("executing", "done"), "done",
+                                     **decisions.ended_as("merged", outcome))
+        note_merged(card, {"url": pr["url"], "head": pr["headRefOid"], "base": pr["baseRefName"], "outcome": outcome}, n)
+        decisions.update(args["stop_rid"], merged_pr=pr["url"])
+
+
+@effect("checked")
+def stop_requests(card, args, n):
+    from . import decisions, events, runs
+
+    runs.cancel_events(card)
+    events.close_wait(card, "The run is stopping.")
+    for req in decisions.for_run_card(card):
+        if req["kind"] == "cleanup" or req.get("release") and (
+            req["release"].get("ask") != "merge" or req["status"] == "executing"
+        ):
+            continue
+        if decisions.result_of(req) == "queued":
+            decisions.transition(req["id"], ("done",), "stale", result=None,
+                                 outcome="GitHub confirmed the pull request is no longer queued.")
+        if req["status"] in decisions.OPEN:
+            outcome = ("The run is stopping. An admitted operation may already have run."
+                       if req["status"] == "executing" else "The run is stopping. The request was cancelled.")
+            decisions.transition(req["id"], decisions.OPEN, "stale", outcome=outcome)
+
+
+@effect("checked")
+def stop_step(card, args, n):
+    from . import lands, pipeline, runs, states, stopping
+
+    run = runs.load(card)
+    req = stopping.load(card)
+    if not run.get("pipeline"):
+        states.block(card, None if req.get("merged_pr") else {"kind": "needs_input", "text": "Stopped"})
+        return
+    state = pipeline.load(card)
+    if state.get("step") == "stopped":
+        return
+    if req.get("merged_pr"):
+        outcome = "Merge already completed; sessions closed; worktree retained."
+    elif req.get("pr_state") == "OPEN":
+        outcome = f"The pull request stays a draft: {req['pr_url']}"
+    elif req.get("pr_state") == "CLOSED":
+        outcome = "The pull request is closed."
+    else:
+        outcome = "No pull request was opened." + pipeline.saved(card)
+    text = f"The pipeline was stopped by {pipeline._who(state)} at {pipeline.where(state)}. {lands.stopped_says(run) or outcome}"
+    states.block(card, None if req.get("merged_pr") else {"kind": "needs_input", "text": text})
+    save_step(card, {"patch": {**dict.fromkeys(("request", "why", "code", "decision", "by", "asking")),
+                               "step": "stopped"}}, n)

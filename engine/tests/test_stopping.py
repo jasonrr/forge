@@ -41,7 +41,7 @@ def test_cli_saves_stop_while_another_process_holds_launch_lock(board, clone, sr
     assert adhoc.recover("t_wait1", resend=True) == 1
     assert cli.standalone(["stop", "t_wait1"]) == 0
     assert len(decisions.for_run_card("t_wait1", "stop")) == 1
-    assert json.loads(capsys.readouterr().out)["stop"] == "requested"
+    assert json.loads(capsys.readouterr().out)["stop"] == "stopped"
 
 
 
@@ -51,12 +51,13 @@ def test_cli_saves_stop_while_another_process_holds_launch_lock(board, clone, sr
     ("launch-failed", True), ("stopped", True), ("finished", False), ("merged", False),
     ("releasing", False), ("gone", False), ("merging", False),
 ])
-def test_stop_eligibility(name, eligible, capsys):
+def test_stop_eligibility(name, eligible):
     save_run(name)
-    result = stopping.stop(argparse.Namespace(card=CARD))
-    assert (result == 0) is eligible
     if eligible:
-        assert json.loads(capsys.readouterr().out)["stop"] == ("stopped" if name == "stopped" else "requested")
+        assert bool(stopping.request(CARD)) is (name != "stopped")
+    else:
+        with pytest.raises(ValueError, match="cannot stop|archived"):
+            stopping.request(CARD)
     assert stopping.pending(CARD) is (eligible and name != "stopped")
 
 
@@ -66,7 +67,7 @@ PR = "https://github.com/o/r/pull/1"
 
 def save_run(name="working", **fields):
     core.save_json(runs.run_dir(CARD) / "run.json", {
-        "card": CARD, "repo": "o/r", "role": "coder", "state": {"name": name},
+        "card": CARD, "repo": "o/r", "role": "coder", "state": {"name": name, "count": 0, "since": 1, "next": None},
         "launch": {"pane": "p1"}, "launched": name == "working", **fields,
     })
 
@@ -275,3 +276,241 @@ def test_stop_during_orchestrator_prompt_lookup_preserves_its_session(monkeypatc
         pipeline.ask_orchestrator(runs.load(CARD), state)
     assert state["orchestrator"] == rec
     assert state["asking"]["failed"] == 1
+
+
+def test_checked_shutdown_retries_only_on_explicit_request(monkeypatch):
+    from muster import effects
+
+    save_run(state={"name": "working", "count": 0})
+    stopping.request(CARD)
+    calls = []
+
+    def close(*_):
+        calls.append("close")
+        if calls.count("close") == 1:
+            raise RuntimeError("cannot confirm closure")
+
+    monkeypatch.setitem(effects.EFFECTS, "stop_sessions", ("checked", close))
+    monkeypatch.setitem(effects.EFFECTS, "stop_pr", ("checked", lambda *_: calls.append("pr")))
+    assert stopping.advance(CARD)["shutdown"]["phase"] == "failed"
+    assert not states.finish(CARD)
+    assert stopping.advance(CARD)["shutdown"]["phase"] == "failed"
+    assert calls == ["close"]
+    assert stopping.advance(CARD, retry=True)["shutdown"]["phase"] == "stopped"
+    assert calls == ["close", "close", "pr"]
+    assert states.name_of(CARD) == "stopped"
+
+
+@pytest.mark.parametrize("outcome", ["OPEN", "CLOSED", "MERGED", "unknown", "queue-race"])
+def test_pr_shutdown_reads_queue_and_settles_merge(monkeypatch, outcome):
+    from muster import pulls
+
+    save_run(branch="fix/x", base="main", launch={})
+    stopping.request(CARD)
+    if outcome in ("queue-race", "MERGED"):
+        decisions.create("build", CARD, head="abc", pr=PR, status="executing")
+        states.write_state(CARD, name="merged" if outcome == "MERGED" else "merging")
+    fields = {"id": "pr-node", "url": PR, "number": 1, "state": "OPEN", "headRefName": "fix/x",
+              "baseRefName": "main", "headRefOid": "abc", "isCrossRepository": False, "isDraft": False,
+              "autoMergeRequest": {"enabledAt": "now"}, "mergeQueueEntry": {"id": "queue-node", "state": "QUEUED"}}
+    if outcome in ("CLOSED", "MERGED"):
+        fields["state"] = outcome
+    calls = []
+    monkeypatch.setattr(pulls, "of_branch", lambda *a, **k: [fields.copy()])
+    monkeypatch.setattr(decisions, "human_gh_env", lambda: {"HUMAN": "yes"})
+
+    def gh(argv, env=None):
+        assert env == {"HUMAN": "yes"}
+        if argv[:3] == ["gh", "api", "graphql"]:
+            if "dequeuePullRequest" in argv[4]:
+                assert argv[-1] == "id=pr-node"
+                calls.append("dequeue")
+                fields["mergeQueueEntry"] = None
+                if outcome == "queue-race":
+                    fields["state"] = "MERGED"
+                return json.dumps({"data": {"dequeuePullRequest": {"mergeQueueEntry": {"id": "queue-node"}}}})
+            data = fields.copy()
+            if outcome == "unknown":
+                del data["mergeQueueEntry"]
+            return json.dumps({"data": {"repository": {"pullRequest": data}}})
+        if argv == ["gh", "pr", "merge", PR, "--disable-auto"]:
+            calls.append("disable")
+            fields["autoMergeRequest"] = None
+        elif argv == ["gh", "pr", "ready", PR, "--undo"]:
+            calls.append("draft")
+            fields["isDraft"] = True
+        else:
+            pytest.fail(argv)
+        return ""
+
+    monkeypatch.setattr(core, "run", gh)
+    req = stopping.advance(CARD)
+    phase = "merged" if outcome in ("MERGED", "queue-race") else "failed" if outcome == "unknown" else "stopped"
+    assert req["shutdown"]["phase"] == phase
+    assert calls == {"OPEN": ["dequeue", "disable", "draft"], "queue-race": ["dequeue"]}.get(outcome, [])
+    assert states.name_of(CARD) == {"failed": "working", "merged": "merged", "stopped": "stopped"}[phase]
+    if phase == "merged":
+        assert any(decisions.result_of(r) == "merged" for r in decisions.for_run_card(CARD, "build"))
+
+
+def test_stop_pipeline_keeps_failed_review_and_orchestrator_evidence(monkeypatch):
+    from types import SimpleNamespace
+
+    from muster import inbox, multiplexers, pi
+
+    save_run("asking", pipeline=True, launch={})
+    originals = {f"p{number}": {"pane": f"p{number}", "pid": number} for number in range(3)}
+    current = originals.copy()
+    current["p1"] = {"pane": "p1", "pid": 19}
+    closed, revoked = [], []
+    fail = True
+
+    def session(rec, *, recheck=False):
+        return rec["pane"] in current, current.get(rec["pane"])
+
+    def close(pane):
+        closed.append(pane)
+        if pane == "p2" and fail:
+            raise core.CommandError("the pane is busy")
+        del current[pane]
+
+    def rec(number):
+        pane = f"p{number}"
+        return {"pane": pane, "identity": originals[pane], "settings": pane, "role": "orchestrator" if number == 2 else "reviewer"}
+
+    monkeypatch.setattr(multiplexers, "of", lambda _: SimpleNamespace(session=session, close_tab=close))
+    monkeypatch.setattr(pi, "forget", lambda _, settings=None: revoked.append(settings))
+    with launcher.launch_lock(runs.run_dir(CARD)):
+        pipeline.save(CARD, {"step": "work", "at": 0, "tasks": [], "sessions": [rec(0), rec(1)], "orchestrator": rec(2)})
+    queued = runs.enqueue(CARD, "notification", "delivery")
+    question = decisions.create("question", CARD, holder="orchestrator")
+    stopping.request(CARD)
+    assert stopping.advance(CARD)["shutdown"]["phase"] == "failed"
+    assert closed == ["p0", "p2"] and revoked == ["p0", "p1"]
+    assert pipeline.load(CARD)["sessions"] == [] and pipeline.load(CARD)["orchestrator"] == rec(2)
+    assert inbox.end_run(CARD) and not states.finish(CARD)
+    states.settle(CARD)
+    assert not states.move(CARD, "stopped")
+    assert not decisions.moved(question, ("open",), "working", "stale", {})
+    assert closed == ["p0", "p2"] and decisions.load(question["id"])["status"] == "open"
+    fail = False
+    assert stopping.advance(CARD, retry=True)["shutdown"]["phase"] == "stopped"
+    assert pipeline.load(CARD)["orchestrator"] is None and revoked == ["p0", "p1", "p2"]
+    assert "p1" in current and not queued.exists() and decisions.load(question["id"])["status"] == "stale"
+    assert inbox.end_run(CARD) is None
+    assert states.name_of(CARD) == "gone"
+
+
+@pytest.mark.parametrize("effect", ["stop_sessions", "stop_pr", "stop_requests", "end_reviews", "stop_step"])
+def test_stop_replays_after_interruption_at_each_effect(monkeypatch, effect):
+    from muster import effects
+
+    class CutOff(BaseException):
+        pass
+
+    save_run(launch={})
+    stopping.request(CARD)
+    kind, apply = effects.EFFECTS[effect]
+
+    def interrupt(*args):
+        apply(*args)
+        raise CutOff
+
+    monkeypatch.setitem(effects.EFFECTS, effect, (kind, interrupt))
+    with pytest.raises(CutOff):
+        stopping.advance(CARD)
+    assert stopping.public(CARD)["phase"] == "stopping"
+    monkeypatch.setitem(effects.EFFECTS, effect, (kind, apply))
+    assert stopping.advance(CARD)["shutdown"]["phase"] == "stopped"
+
+
+@pytest.mark.parametrize("dirty", [False, True])
+def test_stop_retains_actual_worktree_until_archive(monkeypatch, tmp_path, dirty):
+    from muster import cleanup, inbox, pulls
+    from muster.multiplexers import herdr
+
+    clone_dir, worktree = tmp_path / "clone", tmp_path / "worktree"
+
+    def git(cwd, *args):
+        return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout
+
+    clone_dir.mkdir()
+    git(clone_dir, "init", "-b", "main")
+    git(clone_dir, "config", "user.email", "muster@example.test")
+    git(clone_dir, "config", "user.name", "Muster Test")
+    tracked = clone_dir / "tracked"
+    tracked.write_text("initial\n")
+    git(clone_dir, "add", "tracked")
+    git(clone_dir, "commit", "-m", "initial")
+    git(clone_dir, "worktree", "add", "-b", "fix/x", str(worktree))
+    (worktree / "tracked").write_text("committed work\n")
+    git(worktree, "commit", "-am", "work")
+    if dirty:
+        (worktree / "tracked").write_text("staged\n")
+        git(worktree, "add", "tracked")
+        (worktree / "tracked").write_text("unstaged\n")
+        (worktree / "local").write_text("untracked\n")
+    before = tuple(git(worktree, *args) for args in (("status", "--porcelain"), ("diff",), ("diff", "--cached"), ("log", "-2")))
+    save_run(clone=str(clone_dir), worktree=str(worktree), branch="fix/x", base="main", launch={})
+    monkeypatch.setattr(pulls, "of_branch", lambda *a, **k: [])
+    stopping.request(CARD)
+    target = cleanup.coding_target(CARD, str(clone_dir), str(worktree), {}, run_card=CARD, multiplexer=herdr)
+    for shutdown in ("requested", "stopped"):
+        assert stopping.public(CARD)["phase"] == shutdown
+        for dry in (True, False):
+            with pytest.raises(cleanup.NotReady, match="Stop retains"):
+                target["check"](0)
+            assert not cleanup.settle(dry)
+        assert before == tuple(git(worktree, *args) for args in (
+            ("status", "--porcelain"), ("diff",), ("diff", "--cached"), ("log", "-2"),
+        ))
+        stopping.advance(CARD)
+    assert inbox.end_run(CARD) is None and worktree.is_dir()
+    assert not stopping.cancelled(CARD)
+
+
+def test_malformed_branch_listing_cannot_prove_no_pr(monkeypatch):
+    save_run(branch="fix/x", base="main", launch={})
+    stopping.request(CARD)
+    monkeypatch.setattr(decisions, "human_gh_env", lambda: {})
+    monkeypatch.setattr(core, "run", lambda *a, **k: "{}")
+    assert stopping.advance(CARD)["shutdown"] == {
+        "phase": "failed", "error": "stop_pr: gh pr list: o/r branch fix/x returned an incomplete list",
+    }
+
+
+def test_stop_replays_between_clearing_step_and_launch_mirror(monkeypatch):
+    from types import SimpleNamespace
+
+    from muster import multiplexers
+
+    class CutOff(BaseException):
+        pass
+
+    proof = {"pane": "p1", "pid": 1}
+    launch = {"pane": "p1", "settings": "step-settings", "identity": proof}
+    save_run(pipeline=True, launch=launch, pane="p1")
+    with launcher.launch_lock(runs.run_dir(CARD)):
+        pipeline.save(CARD, {"step": "work", "at": 0, "tasks": [], "sessions": [{**launch, "identity": None}]})
+    alive = {"p1": proof}
+
+    def session(rec, *, recheck=False):
+        return rec["pane"] in alive, alive.get(rec["pane"])
+
+    monkeypatch.setattr(multiplexers, "of", lambda _: SimpleNamespace(session=session, close_tab=alive.pop))
+    save = pipeline.save
+
+    def interrupted(card, state):
+        save(card, state)
+        if not state["sessions"]:
+            raise CutOff
+
+    monkeypatch.setattr(pipeline, "save", interrupted)
+    stopping.request(CARD)
+    with pytest.raises(CutOff):
+        stopping.advance(CARD)
+    assert not alive and pipeline.load(CARD)["sessions"] == []
+    assert runs.load(CARD)["launch"] == launch
+    monkeypatch.setattr(pipeline, "save", save)
+    assert stopping.advance(CARD)["shutdown"]["phase"] == "stopped"
+    assert runs.load(CARD)["pane"] is None and runs.load(CARD)["launch"]["pane"] is None

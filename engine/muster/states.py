@@ -48,7 +48,9 @@ STATES = [
         # a role that revises after a send back and ends blocked: a wait asks the human
         {"step": AFTER, "build": NO_BUILD, "revising": ("yes",), "ask": ("human", "agent"),
          "change": ("none",)}),
-    row("stopped", None, None, {"kind": PIPE, "step": ("stopped",),
+    row("stopped", None, None, {"kind": ("R",), "step": ("none",), "ask": ("no",),
+                                "build": tuple(b for b in FACTS["build"] if b != "merged")},
+        {"kind": PIPE, "step": ("stopped",),
                                 "build": tuple(b for b in FACTS["build"] if b != "merged")}),
     row("recorded", None, None, unbuilt=385),
     row("dismissed", None, None, {"kind": ("P", "D"), "step": ("left",)}),
@@ -102,6 +104,7 @@ MOVES = [
                            "issue, or on a new issue."),
     ("asking", "dismissed", "Root cause question, answer Dismiss it (issue #385; the code's Leave it). After: nothing "
                             "is built and nothing is recorded."),
+    ("launch-failed", "stopped", "Stop closes the sessions retained by the partial launch."),
     ("launching", "stopped", "The human stops the run (issue #386). After, as for the answer Stop."),
     ("working", "stopped", "The human stops the run (issue #386). After: sessions are closed, run.json blocked is set, "
                            "a pull request stays a draft, the work so far is kept."),
@@ -732,7 +735,7 @@ def move(card, to, args=None, effects=(), wait=0):
     """Move the run to `to`, running effects (names of effects.EFFECTS) in order: next is saved before the first, so a
     move cut off is finished by finish(). True once moved, False when refused or not finished yet, None for a run with
     no stored state (its effects ran, nothing recorded). Raises launcher.LaunchFailure when the lock stays busy."""
-    from . import runs  # lazy: see told_path
+    from . import runs, stopping  # lazy: see told_path
 
     if to in ENDS_REVIEWS:  # here, not in each caller: one that names no effect ends them too, and a run with no stored state
         effects = [*effects, "end_reviews"]
@@ -746,19 +749,28 @@ def move(card, to, args=None, effects=(), wait=0):
             for name in effects:
                 EFFECTS[name][1](card, args or {}, 0)
             return None
+        number = state["count"] + 1
         if (pending := state.get("next")) is not None:
+            if (pending.get("args") or {}).get("stop_rid") == stopping.rid_of(card):
+                return finish(card) if to == "stopped" else False
             if to in ("gone", "stopped"):  # a stuck move never blocks an archive, a cleanup or a stop
                 problem(card, "dropped", f"move {pending['n']} to {pending['to']} dropped for {to}: {pending['error']}")
-                write_state(card, next=None)
+                if (args or {}).get("stop_rid"):
+                    number = max(number, pending["n"] + 1)
+                else:
+                    write_state(card, next=None)
             elif not finish(card):
                 return False
             elif pending["to"] == to:  # the retried move was the cut-off one: it is done, not asked for again
                 return True
             state = stored(card)
-        if not legal(state["name"], to):
+            number = max(number, state["count"] + 1)
+        settling_merge = (to == "stopped" and (args or {}).get("stop_rid") == stopping.rid_of(card)
+                          and stopping.pending(card) and state["name"] in ("merging", "merged"))
+        if not settling_merge and not legal(state["name"], to):
             problem(card, "refused", f"{state['name']} > {to}")
             return False
-        write_state(card, next={"to": to, "args": args or {}, "n": state["count"] + 1, "effects": list(effects),
+        write_state(card, next={"to": to, "args": args or {}, "n": number, "effects": list(effects),
                                 "done": [], "tries": 0, "error": None})
         return finish(card)
 
@@ -766,10 +778,15 @@ def move(card, to, args=None, effects=(), wait=0):
 def finish(card):
     """Run the effects of the saved move that are not done yet, then store its state. False when one raised (tried again
     by the next call) or the move is past TRIES failed tries."""
+    from . import stopping
+
     with lock(card):
         pending = (stored(card) or {}).get("next")
         if pending is None:
             return True
+        stop_rid = (pending.get("args") or {}).get("stop_rid")
+        if stop_rid == stopping.rid_of(card) and stopping.public(card)["phase"] == "failed":
+            return False
         if pending["tries"] >= TRIES:
             return False
         if lost := pending.pop("inflight", None):
@@ -792,12 +809,17 @@ def finish(card):
                 pending["error"] = f"{name}: {error}"
                 if kind == "once":
                     pending["inflight"] = name  # it may have happened: at most once
+                if stop_rid == stopping.rid_of(card):
+                    stopping.phase(stop_rid, "failed", pending["error"])
                 write_state(card, next=pending)
                 if pending["tries"] >= TRIES:
                     problem(card, "failing", f"move {pending['n']} to {pending['to']} failed {pending['tries']} times, last "
                                              f"{pending['error']}; muster recover {card} tries it again", what="move")
                 return False
-        write_state(card, name=pending["to"], since=time.time(), count=pending["n"], next=None)
+        target = pending["to"]
+        if stop_rid == stopping.rid_of(card) and stopping.load(card).get("merged_pr"):
+            target = "merged"
+        write_state(card, name=target, since=time.time(), count=pending["n"], next=None)
         clear(card, "failing", what="move")
         if next((s["actor"] for s in STATES if s["name"] == pending["to"]), "") is None:  # a run's end: no gh call will mend its rows
             gh = {p.get("what") for p in record(card).get("problems") or [] if str(p.get("what")).startswith("gh ")}

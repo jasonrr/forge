@@ -2173,6 +2173,7 @@ def old_findings(text):
 def act(run, state):
     """Perform the human's saved decision. Safe to repeat: the request is closed first, so a crash after the decision
     was saved never leaves it answered for a later stop to adopt."""
+    stopping.check(run["card"])
     root = state["step"] == "root-cause"
     word = chosen(state)
     if word == "roll-back":  # choice_of gives it only to a run that looks into a failed release
@@ -2250,23 +2251,12 @@ def saved(card):
                    if (runs.run_dir(card) / f"{name}.md").is_file())
 
 
-# run state: stopped (muster/states.py); only the answer Stop reaches this, issue #386
+# run state: stopped (muster/states.py)
 def halt(run, state):
-    card = run["card"]
-    if run.get("deploy") and state["step"] == "debug":  # no root cause: the release asks Roll back or Leave it
-        from . import release  # lazy: release imports adhoc
+    from . import stopping
 
-        release.unfound(run["deploy"], "the debugger was stopped before it found one")
-    close_orchestrator(run, state)
-    pr = lands.stopped_says(run) or (f"The pull request stays a draft: {state['pr']}" if state["pr"] else
-                                     "No pull request was opened." + saved(card))
-    answered(run, state, "stopped", {
-        "status": "blocked", "patch": {"step": "stopped"},
-        "text": f"The pipeline was stopped by {_who(state)} at {where(state)}. {pr}"}, ["close_sessions", "set_blocked"])
-    if run.get("lands"):  # after the move: a copy left behind is cleanup's
-        from . import conflicts  # lazy: conflicts imports pipeline
-
-        conflicts.remove(run, state)
+    stopping.request(run["card"])
+    return stopping.advance(run["card"])
 
 
 def retry(run, state):

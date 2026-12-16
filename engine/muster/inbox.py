@@ -378,7 +378,14 @@ def end_run(card):
     """End a Sandboxed run for good: it moves to gone from any state (states.MOVES, "any" to "gone"), its sessions
     close, and its wait and its open requests end. None once the run is gone (also when it was gone already: nothing
     runs twice), else why it is not. `muster archive` and cleanup's Back up and remove (cleanup.answered) call it."""
-    from . import cleanup, launcher, pipeline, runs, states  # lazy: states imports status, which imports this module
+    from . import (  # lazy: states imports status, which imports this module
+        cleanup,
+        launcher,
+        pipeline,
+        runs,
+        states,
+        stopping,
+    )
 
     if not (runs.run_dir(card) / "run.json").is_file():  # before the lock: the lock would make the folder
         return f"{card}: no run record"
@@ -387,6 +394,8 @@ def end_run(card):
             end_asks(card)  # a kill came between the move and this
             return None
         with states.lock(card, 10):  # re-entrant: move takes it again
+            if stopping.pending(card):
+                return f"{card}: finish Stop before archiving the run"
             if pipeline.exists(card):  # the orchestrator's pane is no step's session: leave and halt close it the same way
                 pipeline.close_orchestrator(runs.load(card), pipeline.load(card))
             moved = states.move(card, "gone", {"status": "archived", "event": "archive"},

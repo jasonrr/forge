@@ -55,9 +55,6 @@ DIFFERS_TEST = {}  # (a, b) -> the name of that walk
 NOT_WALKED = {
     ("asking", "recorded"): "the answer Record it does not exist yet, issue #385",
     ("recorded", "gone"): "no run reaches recorded yet, issue #385",
-    ("launching", "stopped"): "no stop control exists yet, issue #386",
-    ("working", "stopped"): "no stop control exists yet, issue #386",
-    ("deciding-merge", "stopped"): "no stop control exists yet, issue #386",
     ("working", "gone"): "a conflict run only: the state check skips kinds C and D, issue #387",
 }
 
@@ -260,12 +257,61 @@ def test_asking_to_working(br):
     assert not any(s.get(k) for k in ("request", "why", "code", "decision"))
 
 
+def stop_walk(p, start):
+    from muster import stopping
+
+    card = p["card"]
+    assert state_of(card) == start
+    stopping.request(card)
+    assert stopping.advance(card)["shutdown"] == {"phase": "stopped", "error": None}
+    assert state_of(card) == "stopped"
+
+
+@walks("launching", "stopped")
+def test_launching_to_stopped(board, clone, srt, tmp_path, monkeypatch):
+    stop_walk(launch_plan(board, clone, srt, tmp_path, monkeypatch), "launching")
+
+
+@walks("working", "stopped")
+def test_role_working_to_stopped(clone, srt):
+    card = adhoc.launch_run(clone["path"], "fix/x", "Work", clone["brief"], role="coder", verify="pytest -q")["card"]
+    stop_walk({"card": card}, "working")
+    facts = states.facts(states.read(card))
+    assert facts["kind"] == "R" and facts["step"] == "none" and facts["ask"] == "no"
+    assert states.fits("stopped", facts)
+
+
+@walks("launch-failed", "stopped")
+def test_partial_launch_to_stopped(board, clone, srt):
+    board["world"].prompt = "lost"
+    with pytest.raises(core.LaunchError, match="launch failed at prompt"):
+        adhoc.launch_run(clone["path"], "fix/x", "Work", clone["brief"], role="coder", verify="pytest -q")
+    stop_walk({"card": board["made"][0]}, "launch-failed")
+
+
+@walks("deciding-merge", "stopped")
+def test_deciding_merge_to_stopped(br, monkeypatch):
+    from tests.test_pipeline_loop import draft_pr
+
+    with launcher.launch_lock(runs.run_dir(br["card"])):
+        states.write_state(br["card"], name="deciding-merge")
+        pipeline.save(br["card"], {**state(br), "step": "build", "pr": PR})
+    draft_pr(br, monkeypatch)
+    stop_walk(br, "deciding-merge")
+
+
 @walks("asking", "stopped")
-def test_asking_to_stopped(br):
+def test_asking_to_stopped(br, monkeypatch):
     stuck_run(br)
+    from tests.test_pipeline_loop import draft_pr
+
+    draft_pr(br, monkeypatch)
     panes = [r["pane"] for r in state(br)["sessions"]]
     answer(br, "Stop the pipeline")
     advance(br)
+    from muster import stopping
+
+    assert stopping.public(br["card"]) == {"phase": "stopped", "error": None}
     assert state_of(br["card"]) == "stopped" and state(br)["step"] == "stopped"
     assert set(panes) <= set(closed(br))
 
@@ -1202,9 +1248,18 @@ def skipped(ship):
 
 @pytest.fixture
 def stopped(br):
+    from muster import events
+
+    # Historical stopped runs remain eligible for the old cleanup and outside-merge walks.
     stuck_run(br)
-    answer(br, "Stop the pipeline")
-    advance(br)
+    card = br["card"]
+    with launcher.launch_lock(runs.run_dir(card)):
+        pipeline.close_sessions(run(br), state(br))
+        decisions.transition(state(br)["request"], ("open",), "done")
+        events.close_wait(card, "pipeline")
+        pipeline.save(card, {**state(br), "request": None, "step": "stopped"})
+        states.block(card, {"kind": "needs_input", "text": "Stopped"})
+        states.write_state(card, name="stopped")
     at(br["card"], "stopped")
     return br
 

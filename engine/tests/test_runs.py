@@ -394,6 +394,9 @@ def clone(board, tmp_path, monkeypatch):
     world.on_submit = lambda text: None
 
     def fake_run(argv, env=None, timeout=300):
+        if argv[:4] == ["ps", "-o", "lstart=", "-p"]:
+            if proof := world.dispatch(argv):
+                return proof
         if argv[:2] == ["git", "-C"] and argv[3:] == ["remote", "get-url", "origin"]:
             board["calls"].append(argv)
             return f"git@github.com:{board.get('origin', 'o/r')}.git\n"

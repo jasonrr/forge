@@ -1938,6 +1938,10 @@ def _send(req, boot):
 
 
 def _recover(req):
+    from . import stopping
+
+    if stopping.cancelled(req["run_card"]):
+        return
     rid, answer = req["id"], req.get("answer") or {}
     if req["kind"] == "build" and ("text" in answer or answer.get("action") == "send-back"):
         _feedback_from_build(req)

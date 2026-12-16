@@ -88,15 +88,107 @@ def request(card):
                                 shutdown={"phase": "requested", "error": None})
 
 
+def public(card):
+    req = load(card)
+    return req["shutdown"] if req is not None else None
+
+
+def phase(rid, name, error=None):
+    from . import decisions
+
+    return decisions.update(rid, shutdown={"phase": name, "error": error})
+
+
 def advance(card, retry=False):
-    """Acknowledge the durable intent while shutdown is pending."""
-    from . import decisions, launcher
+    """Settle the persisted Stop under the run lock, or acknowledge it if the launcher is busy."""
+    from . import decisions, launcher, states
 
     try:
         with decisions.run_lock(card):
-            return load(card)
+            req = load(card)
+            if not pending(card):
+                return req
+            rid = req["id"]
+            state = states.stored(card)
+            move = state.get("next")
+            ours = move and (move.get("args") or {}).get("stop_rid") == rid
+            if req["shutdown"]["phase"] == "failed":
+                if not retry:
+                    return req
+                if ours:
+                    states.write_state(card, next={**move, "tries": 0, "error": None})
+            decisions.transition(rid, ("answered",), "executing")
+            phase(rid, "stopping")
+            if not ours and (state["name"] == "stopped" or (
+                state["name"] == "merged" and load(card).get("merged_pr")
+            )):
+                done = True
+            elif ours:
+                done = states.finish(card)
+            else:
+                done = states.move(card, "stopped", {"stop_rid": rid}, (
+                    "stop_sessions", "stop_pr", "stop_requests", "end_reviews", "stop_step",
+                ))
+            if done:
+                outcome = "merged" if states.name_of(card) == "merged" else "stopped"
+                return decisions.transition(rid, ("executing",), "done",
+                                            shutdown={"phase": outcome, "error": None})[0]
+            move = (states.stored(card) or {}).get("next") or {}
+            return phase(rid, "failed", move.get("error") or "shutdown move refused")
     except launcher.LaunchFailure:
         return load(card)
+
+
+def session_identity(rec):
+    """Capture the adapter's current positive evidence of the session incarnation."""
+    from . import multiplexers
+
+    try:
+        return multiplexers.of(rec).session(rec)[1]
+    except (core.CommandError, OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def same_session(rec, identity):
+    """True for the saved incarnation, False for known absence/replacement, None for uncertainty."""
+    from . import multiplexers
+
+    try:
+        address = identity["pane"] if identity else rec["pane"]
+        present, current = multiplexers.of(rec).session({**rec, "pane": address}, recheck=True)
+    except (core.CommandError, OSError, ValueError, KeyError, TypeError):
+        return None
+    if present is False:
+        return False
+    if not current or not identity:
+        return None
+    if identity != current:
+        return False
+    return True if present is True else None
+
+
+def close_session(rec):
+    from . import multiplexers
+
+    if not rec.get("pane"):
+        return
+    identity = rec.get("identity")
+    same = same_session(rec, identity)
+    if same is True:
+        multiplexer = multiplexers.of(rec)
+        error = None
+        try:
+            multiplexer.close_tab(identity["pane"])
+        except (core.CommandError, OSError) as caught:
+            error = caught
+        same = same_session(rec, identity)
+        if same is not False and error:
+            raise error
+        if same is True:
+            raise RuntimeError(f"pane {rec['pane']}: session is still running")
+    if same is None:
+        raise RuntimeError("original session identity cannot be confirmed; inspect and close the original session, "
+                           "then Retry stop")
 
 
 def stop(args):
@@ -124,3 +216,85 @@ def stop(args):
         text += f" — {shutdown['error']}"
     print(json.dumps({"card": card, "stop": outcome, "text": text}))
     return int(outcome == "failed")
+
+
+def disarm_pr(card, run):
+    """Read the owned PR and remove every way GitHub could still merge it automatically."""
+    from . import decisions, pulls, release
+
+    launch = run.get("launch") or {}
+    branch, base = run.get("branch") or launch.get("branch"), run.get("base") or launch.get("base")
+    url = release.pr_of(card, run)
+    known_merged = run.get("state", {}).get("name") == "merged"
+    builds = {r["pr"] for r in decisions.for_run_card(card, "build")
+              if r.get("pr") and (r["status"] == "executing" or decisions.result_of(r) in ("queued", "merged"))}
+    if builds and (len(builds) != 1 or url and url not in builds):
+        raise RuntimeError("the saved pull requests disagree")
+    url = url or next(iter(builds), None)
+    if not branch:
+        if url or known_merged or run.get("worktree") and not run.get("deploy"):
+            raise RuntimeError("the run's pull request ownership cannot be confirmed without a branch")
+        decisions.update(rid_of(card), pr_state="none")
+        return None
+    env = decisions.human_gh_env()
+    found = pulls.of_branch(run["repo"], branch, env=env)
+    if url:
+        found = [pr for pr in found if pr["url"] == url]
+        if not found:
+            raise RuntimeError("the saved pull request was not found on the run's branch")
+    if not found:
+        if known_merged:
+            raise RuntimeError("the recorded merge could not be found on the run's branch")
+        decisions.update(rid_of(card), pr_state="none")
+        return None
+    if len(found) != 1:
+        raise RuntimeError("multiple pull requests were found on the run's branch")
+    pr = found[0]
+    owner, repo = run["repo"].split("/")
+    number = pr["number"]
+    url = f"https://github.com/{owner}/{repo}/pull/{number}"
+    if (pr["url"].lower() != url.lower() or pr["baseRefName"] != base or pr["headRefName"] != branch):
+        raise RuntimeError("the pull request's repository, branch or base does not match the run")
+
+    def graphql(query, *fields):
+        result = json.loads(core.run(["gh", "api", "graphql", "-f", f"query={query}", *fields], env=env))
+        if result.get("errors") or not isinstance(result.get("data"), dict):
+            raise RuntimeError("GitHub returned an incomplete pull request read")
+        return result["data"]
+
+    def read():
+        data = graphql("query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo)"
+                       "{pullRequest(number:$number){id state isDraft autoMergeRequest{enabledAt} mergeQueueEntry{id state}"
+                       " headRefName baseRefName headRefOid isCrossRepository}}}",
+                       "-f", f"owner={owner}", "-f", f"repo={repo}", "-F", f"number={number}")["repository"]["pullRequest"]
+        if (not data["id"] or data["headRefName"] != branch or data["baseRefName"] != base
+                or data["isCrossRepository"] or type(data["isDraft"]) is not bool):
+            raise RuntimeError("GitHub could not confirm ownership of the pull request")
+        return data
+
+    current = read()
+    if known_merged and current["state"] != "MERGED":
+        raise RuntimeError("GitHub did not confirm the previously recorded merge")
+    for field, action in (
+        ("mergeQueueEntry", lambda: graphql(
+            "mutation($id:ID!){dequeuePullRequest(input:{id:$id}){mergeQueueEntry{id}}}", "-f", f"id={current['id']}")),
+        ("autoMergeRequest", lambda: core.run(["gh", "pr", "merge", url, "--disable-auto"], env=env)),
+        ("isDraft", lambda: core.run(["gh", "pr", "ready", url, "--undo"], env=env)),
+    ):
+        if current["state"] != "OPEN" or bool(current[field]) == (field == "isDraft"):
+            continue
+        error = None
+        try:
+            action()
+        except (core.CommandError, RuntimeError) as caught:
+            error = caught
+        current = read()
+        if error and current["state"] == "OPEN" and bool(current[field]) != (field == "isDraft"):
+            raise error
+    if current["state"] == "MERGED":
+        return {**pr, "headRefOid": current["headRefOid"]}
+    if current["state"] == "CLOSED" or (current["state"] == "OPEN" and current["isDraft"]
+                                       and current["autoMergeRequest"] is None and current["mergeQueueEntry"] is None):
+        decisions.update(rid_of(card), pr_state=current["state"], pr_url=url)
+        return None
+    raise RuntimeError("GitHub did not confirm a draft pull request with auto merge off and no merge queue entry")

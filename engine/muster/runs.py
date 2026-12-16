@@ -171,6 +171,18 @@ def prompt_behind(card, path):
     return any(p.name > path.name and p.name.endswith("-prompt.json") for p in pending(card))
 
 
+def cancel_events(card):
+    """Drop queued events after obtaining the same lock their admitted delivery holds."""
+    with open(run_dir(card) / "lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("an admitted event is still being delivered; Retry stop after it settles") from None
+        for path in pending(card):
+            path.unlink()
+            log(f"{card} {path.name}: cancelled by Stop")
+
+
 def drain(card, wait=False):
     """Deliver every saved event of one run in order.
 
@@ -193,8 +205,12 @@ def drain(card, wait=False):
             return False  # the holder or the next flush delivers what is left
         run = load(card)
         for path in pending(card):
-            if stopping.pending(card):
-                return False
+            if stopping.cancelled(card):
+                if stopping.pending(card):
+                    return False
+                path.unlink()
+                log(f"{card} {path.name}: cancelled by Stop")
+                continue
             entry = read_entry(card, path)
             if entry is None:
                 continue

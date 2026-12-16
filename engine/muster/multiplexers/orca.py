@@ -239,6 +239,14 @@ def agent(target):
             "pane_id": pane_id, "workspace_id": workspace}
 
 
+def session(rec, *, recheck=False):
+    # A resumed conversation keeps its Orca session ID, and a booting process may not have reported yet.
+    # shortcut: require the recorded runtime location to be absent until Orca exposes process incarnation.
+    workspace, _, pane_key = parse(rec["pane"])
+    present = any(own(row) == pane_key or row.get("recordedPaneKey") == pane_key for row in terminals(workspace))
+    return (None if present else False), None
+
+
 def start_agent(name, kind, pane_id, argv, env, clean=False):
     """Type `export <env>; <argv>` into the pane's shell, or `env -i … <argv>` when clean (multiplexers.clean_env),
     then wait until the agent is ready or shows a dialog (herdr's start contract)."""
