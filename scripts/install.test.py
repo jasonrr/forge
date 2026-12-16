@@ -2701,6 +2701,43 @@ def compatibility_rows(u, m, check=False):
     return ok, "\n".join(rows)
 
 
+@contextlib.contextmanager
+def scratch_path(home, path):
+    cwd = Path.cwd()
+    try:
+        os.chdir(home)
+        with patch.dict(os.environ, {"HOME": str(home), "PATH": path}, clear=True):
+            yield
+    finally:
+        os.chdir(cwd)
+
+
+@test
+def update_native_runs_the_discovered_relative_harness_from_neutral_cwd():
+    u = load_updater()
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp).resolve()
+        bindir = home / "bin"
+        bindir.mkdir()
+        pi = home / "scratch-pi"
+        pi.write_text("#!/bin/sh\ncase \"$PWD:$*\" in\n"
+                      "  '/:--version') echo 'pi 0.1.0';;\n"
+                      "  '/:list --no-approve') printf 'User packages:\\n  git:github.com/jasonrr/forge\\n';;\n"
+                      "  *) exit 19;;\nesac\n")
+        pi.chmod(0o755)
+        (bindir / "pi").symlink_to(pi)
+        save_json(home / ".pi/agent/settings.json", {"packages": ["git:github.com/jasonrr/forge"]})
+        m = u.Machine.__new__(u.Machine)
+        m.home = home
+        m.exists = lambda _: False
+        rows = []
+        with scratch_path(home, "bin"):
+            compatible, versions = compatibility_rows(u, m, check=True)
+            plugins_ok = u.plugins(m, {}, True, rows.append)
+        assert compatible and "observed: pi CLI (0.1.0)" in versions, (versions, rows)
+        assert plugins_ok and any("configured Forge package has no checkout" in row for row in rows), rows
+
+
 @test
 def update_native_floors_preserve_the_herdr_install_manager():
     u = load_updater()
@@ -2909,7 +2946,7 @@ def update_relay_refuses_unverified_ownership_per_adapter():
                 shadow.touch()
                 m.active[cmd] = str(shadow)
             elif case == "missing":
-                del m.active[cmd]
+                Path(m.active.pop(cmd)).unlink()
             elif case == "externally-linked":
                 pkg.rename(foreign / pkg.name)
                 pkg.symlink_to(foreign / pkg.name)
@@ -2934,6 +2971,126 @@ def update_relay_refuses_unverified_ownership_per_adapter():
             ok, rows = relay_rows(u, m)
             assert not ok and ("manual:" in rows or "unknown:" in rows), (case, rows)
             assert npm_installs(m) == ([] if case in ("wrong-prefix", "bin-dir-link") else ["pi-acp@0.0.36"]), (case, rows)
+
+
+@test
+def update_relay_accepts_a_relative_path_to_the_active_npm_link():
+    u = load_updater()
+    with relay_scratch() as m:
+        m.package("pi-acp", "0.0.36")
+        m.which = lambda name: m.npm if name == "npm" else shutil.which(name)
+        with scratch_path(m.prefix, "bin"):
+            ok, rows = relay_rows(u, m, check=True)
+        assert ok and "current: relay adapter pi-acp" in rows and not npm_installs(m), rows
+
+
+@test
+def update_relay_finds_bootstrap_links_without_overriding_path_shadows():
+    u = load_updater()
+    with relay_scratch() as m:
+        m.package("pi-acp", "0.0.36")
+        m.package("codex-acp", "2.15.0")
+        m.package("claude-agent-acp", "0.117.1")
+        foreign = m.home / "foreign"
+        foreign.mkdir()
+        for command in ("codex-acp", "claude-agent-acp"):
+            outsider = foreign / command
+            outsider.write_text("#!/bin/sh\nexit 19\n")
+            outsider.chmod(0o755)
+        foreign_link = m.bin / "claude-agent-acp"
+        foreign_link.unlink()
+        foreign_link.symlink_to(foreign / foreign_link.name)
+
+        # Real env shebang lookup, with a test-only Node stand-in confined to the local bin.
+        node = m.bin / "node"
+        node.write_text('#!/bin/sh\nexec /bin/sh "$@"\n')
+        node.chmod(0o755)
+        npm = m.bindir / "npm"
+        prefix = shlex.quote(str(m.prefix))
+        inventory = shlex.quote(json.dumps({"path": str(m.lib), "dependencies": m.dependencies}))
+        npm.write_text("#!/usr/bin/env node\ncase \"$1\" in\n"
+                       f"  prefix) printf '%s\\n' {prefix};;\n"
+                       f"  ls) printf '%s\\n' {inventory};;\n"
+                       "  *) exit 19;;\nesac\n")
+        npm.chmod(0o755)
+        (m.bin / "npm").symlink_to(npm)
+        # Only codex-acp shadows the bootstrap bin through PATH.
+        shadow = m.home / "shadow"
+        shadow.mkdir()
+        (shadow / "codex-acp").symlink_to(foreign / "codex-acp")
+        native = u.Machine.__new__(u.Machine)
+        native.home, native.root, native.bin = m.home, m.root, m.bin
+        with scratch_path(m.home, str(shadow)):
+            ok, rows = relay_rows(u, native)
+        assert not ok and "current: relay adapter pi-acp" in rows, rows
+        assert "manual: relay adapter codex-acp" in rows and "manual: relay adapter claude-agent-acp" in rows, rows
+        assert foreign_link.readlink() == foreign / foreign_link.name
+
+
+@test
+def update_relay_checks_fresh_ownership_and_version_immediately_before_install():
+    u = load_updater()
+    for case in ("external-link", "changed-version", "changed-active-path"):
+        with relay_scratch() as m:
+            pkg = m.package("pi-acp", "0.0.35")
+            original = m.run
+            prefix_reads = 0
+
+            def run(argv, timeout=120, cwd=None):
+                nonlocal prefix_reads
+                reply = original(argv, timeout, cwd)
+                if argv[1:3] == ["prefix", "-g"]:
+                    prefix_reads += 1
+                    if prefix_reads == 2:
+                        if case == "external-link":
+                            outsider = m.home / "external-pi-acp"
+                            outsider.write_text("foreign")
+                            active = m.bindir / "pi-acp"
+                            active.unlink()
+                            active.symlink_to(outsider)
+                        elif case == "changed-version":
+                            m.dependencies["pi-acp"]["version"] = "0.0.34"
+                            manifest = pkg / "package.json"
+                            save_json(manifest, {**json.loads(manifest.read_text()), "version": "0.0.34"})
+                        else:
+                            m.active["pi-acp"] = str(m.bindir / "pi-acp")
+                return reply
+
+            m.run = run
+            ok, rows = relay_rows(u, m)
+            assert not ok and "updated:" not in rows and not npm_installs(m), (case, rows)
+
+
+@test
+def update_relay_rechecks_later_adapters_after_each_install_result():
+    u = load_updater()
+    for first_status in (0, 1):
+        with relay_scratch() as m:
+            m.package("claude-agent-acp", "0.115.0")
+            m.package("pi-acp", "0.0.35")
+            if first_status:
+                m.results[RELAY_PACKAGES["claude-agent-acp"]] = (first_status, None)
+            original = m.run
+            prefix_reads = 0
+            replace_at = 3 if first_status else 4
+
+            def run(argv, timeout=120, cwd=None):
+                nonlocal prefix_reads
+                reply = original(argv, timeout, cwd)
+                if argv[1:3] == ["prefix", "-g"]:
+                    prefix_reads += 1
+                    if prefix_reads == replace_at:
+                        outsider = m.home / "external"
+                        outsider.write_text("foreign")
+                        active = m.bindir / "pi-acp"
+                        active.unlink()
+                        active.symlink_to(outsider)
+                return reply
+
+            m.run = run
+            ok, rows = relay_rows(u, m)
+            assert not ok and "manual: relay adapter pi-acp" in rows, (first_status, rows)
+            assert npm_installs(m) == ["@agentclientprotocol/claude-agent-acp@0.117.1"], (first_status, rows)
 
 
 @test

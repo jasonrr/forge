@@ -6,6 +6,7 @@ import json
 import os
 import plistlib
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -66,22 +67,34 @@ class Machine(InstallMachine):
         self.arch = "arm64" if arm or self.run(["sysctl", "-n", "hw.optional.arm64"])[1].strip() == "1" else "x64"
         self.root = Path(__file__).resolve().parents[1]
 
+    def which(self, name):
+        executable = super().which(name)
+        return str(Path(executable).absolute()) if executable else None
+
     def run(self, argv, timeout=120, cwd=None):
         env = None
+        command = os.path.basename(argv[0])
         if argv[0] == "git":
             env = git_environment(isolated=(
                 argv[1:3] in (["ls-remote", "--refs"], ["init", "--bare"])
                 or (argv[1:2] == ["fetch"] and "--no-write-fetch-head" in argv)))
-        elif tuple(argv[1:]) in NATIVE_GIT_ACTIONS.get(os.path.basename(argv[0]), ()):
+        elif tuple(argv[1:]) in NATIVE_GIT_ACTIONS.get(command, ()):
             # Keep the native user profile, but never let its Git child select a
             # different repository, URL rewrite, transport, or global/system config.
             env = git_environment(isolated=True)
             env.update(GIT_ALLOW_PROTOCOL="https", GIT_CONFIG_COUNT="1",
                        GIT_CONFIG_KEY_0="http.followRedirects", GIT_CONFIG_VALUE_0="false",
                        GH_HOST="github.com")
-        elif len(argv) > 1 and argv[1] == "pip" and os.path.basename(argv[0]) == "uv":
+        elif len(argv) > 1 and argv[1] == "pip" and command == "uv":
             # Tool discovery uses the user's namespace; pip must use the proved interpreter instead.
             env = {key: value for key, value in os.environ.items() if key not in UV_PIP_SELECTORS}
+        if command == "npm":
+            # npm uses an env shebang. Preserve PATH's meaning at neutral cwd, and
+            # let bootstrap npm find its sibling Node when the user bin is off PATH.
+            paths = [str(Path(path).absolute()) for path in os.environ.get("PATH", os.defpath).split(os.pathsep)]
+            if argv[0] == str(self.bin / "npm") and str(self.bin) not in paths:
+                paths.append(str(self.bin))
+            env = dict(os.environ, PATH=os.pathsep.join(paths))
         try:
             result = subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -674,14 +687,14 @@ class PluginProblem(Exception):
 
 
 class Harness:
-    def __init__(self, m, tool, label, out, ancestry):
-        self.m, self.tool, self.label, self.out, self.ancestry = m, tool, label, out, ancestry
+    def __init__(self, m, executable, label, out, ancestry):
+        self.m, self.executable, self.label, self.out, self.ancestry = m, executable, label, out, ancestry
 
     def report(self, state, detail=None):
         self.out(f"{state}: {self.label}" + (f" ({detail})" if detail else ""))
 
     def run(self, *args, write=False, help_text=""):
-        status, text = self.m.run([self.tool, *args], timeout=300 if write else 60, cwd=Path("/"))
+        status, text = self.m.run([self.executable, *args], timeout=300 if write else 60, cwd=Path("/"))
         if status:
             raise PluginProblem("failed" if write else "unknown",
                                 f"{' '.join(args)} exited {status}{help_text}")
@@ -1351,8 +1364,9 @@ def plugins(m, refs, check, out):
     with contextlib.ExitStack() as cleanup:
         ancestry = ReplacementAncestry(m, check, cleanup)
         for tool, label in AGENTS:
-            p = Harness(m, tool, label, out, ancestry)
-            if not m.which(tool):
+            executable = m.which(tool)
+            p = Harness(m, executable, label, out, ancestry)
+            if not executable:
                 p.report("not installed", f"{tool} command not on PATH")
                 continue
             try:
@@ -1520,8 +1534,15 @@ class RelayEntry(NamedTuple):
     active: Path
 
 
+def relay_command(m, command):
+    if active := m.which(command):
+        return active
+    local = m.bin / command
+    return local if has_path(local) else None
+
+
 def installed_relay(m, prefix, packages, package, command):
-    active = m.which(command)
+    active = relay_command(m, command)
     lib = prefix / "lib"
     modules = lib / "node_modules"
     directory = modules / package
@@ -1552,7 +1573,7 @@ def installed_relay(m, prefix, packages, package, command):
     target = resolved(native_bin)
     if (resolved(directory) != directory or resolved(native_bin.parent) != native_bin.parent
             or target is None or not target.is_relative_to(directory) or not target.is_file()
-            or resolved(active) != target):
+            or not os.access(target, os.X_OK) or resolved(active_name) != target):
         raise PluginProblem("manual", "command or package points outside the verified npm installation")
     manifest = directory / "package.json"
     info = json_file(manifest) if resolved(manifest) == manifest else None
@@ -1585,6 +1606,9 @@ def update_relay(m, npm, prefix, cache, packages, pin, check, out):
 
     if npm_prefix(m, npm, cache) != prefix:
         raise PluginProblem("unknown", "global npm prefix changed before install")
+    inventory = npm_inventory(m, npm, prefix, cache)
+    if installed_relay(m, prefix, inventory, package, command) != before:
+        raise PluginProblem("manual", "installed npm version or active command changed before install")
     status, _ = m.run([npm, "install", "-g", "--prefix", str(prefix), f"{package}@{pinned}",
                        "--ignore-scripts", "--no-force", *NPM_READ_OPTIONS],
                       timeout=300, cwd=LOCAL_CWD)
@@ -1614,11 +1638,11 @@ def relay_packages(m, check, result, out):
         out(f"unknown: relay adapters ({problem})")
         return False
 
-    npm = m.which("npm")
+    npm = m.which("npm") or shutil.which(str(m.bin / "npm"))
     if not npm:
         ok = True
         for _, _, command in pins.values():
-            if m.which(command):
+            if relay_command(m, command):
                 out(f"manual: relay adapter {command} (npm unavailable; use the original manager)")
                 ok = False
             else:
