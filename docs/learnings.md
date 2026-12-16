@@ -1260,3 +1260,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: placing a Stop check before merge readback interrupts recovery → read GitHub before deciding whether cancellation permits another action.
 - muster: a Stop can persist while an admitted completion holds the run lock → settle that accepted Stop even when the completed move would now make a new Stop ineligible.
 - muster: the decision that a pane is empty cannot come from agent display status alone → a booting process can lack status while it owns the foreground.
+- Home: an additive field changes both the engine fixture shape and Home's exact key check → update both contracts while keeping old engine output readable.
