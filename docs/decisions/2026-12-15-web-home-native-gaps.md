@@ -51,3 +51,6 @@ When this is merged and Jason has used it, #634, #635 and #636 are closed by it.
 ## Open questions
 
 - Does the terminal browser pane in Herdr show the page title? The trial answers it. If it does not, the count shows only in a browser tab and on the phone.
+
+## Deviations
+- T1 commit 574fcad8 — deviation: live.test.js "click on #newdata" test needed one more tick and a fetch count of 2, since changed now always fetches — not fixed: none
