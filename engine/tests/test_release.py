@@ -4139,3 +4139,92 @@ def test_branch_move_rechecks_hold_after_ci_read(shipped, monkeypatch):
     release.releases()
     assert not patches(shipped)
     assert release.load("o/r")["moving"] is None
+
+
+@pytest.mark.parametrize("passes_check", [False, True])
+def test_successful_deploy_waits_to_settle_held_older_change(shipped, monkeypatch, passes_check):
+    previous = {"card": "t_a", "state": "not-live", "merged_at": "2026-12-16", "sha": "c6"}
+    newest = {"card": "t_b", "state": "deploying", "merged_at": "2026-12-17", "sha": "c7"}
+    rec = release.load("o/r")
+    rec.update(branch="production", base="main", changes=[previous, newest],
+               deploy={"state": "checking", "cards": ["t_b"], "commits": ["c7"], "sha": "c7", "rollback": False})
+    release.save(rec)
+    if passes_check:
+        monkeypatch.setitem(config.settings, "live_check", ["o/r=true"])
+        monkeypatch.setattr(core, "run", lambda argv, **kw: "")
+    states.problem("t_a", "differs", "Confirmed after the newer deploy started")
+    release.deploys()
+    held = release.load("o/r")
+    assert held["deploy"]["state"] == "checking"
+    assert held["changes"] == [previous, newest]
+
+    states.clear("t_a", "differs")
+    release.deploys()
+    settled = release.load("o/r")
+    expected = "live" if passes_check else "released"
+    assert settled["deploy"]["state"] == expected
+    assert [change["state"] for change in settled["changes"]] == [expected, expected]
+
+
+@pytest.mark.parametrize("unfound", [False, True])
+def test_hold_during_failed_deploy_log_read_defers_investigation(deploying, not_live, monkeypatch, unfound):
+    not_live()
+    if unfound:
+        release.unfound(RUN_DEPLOY, "the debugger found no cause")
+    real = release.read_log
+
+    def read_log(repo, rec):
+        result = real(repo, rec)
+        states.problem("t_7", "differs", "Confirmed while reading the failed deploy log")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(release, "read_log", read_log)
+        release.rollbacks()
+    assert states.held("t_7")
+    assert not deploying.launches and not opened()
+    assert not deploy().get("bug") and not deploy().get("request")
+
+    states.clear("t_7", "differs")
+    release.rollbacks()
+    if unfound:
+        assert deploy()["request"] == opened()[0]["id"]
+    else:
+        assert deploy()["bug"] == "t_bug" and len(deploying.launches) == 1
+
+
+@pytest.mark.parametrize("checkpoint", ["fetch", "push", "pr-view", "merge-compare"])
+def test_hold_during_rollback_read_defers_next_write(deploying, not_live, monkeypatch, checkpoint):
+    merging = checkpoint in ("pr-view", "merge-compare")
+    if merging:
+        reverting(deploying, not_live)
+    else:
+        not_live()
+        assert release.roll_back(RUN_DEPLOY)
+    real = core.run
+
+    def command(argv, **kw):
+        result = real(argv, **kw)
+        if ((checkpoint in ("fetch", "push") and argv[0] == "git" and checkpoint in argv)
+                or checkpoint == "pr-view" and argv[:4] == ["gh", "pr", "view", REVERT_URL]
+                or checkpoint == "merge-compare" and argv[:3] == ["gh", "api", "repos/o/r/compare/production...main"]):
+            states.problem("t_7", "differs", f"Confirmed during rollback {checkpoint}")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "run", command)
+        release.rollbacks()
+    assert states.held("t_7")
+    if merging:
+        assert len(merge_calls(deploying)) == 0
+    else:
+        assert not [argv for argv in gh_calls(deploying) if argv[:3] == ["gh", "pr", "create"]]
+        pushes = [args for _, args, _ in git_calls(deploying) if args[0] == "push"]
+        assert len(pushes) == (1 if checkpoint == "push" else 0)
+
+    states.clear("t_7", "differs")
+    release.rollbacks()
+    if merging:
+        assert len(merge_calls(deploying)) == 1
+    else:
+        assert deploy()["revert"]["step"] == "pr"

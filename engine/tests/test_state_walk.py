@@ -1547,7 +1547,11 @@ def test_not_live_to_gone_after_fallback_leave_it(not_live, monkeypatch):
     rid = rec["deploy"].pop("request")
     release.save(rec)  # a crash after writing the question, before saving its id
     assert kept(sweep) == {"not-live"}
-    assert answer(not_live, release.LEAVE) == rid
+    request = decisions.load(rid)
+    label = request["choices"][0][-1]
+    assert label == release.LEAVE
+    _, accepted = decisions.transition(rid, ("open",), "answered", answer={request["questions"][0]["text"]: label})
+    assert accepted
     release.rollbacks()
     release.rollbacks()
     assert decisions.load(rid)["outcome"] == "Left as it is"

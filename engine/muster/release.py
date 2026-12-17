@@ -1544,8 +1544,7 @@ def check(repo, rec):
     CHECK_TRIES failed tries spanning RUN_GRACE from the first, so one failure on waking (the network not up yet) is
     tried again; with no deploy run seen to pass it keeps trying until DEPLOY_WAIT, since the deploy may still run."""
     if not config.repo_value("live_check", repo):
-        with lock_carriers(rec["deploy"]["cards"]):
-            settle(repo, rec, "released")
+        settle(repo, rec, "released")
         return
     d, command = rec["deploy"], config.repo_value("live_check", repo)
     folder = config.data_dir() / "release" / "check"  # empty, and outside every checkout: a merged change cannot reach it
@@ -1571,8 +1570,7 @@ def check(repo, rec):
                 failed(repo, rec, f"the live check did not pass within {DEPLOY_WAIT // 60} minutes" if late and not d["run"]
                        else "the live check failed after the deploy passed", None)
             return
-    with lock_carriers(d["cards"]):
-        settle(repo, rec, "live")
+    settle(repo, rec, "live")
 
 
 def cards_of(rec):
@@ -1590,26 +1588,29 @@ def settle(repo, rec, state):
         return
     d, now = rec["deploy"], time.time()
     cards, newest = cards_of(rec)
-    undone = held_reverts(repo, rec)
-    if deploy_held(rec):
+    older = [c for c in rec["changes"] if newest and not d["rollback"] and c not in cards
+             and c["state"] in ("not-live", "deploying") and (c["merged_at"] or "") <= (newest["merged_at"] or "")]
+    affected = [*d["cards"], *(c["card"] for c in older)]
+    if any(states.held(card) for card in affected):
         return
-    for c in cards:
-        if d["rollback"]:
-            c["state"] = "rolled-back"
-        elif state == "live":
-            c.update(state="live", live_at=now)
-        else:
-            c["state"] = "released"
-    if newest and not d["rollback"]:
-        for c in rec["changes"]:
-            if c not in cards and not states.held(c["card"]) and c["state"] in ("not-live", "deploying") and (
-                    c["merged_at"] or "") <= (newest["merged_at"] or ""):
-                c.update({"state": "rolled-back"} if c["sha"] in undone
-                         else {"state": "live", "live_at": now} if state == "live" else {"state": "released"})
-    if state == "live":
-        rec["live"] = installed(d)
-    d["state"] = state
-    save(rec)
+    undone = held_reverts(repo, rec)
+    with lock_carriers(affected):
+        if any(states.held(card) for card in affected):
+            return
+        for c in cards:
+            if d["rollback"]:
+                c["state"] = "rolled-back"
+            elif state == "live":
+                c.update(state="live", live_at=now)
+            else:
+                c["state"] = "released"
+        for c in older:
+            c.update({"state": "rolled-back"} if c["sha"] in undone
+                     else {"state": "live", "live_at": now} if state == "live" else {"state": "released"})
+        if state == "live":
+            rec["live"] = installed(d)
+        d["state"] = state
+        save(rec)
 
 
 def held_reverts(repo, rec):
@@ -1777,37 +1778,42 @@ def investigate(repo, rec):
     sha, branch = d["sha"], f"fix/not-live-{d['sha'][:7]}"
     _, newest = cards_of(rec)
     asked = found(newest["card"], "not-live", sha) if newest else None
-    if asked or d.get("unfound"):  # a fallback a crash left unsaved (its run may be dead), or no cause was found
-        d["request"] = (asked or ask_failed(repo, rec, d["unfound"], read_log(repo, d), looked=True))["id"]
+    unfound = d.get("unfound")
+    debugger = None
+    if not asked and not unfound:
+        debugger = next(((card, run) for card, run, _ in status.records() if run["repo"].lower() == repo.lower()
+                         and run["launch"].get("branch") == branch), None)
+    stopped_debugger = debugger and (not debugger[1].get("launched") or (debugger[1].get("state") or {}).get("name")
+                                    in ("launch-failed", "stopped", "gone"))
+    if stopped_debugger:
+        unfound = "The debugger could not start or stopped before finding a cause."
+    log = read_log(repo, d) if not asked and (not debugger or unfound) else ""
+    with lock_carriers(d["cards"]):
+        if deploy_held(rec):
+            return
+        if asked or unfound:
+            if stopped_debugger:
+                d["unfound"] = unfound
+            d["request"] = (asked or ask_failed(repo, rec, unfound, log, looked=True))["id"]
+        elif debugger:
+            d["bug"] = debugger[0]
+        else:
+            where = deployed_to(rec)
+            what = d.get("why") or "it is not live"
+            report = (f"A release is not live.\n\n{repo} was released to its deploy branch {where} at commit {sha}. "
+                      f"{what[:1].upper() + what[1:]}. It carried these commits, oldest first: "
+                      f"{', '.join(c[:7] for c in d['commits'])}. Find the root cause in this repository: its code, its "
+                      "deploy workflow and its configuration. You cannot reach the network or the deploy. Reason from the code "
+                      "and from the data below. Write repro.sh to show the failure as far as it can be shown here.\n\n"
+                      + quoted_failure(log, d["output"]))
+            try:
+                run = adhoc.launch_run(config.repos()[repo][0], branch, f"Not live: {repo} {sha[:7]}", None, bug=report,
+                                       deploy=aimed(repo, rec))
+            except runs.ERRORS as error:
+                d["request"] = ask_failed(repo, rec, adhoc.said(error), log)["id"]
+            else:
+                d["bug"] = run["card"]
         save(rec)
-        return
-    held = next(((card, run) for card, run, _ in status.records() if run["repo"].lower() == repo.lower()
-                 and run["launch"].get("branch") == branch), None)
-    if held and (not held[1].get("launched") or (held[1].get("state") or {}).get("name") in ("launch-failed", "stopped", "gone")):
-        d["unfound"] = "The debugger could not start or stopped before finding a cause."
-        d["request"] = ask_failed(repo, rec, d["unfound"], read_log(repo, d), looked=True)["id"]
-        save(rec)
-        return
-    if held:
-        d["bug"] = held[0]
-        save(rec)
-        return
-    log, where = read_log(repo, d), deployed_to(rec)
-    what = d.get("why") or "it is not live"
-    report = (f"A release is not live.\n\n{repo} was released to its deploy branch {where} at commit {sha}. "
-              f"{what[:1].upper() + what[1:]}. It carried these commits, oldest first: "
-              f"{', '.join(c[:7] for c in d['commits'])}. Find the root cause in this repository: its code, its "
-              "deploy workflow and its configuration. You cannot reach the network or the deploy. Reason from the code "
-              "and from the data below. Write repro.sh to show the failure as far as it can be shown here.\n\n"
-              + quoted_failure(log, d["output"]))
-    try:
-        run = adhoc.launch_run(config.repos()[repo][0], branch, f"Not live: {repo} {sha[:7]}", None, bug=report,
-                               deploy=aimed(repo, rec))
-    except runs.ERRORS as error:
-        d["request"] = ask_failed(repo, rec, adhoc.said(error), log)["id"]
-    else:
-        d["bug"] = run["card"]
-    save(rec)
 
 
 def ask_failed(repo, rec, why, log, looked=False):
@@ -1959,6 +1965,8 @@ def busy(rec):
 
 def stuck(repo, rec, why):
     """The roll back stopped and code does no more: one save."""
+    if deploy_held(rec):
+        return
     d = rec["deploy"]
     d["revert"] = {**(d.get("revert") or {}), "why": why}
     d["state"] = "stuck"
@@ -1990,12 +1998,16 @@ def revert_pr(repo, rec):
     sha, base, revert = d["sha"], rec["base"], d["revert"]
     branch, reverted = f"fix/revert-{sha[:7]}", list(reversed(d["commits"]))
     prs = pulls.of_branch(repo, branch, env=publish.bot_env())
+    if deploy_held(rec):
+        return
     url = next((pr["url"] for pr in prs if pr["state"] in ("OPEN", "MERGED") and ours(pr, rec)), None)
     if url is None:
         clone = config.repos()[repo][0]
         ref = f"refs/heads/{branch}"
         pushed = core.run(git_in(clone, *publish.HELPER, "ls-remote", "origin", ref),
                           env=publish.bot_env()).split()[:1] if revert.get("head") else []
+        if deploy_held(rec):
+            return
         if pushed != [revert.get("head")]:
             if pushed:
                 raise core.LaunchError(f"{branch} holds commits this roll back did not make")
@@ -2004,9 +2016,13 @@ def revert_pr(repo, rec):
         text = (f"This reverts the release of {sha} to {deployed_to(rec)}, made "
                 f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(d['moved_at']))}. It is not live: {why}.\n\n"
                 "The reverted commits, newest first:\n" + "\n".join(f"- {c}" for c in reverted))
+        if deploy_held(rec):
+            return
         url = core.run(["gh", "pr", "create", "-R", repo, "--head", branch, "--base", base, "--title",
                         f"Revert the release of {sha[:7]} ({len(reverted)} change{'s' * (len(reverted) != 1)})",
                         "--body", text], env=publish.bot_env()).strip().splitlines()[-1]
+    if deploy_held(rec):
+        return
     revert.update(step="pr", branch=branch, pr=url)
     save(rec)
 
@@ -2025,8 +2041,13 @@ def push_revert(clone, rec, branch, reverted):
         email = core.run(["git", "-C", str(clone), "config", "user.email"]).strip()
         core.run(git_in(folder, "-c", f"user.name={name}", "-c", f"user.email={email}", "revert", "-m", "1", "--no-edit",
                         *reverted), env=publish.repo_only_env())
-        revert["head"] = core.run(git_in(folder, "rev-parse", "HEAD"), env=publish.repo_only_env()).strip()
+        head = core.run(git_in(folder, "rev-parse", "HEAD"), env=publish.repo_only_env()).strip()
+        if deploy_held(rec):
+            return
+        revert["head"] = head
         save(rec)
+        if deploy_held(rec):
+            return
         core.run(git_in(folder, *publish.HELPER, "push", "origin", f"HEAD:refs/heads/{branch}"), env=publish.bot_env())
     finally:
         if folder.exists():
@@ -2045,6 +2066,8 @@ def revert_merge(repo, rec):
                             "isCrossRepository,baseRefName", decisions.human_gh_env())
     except core.CommandError as error:
         unread(repo, rec, error)
+        return
+    if deploy_held(rec):
         return
     if revert.pop("unread", None):
         save(rec)
@@ -2069,6 +2092,8 @@ def revert_merge(repo, rec):
     word, why = checks(pr)
     if word == "green":
         held_back = rec["branch"] != rec["base"] and also(repo, rec, rec["base"])
+        if deploy_held(rec):
+            return
         if held_back:  # checked before the merge: the base is not reverted when the deploy branch cannot follow
             stuck(repo, rec, f"The roll back was not merged: {held_back}")
             return
@@ -2103,6 +2128,8 @@ def unread(repo, rec, error, what="The roll back's pull request"):
     """`what` of the revert could not be read: tried again each pass. Before DEPLOY_WAIT the error reaches the
     pass. After it, the roll back stops only once CHECK_TRIES reads in a row spanning RUN_GRACE failed, as the live
     check does, so one failed read on waking never stops a revert GitHub already merged."""
+    if deploy_held(rec):
+        return
     revert, now = rec["deploy"]["revert"], time.time()
     if now - revert["at"] <= DEPLOY_WAIT:
         raise error
@@ -2132,6 +2159,8 @@ def revert_release(repo, rec):
     if rec["branch"] != rec["base"]:
         # advance moves to a commit of the base: one past the revert's parent would release what nobody approved
         held_back = also(repo, rec, sha)
+        if deploy_held(rec):
+            return
         if held_back:
             stuck(repo, rec, f"The roll back was merged and not released: {held_back}")
             return
@@ -2153,6 +2182,8 @@ def revert_release(repo, rec):
         except Refused as why:
             stuck(repo, rec, f"The roll back was merged and not released: {why}")
             return
+    if deploy_held(rec):
+        return
     rec["reverted"] = rec.get("reverted", []) + [c for c in d["commits"] if c not in rec.get("reverted", [])]
     begin_deploy(repo, rec, sha, [sha], cards=list(d["cards"]), rollback=True, tip=tip)
 
@@ -2165,16 +2196,19 @@ def reason(error):
 
 def revert_step(repo, rec):
     """The one revert step a failed deploy's roll back is at."""
-    step = rec["deploy"]["revert"]["step"]
-    if step == "start":
-        try:
-            revert_pr(repo, rec)
-        except (core.CommandError, core.LaunchError) as error:
-            stuck(repo, rec, f"The roll back could not be made by code: {reason(error)}")
-    elif step == "pr":
-        revert_merge(repo, rec)
-    else:
-        revert_release(repo, rec)
+    with lock_carriers(rec["deploy"]["cards"]):
+        if deploy_held(rec):
+            return
+        step = rec["deploy"]["revert"]["step"]
+        if step == "start":
+            try:
+                revert_pr(repo, rec)
+            except (core.CommandError, core.LaunchError) as error:
+                stuck(repo, rec, f"The roll back could not be made by code: {reason(error)}")
+        elif step == "pr":
+            revert_merge(repo, rec)
+        else:
+            revert_release(repo, rec)
 
 
 def rollbacks():
