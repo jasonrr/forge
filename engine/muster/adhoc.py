@@ -205,10 +205,9 @@ def stalled(run, directory, entry, why):
 def deliver(run, entry):
     """One saved event's moves. Nothing reads what it returns. Safe to repeat: every move reads state first."""
     card, event, directory = run["card"], entry["event"], runs.run_dir(run["card"])
-    # run state: asking
-    # (muster/states.py); after the pull request ended nothing asks the human and the run still reads asking, issue #397
     if event == "ended":  # before the gone check: a gone run's wait closes too
-        events.close_wait(run["card"], event)
+        events.moved(card, ("asking", "revising"), "finished", {"event": event},
+                     ["close_wait", "end_revision"])
         if states.standing(card) == "ended":  # the human is asked anew about a reopened pull request's stopped revision
             (directory / "idle.json").unlink(missing_ok=True)
         return None

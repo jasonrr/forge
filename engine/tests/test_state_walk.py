@@ -913,6 +913,26 @@ def asking_revision_run(ship, tmp_path, monkeypatch):
     return ship
 
 
+@walks("asking", "finished")
+@pytest.mark.parametrize("merged", [False, True])
+def test_ended_pull_request_clears_a_blocked_revision(asking_revision_run, merged):
+    from tests.test_github_walk import hand_merge, later
+
+    p = asking_revision_run
+    if merged:
+        hand_merge(p["gh"])
+    else:
+        p["gh"].prs[PR].update(state="CLOSED", closedAt=later())
+    runs.flush()
+    assert decisions.wait(p["card"]) is None
+    assert states.facts(states.read(p["card"]))["ask"] == "no"
+    assert state_of(p["card"]) == "finished"
+    assert adhoc.blocked_questions(p["card"], *decisions.PENDING) == []
+    adhoc.deliver(run(p), {"event": "ended"})  # replay has no second question or move
+    runs.flush()
+    assert state_of(p["card"]) == ("merged" if merged else "finished")
+
+
 def test_recommend_while_revising_is_refused(revising_run, tmp_path):
     assert decisions.recommend(recommend_args(revising_run, tmp_path)) != 0  # at the reviewed head, h1
     assert state_of(revising_run["card"]) == "revising"
