@@ -570,3 +570,48 @@ def test_sweep_retains_legacy_design_answers_without_retargeting():
     assert saved["answer"] == {"text": "Approve v2"}
     assert saved["delivery"]["phase"] == "failed" and "fresh request" in saved["delivery"]["action"]
     assert decisions.load(later["id"])["status"] == "open"
+
+
+def test_delivery_summary_preserves_unresolved_and_latest_terminal_by_scope(home):
+    token = "ghp_" + "A1b2C3d4" * 5
+
+    def add(rid, phase, revision, created):
+        request = question(rid=rid, created_at=created)
+        decisions.transition(request["id"], ("open",), "answered" if phase == "waiting" else
+                             "done" if phase == "delivered" else "failed",
+                             delivery={"phase": phase, "revision": revision, "reason": token, "action": "Check."})
+
+    proposal = {"kind": "proposal", "key": "/work/design.md"}
+    feedback = {"kind": "feedback", "pr": "https://github.com/o/r/pull/1"}
+    add("v2", "failed", proposal, 1)
+    add("late", "uncertain", proposal, 2)
+    add("old", "failed", feedback, 3)
+    add("v3", "delivered", proposal, 4)
+    add("other", "failed", None, 5)
+    add("ready", "delivered", feedback, 6)
+    add("waiting", "waiting", {"kind": "question"}, 7)
+    open_question = question()
+    assert [r["id"] for r in inbox.requests()] == [open_question["id"]]
+    assert [d["id"] for d in inbox.deliveries("t_1")] == ["late", "waiting", "v3", "other", "ready"]
+    assert all(d["reason"] == "[redacted]" for d in inbox.deliveries("t_1"))
+
+
+@pytest.mark.parametrize("kind", ["sandboxed", "full-access"])
+def test_status_keeps_waiting_and_archived_delivery_separate_from_open_requests(home, capsys, monkeypatch, kind):
+    card = "t_1"
+    stored.make(card, {"card": card, "kind": kind, "repo": "o/r", "worktree": str(home),
+                       "launch": {"path": str(home), "branch": "fix/x", "kind": "claude"}}, "working")
+    monkeypatch.setattr(track, "fill", lambda *_: None)
+    waiting = question(rid="waiting", session="original", hook_binding={
+        "phase": "waiting", "target": {"session": "original"}, "revision": {"kind": "question"},
+        "reason": "Answer waiting for delivery", "action": ""})
+    decisions.transition(waiting["id"], ("open",), "answered", answer={"Which db?": "pg"})
+    failed = question(rid="failed")
+    decisions.transition(failed["id"], ("open",), "failed",
+                         delivery={"phase": "failed", "reason": "Request ended.", "action": "Get a fresh request."})
+    open_question = question()
+    _, out, _ = run(capsys, "status", "--json")
+    got = json.loads(out)
+    entry = next(r for r in got["runs"] if r["card"] == card)
+    assert [(d["id"], d["phase"]) for d in entry["deliveries"]] == [("waiting", "waiting"), ("failed", "failed")]
+    assert [r["id"] for r in got["requests"]] == [open_question["id"]]

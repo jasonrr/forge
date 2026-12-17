@@ -50,6 +50,29 @@ def requests():
     return out
 
 
+def deliveries(card):
+    """Unresolved answers, then the latest terminal answer in each revision scope."""
+    def order(req):
+        return req.get("created_at", 0), req["id"]
+
+    pending, latest = [], {}
+    for req in sorted(decisions.for_run_card(card), key=order):
+        delivery = req.get("delivery") or {}
+        phase = delivery.get("phase")
+        if phase in ("waiting", "sending", "uncertain"):
+            pending.append(req)
+        elif phase in ("failed", "delivered"):
+            rev = delivery.get("revision") or {}
+            scope = ("proposal", rev["key"]) if rev.get("kind") == "proposal" and rev.get("key") else (
+                ("feedback", rev["pr"]) if rev.get("kind") == "feedback" and rev.get("pr") else ("request", req["id"])
+            )
+            latest[scope] = req
+    return [{"id": req["id"], "phase": req["delivery"]["phase"],
+             "reason": core.display(req["delivery"].get("reason") or ""),
+             "action": core.display(req["delivery"].get("action") or "")}
+            for req in pending + sorted(latest.values(), key=order)]
+
+
 def masked(q):
     """A question as a person is shown it: its text and each option through core.display (secrets hidden), as the chat
     channels showed them, the labels as decisions.shown. The request keeps the raw text; decisions.shape maps a shown

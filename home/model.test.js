@@ -1539,3 +1539,10 @@ test("a worktree whose HEAD left the run's branch is still that run's track: one
   assert.equal(done.merged, true); assert.match(removeTask(done), /HEAD is not on feat\/x: first run git -C "\/wt\/forge\/feat-x" rev-list HEAD --not --remotes --branches.*git branch -d feat\/x \(never -D; if it refuses, say why and stop\)/);
   assert.doesNotMatch(removeTask({ path, branch: "feat/x", run: mine }), /HEAD is not on/);
 });
+
+test("runs preserves each answer delivery phase", () => {
+  const phases = ["waiting", "sending", "uncertain", "failed", "delivered"];
+  const deliveries = phases.map((phase) => ({ id: phase, phase, reason: "Evidence", action: "Inspect" }));
+  const got = runs({ api: 3, runs: [{ card: "t1", branch: "fix/x", deliveries }] }, "files");
+  assert.deepEqual(got.runs[0].deliveries, deliveries);
+});

@@ -118,6 +118,9 @@ export function runLine(t) {
     ask || r.blocked ? null : r.step ?? r.role, r.text, rec ? `reviewed: ${rec}` : null].filter(Boolean);
 }
 function group(t) {
+  if (t.requests?.length && t.run?.deliveries?.length) return "needs";
+  if (t.run?.deliveries?.some((d) => d.phase === "uncertain")) return "needs";
+  if (t.run?.deliveries?.some((d) => d.phase === "waiting" || d.phase === "sending")) return "flight";
   if (covered(t.run)) return t.run.actor === "human" ? "needs" : ACTS.has(t.run.actor) ? "flight" : "done"; // null or cleanup: an end state, or live and waiting only for cleanup
   const st = t.agents.map((a) => a.status), merged = t.pr?.state === "MERGED";
   if (st.includes("blocked")) return "needs";
@@ -197,6 +200,21 @@ exit 0`;
 // The status as plain data, every run and request tagged with its backend. { ok: false, error }: this Forge cannot read it.
 // lockedIn: only an explicit true counts, so a status that leaves the key out is never shown as shut in.
 // worktreeOwn: the engine's worktree_own when it prints a boolean; null when it prints none (an engine older than #504), which keeps the rules tracks() had before.
+const DELIVERY_LABELS = new Map([
+  ["waiting", "Answer waiting for delivery"],
+  ["sending", "Sending answer"],
+  ["uncertain", "Answer delivery unconfirmed"],
+  ["failed", "Answer delivery failed"],
+  ["delivered", "Answer delivered"],
+]);
+
+export function deliveryLines(run) {
+  return (run?.deliveries ?? []).map(({ phase, reason, action }) => {
+    const label = DELIVERY_LABELS.get(phase);
+    return label ? [label, reason !== label && reason, action].filter(Boolean).join(" · ") : "";
+  }).filter(Boolean);
+}
+
 export function runs(status, backend) {
   if (!status || typeof status !== "object") return { ok: false, error: "status printed no JSON object" };
   if (status.api !== MUSTER_API) return { ok: false, error: `it speaks surface API ${status.api ?? "?"} and this Forge reads ${MUSTER_API}: update forge` };
@@ -209,6 +227,8 @@ export function runs(status, backend) {
     canStop: r.can_stop === true,
     stop: ["requested", "stopping", "failed", "stopped", "merged"].includes(r.stop?.phase) ? { phase: r.stop.phase, error: str(r.stop.error) } : null,
     stopPr: str(r.stop_pr),
+    ...(Array.isArray(r.deliveries) ? { deliveries: r.deliveries.filter((d) => str(d?.id) && DELIVERY_LABELS.has(d.phase))
+      .map((d) => ({ id: d.id, phase: d.phase, reason: str(d.reason) ?? "", action: str(d.action) ?? "" })) } : {}),
     approve: r.approve && typeof r.approve === "object" && typeof r.approve.text === "string" && typeof r.approve.id === "string" && r.approve.id ? { text: r.approve.text, id: r.approve.id } : null,
     worktreeOwn: typeof r.worktree_own === "boolean" ? r.worktree_own : null, state: String(r.state ?? "").split(":")[0], text: str(r.text) ?? "", step: str(r.step), runState: str(r.run_state), actor: str(r.actor), why: str(r.why),
     tasks: r.tasks?.total > 0 ? { done: Number(r.tasks.done) || 0, total: Number(r.tasks.total) } : null,
@@ -711,7 +731,9 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
   const shown = new Set(repos.flatMap((r) => r.tracks.filter((t) => t.run).map((t) => spot(r.on ?? "", t.run))));
   for (const [m, st] of Object.entries(muster ?? {})) for (const run of [...(st?.runs ?? [])].sort((a, b) => b.at - a.at)) { // newest first
     const ended = covered(run) && !run.stop && !runLive(run) && !(MERGED_RUN.has(run.runState) && now - run.at * 1000 < DONE_WINDOW_MS); // a covered run: its actor; Done only when its pull request merged, this week
-    if (shown.has(spot(m, run)) || ended || (!covered(run) && ((RUN_SETTLED.has(run.state) && !asks(st.requests, run).length) || (run.pr && mergedPrs.some((x) => samePr(x, { url: run.pr, card: run.card })) && !asks(st.requests, run).some(releaseAsk))))) continue; // a track or a newer run already shows this branch. An old-builder run: settled with no request, or merged with no release request: Done shows the PR
+    const oldDone = !covered(run) && ((RUN_SETTLED.has(run.state) && !asks(st.requests, run).length)
+      || (run.pr && mergedPrs.some((x) => samePr(x, { url: run.pr, card: run.card })) && !asks(st.requests, run).some(releaseAsk)));
+    if (shown.has(spot(m, run)) || (!run.deliveries?.length && (ended || oldDone))) continue;
     shown.add(spot(m, run));
     if (run.pr) {
       seenPr.push({ url: run.pr, card: run.card }); // its gh search row is not drawn a second time
