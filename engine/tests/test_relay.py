@@ -605,3 +605,63 @@ def test_a_same_track_restart_does_not_reuse_waiting_message_or_permission_ids(t
     assert restarted.queue == [current]
     assert set(old.open).isdisjoint(restarted.open)
     assert restarted.handle({"op": "unqueue", "q": current[0]})["ok"]
+
+
+def test_full_adapter_queue_ends_agent_without_blocking_cancel(tmp_path, monkeypatch):
+    run = relay.Relay('full', 'fake', str(tmp_path), [], None, ())
+    run.state, run.session, run.turn = 'working', 's', True
+    killed = threading.Event()
+    monkeypatch.setattr(run, 'kill', killed.set)
+    monkeypatch.setattr(run, 'save', lambda: None)
+    monkeypatch.setattr(run, 'branch_refusal', lambda: None)
+    assert run.out.maxsize > 0
+    for _ in range(run.out.maxsize):
+        run.send_rpc({'method': 'test'})
+    thread = threading.Thread(target=lambda: run.handle({'op': 'cancel'}), daemon=True)
+    thread.start()
+    thread.join(1)
+    assert not thread.is_alive()
+    assert killed.wait(1)
+    assert 'stopped reading' in run.gone_why
+
+
+def test_adapter_strips_orca_hook_identity(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    names = ('ORCA_PANE_KEY', 'ORCA_AGENT_HOOK_ROOT', 'ORCA_AGENT_HOOK_PORT')
+    for name in names:
+        monkeypatch.setenv(name, 'operator')
+    popen = Mock(side_effect=OSError('stop after capturing environment'))
+    monkeypatch.setattr(relay.subprocess, 'Popen', popen)
+    run = relay.Relay('env', 'fake', str(tmp_path), [], None, ())
+    monkeypatch.setattr(run, 'save', lambda: None)
+    assert not run.start(None)
+    assert all(name not in popen.call_args.kwargs['env'] for name in names)
+
+
+def test_full_adapter_queue_does_not_block_reader_shutdown(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    run = relay.Relay('full', 'fake', str(tmp_path), [], None, ())
+    run.proc = Mock(stdout=[], **{'wait.return_value': 0})
+    monkeypatch.setattr(run, 'save', lambda: None)
+    for _ in range(run.out.maxsize):
+        run.out.put_nowait('queued')
+    thread = threading.Thread(target=run.read_loop, daemon=True)
+    thread.start()
+    thread.join(1)
+    assert not thread.is_alive()
+    assert run.done.is_set()
+
+
+@pytest.mark.parametrize('module', ['test_relay_live.py', 'test_kinds_live.py'])
+def test_live_codex_home_is_absolute_at_import(tmp_path, module):
+    import subprocess
+
+    env = {**os.environ, 'CODEX_HOME': 'relative/home'}
+    path = Path(__file__).with_name(module)
+    result = subprocess.run(
+        [sys.executable, '-c', 'import runpy,sys; print(runpy.run_path(sys.argv[1])["REAL_CODEX_HOME"])', str(path)],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=True,
+    )
+    assert result.stdout.strip() == str(tmp_path / 'relative/home')

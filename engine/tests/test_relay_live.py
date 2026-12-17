@@ -101,7 +101,7 @@ def worktree(tmp_path):
 REPLAYED = ("agent_message_chunk", "user_message_chunk")
 BAD_KEY = {"claude": "ANTHROPIC_API_KEY", "codex": "OPENAI_API_KEY"}  # the keys relay.STRIP removes
 # Read at import, before conftest's sandbox points CODEX_HOME at a folder that does not exist: codex-acp then exits 1.
-REAL_CODEX_HOME = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")  # as in test_kinds_live.py
+REAL_CODEX_HOME = os.path.abspath(os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"))  # as in test_kinds_live.py
 
 
 def run_kind(kind, worktree, monkeypatch):

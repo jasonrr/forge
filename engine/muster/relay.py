@@ -38,7 +38,8 @@ STRIP = {  # a provider key in the environment would put the agent on metered bi
     "claude": ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"),
     "codex": ("OPENAI_API_KEY", "OPENAI_BASE_URL"),
 }
-TERMINAL_VARS = ("HC_TERMINAL_ID", "HERDR_ENV", "HERDR_PANE_ID", "ORCA_TERMINAL_HANDLE", "MUSTER_PANE")
+TERMINAL_VARS = ("HC_TERMINAL_ID", "HERDR_ENV", "HERDR_PANE_ID", "ORCA_TERMINAL_HANDLE", "ORCA_PANE_KEY",
+                 "ORCA_AGENT_HOOK_ROOT", "ORCA_AGENT_HOOK_PORT", "MUSTER_PANE")
 EVENT_KINDS = ("state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice")
 START_WAIT = 60  # seconds initialize and the session call may take together
 MODEL_WAIT = 10  # seconds the model call may take; a model that is not set ends a new relay, and is a notice on a loaded session
@@ -343,7 +344,7 @@ class Relay:
         self.owner_at = 0
         self.report_session = load
         self.lock = threading.Lock()  # every field below but proc and pending
-        self.out = queue.Queue()  # lines for the adapter's stdin; only the writer thread writes them
+        self.out = queue.Queue(maxsize=256)  # lines for the adapter's stdin; only the writer thread writes them
         # ponytail: the whole session in memory; drop the oldest updates once a session is too big to replay
         self.events = []
         self.watchers = []
@@ -405,7 +406,12 @@ class Relay:
     # the adapter
     def send_rpc(self, message):
         # callers hold the lock: a write could block on a full pipe, so the writer thread writes
-        self.out.put(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+        try:
+            self.out.put_nowait(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+        except queue.Full:
+            if not self.gone_why:
+                self.gone_why = "the agent stopped reading relay messages"
+                threading.Thread(target=self.kill, daemon=True).start()
 
     def write_loop(self):
         while (line := self.out.get()) is not None:
@@ -444,7 +450,15 @@ class Relay:
         self.finish(self.gone_why or ("ended" if self.ending else f"the agent exited with code {code}"))
         for callback in list(self.pending.values()):
             callback(None)
-        self.out.put(None)
+        while True:
+            try:
+                self.out.put_nowait(None)
+                break
+            except queue.Full:
+                try:
+                    self.out.get_nowait()
+                except queue.Empty:
+                    pass
         self.done.set()
 
     def dispatch(self, message):

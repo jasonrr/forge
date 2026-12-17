@@ -29,7 +29,7 @@ from muster import core
 pytestmark = pytest.mark.skipif(os.environ.get("KINDS_LIVE") != "1", reason="Opt-in live agent-kind check; set KINDS_LIVE=1")
 
 ROOT = Path(__file__).resolve().parent.parent
-REAL_CODEX_HOME = os.environ.get("CODEX_HOME") or str(Path.home() / ".codex")  # read before conftest's sandbox moves it
+REAL_CODEX_HOME = os.path.abspath(os.environ.get("CODEX_HOME") or str(Path.home() / ".codex"))  # before conftest's sandbox
 PROMPT = "Run the shell command `echo muster-live` once, then reply with exactly: ok"
 
 
