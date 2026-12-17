@@ -109,3 +109,11 @@ test("look retains valid native activity timestamps", async () => {
     assert.equal(r.agents[0].status_ms, value === 123456 ? value : undefined);
   }
 });
+
+test("look reads activity from terminal details", async () => {
+  for (const value of [123456, "bad"]) {
+    const detail = { status_ms: value, labels: {} };
+    const r = await herdrApp(fx(base({ "hc get": { stdout: JSON.stringify(detail) } })).exec).look();
+    assert.equal(r.agents[0].status_ms, value === 123456 ? value : undefined);
+  }
+});
