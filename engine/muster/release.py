@@ -463,27 +463,26 @@ def before_tracking(rec, merged_at):
     return bool(rec.get("since") and merged_at and merged_at < rec["since"])
 
 
-def in_settled_prefix(repo, rec, commit):
-    """Prove that this branch already carried the commit through a settled deploy."""
+def settled_prefix_state(repo, rec, commit):
+    """The settled deploy result proved to have carried this commit on the configured branch, or None."""
+    if not commit:
+        return None
     deploy = rec.get("deploy") or {}
-    anchors = [rec.get("live")]
+    anchors = [(rec.get("live"), "live")]
     if deploy and deployed_to(rec, deploy) == rec["branch"]:
         settled = ("live", "released", *SETTLED)
         if deploy["state"] in settled:
-            anchors.append(installed(deploy))
+            anchors.append((installed(deploy), deploy["state"]))
         after = deploy.get("after") or {}
         if after.get("state") in settled:
-            anchors.append(after["sha"])
-    unread = None
-    for anchor in dict.fromkeys(anchors):
+            anchors.append((after["sha"], after["state"]))
+    for anchor, state in dict.fromkeys(anchors):
         try:
             if anchor and contains(repo, rec["branch"], anchor) and contains(repo, anchor, commit):
-                return True
-        except (core.CommandError, KeyError, OSError, ValueError) as error:
-            unread = error
-    if unread is not None:
-        raise unread
-    return False
+                return state
+        except (core.CommandError, KeyError, OSError, ValueError):
+            continue  # no historical proof; the target's own carrier check still decides
+    return None
 
 
 def enrolled_carrier(repo, rec, sha, listed, change):
@@ -492,7 +491,7 @@ def enrolled_carrier(repo, rec, sha, listed, change):
             or commit not in listed and change["state"] not in WAITING):
         return False
     try:
-        if in_settled_prefix(repo, rec, commit):
+        if settled_prefix_state(repo, rec, commit):
             return False
         return commit in listed or contains(repo, sha, commit)
     except (core.CommandError, KeyError, OSError, ValueError):
@@ -509,7 +508,7 @@ def unenrolled_carriers(repo, rec, sha, listed, known, *, held_only=False):
             pr = decisions.view(url, FIELDS) if url else by_branch(repo, (run.get("launch") or {}).get("branch"))
             if pr and pr["state"] == "MERGED" and pr.get("baseRefName") == rec["base"]:
                 merged = (pr.get("mergeCommit") or {}).get("oid")
-                if before_tracking(rec, pr.get("mergedAt")) or merged and in_settled_prefix(repo, rec, merged):
+                if before_tracking(rec, pr.get("mergedAt")) or merged and settled_prefix_state(repo, rec, merged):
                     continue
                 if merged and (merged in listed or contains(repo, sha, merged)):
                     yield card
@@ -1094,7 +1093,7 @@ def move(repo, rec, change):
         return refuse(repo, rec, change, "a roll back is in progress")
     rule = config.repo_value("release_rule", repo) or "ask-me"
     if rule == "never":
-        for c in upto(rec, change):
+        for c in upto(repo, rec, change):
             if c["request"]:
                 stale(c["request"], "Not released: this repo no longer releases")
             c.update(state="never", decision=None)
@@ -1147,12 +1146,13 @@ def stale(rid, outcome):
         pass
 
 
-def upto(rec, change, commits=()):
+def upto(repo, rec, change, commits=()):
     """The changes no release has carried up to `change`, oldest first: `change`, those merged before it, and one merged
     in the same second only when `commits` holds its commit (mergedAt has second resolution: a merge queue ties)."""
     at = change["merged_at"] or ""
     return sorted((c for c in rec["changes"] if c["state"] in WAITING and (
-        c is change or (c["merged_at"] or "") < at or ((c["merged_at"] or "") == at and c["sha"] in commits))),
+        c is change or (c["merged_at"] or "") < at or ((c["merged_at"] or "") == at and c["sha"] in commits))
+        and not settled_prefix_state(repo, rec, c["sha"])),
         key=lambda c: (c["merged_at"] or "", c is change))
 
 
@@ -1161,9 +1161,10 @@ def through(repo, rec, change, commits):
     known = set(commits)
     for c in rec["changes"]:
         if (c is not change and c["state"] in WAITING and c["merged_at"] == change["merged_at"]
-                and c["sha"] and c["sha"] not in known and contains(repo, change["sha"], c["sha"])):
+                and c["sha"] and c["sha"] not in known and not settled_prefix_state(repo, rec, c["sha"])
+                and contains(repo, change["sha"], c["sha"])):
             known.add(c["sha"])
-    return upto(rec, change, known)
+    return upto(repo, rec, change, known)
 
 
 def contains(repo, target, sha):
@@ -1173,7 +1174,7 @@ def contains(repo, target, sha):
 def refuse(repo, rec, change, why):
     """A release that did not move the branch: what it would have carried is held, and the standing request says why.
     A by-itself repo asks this way from now on: only a `merged` change is released by itself."""
-    for c in upto(rec, change):
+    for c in upto(repo, rec, change):
         if c["state"] == "unreleased":
             continue
         if c["request"]:
@@ -1377,6 +1378,7 @@ def releases():
             if not rec["since"]:
                 rec["since"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time()))
                 save(rec)
+            observe_held_history(repo, rec)
             if rec["moving"]:  # a move a crash cut short: compared again, so it never moves twice
                 moving = next((c for c in rec["changes"] if c["sha"] == rec["moving"]["sha"]), None)
                 if moving:  # else it is the revert's: revert_release replays its advance
@@ -1389,6 +1391,7 @@ def releases():
                 elif change["decision"] == "dont":
                     decline(rec, change)
             discover(repo, rec)
+            observe_held_history(repo, rec)
             for change in rec["changes"]:
                 if change["state"] == "asked" and change["decision"] in (None, "release"):
                     settle_asked(repo, rec, change)
@@ -1402,6 +1405,34 @@ def releases():
             ci_read(repo, rec)  # last: after every request of this pass is made
         except Exception as caught:  # noqa: BLE001 - one repo must not stop another
             runs.log(f"release {repo}: {caught!r}")
+
+
+def observe_held_history(repo, rec):
+    """Apply settled release facts for late-held runs; their obsolete requests wait until the hold clears."""
+    for change in rec["changes"]:
+        card = change["card"]
+        held = states.held(card)
+        terminal = change["state"] in ("live", "released", "not-live", "rolled-back")
+        req, _ = answered(change["request"]) if not held and terminal and change.get("request") else (None, None)
+        if not (held and change["state"] in WAITING or req):
+            continue
+        current = recorded(rec, change)["deploy"]
+        if current and current["state"] in (*FOLLOWED, "failed"):
+            continue
+        state = settled_prefix_state(repo, rec, change["sha"])
+        if not state:
+            continue
+        try:
+            with decisions.run_lock(card):
+                if held and states.held(card):
+                    reverted = any(change["sha"] in r["commits"] and settled_prefix_state(repo, rec, r["sha"]) in ("live", "released")
+                                   for r in rec.get("reverts", []))
+                    change.update({"state": "rolled-back"} if reverted else as_ended(state), decision=None)
+                    save(rec)
+                elif req and not states.held(card):
+                    stale(req["id"], "Superseded: this change has already been released")
+        except launcher.LaunchFailure:
+            continue
 
 
 def take(repo, rec):
@@ -1688,15 +1719,7 @@ def settle(repo, rec, state):
              and c["state"] in ("not-live", "deploying") and (c["merged_at"] or "") <= (newest["merged_at"] or "")]
     if not d["rollback"]:
         # A completed predecessor may stay not-live after Leave it. Its held run is outside this deploy.
-        unresolved = []
-        for change in older:
-            try:
-                if states.held(change["card"]) and in_settled_prefix(repo, rec, change["sha"]):
-                    continue
-            except (core.CommandError, KeyError, OSError, ValueError):
-                pass  # missing history cannot prove that a held change already settled
-            unresolved.append(change)
-        older = unresolved
+        older = [c for c in older if not states.held(c["card"]) or not settled_prefix_state(repo, rec, c["sha"])]
     affected = [*d["cards"], *(c["card"] for c in older)]
     if any(states.held(card) for card in affected):
         return

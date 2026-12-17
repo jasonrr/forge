@@ -4719,3 +4719,106 @@ def test_unreadable_old_anchor_does_not_hide_verified_settled_history(shipped, m
         assert states.held("t_1")
     finally:
         states.clear("t_1", "differs")
+
+
+@pytest.mark.parametrize("rule", ["by-itself", "ask-me"])
+def test_enrolled_settled_held_history_does_not_join_a_new_deploy(shipped, rule):
+    released_nine(shipped, "by-itself")
+    release.settle("o/r", release.load("o/r"), "released")
+    finished(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    release.discover("o/r", rec)
+    assert changes()[7]["state"] == "merged"
+    states.problem("t_1", "differs", "A late enrolled run needs recovery")
+    config.settings.update(release_rule=[f"o/r={rule}"])
+    finished(shipped, "t_3", 11)
+    shipped.merge(11, "New release")
+    try:
+        release.releases()
+        if rule == "ask-me":
+            [req] = opened()
+            assert [entry["sha"] for entry in req["release"]["changes"]] == ["c11"]
+            answer(req["id"], release.NOW)
+        release.releases()
+        release.releases()
+        current = release.load("o/r")
+        assert current["deploy"]["sha"] == "c11"
+        assert current["moving"] is None
+        assert current["deploy"]["change_shas"] == ["c11"]
+        assert [argv for argv, _ in patches(shipped)] == [patch_to("c9"), patch_to("c11")]
+        assert not release.owns("t_1")
+        assert states.held("t_1")
+    finally:
+        states.clear("t_1", "differs")
+
+
+@pytest.mark.parametrize("enrolled", [False, True])
+def test_unreadable_history_does_not_block_a_target_that_excludes_held_commit(shipped, monkeypatch, enrolled):
+    released_nine(shipped, "by-itself")
+    release.settle("o/r", release.load("o/r"), "released")
+    rec = release.load("o/r")
+    rec["live"] = "stale-live-tip"
+    release.save(rec)
+    finished(shipped, "t_3", 11)
+    shipped.merge(11, "Unrelated earlier change")
+    finished(shipped, "t_4", 13)
+    shipped.merge(13, "Held younger change")
+    if enrolled:
+        release.discover("o/r", rec)
+    states.problem("t_4", "differs", "Confirmed mismatch")
+    real = release.contains
+
+    def contains(repo, target, sha):
+        if sha == "stale-live-tip":
+            raise core.CommandError("unavailable old anchor")
+        return real(repo, target, sha)
+
+    monkeypatch.setattr(release, "contains", contains)
+    try:
+        release.releases()
+        assert deploy()["sha"] == "c11"
+        assert states.held("t_4")
+    finally:
+        states.clear("t_4", "differs")
+
+
+def test_settled_held_late_entry_recovers_matching_live_facts(shipped):
+    released_nine(shipped, "by-itself")
+    release.settle("o/r", release.load("o/r"), "live")
+    finished(shipped, "t_1", 7)
+    stored.put("t_1", "live")
+    release.discover("o/r", release.load("o/r"))
+    assert changes()[7]["state"] == "merged"
+    states.problem("t_1", "differs", "A settled run's release record was lost")
+    finished(shipped, "t_3", 11)
+    shipped.merge(11, "New change")
+    release.releases()
+    states.sweep()
+    release.releases()
+    assert deploy()["sha"] == "c11" and release.load("o/r")["moving"] is None
+    assert changes()[7]["state"] == states.name_of("t_1") == "live"
+    assert not states.held("t_1") and not release.owns("t_1")
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c9"), patch_to("c11")]
+
+
+def test_observing_settled_history_keeps_held_request_until_recovery(shipped):
+    released_nine(shipped, "by-itself")
+    release.settle("o/r", release.load("o/r"), "released")
+    finished(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    release.discover("o/r", rec)
+    change = next(c for c in rec["changes"] if c["card"] == "t_1")
+    req = release.question("o/r", rec, change, "release", [{"sha": "c7"}], "Release", [{"label": release.NOW}],
+                           [[release.NOW]])
+    change.update(state="asked", request=req["id"])
+    release.save(rec)
+    states.problem("t_1", "differs", "Confirmed mismatch")
+    release.releases()
+    assert changes()[7]["state"] == "released"
+    assert changes()[7]["request"] == req["id"]
+    assert decisions.load(req["id"])["status"] == "open"
+
+    states.clear("t_1", "differs")
+    release.releases()
+    assert decisions.load(req["id"])["status"] == "stale"
+    assert not release.owns("t_1")
