@@ -6,6 +6,8 @@ import time
 import pytest
 
 from muster import cli, config, core, decisions, inbox, runs, track
+from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_track import tree  # noqa: F401 - fixture
 
 NOW = 1_000_000.0
 CARD = "t_fa1"
@@ -29,6 +31,8 @@ class Gh:
         self.views = []
 
     def __call__(self, argv, env=None, **kw):
+        if argv[0] == "git":
+            return self.git(argv, env=env, **kw)
         if argv[:3] == ["gh", "pr", "list"]:
             return json.dumps([self.pr])
         if argv[:3] == ["gh", "pr", "view"]:
@@ -43,15 +47,19 @@ class Gh:
 
 
 @pytest.fixture
-def gh(standalone_home, tmp_path, monkeypatch):
+def gh(standalone_home, board, tree, monkeypatch):
     config.load_file()
     fake = Gh()
     monkeypatch.setattr(decisions, "ASK_GITHUB", True)
     monkeypatch.setattr(decisions, "READBACK_WAIT", 0)
+    fake.git = core.run
     monkeypatch.setattr(core, "run", fake)
-    core.save_json(runs.run_dir(CARD) / "run.json", {
-        "card": CARD, "repo": "o/r", "branch": "feat/x", "base": "main", "title": "feat/x", "kind": track.KIND,
-        "worktree": str(tmp_path), "launch": {"clone": "/c", "branch": "feat/x", "base": "main", "path": str(tmp_path)}})
+    card = track.make(tree["wt"])
+    run = runs.load(card)
+    run.pop("made")
+    core.save_json(runs.run_dir(CARD) / "run.json", {**run, "card": CARD})
+    core.save_json(tree["main"] / ".git" / "worktrees" / tree["wt"].name / core.CARD_FILE, {"card": CARD})
+    (runs.run_dir(card) / "run.json").unlink()
     track.session_dir(CARD).mkdir(parents=True, exist_ok=True)
     return fake
 
@@ -578,3 +586,12 @@ def test_an_unready_merge_request_is_listed_with_its_reason_and_its_answer_is_re
     (listed,) = inbox.requests()
     assert listed["questions"][0]["text"] == ("The agent stopped, and PR #3 cannot merge: it conflicts with main. "
                                               "What should it do?")
+
+
+
+def test_a_stale_merge_answer_does_not_merge_an_unavailable_run(gh, tree):
+    req = answered(gh)
+    tree["wt"].rename(tree["wt"].with_name("moved"))
+    assert decisions.unready(req)["why"] == track.UNAVAILABLE
+    decisions.execute(req["id"])
+    assert gh.merges == []

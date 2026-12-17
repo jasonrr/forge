@@ -1267,3 +1267,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - Session identity on a terminal record cannot detect a conversation reset inside the same process. Trace prompt and reset evidence through each native hook and the Sandboxed event drain before setting the files in scope.
 - A filed prompt serves both dialog settlement and receipt capture. Validate and attach its session before either consumer so the dialog and the receipt have the same owner.
+
+## worktree-unavailable (PR #717, 2026-12-16)
+
+- A NUL-delimited Git registry can contain a carriage return in a path → normalizing line endings can turn a registered worktree into a false removal.
+- Git can omit a worktree from a successful listing when its admin link is missing → verify the registry is complete before treating an absent path as removal.
+- A worktree read between checking an approval dialog and pressing its key can outlast that dialog → check the screen after the worktree read.
+- A presence probe can outlast the original answer target → check the exact session or proposal again before delivery.

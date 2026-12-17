@@ -68,9 +68,9 @@
       "card": "t_f0a1b2c3",
       "repo": "jasonrr/forge",
       "clone": "/c/forge",
-      "branch": "feat/full",
+      "branch": "feat/x",
       "base": "main",
-      "worktree": "/tmp",
+      "worktree": "/w/full",
       "pane": null,
       "multiplexer": null,
       "agent": "claude",
@@ -85,6 +85,7 @@
       "updated_at": 1764424920,
       "release": null,
       "run_state": "waiting",
+      "worktree_presence": "available",
       "problem": null,
       "actor": "human",
       "why": "the agent stopped and waits for your message · 1 of 4 tasks done",
@@ -92,7 +93,7 @@
       "approve": null,
       "reply": true,
       "problems": [],
-      "worktree_own": false
+      "worktree_own": true
     }
   ],
   "requests": [

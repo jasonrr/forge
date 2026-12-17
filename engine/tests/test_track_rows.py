@@ -30,8 +30,8 @@ SEEN = set()  # the states answer gave in this module's tests
 pytestmark = pytest.mark.xdist_group("track_rows")  # one worker runs this module, so the SEEN check at its end sees every walk
 
 
-def got(run):
-    a = track.answer(run, NOW)
+def got(run, presence="available"):
+    a = track.answer(run, NOW, presence)
     SEEN.add(a["state"])
     return a["state"], a["actor"], a["why"]
 
@@ -45,15 +45,15 @@ def test_merged(run):
 
 def test_ended_when_the_worktree_is_gone(run, tmp_path):
     run["worktree"] = str(tmp_path / "none")
-    assert got(run) == ("ended", None, "ended")
+    assert got(run, "removed") == ("ended", None, "ended")
 
 
 @pytest.mark.parametrize("worktree", [None, ""])
-def test_ended_when_the_worktree_is_missing_or_empty(run, worktree):
+def test_unavailable_when_the_worktree_is_missing_or_empty(run, worktree):
     run["worktree"] = worktree
-    assert got(run) == ("ended", None, "ended")
+    assert got(run, "unavailable") == ("unavailable", "human", track.UNAVAILABLE)
     del run["worktree"]
-    assert got(run)[0] == "ended"
+    assert got(run, "unavailable")[0] == "unavailable"
 
 
 @pytest.mark.parametrize("ask", [None, {}, {"kind": "question"}, {"kind": "question", "text": ""}])
@@ -88,11 +88,11 @@ def test_ready_says_who_acts_from_the_merge_request(run, monkeypatch):
     monkeypatch.setattr(progress, "build_request", lambda card: {"head": "old"})  # the request of a head that moved on
     assert got(run) == ("ready", "nobody", "PR #7 is ready")
     monkeypatch.setattr(progress, "build_request", lambda card: {"head": "h"})
-    monkeypatch.setattr(decisions, "unready", lambda req, now=None: None)
+    monkeypatch.setattr(decisions, "unready", lambda req, now=None, **kw: None)
     assert got(run) == ("ready", "human", "PR #7 is ready: the merge is your decision")
-    monkeypatch.setattr(decisions, "unready", lambda req, now=None: {"label": "M", "why": "its checks still run", "stuck": False})
+    monkeypatch.setattr(decisions, "unready", lambda req, now=None, **kw: {"label": "M", "why": "its checks still run", "stuck": False})
     assert got(run) == ("ready", "nobody", "PR #7 is not ready to merge: its checks still run")
-    monkeypatch.setattr(decisions, "unready", lambda req, now=None: {"label": "M", "why": "it conflicts with main", "stuck": True})
+    monkeypatch.setattr(decisions, "unready", lambda req, now=None, **kw: {"label": "M", "why": "it conflicts with main", "stuck": True})
     assert got(run) == ("waiting", "human", "PR #7 cannot merge: it conflicts with main")
 
 
@@ -166,13 +166,13 @@ def test_a_merged_pull_request_reads_its_release(run, monkeypatch, state, owned,
     monkeypatch.setattr(release, "of", lambda card: change)
     monkeypatch.setattr(release, "owns", lambda card: owned)
     pr("merged")
-    assert got(run) == row and track.answer(run, NOW)["text"] == text
+    assert got(run) == row and track.answer(run, NOW, "available")["text"] == text
     pr("merged", number=8)  # the worktree's next pull request: the change before it shows until it is settled
     assert got(run) == (row if owned else ("merged", "cleanup", "merged · PR #8"))
     pr("draft", number=8)
     assert got(run)[0] == "waiting"
     run["worktree"] = None
-    assert got(run) == (row if owned else ("ended", None, "ended"))
+    assert got(run, "unavailable") == (row if owned else ("unavailable", "human", track.UNAVAILABLE))
 
 
 def test_states_are_the_rows(whole_module):

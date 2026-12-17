@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, ownsTree } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, ownsTree, unavailable, unavailableFor, WORKTREE_UNAVAILABLE } from "./model.js";
 import { engineActions } from "./actions.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -190,6 +190,7 @@ export function createLoader(A) {
         call.changed();
         const asked = new Set(); // each machine's agent list, one machine at a time and after Home's data is drawn; a machine that did not answer is not asked
         for (const r of out) { const m = r.on ?? null; if (asked.has(m) || (m && unreachable.has(m)) || r.error?.startsWith("can't reach")) continue; asked.add(m); await this.loadAgentKinds(m, call); await this.loadMuster(m, call); }
+        if (!asked.has(null)) await this.loadMuster(null, call); // a retained run can be the only evidence of its repository
         this.homeIssues(call, here); // a repo the snapshot did not know yet; after the agent checks, so its gh call never overlaps one on a remote
         call.changed();
         this.warmIssues(out.filter((r) => !r.error)); // not awaited: the refresh is done, this trickles behind it
@@ -221,7 +222,7 @@ export function createLoader(A) {
         const ag = A.agents(on), mu = this.musterOf(on);
         return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: data.prs, agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
       });
-      const muster = Object.fromEntries([...new Set(this.repos.map((r) => r.on ?? ""))].map((m) => [m, this.musterOf(m || null)]).filter(([, v]) => v));
+      const muster = Object.fromEntries([...new Set(["", ...this.repos.map((r) => r.on ?? "")])].map((m) => [m, this.musterOf(m || null)]).filter(([, v]) => v));
       return homeGroups({ repos, muster, ...this.found });
     },
     // Home's data as lanes of rows (model.js homeRow / backlogRow). here: the shown repository { root, on } or null. A row holds no action: a surface adds its own.
@@ -279,8 +280,10 @@ export function createLoader(A) {
     },
     // Always a worktree (the design: a track is a worktree), at Herdr's path so the spaces sidebar nests it under the repo. Sandboxed makes none: the agent
     // reads the work, then starts a run. Gives { ok, path, task } for the caller to open, or { ok: false, message }; errors are thrown.
-    async prepareStart({ root, on, base, repoName, issue, title, brief, alsoIssue, mode, agent, way, say }) {
+    async prepareStart({ root, on, base, repoName, issue, title, brief, alsoIssue, mode, agent, way, say, call }) {
       const fromPaused = pausedBranch(issue) !== null; let branch = branchFor(issue, title);
+      const no = call ? await this.checkWorktree({ root, on, branch }, call) : this.worktreeRefusal({ root, on, branch });
+      if (no) return { ok: false, message: no };
       if (way === "sandboxed") { // Sandboxed: an agent tab in the main checkout reads the work, then starts a run for it. /forge:start makes no worktree first, so a run start leaves none behind
         if (fromPaused) return { ok: false, message: "This issue was paused with work on its branch. Choose Full access to resume it." }; // the engine would start a fresh branch from the base
         say("Opening the agent…");
@@ -301,9 +304,15 @@ export function createLoader(A) {
         exists = true;
       } else if (fromPaused && exists && await onOrigin(branch)) await this.git(["fetch", "-q", "origin", `${branch}:${branch}`], root, on); // fast-forward a stale local paused branch; a non-ff or checked-out branch is left as is
       const path = `${await this.homeOf(on)}/.herdr/worktrees/${repoName}/${branch.replace(/\//g, "-")}`; // Herdr's worktree path rule: branch with / as -
+      const reserved = this.worktreeRefusal({ root, on, branch, path });
+      if (reserved) return { ok: false, message: reserved };
       const r = await A.exec("git", [...GIT, "worktree", "add", ...(exists ? [path, branch] : ["--no-track", "-b", branch, path, base])], { cwd: root, on });
       if (r.code !== 0) return { ok: false, message: (r.stderr || "git worktree add failed").trim() };
       return { ok: true, path, task: { skill: "start", args: startArgs({ issue, title, brief, alsoIssue, mode }) } };
+    },
+    async checkDraft({ root, on, draft, call }) {
+      const branch = draftBranch(draft.plan ? await A.readText(`${root}/${draft.plan}`, on) : null, draft.slug);
+      return this.checkWorktree({ root, on, branch }, call);
     },
     // A draft's Sandboxed start: the engine makes the worktree (through its multiplexer), the card and the pane. It always runs on files, where Home can answer.
     // The engine removes the draft it took.
@@ -327,8 +336,9 @@ export function createLoader(A) {
     // error: what could not be read. log: the last commits, or null when git failed. Native Home's track pane reads its own (loadDoc in main.js), for its editor.
     async trackDetail(t, tab) {
       const on = t.on ?? null, out = { text: null, issues: [], log: null, error: null };
+      const held = t.worktreeUnavailable || unavailable(t.run);
       if (tab === "design" || tab === "plan") {
-        if (t[tab]) try { out.text = await A.readText(`${t.path}/${t[tab]}`, on); } catch (e) { out.error = `can't read ${t[tab]}: ${e?.message ?? e}`; }
+        if (!held && t[tab]) try { out.text = await A.readText(`${t.path}/${t[tab]}`, on); } catch (e) { out.error = `can't read ${t[tab]}: ${e?.message ?? e}`; }
       } else if (tab === "pr" && t.pr) {
         const r = await this.cachedGh(`prbody:${on ?? ""}:${t.root}:${t.pr.number}`, ["pr", "view", String(t.pr.number), "--json", "body"], t.root, on);
         out.text = r ? r.body ?? "" : null; if (!r) out.error = "couldn't load the description";
@@ -337,6 +347,7 @@ export function createLoader(A) {
         const got = await oneByOne(t.issues.map((n) => async () => (await this.cachedGh(`issue:${on ?? ""}:${t.root}:${n}`, ["issue", "view", String(n), "--json", "number,title,url,state"], t.root, on)) ?? { number: n, failed: true, url: nwo ? `https://github.com/${nwo}/issues/${n}` : null }));
         out.issues = got.filter((i) => i.failed || i.url?.includes("/issues/")); // gh issue view resolves PR numbers too
       }
+      if (held) return out;
       const lg = await this.git(["log", "-6", "--format=%h%x09%cr%x09%s"], t.path, on);
       if (lg.ok) out.log = lg.out.split("\n").filter(Boolean).map((l) => { const [hash, when, ...s] = l.split("\t"); return { hash, when, subject: s.join("\t") }; });
       return out;
@@ -348,6 +359,14 @@ export function createLoader(A) {
     unread(on, read) {
       const e = A.cache.get(MUSTER + (on ?? "")), lost = !!e?.files?.error;
       return read !== false && !lost ? null : `The runs on this machine could not be read${lost ? ` (${musterErrors(e).join(" · ")})` : ""}. Nothing ran. Try again.`;
+    },
+    worktreeRefusal({ root, on = null, nwo, path, branch }) {
+      nwo ??= this.repos.find((r) => r.root === root && (r.on ?? null) === on)?.data.nwo;
+      return unavailableFor(this.musterOf(on)?.runs, { root, nwo, path, branch }) ? WORKTREE_UNAVAILABLE : null;
+    },
+    async checkWorktree(place, call = { changed() {} }) {
+      const on = place.on ?? null;
+      return this.unread(on, await this.loadMuster(on, call, true)) ?? this.worktreeRefusal(place);
     },
     // Why an agent must not start in that worktree, or null. A skill works on the branch the folder is on now. Git says which: the loaded data can be as old
     // as what the surface shows. branch: the one the surface showed.
@@ -363,7 +382,7 @@ export function createLoader(A) {
     async saveDoc(it, tab, text, base, { agent = null, on = null, file = it?.[tab] } = {}) {
       if (file !== it?.[tab] || (tab !== "design" && tab !== "plan") || !it?.path || !it?.[tab]) return { refused: "That file is not on this track now. Nothing was saved." };
       const check = async () => {
-        const no = this.unread(on, await this.loadMuster(on, { changed() {} }, true));
+        const no = await this.checkWorktree({ root: it.root, on, path: it.path, branch: it.branch });
         if (no) return no;
         const current = this.homeModel().flatMap((g) => g.items).find((row) => row.path === it.path && (row.on ?? null) === on);
         if (!current || ownsTree(current.run, current.merged)) return "That track is owned by a run or no longer available.";

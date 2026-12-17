@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from muster import adhoc, carries, cleanup, config, core, decisions, multiplexers, release, runs, status, track
+from muster import adhoc, carries, cleanup, config, core, decisions, inbox, multiplexers, release, runs, status, track
 from tests import stored
 
 NOW = 1_000_000.0
@@ -31,6 +31,30 @@ def pull(number, state="OPEN", **fields):
             "body": "", **fields}
 
 
+@pytest.fixture(autouse=True)
+def registry(monkeypatch, tmp_path):
+    def listed(clone, *, strict):
+        assert str(clone) == "/c" and strict
+        return [{"path": "/c"}]
+
+    def git(path, *argv):
+        run = next(rec for _, rec in track.records(retired=True) if rec.get("worktree") == str(path))
+        assert argv == ("branch", "--show-current")
+        return run["branch"]
+
+    def git_path(path, flag):
+        if flag == "--git-common-dir":
+            return tmp_path
+        if flag == "--show-toplevel":
+            return path
+        run = next(rec for _, rec in track.records(retired=True) if rec.get("worktree") == str(path))
+        return runs.run_dir(run["card"]) / "gitdir"
+
+    monkeypatch.setattr(multiplexers, "git_worktrees", listed)
+    monkeypatch.setattr(track, "git", git)
+    monkeypatch.setattr(track, "git_path", git_path)
+
+
 @pytest.fixture
 def home(standalone_home, tmp_path, monkeypatch):
     config.load_file()
@@ -40,9 +64,13 @@ def home(standalone_home, tmp_path, monkeypatch):
 
 def make(card, wt, branch="feat/x", **fields):
     core.save_json(runs.run_dir(card) / "run.json", {
-        "card": card, "repo": "o/r", "branch": branch, "base": "main", "kind": track.KIND, "worktree": str(wt),
+        "card": card, "repo": "o/r", "branch": branch, "base": "main", "kind": track.KIND, "nonce": "n", "worktree": str(wt),
         "launch": {"clone": "/c", "branch": branch, "base": "main", "path": str(wt)}, **fields})
     track.session_dir(card).mkdir(parents=True, exist_ok=True)
+    git_dir = runs.run_dir(card) / "gitdir"
+    core.save_json(git_dir / core.CARD_FILE, {"card": card})
+    (git_dir / "gitdir").write_text(f"{wt}/.git\n")
+    (git_dir / "muster-card.nonce").write_text("n")
     return runs.load(card)
 
 
@@ -124,13 +152,13 @@ def test_an_old_merged_reading_sees_a_new_pull_request(run, monkeypatch):
 
 
 @pytest.mark.parametrize("worktree", ["", None])
-def test_a_run_with_no_worktree_is_archived(home, monkeypatch, worktree):
+def test_a_run_with_no_worktree_is_retained(home, monkeypatch, worktree):
     card = card_on_board()
     make(card, home, worktree=worktree)
     core.save_json(runs.run_dir(card) / "run.json", {**runs.load(card), "worktree": worktree})
     monkeypatch.setattr(core, "run", Gh())
     track.sweep(NOW)
-    assert runs.load(card)["retired"]["reason"] == "worktree gone"
+    assert "retired" not in runs.load(card)
 
 
 def test_no_github_answers_from_the_file(run, monkeypatch):
@@ -449,14 +477,14 @@ def test_a_failed_end_is_tried_again(home, monkeypatch):
     card = card_on_board()
     make(card, home / "nowhere")
     monkeypatch.setattr(core, "run", Gh())
-    real, tries = decisions.stale_others, []
+    real, tries = inbox.end_asks, []
 
-    def stale_others(*a, **k):
+    def end_asks(*a, **k):
         tries.append(a)
         if len(tries) == 1:
             raise OSError("the request store is busy")
         return real(*a, **k)
-    monkeypatch.setattr(decisions, "stale_others", stale_others)
+    monkeypatch.setattr(inbox, "end_asks", end_asks)
     track.sweep(NOW)
     assert "archived" not in runs.load(card)["retired"]
     track.sweep(NOW)

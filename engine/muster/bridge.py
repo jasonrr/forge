@@ -154,6 +154,11 @@ def wait(directory, link, payload, session=None):
         sha = tool_sha(name, tool_input)
         path = directory / core.PIN_FILE
         with stopping.locked(link["card"]):
+            if own:
+                from . import runs
+
+                if runs.load(link["card"]).get("retired"):
+                    return 0
             pin, owned = read_pin(path, session, sha) if kind == "question" else (None, False)
             revision = {"kind": "question", "tool_sha": sha}
             if pin is not None:
@@ -210,8 +215,9 @@ def poll(rid, tool_input):
                                   "this. Ask again, or wait for the human, if you still need it."})
                 return
         if req["status"] == "answered":
-            return deliver(req, tool_input)
-        if req["status"] != "open":
+            if deliver(req, tool_input) != "deferred":
+                return
+        elif req["status"] != "open":
             return
         if last_alive is None or time.monotonic() - last_alive >= ALIVE_EVERY:
             decisions.update(rid, alive=time.time())
@@ -236,7 +242,7 @@ def decision(req, tool_input):
     return None
 
 
-def invalid_hook(req, tool_input):
+def invalid_hook(req, tool_input, *, check_proposal=True):
     if TERMINATED:
         return "The original hook was interrupted before output."
     if tool_sha(req["tool"]["name"], tool_input) != req["tool_sha"]:
@@ -248,7 +254,7 @@ def invalid_hook(req, tool_input):
     revision = req["delivery"]["revision"]
     if not revision:
         return "The original proposal revision could not be verified."
-    if proposal_revision(revision, req.get("proposal_worktree")) != revision:
+    if check_proposal and proposal_revision(revision, req.get("proposal_worktree")) != revision:
         return "The proposal changed or could not be read."
     for later in decisions.for_run_card(req["run_card"]):
         candidate = (later.get("hook_binding") or {}).get("revision") or {}
@@ -290,7 +296,20 @@ def deliver(req, tool_input):
         req = decisions.load(req["id"])
         if req["status"] != "answered":
             return
-        if why := invalid_hook(req, tool_input):
+        own = (req.get("run") or {}).get("kind") == "full-access"
+        if own:
+            from . import track
+
+            if track.record_presence(card) != "available":
+                if why := invalid_hook(req, tool_input, check_proposal=False):
+                    decisions.end_delivery(req, "failed", why)
+                    return
+                return "deferred"
+        why = invalid_hook(req, tool_input)
+        if own and decisions.design_bound(req) and track.record_presence(card) != "available":
+            if not (why := invalid_hook(req, tool_input, check_proposal=False)):
+                return "deferred"
+        if why:
             decisions.end_delivery(req, "failed", why)
             return
         sending = decisions.delivery_outcome(req, "sending", "Sending through the original hook.")

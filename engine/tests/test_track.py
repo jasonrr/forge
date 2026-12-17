@@ -1,5 +1,6 @@
 """track: muster track makes the record of a Full access run for a linked worktree."""
 import json
+import os
 import subprocess
 import time
 
@@ -14,6 +15,8 @@ import muster.track as track
 from tests import stored
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
+REAL_RUN = core.run
+
 
 def sh(*argv):
     return subprocess.run(argv, check=True, capture_output=True, text=True).stdout.strip()
@@ -26,17 +29,11 @@ def tree(board, tmp_path, monkeypatch):  # noqa: F811
 
     def run(argv, env=None, **kw):
         if argv[:1] == ["git"] and argv[3:] != ["remote", "get-url", "origin"]:
-            return subprocess.run(argv, check=True, capture_output=True, text=True).stdout \
-                if _ok(argv) else _fail(argv)
+            return REAL_RUN(argv, env=env, **kw)
         if argv[:1] == ["git"]:
             return "git@github.com:o/r.git\n"
         return fake(argv, env=env)
 
-    def _ok(argv):
-        return subprocess.run(argv, capture_output=True).returncode == 0
-
-    def _fail(argv):
-        raise core.CommandError(f"{' '.join(argv[:3])}: exit 1")
     monkeypatch.setattr(core, "run", run)
     main = tmp_path / "clone"
     sh("git", "init", "-b", "main", str(main))
@@ -56,7 +53,7 @@ def test_make_records_the_run(board, tree):
         "title": "feat/x", "kind": "full-access", "worktree": top,
         "launch": {"clone": str(tree["main"]), "branch": "feat/x", "base": "main", "path": top}, "made": None,
         "nonce": runs.load(card)["nonce"], "carried": True}
-    link = json.loads((tree["main"] / ".git" / "worktrees" / "wt" / "muster-card.json").read_text())
+    link = json.loads((tree["main"] / ".git" / "worktrees" / tree["wt"].name / "muster-card.json").read_text())
     assert link == {"card": card, "repo": "o/r", "title": "feat/x", "worktree": top, "base": "main",
                     "branch": "feat/x", "kind": "full-access"}
     assert track.session_dir(card).is_dir()
@@ -92,7 +89,7 @@ def test_a_new_worktree_on_the_same_branch_while_the_old_run_is_live_gets_a_new_
 
 def test_an_unreadable_link_is_made_again(board, tree):
     card = track.make(tree["wt"])
-    link = tree["main"] / ".git" / "worktrees" / "wt" / "muster-card.json"
+    link = tree["main"] / ".git" / "worktrees" / tree["wt"].name / "muster-card.json"
     for broken in ('{"card": "tru', "{}"):
         link.write_text(broken)
         assert track.make(tree["wt"]) == card
@@ -106,7 +103,7 @@ def test_a_torn_link_finds_its_run_by_its_nonce_among_two_live_runs(board, tree)
     card = track.make(tree["wt"])
     old = "t_0000f001"  # sorts before t_wait1: branch_holder names it first
     core.save_json(runs.run_dir(old) / "run.json", {**runs.load(card), "card": old, "nonce": "0" * 16})
-    link = tree["main"] / ".git" / "worktrees" / "wt" / "muster-card.json"
+    link = tree["main"] / ".git" / "worktrees" / tree["wt"].name / "muster-card.json"
     link.write_text('{"card": "tru')
     assert track.make(tree["wt"]) == card
     assert board["made"] == [card] and sorted(p.parent.name for p in runs.runs_dir().glob("*/run.json")) == [old, card]
@@ -142,3 +139,93 @@ def test_cli(board, tree, capsys, monkeypatch):
     assert capsys.readouterr().out.strip() == board["made"][-1]
     assert cli.standalone(["track", "--cwd", "/nonexistent"]) == 0
     assert capsys.readouterr().out == ""
+
+
+def test_sweep_retains_a_registered_worktree_until_it_returns_or_is_removed(board, tree):
+    spaced = tree["wt"].with_name("wt with spaces")
+    sh("git", "-C", str(tree["main"]), "worktree", "move", str(tree["wt"]), str(spaced))
+    tree["wt"] = spaced
+    card = track.make(tree["wt"])
+    moved = tree["wt"].with_name("moved")
+    tree["wt"].rename(moved)
+    for _ in range(2):
+        track.sweep()
+        assert card in dict(track.records())
+        assert track.worktree_presence(runs.load(card)) == "unavailable"
+    moved.rename(tree["wt"])
+    assert track.worktree_presence(runs.load(card)) == "available"
+    sh("git", "-C", str(tree["main"]), "worktree", "remove", str(tree["wt"]))
+    assert track.worktree_presence(runs.load(card)) == "removed"
+    track.sweep()
+    assert card not in dict(track.records())
+
+
+def test_a_carriage_return_in_a_registered_path_cannot_prove_removal(board, tree):
+    path = tree["wt"].with_name("work\rtree")
+    sh("git", "-C", str(tree["main"]), "worktree", "move", str(tree["wt"]), str(path))
+    card = track.make(path)
+    run = runs.load(card)
+    offline = path.with_name("offline")
+    path.rename(offline)
+    assert track.worktree_presence(run) == "unavailable"
+    offline.rename(path)
+    assert track.worktree_presence(run) == "available"
+
+
+def test_a_relative_gitdir_link_matches_the_original_worktree(board, tree):
+    card = track.make(tree["wt"])
+    admin = tree["main"] / ".git" / "worktrees" / tree["wt"].name
+    (admin / "gitdir").write_text(os.path.relpath(tree["wt"] / ".git", admin) + "\n")
+    assert track.worktree_presence(runs.load(card)) == "available"
+
+
+def test_git_can_omit_an_unreadable_registration_without_proving_removal(board, tree):
+    card = track.make(tree["wt"])
+    tree["wt"].rename(tree["wt"].with_name("offline"))
+    (tree["main"] / ".git" / "worktrees" / tree["wt"].name / "gitdir").unlink()
+    assert track.worktree_presence(runs.load(card)) == "unavailable"
+    track.sweep()
+    assert card in dict(track.records())
+
+
+@pytest.mark.parametrize("output", ["", "worktree /c\0\0", "worktree /c\0branch refs/heads/main\0"])
+def test_bad_registry_output_cannot_prove_removal(board, tree, monkeypatch, output):
+    card = track.make(tree["wt"])
+    tree["wt"].rename(tree["wt"].with_name("moved"))
+    monkeypatch.setattr(core, "run", lambda *args, **kwargs: output)
+    assert track.worktree_presence(runs.load(card)) == "unavailable"
+
+
+def test_a_copied_link_cannot_resume_the_original_run(board, tree):
+    card = track.make(tree["wt"])
+    moved = tree["wt"].with_name("moved")
+    sh("git", "-C", str(tree["main"]), "worktree", "move", str(tree["wt"]), str(moved))
+    tree["wt"].mkdir()
+    (tree["wt"] / ".git").write_text((moved / ".git").read_text())
+    assert track.worktree_presence(runs.load(card)) == "unavailable"
+
+
+def test_sweep_rechecks_removal_after_the_release_read(board, tree, monkeypatch):
+    card = track.make(tree["wt"])
+    sh("git", "-C", str(tree["main"]), "worktree", "remove", str(tree["wt"]))
+
+    def restore(*args):
+        tree["wt"].mkdir()
+        return False
+
+    monkeypatch.setattr(track, "unsettled", restore)
+    track.sweep()
+    assert "retired" not in runs.load(card)
+
+
+def test_a_registered_canonical_alias_is_unavailable_until_restored(board, tree):
+    card = track.make(tree["wt"])
+    alias = tree["main"].parent / "alias"
+    alias.symlink_to(tree["main"].parent, target_is_directory=True)
+    run = {**runs.load(card), "worktree": str(alias / tree["wt"].name)}
+    assert track.worktree_presence(run) == "available"
+    moved = tree["wt"].with_name("moved")
+    tree["wt"].rename(moved)
+    assert track.worktree_presence(run) == "unavailable"
+    moved.rename(tree["wt"])
+    assert track.worktree_presence(run) == "available"

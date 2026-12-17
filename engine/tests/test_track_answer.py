@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from muster import bridge, cli, config, decisions
+from muster import bridge, cli, config, core, decisions, runs
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 from tests.test_track import tree  # noqa: F401 - fixture
 from tests.test_track_sessions import QUESTION, card, hook, saved  # noqa: F401 - fixtures
@@ -182,10 +182,10 @@ def test_a_dialog_denied_after_a_day_open_reads_waiting(card):
     track.hooked({"card": card["card"]}, "ask", {**BASH, "session_id": "s1", "at": time.time() - 2 * 86400}, bridged=True)
     track.closed(card["card"], "s1")
     assert saved(card)["state"] == "stopped"
-    assert track.answer({"card": card["card"], "worktree": card["cwd"]}, time.time())["state"] == "waiting"
+    assert track.answer(runs.load(card["card"]), time.time())["state"] == "waiting"
     # Review of PR #523: another session stopped a day ago does not make the run read idle.
     track.hooked({"card": card["card"]}, "stop", {"session_id": "s2", "at": time.time() - 86400})
-    assert track.answer({"card": card["card"], "worktree": card["cwd"]}, time.time())["state"] == "waiting"
+    assert track.answer(runs.load(card["card"]), time.time())["state"] == "waiting"
 
 
 def test_a_held_dialog_of_the_same_session_keeps_it_asking(card, monkeypatch):
@@ -309,3 +309,90 @@ def test_a_session_reset_cuts_off_matching_prompt_evidence(card, monkeypatch):
     directory = runs.run_dir(card["card"])
     assert launcher.seen_at(directory, decisions.text_sha("before reset"), since, "s1") is not None
     assert launcher.seen_at(directory, decisions.text_sha("after reset"), since, "s1") is None
+
+
+
+@pytest.mark.parametrize("finish", ["restore", "terminate", "archive"])
+def test_an_answer_waits_in_the_same_hook_while_the_worktree_is_unavailable(card, tree, monkeypatch, capsys, finish):
+    seen, failures = {}, []
+    moved = tree["wt"].with_name("moved")
+
+    def act(req):
+        try:
+            tree["wt"].rename(moved)
+            assert cli.standalone(["decisions", "answer", req["id"], "--choice", "Red"]) == 0
+            waiting = decisions.load(req["id"])
+            assert waiting["status"] == "answered"
+            for _ in range(100):
+                time.sleep(0.01)
+                current = decisions.load(req["id"])
+                assert current["status"] == "answered" and current["delivery"]["phase"] == "waiting"
+                if current["alive"] > waiting["alive"]:
+                    break
+            else:
+                raise AssertionError("No heartbeat from the original hook")
+            if finish == "archive":
+                assert cli.standalone(["archive", card["card"]]) == 0
+            elif finish == "restore":
+                moved.rename(tree["wt"])
+            else:
+                bridge.TERMINATED.append(True)
+            seen.update(req)
+        except Exception as error:
+            failures.append(error)
+            bridge.TERMINATED.append(True)
+
+    thread = when_open(act)
+    assert hook(monkeypatch, card, "permission", **QUESTION) == 0
+    thread.join()
+    assert not failures
+    req = decisions.load(seen["id"])
+    output = capsys.readouterr().out
+    if finish == "restore":
+        assert req["delivery"]["phase"] == "delivered"
+        assert output.count("hookSpecificOutput") == 1
+    else:
+        assert req["delivery"]["phase"] == "failed"
+        assert "hookSpecificOutput" not in output
+
+
+def test_a_dead_held_hook_is_never_replayed_after_restoration(card, tree, monkeypatch, capsys):
+    from muster import inbox
+
+    req = held(card, alive=time.time() - decisions.ALIVE_MAX - 1, hook_binding={
+        "phase": "waiting", "target": {"session": "s1"}, "revision": {"kind": "question"},
+    })
+    decisions.transition(req["id"], ("open",), "answered", answer={"decision": "allow"})
+    moved = tree["wt"].with_name("moved")
+    tree["wt"].rename(moved)
+    inbox.sweep()
+    ended = decisions.load(req["id"])
+    assert ended["delivery"]["phase"] == "failed" and ended["delivery"]["action"]
+    moved.rename(tree["wt"])
+    inbox.sweep()
+    assert decisions.load(req["id"]) == ended and capsys.readouterr().out == ""
+
+
+def test_a_held_proposal_is_checked_after_admission(card, tree, monkeypatch, capsys):
+    path = tree["wt"] / "proposal.md"
+    path.write_text("before")
+    tool, tool_input = bridge.ASKED, QUESTION["tool_input"]
+    sha = bridge.tool_sha(tool, tool_input)
+    core.save_json(tree["main"] / ".git" / "worktrees" / tree["wt"].name / core.PIN_FILE, {
+        "path": str(path), "digest": decisions.text_sha("before"), "session": "s1", "tool_sha": sha,
+    })
+    transition = decisions.transition
+
+    def change_after_admission(rid, before, after, **fields):
+        result = transition(rid, before, after, **fields)
+        if after == "executing" and result[1]:
+            path.write_text("after")
+        return result
+
+    monkeypatch.setattr(decisions, "transition", change_after_admission)
+    thread = answer("--choice", "Red")
+    assert hook(monkeypatch, card, "permission", **QUESTION) == 0
+    thread.join()
+    [request] = decisions.for_run_card(card["card"])
+    assert request["delivery"]["phase"] == "failed"
+    assert "hookSpecificOutput" not in capsys.readouterr().out
