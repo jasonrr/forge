@@ -125,6 +125,9 @@ MOVES = [
     ("revising", "finished", "The agent was nudged once and stopped again with no new commit, at the head sent back: it "
                              "judged nothing needs to change. After: a review is due for that same head, and no "
                              "revision is due."),
+    ("asking", "finished", "The pull request ended during a blocked revision. After: its wait and held Blocked question "
+                            "are closed and no revision is due."),
+    ("revising", "finished", "The pull request ended during a stalled revision. After: its wait is closed and no revision is due."),
     ("revising", "asking", "The role ended its turn with a blocked note, or a stalled revision's nudge was not delivered "
                            "and adhoc.stalled opened a wait."),
     ("asking", "revising", "The human answered a role that asked during a revision, and the agent goes on with the "
