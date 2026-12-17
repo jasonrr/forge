@@ -152,7 +152,8 @@ def transition(rid, from_statuses, to, **fields):
             if phase in ("waiting", "sending") and req["status"] in ("answered", "executing"):
                 phase = "uncertain" if phase == "sending" else "failed"
                 fields["delivery"] = delivery_outcome(req, phase, fields.get("outcome") or "The request ended.")
-                to = "failed"
+                if req["kind"] != "permission" or phase == "uncertain":
+                    to = "failed"
         req.update(fields, status=to)
         if to == "answered":
             freeze_answer(req)
