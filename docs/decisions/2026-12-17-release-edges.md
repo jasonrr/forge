@@ -1,0 +1,17 @@
+# Release edges (#419, #563, #139, #628)
+
+## Problem
+
+Declining a release leaves no path for a later ship request. Release records omit long CI waits, stopped rollbacks and archived-run outcomes. Phase 9 left recovery and rollback faults, some since superseded. Broken release codes read as unset.
+
+## Chosen approach
+
+Follow the existing release record, tick lock, run moves and GitHub compare patterns, and the one-run-record decision (2026-12-12). Jason chose reopening a Release request for #419 and authorized another fix attempt for #139 (2026-12-17). Add `muster release <repo>` to reopen declined changes through the ordinary held request; it moves no branch. Shipping instructions use it when no Release request is open. Expose CI-wait and rollback-stop details in `release.public`, and retain archived release outcomes in status without recreating active runs. Fix applicable #139 findings at their shared sources with failing regressions first; document each already-fixed finding in the PR. Keep rollback intent limited to the release the person approved; if a recovered newer deploy supersedes it, record the stop explicitly. #628 distinguishes unreadable from unset code through CLI and Home.
+
+## Cut and why
+
+No notice cards, new release service, alternate publish path or duplicated release store. Existing records, requests, locks and run moves already own these operations.
+
+## Open questions
+
+Jason approved this design as written on 2026-12-17. No change to production is authorized by reopening a request.
