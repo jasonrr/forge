@@ -1099,3 +1099,124 @@ test('serve starts terminal-browser without its graphics check', () => {
   const r = spawnSync('node', [SHOW, 'serve', 't1-p'], { env: { ...process.env, PIXEL_SKIP_GRAPHICS_CHECK: '', FORGE_SHOW_DIR: tmp(), FORGE_SHOW_PATH_FIRST: bin }, timeout: 10000 })
   assert.equal(r.status, 0)
 })
+
+test('page warns after successful staging cleanup failure and cleans it on a later unchanged write', (t) => {
+  const cwd = tmp()
+  const dir = join(cwd, '.forge-show', stats.pane)
+  const remove = fs.rmSync
+  t.mock.method(fs, 'rmSync', (file, options) => {
+    if (String(file).includes('/.write-') && options?.recursive) throw new Error('injected cleanup busy')
+    return remove(file, options)
+  })
+  syncBuiltinESMExports()
+  let result
+  try { result = pageFolder(stats, cwd) } finally { t.mock.restoreAll(); syncBuiltinESMExports() }
+  assert.ok(result.result, JSON.stringify(result))
+  assert.match(result.result, /cleanup.*busy/)
+  const stage = readdirSync(dir).find((n) => n.startsWith('.write-'))
+  assert.ok(stage)
+  const stateFile = join(dir, stage, 'state.json')
+  const state = JSON.parse(readFileSync(stateFile, 'utf8'))
+  assert.equal(state.phase, 'committed')
+  writeFileSync(stateFile, JSON.stringify({ ...state, pid: 2147483647 }))
+  assert.ok(pageFolder(stats, cwd).result)
+  assert.ok(!existsSync(join(dir, stage)))
+})
+
+test('page reclaims only proven dead safe stages and reports uncertain backups', () => {
+  const cwd = tmp()
+  assert.ok(pageFolder(stats, cwd).result)
+  const dir = join(cwd, '.forge-show', stats.pane)
+  const seed = (name, state) => {
+    const p = join(dir, '.write-' + name); mkdirSync(p)
+    writeFileSync(join(p, 'index.html.old'), 'backup')
+    if (state) writeFileSync(join(p, 'state.json'), JSON.stringify(state))
+    return p
+  }
+  const safe = ['staging', 'committed', 'restored'].map((phase) => seed(phase, { pid: 2147483647, phase }))
+  const retained = [seed('live', { pid: process.pid, phase: 'committed' }), seed('publishing', { pid: 2147483647, phase: 'publishing' }), seed('legacy'), seed('invalid', { pid: -1, phase: 'committed' })]
+  const result = pageFolder(stats, cwd)
+  assert.ok(result.result)
+  for (const p of safe) assert.ok(!existsSync(p), p)
+  for (const p of retained) assert.equal(readFileSync(join(p, 'index.html.old'), 'utf8'), 'backup')
+  assert.match(result.result, /retained.*\.write-publishing/)
+  assert.match(result.result, /retained.*\.write-legacy/)
+})
+
+test('page retains failed rollback backups and does not mask publication errors with cleanup errors', (t) => {
+  const cwd = tmp()
+  assert.ok(pageFolder(stats, cwd).result)
+  const dir = join(cwd, '.forge-show', stats.pane)
+  const rename = fs.renameSync
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === join(dir, 'index.v.js') || String(from).endsWith('.old')) throw new Error('injected rename refusal')
+    return rename(from, to)
+  })
+  syncBuiltinESMExports()
+  let result
+  try { result = pageFolder({ ...stats, title: 'new' }, cwd) } finally { t.mock.restoreAll(); syncBuiltinESMExports() }
+  assert.match(result.deny, /cannot restore/)
+  const stage = readdirSync(dir).find((n) => n.startsWith('.write-'))
+  assert.equal(JSON.parse(readFileSync(join(dir, stage, 'state.json'), 'utf8')).phase, 'publishing')
+  assert.ok(existsSync(join(dir, stage, 'index.html.old')))
+})
+
+test('page preserves publication error when staging cleanup also fails', (t) => {
+  const cwd = tmp()
+  assert.ok(pageFolder(stats, cwd).result)
+  const dir = join(cwd, '.forge-show', stats.pane)
+  const rename = fs.renameSync, remove = fs.rmSync
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === join(dir, 'index.v.js') && !String(from).endsWith('.old')) throw new Error('publication refused')
+    return rename(from, to)
+  })
+  t.mock.method(fs, 'rmSync', (file, options) => {
+    if (options?.recursive && String(file).includes('/.write-')) throw new Error('cleanup refused')
+    return remove(file, options)
+  })
+  syncBuiltinESMExports()
+  try {
+    const result = pageFolder({ ...stats, title: 'new' }, cwd)
+    assert.match(result.deny, /publication refused/)
+    assert.match(result.deny, /cleanup.*cleanup refused/)
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports() }
+})
+
+test('page reports stale picture cleanup failures as warnings after publication', (t) => {
+  const cwd = tmp(), picture = join(tmp(), 'p.png')
+  writeFileSync(picture, 'old')
+  const view = { ...stats, blocks: [{ type: 'image', path: picture }] }
+  assert.ok(pageFolder(view, cwd).result)
+  const dir = join(cwd, '.forge-show', stats.pane)
+  const stale = readdirSync(dir).find((n) => n.startsWith('p0-'))
+  writeFileSync(picture, 'new')
+  const remove = fs.rmSync
+  t.mock.method(fs, 'rmSync', (file, options) => {
+    if (file === join(dir, stale)) throw new Error('stale picture busy')
+    return remove(file, options)
+  })
+  syncBuiltinESMExports()
+  try {
+    const result = pageFolder(view, cwd)
+    assert.ok(result.result, JSON.stringify(result))
+    assert.match(result.result, /stale picture busy/)
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports() }
+})
+
+test('page warns when stale picture enumeration fails after publication', (t) => {
+  const cwd = tmp()
+  const dir = join(cwd, '.forge-show', stats.pane)
+  const list = fs.readdirSync
+  let calls = 0
+  t.mock.method(fs, 'readdirSync', (file, options) => {
+    if (file === dir && ++calls === 2) throw new Error('cleanup enumeration refused')
+    return list(file, options)
+  })
+  syncBuiltinESMExports()
+  try {
+    const result = pageFolder(stats, cwd)
+    assert.ok(result.result, JSON.stringify(result))
+    assert.match(result.result, /cleanup enumeration refused/)
+    assert.ok(existsSync(join(dir, 'index.html')))
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports() }
+})

@@ -88,13 +88,31 @@ export function runs(t, words) {
 
 // Stage only changed files. Hard links preserve the old page without copying its bytes,
 // so a failed rename can restore it even when the disk has no room for another write.
+function cleanStages(dir) {
+  const warnings = []
+  for (const name of readdirSync(dir).filter((n) => n.startsWith('.write-'))) {
+    const stage = join(dir, name)
+    try {
+      const state = read(join(stage, 'state.json'))
+      if (!Number.isSafeInteger(state.pid) || state.pid <= 0) throw new Error('unknown owner')
+      try { process.kill(state.pid, 0); continue } catch (e) { if (e.code !== 'ESRCH') throw e }
+      if (!['staging', 'committed', 'restored'].includes(state.phase)) throw new Error('publication uncertain')
+      rmSync(stage, { recursive: true, force: true })
+    } catch (e) { warnings.push(`retained ${stage}: ${first200(e)}`) }
+  }
+  return warnings
+}
+
 function writeFolder(dir, files) {
-  if (!files.size) return
+  const warnings = cleanStages(dir)
+  if (!files.size) return warnings
   const stage = mkdtempSync(join(dir, '.write-'))
   const saved = new Set()
   const written = []
   let recoverable = true
+  const phase = (value) => put(join(stage, 'state.json'), JSON.stringify({ pid: process.pid, phase: value }))
   try {
+    phase('staging')
     for (const [name, bytes] of files) {
       const target = join(dir, name)
       if (existsSync(target)) {
@@ -110,6 +128,7 @@ function writeFolder(dir, files) {
       }
       writeFileSync(join(stage, name), bytes)
     }
+    phase('publishing')
     for (const name of files.keys()) {
       renameSync(join(stage, name), join(dir, name))
       written.push(name)
@@ -124,11 +143,17 @@ function writeFolder(dir, files) {
         e = new Error(`${first200(e)}; cannot restore ${name}: ${first200(restore)}; backups: ${stage}`)
       }
     }
+    if (recoverable) {
+      try { phase('restored'); rmSync(stage, { recursive: true, force: true }) } catch (cleanup) {
+        e = new Error(`${first200(e)}; cleanup retained ${stage}: ${first200(cleanup)}`)
+      }
+    }
     throw e
-  } finally {
-    // Keep backups and report their path if the filesystem also refuses rollback.
-    if (recoverable) rmSync(stage, { recursive: true, force: true })
   }
+  try { phase('committed'); rmSync(stage, { recursive: true, force: true }) } catch (e) {
+    warnings.push(`cleanup retained ${stage}: ${first200(e)}`)
+  }
+  return warnings
 }
 
 // The version is a hash of the page itself, so an unchanged page keeps its version and is not reloaded.
@@ -576,6 +601,7 @@ export function pageFolder(view, cwd = process.cwd()) {
     rendered = buildPage({ ...view, blocks, cwd: view.cwd ?? resolve(cwd) }, undefined, { run, data: {}, stem: 'index' })
   } catch (e) { return { deny: `cannot render ${rel}: ${first200(e)}` } }
   if (failed) return { deny: failed }
+  let warnings = []
   try {
     mkdirSync(dir, { recursive: true })
     if (!existsSync(join(root, '.gitignore'))) put(join(root, '.gitignore'), '*\n')
@@ -588,14 +614,18 @@ export function pageFolder(view, cwd = process.cwd()) {
       files.set('index.html', rendered.html)
       files.set('index.v.js', stamp)
     }
-    writeFolder(dir, files)
+    warnings = writeFolder(dir, files)
     // Pictures an earlier version of this drawing used.
-    for (const name of readdirSync(dir)) {
-      if (/^p\d+(-before|-after)?-[0-9a-f]{8}(\.[A-Za-z0-9]{1,5})?$/.test(name) && !pictures.has(name)) rmSync(join(dir, name), { force: true })
+    let names = []
+    try { names = readdirSync(dir) } catch (e) { warnings.push(`cleanup retained pictures in ${dir}: ${first200(e)}`) }
+    for (const name of names) {
+      if (/^p\d+(-before|-after)?-[0-9a-f]{8}(\.[A-Za-z0-9]{1,5})?$/.test(name) && !pictures.has(name)) {
+        try { rmSync(join(dir, name), { force: true }) } catch (e) { warnings.push(`cleanup retained ${join(dir, name)}: ${first200(e)}`) }
+      }
     }
   } catch (e) { return { deny: `cannot write ${rel}: ${first200(e)}` } }
   const show = `call show_html with path "${rel}", live true and a title.`
-  return { result: existed ? `Updated the page folder ${rel}. A live card of it reloads by itself. Only if this conversation has no card for it, ${show}` : `Wrote the page folder ${rel}. Now ${show}` }
+  return { result: (existed ? `Updated the page folder ${rel}. A live card of it reloads by itself. Only if this conversation has no card for it, ${show}` : `Wrote the page folder ${rel}. Now ${show}`) + (warnings.length ? ` Warning: ${warnings.join("; ")}` : "") }
 }
 
 function themeKey() {
