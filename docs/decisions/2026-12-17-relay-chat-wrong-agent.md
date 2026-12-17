@@ -15,9 +15,9 @@ Code inspection supports these hypotheses; none has yet been reproduced live:
 - `home/server.js` `agentOf` permits cwd to match even when track names another folder. Its chat watcher checks ownership when the child ends, rather than throughout the stream.
 - `serve.folder_busy` resolves every live relay's start cwd with git, ignoring its track and repeating a potentially slow lookup.
 
-## Decision needed
+## Chosen approach
 
-Recommend making track ownership an explicit session move, rather than inferring it from arbitrary tool activity. A shell visiting another worktree must not transfer its chat or reply address. Returning explicitly to the main checkout must remove the binding. A session reset must preserve the same agent's binding while rejecting child-agent reports.
+Make track ownership an explicit session move, rather than inferring it from arbitrary tool activity. A shell visiting another worktree must not transfer its chat or reply address. Returning explicitly to the main checkout must remove the binding. A session reset must preserve the same agent's binding while rejecting child-agent reports.
 
 This changes the accepted implicit relay movement behavior and requires recording a relay's explicit current binding alongside its start folder in the existing registry. It adds no service or credential. The cost is maintaining that binding through move, return, reset and restart; the benefit is distinguishing ownership from visits. Terminal moves must update the existing native label, and stale-label handling needs independent evidence of a move or an explicit unbind; a repeated start-folder cwd alone cannot establish that evidence.
 
@@ -37,5 +37,8 @@ Each implemented issue needs a regression observed failing before the fix, follo
 
 ## Deviations
 
-- T1 commits 8715fb04, a988c1eb — deviation: task review caught that multiplexer refresh alone cannot discover a replacement terminal session; chat and page streams now share the engine read. Regression failed before follow-up. Scoped suite: 104 passed. — not fixed: none
-- T2 commits 76fed8d7, dcda874f — deviation: a synthetic inbox status fixture also needed a matching-branch stub because it has no Git worktree. Nonce recovery preserves the existing run metadata; branch mismatch keeps physical worktree presence available. Focused suite: 169 passed. — not fixed: none
+- T1 commit 5667c603 (follow-up 715b88f6) — deviation: task review caught that multiplexer refresh alone cannot discover a replacement terminal session; chat and page streams now share the engine read. Regression failed before follow-up. Scoped suite: 104 passed. — not fixed: none
+- T2 commit eb6cda59 (fixture follow-up b1eadf14) — deviation: a synthetic inbox status fixture also needed a matching-branch stub because it has no Git worktree. Nonce recovery preserves the existing run metadata; branch mismatch keeps physical worktree presence available. Focused suite: 169 passed. — not fixed: none
+
+- T2 commit cf795543 — deviation: valid JSON can name another live run too; shared Git-dir nonce/worktree validation now rejects foreign links at the hook boundary and lets explicit tracking recover its own run. Both regressions failed before the fix; 250 focused tests passed. — not fixed: none
+- T3 commit efa166f3 (surface follow-ups 416b45ee, 5968d200) — deviation: caller audit also reached stale row/decision/held/queued delivery, terminal chat tails, process-bound native labels and Start's in-session Track step. Native lookup precedes opt-in in the effective owning checkout; an unbound routing-off checkout still sends nothing. Focused engine caller suite: 489 passed; Home subset: 258 passed; affected shell checks and lint passed. — not fixed: none
