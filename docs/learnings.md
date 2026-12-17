@@ -1405,3 +1405,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - scripts/test-engine.sh changes into engine before pytest → named test paths start with tests/, and nonexistent page.test.js must not replace the actual Track and Reply route tests in a plan.
 - A nowait ask has no tool fingerprint → the old tool-completion branch cleared it during unrelated work; retain it until actual input and clear retained state when terminal/process identity changes.
 - Filtering malformed choices while displaying the rest → a partial dialog looks complete; validate the full public question set before offering buttons.
+- omp 19.7.1 still contains a legacy pi XML parser but emits a different user skill template → verify the invocation producer at the installed pinned revision, not a matching parser found in its binary.
+- Newest session activity cannot prove phase ownership → use the existing terminal or relay owner and leave ambiguous process identity unknown.
+- Sending one answer from a multi-question async dialog clears the whole ask on its resulting prompt → collect the choices in one form and deliver one contextual message.
+- Absence of an expectation token is different from an explicit expectation of no question → preserve the empty sentinel through forms, argv and the final target check so a newly opened ask gets no stale generic reply.
+- Starting a full suite while a coder still adds regressions can mix imported code and later test files → run the merge-gate suite only after the implementation tree is stable.
