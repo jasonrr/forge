@@ -689,8 +689,11 @@ def test_stop_eligibility_reflects_partial_launch_ownership(home):
     assert status.snapshot()["runs"][0]["can_stop"]
 
 
-def test_phase_follows_the_terminal_or_relay_owner(home, tmp_path):
+def test_phase_follows_the_terminal_or_relay_owner(home, tmp_path, monkeypatch):
     from muster import relay
+    from muster.multiplexers import herdr_core
+
+    monkeypatch.setattr(herdr_core, "track_address", lambda pane: None)
 
     _, worktree, _ = recorded_worktree(tmp_path, FULL)
     link = {"card": FULL}
@@ -734,7 +737,10 @@ def test_phase_follows_the_terminal_or_relay_owner(home, tmp_path):
     assert one(other)["phase"] == "build"
 
 
-def test_phase_stays_unknown_when_terminal_cannot_distinguish_sessions(home, tmp_path):
+def test_phase_stays_unknown_when_terminal_cannot_distinguish_sessions(home, tmp_path, monkeypatch):
+    from muster.multiplexers import herdr_core
+
+    monkeypatch.setattr(herdr_core, "track_address", lambda pane: None)
     recorded_worktree(tmp_path, FULL)
     link = {"card": FULL}
     for session, skill in [("s1", "plan"), ("s2", "build")]:
