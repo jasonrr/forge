@@ -34,7 +34,7 @@ const sh = (argv, opts) => execFileSync(argv[0], argv.slice(1), { encoding: 'utf
 
 const runShell = (command, cwd) => sh(['sh', '-c', command], { cwd, timeout: 20000, maxBuffer: 8 << 20 })
 const herdr = (...args) => JSON.parse(sh(['herdr-app', 'do', ...args]))
-const enter = () => new Promise((done) => createInterface({ input: process.stdin }).once('line', done))
+const enter = () => new Promise((done) => { const input = createInterface({ input: process.stdin }); input.once('line', (line) => { done(line); input.close() }); input.once('close', () => done('')) })
 
 export const stemOf = (terminal, pane) => terminal.toLowerCase().replace(/[^a-z0-9]/g, '-') + '-' + pane
 export const shq = (text) => "'" + text.replace(/'/g, "'\\''") + "'"
@@ -162,7 +162,8 @@ export function buildPage(view, themeFile, { run, data, stem }) {
   const extra = new Map()
   view.blocks.forEach((b, n) => {
     if (!PAGE.includes(b.type)) return
-    if (b.type === 'diff' && b.repo) {
+    if (b.type === 'diff' && b.repo && data[n]) extra.set(pageOnly.length, data[n])
+    else if (b.type === 'diff' && b.repo && run) {
       try { extra.set(pageOnly.length, { patch: run(diffCommand(b), view.cwd) }) } catch (e) { extra.set(pageOnly.length, { error: first200(e) }) }
     } else if (b.command && data[n]) extra.set(pageOnly.length, data[n])
     pageOnly.push(b)
@@ -184,7 +185,7 @@ export function due(view, lastRun, now) {
 function writePage(stem, view, data) {
   let themeFile
   try { themeFile = read(path('theme.json')) } catch { /* the page falls back to the default palette */ }
-  writeStamped(path(stem), buildPage(view, themeFile, { run: runShell, data }))
+  writeStamped(path(stem), buildPage(view, themeFile, { data }))
 }
 
 // <base>.html and the <base>.v.js the page polls. An unchanged page is left alone, so nothing watching it reloads.
@@ -644,9 +645,21 @@ function themeKey() {
 function takeLock() {
   const lock = path('lock')
   for (const end = Date.now() + 10000; ; sleep(100)) {
-    try { mkdirSync(lock); return lock } catch (e) {
+    try {
+      mkdirSync(lock)
+      try { writeFileSync(join(lock, 'owner-' + process.pid), '') } catch (e) { rmdirSync(lock); throw e }
+      return lock
+    } catch (e) {
       if (e.code !== 'EEXIST' || Date.now() > end) throw e
-      try { if (Date.now() - statSync(lock).mtimeMs > 8000) rmdirSync(lock) } catch { /* another process took it */ }
+      try {
+        const names = readdirSync(lock)
+        if (names.length !== 1 || !/^owner-[1-9][0-9]*$/.test(names[0])) continue
+        const owner = names[0]
+        const pid = Number(owner.slice(6))
+        try { process.kill(pid, 0) } catch (gone) {
+          if (gone.code === 'ESRCH') { rmSync(join(lock, owner)); rmdirSync(lock) }
+        }
+      } catch { /* unknown or replaced owner: leave it */ }
     }
   }
 }
@@ -659,12 +672,14 @@ function askHelper(key, theme, floats) {
   try {
     const id = process.pid + '-' + Date.now()
     put(path('request.json'), JSON.stringify({ id, key, theme, floats }))
+    for (let attempt = 0; attempt < 2; attempt++) {
     try { sh(['herdr-app', 'do', 'mod.open', '--name', 'forge-show'], { timeout: 3000 }) } catch { return false }
     for (const end = Date.now() + (Number(process.env.FORGE_SHOW_ACK_MS) || 3000); Date.now() < end; sleep(100)) {
       try { if (read(path('ack.json')).id === id) return true } catch { /* not written yet */ }
     }
+    }
     return false
-  } finally { try { rmdirSync(lock) } catch { /* another process cleared it as stale */ } }
+  } finally { try { rmSync(join(lock, 'owner-' + process.pid)); rmdirSync(lock) } catch { /* another process cleared it as stale */ } }
 }
 
 const terminalsOf = (ls) => ls.spaces.flatMap((s) => s.tabs.flatMap((t) => t.terminals))
@@ -694,15 +709,14 @@ function open(view) {
   // 'alive' (in ls), 'yes' (hidden), 'no' (none or gone), or 'unknown' (hc could not say: never replace or end it).
   const pageState = (p) => !p ? 'no' : alive(p) ? 'alive' : typeof p.terminal === 'string' ? runs(p.terminal, ['serve', stem]) : 'no'
   let panes = {}
-  try { panes = read(path(stem + '.json')).panes ?? {} } catch { /* first show of this pane */ }
+  try { panes = { ...read(path(stem + '.json')).panes } } catch { /* first show of this pane */ }
   mkdirSync(DIR(), { recursive: true })
   // A person who closes a question window instead of answering leaves its snapshot behind.
   for (const name of readdirSync(DIR())) {
     if (!name.startsWith(stem + '.ask-') || !name.endsWith('.json')) continue
     try { if (Date.now() - statSync(path(name)).mtimeMs > 24 * 3600 * 1000) rmSync(path(name)) } catch { /* gone already */ }
   }
-  const stored = { ...view, terminal, cwd, panes, stamp: Date.now() }
-  put(path(stem + '.json'), JSON.stringify(stored))
+  const stored = { ...view, terminal, cwd, panes, stamp: Math.max(Date.now(), (() => { try { return Number(read(path(stem + '.json')).stamp) + 1 || 0 } catch { return 0 } })()) }
 
   const key = themeKey()
   let current = false
@@ -732,72 +746,128 @@ function open(view) {
   }
 
   let opened = false
+  const created = []
   try {
     const state = pageState(panes.page)
     if (page.length) {
-      writePage(stem, stored, {})
       if (state === 'no') {
-        panes.page = split(view.placement ?? 'right', me.pane, ['node', SELF, 'serve', stem])
+        panes.page = split(view.placement ?? 'right', me.pane, ['node', SELF, 'serve', stem, String(stored.stamp)])
+        created.push(panes.page.terminal)
         opened = true
       } else if (state === 'unknown') note += ' Could not check its page pane; it may be hidden.'
     } else if (state === 'alive') {
-      herdr('pane.close', '--pane', panes.page.pane)
+      const closed = herdr('pane.close', '--pane', panes.page.pane)
+      if (closed.error) throw new Error(closed.error)
       delete panes.page
     } else if (state === 'yes') {
       sh(['hc', 'kill', panes.page.terminal])
       delete panes.page
     }
     for (const k of Object.keys(panes).filter((k) => k.startsWith('log'))) {
-      if (alive(panes[k])) herdr('pane.close', '--pane', panes[k].pane)
+      if (alive(panes[k])) { const closed = herdr('pane.close', '--pane', panes[k].pane); if (closed.error) throw new Error(closed.error) }
       delete panes[k]
     }
     for (const n of logs) {
-      panes['log' + n] = split('down', me.pane, ['node', SELF, 'log', stem, String(n)])
+      panes['log' + n] = split('down', me.pane, ['node', SELF, 'log', stem, String(n), String(stored.stamp)])
+      created.push(panes['log' + n].terminal)
       opened = true
     }
+    const files = new Map()
+    if (page.length) {
+      let themeFile
+      try { themeFile = read(path('theme.json')) } catch {}
+      const rendered = buildPage(stored, themeFile, { data: {} })
+      let unchanged = false
+      try { unchanged = existsSync(path(stem + '.html')) && readFileSync(path(stem + '.v.js'), 'utf8') === 'window.__v=' + JSON.stringify(rendered.version) } catch {}
+      if (!unchanged) { files.set(stem + '.html', rendered.html); files.set(stem + '.v.js', 'window.__v=' + JSON.stringify(rendered.version)) }
+    }
+    files.set(stem + '.json', JSON.stringify({ ...stored, panes }))
+    const warnings = writeFolder(DIR(), files)
+    if (warnings.length) note += ' Warning: ' + warnings.join('; ')
   } catch (e) {
+    for (const terminal of [...created, ...floats.map((f) => f.terminal)]) try { sh(['hc', 'kill', terminal]) } catch {}
+    for (const file of snapshots) rmSync(file, { force: true })
     return { deny: `forge show could not open the pane: ${first200(e)}` }
-  } finally {
-    put(path(stem + '.json'), JSON.stringify({ ...stored, panes }))
   }
   if (!page.length && !logs.length) return { result: "Asked in a floating window; the answer arrives as the person's next message. They click the window first." }
   try { herdr('pane.focus', '--terminal', terminal) } catch { /* focus is a nicety */ }
   return { result: (opened ? `Opened the ${view.pane} pane beside this session.` : `Updated the ${view.pane} pane.`) + (asks.length && floatsOpen ? ' Also asked a question in a floating window.' : '') + note }
 }
 
-async function serve(stem) {
+async function awaitView(stem, expected, latest = false) {
+  if (expected === undefined) return
+  for (const end = Date.now() + 60000; Date.now() < end;) {
+    let stamp
+    try { stamp = Number(read(path(stem + '.json')).stamp) } catch {}
+    if (stamp >= Number(expected)) { if (!latest && stamp !== Number(expected)) throw new Error('view superseded'); return }
+    await new Promise((done) => setTimeout(done, 50))
+  }
+  throw new Error('page publication timed out')
+}
+
+async function serve(stem, expected) {
+  await awaitView(stem, expected, true)
   const file = path(stem + '.html')
   const child = spawn('terminal-browser', ['open', file], {
     stdio: 'inherit',
     env: env(),
   })
-  child.on('exit', (code) => process.exit(code ?? 0))
+  child.on('exit', (code) => stop(code ?? 0))
   child.on('error', async () => {
     console.log(`forge show: terminal-browser is not installed (brew install …); the page is at ${file}`)
     await enter()
     process.exit(1)
   })
-  let stamp, data = {}, lastRun = {}
-  const tick = () => {
-    let view
-    try { view = read(path(stem + '.json')) } catch { return }
-    const changed = view.stamp !== stamp
-    if (changed) { stamp = view.stamp; data = {}; lastRun = {} }
-    const now = Date.now()
-    const ids = due(view, lastRun, now)
-    if (!ids.length && !changed) return
-    // ponytail: commands run one at a time and block this loop while they run (20 s cap each); make them async if a pane with several slow commands feels stuck.
-    for (const id of ids) {
-      try { data[id] = rowsFrom(JSON.parse(runShell(view.blocks[id].command, view.cwd))) } catch (e) { data[id] = { error: first200(e) } }
-      lastRun[id] = Date.now()
-    }
-    try { if (read(path(stem + '.json')).stamp !== stamp) return } catch { return }
-    writePage(stem, view, data)
+  let stamp, data = {}, lastRun = {}, busy = false
+  const commands = new Set()
+  let ending = false
+  const stop = (code = 0) => {
+    if (ending) return
+    ending = true; child.kill()
+    const waits = [...commands].map((command) => new Promise((done) => { command.once('close', done); try { process.kill(-command.pid, 'SIGKILL') } catch {} }))
+    Promise.all(waits).then(() => process.exit(typeof code === 'number' ? code : 0))
   }
-  setInterval(tick, 1000)
+  process.on('SIGTERM', stop); process.on('SIGHUP', stop)
+  const run = (command, cwd) => new Promise((done, fail) => {
+    const proc = spawn('sh', ['-c', command], { cwd, env: env(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    commands.add(proc)
+    let output = '', stderr = '', size = 0, error
+    const kill = (why) => { error = why; try { process.kill(-proc.pid, 'SIGKILL') } catch {} }
+    const timer = setTimeout(() => kill(new Error('command timed out')), 20000)
+    proc.stdout.on('data', (bytes) => { size += bytes.length; if (size > 8 << 20) kill(new Error('command output too large')); else output += bytes })
+    proc.stderr.on('data', (bytes) => { stderr = (stderr + bytes).slice(0, 200); size += bytes.length; if (size > 8 << 20) kill(new Error('command output too large')) })
+    proc.on('error', (e) => { error = e })
+    proc.on('close', (code) => { clearTimeout(timer); commands.delete(proc); error || code !== 0 ? fail(error ?? new Error(stderr || 'command exited ' + code)) : done(output) })
+  })
+  const tick = async () => {
+    if (busy || ending) return
+    busy = true
+    try {
+      let view
+      try { view = read(path(stem + '.json')) } catch { return }
+      const changed = view.stamp !== stamp
+      if (changed) { stamp = view.stamp; data = {}; lastRun = {} }
+      const ids = due(view, lastRun, Date.now())
+      view.blocks.forEach((b, n) => { if (b.type === 'diff' && b.repo && lastRun[n] === undefined) ids.push(n) })
+      if (!ids.length && !changed) return
+      await Promise.all(ids.map(async (id) => {
+        const block = view.blocks[id]
+        try {
+          const output = await run(block.type === 'diff' ? diffCommand(block) : block.command, view.cwd)
+          data[id] = block.type === 'diff' ? { patch: output } : rowsFrom(JSON.parse(output))
+        } catch (e) { data[id] = { error: first200(e) } }
+        lastRun[id] = Date.now()
+      }))
+      try { if (read(path(stem + '.json')).stamp !== stamp) return } catch { return }
+      writePage(stem, view, data)
+    } finally { busy = false }
+  }
+  setInterval(() => { void tick().catch((e) => console.error(first200(e))) }, 1000)
+
 }
 
-async function log(stem, n) {
+async function log(stem, n, expected) {
+  await awaitView(stem, expected)
   const view = read(path(stem + '.json'))
   const block = view.blocks[n]
   try { process.chdir(view.cwd) } catch { /* run from where we are */ }
@@ -813,9 +883,17 @@ async function log(stem, n) {
   }
 }
 
-async function choose(block, header, preview) {
+async function choose(block, header, preview, own) {
   const args = ['--reverse', '--delimiter=\t', '--with-nth=2..', '--header', header, ...(preview ? ['--preview', preview, '--preview-window', 'right,50%'] : [])]
-  const r = spawnSync('fzf', args, { input: pickerRows(block).join('\n'), stdio: ['pipe', 'pipe', 'inherit'], encoding: 'utf8', env: env() })
+  const r = await new Promise((done) => {
+    const child = spawn('fzf', args, { stdio: ['pipe', 'pipe', 'inherit'], env: env() }); own(child)
+    let stdout = '', error
+    child.stdout.on('data', (bytes) => { stdout = (stdout + bytes).slice(0, 65536) })
+    child.stdin.on('error', () => {})
+    child.on('error', (e) => { error = e })
+    child.on('close', (status) => { own(undefined); done({ status, stdout, error }) })
+    child.stdin.end(pickerRows(block).join('\n'))
+  })
   if (!r.error) return r.status === 0 ? pickedFrom(block, r.stdout) : undefined
   console.log(header)
   block.options.forEach((o, i) => console.log(`${i + 1}) ${plain(o.label)}`))
@@ -825,18 +903,22 @@ async function choose(block, header, preview) {
 
 async function pick(file) {
   const view = read(file)
+  let child
+  const cleanup = () => rmSync(file, { force: true })
+  const stop = () => { cleanup(); if (child && child.exitCode === null) { child.once('close', () => process.exit(0)); child.kill() } else process.exit(0) }
+  process.on('SIGTERM', stop); process.on('SIGHUP', stop)
   try {
     const block = view.block
     const confirm = block.type === 'confirm'
     const options = confirm ? [{ label: block.confirm_label ?? 'Confirm' }, { label: 'Cancel' }] : block.options
     const preview = !confirm && options.some((o) => o.preview) && 'node ' + shq(SELF) + ' preview ' + shq(file) + ' {1}'
-    const chosen = await choose({ options }, pickerHeader(view, block), preview)
+    const chosen = await choose({ options }, pickerHeader(view, block), preview, (c) => { child = c })
     if (!chosen) return
     try { sh(['hc', 'send', view.terminal, answerText(view.pane, block, confirm ? { confirmed: chosen === options[0] } : chosen)]) } catch (e) {
       console.log(first200(e))
       await enter()
     }
-  } finally { rmSync(file, { force: true }) }
+  } finally { cleanup(); process.off('SIGTERM', stop); process.off('SIGHUP', stop) }
 }
 
 export async function main([cmd, ...args]) {
@@ -847,8 +929,8 @@ export async function main([cmd, ...args]) {
     let view
     try { view = JSON.parse(text) } catch { return console.log(JSON.stringify({ deny: 'the view is not valid JSON.' })) }
     console.log(JSON.stringify(cmd === 'open' ? open(view) : pageFolder(view)))
-  } else if (cmd === 'serve') await serve(args[0])
-  else if (cmd === 'log') await log(args[0], Number(args[1]))
+  } else if (cmd === 'serve') await serve(args[0], args[1])
+  else if (cmd === 'log') await log(args[0], Number(args[1]), args[2])
   else if (cmd === 'hidden') console.log('yes')
   else if (cmd === 'mirror') await mirror(args[0], args[1], args[2])
   else if (cmd === 'watch') { if (args[0] === '--ensure') console.log(ensureWatcher()); else await watch() }

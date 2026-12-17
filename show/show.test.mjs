@@ -145,7 +145,7 @@ test('open denies a failed pane.split and keeps what opened', () => {
     const r = open(stats, t.env)
     assert.equal(r.status, 0, r.stderr)
     assert.match(JSON.parse(r.stdout).deny, /^forge show could not open the pane: /)
-    assert.deepEqual(JSON.parse(readFileSync(join(t.dir, 't1-chk.json'), 'utf8')).panes, {})
+    assert.equal(existsSync(join(t.dir, 't1-chk.json')), false)
   }
   const t = rig('echo \'{"error":"nope"}\'')
   t.theme()
@@ -320,7 +320,7 @@ test('open asks a choice in a floating window when a new node start is slow', ()
 })
 
 test('open writes a snapshot per question', () => {
-  const t = rig('if [ "$2" = mod.open ]; then ack; fi')
+  const t = rig('if [ "$2" = mod.open ]; then ack; else echo \'{"pane":"p2","terminal":"t2"}\'; fi')
   t.theme()
   const view = { ...choice, terminal: 't9', blocks: [{ type: 'log', command: 'x' }, choice.blocks[0]] }
   open(view, t.env)
@@ -998,7 +998,7 @@ test('watch retries a hidden page while its machine is unreachable', () => {
 test('watch retries a hidden page whose reopened window failed to show', () => {
   // The first mod.open is never acked, the second is; terminal.keep fails, so the record stays. The mirror is gone
   // once killed, until the next hc run starts one.
-  const w = watchRig([snapshot([])], `if [ "$2" = mod.open ]; then c=$(cat "$FORGE_SHOW_DIR/c" 2>/dev/null || echo 0); c=$((c+1)); echo $c > "$FORGE_SHOW_DIR/c"; [ $c -gt 1 ] && ack; fi; true`, {
+  const w = watchRig([snapshot([])], `if [ "$2" = mod.open ]; then c=$(cat "$FORGE_SHOW_DIR/c" 2>/dev/null || echo 0); c=$((c+1)); echo $c > "$FORGE_SHOW_DIR/c"; [ $c -gt 2 ] && ack; fi; true`, {
     hold: 3,
     mirror: `l="$(dirname "$0")/log"; if [ $(grep -c 'hc kill t9' "$l") -ge $(grep -c '^hc run' "$l") ]; then echo '{"error":{"kind":"not_found"}}' >&2; exit 3; fi; echo '${JSON.stringify(mirrorT9)}'`,
   })
@@ -1219,4 +1219,96 @@ test('page warns when stale picture enumeration fails after publication', (t) =>
     assert.match(result.result, /cleanup enumeration refused/)
     assert.ok(existsSync(join(dir, 'index.html')))
   } finally { t.mock.restoreAll(); syncBuiltinESMExports() }
+})
+
+test('helper retries a toggle lost before ack', () => {
+  const t = rig(`if [ "$2" = mod.open ]; then if [ -f "$FORGE_SHOW_DIR/once" ]; then ack; else touch "$FORGE_SHOW_DIR/once"; fi; fi`)
+  t.theme()
+  assert.match(JSON.parse(open(choice, { ...t.env, FORGE_SHOW_ACK_MS: '100' }).stdout).result ?? '', /Asked/)
+  assert.equal(t.calls().match(/mod.open/g).length, 2)
+})
+
+test('pick termination cleans the snapshot and owned fzf', async () => {
+  for (const signal of ['SIGTERM', 'SIGHUP']) {
+    const bin = tmp(), file = join(tmp(), 'ask.json'), pid = join(bin, 'pid')
+    writeFileSync(file, JSON.stringify({ pane: 'x', title: 'x', terminal: 't1', block: choice.blocks[0] }))
+    writeFileSync(join(bin, 'fzf'), `#!/bin/sh\necho $$ > '${pid}'\nexec sleep 30\n`); chmodSync(join(bin, 'fzf'), 0o755)
+    const child = spawn(process.execPath, [SHOW, 'pick', file], { stdio: 'ignore', env: { ...process.env, FORGE_SHOW_PATH_FIRST: bin } })
+    await waitFor(() => existsSync(pid))
+    child.kill(signal)
+    await waitFor(() => !existsSync(file), 1500)
+    assert.equal(existsSync(file), false)
+    const owner = Number(readFileSync(pid, 'utf8'))
+    await waitFor(() => { try { process.kill(owner, 0); return false } catch { return true } }, 1500)
+    assert.throws(() => process.kill(owner, 0))
+  }
+})
+
+test('pick numbered fallback sends valid choice and cancels invalid input or EOF', () => {
+  for (const answer of ['2\n', '99\n', '\n', '']) {
+    const bin = tmp(), file = join(tmp(), 'ask.json'), calls = join(bin, 'calls')
+    writeFileSync(file, JSON.stringify({ pane: 'p', title: 't', terminal: 't1', block: choice.blocks[0] }))
+    const preload = join(bin, 'no-fzf.mjs')
+    writeFileSync(preload, `import cp from 'node:child_process'; import { syncBuiltinESMExports } from 'node:module'; const original = cp.spawn; cp.spawn = (file, ...args) => original(file === 'fzf' ? '/no-such-fzf' : file, ...args); syncBuiltinESMExports();`)
+    writeFileSync(join(bin, 'hc'), `#!/bin/sh\necho "$*" >> '${calls}'\n`); chmodSync(join(bin, 'hc'), 0o755)
+    const r = spawnSync(process.execPath, ['--import', preload, SHOW, 'pick', file], { input: answer, encoding: 'utf8', timeout: 3000, env: { ...process.env, FORGE_SHOW_PATH_FIRST: bin } })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(existsSync(file), false)
+    assert.equal(existsSync(calls), answer === '2\n')
+    if (existsSync(calls)) assert.match(readFileSync(calls, 'utf8'), /send t1 .*B/)
+  }
+})
+
+test('open denied update leaves the prior stored view and page untouched', () => {
+  const t = rig(`if [ "$2" = pane.split ]; then echo '{"error":"split refused"}'; fi`)
+  t.theme()
+  const old = { ...stats, terminal: 't1', cwd: '/', stamp: 1, panes: { page: { terminal: 't9', pane: 'p9' } } }
+  writeFileSync(join(t.dir, 't1-chk.json'), JSON.stringify(old))
+  writeFileSync(join(t.dir, 't1-chk.html'), 'OLD'); writeFileSync(join(t.dir, 't1-chk.v.js'), 'VERSION')
+  const result = JSON.parse(open({ ...stats, title: 'changed', blocks: [...stats.blocks, logOnly.blocks[0]] }, t.env).stdout)
+  assert.match(result.deny, /split refused/)
+  assert.deepEqual(JSON.parse(readFileSync(join(t.dir, 't1-chk.json'), 'utf8')), old)
+  assert.equal(readFileSync(join(t.dir, 't1-chk.html'), 'utf8'), 'OLD')
+  assert.equal(readFileSync(join(t.dir, 't1-chk.v.js'), 'utf8'), 'VERSION')
+})
+
+test('serve runs command blocks concurrently and caches repo diffs per view', async () => {
+  const dir = tmp(), bin = tmp(), gate = join(dir, 'go'), diff = join(dir, 'diff-count')
+  writeFileSync(join(bin, 'terminal-browser'), '#!/bin/sh\nexec sleep 30\n'); chmodSync(join(bin, 'terminal-browser'), 0o755)
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\necho ran >> '${diff}'\n`); chmodSync(join(bin, 'git'), 0o755)
+  const command = (id) => `touch '${dir}/${id}'; while [ ! -f '${gate}' ]; do sleep .05; done; echo '{"columns":["x"],"rows":[[1]]}'`
+  writeFileSync(join(dir, 'x.json'), JSON.stringify({ pane: 'p', terminal: 't1', title: 'x', stamp: 1, blocks: [{ type: 'table', command: command('a'), every: 1 }, { type: 'table', command: command('b'), every: 1 }, { type: 'diff', repo: '/' }] }))
+  const child = spawn(process.execPath, [SHOW, 'serve', 'x'], { stdio: 'ignore', env: { ...process.env, FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin } })
+  try {
+    await waitFor(() => existsSync(join(dir, 'b')), 2300)
+    assert.ok(existsSync(join(dir, 'b')), 'second command starts while first is waiting')
+    writeFileSync(gate, '')
+    await waitFor(() => existsSync(diff)); await new Promise((done) => setTimeout(done, 2400))
+    assert.equal(readFileSync(diff, 'utf8').trim().split('\n').length, 1)
+  } finally { writeFileSync(gate, ''); child.kill() }
+})
+
+test('helper skips malformed floats instead of inventing dimensions and keys', async () => {
+  const source = readFileSync(new URL('../herdr/mods/forge-show/main.js', import.meta.url), 'utf8').replace(/^import .*;$/gm, '')
+  const calls = []
+  globalThis.__showHelper = { calls, request: { id: 'x', floats: [{ terminal: 'bad' }, { terminal: 'good', key: 'k', width: 640, height: 320 }] } }
+  const prefix = `const View = class {}; const home=()=>'/tmp'; const checking=()=>false; const props=()=>({}); const openOverlay=(x)=>globalThis.__showHelper.calls.push(x); const closeOverlay=()=>{}; const readTextFile=async(p)=>p.endsWith('request.json')?JSON.stringify(globalThis.__showHelper.request):null; const writeTextFile=async()=>{};`
+  try {
+    const { default: Helper } = await import('data:text/javascript,' + encodeURIComponent(prefix + source))
+    let task
+    new Helper().init({}, { spawn: (f) => { task = f() } }); await task
+    assert.deepEqual(calls.map((x) => x.key), ['k'])
+  } finally { delete globalThis.__showHelper }
+})
+
+test('new serve waits for publication and accepts a superseding stamp', async () => {
+  const dir = tmp(), bin = tmp(), marker = join(dir, 'opened')
+  writeFileSync(join(bin, 'terminal-browser'), `#!/bin/sh\ntouch '${marker}'\n`); chmodSync(join(bin, 'terminal-browser'), 0o755)
+  writeFileSync(join(dir, 'x.json'), JSON.stringify({ stamp: 1 }))
+  const child = spawn(process.execPath, [SHOW, 'serve', 'x', '2'], { stdio: 'ignore', env: { ...process.env, FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin } })
+  try {
+    await new Promise((done) => setTimeout(done, 200)); assert.equal(existsSync(marker), false)
+    writeFileSync(join(dir, 'x.json'), JSON.stringify({ stamp: 3 }))
+    await waitFor(() => existsSync(marker)); assert.ok(existsSync(marker))
+  } finally { child.kill() }
 })
