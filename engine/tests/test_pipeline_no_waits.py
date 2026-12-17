@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import core, orchestrator, pipeline, progress, publish
+from muster import core, launcher, orchestrator, pipeline, progress, publish, runs
 from tests import steps
 from tests.test_pipeline_loop import (
     advance,
@@ -176,11 +176,11 @@ def test_an_idle_session_with_no_stop_hook_is_taken_as_ended_after_a_minute(pipe
 def test_a_tool_since_the_idle_clock_started_restarts_it(pipe, monkeypatch):
     agents(pipe, "idle")
     advance(pipe)
-    since = state(pipe)["idle_since"]
-    monkeypatch.setattr(progress, "mtimes", lambda card: {"tool": since + 30})
+    since = state(pipe)["sessions"][0]["idle_since"]
+    monkeypatch.setattr(pipeline, "session_seen", lambda run, rec: {"tool": since + 30})
     monkeypatch.setattr(time, "time", lambda: since + pipeline.IDLE_AFTER)
     advance(pipe)
-    assert checks(pipe) == [] and state(pipe)["idle_since"] == since + pipeline.IDLE_AFTER
+    assert checks(pipe) == [] and state(pipe)["sessions"][0]["idle_since"] == since + pipeline.IDLE_AFTER
 
 
 @pytest.mark.parametrize("kind, seen, said", [
@@ -194,7 +194,7 @@ def test_a_tool_since_the_idle_clock_started_restarts_it(pipe, monkeypatch):
 ])
 def test_a_pi_or_omp_session_with_no_heartbeat_for_a_minute_is_silent(monkeypatch, kind, seen, said):
     now = time.time()
-    monkeypatch.setattr(progress, "mtimes", lambda card: {k: now + v for k, v in seen.items()})
+    monkeypatch.setattr(pipeline, "session_seen", lambda run, rec: {k: now + v for k, v in seen.items()})
     assert pipeline.silent("t_x", {"kind": kind, "prompt": {"at": now - 400}}) is said
     # no heartbeat since its own prompt: the run's is an earlier session's, and this one may still wait for a token
     assert pipeline.silent("t_x", {"kind": kind, "prompt": {"at": now - 58}}) is False
@@ -203,7 +203,10 @@ def test_a_pi_or_omp_session_with_no_heartbeat_for_a_minute_is_silent(monkeypatc
 def test_a_working_session_gone_silent_is_replaced_once_then_asked_about(pipe, monkeypatch):
     seq = state(pipe)["seq"]
     agents(pipe, "working")
-    progress.hooked(pipe["card"], "prompt", {"hook_event_name": "Heartbeat"})  # the real file, read by the real silent
+    rec = state(pipe)["sessions"][0]
+    payload = {"session_id": rec["pane"]}
+    launcher.append_receipt(runs.run_dir(pipe["card"]), {"sha256": rec["sha256"]}, payload, rec["prompt"]["at"])
+    progress.hooked(pipe["card"], "prompt", {**payload, "hook_event_name": "Heartbeat"})
     real = pipeline.silent
     monkeypatch.setattr(pipeline, "silent", lambda card, rec: real(card, {**rec, "kind": "omp"}))
     advance(pipe)
@@ -231,11 +234,11 @@ def test_a_silent_session_that_is_ready_is_left_to_the_idle_clock(pipe, monkeypa
 def test_a_heartbeat_since_the_idle_clock_started_restarts_it(pipe, monkeypatch):
     agents(pipe, "idle")
     advance(pipe)
-    since = state(pipe)["idle_since"]
-    monkeypatch.setattr(progress, "mtimes", lambda card: {"beat": since + 30})
+    since = state(pipe)["sessions"][0]["idle_since"]
+    monkeypatch.setattr(pipeline, "session_seen", lambda run, rec: {"beat": since + 30})
     monkeypatch.setattr(time, "time", lambda: since + pipeline.IDLE_AFTER)
     advance(pipe)
-    assert checks(pipe) == [] and state(pipe)["idle_since"] == since + pipeline.IDLE_AFTER
+    assert checks(pipe) == [] and state(pipe)["sessions"][0]["idle_since"] == since + pipeline.IDLE_AFTER
 
 
 def test_every_code_a_stop_passes_is_in_a_table():
