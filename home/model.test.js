@@ -1776,6 +1776,7 @@ for (const [state, runState] of [["finished", undefined], ["finished", null], ["
   });
 }
 test("deferred closing mentions do not hide issues", () => {
-  for (const text of ["Out of scope; fix #12 later.", "Not now. Fix #12 separately.", "Fix #12 is out of scope."]) assert.deepEqual(closed(text), [], text);
+  for (const text of ["Out of scope; fix #12 later.", "Not now. Fix #12 separately.", "Fix #12 is out of scope.", "Later. Fix #12", "Fix #12 in a later PR", "Fix #12 is deferred"]) assert.deepEqual(closed(text), [], text);
   assert.deepEqual(closed("Closes #12. Fixes #13"), [12, 13]);
+  assert.deepEqual(closed("Fix #12\nCloses #13"), [12, 13]);
 });

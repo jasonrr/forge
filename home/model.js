@@ -29,9 +29,11 @@ const ISSUE_LINE = /^[ \t]*(?:[-+*][ \t]+(?=[*_]*issue[*_]*:))?[*_]*(?:from )?is
 export function closed(text) {
   const body = text ?? "";
   return [...new Set([...body.matchAll(new RegExp(`${CLOSES}|${ISSUE_LINE}`, "gim"))]
-    .filter((m) => !/\b(?:out of scope|not now)[.;][ \t]*$/i.test(body.slice(0, m.index)) &&
-      !/^[ \t]+(?:later|separately|is out of scope)\b/i.test(body.slice(m.index + m[0].length)))
-    .map((m) => Number(m[1] ?? m[2])))];
+    .filter((m) => {
+      if (!/\b(?:fix|close|resolve):?[ \t]+#\d+/i.test(m[0])) return true;
+      const line = body.slice(body.lastIndexOf("\n", m.index - 1) + 1, body.indexOf("\n", m.index) < 0 ? body.length : body.indexOf("\n", m.index));
+      return /^[ \t]*(?:[-+>*][ \t]+)?(?:fix|close|resolve):?[ \t]+#\d+[.!]?[ \t]*$/i.test(line);
+    }).map((m) => Number(m[1] ?? m[2])))];
 }
 // What Home's "Write the design" gives brainstorm. It asks for the line closed() reads: without it the work built from the design is not
 // tied to its issue, and Home goes on offering a second design.
