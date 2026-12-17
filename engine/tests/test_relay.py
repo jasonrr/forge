@@ -331,7 +331,7 @@ def test_one_relay_for_an_id_and_a_stale_socket_is_replaced(start, tmp_path):
     sock = socket.socket(socket.AF_UNIX)
     sock.bind(str(relay.sockets() / (stale + ".sock")))
     sock.close()
-    core.save_json(relay.folder() / (stale + ".json"), {"id": stale, "state": "idle"})
+    core.save_json(relay.folder() / (stale + ".json"), {"id": stale, "state": "starting"})
     again = Running(stale, cwd=str(tmp_path))
     try:
         wait_state(stale, "idle")
@@ -522,3 +522,38 @@ def test_omp_starts_with_no_approval_prompts():
     # omp asks for each shell command in ACP mode unless it starts with --auto-approve (measured 2026-12-17, omp 19.7.1)
     assert "--auto-approve" in relay.adapter_argv("omp")
     assert "--auto-approve" in relay.adapter_argv("omp", "some/model")
+
+
+def test_end_during_process_creation_stops_the_child(start, monkeypatch):
+    import subprocess
+
+    spawning, resume, ended = threading.Event(), threading.Event(), threading.Event()
+    end = relay.Relay.end
+
+    def ending(r):
+        end(r)
+        ended.set()
+
+    popen = subprocess.Popen
+
+    def delayed(*args, **kwargs):
+        if args[0] == ARGV:
+            spawning.set()
+            assert resume.wait(5)
+        return popen(*args, **kwargs)
+
+    monkeypatch.setattr(relay.subprocess, "Popen", delayed)
+    monkeypatch.setattr(relay.Relay, "end", ending)
+    run = start()
+    try:
+        assert spawning.wait(5)
+        assert run.ask(op="end")["ok"]
+        assert ended.wait(5)
+    finally:
+        resume.set()
+    run.thread.join(3)
+    try:
+        assert not run.thread.is_alive(), "End before Popen returned left the agent alive"
+        assert run.result == [0]
+    finally:
+        run.end()

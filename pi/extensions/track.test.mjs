@@ -253,12 +253,14 @@ test('omp: sub agent holds nothing; shutdown stops every hold; throws are caught
   } finally { restore() }
 })
 
-test('real sender.hold', async () => {
+test('real sender.hold', { timeout: 5000 }, async () => {
   const { mkdtempSync, writeFileSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')
   const dir = mkdtempSync(tmpdir() + '/hold-')
   const mk = (name, body) => { const f = dir + '/' + name; writeFileSync(f, body); return f }
   const real = sender.script
+  // hold deliberately unrefs its child; the test runner needs a live handle while awaiting it.
+  const keepAlive = setInterval(() => {}, 1000)
   try {
     sender.script = mk('allow.sh', 'cat >/dev/null\necho \'{"hookSpecificOutput":{"decision":{"behavior":"allow"}}}\'\n')
     const got = await new Promise((res) => { sender.hold({ cwd: dir }, res) })
@@ -276,7 +278,7 @@ test('real sender.hold', async () => {
     await new Promise((r) => setTimeout(r, 500))
     assert.ok(Date.now() - t0 < 2000)
     assert.equal(called, false)
-  } finally { sender.script = real }
+  } finally { clearInterval(keepAlive); sender.script = real }
 })
 
 // forge_ask: pi's own ask tool that Home can answer
