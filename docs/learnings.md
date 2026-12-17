@@ -1467,3 +1467,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - Bounding an asynchronous write queue without propagating enqueue refusal → callers report successful sends or permissions that were dropped; test saturation through public actions as well as shutdown.
 - A --design run publishes through accept_plan, while --plan uses commit_plan → a publication check must cover both paths and older plan_link evidence; retained copies alone cannot prove a document was unpublished.
+- Sharing a flush snapshot across runs → a later synchronous wait write can be absent from it; keep the shared stable reads and recheck the wait immediately before an idle nudge.
