@@ -1403,3 +1403,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - hc get includes status_ms while hc ls omits it → a fixture that puts it on the listing passes while Home loses real activity; test the detail response already read for labels.
 - scripts/test-engine.sh changes into engine before pytest → named test paths start with tests/, and nonexistent page.test.js must not replace the actual Track and Reply route tests in a plan.
+- A nowait ask has no tool fingerprint → the old tool-completion branch cleared it during unrelated work; retain it until actual input and clear retained state when terminal/process identity changes.
+- Filtering malformed choices while displaying the rest → a partial dialog looks complete; validate the full public question set before offering buttons.

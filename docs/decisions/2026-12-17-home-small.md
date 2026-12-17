@@ -32,3 +32,4 @@ None for design. Jason authorized plan, build, review, rebase, CI and merge for 
 ## Deviations
 
 - T1 commits c9bfbd6b, 3b659c2d — deviation: live review showed hc ls omits status_ms; read it from the existing hc get response instead. Regressions failed first; scoped re-review clean, 179 tests passed. — not fixed: none
+- T2 commit 3678d878 — deviation: caller audit extended preservation to every question in an async dialog; review caught unrelated tools clearing asks and malformed options yielding partial dialogs. Replacement terminals clear the retained ask. Each reproduced before fixing; scoped re-review clean. Home 683 and focused engine 117 passed, Ruff/glossary passed. — not fixed: none
