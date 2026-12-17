@@ -151,6 +151,8 @@ def fake_world(tmp_path, calls, failing_repo=None, fail_on=None, branches=(), wo
         if fail_on and fail_on(argv):
             calls.append(argv)
             raise core.CommandError(f"{' '.join(argv[:3])}: exit 1\nboom")
+        if argv[:2] == ["git", "-C"] and argv[3:5] == ["branch", "--list"]:
+            return ""
         out = world.handle(argv)
         if out is not None:
             calls.append(argv)
@@ -657,6 +659,23 @@ def test_a_relabelled_bug_whose_earlier_run_is_done_gets_a_branch_of_its_own(tmp
     assert tick() == 0
     [(_, args, kwargs)] = [c for c in calls if c[0] == "launch_run"]
     assert args[1] == "fix/issue-397-abc123" and kwargs["issue"] == 397 and kwargs["card"] == "t_abc123"
+
+
+def test_relabelled_bug_uses_fresh_branch_when_archived_branch_remains(tmp_path, monkeypatch):
+    calls = []
+    clone = config.repos()[REPO][0]
+    real_run = core.run
+    real_run(["git", "-C", str(clone), "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "base"])
+    real_run(["git", "-C", str(clone), "branch", "muster/397"])
+    start_run(tmp_path, monkeypatch, calls, labels=("bug",))
+    fake_run = core.run
+    monkeypatch.setattr(core, "run", lambda argv, **kw: real_run(argv, **kw) if argv[:3] == ["git", "-C", str(clone)] and "--list" in argv else fake_run(argv, **kw))
+    core.save_json(config.data_dir() / "runs" / "t_old" / "run.json",
+                   {"card": "t_old", "repo": REPO, "branch": "muster/397", "role": "debugger"})
+    stored.put("t_old", "gone")
+    assert tick() == 0
+    [(_, args, _)] = [c for c in calls if c[0] == "launch_run"]
+    assert args[1] == "fix/issue-397-abc123"
 
 
 def test_a_design_needed_record_left_half_done_is_completed_on_the_next_tick(tmp_path, monkeypatch, capsys):

@@ -318,8 +318,10 @@ def start_bug_run(repo, issue, card, event=None):
             core.save_json(core.intake_dir() / card / STARTED, {"card": card, "repo": repo, "issue": number,
                                                               "event": event["id"]})
         own = f"{config.settings['branch_prefix']}{number}"
+        clone = config.repos()[repo][0]
+        exists = core.run(["git", "-C", str(clone), "branch", "--list", own]).strip()
         branch = (f"fix/issue-{number}-{re.sub(r'[^a-z0-9._-]', '', card.lower().removeprefix('t_'))}"
-                  if adhoc.branch_holder(repo, own) else None)
+                  if adhoc.branch_holder(repo, own) or exists else None)
         run = adhoc.launch_run(config.repos()[repo][0], branch, issue["title"], None, bug=pipeline.BUG_FROM_ISSUE,
                                issue=number, card=card)
     except runs.ERRORS as error:
