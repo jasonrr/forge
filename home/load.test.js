@@ -712,7 +712,7 @@ test("the agent files and the glossary say how Home is built", () => {
   assert.match(home, /The loader core's .answer. makes that digest/);
   assert.match(home, /each row's action \(.rowAction.:/);
   assert.match(home, /.actOf. in .server\.js. only maps its step kinds \(.WEB_STEPS.\)/);
-  assert.match(home, /The engine actions are .answer., .reply., .approve., .archive., .activated., .stop., .retry., .pause. and .step./);
+  assert.match(home, /The engine actions are .answer., .reply., .interrupt., .approve., .archive., .activated., .stop., .retry., .pause. and .step./);
   assert.match(home, /run in the loader core \(.pause. and .step. in .actions\.js.\)/);
 });
 
