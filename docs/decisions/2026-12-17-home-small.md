@@ -28,3 +28,7 @@ No service, dependency, new store, fake run or phase-based automation. #731 is p
 ## Open questions
 
 None for design. Jason authorized plan, build, review, rebase, CI and merge for #670, #710 and #648. Verify native entry-signal availability for each harness; unsupported phase stays unknown, never guessed.
+
+## Deviations
+
+- T1 commits c9bfbd6b, 3b659c2d — deviation: live review showed hc ls omits status_ms; read it from the existing hc get response instead. Regressions failed first; scoped re-review clean, 179 tests passed. — not fixed: none

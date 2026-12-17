@@ -1399,3 +1399,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - O_NOFOLLOW protects only the final path component, and opening with O_TRUNC destroys bytes before fstat can refuse a hard link → traverse relative parents by descriptor and validate the opened regular, single-link inode before any write.
 
 - Concurrent default pytest runs can finish all cases and then spend minutes deleting retained shared temporary trees → use fresh unique basetemp directories for scoped probes, and collect the process exit instead of treating a 100% display as success.
+## home-small (PR #765, 2026-12-17)
+
+- hc get includes status_ms while hc ls omits it → a fixture that puts it on the listing passes while Home loses real activity; test the detail response already read for labels.
+- scripts/test-engine.sh changes into engine before pytest → named test paths start with tests/, and nonexistent page.test.js must not replace the actual Track and Reply route tests in a plan.
