@@ -91,3 +91,5 @@ None.
 
 - PR 2, T1 commits 4802df3d, 32787ca5 — deviation: migration lives in runs.carry_steps so both replay entries carry pending patches before effects; busy readers receive a normalized copy and carry on next unlocked read. Cleanup retains ended evidence after outside merges. Task model moved to opus for the shared migration after the first worker stopped incomplete — not fixed: none
 - PR 2 decision, 2026-12-17: Jason answered No to a separate unfinished-last-step state; finished-skipped keeps that meaning.
+
+- PR 2, T2 commits d96645dd, d0a531cb — deviation: updated the status assertion and public surfaces manual too; review found release.words also emitted finished for an unchecked release, now merged. Used the capable coding model after repeated incomplete lower-cost workers — not fixed: none
