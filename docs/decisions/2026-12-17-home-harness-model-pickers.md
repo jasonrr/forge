@@ -66,3 +66,4 @@ The open ▾ menu in the Done lane draws under the next rows' text today (seen 2
 - T2 commit bdf0417e — deviation: the claude load case sends one turn before ending the first relay (Claude saves no session without a turn); open question answered: a loaded session gets the model set again by the relay, and that passed live — not fixed: none
 - T3 commit a75d9f69 — deviation: none — not fixed: none
 - T4 commit 2cc39c9f — deviation: older keepsAll tests fake the dev-loop text so a model.codex row exists — not fixed: none
+- T5 commit 81fa6328 — deviation: track.test.js setup takes a loop option; home/AGENTS.md Agent picker paragraph rewritten here (T6 replaces it) — not fixed: none
