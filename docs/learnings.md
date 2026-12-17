@@ -1436,3 +1436,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Progress keys can come from release.words before the resolved branch → trace every producer, including a release with no live check, when renaming an outward key.
 - Changing an orchestrator allowlist → validate saved answers too, before replay can execute an old agent-only choice.
 - Accepted reproduction evidence can exceed GitHub body limits after fencing → split oversized evidence deterministically and test a lost response midway through continuation comments.
+- A saved publication snapshot without a stored run journal → replay it from the durable request even after a newer deploy replaces its pointer.
+- A deploy request may exist before its pointer is saved → match the prior full target and prior carried card during supersession, and settle racing archived or answered requests atomically.
+- Shared pytest numbered-directory cleanup can dominate test teardown → use a private basetemp when several agents run large suites.
