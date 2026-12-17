@@ -129,7 +129,7 @@ def test_a_revision_ends_the_older_review_and_keeps_its_own(ship, tmp_path, monk
     sent_back_run(ship, tmp_path)
     review_is_due(ship["card"], "h0")
     monkeypatch.setattr(publish, "publish", lambda run, *a, **k: None)
-    ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None))
+    ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None, None))
     stop_hook(ship, monkeypatch)
     assert state_of(ship["card"]) == "finished" and review_due(ship["card"]) == {"head": "h2", "cycle": None}
 
@@ -230,7 +230,7 @@ def test_a_stalled_revision_that_asks_ends_at_its_new_commit(ship, tmp_path, mon
     if posted:
         review_is_due(ship["card"])
     heads[0] = "h2"
-    ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None))
+    ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None, None))
     adhoc.revised(run(ship))
     assert state_of(ship["card"]) == states.stored(ship["card"])["name"] == "finished"
     assert decisions.wait(ship["card"]) is None
@@ -242,7 +242,7 @@ def test_a_stalled_question_that_does_not_close_is_tried_again(ship, tmp_path, m
     the revision."""
     heads = stalled_and_asked(ship, tmp_path, monkeypatch)
     heads[0] = "h2"
-    ship["verify"] += [({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None)] * 2
+    ship["verify"] += [({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None, None)] * 2
     real, raised = states.move, []
 
     def busy_once(card, *a, **k):

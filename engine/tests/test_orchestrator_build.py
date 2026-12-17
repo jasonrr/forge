@@ -52,7 +52,7 @@ def yb(br, monkeypatch):
 def concluded(p):
     """The conclude step's flush: the pull request checked, the verdict saved (clean), then build or finished."""
     to_conclude(p)
-    p["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None))
+    p["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None, None))
     settle(p)
 
 
@@ -357,14 +357,15 @@ def test_auto_closes_the_orchestrator_before_the_run_finishes(br, monkeypatch):
     assert order.index("orchestrator") < order.index("complete")
 
 
-def test_skip_with_the_record_not_published_closes_the_orchestrator(br):
+def test_skip_with_the_record_not_published_closes_the_orchestrator(br, monkeypatch):
+    monkeypatch.setattr(publish, "view", lambda run, fields: (PR, {"isDraft": True}))
     to_conclude(br)
     with steps.lock(br["card"]):
         s = state(br)
         pipeline.start_session(run(br), s, "orchestrator", "opus", "hi", label="orchestrator")
         s["orchestrator"]["open"] = False  # its turn is over
         pipeline.save(br["card"], s)
-        pipeline.stop(run(br), state(br), "publish", "refused", unpushed="were not published")
+        pipeline.stop(run(br), state(br), "push-refused", "refused")
     pane = orch(br)["pane"]
     (runs.run_dir(br["card"]) / pipeline.ORCHESTRATOR_LOG).write_text(json.dumps(
         {"n": 1, "question": "Pipeline", "class": "stuck", "choice": "Retry", "reason": "r", "handed_up": None}) + "\n")
@@ -377,7 +378,7 @@ def test_skip_with_the_record_not_published_closes_the_orchestrator(br):
 
 def test_through_runs_flush_at_yolo(yb):
     to_conclude(yb)
-    yb["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None))
+    yb["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None, None))
     agents(yb, "idle")
     stop_sessions(yb["card"])
     runs.flush()

@@ -859,7 +859,7 @@ def test_each_review_round_keeps_its_findings_in_the_run_folder(pipe):
 def test_round_findings_stops_or_keeps_and_returns_the_findings(pipe, monkeypatch):
     to_review(pipe)
     s, stops = state(pipe), []
-    monkeypatch.setattr(pipeline, "stop", lambda run, state, code, detail="", unpushed=False: stops.append((code, detail)))
+    monkeypatch.setattr(pipeline, "stop", lambda run, state, code, detail="": stops.append((code, detail)))
     assert pipeline.round_findings(run(pipe), s, who="re-reviewer") is None  # no findings file yet
     assert stops == [("findings", "the re-reviewer left no usable findings: no findings file was written")]
     kept = runs.run_dir(pipe["card"]) / "findings.jsonl"

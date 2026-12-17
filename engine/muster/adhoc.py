@@ -72,8 +72,12 @@ IDLE = "The agent has been idle for "  # opens the idle page's text (reconcile)
 DESIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.md")
 
 
-def verify(run):
-    """(pull request, None) when the run's pull request is its finished result, else (None, why).
+WAITS = ("draft", "behind")  # GitHub can be late to show a push or a ready mark
+
+
+def verified(run):
+    """(pull request, None, None) when the run's pull request is its finished result, else (None, code, why): code is
+    "no-pr", "many-prs", "wrong-base", "draft", "behind" (the newest commits are not pushed) or "dirty".
 
     Raises CommandError when git or gh cannot answer: unknown is never success.
     """
@@ -83,18 +87,27 @@ def verify(run):
     dirty = core.run([*git, "status", "--porcelain", "--untracked-files=no"]).strip()
     prs = [pr for pr in pulls.of_branch(run["repo"], run["branch"]) if pr["state"] in ("OPEN", "MERGED")]
     if len(prs) != 1:
-        return None, ("there is no open pull request yet" if not prs
-                      else f"{len(prs)} pull requests are open from this branch")
+        return (None, "no-pr", "there is no open pull request yet") if not prs else (
+            None, "many-prs", f"{len(prs)} pull requests are open from this branch")
     pr = prs[0]
     if pr["baseRefName"] != run["base"]:
-        return None, f"{pr['url']} targets {pr['baseRefName']}, not {run['base']}"
+        return None, "wrong-base", f"{pr['url']} targets {pr['baseRefName']}, not {run['base']}"
     if pr["isDraft"]:
-        return None, f"{pr['url']} is still a draft"
+        return None, "draft", f"{pr['url']} is still a draft"
     if pr["headRefOid"] != head:
-        return None, f"the newest commits are not pushed to {pr['url']}"
+        return None, "behind", f"the newest commits are not pushed to {pr['url']}"
     if dirty:
-        return None, "some changes are not committed"
-    return pr, None
+        return None, "dirty", "some changes are not committed"
+    return pr, None, None
+
+
+def verify(run):
+    """(pull request, None) when the run's pull request is its finished result, else (None, why).
+
+    Raises CommandError when git or gh cannot answer: unknown is never success.
+    """
+    pr, _, why = verified(run)
+    return pr, why
 
 
 def ended(run):

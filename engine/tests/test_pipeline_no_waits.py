@@ -82,7 +82,7 @@ def test_only_a_session_or_network_code_is_retried(pipe, code, detail, retried):
 
 def test_a_stop_with_the_branch_finished_is_never_retried(pipe):
     with steps.lock(pipe["card"]):
-        pipeline.stop(run(pipe), state(pipe), "publish", "remote hung up", unpushed="the record")
+        pipeline.stop(run(pipe), state(pipe), "push-refused", "remote hung up")
     assert len(requests(pipe)) == 1 and not state(pipe).get("retried")
 
 
@@ -271,3 +271,9 @@ def test_every_code_a_stop_passes_is_in_a_table():
                              and isinstance(n.value, ast.Constant)}
     assert seen <= set(pipeline.STOPS), seen - set(pipeline.STOPS)
     assert set(pipeline.STOPS) <= seen | used, set(pipeline.STOPS) - seen - used
+
+
+def test_a_second_stop_of_a_step_that_ran_again_does_not_offer_a_hint_to_a_fresh_agent():
+    again = pipeline.retry_because("pr-wrong", again=True, action="again")
+    assert "did this step again once" in again and "hint" not in again
+    assert "hint" in pipeline.retry_because("session", again=True)  # a fresh agent was tried: the hint is still offered

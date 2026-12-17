@@ -59,8 +59,6 @@ NO_SESSION = ("build", "root-cause", "land")  # steps with no session: advance r
 LABELS = {"retry": "Retry", "skip": "Skip", "stop": "Stop the pipeline", "fix": "Fix it", "leave": "Leave it",
           "roll-back": "Roll back"}
 OUTCOMES = {"skip": "Skipped", "stop": "Stopped", "retry": "Retrying", "note": "Retrying with your note"}
-UNPUSHED_SAYS = ("Stop here. The pull request stays a draft, because the last commit (it removes the plan and notes what "
-                 "changed from it) {what}.")  # what Skip says at a stop with unpushed (skip_branch)
 STOP_SAYS = "End the run and keep its worktree. Muster checks whether its pull request can return to draft."
 ROLE_WORDS = {"coder": "the agent writing the code", "reviewer": "the agent reviewing the code",
               "planner": "the agent writing the plan", "debugger": "the agent looking for the cause"}
@@ -113,12 +111,17 @@ STOPS = {
     "task-rounds": Stop(task_rounds_words, klass="stuck", retry="round"),
     "unfiled": Stop(task_rounds_words, retry="round"),  # the human's alone: no klass
     "plan-rounds": Stop(plan_rounds_words, klass="plan", retry="round"),
-    "unfinished": Stop("the pull request is not finished: {detail}", klass="stuck"),
+    "push-refused": Stop("the last commit (it removes the plan and notes what changed from it) could not be pushed: "
+                         "{detail}", retry="again"),
+    "unseen": Stop("{detail}", retry="again"),
+    "pushed-unrecorded": Stop("the last commit was pushed, and GitHub then did not answer about the pull request: "
+                              "{detail}", retry="again"),
+    "pr-wrong": Stop("the pull request is not finished: {detail}", klass="stuck", retry="again"),
 }
 HINT = " To give an agent a hint, type the hint instead of tapping: a fresh agent then runs the step with it."
 STEP_SKIP = {"debug": "end", "plan": "end", "plan-review": "use-plan", "coder": "skip-task", "review": "skip-task",
              "branch-review": "skip-branch", "branch-fix": "skip-branch", "branch-rereview": "skip-branch",
-             "conclude": "skip-branch"}
+             "conclude": "finish-as-is"}
 
 
 def actions(run, state):
@@ -1560,6 +1563,7 @@ def skipped(state):
 class PublishFailed(core.LaunchError):
     """publishing()'s failure, so the step that stops on it knows its code."""
     code = "publish"
+    pushed = False  # the push worked: only the pull request could not be read or opened (publish.publish)
 
 
 def code_of(error):
@@ -1588,7 +1592,9 @@ def publishing():
     try:
         yield
     except core.CommandError as error:
-        raise PublishFailed(f"publishing failed: {adhoc.last_line(error)}") from None
+        failed = PublishFailed(f"publishing failed: {adhoc.last_line(error)}")
+        failed.pushed = getattr(error, "pushed", False)
+        raise failed from None
 
 
 READBACK_WAIT = 2  # seconds between reads of the pull request, as in decisions.py
@@ -1611,15 +1617,20 @@ def text_at(run, commit, path):
 
 class Unpushed(core.LaunchError):
     """record could not commit or push the plan removal and the Deviations bullets."""
-    block = "could not be pushed"  # what the blocked card and Skip's description say of the record
+    code = "push-refused"
 
 
 class Unseen(Unpushed):
     """record found an edit no reviewer saw in the plan or design, and made no commit."""
+    code = "unseen"
 
     def __init__(self, path):
         super().__init__(f"{path} has changes no reviewer saw: commit or discard them in the worktree, then Retry")
-        self.block = f"were not made because {path} has uncommitted changes"
+
+
+class Unrecorded(core.LaunchError):
+    """record's push worked, and the pull request could not then be read or opened."""
+    code = "pushed-unrecorded"
 
 
 def record_paths(run, state):
@@ -1701,7 +1712,7 @@ def record(run, state):
                 publish.publish(run, message="Remove the plan; record deviations", draft=True,
                                 pr_body=checklist(state["tasks"], state.get("plan_link")))
     except core.LaunchError as error:
-        raise Unpushed(str(error)) from None
+        raise (Unrecorded if getattr(error, "pushed", False) else Unpushed)(str(error)) from None
 
 
 def conclude_step(run, state):
@@ -1736,20 +1747,28 @@ def conclude_step(run, state):
             return
         except core.LaunchError as error:  # a pull request closed by hand, or a refused push: the human decides
             stopping.check(card)
-            return stop(run, state, code_of(error), adhoc.said(error).removeprefix("publishing failed: ")
-                        if isinstance(error, PublishFailed) else adhoc.said(error),
-                        unpushed=error.block if isinstance(error, Unpushed) else False)
-        states.worked(card, what)
+            return stop(run, state, code_of(error), adhoc.said(error).removeprefix("publishing failed: "))
         for attempt in range(READBACK_TRIES):  # GitHub can take a moment to show the push and the ready mark
             if attempt:
                 time.sleep(READBACK_WAIT)
             stopping.check(card)
-            pr, why = adhoc.verify(run)
+            try:
+                pr, code, why = adhoc.verified(run)
+            except core.CommandError as error:
+                code, why = "unread", str(error)
             stopping.check(card)
-            if not why:
+            if code not in (*adhoc.WAITS, "unread"):
                 break
-        if why:
-            return stop(run, state, "unfinished", why)
+        if code in (*adhoc.WAITS, "unread"):  # it can still change: the next flush reads again, with the back-off
+            runs.log(f"{card} pipeline: the pull request not read back as finished yet: {why}")
+            states.failed(card, what, why, "check the pull request on GitHub; muster reads it again each hour")
+            if code in adhoc.WAITS and not states.due(card, what):  # five flushes on: this is no longer lateness
+                states.worked(card, what)  # or the step would wait out the back-off after the human's Retry
+                return stop(run, state, "pr-wrong", why)
+            return
+        if code:
+            return stop(run, state, "pr-wrong", why)
+        states.worked(card, what)
         # The reviewer's verdict, for the repo's merge rule (release.merge_rule): clean means the branch review
         # reported no p1 and no p2 (so no fix round ran) and every lens ran (finish_tasks names lenses past the
         # third in lenses_left and runs none of them), and the head is the commit that review read, or adds only
@@ -2075,6 +2094,8 @@ def what_stopped(run, state, why, code):
 def retry_because(code, again=False, action="fresh"):
     """The question's pick: muster would pick Retry, and why, in one sentence. action: what Retry does (actions)."""
     if again:
+        if action == "again":
+            return "muster already did this step again once and it failed the same way, so look at what stopped it first."
         return f"{orchestrator.AGAIN} To give it a hint, type the hint instead of tapping."
     if code in BLOCKED:
         return "the agent says above what it needs. If you can give it, type it as a hint instead of tapping."
@@ -2096,7 +2117,7 @@ def where(state):
     return "the branch review"
 
 
-def stop(run, state, code, detail="", unpushed=False):
+def stop(run, state, code, detail=""):
     """Ask the human: a held question, then the page. The step and its sessions stay, so the human can look at the
     tab. A request a crash left behind is adopted, never asked twice. code: a key of STOPS."""
     card = run["card"]
@@ -2105,20 +2126,18 @@ def stop(run, state, code, detail="", unpushed=False):
     if state["request"]:
         page(run, state)
         return
-    # Not with unpushed: the branch is finished there, and Retry would start a session only to record it.
     mark, again = [state["step"], state["at"]], False
-    if not unpushed and ONCE and row.once:
+    if ONCE and row.once:
         spent = state.get("retried") or []  # get: a run started before this key existed
         if mark not in spent:
             runs.log(f"{card} pipeline: retried once without asking at {where(state)}: {adhoc.said(why)}")
-            state.update(why=why, code=code, detail=detail, unpushed=unpushed, decision=LABELS["retry"], choice="retry",
+            state.update(why=why, code=code, detail=detail, decision=LABELS["retry"], choice="retry",
                          retried=[*spent, mark])
             save(card, state)  # the decision is saved first, as a human's is: a crash here repeats the retry, once
             return act(run, state)
         why, again = why + " (muster already retried this step once)", True
-    state.update(why=why, code=code, detail=detail, unpushed=unpushed)  # unpushed: what Skip means at this stop (skip); saved by the move
-    klass = None if unpushed else row.klass
-    held, note = holds(run, state, "pipeline", klass)
+    state.update(why=why, code=code, detail=detail)  # saved by the move
+    held, note = holds(run, state, "pipeline", row.klass)
     # Only an open one: an answered one is an earlier stop's, whose answer act already used.
     req = next((r for r in decisions.for_run_card(card, "question") if r.get("held")
                 and r["status"] == "open" and decisions.ask_of(r) == "pipeline"), None)
@@ -2133,8 +2152,7 @@ def stop(run, state, code, detail="", unpushed=False):
         says = RETRIES[retry_name][1] + (HINT if retry_name == "again" and hinted(state) else "")
         options = [{"label": LABELS["retry"], "description": says}]
         if skip_name:
-            options.append({"label": LABELS["skip"], "description": UNPUSHED_SAYS.format(what=unpushed) if unpushed
-                            else SKIPS[skip_name][1]})
+            options.append({"label": LABELS["skip"], "description": SKIPS[skip_name][1]})
         options.append({"label": LABELS["stop"], "description": lands.stop_says(run, STOP_SAYS)})
         # No core.display: the request keeps the raw text.
         args = {"save_as": "request", "patch": {}, "request": {
@@ -2145,11 +2163,11 @@ def stop(run, state, code, detail="", unpushed=False):
         names, holder = ["save_step", "make_request"], held
     else:
         args, names, holder = {"patch": {"request": req["id"]}}, ["save_step"], bool(req.get("holder"))
-    args["patch"].update(why=why, code=code, detail=detail, unpushed=unpushed)
+    args["patch"].update(why=why, code=code, detail=detail)
     move(run, state, "asking", {**args, "detail": wait_detail(run, state)},
          names + ([] if holder else ["open_wait"]))
     state.update(load(card))  # the request's id, which the move saved
-    if state["request"] and holder and not orchestrated(run, state, decisions.load(state["request"]), klass):
+    if state["request"] and holder and not orchestrated(run, state, decisions.load(state["request"]), row.klass):
         page(run, state)
 
 
@@ -2394,14 +2412,24 @@ def skip_task(run, state):
     next_task(run, state)
 
 
+def finish_as_is(run, state):
+    """Skip at the conclude step: every review ran, so nothing is skipped. The run ends with the pull request as
+    GitHub has it, and the words say which that is."""
+    why = state["why"]  # answered clears it
+    try:
+        _, now = publish.view(run, "isDraft")
+        is_now = "is a draft" if now["isDraft"] else "is ready"
+    except (core.CommandError, core.LaunchError):
+        is_now = "could not be read"
+    text = (f"The run ended at its last step, which did not finish ({why}). "
+            f"The pull request {is_now}: {state['pr'] or 'none was opened.'}")
+    close_orchestrator(run, state)  # before the run ends, as in conclude_step: a finished run gets no more flushes
+    answered(run, state)
+    return move(run, state, "finished-skipped", {"status": "blocked", "text": text, "patch": {"step": "finished"}},
+                ["set_blocked", "save_step"])
+
+
 def skip_branch(run, state):
-    if state["step"] == "conclude" and state.get("unpushed"):  # the branch review ran: nothing is skipped or discarded
-        text = (f"The plan removal and Deviations record {state['unpushed']}, so the pull request stays a draft: "
-                f"{state['pr']}")
-        close_orchestrator(run, state)  # before the run ends, as in conclude_step: a finished run gets no more flushes
-        answered(run, state)
-        return move(run, state, "finished-skipped", {"status": "blocked", "text": text, "patch": {"step": "finished"}},
-                    ["set_blocked", "save_step"])
     if state["step"] == "branch-fix":
         try:
             publish.discard(run)
@@ -2436,6 +2464,8 @@ SKIPS = {
                              "patch file in the run's folder. The pull request stays a draft."),
     "skip-branch": (skip_branch, "Leave the rest of the branch review undone and finish. What a branch fix changed is "
                                  "saved as a patch file in the run's folder. The pull request stays a draft."),
+    "finish-as-is": (finish_as_is, "End the run here, with the pull request as it is now. Muster reads the pull request "
+                                   "and tells you whether it is a draft or ready."),
     "use-plan": (use_plan, "Use the plan as it is and start building it. The pull request stays a draft."),
     "end": (end, "There is nothing to go on with after this step, so this ends the run, like Stop."),
 }

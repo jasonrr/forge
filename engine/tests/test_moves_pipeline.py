@@ -9,6 +9,7 @@ import muster.core as core
 import muster.decisions as decisions
 import muster.effects as effects
 import muster.pipeline as pipeline
+import muster.publish as publish
 import muster.release as release
 import muster.runs as runs
 import muster.states as states
@@ -90,13 +91,14 @@ def test_stop_the_pipeline_stops_the_run(pipe, monkeypatch):
 
 def test_conclude_finishes_the_run(br):
     to_conclude(br)
-    br["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None))
+    br["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None, None))
     settle(br)
     assert same(br["card"]) == "finished" and state(br)["step"] == "finished"
     assert states.blocked(br["card"]) is None
 
 
 def test_a_skip_at_conclude_finishes_the_run_skipped(br, monkeypatch):
+    monkeypatch.setattr(publish, "view", lambda run, fields: (PR, {"isDraft": True}))
     to_conclude(br)
     monkeypatch.setattr(pipeline, "record", lambda run, state: (_ for _ in ()).throw(pipeline.Unpushed("a push failed")))
     passing(br)
@@ -130,6 +132,7 @@ class Died(BaseException):
 
 
 def test_a_skip_by_the_orchestrator_at_conclude_keeps_who_skipped(br, monkeypatch):
+    monkeypatch.setattr(publish, "view", lambda run, fields: (PR, {"isDraft": True}))
     to_conclude(br)
     monkeypatch.setattr(pipeline, "record", lambda run, state: (_ for _ in ()).throw(pipeline.Unpushed("a push failed")))
     passing(br)

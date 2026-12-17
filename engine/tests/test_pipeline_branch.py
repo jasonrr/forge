@@ -42,7 +42,7 @@ LENSES = Path(__file__).resolve().parent / "golden" / "review-lenses.md"
 def br(pipe, monkeypatch):
     """The pipe run, with the lens file, gh pr ready and the pull request check recorded instead of run."""
     pipe.update(lens="## Lenses\n- correctness: attack\n- invariants: rules\n", ready=0,
-                verify=[(None, f"{PR} is still a draft")], verify_seq=[], verify_calls=0, committed={}, completed=[],
+                verify=[(None, "draft", f"{PR} is still a draft")], verify_seq=[], verify_calls=0, committed={}, completed=[],
                 since=[], at={})
     monkeypatch.setattr(pipeline, "review_lenses", lambda run: pipe["lens"])
     monkeypatch.setattr(pipeline, "text_at", lambda run, commit, path: pipe["at"].get((commit, path)))
@@ -59,10 +59,10 @@ def br(pipe, monkeypatch):
         pipe["calls"].append("ready")
     monkeypatch.setattr(publish, "ready", ready)
 
-    def verify(run):
+    def verified(run):
         pipe["verify_calls"] += 1
         return pipe["verify_seq"].pop(0) if pipe["verify_seq"] else pipe["verify"][-1]
-    monkeypatch.setattr(adhoc, "verify", verify)
+    monkeypatch.setattr(adhoc, "verified", verified)
     monkeypatch.setattr(pipeline, "READBACK_WAIT", 0)
 
     def committed(run, path):
@@ -81,7 +81,7 @@ def br(pipe, monkeypatch):
 
 
 def passing(p):
-    p["verify"].append(({"url": PR, "state": "OPEN"}, None))
+    p["verify"].append(({"url": PR, "state": "OPEN"}, None, None))
 
 
 def built(p):
@@ -321,16 +321,16 @@ def test_all_tasks_skipped_skips_the_branch_review(br):
     assert state(br)["step"] == "finished" and br["ready"] == 0
 
 
-def test_a_draft_stops_and_retry_starts_a_fresh_standby_session(br):
+def test_a_wrong_pull_request_stops_and_retry_reads_it_again_with_the_standby_session(br):
+    br["verify"] = [(None, "wrong-base", f"{PR} targets other, not main")]
     to_conclude(br)
     standby = state(br)["sessions"][0]
     settle(br)
     [req] = requests(br)
-    assert f"the pull request is not finished: {PR} is still a draft" in req["questions"][0]["text"]
+    assert f"the pull request is not finished: {PR} targets other, not main" in req["questions"][0]["text"]
     answer(br, "Retry")
     advance(br)
-    [fresh] = state(br)["sessions"]
-    assert fresh["pane"] != standby["pane"] and standby["pane"] in closed(br) and state(br)["request"] is None
+    assert [r["pane"] for r in state(br)["sessions"]] == [standby["pane"]] and state(br)["request"] is None
     passing(br)
     settle(br)
     assert br["completed"] == [PR] and state(br)["step"] == "finished" and br["ready"] == 2
@@ -546,7 +546,7 @@ def test_a_removal_that_was_not_pushed_is_pushed_by_the_next_try(br, monkeypatch
     passing(br)
     settle(br)  # a push that stays refused must reach the human, not repeat on every flush
     [req] = requests(br)
-    assert "publishing failed: git push: exit 1" in req["questions"][0]["text"]
+    assert "could not be pushed: git push: exit 1" in req["questions"][0]["text"]
     assert br["ready"] == 0 and state(br)["step"] == "conclude"
     monkeypatch.setattr(publish, "publish", commit)
     monkeypatch.setattr(publish, "added", lambda run, path: False)  # HEAD no longer has the plan
@@ -560,6 +560,7 @@ def test_a_removal_that_was_not_pushed_is_pushed_by_the_next_try(br, monkeypatch
 
 
 def test_skip_after_a_refused_record_push_blocks_with_that_reason(br, monkeypatch):
+    monkeypatch.setattr(publish, "view", lambda run, fields: (PR, {"isDraft": True}))
     monkeypatch.setattr(publish, "added", lambda run, path: True)
     to_conclude(br)
     run_keys(br)
@@ -571,18 +572,19 @@ def test_skip_after_a_refused_record_push_blocks_with_that_reason(br, monkeypatc
     settle(br)
     [req] = requests(br)
     [skip] = [o["description"] for o in req["questions"][0]["options"] if o["label"] == "Skip"]
-    assert "it removes the plan and notes what changed from it" in skip and "draft" in skip and "patch" not in skip
+    assert "pull request as it is now" in skip and "patch" not in skip
     answer(br, "Skip")
     advance(br)
     s = state(br)
     assert s["step"] == "finished" and not s["branch_skipped"] and s["request"] is None
     assert br["ready"] == 0 and br["completed"] == [] and "discard" not in br["calls"]
     assert states.blocked(br["card"])["kind"] == "needs_input"
-    assert states.blocked(br["card"])["text"] == (
-        "The plan removal and Deviations record could not be pushed, so the pull request stays a draft: " + PR)
+    assert states.blocked(br["card"])["text"].startswith("The run ended at its last step, which did not finish")
+    assert "is a draft" in states.blocked(br["card"])["text"]
 
 
 def test_skip_after_an_unreviewed_edit_blocks_with_that_reason(br, monkeypatch):
+    monkeypatch.setattr(publish, "view", lambda run, fields: (PR, {"isDraft": True}))
     with_design(br)
     design_run(br)
     monkeypatch.setattr(publish, "added", lambda run, path: True)
@@ -592,32 +594,84 @@ def test_skip_after_an_unreviewed_edit_blocks_with_that_reason(br, monkeypatch):
     settle(br)
     [req] = requests(br)
     [skip] = [o["description"] for o in req["questions"][0]["options"] if o["label"] == "Skip"]
-    assert "uncommitted changes" in skip and "patch" not in skip
+    assert "pull request as it is now" in skip and "patch" not in skip
+    assert "no reviewer saw" in req["questions"][0]["text"]
+    state_why = state(br)["why"]
     answer(br, "Skip")
     advance(br)
     s = state(br)
     assert s["step"] == "finished" and not s["branch_skipped"] and pipeline.skipped(s) == ""
     assert br["ready"] == 0 and br["completed"] == [] and "discard" not in br["calls"]
     assert states.blocked(br["card"])["text"] == (
-        "The plan removal and Deviations record were not made because docs/decisions/x.md has uncommitted changes, "
-        "so the pull request stays a draft: " + PR)
+        f"The run ended at its last step, which did not finish ({state_why}). The pull request is a draft: {PR}")
 
 
 def test_conclude_waits_for_github(br):
-    br["verify_seq"] = [(None, "the newest commits are not pushed to <url>"), (None, "<url> is still a draft")]
+    br["verify_seq"] = [(None, "behind", "the newest commits are not pushed to <url>"),
+                        (None, "draft", "<url> is still a draft")]
     to_conclude(br)
     passing(br)
     settle(br)
     assert state(br)["step"] == "finished" and requests(br) == [] and br["verify_calls"] == 3
 
 
-def test_conclude_asks_when_github_never_agrees(br):
-    br["verify_seq"] = [(None, "not pushed")] * pipeline.READBACK_TRIES
+def test_a_gh_failure_after_the_push_is_not_a_refused_push(br, monkeypatch):
     to_conclude(br)
+
+    def pushed_then_failed(run, **kw):
+        error = core.CommandError("gh: x")
+        error.pushed = True
+        raise error
+    monkeypatch.setattr(publish, "publish", pushed_then_failed)
+    passing(br)
     settle(br)
     [req] = requests(br)
-    assert "the pull request is not finished" in req["questions"][0]["text"]
-    assert br["verify_calls"] == pipeline.READBACK_TRIES
+    assert state(br)["code"] == "pushed-unrecorded"
+    assert "could not be pushed" not in req["questions"][0]["text"] and "gh: x" in req["questions"][0]["text"]
+
+
+def test_a_read_back_that_can_change_does_not_stop_the_run(br):
+    br["verify"] = [(None, "draft", "u is still a draft")]
+    to_conclude(br)
+    settle(br)
+    assert br["verify_calls"] == pipeline.READBACK_TRIES  # it reached the read back
+    assert requests(br) == [] and states.record(br["card"])["tries"]["gh ready"]["n"] == 1
+    passing(br)
+    advance(br)
+    assert state(br)["step"] == "finished" and not states.record(br["card"]).get("tries")
+
+
+def test_a_read_back_that_stays_late_asks_after_the_tries(br):
+    br["verify"] = [(None, "draft", "u is still a draft")]
+    to_conclude(br)
+    settle(br)
+    for _ in range(states.TRIES - 2):
+        advance(br)
+        assert requests(br) == []
+    advance(br)
+    assert state(br)["code"] == "pr-wrong" and len(requests(br)) == 1
+
+
+def test_a_read_back_that_cannot_change_stops_at_once(br):
+    br["verify"] = [(None, "many-prs", "2 pull requests are open from this branch")]
+    to_conclude(br)
+    settle(br)
+    assert br["verify_calls"] == 1  # it reached the read back
+    assert state(br)["code"] == "pr-wrong" and len(requests(br)) == 1
+
+
+@pytest.mark.parametrize("draft, says", [(False, "is ready"), (True, "is a draft")])
+def test_skip_at_conclude_says_what_the_pull_request_is(br, monkeypatch, draft, says):
+    monkeypatch.setattr(publish, "view", lambda run, fields: ("u", {"isDraft": draft}))
+    br["verify"] = [(None, "many-prs", "2 pull requests are open from this branch")]
+    to_conclude(br)
+    settle(br)
+    assert state(br)["code"] == "pr-wrong"  # it reached the stop
+    answer(br, "Skip")
+    advance(br)
+    assert state(br)["step"] == "finished" and states.name_of(br["card"]) == "finished-skipped"
+    text = states.blocked(br["card"])["text"]
+    assert says in text and "stays a draft" not in text and "skipped" not in text
 
 
 def test_record_refuses_a_design_with_unreviewed_edits(br, monkeypatch):
@@ -661,7 +715,7 @@ def test_record_can_be_repeated_after_its_own_write(br, monkeypatch):
 
 
 def headed(p):
-    p["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "a" * 40}, None))
+    p["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "a" * 40}, None, None))
 
 
 def test_a_clean_branch_review_saves_a_clean_verdict(br):
