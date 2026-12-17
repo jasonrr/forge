@@ -148,11 +148,8 @@ def resolve(run):
 
 def reviewer_model(repo):
     """The repo's reviewer_model entry, else sonnet."""
-    for item in config.settings["reviewer_model"]:
-        slug, _, model = item.partition("=")
-        if slug.lower() == repo.lower():
-            return model.strip()
-    return "sonnet"
+    model = config.repo_value("reviewer_model", repo)
+    return "sonnet" if model is None else model
 
 
 def mapped_model(kind, model):
@@ -177,8 +174,4 @@ def mapped_model(kind, model):
 
 def prepare_command(repo):
     """The repo's role_prepare command, or None."""
-    for item in config.settings["role_prepare"]:
-        slug, _, command = item.partition("=")
-        if slug.lower() == repo.lower():
-            return command.strip()
-    return None
+    return config.repo_value("role_prepare", repo)

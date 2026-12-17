@@ -1109,10 +1109,15 @@ def begin(run, state):
         start_session(run, state, "coder", FIX_MODEL, HANDBACK, label="handback")
 
 
+def joined_checks(verifies):
+    # the newline: a Verify that ends in a # comment must not swallow the bracket and the checks after it
+    return " && ".join(f"( {v}\n)" for v in verifies)
+
+
 def set_verify(run, state):
     """run["verify"] is every done task's check, never a skipped task's: the branch fix and the standby coder."""
     verifies = dict.fromkeys(t["verify"] for t in state["tasks"] if t["state"] == "done")
-    run["verify"] = " && ".join(f"( {v} )" for v in verifies)
+    run["verify"] = joined_checks(verifies)
     runs.patch(run["card"], verify=run["verify"])
 
 
@@ -2162,6 +2167,8 @@ def finish_tasks(run, state):
     if not any(t["state"] == "done" for t in state["tasks"]):
         return goto(run, state, "conclude")
     every = lenses(review_lenses(run))
+    if len(every) == 1:  # a branch review has two or three reviewers
+        every += [next(lens for lens in DEFAULT_LENSES if lens[0] != every[0][0])]
     state["lenses"], state["lenses_left"] = every[:BRANCH_REVIEWERS], [name for name, _ in every[BRANCH_REVIEWERS:]]
     goto(run, state, "branch-review")
 
