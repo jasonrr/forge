@@ -1,6 +1,6 @@
 // Web Home's HTML: the loader core's lanes as one server-made page that fits a phone. Scripts: home/home.js on every page (toasts) and home/chat.js on the Chat tab: every button is still a form.
 import { readFileSync } from "node:fs";
-import { toastOf, rowCard, HOME_GROUPS, trackState, tabStep, EMPTY, WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, backlogCells, BACKLOG_FILTERS, labelCounts, pausedBranch, planTasks, ownsTree, deliveryLines } from "./model.js";
+import { toastOf, rowCard, HOME_GROUPS, trackState, tabStep, EMPTY, WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, backlogCells, BACKLOG_FILTERS, labelCounts, pausedBranch, planTasks, ownsTree, deliveryLines, unavailable } from "./model.js";
 import { markdown, markdownLines } from "./markdown.js";
 import { cssVars } from "./design.js";
 import { chatTab, CHAT_CSS } from "./chat-page.js";
@@ -326,7 +326,7 @@ export const TABS = ["chat", "design", "plan", "pr", "issues"];
 export function trackPage({ place, row, detail, acts, under, framed, refreshing, said, relay = null, stepForm = "", step, edit = null, live: liveOn = true }) {
   const { repo, track } = place, tab = place.tab === "chat" && !relay ? "design" : place.tab, it = row.item, done = it.progress?.total ? ` ${it.progress.done}/${it.progress.total}` : "";
   const label = { design: "Design", plan: "Plan" + done, pr: it.pr ? `PR #${it.pr.number}${it.pr.isDraft ? " (draft)" : ""}` : "PR", chat: "Chat", issues: `Issues (${tab === "issues" ? detail.issues.length : it.issues.length})` }; // a number can be a pull request: known only when the tab has loaded them
-  const doc = tab === "design" || tab === "plan", editable = !ownsTree(it.run, it.merged) && detail.text !== null && doc && it[tab] && !detail.text.includes("\r"), here = trackHref(repo, track, tab);
+  const doc = tab === "design" || tab === "plan", editable = !it.worktreeUnavailable && !unavailable(it.run) && !ownsTree(it.run, it.merged) && detail.text !== null && doc && it[tab] && !detail.text.includes("\r"), here = trackHref(repo, track, tab);
   const text = doc && edit && (!liveOn || editable) ? // edit is given: the form is drawn even when the file is gone now, so a refused save never loses the text
     docForm(place, edit, here)
     : detail.text === null ? "" : (editable ? `<div class="row">${link(here + "&edit=1", "Edit", "btn secondary")}</div>` : "") + `<div class="doc">${markdown(detail.text)}</div>`;

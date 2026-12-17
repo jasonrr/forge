@@ -554,19 +554,19 @@ test("reply: the command, its refusals and its printed line", async () => {
 test("archive: a read of the engine, only a run that archivable allows, then the command and one more read", async () => {
   const stuck = { card: "t_1", state: "ended", blocked: "the session ended" };
   let e = engineOf([], [stuck]);
-  assert.deepEqual(await e.L.archive("t_1", e.o), { done: { text: null, bad: false } });
+  assert.deepEqual(await e.L.archive("t_1", { ...e.o, confirmed: "1" }), { done: { text: null, bad: false } });
   assert.deepEqual(e.sent(), [["archive", "t_1"]]); assert.deepEqual(e.f.calls.find((c) => c.cmd === "muster").opts, { on: null, timeout: 30000 }); assert.equal(e.reads(), 2);
-  assert.deepEqual(await e.L.archive("t_9", e.o), { refused: "That run cannot be archived now." });
+  assert.deepEqual(await e.L.archive("t_9", { ...e.o, confirmed: "1" }), { refused: "That run cannot be archived now." });
   e = engineOf([{ id: "q1", kind: "question", run_card: "t_1", questions: [], choices: [] }], [stuck]);
-  assert.deepEqual(await e.L.archive("t_1", e.o), { refused: "That run cannot be archived now." }); assert.deepEqual(e.sent(), []); // an open request keeps its run
+  assert.deepEqual(await e.L.archive("t_1", { ...e.o, confirmed: "1" }), { refused: "That run cannot be archived now." }); assert.deepEqual(e.sent(), []); // an open request keeps its run
   e = engineOf([{ id: "k1", kind: "cleanup", run_card: "t_1", questions: [], choices: [] }], [stuck]);
-  assert.ok((await e.L.archive("t_1", e.o)).done); // a cleanup request is a row of its own: it does not keep the run
+  assert.ok((await e.L.archive("t_1", { ...e.o, confirmed: "1" })).done); // a cleanup request is a row of its own: it does not keep the run
   e = engineOf([], [{ card: "t_1", state: "ended", blocked: null }]);
-  assert.deepEqual(await e.L.archive("t_1", e.o), { refused: "That run cannot be archived now." });
+  assert.deepEqual(await e.L.archive("t_1", { ...e.o, confirmed: "1" }), { refused: "That run cannot be archived now." });
   e = engineOf([], [stuck], (cmd) => (cmd === "muster" ? { code: 1, stdout: "", stderr: "x\n" } : bad));
-  assert.deepEqual(await e.L.archive("t_1", e.o), { done: { text: "Archive failed: x", bad: true } });
+  assert.deepEqual(await e.L.archive("t_1", { ...e.o, confirmed: "1" }), { done: { text: "Archive failed: x", bad: true } });
   e = engineOf([], [stuck], (cmd) => { if (cmd === "muster") throw new Error("no"); return bad; });
-  assert.deepEqual(await e.L.archive("t_1", e.o), { done: { text: "Archive failed: no", bad: true } }); assert.equal(e.reads(), 2);
+  assert.deepEqual(await e.L.archive("t_1", { ...e.o, confirmed: "1" }), { done: { text: "Archive failed: no", bad: true } }); assert.equal(e.reads(), 2);
 });
 
 test("retry: a read of the engine, only a run whose launch failed, then muster recover and one more read", async () => {
@@ -597,10 +597,10 @@ test("#571, #572: a failed read of the engine stops a confirmed answer and an ar
   assert.ok((await e.L.answer("q1", { picks: ["A"] }, e.o)).done); // an answer that asks nothing first reads nothing first, as before
   const stuck = { card: "t_1", state: "ended", blocked: "the session ended" };
   e = engineOf([], [stuck], undefined, {}, false);
-  assert.deepEqual(await e.L.archive("t_1", e.o), { refused: "The runs on this machine could not be read. Nothing ran. Try again." }); assert.deepEqual(e.sent(), []);
+  assert.deepEqual(await e.L.archive("t_1", { ...e.o, confirmed: "1" }), { refused: "The runs on this machine could not be read. Nothing ran. Try again." }); assert.deepEqual(e.sent(), []);
   e = engineOf([], [stuck]); // the run works again when the engine is read
   e.L.loadMuster = async () => { e.f.store.get("forge.muster.").files.runs = [{ card: "t_1", state: "working", blocked: null }]; return true; };
-  assert.deepEqual(await e.L.archive("t_1", e.o), { refused: "That run cannot be archived now." }); assert.deepEqual(e.sent(), []);
+  assert.deepEqual(await e.L.archive("t_1", { ...e.o, confirmed: "1" }), { refused: "That run cannot be archived now." }); assert.deepEqual(e.sent(), []);
 });
 
 // --- Pause and a row's step (pull request 3 of that design) ---

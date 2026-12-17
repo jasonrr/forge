@@ -94,6 +94,10 @@ const over = (r, pr = null, head = 0) => !r.stop && (covered(r) ? !runLive(r) &&
 // A run with a run state claims a worktree only when the engine says that worktree's git dir names its card (status key worktree_own, #504):
 // a new worktree on a reused branch name is not the old run's, whatever the commit times say. null (an engine that prints no worktree_own) and a run with no run state keep the rules below.
 const claims = (r) => !covered(r) || r.worktreeOwn !== false;
+export const unavailable = (r) => r?.kind === "full-access" && r.worktreePresence === "unavailable";
+export const WORKTREE_UNAVAILABLE = "Worktree unavailable — run retained. Restore the folder or mount, or explicitly archive this run.";
+export const unavailableFor = (runs, { root, nwo, path, branch }) => (runs ?? []).find((r) =>
+  unavailable(r) && (path && r.worktree === path || branch && r.branch === branch && (r.clone === root || sameRepo(r.repo, nwo))));
 export const ownsTree = (r, merged) => !!r?.stop || runLive(r) && (!merged || (covered(r) ? r.runState === "releasing" : r.state === "deploying"));
 export const sameRepo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 export const asks = (requests, run) => run.stop ? [] : (requests ?? []).filter((q) => q.kind !== "cleanup" && q.run_card === run.card); // a cleanup request is a row of its own (homeGroups)
@@ -110,7 +114,10 @@ export function runFor(list, { root, nwo }, branch) {
 export function runLine(t) {
   const r0 = t.run, p0 = t.progress?.total ? t.progress : r0.tasks;
   if (r0.stop) return [r0.text || r0.why].filter(Boolean);
-  if (covered(r0) && r0.kind === "full-access") return ["full access", r0.text || r0.why].filter(Boolean); // the engine's words already hold the task count
+  if (covered(r0) && r0.kind === "full-access") {
+    const text = r0.text || r0.why;
+    return ["full access", text, unavailable(r0) && (r0.runState !== "unavailable" || !text) ? WORKTREE_UNAVAILABLE : null].filter(Boolean);
+  }
   if (covered(r0)) return [r0.lockedIn ? "sandboxed run" : "not locked in", r0.blocked ? "blocked: " + r0.blocked : null, p0?.total ? "task " + Math.min(p0.done + 1, p0.total) + " of " + p0.total : null, r0.text || r0.why].filter(Boolean);
   const r = t.run, p = t.progress?.total ? t.progress : r.tasks, ask = t.requests?.length || r.state === "waiting";
   const rec = (t.requests ?? []).find((q) => q.recommended)?.recommended;
@@ -118,6 +125,7 @@ export function runLine(t) {
     ask || r.blocked ? null : r.step ?? r.role, r.text, rec ? `reviewed: ${rec}` : null].filter(Boolean);
 }
 function group(t) {
+  if (unavailable(t.run)) return "needs";
   if (t.run?.deliveries?.length && (t.requests?.length || t.run.approve || t.run.blocked
     || t.run.stop?.phase === "failed" || t.run.deliveries.some((d) => d.phase === "uncertain"))) return "needs";
   if (t.run?.deliveries?.some((d) => d.phase === "waiting" || d.phase === "sending")) return "flight";
@@ -231,6 +239,7 @@ export function runs(status, backend) {
       .map((d) => ({ id: d.id, phase: d.phase, reason: str(d.reason) ?? "", action: str(d.action) ?? "" })) } : {}),
     approve: r.approve && typeof r.approve === "object" && typeof r.approve.text === "string" && typeof r.approve.id === "string" && r.approve.id ? { text: r.approve.text, id: r.approve.id } : null,
     worktreeOwn: typeof r.worktree_own === "boolean" ? r.worktree_own : null, state: String(r.state ?? "").split(":")[0], text: str(r.text) ?? "", step: str(r.step), runState: str(r.run_state), actor: str(r.actor), why: str(r.why),
+    ...(["available", "unavailable", "removed"].includes(r.worktree_presence) ? { worktreePresence: r.worktree_presence } : {}),
     tasks: r.tasks?.total > 0 ? { done: Number(r.tasks.done) || 0, total: Number(r.tasks.total) } : null,
     pr: str(r.pr), title: str(r.title), at: Number(r.updated_at) || 0, blocked: why.get(r.card) ?? null,
     base: str(r.base), release: r.release && typeof r.release === "object" ? { branch: str(r.release.branch), state: str(r.release.state), deploy: str(r.release.deploy) } : null,
@@ -282,7 +291,8 @@ export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
 // with no open request (it has Answer) and no release still pending. Nothing else:
 // a done run is retired by cleanup itself, and a turn/ended/reviewed run may be a pipeline between sessions or a merge already answered.
 const stopEnded = (r) => ["stopped", "merged"].includes(r?.stop?.phase);
-export const archivable = (r, requests = []) => !!r && (stopEnded(r) || !r.stop && (!!r.blocked || r.runState === "ended-session")) && requests.length === 0
+export const archivable = (r, requests = []) => !!r && (unavailable(r) ||
+  (stopEnded(r) || !r.stop && (!!r.blocked || r.runState === "ended-session")) && requests.length === 0)
   && (!r.release || ["live", "released", "rolled-back", "held", "unreleased"].includes(r.release.state));
 export const archiveArgv = (r) => ["archive", r.card];
 export const stoppable = (r) => r?.kind === "sandboxed" && (r.stop ? r.stop.phase === "failed" : r.canStop === true);
@@ -432,6 +442,7 @@ export const isEmpty = (t) => !!t?.path && !t.merged && t.ahead === 0 && !t.pr &
 export const OPEN_AGENT = "Open agent"; // the one word on a button that goes to an agent, in both Homes
 // A track's next step, as data: every surface draws its own button from it. blocked first, then working: the same pick as the row's chip and reason.
 export function nextStep(t) {
+  if (unavailable(t.run) || t.worktreeUnavailable) return null;
   if (!t.path) return { kind: "pr", label: "Open PR", url: t.pr.url };
   const a = lead(t);
   if (a?.status === "blocked") return { kind: "focus", label: OPEN_AGENT, address: a.address };
@@ -453,6 +464,7 @@ export const STEP_KINDS = ["issue", "design", "draft", "tab", "focus", "remove",
 // A row's step: what its button starts or opens, apart from Answer and Reply. it: the row's item.
 // A run that owns its worktree, or has none, gets "tab": a second agent must never start in the engine's worktree, so only the run's own tab can be opened.
 const rowStep = (lane, it) => {
+  if (unavailable(it.run) || it.worktreeUnavailable) return null;
   if (it.needed) return it.root ? { kind: "design", ...designStep(it) } : null;
   if (lane.key === "planned") return it.root ? { kind: "issue", label: it.paused ? "Resume" : "Start", issue: it.issue.number, root: it.root, on: it.on ?? null } : null;
   if (it.draft) return { kind: "draft", label: draftStep(it).label, slug: it.slug, root: it.root };
@@ -468,7 +480,7 @@ export function rowAction(lane, row, here = null) {
   if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, remove: null, archive: false, retry: false, activated: false };
   const step = it.run?.stop ? null : rowStep(lane, it);
   const stop = stopLabel(it.run);
-  return { ...(stop ? { stop } : {}), ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step, remove: step?.kind === "agent" && isEmpty(it) ? removeStep(it) : null, archive: archivable(it.run, it.requests ?? []), retry: retryable(it.run, it.requests ?? []), activated: !!it.problem?.run };
+  return { ...(stop ? { stop } : {}), ask: row.requests?.length ? "answer" : row.approve ? "approve" : row.reply ? "reply" : null, step, remove: step?.kind === "agent" && isEmpty(it) ? removeStep(it) : null, archive: archivable(it.run, it.requests ?? []), retry: !unavailable(it.run) && retryable(it.run, it.requests ?? []), activated: !!it.problem?.run };
 }
 // --- what each screen shows, in order ---
 // gh's statusCheckRollup as counts, or null for no list or an empty one. An entry is a CheckRun {status, conclusion} or a status context {state}.
@@ -495,8 +507,9 @@ function headline(t, tone) {
   if (t.run?.stop) return ({ requested: "Stop requested", stopping: "Stop requested", failed: "Stopping failed", stopped: "Stopped", merged: "Merged" })[t.run.stop.phase];
   if (tone === "stop") return "The run is blocked";
   if (tone === "you") {
-    const qs = t.requests ?? [];
+    const qs = unavailable(t.run) ? (t.requests ?? []).filter(releaseAsk) : t.requests ?? [];
     if (qs.some(releaseAsk)) return "Release it";
+    if (unavailable(t.run)) return "Worktree unavailable";
     if (qs.length) return qs.length > 1 ? `Answer ${qs.length} requests` : "Answer the request";
     if (t.run?.deliveries?.some((d) => d.phase === "uncertain")) return "Answer delivery unconfirmed";
     if (lead(t)?.status === "blocked") return "The agent asked you something";
@@ -505,7 +518,8 @@ function headline(t, tone) {
   }
   if (tone === "work") { const p = t.progress; return p?.total && p.done < p.total ? `Building task ${p.done + 1} of ${p.total}` : "An agent is working"; }
   if (tone === "done") return t.pr ? "Merged as PR #" + t.pr.number : "Done";
-  return t.path ? "Next: " + nextStep(t).label : "Nobody is working";
+  const step = t.path ? nextStep(t) : null;
+  return step ? "Next: " + step.label : "Nobody is working";
 }
 const sinceOf = (t, now) => { const d = age(Math.max(t.run?.at ?? 0, t.at ?? 0), now); return d == null ? null : d === "now" ? "Last change just now" : `Last change ${d} ago`; };
 const AGENT_TONE = { blocked: "you", working: "work", done: "done" };
@@ -567,7 +581,7 @@ export function backlogCells(i, { me = null, now = Date.now() } = {}) {
     age: d < 3600 ? `${Math.floor(d / 60)}m` : d < 86400 ? `${Math.floor(d / 3600)}h` : `${Math.floor(d / 86400)}d` }; // main.js ago(): minutes from the first, unlike age()
 }
 // A track can be paused: it has a worktree, it is not merged, and no run of the engine owns that worktree (a second agent must never start there).
-export const pausable = (it) => !!it?.path && !it.merged && !ownsTree(it.run, it.merged);
+export const pausable = (it) => !!it?.path && !it.merged && !unavailable(it.run) && !it.worktreeUnavailable && !ownsTree(it.run, it.merged);
 
 const under = (cwd, path) => cwd === path || cwd.startsWith(path.endsWith("/") ? path : path + "/");
 
@@ -590,6 +604,8 @@ export function openMarks(seen, terminals) {
 export function tracks(input) {
   const now = input.now ?? Date.now();
   const ts = input.worktrees.filter((w) => !w.main).map((w) => {
+    const held = unavailableFor(input.runs, { path: w.path });
+    const worktreeUnavailable = !!unavailableFor(input.runs, { root: input.root, nwo: input.nwo, path: w.path, branch: w.branch });
     const d = input.docs?.[w.path] ?? {};
     const own = (input.runs ?? []).filter((r) => r.worktreeOwn === true && r.worktree === w.path).sort((a, b) => b.at - a.at)[0]; // the engine says this worktree is the run's
     const wb = own?.branch ?? w.branch; // the branch whose run and pull request this track shows: the owning run's when HEAD left it (an agent ran `git checkout origin/main`), else Home drew the run and the worktree as two rows
@@ -599,13 +615,14 @@ export function tracks(input) {
     const stale = (p) => !left && at > 0 && p.mergedAt && at > Date.parse(p.mergedAt) / 1000; // a merged PR older than this worktree's HEAD: an earlier track that reused the branch name. Equal: HEAD is the merge commit itself (pulled after a merge-commit merge) — still this PR. ponytail: commit time, not ancestry; a worktree that pulls main after its own merge reads as fresh
     const disowned = (p) => { const rs = (input.runs ?? []).filter(covered), of = (r) => runPr(p, r, input.nwo) || (!r.pr && !!wb && !!runFor([r], { root: input.root, nwo: input.nwo }, wb)); return rs.some((r) => !claims(r) && of(r)) && !rs.some((r) => claims(r) && of(r)); }; // the merged pull request of a run that does not own this worktree: an earlier track that reused the branch name; a run that prints no pr is matched by its branch
     let pr = wb ? mine.find((p) => p.state === "OPEN") ?? mine.find((p) => p.state === "MERGED" && !stale(p) && !disowned(p)) ?? null : null; // a paused track's closed draft PR is history, not state
-    const run = (() => { const r = wb ? runFor((input.runs ?? []).filter(claims), { root: input.root, nwo: input.nwo }, wb) : null; return r && !over(r, pr, left ? 0 : at) && !(r.pr && pr && !(prNumber(r.pr) ? prNumber(r.pr) === String(pr.number) : r.pr === pr.url)) ? r : null; })(); // a finished run, or one of another PR, is an earlier track that reused the branch name
+    const run = held ?? (() => { const r = wb ? runFor((input.runs ?? []).filter(claims), { root: input.root, nwo: input.nwo }, wb) : null; return r && !over(r, pr, left ? 0 : at) && !(r.pr && pr && !(prNumber(r.pr) ? prNumber(r.pr) === String(pr.number) : r.pr === pr.url)) ? r : null; })(); // a finished run, or one of another PR, is an earlier track that reused the branch name
+    if (held && !runPr(pr, held, input.nwo)) pr = null;
     if (pr && run?.stopPr === "OPEN" && runPr(pr, run, input.nwo)) pr = { ...pr, isDraft: true };
     const t = {
       path: w.path, branch: w.branch ?? "(detached)", slug: w.branch ? w.branch.replace(/^[^/]+\//, "") : w.path.split("/").filter(Boolean).pop(),
       design: d.design ?? null, plan: d.plan ?? null, pr,
-      run,
-      agents: (input.agents ?? []).filter((a) => { const f = labelTrack(input.worktrees, a.track) ?? a.cwd; return f && under(f, w.path); }),
+      run, ...(worktreeUnavailable ? { worktreeUnavailable } : {}),
+      agents: worktreeUnavailable ? [] : (input.agents ?? []).filter((a) => { const f = labelTrack(input.worktrees, a.track) ?? a.cwd; return f && under(f, w.path); }),
       closes: closed(`${pr?.body ?? ""}\n${d.designText ?? ""}`),
       issues: linked(`${pr?.body ?? ""}\n${(d.designText ?? "").split("\n").filter((l) => /\b(issue|closes|fixes|resolves|from|deferred)\b/i.test(l)).join("\n")}`), // design prose mentions many #n; only issue-talking lines count
       at,
@@ -710,6 +727,8 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
   const items = { needs: [], flight: [], planned: [], done: [] };
   const built = new Set(); // the issues an unmerged track closes: it is being built
   const taken = new Set(), seenPr = [], byNwo = new Map(repos.filter((r) => r.nwo).sort((a, b) => (a.on == null) - (b.on == null)).map((r) => [r.nwo, r])); // a repo on this computer wins over a same-nwo remote one: Map keeps the last, so sort it last
+  const spot = (m, run) => unavailable(run) ? `${m}\n${run.card}` : `${m}\n${(run.repo ?? run.clone ?? "").toLowerCase()}\n${run.branch}`;
+  const shown = new Set();
   const withPath = repos.flatMap((r) => r.tracks.filter((t) => t.path && t.pr?.url).map((t) => t.pr)); // a PR that has a worktree anywhere: that row wins over PR-only copies
   const released = Object.values(muster ?? {}).flatMap((st) => (st?.runs ?? []).filter((r) => r.pr && r.release));
   const rel = (pr, nwo) => released.find((r) => runPr(pr, r, nwo))?.release.state; // by pull request: a track with no worktree, or whose run finished, has no run to read it from
@@ -717,24 +736,25 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
     const repo = r.root.split("/").pop();
     for (const t of r.tracks) {
       if (!t.path && t.pr?.url && (seenPr.some((x) => samePr(x, t.pr)) || withPath.some((x) => samePr(x, t.pr)))) continue; // the same PR-only Done item from another machine's copy of the repo
+      if (unavailable(t.run) && shown.has(spot(r.on ?? "", t.run))) continue;
       items[t.group === "hold" ? "flight" : t.group].push({ ...t, repo, root: r.root, on: r.on ?? null, release: t.run?.release?.state ?? rel(t.pr, r.nwo) ?? null });
+      if (t.run) shown.add(spot(r.on ?? "", t.run));
       if (t.pr?.url) seenPr.push(t.pr);
       if (!t.merged && r.nwo) for (const n of t.issues) taken.add(`${r.nwo}#${n}`.toLowerCase());
       if (!t.merged && r.nwo) for (const n of t.closes ?? []) built.add(`${r.nwo}#${n}`.toLowerCase());
     }
     for (const d of r.drafts ?? []) {
       if (r.tracks.some((t) => t.run && !over(t.run, null, Infinity) && (t.slug === d.slug || (d.plan && t.plan === d.plan) || (d.design && t.design === d.design)))) continue; // a run started: the engine removes the draft when the launch ends, and the plan's header may name another branch
-      items.flight.push({ draft: true, path: null, slug: d.slug, design: d.design, plan: d.plan, repo, root: r.root, on: r.on ?? null, agents: [], issues: [], at: 0 }); // agents/issues: the row code reads them like any flight item
+      const worktreeUnavailable = !!unavailableFor(muster[r.on ?? ""]?.runs, { root: r.root, nwo: r.nwo, branch: draftBranch(null, d.slug) });
+      items.flight.push({ draft: true, path: null, slug: d.slug, design: d.design, plan: d.plan, repo, root: r.root, on: r.on ?? null, agents: [], issues: [], at: 0, worktreeUnavailable });
     }
   }
   const mergedPrs = [...merged, ...repos.flatMap((r) => r.tracks.filter((t) => t.merged && t.pr?.url).map((t) => t.pr))]; // PRs known as merged: their run is history, Done shows the PR
-  const spot = (m, run) => `${m}\n${(run.repo ?? run.clone ?? "").toLowerCase()}\n${run.branch}`;
-  const shown = new Set(repos.flatMap((r) => r.tracks.filter((t) => t.run).map((t) => spot(r.on ?? "", t.run))));
   for (const [m, st] of Object.entries(muster ?? {})) for (const run of [...(st?.runs ?? [])].sort((a, b) => b.at - a.at)) { // newest first
     const ended = covered(run) && !run.stop && !runLive(run) && !(MERGED_RUN.has(run.runState) && now - run.at * 1000 < DONE_WINDOW_MS); // a covered run: its actor; Done only when its pull request merged, this week
     const oldDone = !covered(run) && ((RUN_SETTLED.has(run.state) && !asks(st.requests, run).length)
       || (run.pr && mergedPrs.some((x) => samePr(x, { url: run.pr, card: run.card })) && !asks(st.requests, run).some(releaseAsk)));
-    if (shown.has(spot(m, run)) || (!run.deliveries?.length && (ended || oldDone))) continue;
+    if (shown.has(spot(m, run)) || (!unavailable(run) && !run.deliveries?.length && (ended || oldDone))) continue;
     shown.add(spot(m, run));
     if (run.pr) {
       seenPr.push({ url: run.pr, card: run.card }); // its gh search row is not drawn a second time
@@ -742,17 +762,19 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
     }
     const here = repos.filter((r) => (r.on ?? "") === m), at = here.find((r) => r.root === run.clone) ?? here.find((r) => sameRepo(r.nwo, run.repo)); // the clone that made the run first
     const shipped = covered(run) && MERGED_RUN.has(run.runState) && run.pr; // the engine says its pull request merged
-    const t = { path: null, branch: run.branch, slug: run.branch.replace(/^[^/]+\//, ""), design: null, plan: null,
+    const t = { path: unavailable(run) && at ? run.worktree : null, branch: run.branch, slug: run.branch.replace(/^[^/]+\//, ""), design: null, plan: null,
       pr: shipped ? { url: run.pr, number: Number(prNumber(run.pr)) || null, title: run.title ?? humanize(run.branch.replace(/^[^/]+\//, "")), state: "MERGED" } : null,
       agents: [], issues: [], at: run.at, ahead: null, merged: !!shipped, release: run.release?.state ?? null,
       run, requests: asks(st.requests, run), progress: { done: 0, total: 0 }, repo: (run.repo ?? at?.root ?? "").split("/").pop(), root: at?.root ?? null, on: m || null };
     t.group = group(t);
+    t.reason = reason(t);
     items[t.group === "hold" ? "flight" : t.group].push(t);
   }
   for (const [m, st] of Object.entries(muster ?? {})) for (const v of st?.needed ?? []) { // a labelled issue that waits for a design: the person starts it
     const at = repos.find((r) => (r.on ?? "") === m && sameRepo(r.nwo, v.repo));
     if (built.has(`${v.repo}#${v.issue}`.toLowerCase())) continue; // already being built: its track is the row
-    items.needs.push({ needed: v, repo: v.repo.split("/").pop(), root: at?.root ?? null, on: m || null, agents: [], issues: [v.issue], at: 0 });
+    const worktreeUnavailable = !!unavailableFor(st.runs, { root: at?.root, nwo: v.repo, branch: branchFor({ number: v.issue, title: v.title }) });
+    items.needs.push({ needed: v, repo: v.repo.split("/").pop(), root: at?.root ?? null, on: m || null, agents: [], issues: [v.issue], at: 0, worktreeUnavailable });
     taken.add(`${at?.nwo ?? v.repo}#${v.issue}`.toLowerCase()); // its Up-next row would be the same issue twice
   }
   for (const [m, st] of Object.entries(muster ?? {})) for (const p of st?.problems ?? []) { // a failure the engine reports: its own words, no filter; the run may be gone (an orphan)
@@ -768,7 +790,8 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
     if (seen.has(key) || taken.has(key.toLowerCase())) continue;
     seen.add(key);
     const r = byNwo.get(nwo);
-    items.planned.push({ issue: i, paused: isPaused, repo: i.repository?.name ?? nwo, root: r?.root ?? null, on: r?.on ?? null, at: Date.parse(i.createdAt) / 1000 || 0 });
+    const worktreeUnavailable = !!unavailableFor(muster[r?.on ?? ""]?.runs, { root: r?.root, nwo, branch: branchFor(i) });
+    items.planned.push({ issue: i, paused: isPaused, repo: i.repository?.name ?? nwo, root: r?.root ?? null, on: r?.on ?? null, at: Date.parse(i.createdAt) / 1000 || 0, worktreeUnavailable });
   }
   for (const p of merged) {
     const ms = Date.parse(p.closedAt);
@@ -820,7 +843,9 @@ export function homeRow(lane, it, now = Date.now()) {
     const carries = rel ? rel.changes.map((c) => c.number != null ? `PR #${c.number} ${c.title}` : `${String(c.sha).slice(0, 7)} ${c.title}`) : null;
     const held = it.run.release?.state === "held" ? releaseWord("held") : null; // a held change still reads undecided in the run's words
     return { key: `run:${it.on ?? ""}:${it.run.card}${it.root ? ":" + it.root : ""}`, lane, dense: false, tone: ask ? "blocked" : busy ? "working" : "idle", icon: ask ? "circle-help" : busy ? "loader" : "circle",
-      ref: null, title: rel ? `Release ${rel.changes.length} changes to ${rel.branch}` : (it.pr?.title ?? it.run.title ?? title), meta: rel ? meta(held, ...carries) : meta(...runLine(it), held), url: deploy ?? url ?? it.run.pr, requests: it.requests ?? [], reply: it.run.reply ? it.run.card : null, approve: it.run.approve ? { card: it.run.card, text: it.run.approve.text, id: it.run.approve.id } : null, ...(deploy ? { urlLabel: "Open deploy" } : {}) };
+      ref: null, title: rel ? `Release ${rel.changes.length} changes to ${rel.branch}` : (it.pr?.title ?? it.run.title ?? title), meta: rel ? meta(held, ...carries, unavailable(it.run) ? WORKTREE_UNAVAILABLE : null) : meta(...runLine(it), held), url: deploy ?? url ?? it.run.pr,
+      requests: unavailable(it.run) ? (it.requests ?? []).filter(releaseAsk) : it.requests ?? [],
+      reply: it.run.reply && !unavailable(it.run) ? it.run.card : null, approve: it.run.approve && !unavailable(it.run) ? { card: it.run.card, text: it.run.approve.text, id: it.run.approve.id } : null, ...(deploy ? { urlLabel: "Open deploy" } : {}) };
   }
   const a = lead(it), tasks = it.progress?.total ? `${it.progress.done} of ${it.progress.total} tasks` : null;
   const pr = it.pr ? `${it.pr.isDraft ? "draft " : ""}PR #${it.pr.number}` : null;
