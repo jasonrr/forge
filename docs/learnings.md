@@ -1288,6 +1288,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## pipeline-stuck-work (PR #723, 2026-12-16)
 
 - Session-bound hook evidence can be absent after a new prompt → readiness clocks must also reset against the recorded prompt timestamp, including the orchestrator; missing identity is a fallback, never permission to reuse an old idle clock.
+- Reusing a brief during a targeted Restart → receipt hashes must also be bounded by the replacement prompt time, or a dead session can falsely confirm its send.
+- Restarting only one reviewer bypasses whole-step cleanup → clear only its generated output before reserving the replacement, and never clear again after that record is saved.
+
 ## pi-subagent-status (PR #722, 2026-12-16)
 
 - Pi's brand-new startup already contains model_change and thinking_level_change entries → getEntryCount is not evidence of recovered conversation history; probe the native startup before using it to select a conservative restored-session status.

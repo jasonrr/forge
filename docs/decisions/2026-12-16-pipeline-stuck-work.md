@@ -50,3 +50,4 @@ None. Human approved the full behavior/mockup and metadata trade-off (“264 can
 ## Deviations
 
 - T1 commits d23e9c92, f284e68c — deviation: none; task review added regressions resetting readiness against a recorded new prompt even without bound identity — not fixed: none
+- T2 commits fe41c504, 118f0b54 — deviation: bound launcher delivery receipts to the current prompt to prevent identical old briefs confirming a replacement; selected generated outputs are cleared before replacement reservation, as normal step launch does — not fixed: none
