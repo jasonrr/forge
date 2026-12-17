@@ -46,10 +46,13 @@ def pipeline_run(cid, tasks=("done", "done", "pending", "pending", "pending")):
     steps.save(cid, {"step": "review", "pr": "u", "tasks": [{"state": s} for s in tasks]})
 
 
-def full_access_run(cid, tree="/tmp"):
-    adhoc_run(cid, branch="feat/full", kind="full-access", worktree=tree)
+def full_access_run(cid, tree="/tmp", clone="/c/forge", branch="feat/full", address=None):
+    launch = {"clone": str(clone), "branch": branch, "base": "main", "path": str(tree)}
+    core.save_json(runs.run_dir(cid) / "run.json",
+                   {"card": cid, "repo": "jasonrr/forge", "title": "Status JSON", "kind": "full-access",
+                    "worktree": str(tree), "clone": str(clone), "branch": branch, "nonce": "original", "launch": launch})
     core.save_json(track.session_dir(cid) / "s1.json", {"state": "stopped", "at": time.time(), "agent": "claude",
-                                                         "address": None, "ask": None, "gone": False})
+                                                         "address": address, "ask": None, "gone": False})
     core.save_json(runs.run_dir(cid) / "pr.json", {"at": 1, "state": "draft", "number": 3, "url": "https://github.com/jasonrr/forge/pull/3",
                                                     "head": "h", "done": 1, "total": 4})
 
@@ -145,14 +148,15 @@ def test_a_reviewed_runs_why_carries_its_check_reading(home, monkeypatch, actor,
     assert one("t_c1")["why"] == line  # a reading of another head is not this request's
 
 
-def test_a_full_access_run_prints_the_rows_and_every_run_a_kind(home):
-    full_access_run(FULL)
+def test_a_full_access_run_prints_the_rows_and_every_run_a_kind(home, tmp_path):
+    recorded_worktree(tmp_path, FULL)
     pipeline_run(PIPE)
     adhoc_run(OLD, role="coder")
     run = one(FULL)
     assert (run["kind"], run["run_state"], run["actor"], run["locked_in"], run["role"], run["multiplexer"]) == \
         ("full-access", "waiting", "human", False, None, None)
     assert run["tasks"] == {"done": 1, "total": 4} and run["pr"].endswith("/pull/3") and run["agent"] == "claude"
+    assert run["worktree_presence"] == "available" and run["worktree_own"] is True and run["reply"] is True
     assert run["why"] == "the agent stopped and waits for your message · 1 of 4 tasks done"
     assert (one(PIPE)["kind"], one(OLD)["kind"]) == ("sandboxed", "sandboxed")
 
@@ -173,7 +177,7 @@ def files_world(monkeypatch):
     core.save_json(core.intake_dir() / BLOCKED / "start-failed.json",
                    {"card": BLOCKED, "repo": "o/r", "issue": 540, "title": "Lens cap", "event": 8, "what": "run start",
                     "reason": "launch failed at pane: no window"})
-    full_access_run(FULL)
+    recorded_worktree(config.data_dir() / "files-world", FULL)
     (core.intake_dir() / "t_5eed0001").mkdir(parents=True)  # a labelled issue whose agent cannot be shut in
     core.save_json(core.intake_dir() / "t_5eed0001" / "start-needed.json",
                    {"card": "t_5eed0001", "repo": "o/r", "issue": 541, "title": "Fix the label parser", "event": 9,
@@ -202,7 +206,8 @@ def release_world(monkeypatch):
     monkeypatch.setattr(release, "of", changes.get)
     for cid, branch in (("t_rel1", "feat/export"), ("t_rel2", "feat/fast"), ("t_rel3", "feat/list")):
         adhoc_run(cid, branch=branch)
-    full_access_run("t_rel4")
+    _, tree, _ = recorded_worktree(config.data_dir() / "release-world", "t_rel4")
+    tree.rename(tree.with_name("offline"))
     core.save_json(runs.run_dir("t_rel4") / "pr.json", {"at": 1, "state": "merged", "number": 12, "done": 4, "total": 4,
                                                         "url": "https://github.com/jasonrr/forge/pull/12", "head": "h"})
 
@@ -430,6 +435,15 @@ def real_worktree(tmp_path):
     return main, wt.resolve(), main / ".git" / "worktrees" / "wt"
 
 
+def recorded_worktree(tmp_path, card):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    main, tree, git_dir = real_worktree(tmp_path)
+    full_access_run(card, tree, main, "feat/x", {"multiplexer": "herdr-app", "pane": "t1"})
+    core.save_json(git_dir / core.CARD_FILE, {"card": card, "kind": "full-access"})
+    (git_dir / "muster-card.nonce").write_text("original")
+    return main, tree, git_dir
+
+
 def test_worktree_own_is_true_only_when_the_worktree_s_card_mark_names_the_run(home, tmp_path):
     _, wt, git_dir = real_worktree(tmp_path)
     assert status.worktree_own("t_a", str(wt)) is False  # no mark: a worktree no run made
@@ -462,13 +476,12 @@ def test_worktree_own_gives_its_git_call_a_short_limit(home, tmp_path, monkeypat
 
 def test_a_new_worktree_on_the_reused_branch_name_is_not_the_old_run_s(home, tmp_path):
     """#504: the old run's worktree is removed, and a new one is made at the same path on the same branch."""
-    main, wt, git_dir = real_worktree(tmp_path)
-    full_access_run(FULL, tree=str(wt))
-    (git_dir / core.CARD_FILE).write_text(json.dumps({"card": FULL, "kind": "full-access"}))
+    main, wt, _ = recorded_worktree(tmp_path, FULL)
     assert one(FULL)["worktree_own"] is True
     subprocess.run(["git", "-C", str(main), "worktree", "remove", "--force", str(wt)], check=True)
     subprocess.run(["git", "-C", str(main), "worktree", "add", "-q", str(wt), "feat/x"], check=True)
     assert one(FULL)["worktree_own"] is False
+    assert one(FULL)["worktree_presence"] == "unavailable"
     assert list(one(FULL))[-2:] == ["problems", "worktree_own"]
 
 
@@ -476,16 +489,28 @@ def test_hung_worktrees_cost_one_wait_in_all_not_one_each(home, tmp_path, monkey
     """A dead mount holds many worktrees: their git calls run side by side, so the status poll waits for the slowest, not the sum."""
     cids = [f"t_{n:08x}" for n in range(6)]
     for cid in cids:
-        full_access_run(cid, tree=str(tmp_path))
+        full_access_run(cid, tree=tmp_path / cid, clone=tmp_path / "clone")
+    pipeline_run(PIPE)
 
-    def slow(path):
-        time.sleep(0.5)
-        raise core.CommandError("git -C x: no answer in 5 s")
+    original = core.run
+    limits = []
 
-    monkeypatch.setattr(launcher, "owner_of", slow)
+    def slow(argv, *args, **kwargs):
+        if argv[3:5] == ["worktree", "list"]:
+            limits.append(core.LIMIT.get())
+            time.sleep(0.5)
+            raise core.CommandError("git -C x: no answer in 5 s")
+        return original(argv, *args, **kwargs)
+
+    monkeypatch.setattr(core, "run", slow)
     start = time.monotonic()
-    runs_found = status.snapshot()["runs"]
-    assert [r["worktree_own"] for r in runs_found] == [False] * 6 and len(runs_found) == 6
+    runs_found = {r["card"]: r for r in status.snapshot()["runs"]}
+    assert set(runs_found) == {*cids, PIPE}
+    assert limits == [status.OWN_WAIT] * 6
+    for cid in cids:
+        run = runs_found[cid]
+        assert run["worktree_presence"] == "unavailable" and run["worktree_own"] is False
+        assert run["text"] == track.UNAVAILABLE and run["reply"] is False and run["approve"] is None
     assert time.monotonic() - start < 2  # in series: 6 x 0.5 = 3 s
 
 

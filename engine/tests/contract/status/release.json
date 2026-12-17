@@ -114,7 +114,7 @@
       "card": "t_rel4",
       "repo": "jasonrr/forge",
       "clone": "/Users/j/Code/forge",
-      "branch": "feat/full",
+      "branch": "feat/x",
       "base": "main",
       "worktree": "/Users/j/Code/forge/.claude/worktrees/full",
       "pane": null,
@@ -140,6 +140,7 @@
         "live_at": null
       },
       "run_state": "releasing",
+      "worktree_presence": "unavailable",
       "problem": null,
       "actor": "engine",
       "why": "releasing",
