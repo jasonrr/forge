@@ -1691,3 +1691,22 @@ test("an explicit binding on main or another repository frees the launch track",
   ];
   assert.deepEqual(tracks({ worktrees, agents })[0].agents, []);
 });
+
+test('covered Full access run shows a blocked relay question', () => {
+  const agents = [{ ...AG('blocked')[0], mux: 'relay', track: '/r/.claude/worktrees/ring' }];
+  const t = covTr({ agents }, FA);
+  assert.equal(t.group, 'needs');
+  const row = homeRow('needs', t);
+  assert.equal(row.tone, 'blocked');
+  assert.match(row.meta, /agent.*(asked|waiting)/i);
+});
+
+test('blocked relay respects covered run lifecycle', () => {
+  const agents = [{ ...AG('blocked')[0], mux: 'relay', track: '/r/.claude/worktrees/ring' }];
+  assert.equal(covTr({ agents: [{ ...agents[0], status: 'working' }] }, FA).group, 'flight');
+  assert.equal(covTr({ agents: [{ ...agents[0], status: 'idle' }] }, FA).group, 'flight');
+  assert.equal(covTr({ agents }, { ...FA, actor: 'human', why: 'Review the plan' }).group, 'needs');
+  assert.match(homeRow('needs', covTr({ agents }, { ...FA, actor: 'human', why: 'Review the plan' })).meta, /Review the plan/);
+  assert.equal(covTr({ agents }, { ...FA, runState: 'live', actor: 'cleanup' }).group, 'done');
+  assert.equal(covTr({ agents, prs: [{ ...OPEN, state: 'MERGED' }] }, FA).group, 'flight');
+});

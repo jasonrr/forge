@@ -674,3 +674,25 @@ for (const omp of [false, true]) {
     }
   });
 }
+
+test('forge_ask: relay uses only its native dialog', async () => {
+  const old = process.env.MUSTER_RELAY; process.env.MUSTER_RELAY = 'relay'
+  const s = setup({ omp: false })
+  try {
+    for (const answer of ['Red', undefined, 'Blue']) {
+      const r = await askRun(s, Q, ctx({ hasUI: true, ui: { select: async () => answer } }))
+      assert.match(textOf(r), answer ? new RegExp(answer) : /closed/)
+    }
+    assert.equal(s.held.length, 0)
+  } finally { s.restore(); if (old === undefined) delete process.env.MUSTER_RELAY; else process.env.MUSTER_RELAY = old }
+})
+
+test('forge_ask: an already interrupted relay question receives an aborted signal', async () => {
+  const old = process.env.MUSTER_RELAY; process.env.MUSTER_RELAY = 'relay'
+  const s = setup({ omp: false }); const ac = new AbortController(); ac.abort()
+  try {
+    let aborted = false
+    await askTool(s).execute('id', Q, ac.signal, undefined, ctx({ hasUI: true, ui: { select: async (_q, _o, options) => { aborted = options.signal.aborted } } }))
+    assert.equal(aborted, true)
+  } finally { s.restore(); if (old === undefined) delete process.env.MUSTER_RELAY; else process.env.MUSTER_RELAY = old }
+})

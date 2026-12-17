@@ -475,12 +475,13 @@ export default function (pi: any) {
           let remote: string | undefined;
           let stop = () => {};
           try {
-            signal?.addEventListener?.("abort", () => ac.abort(), { once: true });
+            if (signal?.aborted) ac.abort();
+            else signal?.addEventListener?.("abort", () => ac.abort(), { once: true });
           } catch {}
           own++;
           let local: unknown;
           try {
-            if (ctx?.agent?.kind !== "sub") {
+            if (ctx?.agent?.kind !== "sub" && !process.env.MUSTER_RELAY) {
               stop = sender.hold({ ...base("PermissionRequest", ctx), ...questionPayload(question, options) }, (d) => {
                 const a = answerOf(d);
                 if (a) {
