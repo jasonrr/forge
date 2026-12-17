@@ -15,13 +15,13 @@ import muster.core as core
 import muster.decisions as decisions
 import muster.events as events
 import muster.pipeline as pipeline
-import muster.progress as progress
 import muster.publish as publish
 import muster.runs as runs
 import muster.sandbox as sandbox
 import muster.states as states
 from tests import steps, stored
 from tests.test_outside_push import git
+from tests.test_pipeline_loop import stop_sessions
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import CARD, RUN, board, clone  # noqa: F401 - fixtures
 
@@ -122,7 +122,7 @@ def flushed(w, run):
     """Every session of the run ends its turn, then one flush."""
     for rec in pipeline.load(run["card"])["sessions"]:
         w["world"].agents[rec["pane"]]["agent_status"] = "idle"
-    progress.touch(run["card"], "stop")
+    stop_sessions(run["card"])
     pipeline.advance(runs.load(run["card"]))
     return pipeline.load(run["card"])
 
