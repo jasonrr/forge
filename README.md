@@ -67,6 +67,17 @@ To apply the updates, run `forge_update` in the same shell.
 
 The update covers Forge integrations already installed on this machine, not other machines or missing tools. It reports manual changes or reloads still needed for running apps. It does not restart terminal runtimes; restarting Orca's service yourself ends its terminals. **Release now** is separate: it publishes a release, while this command only updates this machine.
 
+Older omp installs can report `manual: omp (working tree is not clean)` because omp rewrote `engine/skills/coordinate/design.md` and `engine/skills/coordinate/standard.md` to point into its temporary install directory. After the fix is released, upgrade the user install once. Before running the commands below, verify all of these conditions:
+
+- The rewritten links are the only changes in the user plugin cache. Neither it nor the Forge marketplace checkout holds local work to keep, including ignored or untracked files and unpublished commits. omp replaces both directories.
+- No other Forge plugin cache exists in the active omp profile. Even a user-scoped upgrade can overwrite the cache for a different version.
+- No omp project has Forge installed or uses the user plugin cache.
+
+If you can't verify these conditions, stop.
+
+    omp plugin marketplace update forge && omp plugin upgrade forge@forge --scope=user
+    forge_update --check
+
 ## Coming from tally ≤ 0.2.x
 
 The dev-loop skills used to ship inside the [tally](https://github.com/jasonrr/herdr-tally) plugin as `/tally:*`. They are the same skills, store-free. Your `.claude/tally-dev-loop.md` keeps working; `/forge:setup` offers to rename it. If you still have `learnings`-tagged tally scratchpads, copy their bullets into `docs/learnings.md` once — Forge reads only the file.

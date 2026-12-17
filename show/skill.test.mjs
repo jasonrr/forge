@@ -115,7 +115,7 @@ test('the bot skill states the answer rule, the wake and the run start', () => {
   }
   assert.doesNotMatch(skill, /^WAKE$/m)
   assert.doesNotMatch(skill, /\b(supervised|walled|grade|ad[ -]hoc)\b/i)
-  // The skill sends the bot to these two, links that stay inside engine/.
+  // The skill sends the bot to these two files beside it.
   for (const name of ['design.md', 'standard.md']) assert.ok(readFileSync(join(ROOT, 'engine/skills/coordinate', name), 'utf8'))
 })
 

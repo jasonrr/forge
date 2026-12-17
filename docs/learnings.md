@@ -1134,6 +1134,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - An absolute CLI path does not fix a relative `PATH` for its `env` shebang → keep interpreter lookup anchored to the caller for harness probes, but exclude relative entries from isolated Git calls.
 - A fixed launcher path can hold the command the installer refused to replace → check its symlink and marker before running either preview or apply, even when the path is absolute.
 - A clean cache can hold unpublished commits outside its checked-out branch, even in a remote-tracking namespace → verify the refs a native directory replacement will discard, not just the working tree and `HEAD`.
+- omp rewrites tracked symlinks to paths in a temporary install directory → use regular copies so the links cannot dangle and fresh installs pass the updater's clean-cache check.
+- omp's native marketplace refresh replaces a separate checkout, and even a scoped upgrade can overwrite an existing cache for another version → check both caches and rule out other versions and project installs before manual recovery.
 
 ## ended-session-row (PR #664, 2026-12-15)
 
@@ -1344,3 +1346,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A relay's registry `cwd` is its start folder, and Home found a track's chat by it; a session that makes a new worktree for new work (#718) left its chat on the finished track's row → find an agent's track from the run its session reports to (`relay.tracks`), never from the folder it started in.
 - The first fix took the newest report that carried the relay's id, and a child agent (`claude -p`, `codex exec`) inherits `MUSTER_RELAY` → an id an agent's environment hands down names a family of processes; match the session id the relay itself holds.
 - `tracks()` skipped an ended session and named a worktree that was removed → a lookup that places a chat must say where an ended agent last was, and must check that the place is still there.
+## omp-relay-auto-approve (2026-12-17)
+
+- muster: omp in a terminal never asks (its approval mode is yolo), but `omp --mode acp` asks before each shell command (measured, omp 19.7.1: a `session/request_permission` for `echo`) → a relay omp stopped at every command. The relay now starts it with `--auto-approve` (measured: no request), as a role's omp starts. A new agent kind behind the relay needs its own approval probe: the terminal's behaviour proves nothing about ACP mode.
+- muster: omp's `--auto-approve` forces its approval mode to yolo, so it also overrides a stricter `tools.approvalMode` in the person's own omp config; a `prompt` or `deny` rule for one tool still applies (review of PR #750, omp 19.7.1) → `docs/muster/setup.md` says so. omp in ACP mode turns a default yolo into always-ask, so the relay cannot tell a default from a choice.

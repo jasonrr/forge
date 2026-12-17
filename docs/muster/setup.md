@@ -150,7 +150,7 @@ npm i -g @agentclientprotocol/codex-acp@2.15.0
 npm i -g pi-acp@0.0.36
 ```
 
-omp needs none: the relay runs `omp --mode acp`. Codex is left out of the relay's kinds in web Home, because its hooks do not fire there.
+omp needs none: the relay runs `omp --mode acp --auto-approve`, so omp asks for no approval, also when your omp config sets a stricter approval mode (`tools.approvalMode`). A `prompt` or `deny` rule for one tool in your omp config still applies. Codex is left out of the relay's kinds in web Home, because its hooks do not fire there.
 
 On a machine with no Herdr and no Orca, set `multiplexer = "relay"`; Sandboxed runs are then refused, because the relay holds Full access sessions only. Run `scripts/install-home.sh --multiplexer relay` so web Home's Start work opens agents on the relay.
 
