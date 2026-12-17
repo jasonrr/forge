@@ -1135,7 +1135,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A fixed launcher path can hold the command the installer refused to replace → check its symlink and marker before running either preview or apply, even when the path is absolute.
 - A clean cache can hold unpublished commits outside its checked-out branch, even in a remote-tracking namespace → verify the refs a native directory replacement will discard, not just the working tree and `HEAD`.
 - omp rewrites tracked symlinks to paths in a temporary install directory → use regular copies so the links cannot dangle and fresh installs pass the updater's clean-cache check.
-- omp's native marketplace refresh replaces a separate checkout, and an unscoped upgrade can replace the project install too → check both caches before manual recovery and scope the upgrade to the user install.
+- omp's native marketplace refresh replaces a separate checkout, and even a scoped upgrade can overwrite an existing cache for another version → check both caches and rule out other versions and project installs before manual recovery.
 
 ## ended-session-row (PR #664, 2026-12-15)
 
