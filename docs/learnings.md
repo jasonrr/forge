@@ -1305,3 +1305,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A popup inside the Track rail (`overflow:auto`) is cut off at 1280 wide, and no test in `home/` sees it → only the Playwright reachability check found it; a plan that adds a popup anywhere in Home needs that picture check as a task, not as an afterthought.
 - A plan step that names an anchor passage ("from X to Y") in a file an earlier task also edits goes stale → name the passage by its first words only, or let one task own the file.
 - A new request field that a long-running engine process (muster serve) must read is dropped silently by the copy still running from before the update → a feature that adds a field to a serve request needs a restart on update or a refusal when the field is lost.
+## forge-update-check-previews-a-mod-lin (PR #727, 2026-12-17)
+
+- A `--check` preview that reads the checkout's files to say what the update will do → it describes the old revision, and is wrong each time the update itself adds or removes that file. Ask the target revision's tree (`git ls-tree <sha> -- <path>`), and say "the update decides" when that object is not local.
