@@ -25,3 +25,7 @@ Ordinary Full access Reply keeps its existing native queue semantics; labeled qu
 ## Open questions
 
 None. Missing verifiable session/revision is an actionable failure, not authority to guess.
+
+## Deviations
+
+- T2 commits d664af19 and 30bf8c57 — deviation: a proposal pin also requires the original session and tool hash because the directory is shared by parallel dialogs. Ambiguous historical pins fail visibly. Unscoped integration coverage remains pending under #335.
