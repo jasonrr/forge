@@ -1322,3 +1322,32 @@ test('ask-only success reports preserved staging backup paths', () => {
   assert.ok(result.result.includes(backup), result.result)
   assert.ok(existsSync(backup))
 })
+
+test('serve publication cannot overwrite a concurrently committed open', async () => {
+  const t = rig('echo \'{"pane":"p9","terminal":"t9"}\''); t.theme()
+  const bin = t.env.FORGE_SHOW_PATH_FIRST, marker = join(t.dir, 'checked'), written = join(t.dir, 'published'), preload = join(bin, 'pause.mjs')
+  writeFileSync(join(bin, 'terminal-browser'), '#!/bin/sh\nexec sleep 30\n'); chmodSync(join(bin, 'terminal-browser'), 0o755)
+  const initial = { ...stats, stamp: 1, terminal: 't1', panes: { page: { terminal: 't9', pane: 'p9' } } }
+  writeFileSync(join(t.dir, 't1-chk.json'), JSON.stringify(initial))
+  writeFileSync(preload, `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module'; const read=fs.readFileSync; let reads=0; fs.readFileSync=(file,...args)=>{ const value=read(file,...args); if(String(file).endsWith('t1-chk.json') && ++reads===2) { fs.writeFileSync(${JSON.stringify(marker)},''); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,800); } return value; }; const rename=fs.renameSync; fs.renameSync=(from,to)=>{rename(from,to);if(String(to).endsWith('t1-chk.html')) fs.writeFileSync(${JSON.stringify(written)},'');}; syncBuiltinESMExports();`)
+  const child = spawn(process.execPath, ['--import', preload, SHOW, 'serve', 't1-chk'], { stdio: 'ignore', env: { ...process.env, ...t.env } })
+  try {
+    await waitFor(() => existsSync(marker)); assert.ok(existsSync(marker))
+    const result = JSON.parse(open({ ...stats, title: 'NEW COMMITTED VIEW' }, t.env).stdout)
+    assert.ok(result.result, JSON.stringify(result))
+    await waitFor(() => existsSync(written)); assert.ok(existsSync(written))
+    assert.match(readFileSync(join(t.dir, 't1-chk.html'), 'utf8'), /NEW COMMITTED VIEW/)
+  } finally { child.kill() }
+})
+
+test('publication lock cleanup warns after success and preserves a failed write error', () => {
+  for (const failWrite of [false, true]) {
+    const t = rig('echo \'{"pane":"p2","terminal":"t2"}\''); t.theme()
+    const preload = join(t.env.FORGE_SHOW_PATH_FIRST, 'lock-failure.mjs')
+    writeFileSync(preload, `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module'; const remove=fs.rmdirSync, rename=fs.renameSync; fs.rmdirSync=(file,...args)=>{if(String(file).endsWith('.lock')) throw new Error('lock cleanup fault'); return remove(file,...args);}; fs.renameSync=(from,to)=>{if(${failWrite} && String(to).endsWith('t1-chk.html')) throw new Error('publication fault'); return rename(from,to);}; syncBuiltinESMExports();`)
+    const r = spawnSync(process.execPath, ['--import', preload, SHOW, 'open'], { input: JSON.stringify(stats), encoding: 'utf8', env: { ...process.env, ...t.env } })
+    const result = JSON.parse(r.stdout)
+    if (failWrite) assert.match(result.deny, /publication fault/)
+    else { assert.ok(result.result, r.stdout); assert.match(result.result, /lock cleanup fault/) }
+  }
+})

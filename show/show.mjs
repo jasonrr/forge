@@ -642,9 +642,9 @@ function themeKey() {
   return JSON.stringify(theme) + '|' + mode
 }
 
-function takeLock() {
-  const lock = path('lock')
-  const candidate = mkdtempSync(path('lock-' + process.pid + '-'))
+function takeLock(name = 'lock') {
+  const lock = path(name)
+  const candidate = mkdtempSync(path(name + '-' + process.pid + '-'))
   try {
     writeFileSync(join(candidate, 'owner-' + process.pid), '')
     for (const end = Date.now() + 10000; ; sleep(100)) {
@@ -664,6 +664,11 @@ function takeLock() {
   } finally { rmSync(candidate, { recursive: true, force: true }) }
 }
 
+function releaseLock(lock) {
+  rmSync(join(lock, 'owner-' + process.pid))
+  rmdirSync(lock)
+}
+
 // why: mod.open is a toggle and request.json is one file, so two show calls at once would cancel each other without the lock.
 // Returns whether the helper acknowledged in time; false also when the lock or the helper mod is unavailable.
 function askHelper(key, theme, floats) {
@@ -679,7 +684,7 @@ function askHelper(key, theme, floats) {
       }
     }
     return false
-  } finally { try { rmSync(join(lock, 'owner-' + process.pid)); rmdirSync(lock) } catch { /* another process cleared it as stale */ } }
+  } finally { try { releaseLock(lock) } catch { /* another process cleared it as stale */ } }
 }
 
 const terminalsOf = (ls) => ls.spaces.flatMap((s) => s.tabs.flatMap((t) => t.terminals))
@@ -772,18 +777,21 @@ function open(view) {
       created.push(panes['log' + n].terminal)
       opened = true
     }
-    const files = new Map()
-    if (page.length) {
-      let themeFile
-      try { themeFile = read(path('theme.json')) } catch {}
-      const rendered = buildPage(stored, themeFile, { data: {} })
-      let unchanged = false
-      try { unchanged = existsSync(path(stem + '.html')) && readFileSync(path(stem + '.v.js'), 'utf8') === 'window.__v=' + JSON.stringify(rendered.version) } catch {}
-      if (!unchanged) { files.set(stem + '.html', rendered.html); files.set(stem + '.v.js', 'window.__v=' + JSON.stringify(rendered.version)) }
-    }
-    files.set(stem + '.json', JSON.stringify({ ...stored, panes }))
-    const warnings = writeFolder(DIR(), files)
-    if (warnings.length) note += ' Warning: ' + warnings.join('; ')
+    const publication = takeLock(stem + '.lock')
+    try {
+      const files = new Map()
+      if (page.length) {
+        let themeFile
+        try { themeFile = read(path('theme.json')) } catch {}
+        const rendered = buildPage(stored, themeFile, { data: {} })
+        let unchanged = false
+        try { unchanged = existsSync(path(stem + '.html')) && readFileSync(path(stem + '.v.js'), 'utf8') === 'window.__v=' + JSON.stringify(rendered.version) } catch {}
+        if (!unchanged) { files.set(stem + '.html', rendered.html); files.set(stem + '.v.js', 'window.__v=' + JSON.stringify(rendered.version)) }
+      }
+      files.set(stem + '.json', JSON.stringify({ ...stored, panes }))
+      const warnings = writeFolder(DIR(), files)
+      if (warnings.length) note += ' Warning: ' + warnings.join('; ')
+    } finally { try { releaseLock(publication) } catch (e) { note += ' Warning: publication lock cleanup: ' + first200(e) } }
   } catch (e) {
     for (const terminal of [...created, ...floats.map((f) => f.terminal)]) try { sh(['hc', 'kill', terminal]) } catch {}
     for (const file of snapshots) rmSync(file, { force: true })
@@ -858,8 +866,11 @@ async function serve(stem, expected) {
         } catch (e) { data[id] = { error: first200(e) } }
         lastRun[id] = Date.now()
       }))
-      try { if (read(path(stem + '.json')).stamp !== stamp) return } catch { return }
-      writePage(stem, view, data)
+      const publication = takeLock(stem + '.lock')
+      try {
+        try { if (read(path(stem + '.json')).stamp !== stamp) return } catch { return }
+        writePage(stem, view, data)
+      } finally { try { releaseLock(publication) } catch (e) { console.error('publication lock cleanup: ' + first200(e)) } }
     } finally { busy = false }
   }
   setInterval(() => { void tick().catch((e) => console.error(first200(e))) }, 1000)
