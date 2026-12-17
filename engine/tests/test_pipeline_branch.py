@@ -1035,3 +1035,38 @@ def test_branch_reviewers_get_the_p2_notes_of_the_task_reviews_and_not_the_p3_no
         advance(br)
         assert ("## Notes left by the task reviews" in brief(br)) is heading
         assert (bool(held) and pipeline.quoted(held) in brief(br)) is heading
+
+
+@pytest.mark.parametrize("document", ["plan", "design"])
+def test_record_asks_the_human_about_invalid_document_text(br, monkeypatch, document):
+    design = with_design(br)
+    design_run(br)
+    plan = Path(run(br)["worktree"]) / "docs" / "plans" / "x.md"
+    plan.parent.mkdir(parents=True, exist_ok=True)
+    invalid = plan if document == "plan" else design
+    invalid.write_bytes(b"\xff")
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    br["committed"]["docs/decisions/x.md"] = "# D\n"
+    to_conclude(br)
+    passing(br)
+    settle(br)
+    assert "UTF-8" in requests(br)[0]["questions"][0]["text"]
+    assert invalid.read_bytes() == b"\xff"
+    assert br["staged"] == [] and br["ready"] == 0
+
+
+def test_record_never_writes_deviations_through_a_hard_link(br, monkeypatch, tmp_path):
+    import os
+
+    design = with_design(br)
+    design_run(br)
+    outside = tmp_path / "original-design"
+    design.rename(outside)
+    os.link(outside, design)
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    to_conclude(br)
+    passing(br)
+    settle(br)
+    assert outside.read_text() == "# D\n"
+    assert "has changes no reviewer saw" in requests(br)[0]["questions"][0]["text"]
+    assert br["ready"] == 0

@@ -78,6 +78,9 @@ def muster_bin() -> str:
 
 
 def require():
+    for key, default in DEFAULTS.items():
+        if type(settings[key]) is not type(default):
+            raise ConfigError(f"muster: {key} has the wrong type")
     missing = [k for k in ("approver_login", "repos") if not settings[k]]
     if not is_id(settings["approver_id"]):
         missing.append("approver_id")

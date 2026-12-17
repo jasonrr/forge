@@ -33,7 +33,8 @@ def dies(*a, **kw):
 
 def launched(board, clone, srt, tmp_path, monkeypatch, mode):
     p = fakes(board, srt, monkeypatch)
-    plan = tmp_path / "plan.md"
+    clone["path"].mkdir(exist_ok=True)
+    plan = clone["path"] / "plan.md"
     plan.write_text(PLAN)
     p["card"] = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan), mode=mode)["card"]
     p["typed"] = []  # later questions are typed into the live session (decisions.type_prompt): recorded here

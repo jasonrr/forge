@@ -47,11 +47,14 @@ def setup(parser):
     p.add_argument("--branch", default=None, help="<feat|fix|chore|deps>/<name>; with --issue it may be left out")
     p.add_argument("--brief", default=None)
     p.add_argument("--plan", default=None,
-                   help="run a forge-format plan file as a pipeline: a walled coder and reviewer per task (muster/pipeline.py)")
+                   help="run a forge-format plan file inside the clone (relative to --cwd) as a pipeline with a walled "
+                        "coder and reviewer per task")
     p.add_argument("--design", default=None,
-                   help="write the plan from this approved design with a walled planner, then run it (muster/pipeline.py)")
+                   help="use an approved design inside the clone (relative to --cwd) to write the plan with a walled planner, "
+                        "then run it")
     p.add_argument("--bug", default=None,
-                   help="start a run for a bug report: a debugger that is shut in finds the root cause, you choose fix it or "
+                   help="start a run for a bug report (relative to the shell's folder). A walled debugger finds the root "
+                        "cause, you choose fix it or "
                         "leave it, and a fix is planned and built from it")
     p.add_argument("--issue", type=int, default=None, help="tie the run to this issue: its pull request body ends Closes #<n>")
     p.add_argument("--mode", default=None, choices=["ask", "auto", "yolo"],

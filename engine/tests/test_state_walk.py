@@ -162,7 +162,8 @@ def launch_plan(board, clone, srt, tmp_path, monkeypatch, begin=None):
     """A --plan launch whose last step, pipeline.begin (the first session), is the one given: None leaves it unrun.
     The run stands as launch_run saved it before any session: not blocked, launched no."""
     p = fakes(board, srt, monkeypatch)
-    plan = tmp_path / "plan.md"
+    clone["path"].mkdir(exist_ok=True)
+    plan = clone["path"] / "plan.md"
     plan.write_text(PLAN)
     real = pipeline.begin
     monkeypatch.setattr(pipeline, "begin", begin or (lambda run, s: None))
@@ -1285,7 +1286,7 @@ def cleaner(p, monkeypatch, pr="open"):
     gh, t, world = {"pr": pr}, [time.time()], p["world"]
     merged_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t[0] - MINUTE))
     monkeypatch.setattr(cleanup, "clock", lambda: t[0])
-    monkeypatch.setattr(herdr, "quiet", lambda workspace: [["claude", "idle", 1]])
+    monkeypatch.setattr(herdr, "quiet", lambda workspace, path=None: [["claude", "idle", 1]])
     other = core.run
 
     def run_(argv, env=None, timeout=300):

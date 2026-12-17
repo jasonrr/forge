@@ -29,7 +29,8 @@ def names_of(entries, agent):
 def with_names(entries, agent, models):
     """entries without agent's own, then agent's from models ({name: model}; a blank model is left out), in MODEL_NAMES
     order. Entries with no agent and other agents' entries stay where they were."""
-    kept = [item for item in entries if item.partition("=")[0].rpartition(":")[0].strip() != agent]
+    kept = [item for item in entries if not (item.partition("=")[0].rpartition(":")[0].strip() == agent
+            and item.partition("=")[0].rpartition(":")[2].strip() in config.MODEL_NAMES)]
     return kept + [f"{agent}:{name}={models[name]}" for name in config.MODEL_NAMES if models.get(name)]
 
 
@@ -39,7 +40,21 @@ def apply(text, values):
 
     doc = tomlkit.parse(text)
     for key, value in values.items():
-        doc[key] = value
+        if key in doc and isinstance(doc[key], tomlkit.items.Array) and isinstance(value, list):
+            array = doc[key]
+            for i, item in enumerate(value[:len(array)]):
+                if array[i] != item:
+                    array[i] = item
+            groups = [group for group in array._value if group.value is not None and not isinstance(group.value, tomlkit.items.Null)]
+            comments = [group.comment.trivia.comment[1:].lstrip() for group in groups[len(value):] if group.comment]
+            while len(array) > len(value):
+                array.pop()
+            for comment in comments:
+                array.add_line(comment=comment)
+            for item in value[len(array):]:
+                array.append(item)
+        else:
+            doc[key] = value
     return tomlkit.dumps(doc)
 
 
@@ -123,6 +138,11 @@ def main(args, ask=None):
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         print(f"muster configure: {path}: {error}", file=sys.stderr)
         return 2
+    for key, value in current.items():
+        if key in config.DEFAULTS and (type(value) is not type(config.DEFAULTS[key])
+                or (key in ("repos", "model_names") and not all(isinstance(v, str) for v in value))):
+            print(f"muster configure: {key} has the wrong type", file=sys.stderr)
+            return 2
     try:
         ask = ask or Questions()
     except ImportError:
@@ -183,7 +203,7 @@ def ask_all(ask, current):
     values["repos"] = [line.strip() for line in repos.splitlines() if line.strip()]
     values["multiplexer"] = ask.select("multiplexer: where runs open", MULTIPLEXERS, get("multiplexer"))
     values["agent_kind"] = ask.select("agent_kind: the agent a run uses", config.KINDS, get("agent_kind"))
-    values["agent_model"] = ask.text("agent_model: blank for the agent's own default", get("agent_model"))
+    values["agent_model"] = ask.text("agent_model: blank for the agent's own default", get("agent_model") if values["agent_kind"] == get("agent_kind") else "")
     saved = list(get("model_names"))
     for agent in (k for k in config.KINDS if not core.adapter(k).OWN_MODEL_NAMES):
         have = names_of(saved, agent)
@@ -191,7 +211,7 @@ def ask_all(ask, current):
             check = provider_model if core.adapter(agent).PROVIDER_MODELS else None
             models = {name: ask.text(f"{agent} {name}: blank for none", have.get(name, ""), validate=check)
                       for name in config.MODEL_NAMES}
-            if {t: m for t, m in models.items() if m} != have:
+            if {t: m for t, m in models.items() if m} != {t: m for t, m in have.items() if t in config.MODEL_NAMES}:
                 saved = with_names(saved, agent, models)
     values["model_names"] = saved
     while True:

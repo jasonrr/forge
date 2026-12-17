@@ -70,6 +70,13 @@ def fakes(board, srt, monkeypatch):
         p["commits"].append({"message": message, "draft": draft, "body": pr_body})
         p["head"] = f"sha{len(p['commits'])}"
 
+    def plan_snapshot(run, copies, message, pr_body):
+        included = [path for path in copies if not publish.ignored(run, path)]
+        publish.stage_paths(run, add=included)
+        if publish.staged(run) or publish.ahead(run):
+            publish.publish(run, message, True, pr_body)
+        return p["head"] if run["plan"] in included else None
+
     def discard(run):
         p["calls"].append("discard")
         if p["discard"]:
@@ -84,6 +91,7 @@ def fakes(board, srt, monkeypatch):
     monkeypatch.setattr(publish, "staged", lambda run: True)
     monkeypatch.setattr(publish, "ignored", lambda run, path: False)
     monkeypatch.setattr(publish, "publish", commit)
+    monkeypatch.setattr(publish, "plan_snapshot", plan_snapshot)
     monkeypatch.setattr(publish, "discard", discard)
     monkeypatch.setattr(publish, "head", lambda run: p["head"])
     monkeypatch.setattr(publish, "pr_url", lambda run: PR)
@@ -110,7 +118,8 @@ def fakes(board, srt, monkeypatch):
 def pipe(board, clone, srt, tmp_path, monkeypatch):
     """A launched two-task pipeline run, with muster's git and gh steps recorded instead of run."""
     p = fakes(board, srt, monkeypatch)
-    plan = tmp_path / "plan.md"
+    clone["path"].mkdir(exist_ok=True)
+    plan = clone["path"] / "plan.md"
     plan.write_text(PLAN)
     p["card"] = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan))["card"]
     return p

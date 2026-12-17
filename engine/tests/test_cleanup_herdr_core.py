@@ -52,6 +52,8 @@ def removes(world):
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
+    import muster.multiplexers.orca as orca
+    monkeypatch.setattr(orca, "cwd_pids", lambda path: set())
     (tmp_path / "hc").mkdir()
     w = HcCleanupWorld(tmp_path)
     monkeypatch.setattr(core, "run", w.run)

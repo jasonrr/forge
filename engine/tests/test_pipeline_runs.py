@@ -25,6 +25,7 @@ def lens(monkeypatch):
 
 
 def plan_file(tmp_path, n=2, verify=True):
+    tmp_path.mkdir(exist_ok=True)
     tasks = [f"## Task {i}\n**Do part {i}**\n\n- **Model:** haiku\n\nWrite part {i}.\n"
              + (f"\n**Verify:** `pytest -q tests/test_{i}.py`\n" if verify else "") for i in range(1, n + 1)]
     path = tmp_path / "the-plan.md"
@@ -33,7 +34,7 @@ def plan_file(tmp_path, n=2, verify=True):
 
 
 def launch(clone, tmp_path, **kw):
-    return adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(tmp_path, **kw)))
+    return adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(clone["path"], **kw)))
 
 
 def tabs(board):
@@ -287,7 +288,7 @@ def test_the_drafts_are_taken_when_the_launch_or_its_recover_has_worked(board, c
     assert adhoc.recover(card) == 1 and taken == []
     monkeypatch.setattr(pipeline, "begin", begin)
     assert adhoc.recover(card) == 0 and taken == ["docs/plans/the-plan.md"]
-    adhoc.launch_run(clone["path"], "fix/y", "Build it", None, plan=str(plan_file(tmp_path)))
+    adhoc.launch_run(clone["path"], "fix/y", "Build it", None, plan=str(plan_file(clone["path"])))
     assert taken == ["docs/plans/the-plan.md"] * 2
 
 
@@ -390,7 +391,7 @@ def test_a_codex_pipeline_with_a_model_name_missing_is_refused_before_any_card(b
     board["world"].kind = "codex"
     monkeypatch.setitem(config.settings, "model_names", ["haiku=gpt-small"])  # sonnet: branch fix, reviewer default
     with pytest.raises(core.LaunchError, match=r"model_names.*sonnet"):
-        adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(tmp_path)), agent="codex")
+        adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(clone["path"])), agent="codex")
     assert not board["made"]
     assert not board["world"].worktrees
 
@@ -402,7 +403,7 @@ def test_every_session_of_a_codex_run_keeps_the_codex_home_it_was_launched_with(
     login.mkdir()
     (login / "config.toml").write_text('[mcp_servers.exa]\ncommand = "exa"\n')
     monkeypatch.setenv("CODEX_HOME", str(login))
-    run = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(tmp_path)), agent="codex")
+    run = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(clone["path"])), agent="codex")
     assert runs.load(run["card"])["codex_home"] == str(login.resolve())
     monkeypatch.delenv("CODEX_HOME")  # a later session by cron: another environment
     run, state, directory = runs.load(run["card"]), pipeline.load(run["card"]), runs.run_dir(run["card"])
@@ -419,7 +420,7 @@ def test_every_session_of_a_codex_run_keeps_the_codex_home_it_was_launched_with(
 def test_every_codex_session_gets_the_mapped_model(board, clone, srt, tmp_path, monkeypatch):
     board["world"].kind = "codex"
     monkeypatch.setitem(config.settings, "model_names", ["haiku=gpt-small", "sonnet=gpt-mid", "opus=gpt-big"])
-    run = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(tmp_path)), agent="codex")
+    run = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(clone["path"])), agent="codex")
     run, state, directory = runs.load(run["card"]), pipeline.load(run["card"]), runs.run_dir(run["card"])
     assert state["sessions"][0]["model"] == "gpt-small"  # the plan's Model: haiku
     with launcher.launch_lock(directory):
@@ -428,3 +429,69 @@ def test_every_codex_session_gets_the_mapped_model(board, clone, srt, tmp_path, 
     assert state["sessions"][1]["model"] == "gpt-mid"
     starts = [c for c in board["calls"] if c[:3] == ["herdr", "agent", "start"]]
     assert [c[c.index("-m") + 1] for c in starts] == ["gpt-small", "gpt-mid"]
+
+
+@pytest.mark.parametrize("kind", ["plan", "design"])
+@pytest.mark.parametrize("entry", ["outside", "final-link", "parent-link", "fifo", "encoding"])
+def test_launch_refuses_unsafe_document_before_any_card(board, clone, srt, tmp_path, kind, entry):
+    import os
+
+    from tests.test_pipeline_text import read_bounded
+
+    root = clone["path"]
+    root.mkdir()
+    outside = plan_file(tmp_path)
+    source = root / outside.name
+    if entry == "outside":
+        source = outside
+    elif entry == "final-link":
+        source.symlink_to(outside)
+    elif entry == "parent-link":
+        parent = root / "parent"
+        parent.symlink_to(tmp_path)
+        source = parent / outside.name
+    elif entry == "fifo":
+        os.mkfifo(source)
+    else:
+        source.write_bytes(b"\xff")
+
+    def refusal(path):
+        try:
+            adhoc.launch_run(root, "fix/x", "Build it", None, **{kind: str(path)})
+        except core.LaunchError as error:
+            return str(error)
+        return ""
+
+    assert read_bounded(refusal, source)
+    assert not board["made"]
+
+
+def test_launch_path_bases_are_explicit(board, clone, srt, tmp_path, monkeypatch, capsys):
+    from muster import cli
+
+    parser = argparse.ArgumentParser()
+    cli.setup(parser)
+    with pytest.raises(SystemExit) as result:
+        parser.parse_args(["launch", "--help"])
+    assert result.value.code == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert help_text.count("relative to --cwd") == 2
+    assert "relative to the shell's folder" in help_text
+
+    monkeypatch.chdir(tmp_path)
+    root = clone["path"]
+    plan_file(root)
+    (tmp_path / "the-plan.md").write_text("Bug report in the shell folder.")
+    assert adhoc.launch(args(cwd=str(root), plan="the-plan.md")) == 0
+    capsys.readouterr()
+    assert adhoc.launch(args(cwd=str(root), branch="fix/y", bug="the-plan.md")) == 0
+    card = json.loads(capsys.readouterr().out)["card"]
+    assert "Bug report in the shell folder." in (runs.run_dir(card) / "caller-brief.md").read_text()
+
+
+def test_absolute_plan_reached_through_the_supplied_clone_alias(board, clone, srt, tmp_path):
+    plan_file(clone["path"])
+    alias = tmp_path / "clone-alias"
+    alias.symlink_to(clone["path"], target_is_directory=True)
+    result = adhoc.launch_run(alias, "fix/x", "Build it", None, plan=str(alias / "the-plan.md"))
+    assert result["clone"] == str(clone["path"])

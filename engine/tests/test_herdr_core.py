@@ -14,6 +14,8 @@ from tests.fake_herdr_core import HcWorld
 
 @pytest.fixture
 def w(tmp_path, monkeypatch):
+    import muster.multiplexers.orca as orca
+    monkeypatch.setattr(orca, "cwd_pids", lambda path: set())
     world = HcWorld(tmp_path)
 
     def run(argv, env=None, timeout=300):
@@ -656,3 +658,40 @@ def test_close_tab_ends_and_removes_the_terminal_and_closing_one_already_gone_is
     herdr_core.close_tab(pane)
     assert herdr_core.pane(pane) is None
     herdr_core.close_tab(pane)  # hc no longer knows it: counts as closed
+
+
+def test_quiet_refuses_outside_process_with_no_terminals(w, monkeypatch):
+    import muster.multiplexers.orca as orca
+    path, _ = w.hc_live(w.clone, "muster/7", "run-x", state="done")
+    core.run(["hc", "kill", "run-x", "--json"])
+    monkeypatch.setattr(orca, "cwd_pids", lambda path: {999})
+    with pytest.raises(NotReady):
+        herdr_core.quiet(path)
+
+
+def test_quiet_refuses_unavailable_cwd_evidence(w, monkeypatch):
+    import muster.multiplexers.orca as orca
+    path = checkout(w)
+    def fail(path):
+        raise core.CommandError("lsof failed")
+    monkeypatch.setattr(orca, "cwd_pids", fail)
+    with pytest.raises(NotReady, match="cannot inspect"):
+        herdr_core.quiet(path)
+
+
+def test_quiet_allows_known_tree_and_refuses_other_cwd(w, monkeypatch):
+    import muster.multiplexers.orca as orca
+    path, address = w.hc_live(w.clone, "muster/7", "run-x", state="done")
+    shell = w.hc[address]["pid"]
+    monkeypatch.setattr(orca, "cwd_pids", lambda path: {shell})
+    herdr_core.quiet(path)
+    monkeypatch.setattr(orca, "cwd_pids", lambda path: {shell, 999999})
+    with pytest.raises(NotReady, match="outside"):
+        herdr_core.quiet(path)
+
+
+def test_cwd_scan_includes_descendant_folders(tmp_path, monkeypatch):
+    import muster.multiplexers.orca as orca
+    path = str(tmp_path)
+    monkeypatch.setattr(core, "run", lambda argv: f"p999\nn{path}/nested\np1000\nn{path}-other\n")
+    assert orca.cwd_pids(path) == {999}

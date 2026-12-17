@@ -36,7 +36,8 @@ def test_the_table():
 
 def launch(board, clone, srt, tmp_path, monkeypatch, text=PLAN, **kw):
     fakes(board, srt, monkeypatch)
-    plan = tmp_path / "plan.md"
+    clone["path"].mkdir(exist_ok=True)
+    plan = clone["path"] / "plan.md"
     plan.write_text(text)
     return adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan), **kw)
 
