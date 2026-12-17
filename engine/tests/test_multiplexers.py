@@ -92,7 +92,7 @@ def test_orca_interrupt_sends_the_interrupt_flag_to_a_working_agent_only(monkeyp
     assert len(seen) == 1
 
 
-def test_only_the_two_herdr_modules_interrupt(monkeypatch):
+def test_only_herdr_herdr_core_and_orca_interrupt(monkeypatch):
     from muster.multiplexers import herdr, herdr_core, relay
     assert callable(herdr.interrupt) and callable(herdr_core.interrupt)
     assert not hasattr(relay, "interrupt")
