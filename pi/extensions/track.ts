@@ -105,7 +105,6 @@ function childLifecycle(
     snapshot?: string;
     uncertain: boolean;
     runs: Set<string>; // Ownership for terminal proof, independent of the provider’s active count.
-    terminal: Set<string>;
     proofs: Map<string, Map<string, string>>;
   } | undefined;
   let queued = false;
@@ -122,7 +121,7 @@ function childLifecycle(
       cancel?.();
       session = {
         id, ctx, known: earlyReady.has(id), restored, stopped: false, uncertain: false,
-        runs: new Set(), terminal: new Set(), proofs: new Map(),
+        runs: new Set(), proofs: new Map(),
       };
       earlyReady.clear();
     } else {
@@ -226,7 +225,7 @@ function childLifecycle(
     listen("subagent:jobs-changed", (e) => {
       if (session && (e?.sessionId === undefined || e.sessionId === session.id)) reconcile();
     });
-    const lifecycle = (id: unknown, e: any, terminal = false) => {
+    const lifecycle = (id: unknown, e: any) => {
       if (!session || typeof id !== "string" || !id) return;
       if (e.sessionId !== undefined ? e.sessionId !== session.id
         : e.parentWorkflowRunId && !session.runs.has(e.parentWorkflowRunId) && !session.runs.has(id)) return;
@@ -234,23 +233,19 @@ function childLifecycle(
       // Ownerless foreground hints trigger a read. Only known runs can supply process proof.
       if (e.sessionId === session.id || session.runs.has(e.parentWorkflowRunId) || session.runs.has(id)) {
         session.runs.add(id);
-        if (terminal) {
-          session.terminal.add(id);
-          session.proofs.delete(id);
-        }
       }
       reconcile();
     };
     listen("subagent:async-started", (e) => { if (e) lifecycle(e.id, e); });
     listen("subagent:async-complete", (e) => {
-      if (e) lifecycle(e.runId ?? e.id, e, ["complete", "completed", "failed", "cancelled", "canceled", "stopped", "aborted", "partial", "rejected"].includes(e.state));
+      if (e) lifecycle(e.runId ?? e.id, e);
     });
     listen("task:subagent:lifecycle", (e) => {
-      if (["started", "completed", "failed", "aborted"].includes(e?.status)) lifecycle(e.id, e, e.status !== "started");
+      if (["started", "completed", "failed", "aborted"].includes(e?.status)) lifecycle(e.id, e);
     });
     listen("subagent:process-terminal", (e) => {
       const run = e?.runId;
-      if (!session?.runs.has(run) || session.terminal.has(run)
+      if (!session?.runs.has(run)
         || (e.sessionId !== undefined && e.sessionId !== session.id)
         || !["pending", "unknown", "observed"].includes(e.state)) return;
       let proofs = session.proofs.get(run);

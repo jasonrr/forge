@@ -488,6 +488,9 @@ test('pi: known process proof blocks zero, and only matching terminal evidence c
     await flush()
     event('subagent:async-complete', { runId: 'cancelled', state: 'stopped', sessionId: 's1' })
     await flush()
+    assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity', 'Stop', 'SubagentActivity'])
+    event('subagent:process-terminal', { runId: 'cancelled', state: 'observed' })
+    await flush()
     assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity', 'Stop', 'SubagentActivity', 'Stop'])
   } finally { s.restore() }
 })
