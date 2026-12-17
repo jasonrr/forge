@@ -26,3 +26,4 @@ None. Jason approved this smaller design and instructed plan, build, review, reb
 
 - T1 commits 9caf558d, 18d4ae7e — deviation: queue saturation also propagates enqueue failure so Send, Allow and Cancel cannot falsely report success; review regressions cover these callers — not fixed: none
 - T2 commits 6bec994b, ec90ed8f, 3880a21c, 78a355bd — deviation: dead-code removal (#109) has no failing behavioral regression; delivered ensure no-op verified before and after. Non-dialog missing-agent failure retains retry semantics — not fixed: none
+- T3 commits 9c5229c6, 4c6f10f9, ad67731e, ed4351f5, c8cf8814, bdfeccee, 7cb9a22d, 5539b499, 2530d855 — deviation: draft text uses the existing Home file reader; archive notice is derived from retained files instead of stored as a problem. Review preserved formatted/list closing references and old publication evidence; uncertain copies have neutral wording — not fixed: none

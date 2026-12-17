@@ -1466,3 +1466,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## engine-small (PR #768, 2026-12-17)
 
 - Bounding an asynchronous write queue without propagating enqueue refusal → callers report successful sends or permissions that were dropped; test saturation through public actions as well as shutdown.
+- A --design run publishes through accept_plan, while --plan uses commit_plan → a publication check must cover both paths and older plan_link evidence; retained copies alone cannot prove a document was unpublished.
