@@ -304,7 +304,7 @@ def run_problems():
         return {"card": card, **{k: p.get(k) for k in ("kind", "text", "at")}}
 
     problems = []
-    for card, rec, _ in records():
+    for card, rec, _ in records(all_runs=True):
         try:
             gone = over(card, rec)
         except runs.ERRORS as error:
