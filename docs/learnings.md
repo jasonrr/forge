@@ -1397,3 +1397,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A temporary Git index protects live files but ordinary commit can attach its old tree to a concurrently advanced HEAD → use native commit-tree plus update-ref with the expected parent, and Git’s locked two-tree merge to advance only baseline index entries.
 - O_NOFOLLOW protects only the final path component, and opening with O_TRUNC destroys bytes before fstat can refuse a hard link → traverse relative parents by descriptor and validate the opened regular, single-link inode before any write.
+
+- Concurrent default pytest runs can finish all cases and then spend minutes deleting retained shared temporary trees → use fresh unique basetemp directories for scoped probes, and collect the process exit instead of treating a 100% display as success.
