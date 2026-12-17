@@ -766,7 +766,7 @@ def test_status_retains_release_for_missing_run(home, monkeypatch, state, archiv
     assert all(r["card"] != "t_missing" for r in result["runs"])
 
 
-@pytest.mark.parametrize("with_deploy", [False, True])
+@pytest.mark.parametrize("with_deploy", [False, "forward", "rollback"])
 def test_archived_release_rows_keep_each_prs_own_outcome(home, monkeypatch, with_deploy):
     rec = {"repo": "o/r", "branch": "production", "base": "main", "deploy": None,
            "changes": [{"card": "t_missing", "number": n, "pr": f"u{n}", "sha": f"c{n}", "state": state}
@@ -774,8 +774,18 @@ def test_archived_release_rows_keep_each_prs_own_outcome(home, monkeypatch, with
     monkeypatch.setattr(release, "every", lambda: [("o/r", rec)])
     if with_deploy:
         rec["deploy"] = {"cards": ["t_missing"], "sha": "c9", "commits": ["c9"],
-                         "state": "live", "run": {"url": "new-deploy"}, "rollback": False}
+                         "state": "live", "run": {"url": "new-deploy"}, "rollback": with_deploy == "rollback"}
+        if with_deploy == "rollback":
+            rec["deploy"]["sha"] = "r90"
+            rec["reverts"] = [{"sha": "r90", "commits": ["c9"]}]
     rows = release.archived(set())
     assert rows[0]["deploy"] is None
     assert rows[1]["deploy"] == ("new-deploy" if with_deploy else None)
     assert [(r["number"], r["sha"], r["state"]) for r in rows] == [(7, "c7", "not-live"), (9, "c9", "live")]
+
+
+def test_manual_push_carried_change_keeps_deploy_facts(home):
+    rec = {"repo": "o/r", "branch": "production", "base": "main", "deploy": {
+        "cards": ["t7", "t9"], "sha": "c9", "commits": ["c9"], "rollback": False},
+        "changes": [{"card": "t7", "sha": "c7"}, {"card": "t9", "sha": "c9"}]}
+    assert release.recorded(rec, rec["changes"][0])["deploy"] is rec["deploy"]

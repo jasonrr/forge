@@ -3932,3 +3932,14 @@ def test_reopen_busy_lock_keeps_decline(shipped, monkeypatch):
     monkeypatch.setattr(release, "held", busy)
     assert cli.standalone(["release", "o/r"]) != 0
     assert changes()[7]["state"] == "unreleased" and patches(shipped) == []
+
+
+def test_reopen_waits_for_an_answer_to_settle(shipped, monkeypatch):
+    from muster import cli
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    assert cli.standalone(["release", "o/r"]) != 0
+    assert decisions.load(rid)["status"] == "answered" and patches(shipped) == []
+    release.releases()
+    assert cli.standalone(["release", "o/r"]) == 0

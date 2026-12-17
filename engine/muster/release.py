@@ -224,8 +224,12 @@ def of(run_card):
 def recorded(rec, change):
     """One change with the deploy and CI facts its release record owns."""
     deploy = rec["deploy"] if change["card"] in ((rec["deploy"] or {}).get("cards") or []) else None
-    if deploy and not deploy.get("rollback") and "commits" in deploy and change["sha"] not in deploy["commits"]:
-        deploy = None
+    if deploy and sum(c["card"] == change["card"] for c in rec["changes"]) > 1:
+        commits = deploy.get("commits", [])
+        if deploy.get("rollback"):
+            commits = next((r["commits"] for r in rec.get("reverts", []) if r["sha"] == deploy["sha"]), [])
+        if change["sha"] not in commits:
+            deploy = None
     return {**change, "repo": rec["repo"], "branch": deployed_to(rec, deploy), "base": rec["base"],
             "deploy": deploy, "ci": (rec.get("ci") or {}).get(change["sha"])}
 
@@ -2071,6 +2075,9 @@ def reopen(args):
             rebind(rec, config.repo_value("deploy_branch", repo))
             newest = max(candidates, key=lambda c: c["merged_at"] or "")
             if req := carrier(rec, newest["sha"]):
+                if req["status"] != "open":
+                    print("muster release: a release answer is still being settled; flush and try again")
+                    return 1
                 print(req["id"])
                 return 0
             if any(c.get("decision") for c in candidates):
