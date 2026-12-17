@@ -6,7 +6,7 @@
 
 ## Chosen approach
 
-Approved by Jason via dispatcher t3zk on 2026-12-17. Resolve stable main-checkout paths for installed Herdr links and keys when the required files exist; preserve standalone installs and legacy-link retirement. Run downloaded installers with Bash. A busy tick dry-run reports an explicit unsuccessful result outside the installer's accepted 0/1 codes; ordinary timer ticks keep their no-op success. Home shows a visible code-change warning with restart guidance, without restarting itself or interrupting forms and chats. Compare the server's startup source snapshot with its checkout and include the warning in live page redraws.
+Approved by Jason via dispatcher t3zk on 2026-12-17. Resolve stable main-checkout paths for installed Herdr links and keys when the required files exist; preserve standalone installs and legacy-link retirement. Run downloaded installers with Bash; this supersedes any sh invocation in the earlier install-script decision. A busy tick dry-run reports an explicit unsuccessful result outside the installer's accepted 0/1 codes; ordinary timer ticks keep their no-op success. Home shows a visible code-change warning with restart guidance, without restarting itself or interrupting forms and chats. Compare the server's startup source snapshot with its checkout and include the warning in live page redraws.
 
 Follows scripts/web-home.sh path resolution, scripts/install.py Machine seam, engine/tests/test_core.py held-lock test, home/server.js live draw/check and page.js warning styles. Prior art: docs/decisions/2026-12-14-install-script.md, 2026-12-06-web-home.md, 2026-12-15-web-home-live-and-edit.md and docs/learnings.md forge-keys-web-home.
 
@@ -17,3 +17,7 @@ No automatic restart, new dependency, process or setting. The warning satisfies 
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 3ebbfce2 — deviation: none — not fixed: none
