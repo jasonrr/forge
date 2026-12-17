@@ -29,3 +29,7 @@ Run node --test show/*.test.mjs once to a saved log, then affected pi tests, sha
 ## Trade-offs
 
 Keep this as fixes to existing functions and protocols. No daemon, dependency, credential flow or new configuration. Staging cleanup must prefer preserving uncertain backups over reclaiming space; hard-killed picker snapshots still rely on later pruning. Remote file metadata is a practical cache key rather than a content proof. Implementation details above remain subject to tests and platform verification; a required behavior change outside this scope returns to the owner.
+
+## Deviations
+
+- T1 commits 6ba1c3b2, e96b52c0 — deviation: owned subprocess groups are cancelled and reaped on mirror shutdown; high precision stat avoids same-size rapid-overwrite cache misses — not fixed: none.

@@ -1378,3 +1378,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - The engine and GitHub prove different reasons a worktree track is finished → a successful read from one cannot replace a failed read from the other; require every applicable reader, and distinguish an absent optional engine from a configured engine that failed.
 - A successful status command can omit unreadable run records or failed rows → consumers must not assume its run list proves completeness; the unchanged engine boundary is tracked in #763.
+## show-tool-edges (PR #760, 2026-12-17)
+
+- Async remote copying needs owned process groups through spawn; execFile does not pass detached through → killing a negative execFile child PID does not cancel its copy tree.
+- A helper retry can exceed an age-only lock expiry → reclaim only a proven-dead owner, so a delayed live request remains serialized.
