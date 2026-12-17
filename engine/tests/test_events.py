@@ -349,9 +349,12 @@ def test_filed_prompt_binds_the_role_until_a_session_reset(board):
     progress.launched(card, directory, "sha")
     file(0, "prompt", hook_event_name="Heartbeat", prompt="brief")
     assert launcher.first_prompt_session(directory, launch) is None
+    beat = progress.mtimes(card)["beat"]
     file(9, "prompt", hook_event_name="SubagentActivity", prompt="brief")
     assert launcher.first_prompt_session(directory, launch) is None
     assert "tool" in progress.mtimes(card)
+    assert "prompt" not in progress.mtimes(card)
+    assert progress.mtimes(card)["beat"] == beat
     file(1, "prompt", hook_event_name="UserPromptSubmit", prompt="brief")
     assert launcher.first_prompt_session(directory, launch) == "native"
     file(2, "session-end", hook_event_name="SessionEnd", reason="clear", orchestrator=True)
@@ -372,6 +375,13 @@ def test_filed_prompt_settles_only_its_session_and_unbound_questions(board, monk
     monkeypatch.setattr(pipeline, "load", lambda card: {"request": held["id"]})
     folder = runs.run_dir(card)
     name = str(int((time.time() + 1) * 1000)).zfill(15) + "000000-prompt"
+    (folder / name).write_text(json.dumps({"session_id": "native", "hook_event_name": "SubagentActivity"}))
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        assert events.take(card, fd, name) == ("prompt", None)
+    finally:
+        os.close(fd)
+    assert all(decisions.load(item["id"])["status"] == "open" for item in (own, other, legacy, held))
     (folder / name).write_text(json.dumps({"session_id": "native", "hook_event_name": "UserPromptSubmit", "prompt": "continue"}))
     fd = os.open(folder, os.O_RDONLY)
     try:
