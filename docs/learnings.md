@@ -1469,3 +1469,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A hold around bookkeeping that copies an already-saved release result → can wait on a mismatch the hold itself preserves; Jason approved effect-free reconciliation when every destination fact fits, while real mismatches and pending effects stay held.
 - Treating every ancestor as an unreleased carrier → a historical held run freezes unrelated releases; bound the lookup by the tracking window and a proven live prefix on the configured deployment branch.
 - Blocking an explicit human answer with the automatic-work hold → leaves an answered hook waiting forever; retain the original identity and Stop checks and deliver the answer.
+
+- An empty effect list on states.move still adds ending housekeeping → effect-free reconciliation needs a kernel-owned metadata write with fact and legal-path validation.
+- A repo with no live check still has a settled released deployment → use proven settled history rather than only the last verified-live SHA, for both enrolled and unenrolled carriers.
+- A stale ancestry anchor can fail while another proves settlement → try available proofs independently, and fail closed only when none succeeds.

@@ -39,7 +39,7 @@ _Avoid_: notice card
 How a Sandboxed run stands, worked out from its stored state: active (its own steps go on), ended (its steps ended and its pull request stands), blocked (a person must act, or work was skipped: `run.json` `"blocked"`) or gone. Nothing stores it.
 
 **Run state**:
-Where a run is, stored in run.json and changed only by a move; its records are the check. One of:
+Where a run is, stored in run.json and changed only by the state kernel; its records are the check. One of:
 
 - launching: the run's record exists and the brief has not reached the agent yet.
 - launch-failed: the launch raised and the run is blocked.
