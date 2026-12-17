@@ -3034,7 +3034,7 @@ def build_merge(run, state, ans):
         except (OSError, ValueError, KeyError, core.CommandError) as error:  # unknown is never yes
             word, why = "ask", f"its conditions could not be checked ({adhoc.said(error, 200)})"
         stopping.check(run["card"])
-        if word == "wait" and time.time() - ans["since"] <= release.WAIT_MAX:
+        if word == "held" or word == "wait" and time.time() - ans["since"] <= release.WAIT_MAX:
             return  # the next flush reads the checks again
         if word != "merge":
             return build_done(run, state, why if word == "ask" else

@@ -4573,3 +4573,98 @@ def test_a_real_record_mismatch_still_blocks_release_projection(shipped):
         steps.save(card, None)
         states.clear(card, "differs")
         states.write_state(card, name="live")
+
+
+@pytest.mark.parametrize("enrolled", [False, True])
+@pytest.mark.parametrize("ended", ["released", "left"])
+def test_already_settled_held_history_does_not_block_a_new_release(shipped, enrolled, ended):
+    released_nine(shipped, "by-itself")
+    rec = release.load("o/r")
+    if ended == "released":
+        release.settle("o/r", rec, ended)
+    else:
+        release.failed("o/r", rec, "failure")
+        release.ended(release.aimed("o/r", rec), ended)
+    if enrolled:
+        card = "t_2"
+    else:
+        card = "t_1"
+        finished(shipped, card, 7)
+    states.problem(card, "differs", "An earlier settled change needs recovery")
+    try:
+        finished(shipped, "t_3", 11)
+        shipped.merge(11, "A new change")
+        release.releases()
+        shipped.runs["c11"] = [deploy_run()]
+        release.deploys()
+        assert deploy()["sha"] == "c11"
+        assert deploy()["state"] == "released"
+        if enrolled and ended == "left":
+            assert changes()[9]["state"] == "not-live"
+        assert states.held(card)
+    finally:
+        states.clear(card, "differs")
+
+
+def test_held_enrolled_pretracking_history_does_not_block_a_new_release(shipped):
+    config.settings.update(release_rule=["o/r=by-itself"])
+    release.releases()
+    finished(shipped, "t_old", 7)
+    shipped.merge(7, "Before tracking")
+    rec = release.load("o/r")
+    rec.update(branch="production", base="main", since=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 90)))
+    release.discover("o/r", rec)
+    assert changes()[7]["state"] == "closed"
+    states.problem("t_old", "differs", "Earlier history needs recovery")
+    try:
+        finished(shipped, "t_new", 9)
+        shipped.merge(9, "Current work")
+        release.releases()
+        assert deploy()["sha"] == "c9"
+    finally:
+        states.clear("t_old", "differs")
+
+
+@pytest.mark.parametrize("clears_on_read", [False, True])
+def test_expired_merge_wait_records_the_observed_hold(ready, monkeypatch, clears_on_read):
+    rid = waiting()
+    card = RUN["card"]
+    monkeypatch.setattr(decisions, "run_of", lambda _: dict(RUN))
+    decisions.update(rid, created_at=time.time() - release.WAIT_MAX - 1, rule={"state": "wait", "why": "checks running"})
+    steps.save(card, {"step": None, "sessions": []})
+    stored.put(card, "recommended")
+    states.problem(card, "differs", "Confirmed mismatch")
+    if clears_on_read:
+        real = states.held
+
+        def clear_after_observation(cid):
+            result = real(cid)
+            if cid == card and result:
+                states.clear(card, "differs")
+            return result
+
+        monkeypatch.setattr(states, "held", clear_after_observation)
+        release.judged(decisions.load(rid))
+    else:
+        release.merges()
+    assert decisions.load(rid)["rule"]["why"] == "the run has a confirmed state mismatch"
+
+
+def test_held_rollback_projection_leaves_questions_and_reviews_open(shipped):
+    released_nine(shipped, "by-itself")
+    rec = release.load("o/r")
+    card = rec["deploy"]["cards"][0]
+    states.write_state(card, name="not-live")
+    steps.save(card, {"step": None, "sessions": []})
+    req = decisions.create("question", card, ask="quiet")
+    with states.lock(card):
+        states.keep(card, "review_due", {"head": "h9"})
+    rec["changes"][0]["state"] = "rolled-back"
+    states.problem(card, "differs", "Waiting for saved rollback facts")
+    try:
+        release.save(rec)
+        assert states.name_of(card) == "merged"
+        assert decisions.load(req["id"])["status"] == "open"
+        assert runs.load(card)["review_due"] == {"head": "h9"}
+    finally:
+        states.clear(card, "differs")

@@ -108,14 +108,14 @@ def reviewer_verdict(run):
 
 def merge_rule(run, pr_url, head, by="rule"):
     """(word, why) for a merge recommendation on `head`. (None, None): the repo asks, nothing is read. ("merge", None):
-    all conditions hold now. ("wait", why): only GitHub's checks are missing. ("ask", why): the human's tap decides.
+    all conditions hold now. ("wait", why): only GitHub's checks are missing. ("held", why): a confirmed mismatch blocks the merge. ("ask", why): the human's tap decides.
     Called when the recommendation is recorded, on every pass while it waits, and again right before the merge.
 
     by: "rule", the repo's merge_rule, or "orchestrator", the run's orchestrator in a run started with --mode
     yolo. The orchestrator needs no merge_rule; it respects merge_paths only when the repo lists some, and needs at
     least one check, every one green. Its mode is read from the run's own run.json: decisions.run_of's run has none."""
     if states.held(run["card"]):
-        return "wait", "the run has a confirmed state mismatch"
+        return "held", "the run has a confirmed state mismatch"
     repo = run["repo"]
     if by == "orchestrator":
         if orchestrator.mode(runs.load(run["card"])) != "yolo":
@@ -200,7 +200,8 @@ def follow_states(rec):
                 state = states.stored(change["card"]) or {}
                 if state.get("next") is not None:  # the state kernel owns pending effects
                     continue
-                if states.held(change["card"]) and not states.fits(to, states.facts(states.read(change["card"]))):
+                if states.held(change["card"]):
+                    states.project_release(change["card"], to)
                     continue
                 name = state.get("name")
                 if name not in (None, to):
@@ -453,16 +454,38 @@ def carries_held(repo, rec, sha, commits=()):
     listed = {sha, *commits}
     known = {c["card"]: c for c in rec["changes"]}
     for card, change in known.items():
-        if states.held(card) and enrolled_carrier(repo, sha, listed, change):
+        if states.held(card) and enrolled_carrier(repo, rec, sha, listed, change):
             return True
     return any(unenrolled_carriers(repo, rec, sha, listed, known, held_only=True))
 
 
-def enrolled_carrier(repo, sha, listed, change):
+def before_tracking(rec, merged_at):
+    return bool(rec.get("since") and merged_at and merged_at < rec["since"])
+
+
+def in_settled_prefix(repo, rec, commit):
+    """Prove that this branch already carried the commit through a settled deploy."""
+    deploy = rec.get("deploy") or {}
+    anchors = {rec.get("live")}
+    if deploy and deployed_to(rec, deploy) == rec["branch"]:
+        settled = ("live", "released", *SETTLED)
+        if deploy["state"] in settled:
+            anchors.add(installed(deploy))
+        after = deploy.get("after") or {}
+        if after.get("state") in settled:
+            anchors.add(after["sha"])
+    return any(anchor and contains(repo, rec["branch"], anchor) and contains(repo, anchor, commit)
+               for anchor in anchors)
+
+
+def enrolled_carrier(repo, rec, sha, listed, change):
     commit = change["sha"]
-    if not commit or change["state"] not in WAITING:
-        return bool(commit and commit in listed)
+    if (not commit or before_tracking(rec, change.get("merged_at"))
+            or commit not in listed and change["state"] not in WAITING):
+        return False
     try:
+        if in_settled_prefix(repo, rec, commit):
+            return False
         return commit in listed or contains(repo, sha, commit)
     except (core.CommandError, KeyError, OSError, ValueError):
         return True  # a candidate whose ancestry cannot be read still needs its run lock
@@ -478,10 +501,7 @@ def unenrolled_carriers(repo, rec, sha, listed, known, *, held_only=False):
             pr = decisions.view(url, FIELDS) if url else by_branch(repo, (run.get("launch") or {}).get("branch"))
             if pr and pr["state"] == "MERGED" and pr.get("baseRefName") == rec["base"]:
                 merged = (pr.get("mergeCommit") or {}).get("oid")
-                if rec.get("since") and pr.get("mergedAt") and pr["mergedAt"] < rec["since"]:
-                    continue
-                live = rec.get("live")
-                if merged and live and contains(repo, rec["branch"], live) and contains(repo, live, merged):
+                if before_tracking(rec, pr.get("mergedAt")) or merged and in_settled_prefix(repo, rec, merged):
                     continue
                 if merged and (merged in listed or contains(repo, sha, merged)):
                     yield card
@@ -492,7 +512,7 @@ def unenrolled_carriers(repo, rec, sha, listed, known, *, held_only=False):
 def carrier_cards(repo, rec, sha, commits):
     listed = {sha, *commits}
     known = {c["card"]: c for c in rec["changes"]}
-    declared = [card for card, c in known.items() if enrolled_carrier(repo, sha, listed, c)]
+    declared = [card for card, c in known.items() if enrolled_carrier(repo, rec, sha, listed, c)]
     return [*declared, *unenrolled_carriers(repo, rec, sha, listed, known)]
 
 
@@ -1477,12 +1497,12 @@ def judged(req):
         word, why, error = "wait", None, caught
     if word == "merge":
         return decisions.transition(req["id"], ("open",), "answered", answer={"action": "merge", "by": by})
-    if word == "wait":
+    if word in ("wait", "held"):
         if time.time() - req.get("created_at", 0) <= WAIT_MAX:
             return req, False
-        why = (f"the rule could not be checked ({decisions.redact(' '.join(str(error).split()))[:200]})" if error
-               else why if states.held(req["run_card"])
-               else f"its checks did not settle within {WAIT_MAX // 60} minutes")
+        if word == "wait":
+            why = (f"the rule could not be checked ({decisions.redact(' '.join(str(error).split()))[:200]})" if error
+                   else f"its checks did not settle within {WAIT_MAX // 60} minutes")
     elif word is None:
         why = "this repo no longer merges by itself"
     rule = {"state": "ask", "why": why}
@@ -1500,10 +1520,10 @@ def merges():
             continue
         rid, ruled = req["id"], (req.get("answer") or {}).get("by") in decisions.BY_ITSELF
         try:
+            if req["status"] == "open" and (req.get("rule") or {}).get("state") == "wait":
+                req, ruled = judged(req)
             if states.held(req["run_card"]):
                 continue
-            if req["status"] == "open" and req["rule"]["state"] == "wait":
-                req, ruled = judged(req)
             if req["status"] == "answered" and ruled:
                 decisions.execute(rid, f"cli:{os.getpid()}")
             elif req["status"] == "executing" and (req.get("unconfirmed") or ruled and not inbox.running(
@@ -1654,6 +1674,17 @@ def settle(repo, rec, state):
     cards, newest = cards_of(rec)
     older = [c for c in rec["changes"] if newest and not d["rollback"] and c not in cards
              and c["state"] in ("not-live", "deploying") and (c["merged_at"] or "") <= (newest["merged_at"] or "")]
+    if not d["rollback"]:
+        # A completed predecessor may stay not-live after Leave it. Its held run is outside this deploy.
+        unresolved = []
+        for change in older:
+            try:
+                if states.held(change["card"]) and in_settled_prefix(repo, rec, change["sha"]):
+                    continue
+            except (core.CommandError, KeyError, OSError, ValueError):
+                pass  # missing history cannot prove that a held change already settled
+            unresolved.append(change)
+        older = unresolved
     affected = [*d["cards"], *(c["card"] for c in older)]
     if any(states.held(card) for card in affected):
         return

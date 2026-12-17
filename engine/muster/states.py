@@ -737,6 +737,21 @@ def legal(name, to):
     return any(row[:2] in ((name, to), ("any", to)) for row in MOVES) or (name, to) in DIFFERS_MOVES
 
 
+def project_release(card, to):
+    """Record a legal release state whose already-saved facts fit, without running move effects."""
+    from . import stopping
+
+    with lock(card):
+        state = stored(card)
+        if not state or state.get("next") is not None or not legal(state["name"], to):
+            return
+        if not fits(to, facts(read(card))):
+            return
+        with stopping.locked(card):
+            if not stopping.cancelled(card):
+                write_state(card, name=to, since=time.time(), count=state["count"] + 1, next=None)
+
+
 def move(card, to, args=None, effects=(), wait=0):
     """Move the run to `to`, running effects (names of effects.EFFECTS) in order: next is saved before the first, so a
     move cut off is finished by finish(). True once moved, False when refused or not finished yet, None for a run with

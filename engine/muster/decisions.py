@@ -1095,6 +1095,8 @@ def recommend(args):
     if args.choice == "merge":  # the coordinator's recommendation is one of the rule's conditions (release.merge_rule)
         try:
             word, why = release.merge_rule(run, args.pr, args.head)
+            if word == "held":
+                word = "wait"
         except (OSError, ValueError, KeyError, core.CommandError) as caught:  # unknown is never yes
             word, why = "ask", f"the rule could not be checked ({redact(' '.join(str(caught).split()))[:200]})"
         if word and held_back(args.run_card, args.head):
@@ -1612,7 +1614,7 @@ def _merge_locked(req, boot):
             word, reason = release.merge_rule(run, req["pr"], head, by=by)
         except (OSError, ValueError, KeyError, core.CommandError) as caught:  # unknown is never yes
             word, reason = "ask", f"the rule could not be checked ({' '.join(str(caught).split())[:200]})"
-        if word == "wait":
+        if word in ("wait", "held"):
             rewait(req, reason)
             return
         if word != "merge":
