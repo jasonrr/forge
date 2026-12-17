@@ -1,0 +1,44 @@
+# A chat in web Home for an agent in a terminal
+
+Slug: `terminal-chat`. Branch: `feat/design-a-way-to-view-chat-and-interact-c`.
+
+## Problem
+
+Web Home shows a chat only for a relay session. For a Full access session in a terminal (the Herdr desktop app, herdr, Orca), Home shows the state and sends a one-line Reply. The person cannot read what the agent said, cannot send more than one line, and cannot stop a turn, unless they open the terminal.
+
+## Chosen approach
+
+**The agent's own session file is the chat.** Claude, Codex, pi and omp each write a JSONL session file. The engine reads it; nothing is copied to the data dir (this follows the cut "a copy of the conversation on disk" in `2026-12-14-acp-relay.md`). The agent stays in its terminal and the terminal stays the one writer.
+
+**Engine: `muster chat watch <run>`.** It finds the run's newest live session record, finds that session's file by the session id (Claude `~/.claude/projects/*/<id>.jsonl`, Codex `~/.codex/sessions/**/rollout-*-<id>.jsonl`, pi `~/.pi/agent/sessions/*/*_<id>.jsonl`, omp `~/.omp/agent/sessions/*/*_<id>.jsonl`), and prints one JSON line for each message and tool call **in the event shape `muster relay watch` prints** (`update` events with `user_message_chunk`, `agent_message_chunk`, `tool_call`, plus `state`). One small function for each file format (pi and omp share one). It starts with the last 200 events, then follows the file (a read each second; no new package). It leaves out sub-agent lines and strips hc's `<hc from="…">` wrapper from a user message. A line it does not know is skipped. No file found: one `notice` event that says so.
+
+**Web Home: the same Chat tab.** A Track page whose run is Full access on a terminal multiplexer gets the Chat tab. `GET /chat/events` runs `muster chat watch` in place of `muster relay watch`; `chat-page.js` draws the pieces unchanged, with the same `esc` and `markdown` rules and the same stream limits. **A request is answered beside the chat, for relay and terminal sessions alike.** The Track page's rail already draws the open request's Answer block at its top (`under` in `trackPage`), and `live.js` already swaps the rail on the Chat tab. So a permission or a question is answered there in one tap, with no trip to Home: the block is `requestBlock`, which already draws a permission (Allow, Deny, a reason), a question with its choices, a typed answer, and a set of questions. The log shows one plain row ("Claude asks to run a command. Answer at the right."). On a narrow screen (under 820 px) the rail is already a strip at the top of the page, above the tabs, and it holds the same block: this is today's layout (`question-phone.png`). One CSS fix: there the block takes the full width under the headline (today it is squeezed beside it). The relay's in-log request card keeps its buttons (omp's permission has no engine request and is answered only there); the first answer wins, as today.
+
+**Sending is `muster reply`, widened.** `one_line` keeps newlines and still removes every other control character, so a message of many lines arrives as one prompt (the multiplexers paste it). All of Reply's guards stay: the pid and start time, the agent exists, and nothing is sent while a request or dialog is open. While the agent works, the message is typed and the agent takes it (as `queue` does today). The row's Reply box and the chat box are the same action.
+
+**Stop is new: `muster interrupt <run>`.** Same guards as Reply, then the multiplexer's new `interrupt`: `hc interrupt` (Herdr app), `herdr agent send-keys <pane> esc`, `orca terminal send --interrupt`. It is refused when the agent is not working, and when a request or dialog is open (Esc there denies the dialog). Home: `POST /chat/stop`, no confirm, no release code. Accepted: it ends one turn, loses no work, and the same person can already type into that agent.
+
+**Shown with its reason, never hidden.** Send and Stop are always drawn. When one cannot run (a dialog is open, the agent is gone, the multiplexer has no proof for it), it is off and one line says why. The states are a table in `home/model.js`, and a test walks every state through the real route in the same pull request.
+
+**Spike, 2026-12-17, Herdr app (hc 0.1.23), live:** Claude 2.1.351, Codex 0.178 and omp 19.7 each took a two-line message as one prompt, took a second message sent mid-turn, and stopped on `hc interrupt` (`outcome: stopped`). pi 1.10 took the two-line message as one prompt; its model login failed in the test folder, so mid-turn send and Stop are not proven for pi. All four session files were read. A send while Codex showed a start dialog returned `started: false` and no message arrived.
+
+**Gate: the plan's first task** proves, live: (1) each kind's session id in the run record is the id in its file name; (2) pi takes a mid-turn send and Stop; (3) many lines, mid-turn send and Stop on herdr and on Orca. A proof that fails turns that control off for that agent or multiplexer, with its reason on the page. It does not stop the build.
+
+**Mockups** are real pages, drawn by `home/page.js` and `home/chat-page.js` from sample events: `docs/decisions/2026-12-17-terminal-chat-mockup/working.html` and `asking.html` (with `.png` pictures, and `working-phone.png` and `question-phone.png` at 390 px; `make.mjs` draws them again). The Chat tab is the first tab, as for a relay session. The terminal chat has no End session and no Restart: the terminal owns the agent.
+
+`GLOSSARY.md`: **Relay** loses "web Home's Chat tab shows them" as its own mark; **Chat tab** is the chat of a Full access session, relay or terminal. This reverses one cut of `2026-12-14-acp-relay.md` ("a chat for sessions started by hand in a terminal") for sessions that have a run.
+
+## Cut and why
+
+- **Reading the terminal screen.** Raw text, and only what is on screen.
+- **Moving the session into the relay.** The agent would leave its terminal.
+- **A session with no run** (started by hand outside a linked worktree, or with routing off). No record names its session id. Deferred: #731.
+- **A popover for the request.** The rail already holds the Answer block; a popover is a second place for the same form.
+- **Sub-agent messages, pictures, thinking text, model pickers.** Nothing breaks without them.
+- **History before the last 200 events.** It is in the terminal. Ceiling: a very long file is read from its end only.
+- **Secret removal on the stream.** Same accepted risk as the relay chat (`docs/learnings.md`, #607).
+- **Sandboxed role runs.** Another kind of run; not asked for.
+
+## Open questions
+
+- A session file format is not a public contract. A new agent version can change it; the reader then skips lines and the chat goes thin. One contract test for each format holds a real sample.
