@@ -247,6 +247,39 @@ def test_load_replays_the_old_session(start):
     assert relay.registry(run.id)["session"] == "s9"
 
 
+def model_asked(run):
+    run.ask(op="send", text="MODEL")
+    return texts(events(run, turn_done)).removesuffix("MODEL")
+
+
+def notices(run):
+    return [e["text"] for e in events(run, lambda e: e["kind"] == "state" and e["state"] == "idle") if e["kind"] == "notice"]
+
+
+def test_a_model_is_set_once_the_session_exists(start):
+    run = idle(start, model="opus")
+    assert json.loads(model_asked(run)) == {"sessionId": "s1", "configId": "model", "value": "opus"}
+    assert relay.registry(run.id)["model"] == "opus"
+    assert notices(run) == []
+
+
+def test_a_refused_model_is_a_notice_and_the_relay_goes_on(start):
+    run = idle(start, model="bad")
+    assert notices(run) == ["model bad was not set: Invalid value for config option model: bad"]
+
+
+def test_no_model_sends_no_config_call(start):
+    run = idle(start)
+    assert model_asked(run) == "none"
+    assert relay.registry(run.id)["model"] is None
+
+
+def test_a_model_call_with_no_answer_is_a_notice_and_the_relay_goes_on(start, monkeypatch):
+    monkeypatch.setattr(relay, "MODEL_WAIT", 0.2)
+    run = idle(start, model="deaf")
+    assert notices(run) == ["model deaf was not set: the agent did not answer"]
+
+
 def test_registry_and_folders(start):
     run = idle(start)
     run.ask(op="send", text="hi")
@@ -339,7 +372,7 @@ def test_a_request_ends_when_the_adapter_dies(start):
 
 def test_an_id_stays_short_enough_for_a_socket_path(tmp_path):
     assert relay.ID.fullmatch("a" * 24) and not relay.ID.fullmatch("a" * 25)
-    args = argparse.Namespace(id="a" * 25, kind="claude", cwd=str(tmp_path), load=None)
+    args = argparse.Namespace(id="a" * 25, kind="claude", cwd=str(tmp_path), load=None, model=None)
     assert relay.run(args) == 1
     assert relay.registry("a" * 25) is None
 
@@ -388,7 +421,7 @@ def test_a_missing_adapter_does_not_overwrite_a_live_relay(tmp_path, monkeypatch
     live = {"id": "live", "pid": os.getpid(), "started": track.start_time(os.getpid()), "state": "idle"}
     core.save_json(relay.folder() / "live.json", live)
     monkeypatch.setattr(relay.shutil, "which", lambda name: None)
-    assert relay.run(argparse.Namespace(id="live", kind="claude", cwd=str(tmp_path), load=None)) == 1
+    assert relay.run(argparse.Namespace(id="live", kind="claude", cwd=str(tmp_path), load=None, model=None)) == 1
     assert relay.registry("live") == live
 
 

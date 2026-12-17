@@ -267,7 +267,7 @@ export function createLoader(A) {
     },
     async devLoop(root, on, scriptPath) {
       const text = await this.devLoopText(root, on, scriptPath);
-      return text === null ? null : { buildWith: buildWith(text), fileMode: modeOf(text) };
+      return text === null ? null : { buildWith: buildWith(text), fileMode: modeOf(text), text };
     },
     // An agent tab at path. task: prose, sent as is, or { skill, args }, written in the agent's own skill syntax (model.js taskFor).
     // agent: the entry the person picked; else the one on track, else the most-picked installed one (model.js pickAgent), else claude (also when the check fails).

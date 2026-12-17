@@ -51,7 +51,7 @@ class World:
         self.argvs.append(argv)
         opts = dict(zip(argv[argv.index("run") + 1::2], argv[argv.index("run") + 2::2]))
         thread = threading.Thread(target=relay.serve_one, daemon=True, args=(opts["--id"], opts["--kind"], opts["--cwd"]),
-                                  kwargs={"argv": [sys.executable, FAKE], "load": opts.get("--load")})
+                                  kwargs={"argv": [sys.executable, FAKE], "load": opts.get("--load"), "model": opts.get("--model")})
         thread.start()
         self.threads.append(thread)
         return Stub()
@@ -182,6 +182,18 @@ def test_restart_loads_the_old_session_and_ends_a_live_agent_group(world, repo):
     assert relay.call({"op": "restart", "id": "r1"}) == {"ok": False, "why": "still running: end it first"}
 
 
+def test_start_passes_the_model_and_restart_keeps_it(world, repo):
+    id = relay.call({"op": "start", "kind": "claude", "cwd": repo, "model": "opus"})["id"]
+    argv = world.argvs[0]
+    assert argv[argv.index("--model") + 1] == "opus"
+    wait_state(id, "idle")
+    relay.call({"op": "end", "id": id})
+    dead_entry(id, repo, session="old", model="opus")
+    assert relay.call({"op": "restart", "id": id})["ok"]
+    argv = world.argvs[1]
+    assert argv[argv.index("--load") + 1] == "old" and argv[argv.index("--model") + 1] == "opus"
+
+
 def test_two_restarts_at_once_leave_one_relay(world, repo):
     dead_entry("r2", repo)
     relay.call({"op": "ping"})
@@ -230,6 +242,9 @@ def test_the_start_command_sends_the_resolved_path(repo, monkeypatch, capsys):
     monkeypatch.chdir(repo)
     assert cli.standalone(["relay", "start", "--kind", "claude", "--cwd", "."]) == 0
     assert sent[0]["cwd"] == str(Path(repo).resolve()) and capsys.readouterr().out == "abc\n"
+    assert sent[0]["model"] is None
+    assert cli.standalone(["relay", "start", "--kind", "claude", "--cwd", ".", "--model", "opus"]) == 0
+    assert sent[1]["model"] == "opus"
 
 
 def test_a_restarted_server_answers_for_a_relay_started_before(world, repo):

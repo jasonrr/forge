@@ -47,12 +47,12 @@ def until(check, what, seconds=WAIT):
 class Live:
     """One relay in a thread and a watcher that keeps its events."""
 
-    def __init__(self, id, kind, cwd, load=None):
+    def __init__(self, id, kind, cwd, load=None, model=None):
         self.id = id
         self.events = []
         self.code = None
-        argv = relay.ADAPTERS[kind]
-        self.thread = threading.Thread(target=self.run, args=(kind, cwd, argv, load), daemon=True)
+        argv = relay.adapter_argv(kind, model)
+        self.thread = threading.Thread(target=self.run, args=(kind, cwd, argv, load, model), daemon=True)
         self.thread.start()
         self.path = relay.sockets() / (id + ".sock")
         until(lambda: self.path.exists() or not self.thread.is_alive(), "the relay's socket", 30)
@@ -62,8 +62,8 @@ class Live:
             raise AssertionError(f"the relay ended with {self.code}: {log.read_text() if log.exists() else (relay.registry(id) or {})}")
         threading.Thread(target=self.read, daemon=True).start()
 
-    def run(self, kind, cwd, argv, load):
-        self.code = relay.serve_one(self.id, kind, cwd, argv, load, relay.STRIP.get(kind, ()))
+    def run(self, kind, cwd, argv, load, model):
+        self.code = relay.serve_one(self.id, kind, cwd, argv, load, relay.STRIP.get(kind, ()), model=model)
 
     def read(self):
         try:
@@ -149,3 +149,62 @@ def test_live_plan_login_adapters(kind, worktree, monkeypatch):
 @pytest.mark.parametrize("kind", ["pi", "omp"])
 def test_live_pi_family_adapters_get_the_relay_id(kind, worktree, monkeypatch):
     run_kind(kind, worktree, monkeypatch)
+
+
+def pi_model():
+    """provider/model from the first two columns of the first line after pi --list-models' header."""
+    lines = subprocess.run(["pi", "--list-models"], capture_output=True, text=True).stdout.splitlines()
+    if len(lines) < 2:
+        pytest.skip("pi --list-models prints no model")
+    return "/".join(lines[1].split()[:2])
+
+
+def model_notices(live):
+    return [e["text"] for e in live.events if e["kind"] == "notice" and e["text"].startswith("model ")]
+
+
+@pytest.mark.parametrize("kind,model", [("claude", "haiku"), ("omp", "openai-codex/gpt-6-luna"), ("pi", None)])
+def test_the_model_is_set(kind, model, worktree, monkeypatch):
+    if shutil.which(relay.ADAPTERS[kind][0]) is None:
+        pytest.skip(f"{relay.ADAPTERS[kind][0]} is not installed")
+    if kind in BAD_KEY:
+        monkeypatch.setenv(BAD_KEY[kind], "bad")
+    live = Live("live1", kind, worktree, model=model or pi_model())
+    try:
+        until(lambda: live.state() == "idle", "idle", 90)
+        assert not model_notices(live), live.events
+    finally:
+        live.end()
+
+
+def test_a_model_claude_refuses_is_one_notice_and_the_relay_goes_on(worktree, monkeypatch):
+    if shutil.which("claude-agent-acp") is None:
+        pytest.skip("claude-agent-acp is not installed")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "bad")
+    live = Live("live1", "claude", worktree, model="no-such-model-x")
+    try:
+        until(lambda: live.state() == "idle", "idle", 90)
+        notices = model_notices(live)
+        assert len(notices) == 1 and notices[0].startswith("model no-such-model-x was not set:"), notices
+    finally:
+        live.end()
+
+
+def test_a_session_loaded_with_a_model_sets_it(worktree, monkeypatch):
+    if shutil.which("claude-agent-acp") is None:
+        pytest.skip("claude-agent-acp is not installed")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "bad")
+    first = Live("live1", "claude", worktree, model="haiku")
+    try:
+        until(lambda: first.state() == "idle", "idle", 90)
+        session = relay.registry("live1")["session"]
+        assert relay.ask(first.path, {"op": "send", "text": "Reply with the single word ready."}).get("ok")  # an unused session is not saved
+        until(lambda: any(e["kind"] == "turn" for e in first.events), "the turn's end")
+    finally:
+        first.end()
+    second = Live("live2", "claude", worktree, load=session, model="haiku")
+    try:
+        until(lambda: second.state() == "idle", "idle after load", 90)
+        assert not model_notices(second), second.events
+    finally:
+        second.end()
