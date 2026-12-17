@@ -1323,8 +1323,10 @@ def execute(rid, boot=""):
     except Exception as caught:  # noqa: BLE001 - a worker error must end the request, not vanish
         core.log("decisions", f"execute {rid}: {caught!r}")
         req = load(rid)
-        if req["status"] == "executing" and handing(req):
-            back(req, f"Not merged: {caught}. A fresh card follows for your tap", fresh_request(req))
+        if req["status"] == "executing" and (req.get("intent") or {}).get("action") == "merge":
+            unconfirmed(req)
+        elif req["status"] in ("answered", "executing") and req["kind"] == "build" and (req.get("answer") or {}).get("action") == "merge" and (req.get("answer") or {}).get("by") in BY_ITSELF:
+            handed_back(req, caught)
         elif req["kind"] == "feedback":
             if req["status"] == "executing":
                 end_delivery(req, "uncertain", "Delivery could not be confirmed")
@@ -1346,6 +1348,11 @@ def recover(req):
         core.log("decisions", f"recover {req['id']}: {caught!r}")
         if req["kind"] == "feedback":
             end_delivery(req, "uncertain", "Delivery could not be confirmed")
+        elif (req.get("intent") or {}).get("action") == "merge":
+            unconfirmed(req)
+        elif (req["kind"] == "build" and (req.get("answer") or {}).get("action") == "merge"
+              and (req.get("answer") or {}).get("by") in BY_ITSELF):
+            handed_back(req, caught)
         else:
             fail(req["id"], f"interrupted; {caught}")
 
@@ -1772,7 +1779,7 @@ def merged(req, kind, text, head):
                         f"when it closes the run. Steps: the pull request's Activation section, {text}"}[kind]
     how = ("as reviewed" if head == req["head"] else "but GitHub did not say which commit merged" if not head else
            "but not the reviewed commit: GitHub reports another head was merged")
-    by = (req.get("answer") or {}).get("by")
+    by = (req.get("answer") or {}).get("by") if head and head == req["head"] else None
     lead = {"rule": f"✅ Merged by itself\nThe reviewer found nothing to fix, checks passed, {who()} recommended "
                     "merging and the change stays inside the listed paths. ",
             "orchestrator": "✅ Merged by itself\nThe run's orchestrator chose to merge it, the reviewer found "
