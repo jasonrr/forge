@@ -1273,3 +1273,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A NUL-delimited Git registry can contain a carriage return in a path → normalizing line endings can turn a registered worktree into a false removal.
 - Git can omit a worktree from a successful listing when its admin link is missing → verify the registry is complete before treating an absent path as removal.
 - A worktree read between checking an approval dialog and pressing its key can outlast that dialog → check the screen after the worktree read.
+- A presence probe can outlast the original answer target → check the exact session or proposal again before delivery.

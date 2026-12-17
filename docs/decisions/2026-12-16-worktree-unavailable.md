@@ -29,3 +29,4 @@ None. Missing or unreadable identity must not authorize acting on a replacement 
 - T2 commit e75420c9 — deviation: implemented in this session after two build workers returned without edits — not fixed: none
 - T2 commit 0a9b7a04 — deviation: accept incomplete Full access identity in engine status and Home, and resolve relative Git links with path bytes preserved — not fixed: none
 - review commit f9b07cb2 — deviation: compare Git's listing with its native admin directories to detect silently omitted registrations, and check the approval screen after reading worktree identity — not fixed: none
+- review commit 6c662aff — deviation: keep the original-session and proposal-revision checks last after worktree reads — not fixed: none
