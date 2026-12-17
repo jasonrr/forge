@@ -38,3 +38,8 @@ Verification scope: no engine change is planned after #749 proved inapplicable. 
 
 - T1 commits 694ce742, 5ed58217 — deviation: cancellation audit found an already-aborted tool signal was ignored; its regression failed first and the existing abort controller now starts aborted. Initial regressions failed with 3 held requests instead of 0, and flight instead of needs. Scoped verification passed 39 pi tracking tests and 180 Home model/relay tests. — not fixed: none
 - #749 closed without code after native and ACP startup selected the same default; retained explicit model precedence and native resolution. No new model resolver or provider fallback was added.
+- review commit 5f2c070d — deviation: all three review lenses confirmed completed delivery history hid a subsequent ACP question. A new regression failed first; only unresolved waiting/sending/uncertain deliveries now suppress the relay waiting projection. — not fixed: none
+
+## Final verification
+
+Local full Home: 701 passed; full pi extensions: 47 passed. Focused relay engine: 45 passed; six direct relay assertions covered concurrent unrelated completion, answer closure, late-answer refusal and idle. Show: 159 passed; Forge Open: 8 passed; document-save Python: 14 passed. All listed Forge hook and script checks passed; routing import and diff whitespace check passed. No engine files changed, so AGENTS.md permits skipping its full local suite and Ruff; final-head CI runs both. Rebased on origin/main before merge. No live model turn was sent; startup-only native/ACP probes and synthetic question/row checks are not live contract proofs.

@@ -1434,3 +1434,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A native UI bridge can create an ACP permission distinct from a tool's held hook request; aborting that UI locally need not cancel ACP → relay forge_ask uses the native ACP answer path alone, and Home projects its blocked state for active Full access rows.
 - A global npm pi install can differ from the managed pi on PATH → compare native RPC and ACP startup through the actual executable before duplicating default-model selection.
+- Delivery history retains delivered and failed terminal outcomes → a current-question indicator must distinguish unresolved delivery precedence from completed history.
