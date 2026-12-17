@@ -364,7 +364,7 @@ def test_skip_with_the_record_not_published_closes_the_orchestrator(br):
         pipeline.start_session(run(br), s, "orchestrator", "opus", "hi", label="orchestrator")
         s["orchestrator"]["open"] = False  # its turn is over
         pipeline.save(br["card"], s)
-        pipeline.stop(run(br), state(br), "refused", "publish", unpushed="were not published")
+        pipeline.stop(run(br), state(br), "publish", "refused", unpushed="were not published")
     pane = orch(br)["pane"]
     (runs.run_dir(br["card"]) / pipeline.ORCHESTRATOR_LOG).write_text(json.dumps(
         {"n": 1, "question": "Pipeline", "class": "stuck", "choice": "Retry", "reason": "r", "handed_up": None}) + "\n")

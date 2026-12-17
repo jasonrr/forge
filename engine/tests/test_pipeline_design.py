@@ -621,7 +621,7 @@ def test_a_skip_at_the_plan_review_survives_a_crash_and_a_failed_publish(dz, mon
     monkeypatch.setattr(publish, "publish", flaky)
     advance(dz)  # the accept is repeated, not the review: no planner round
     s = state(dz)
-    assert s["step"] == "plan-review" and s["plan_rounds"] == 0 and "publishing failed" in s["why"]
+    assert s["step"] == "plan-review" and s["plan_rounds"] == 0 and "publishing the plan failed" in s["why"]
     failing["on"] = False
     sessions = [r["tab"] for r in s["sessions"]]
     answer(dz, "Retry")

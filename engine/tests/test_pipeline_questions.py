@@ -23,7 +23,7 @@ def text_of(p):
 
 def test_a_stop_has_three_choices_and_a_pick(pipe):
     with steps.lock(pipe["card"]):
-        pipeline.stop(run(pipe), state(pipe), "the coder changed nothing for this task", "unchanged")
+        pipeline.stop(run(pipe), state(pipe), "unchanged")
     [req] = requests(pipe)
     q = req["questions"][0]
     assert req["choices"] == [["Retry", "Skip", "Stop the pipeline"]]
@@ -38,7 +38,7 @@ def test_a_conflict_runs_stop_has_no_skip(pipe):
     lands_on = {"card": "t_0", "pr": "https://github.com/o/r/pull/9", "branch": "feat/y", "head": "a" * 40,
                 "base": "b" * 40}
     with steps.lock(pipe["card"]):
-        pipeline.stop({**run(pipe), "lands": lands_on}, state(pipe), "the coder changed nothing for this task", "unchanged")
+        pipeline.stop({**run(pipe), "lands": lands_on}, state(pipe), "unchanged")
     [req] = requests(pipe)
     q = req["questions"][0]
     assert req["choices"] == [["Retry", "Stop the pipeline"]]
@@ -54,7 +54,7 @@ def test_a_blocked_role_is_quoted_in_plain_words(pipe, where, role, words):
     note.parent.mkdir(parents=True, exist_ok=True)
     note.write_text("Doing: the export\nStuck on: src/a.py:3\nNeed: the table name\nTried: grep")
     with steps.lock(pipe["card"]):
-        pipeline.stop(run(pipe), state(pipe), f"the {role} is blocked: Doing: the export", f"{role}-blocked")
+        pipeline.stop(run(pipe), state(pipe), f"{role}-blocked")
     text = text_of(pipe)
     assert words in text and f"the {role} is blocked" not in text
     assert "Doing: the export\nStuck on: src/a.py:3\nNeed: the table name\nTried: grep" in text
@@ -69,11 +69,11 @@ def test_a_failing_check_shows_the_command_and_its_output(pipe):
 
 
 def test_after_one_retry_the_pick_says_to_look_at_the_tab(pipe, monkeypatch):
-    monkeypatch.setattr(pipeline, "RETRIED", ("session",))  # conftest's asks_at_once empties it
+    monkeypatch.setattr(pipeline, "ONCE", True)  # conftest's asks_at_once turns it off
     s = state(pipe)
     s["retried"] = [[s["step"], s["at"]]]
     with steps.lock(pipe["card"]):
-        pipeline.stop(run(pipe), s, "a session ended before its step was done", "session")
+        pipeline.stop(run(pipe), s, "session", "a session ended before its step was done")
     text = text_of(pipe)
     assert "look at the agent's tab first" in text and "(muster already retried this step once)" in text
     assert requests(pipe)[0]["questions"][0]["again"] is True  # hand_up keeps the advice by it

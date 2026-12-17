@@ -589,7 +589,7 @@ def test_a_blocked_note_stops_with_its_first_line_and_a_retry_deletes_it(pipe):
     answer(pipe, "Retry")
     advance(pipe)
     assert not note.exists() and state(pipe)["seq"] == 2
-    assert "> the coder is blocked: The table does not exist." in brief(pipe)  # why it stopped reaches the new coder
+    assert "> the agent writing the code stopped. The table does not exist." in brief(pipe)  # why it stopped reaches the new coder
 
 
 @pytest.mark.parametrize("make, why", [
@@ -720,7 +720,7 @@ def test_a_stop_never_adopts_an_answered_request(pipe):
     steps.save(pipe["card"], s)
     stored.put(pipe["card"], "working")
     with launcher.launch_lock(runs.run_dir(pipe["card"])):
-        pipeline.stop(run(pipe), state(pipe), "something else")
+        pipeline.stop(run(pipe), state(pipe), "refused", "something else")
     new = state(pipe)["request"]
     assert new != rid and decisions.load(new)["status"] == "open"
 
@@ -862,9 +862,9 @@ def test_each_review_round_keeps_its_findings_in_the_run_folder(pipe):
 def test_round_findings_stops_or_keeps_and_returns_the_findings(pipe, monkeypatch):
     to_review(pipe)
     s, stops = state(pipe), []
-    monkeypatch.setattr(pipeline, "stop", lambda run, state, why, code=None, unpushed=False: stops.append((why, code)))
+    monkeypatch.setattr(pipeline, "stop", lambda run, state, code, detail="", unpushed=False: stops.append((code, detail)))
     assert pipeline.round_findings(run(pipe), s, who="re-reviewer") is None  # no findings file yet
-    assert stops == [("the re-reviewer left no usable findings: no findings file was written", "findings")]
+    assert stops == [("findings", "the re-reviewer left no usable findings: no findings file was written")]
     kept = runs.run_dir(pipe["card"]) / "findings.jsonl"
     assert not kept.exists()
     findings(pipe, "p3")
@@ -876,5 +876,5 @@ def test_round_findings_stops_or_keeps_and_returns_the_findings(pipe, monkeypatc
     note.parent.mkdir(parents=True, exist_ok=True)
     note.write_text("no network here\n")
     assert pipeline.round_findings(run(pipe), s) is None
-    assert stops[-1][1] == "reviewer-blocked" and stops[-1][0].startswith("the reviewer is blocked: ")
+    assert stops[-1][0] == "reviewer-blocked"
     assert len(kept.read_text().splitlines()) == 2  # a blocked reviewer's findings are not kept

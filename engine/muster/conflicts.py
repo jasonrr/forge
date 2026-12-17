@@ -200,9 +200,9 @@ def land(run, state):
         except core.CommandError as error:
             if "stale info" in str(error):  # someone pushed: the next look starts from their head
                 return end(run, state)
-            return pipeline.stop(run, state, f"publishing failed: {adhoc.last_line(error)}", "publish")
+            return pipeline.stop(run, state, "publish", adhoc.last_line(error))
     except core.LaunchError as error:
-        return pipeline.stop(run, state, adhoc.said(error))
+        return pipeline.stop(run, state, "refused", adhoc.said(error))
     cycle = 1 + len(sendback.delivered(decisions.for_run_card(lands["card"], "feedback")))
     try:
         decisions.review_card(lands["card"], lands["pr"], state["merge"], cycle)

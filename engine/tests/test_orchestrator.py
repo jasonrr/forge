@@ -1,4 +1,4 @@
-"""orchestrator: the mode mode, the mode table and the question classifier."""
+"""orchestrator: the mode mode, the mode table and a stop's class."""
 
 import argparse
 
@@ -8,27 +8,18 @@ import muster.adhoc as adhoc
 import muster.cli as cli
 import muster.core as core
 import muster.orchestrator as orchestrator
+import muster.pipeline as pipeline
 import muster.roles as roles
 import muster.runs as runs
 from tests.test_pipeline_loop import PLAN, fakes
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
-CLASSES = {
-    "plan": ["plan-rounds"],
-    "stuck": ["coder-blocked", "reviewer-blocked", "planner-blocked", "debugger-blocked", "unchanged", "task-rounds",
-              "branch-check", "branch-unchanged", "unfinished"],
-    None: ["session", "findings", "report", "publish", "nothing", None, "a code added later"],
-}
 
-
-@pytest.mark.parametrize("code,klass", [(c, k) for k, cs in CLASSES.items() for c in cs])
-def test_classify(code, klass):
-    assert orchestrator.classify(code) == klass
-
-
-def test_a_finished_branch_that_could_not_be_pushed_is_the_humans():
-    assert orchestrator.classify("unfinished", unpushed="could not be pushed") is None
+def test_a_stops_class_is_its_row_in_stops():
+    assert pipeline.STOPS["plan-rounds"].klass == "plan"
+    assert pipeline.STOPS["task-rounds"].klass == "stuck"
+    assert pipeline.STOPS["session"].klass is None
 
 
 def test_the_table():
