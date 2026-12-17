@@ -51,6 +51,8 @@ Field detail: [`docs/muster/reference.md`](muster/reference.md#decisions). This 
 
 **Version.** Every `--json` output carries `"api": 3`. A surface that sees another number shows "update forge" and reads nothing. Version 2 renamed the run field `host` to `multiplexer`. Version 3 renamed the field that names the run, of a request and of a review, to `run_card`.
 
+**Chat.** A Full access run has the key `chat`: `null`, or `{"id": <the agent's session id>, "agent": <its kind>, "lines": bool, "interrupt": bool}` when its agent is in a terminal; a Sandboxed run has `null`. `lines` and `interrupt` say that the multiplexer is proven to take a message of many lines and a Stop for that agent. A new key needs no new API number; a surface that does not know it ignores it.
+
 **One engine.** `muster` is the engine. A surface reads `muster status --json` and runs `muster` for every later command. It shows nothing and no warning when `muster` is not set up: it is not a command, or `config.toml` is missing in `$MUSTER_HOME` (default `~/.muster`). When it is set up and its status command fails or prints no JSON, the surface keeps its last runs and shows the error.
 
 **Joins.** A request belongs to the run whose `card` equals the request's `run_card`, and a run joins a forge track by `(repo, branch)`.

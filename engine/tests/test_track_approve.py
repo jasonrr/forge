@@ -73,7 +73,7 @@ def test_a_codex_approval_with_a_terminal_can_be_answered(card, mux, monkeypatch
     assert ask["text"] == "Bash: touch x" and isinstance(ask["sha"], str) and ask["sha"]
     run = snap(card)
     assert run["approve"] == {"text": "Bash: touch x", "id": ask["sha"]} and run["reply"] is False
-    assert list(run)[-4:] == ["approve", "reply", "problems", "worktree_own"]
+    assert list(run)[-5:] == ["chat", "approve", "reply", "problems", "worktree_own"]
 
 
 def test_no_approval_no_key(card, mux, monkeypatch):

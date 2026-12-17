@@ -344,3 +344,22 @@ def test_a_reply_names_its_session(card, fake, monkeypatch, capsys):
 def test_many_lines_keeps_words_apart_at_a_tab_and_breaks_at_a_unicode_separator():
     assert track.many_lines("a\tb\x0bc\x0cd") == "a    b c d"
     assert track.many_lines("x\u2028y\u2029z") == "x\ny\nz"
+
+
+SID = "5f0c2a9e-0000-4000-8000-000000000001"
+
+
+def test_status_names_the_chat_of_a_terminal_session(card, fake, monkeypatch):
+    assert snap(card)["chat"] is None                                    # no session
+    waiting(monkeypatch, card, session=SID, address=ADDRESS, agent="claude")
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "claude")}))
+    monkeypatch.setattr(chat, "INTERRUPT", frozenset())
+    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": True, "interrupt": False}
+    monkeypatch.setattr(chat, "LINES", frozenset())
+    monkeypatch.setattr(chat, "INTERRUPT", frozenset({("herdr-core", "claude")}))
+    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": False, "interrupt": True}
+
+
+def test_status_names_no_chat_for_a_relay_session(card, fake, monkeypatch):
+    waiting(monkeypatch, card, session=SID, address={"multiplexer": "relay", "pane": "r1"}, agent="claude")
+    assert snap(card)["chat"] is None
