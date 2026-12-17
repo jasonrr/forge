@@ -1449,3 +1449,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A release carrier can be merged but not enrolled yet → include its existing run lock in final admission, not only the release record’s cards.
 - Requiring publication success before Stop or Archive → a network outage removes the operator’s exit; preserve cancellation and truthful interrupted-answer outcomes.
 - Parameterized walk arguments look like fixture names to the generic crash harness → register fixture-only entry points and keep the parameter variants as ordinary tests.
+- Incremental credential argument matchers missed more literal shell forms after three fix passes → stop at the operator gate instead of extending the matcher indefinitely.
+- Rebase on the relay-owner change exposed a native-hook unavailable-worktree archive failure → preserve the failing full-suite log as an integration blocker even when selected bridge tests pass.
