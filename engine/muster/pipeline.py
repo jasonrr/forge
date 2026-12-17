@@ -1098,7 +1098,8 @@ def turn_ended(run, state):
         elif not seen.get("stop") or seen["stop"] < max(seen.get("prompt", 0), seen.get("tool", 0), seen.get("beat", 0),
                                                   (rec.get("prompt") or {}).get("at") or 0):
             idle = rec.get("idle_since")
-            if idle is None or max(seen.get("tool", 0), seen.get("beat", 0), seen.get("prompt", 0)) > idle:
+            if idle is None or max(seen.get("tool", 0), seen.get("beat", 0), seen.get("prompt", 0),
+                                   (rec.get("prompt") or {}).get("at") or 0) > idle:
                 rec["idle_since"] = time.time()
                 moved = True
                 complete = False
@@ -2477,7 +2478,7 @@ def heard(run, state, choices):
     # asking["at"] can be older than this session (a fresh one keeps it): a dead session's Stop is not this one's
     since = max(asking["at"], (rec.get("prompt") or {}).get("at") or 0, seen.get("prompt", 0))
     if seen.get("stop", 0) < max(since, seen.get("tool", 0), seen.get("beat", 0)) and not os.path.lexists(answer):
-        if asking["idle_since"] is None or max(seen.get("tool", 0), seen.get("beat", 0), seen.get("prompt", 0)) > asking["idle_since"]:
+        if asking["idle_since"] is None or max(seen.get("tool", 0), seen.get("beat", 0), since) > asking["idle_since"]:
             asking["idle_since"] = time.time()
             save(card, state)
             return "wait", None

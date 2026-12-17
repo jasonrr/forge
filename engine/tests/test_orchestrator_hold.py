@@ -337,3 +337,14 @@ def test_the_orchestrators_hooks_carry_its_marker_and_its_session_end_runs_nothi
     monkeypatch.setattr(adhoc, "finish", lambda r: calls.append(r) or (None, "x"))
     ns = argparse.Namespace(card=auto["card"], event="session-end", orchestrator=True, url=None)
     assert adhoc.hook(ns) == 0 and not calls and not runs.pending(auto["card"])
+
+
+def test_new_unbound_orchestrator_prompt_restarts_readiness_clock(auto):
+    stopped(auto)
+    s = state(auto)
+    s['asking']['idle_since'] = time.time() - pipeline.IDLE_AFTER - 10
+    s['orchestrator']['prompt']['at'] = time.time()
+    auto['world'].agents[s['orchestrator']['pane']]['agent_status'] = 'idle'
+    steps.save(auto['card'], s)
+    assert heard(auto) == ('wait', None)
+    assert state(auto)['asking']['idle_since'] > s['asking']['idle_since']

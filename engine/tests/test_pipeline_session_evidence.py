@@ -104,3 +104,16 @@ def test_silent_without_identity_or_prompt_is_not_proven(tmp_path, monkeypatch):
 def test_silent_requires_heartbeat_after_latest_prompt(monkeypatch):
     monkeypatch.setattr(pipeline, 'session_seen', lambda run, rec: {'beat': 10, 'prompt': 20})
     assert not pipeline.silent('run', {'kind': 'pi', 'prompt': {'at': 1}})
+
+
+def test_new_unbound_prompt_restarts_old_readiness_clock(tmp_path, monkeypatch):
+    from muster import core, multiplexers
+    monkeypatch.setattr(runs, 'run_dir', lambda card: tmp_path)
+    monkeypatch.setattr(runs, 'owned', lambda card: False)
+    monkeypatch.setattr(pipeline, 'save', lambda *args: None)
+    monkeypatch.setattr(core, 'kind_of', lambda rec: 'claude')
+    monkeypatch.setattr(multiplexers, 'of', lambda rec: type('Mux', (), {
+        'agent': lambda self, pane: {'agent': 'claude', 'agent_status': 'idle'}})())
+    rec = {'pane': 'one', 'sha256': 'brief', 'prompt': {'at': 20}, 'idle_since': 10}
+    assert not pipeline.turn_ended({'card': 'run'}, {'sessions': [rec]})
+    assert rec['idle_since'] > 20
