@@ -288,6 +288,9 @@ def watch(card, emit, sleep=time.sleep, rounds=None, home=None):
     while rounds is None or done < rounds:
         done += 1
         sleep(1)
+        path = path or find(tail.kind, sid, home)
+        for e in tail.read(path) if path else []:  # before the gone check: keep the last lines of an ended session
+            out(e)
         session = session_of(card)
         if session is None or session.get("session") != sid:
             out(dict(GONE))
@@ -296,9 +299,6 @@ def watch(card, emit, sleep=time.sleep, rounds=None, home=None):
         if now and now != last:
             last = now
             out({"kind": "state", "state": now, "why": None})
-        path = path or find(tail.kind, sid, home)
-        for e in tail.read(path) if path else []:
-            out(e)
     return 0
 
 
