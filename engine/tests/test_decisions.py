@@ -1726,3 +1726,12 @@ def test_recover_rule_exception_before_intent_returns_request(world, monkeypatch
     decisions.recover(req)
     assert any(r["status"] == "open" for r in decisions.for_run_card("t_1", "build"))
     assert not world.merge_calls()
+
+
+def test_recovery_does_not_claim_it_made_an_external_merge_at_reviewed_head(world):
+    req = executing(world, "merge")
+    decisions.update(req["id"], answer={"action": "merge", "by": "rule"})
+    world.pr.update(state="MERGED", headRefOid=HEAD, mergeCommit={"oid": "c" * 40})
+    decisions.recover(decisions.load(req["id"]))
+    assert state(req["id"])[0] == "done" and world.merge_calls() == []
+    assert "Merged by itself" not in state(req["id"])[1]
