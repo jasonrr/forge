@@ -1461,3 +1461,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A hold can be confirmed during a GitHub or workspace read → guard the actual write under the existing run locks, including every request producer and late-enrollment lookup.
 - A saved release result can be ahead of its stored run state after a crash → replay its local state projection before the initial check, without finishing another pending journal or bypassing an existing confirmed hold.
 - Comparing argv positions in race probes → pagination can silently stop the injection; match the endpoint and assert the injected event happened.
+
+- Moving a request before its durable intent to preserve a mid-read hold → creates an orphan on crash; save the existing intent after the final hold check and before making the request visible.
