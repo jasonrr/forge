@@ -888,6 +888,9 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     if not match:
         raise core.LaunchError(f"{clone}: origin {origin} is not a GitHub repository")
     repo = match.group(1)
+    held = branch_holder(repo, branch) if branch else None  # a Sandboxed holder is named before the network is asked
+    if held and not track.is_ours(runs.load(held)):  # a Full access holder may be retired under the lock: that decides
+        raise held_error(repo, branch, held)
     if issue is not None:  # read before any card: a closed issue, a pull request or a failed gh refuses the launch
         found, comments = intake.issue_data(repo, issue)
         if bug is not None:  # the one start that is given the issue's text, once: caller-brief.md keeps it
@@ -984,9 +987,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                         raise core.LaunchError(f"{repo} {branch} already has run {held} (Full access): the release of its merged "
                                                f"pull request is not settled, or GitHub could not be asked; answer the Release "
                                                f"request, or use a new branch")
-                raise core.LaunchError(f"{repo} {branch} already has run {held} "
-                                       f"({'Full access' if track.is_ours(runs.load(held)) else states.standing(held) or 'no stored state'}); "
-                                       f"use a new branch, or `muster recover {held}`")
+                raise held_error(repo, branch, held)
             # ponytail: a launch killed between here and runs.create leaves runs/<card>/ holding only its launch.lock.
             # Nothing reads a run folder with no run.json (runs.flush, states.sweep, status, cleanup), and the retry
             # draws a new id. Remove such a folder by hand if one ever matters.
@@ -1062,6 +1063,11 @@ def take_drafts(run):
                 draft.unlink()
         except runs.ERRORS as error:
             runs.log(f"{run['card']} launch: {run[key]} stays in the clone: {' '.join(str(error).split())}")
+
+
+def held_error(repo, branch, held):
+    who = 'Full access' if track.is_ours(runs.load(held)) else states.standing(held) or 'no stored state'
+    return core.LaunchError(f"{repo} {branch} already has run {held} ({who}); use a new branch, or `muster recover {held}`")
 
 
 def branch_holder(repo, branch):

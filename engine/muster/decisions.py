@@ -1674,6 +1674,8 @@ def complete_skipped(req):
         adhoc.complete(runs.load(req["run_card"]), {"url": req["pr"], "state": "MERGED"})
     except (OSError, ValueError, core.CommandError, core.LaunchError) as caught:
         core.log("decisions", f"{req['id']}: merged, but the run was not completed: {caught}")
+        states.failed(req["run_card"], "complete after merge", caught,
+                      "the pull request is merged; look at the run, then archive it", tries=1)
 
 
 def fresh(req, why=None, waits=None):
@@ -1689,11 +1691,25 @@ def fresh_request(req, why=None, waits=None):
     fields = {k: req[k] for k in (  # only what it has: no `hints` on a pre-#58 card
         "run", "head", "base", "pr", "review", "summary", "feedback", "activation", "cycle", "proposal", "wait",
         "actions", "choices", "ask", "questions", "recommended", "advised_by", "hints", "release", "delivery_target") if k in req}
+    dropped = None
+    if "send-back" in fields.get("actions", []) and skipped_pipeline(req["run_card"]):  # no agent is left to take it
+        i = dropped = fields["actions"].index("send-back")
+        n = len(fields["actions"])
+        for key in ("actions", "hints"):
+            if len(fields.get(key, [])) == n:
+                fields[key] = fields[key][:i] + fields[key][i + 1:]
+        if fields.get("choices"):
+            fields["choices"] = [c[:i] + c[i + 1:] for c in fields["choices"]]
+        if fields.get("recommended") == "send-back":
+            fields["recommended"] = fields["actions"][0]
     by = (req.get("answer") or {}).get("by")
     rule = ({"state": "wait", "why": waits, **({"by": by} if by == "orchestrator" else {})} if waits else
             {"state": "ask", "why": why} if why else None)
     if fields.get("questions"):
         fields["questions"] = reruled(req, rule)
+        if dropped is not None:  # questions keeps its own copy of the options, in the order of choices
+            fields["questions"] = [{**q, "options": q["options"][:dropped] + q["options"][dropped + 1:]}
+                                   for q in fields["questions"]]
     if waits:
         fields.update(rule=rule, **({"created_at": req["created_at"]} if "created_at" in req else {}))
     return {"kind": "build", **fields}

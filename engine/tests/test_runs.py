@@ -581,6 +581,16 @@ def test_a_second_launch_on_the_same_branch_is_refused(board, clone, srt):
     assert [c for c in board["calls"] if c[:1] == ["herdr"]] == []
 
 
+def test_a_second_launch_says_the_run_exists_before_asking_the_network(board, clone, srt, monkeypatch):
+    launch(clone)
+
+    def offline(repo):
+        raise core.CommandError("network")
+    monkeypatch.setattr(adhoc.publish, "can_push", offline)
+    with pytest.raises(core.LaunchError, match="already has run"):
+        launch(clone)
+
+
 def test_a_new_id_is_drawn_again_while_a_run_or_an_intake_record_has_it(monkeypatch):
     drawn = iter(["0000aaaa", "0000bbbb", "0000cccc"])
     monkeypatch.setattr(runs.secrets, "token_hex", lambda n: next(drawn))
@@ -600,6 +610,8 @@ def test_the_branch_and_the_id_are_read_under_the_launch_lock(board, clone, srt,
     seen = []
 
     def held():
+        if not runs.runs_dir().exists():  # the first read comes before the folder is made
+            return False
         with open(runs.runs_dir() / "launch.lock", "w") as other:
             try:
                 fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -611,7 +623,8 @@ def test_the_branch_and_the_id_are_read_under_the_launch_lock(board, clone, srt,
     monkeypatch.setattr(adhoc, "branch_holder", lambda *a: seen.append(("branch_holder", held())) or real_holder(*a))
     monkeypatch.setattr(runs, "new_id", lambda: seen.append(("new_id", held())) or real_new())
     launch(clone)
-    assert seen == [("branch_holder", True), ("new_id", True)]
+    # the first read (before the network is asked) is outside the lock; the one that decides is under it
+    assert seen == [("branch_holder", False), ("branch_holder", True), ("new_id", True)]
 
 
 @pytest.mark.parametrize("branch", ["main", "feature/x", "fix/", "fix/X y"])
