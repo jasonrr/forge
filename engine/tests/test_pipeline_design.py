@@ -332,8 +332,8 @@ def test_an_ignored_plan_and_design_are_not_committed_or_linked(env, tmp_path, m
 
 
 def test_a_plan_launch_without_its_design_or_with_a_bad_name(env, tmp_path):
-    launched = launch_plan(env, "fix/z", plan_with_design(env, tmp_path, header="missing.md"))
-    assert launched["plan"] == "docs/plans/plan.md" and "design" not in launched
+    with pytest.raises(core.LaunchError, match="no design file"):
+        launch_plan(env, "fix/z", plan_with_design(env, tmp_path, header="missing.md"))
     made = len(env["board"]["made"])
     with pytest.raises(core.LaunchError, match="the plan's file name must be plain and end in .md"):
         launch_plan(env, "fix/v", plan_with_design(env, tmp_path, name="my plan.md"))
@@ -989,3 +989,9 @@ def test_recheck_backup_never_writes_through_a_scratch_link(dz, tmp_path, link):
     assert outside.read_bytes() == b"keep me"
     assert backup.samefile(outside)
     assert state(dz)["step"] == "plan" and not state(dz)["plan_recheck"]
+
+
+def test_plan_named_missing_design_is_refused(env, tmp_path):
+    plan = plan_with_design(env, tmp_path, header="missing.md")
+    with pytest.raises(core.LaunchError, match="design"):
+        launch_plan(env, "fix/y", plan)

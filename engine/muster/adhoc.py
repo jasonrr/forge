@@ -860,7 +860,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         tasks = pipeline.parse(plan_text)  # a refused plan creates nothing
         named = pipeline.design_of(plan_text)
         if named:
-            design_name, design_text = read_design(source_clone, f"docs/decisions/{named}", optional=True)
+            design_name, design_text = read_design(source_clone, f"docs/decisions/{named}")
         role, verify, model = "coder", tasks[0]["verify"], tasks[0]["model"]
     elif design:
         design_name, design_text = read_design(source_clone, design)
@@ -1094,14 +1094,14 @@ def branch_holder(repo, branch):
     return None
 
 
-def read_design(clone, design, optional=False):
+def read_design(clone, design):
     """(file name, text) of a design file, or LaunchError: checked before the run's id."""
     from . import pipeline  # lazy: pipeline imports adhoc at the top of the module
 
     source = clone / Path(design).expanduser()
     if not DESIGN_NAME.fullmatch(source.name):
         raise core.LaunchError("the design's file name must be plain and end in .md")
-    text = pipeline.document_text(source, "design", clone, optional=optional)
+    text = pipeline.document_text(source, "design", clone)
     if text is None:
         return None, None
     if not text.strip():
