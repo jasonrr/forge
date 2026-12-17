@@ -272,7 +272,9 @@ function childLifecycle(
         subscribe();
       }
       const restored = e.reason === "reload" || e.reason === "resume"
-        || (e.reason === "startup" && (ctx?.sessionManager?.getEntryCount?.() ?? 0) > 0);
+        || (e.reason === "startup" && ctx?.sessionManager?.getEntries?.().some(
+          (entry: any) => ["message", "compaction", "branch_summary"].includes(entry.type),
+        ) === true);
       if (current(ctx, restored)) reconcile();
     },
     resume(ctx: any) {

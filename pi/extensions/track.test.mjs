@@ -591,3 +591,23 @@ test('pi: error, malformed status and timeout hold Stop with a single uncertaint
     assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity', 'Stop'])
   } finally { s.restore() }
 })
+
+test('pi: startup metadata does not make a fresh session uncertain', async () => {
+  const native = provider()
+  const s = setup({ omp: false, api: native })
+  const startup = async (id, entries) => {
+    const c = ctx({ sessionManager: { getSessionId: () => id, getEntryCount: () => entries.length, getEntries: () => entries } })
+    await s.handlers.session_start({ reason: 'startup' }, c)
+    await s.handlers.agent_settled({}, c)
+    await flush()
+  }
+  try {
+    const metadata = [{ type: 'model_change' }, { type: 'thinking_level_change' }]
+    await startup('fresh', metadata)
+    assert.deepEqual(s.sent.map(([name]) => name), ['Stop'])
+    await startup('historical', [...metadata, { type: 'message', message: { role: 'user' } }])
+    assert.deepEqual(s.sent.map(([name]) => name), ['Stop', 'SubagentActivity'])
+    await startup('compacted', [...metadata, { type: 'compaction' }])
+    assert.deepEqual(s.sent.map(([name]) => name), ['Stop', 'SubagentActivity', 'SubagentActivity'])
+  } finally { s.restore() }
+})
