@@ -170,7 +170,7 @@ def concluding(br):
 
 
 def test_conclude_dies_between_the_run_card_and_the_step(concluding, monkeypatch):
-    die_once(monkeypatch, pipeline, "save", lambda card, st: st["step"] == "finished")
+    die_once(monkeypatch, pipeline, "save", lambda card, st: st["step"] is None)
     crash(pipeline.advance, runs.load(concluding["card"]))
     held(concluding)
 
@@ -201,7 +201,7 @@ def handed_to_human(yb):
 
 
 def test_build_finish_dies_between_the_run_card_and_the_step(left_to_coordinator, monkeypatch):
-    die_once(monkeypatch, pipeline, "save", lambda card, st: st["step"] == "finished")
+    die_once(monkeypatch, pipeline, "save", lambda card, st: st["step"] is None)
     crash(pipeline.advance, runs.load(left_to_coordinator["card"]))
     held(left_to_coordinator)
 

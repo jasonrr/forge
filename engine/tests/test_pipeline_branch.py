@@ -192,7 +192,7 @@ def test_clean_reviews_hand_the_pull_request_back_through_a_standby_coder(br):
     passing(br)
     settle(br)
     s, r = state(br), run(br)
-    assert br["ready"] == 1 and br["completed"] == [PR] and s["step"] == "finished"
+    assert br["ready"] == 1 and br["completed"] == [PR] and s["step"] is None
     assert states.stored(br["card"])["name"] == "finished" and states.blocked(br["card"]) is None
     assert s["sessions"] == [standby] and standby["pane"] not in closed(br) and r["launch"]["pane"] == standby["pane"]
     advance(br)
@@ -318,7 +318,7 @@ def test_a_skipped_task_reviews_the_branch_then_blocks_with_the_draft(br):
     advance(br)
     assert states.blocked(br["card"]) == {"kind": "needs_input", "text": (
         f"The pipeline finished with task 1 skipped, so the pull request stays a draft: {PR}")}
-    assert state(br)["step"] == "finished" and br["ready"] == 0 and br["completed"] == []
+    assert state(br)["step"] is None and br["ready"] == 0 and br["completed"] == []
 
 
 def test_all_tasks_skipped_skips_the_branch_review(br):
@@ -332,7 +332,7 @@ def test_all_tasks_skipped_skips_the_branch_review(br):
     assert states.blocked(br["card"])["text"] == (
         "The pipeline finished with tasks 1, 2 skipped, so the pull request stays a draft: none was opened. "
         f"The plan is saved in {runs.run_dir(br['card']) / 'plan.md'}.")
-    assert state(br)["step"] == "finished" and br["ready"] == 0
+    assert state(br)["step"] is None and br["ready"] == 0
 
 
 def test_a_wrong_pull_request_stops_and_retry_reads_it_again_with_the_standby_session(br):
@@ -347,7 +347,7 @@ def test_a_wrong_pull_request_stops_and_retry_reads_it_again_with_the_standby_se
     assert [r["pane"] for r in state(br)["sessions"]] == [standby["pane"]] and state(br)["request"] is None
     passing(br)
     settle(br)
-    assert br["completed"] == [PR] and state(br)["step"] == "finished" and br["ready"] == 2
+    assert br["completed"] == [PR] and state(br)["step"] is None and br["ready"] == 2
 
 
 def test_skip_in_the_branch_fix_discards_and_blocks(br):
@@ -359,7 +359,7 @@ def test_skip_in_the_branch_fix_discards_and_blocks(br):
     advance(br)
     advance(br)
     s = state(br)
-    assert br["calls"].count("discard") == 1 and s["branch_skipped"] and s["step"] == "finished"
+    assert br["calls"].count("discard") == 1 and s["branch_skipped"] and s["step"] is None
     assert states.blocked(br["card"])["text"].startswith("The pipeline finished with the branch review skipped")
 
 
@@ -495,7 +495,7 @@ def finished(p):
     to_conclude(p)
     passing(p)
     settle(p)
-    assert state(p)["step"] == "finished"
+    assert state(p)["step"] is None
 
 
 @pytest.mark.parametrize("named", [design_run, run_keys])
@@ -570,7 +570,7 @@ def test_a_removal_that_was_not_pushed_is_pushed_by_the_next_try(br, monkeypatch
     passing(br)
     settle(br)
     assert len(br["commits"]) == before + 1  # the fake records each call that would push
-    assert br["ready"] == 1 and state(br)["step"] == "finished"
+    assert br["ready"] == 1 and state(br)["step"] is None
 
 
 def test_skip_after_a_refused_record_push_blocks_with_that_reason(br, monkeypatch):
@@ -590,7 +590,7 @@ def test_skip_after_a_refused_record_push_blocks_with_that_reason(br, monkeypatc
     answer(br, "Skip")
     advance(br)
     s = state(br)
-    assert s["step"] == "finished" and not s["branch_skipped"] and s["request"] is None
+    assert s["step"] is None and not s["branch_skipped"] and s["request"] is None
     assert br["ready"] == 0 and br["completed"] == [] and "discard" not in br["calls"]
     assert states.blocked(br["card"])["kind"] == "needs_input"
     assert states.blocked(br["card"])["text"].startswith("The run ended at its last step, which did not finish")
@@ -614,7 +614,7 @@ def test_skip_after_an_unreviewed_edit_blocks_with_that_reason(br, monkeypatch):
     answer(br, "Skip")
     advance(br)
     s = state(br)
-    assert s["step"] == "finished" and not s["branch_skipped"] and pipeline.skipped(s) == "the last step"
+    assert s["step"] is None and not s["branch_skipped"] and pipeline.skipped(s) == "the last step"
     assert br["ready"] == 0 and br["completed"] == [] and "discard" not in br["calls"]
     assert states.blocked(br["card"])["text"] == (
         f"The run ended at its last step, which did not finish ({state_why}). The pull request is a draft: {PR}")
@@ -626,7 +626,7 @@ def test_conclude_waits_for_github(br):
     to_conclude(br)
     passing(br)
     settle(br)
-    assert state(br)["step"] == "finished" and requests(br) == [] and br["verify_calls"] == 3
+    assert state(br)["step"] is None and requests(br) == [] and br["verify_calls"] == 3
 
 
 def test_a_gh_failure_after_the_push_is_not_a_refused_push(br, monkeypatch):
@@ -652,7 +652,7 @@ def test_a_read_back_that_can_change_does_not_stop_the_run(br):
     assert requests(br) == [] and states.record(br["card"])["tries"]["gh read back"]["n"] == 1
     passing(br)
     advance(br)
-    assert state(br)["step"] == "finished" and not states.record(br["card"]).get("tries")
+    assert state(br)["step"] is None and not states.record(br["card"]).get("tries")
 
 
 def test_a_read_back_that_stays_late_asks_after_the_tries(br):
@@ -765,7 +765,7 @@ def test_a_run_cut_after_the_skip_still_ends_with_the_pull_request_as_it_is(br, 
     steps.save(br["card"], s)
     advance(br)
     text = states.blocked(br["card"])["text"]
-    assert state(br)["step"] == "finished" and states.name_of(br["card"]) == "finished-skipped"
+    assert state(br)["step"] is None and states.name_of(br["card"]) == "finished-skipped"
     assert "is ready" in text and "stays a draft" not in text
 
 
@@ -786,7 +786,7 @@ def test_skip_at_conclude_says_what_the_pull_request_is(br, monkeypatch, draft, 
     assert state(br)["code"] == "pr-wrong"  # it reached the stop
     answer(br, "Skip")
     advance(br)
-    assert state(br)["step"] == "finished" and states.name_of(br["card"]) == "finished-skipped"
+    assert state(br)["step"] is None and states.name_of(br["card"]) == "finished-skipped"
     text = states.blocked(br["card"])["text"]
     assert says in text and "stays a draft" not in text and "skipped" not in text
 
@@ -828,7 +828,7 @@ def test_record_can_be_repeated_after_its_own_write(br, monkeypatch):
     design.write_text(pipeline.with_deviations("# D\n", pipeline.deviations(state(br))))  # a first try wrote it
     passing(br)
     settle(br)
-    assert requests(br) == [] and br["staged"] and state(br)["step"] == "finished"
+    assert requests(br) == [] and br["staged"] and state(br)["step"] is None
 
 
 def headed(p):
@@ -865,7 +865,7 @@ def test_a_p2_a_fix_round_a_lens_not_run_or_a_skip_is_never_clean(br, drive):
     drive(br)
     headed(br)
     settle(br)
-    assert state(br)["step"] == "finished" and state(br)["verdict"]["clean"] is False
+    assert state(br)["step"] is None and state(br)["verdict"]["clean"] is False
 
 
 def test_a_skip_is_never_clean(br):
@@ -892,7 +892,7 @@ def test_a_commit_after_a_clean_branch_review_is_never_clean(br, since):
     reviewed(br, (), ())
     headed(br)
     settle(br)
-    assert state(br)["step"] == "finished" and state(br)["verdict"] == {"head": "a" * 40, "clean": False}
+    assert state(br)["step"] is None and state(br)["verdict"] == {"head": "a" * 40, "clean": False}
 
 
 def records_commit(br, monkeypatch, design_at_head, plan_at_head=None):
@@ -1021,7 +1021,7 @@ def test_a_run_with_findings_put_in_an_issue_at_a_round_limit_is_never_clean(br)
     reviewed(br, (), ())
     headed(br)
     settle(br)
-    assert state(br)["step"] == "finished" and state(br)["verdict"]["clean"] is False
+    assert state(br)["step"] is None and state(br)["verdict"]["clean"] is False
 
 
 def test_branch_reviewers_get_the_p2_notes_of_the_task_reviews_and_not_the_p3_notes(br):

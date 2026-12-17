@@ -217,7 +217,7 @@ def end(run, state, landed=False):
     run. cleanup removes what remove could not."""
     asks = [[r["id"], list(decisions.PENDING), "stale", {"outcome": GONE}]
             for r in decisions.for_run_card(run["card"], "question") if r["status"] in decisions.PENDING]
-    pipeline.answered(run, state, "gone", {"end": asks, "status": "archived", "patch": {"step": "finished"}},
+    pipeline.answered(run, state, "gone", {"end": asks, "status": "archived", "patch": {"step": None}},
                       ["close_sessions", "end_request", "set_blocked"])
     remove(run, None if landed else state)
 

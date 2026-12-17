@@ -115,7 +115,7 @@ def test_leave_it_ends_the_run_as_a_debugger_run_does(bug):
     asked(p)
     answer(p, "Leave it")
     advance(p)
-    assert states.stored(p["card"])["name"] == "dismissed" and state(p)["step"] == "left" and p["commits"] == []
+    assert states.stored(p["card"])["name"] == "dismissed" and state(p)["step"] is None and p["commits"] == []
     before = state(p)
     advance(p)
     assert state(p) == before
@@ -128,7 +128,7 @@ def test_a_typed_refusal_leaves_it_and_builds_nothing(bug, typed):
     asked(p)
     answer(p, typed)
     advance(p)
-    assert state(p)["step"] == "left" and run(p)["role"] == "debugger" and p["commits"] == []
+    assert state(p)["step"] is None and run(p)["role"] == "debugger" and p["commits"] == []
 
 
 @pytest.mark.parametrize("typed", ["Fix it.", "fix it!", "Fix"])
@@ -186,7 +186,7 @@ def test_a_request_answered_after_a_crash_cut_its_save_is_adopted_not_asked_agai
     answer(p, "Leave it")
     advance(p)
     assert [r["status"] for r in requests(p)] == ["done"]
-    assert state(p)["step"] == "left" and states.stored(p["card"])["name"] == "dismissed"
+    assert state(p)["step"] is None and states.stored(p["card"])["name"] == "dismissed"
 
 
 def test_a_bug_is_refused_before_any_card(env):
@@ -386,13 +386,13 @@ def test_roll_back_starts_the_revert_and_ends_the_run_as_leave_it_does(deployed)
     rid = answer(p, "Roll back")
     advance(p)
     assert p["released"] == [("roll_back", p["deploy"])]
-    assert state(p)["step"] == "left" and states.stored(p["card"])["name"] == "dismissed" and p["commits"] == []
+    assert state(p)["step"] is None and states.stored(p["card"])["name"] == "dismissed" and p["commits"] == []
     assert pipeline.decisions.load(rid)["outcome"] == "Rolling back"
     advance(p)
     assert p["released"] == [("roll_back", p["deploy"])]
 
 
-@pytest.mark.parametrize("said, how, step", [("Fix it", "fixing", "plan"), ("Leave it", "left", "left")])
+@pytest.mark.parametrize("said, how, step", [("Fix it", "fixing", "plan"), ("Leave it", "left", None)])
 def test_fix_it_and_leave_it_tell_the_release(deployed, said, how, step):
     p = deployed
     asked(p)
@@ -401,7 +401,7 @@ def test_fix_it_and_leave_it_tell_the_release(deployed, said, how, step):
     assert p["released"] == [("ended", p["deploy"], how)] and state(p)["step"] == step
 
 
-@pytest.mark.parametrize("said, step", [("Roll back", "left"), ("Leave it", "left"), ("Fix it", "plan")])
+@pytest.mark.parametrize("said, step", [("Roll back", None), ("Leave it", None), ("Fix it", "plan")])
 def test_a_busy_release_pass_replays_the_choice_on_the_next_flush(deployed, monkeypatch, said, step):
     p = deployed
     asked(p)
@@ -484,4 +484,4 @@ def test_the_steps_record_keeps_the_choice_of_the_answer(bug):
     asked(bug)
     answer(bug, "Leave it")
     advance(bug)
-    assert state(bug)["choice"] == "leave" and state(bug)["step"] == "left"
+    assert state(bug)["choice"] == "leave" and state(bug)["step"] is None

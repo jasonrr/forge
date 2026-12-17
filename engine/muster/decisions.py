@@ -308,7 +308,9 @@ def skipped_pipeline(run_card):
         state = pipeline.load(run_card)
     except (OSError, ValueError, KeyError):
         return None
-    return (pipeline.skipped(state) or None) if state.get("step") == "finished" else None
+    if (states.stored(run_card) or {}).get("name") in ("recorded", "dismissed"):
+        return None
+    return (pipeline.skipped(state) or None) if state.get("step") is None else None
 
 
 def last_step_only(run_card):
@@ -1278,12 +1280,12 @@ def settled(req, froms, end, fields, to, when, args=None, names=(), wait=SETTLE_
 
 
 def piped(card):
-    """True while the run's pipeline is at its build step: pipeline.build_finish makes the run's move out of merging, so a
+    """True while the run's pipeline is at its deciding-merge step: pipeline.build_finish makes the run's move out of merging, so a
     merge's request ends with no move of its own."""
     from . import pipeline  # pipeline imports decisions
 
     try:
-        return pipeline.exists(card) and pipeline.load(card).get("step") == "build"
+        return pipeline.exists(card) and pipeline.load(card).get("step") == "deciding-merge"
     except (OSError, ValueError, KeyError):
         return False
 
@@ -1484,13 +1486,13 @@ def not_merged(req, why):
 
 def handing(req):
     """True when a merge that did not happen goes back to the human as a fresh card: its run stands stored at merging
-    and the pipeline's build step does not own the move."""
+    and the pipeline's deciding-merge step does not own the move."""
     return (req.get("intent") or {}).get("action") == "merge" and merging(req["run_card"]) == ("merging",) and (
         states.stored(req["run_card"]) or {}).get("name") == "merging"
 
 
 def merging(card):
-    """The stored states a merge's end moves from: none while the pipeline's build step owns its moves (piped)."""
+    """The stored states a merge's end moves from: none while the pipeline's deciding-merge step owns its moves (piped)."""
     return () if piped(card) else ("merging",)
 
 

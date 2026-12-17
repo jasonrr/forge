@@ -322,7 +322,7 @@ def test_deciding_merge_to_stopped(br, monkeypatch):
 
     with launcher.launch_lock(runs.run_dir(br["card"])):
         states.write_state(br["card"], name="deciding-merge")
-        pipeline.save(br["card"], {**state(br), "step": "build", "pr": PR})
+        pipeline.save(br["card"], {**state(br), "step": "deciding-merge", "pr": PR})
     draft_pr(br, monkeypatch)
     stop_walk(br, "deciding-merge")
 
@@ -396,7 +396,7 @@ def test_working_to_deciding_merge(yb):
     assert state_of(yb["card"]) == "working"
     yb["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None, None))
     settle(yb)
-    assert state_of(yb["card"]) == "deciding-merge" and state(yb)["step"] == "build"
+    assert state_of(yb["card"]) == "deciding-merge" and state(yb)["step"] == "deciding-merge"
 
 
 @walks("deciding-merge", "finished")
@@ -414,7 +414,7 @@ def test_asking_to_dismissed(bug):
     assert state_of(bug["card"]) == "asking"
     answer(bug, "Leave it")
     advance(bug)
-    assert state_of(bug["card"]) == "dismissed" and state(bug)["step"] == "left"
+    assert state_of(bug["card"]) == "dismissed" and state(bug)["step"] is None
     assert states.blocked(bug["card"]) is None
 
 

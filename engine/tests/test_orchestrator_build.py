@@ -82,7 +82,7 @@ def asked(p):
 
 def test_build_waits_for_the_orchestrator(yb):
     concluded(yb)
-    assert state(yb)["step"] == "build" and yb["completed"] == []
+    assert state(yb)["step"] == "deciding-merge" and yb["completed"] == []
     assert states.standing(yb["card"]) == "active"
     advance(yb)
     assert orch(yb)["role"] == "orchestrator"
@@ -99,7 +99,7 @@ def test_merge(yb, monkeypatch):
     advance(yb)
     [req] = builds(yb)
     assert req["answer"] == {"action": "merge", "by": "orchestrator"} and yb["executed"] == [req["id"]]
-    assert state(yb)["step"] == "finished" and yb["completed"] == [PR]
+    assert state(yb)["step"] is None and yb["completed"] == [PR]
     assert pane in closed(yb)
     [comment] = orchestrator_comments(yb)
     assert "merge" in comment
@@ -125,10 +125,10 @@ def test_checks_still_running_wait_then_merge(yb, monkeypatch):
     monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("wait", "its checks pass"))
     executes(yb, monkeypatch, "merged")
     advance(yb)
-    assert state(yb)["step"] == "build" and state(yb)["merging"] and builds(yb) == []
+    assert state(yb)["step"] == "deciding-merge" and state(yb)["merging"] and builds(yb) == []
     monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("merge", None))
     advance(yb)
-    assert len(builds(yb)) == 1 and state(yb)["step"] == "finished"
+    assert len(builds(yb)) == 1 and state(yb)["step"] is None
 
 
 def test_checks_that_never_settle_leave_it_to_the_human(yb, monkeypatch):
@@ -138,7 +138,7 @@ def test_checks_that_never_settle_leave_it_to_the_human(yb, monkeypatch):
     advance(yb)
     monkeypatch.setattr(release, "WAIT_MAX", -1)
     advance(yb)
-    assert builds(yb) == [] and state(yb)["step"] == "finished" and yb["completed"] == [PR]
+    assert builds(yb) == [] and state(yb)["step"] is None and yb["completed"] == [PR]
     assert yb["waits"][-1]["key"] == f"{yb['card']}:pipeline:build"
     assert "its checks did not settle within" in yb["waits"][-1]["detail"]
 
@@ -151,7 +151,7 @@ def test_send_back_once(yb, monkeypatch):
     [req] = builds(yb)
     assert req["answer"] == {"action": "send-back", "by": "orchestrator"} and req["feedback"] == "rename x"
     assert state(yb)["sent_back"] is True
-    assert state(yb)["step"] == "finished" and yb["completed"] == [PR]
+    assert state(yb)["step"] is None and yb["completed"] == [PR]
 
 
 def cut_send_back(p, monkeypatch, owner, name, fake=dies):
@@ -168,7 +168,7 @@ def sent_once(p):
     """One request, its feedback sent, and the run finished with that outcome."""
     [req] = builds(p)
     assert req["status"] == "done" and req["feedback"] == "rename x"
-    assert state(p)["sent_back"] is True and state(p)["step"] == "finished"
+    assert state(p)["sent_back"] is True and state(p)["step"] is None
     assert logged(p)[-1]["choice"] == "send-back" and logged(p)[-1]["applied"] is True
     assert p["waits"] == []  # the human is not asked
     return req
@@ -235,7 +235,7 @@ def test_a_send_back_still_under_way_saves_no_outcome_and_is_read_again(yb, monk
     with monkeypatch.context() as m:
         m.setattr(decisions, "recover", lambda req: None)  # the lock is busy for it too
         advance(yb)
-    assert state(yb)["step"] == "build" and not state(yb).get("build_outcome") and not state(yb).get("sent_back")
+    assert state(yb)["step"] == "deciding-merge" and not state(yb).get("build_outcome") and not state(yb).get("sent_back")
     assert yb["waits"] == [] and logged(yb) == []
     recovers(monkeypatch, [])
     advance(yb)
@@ -246,7 +246,7 @@ def test_a_send_back_another_live_process_has_is_left_to_it(yb, monkeypatch):
     leaves_executing(yb, monkeypatch, boot=f"cli:{os.getppid()}")
     recovers(monkeypatch, seen := [])
     advance(yb)
-    assert seen == [] and state(yb)["step"] == "build" and yb["waits"] == []
+    assert seen == [] and state(yb)["step"] == "deciding-merge" and yb["waits"] == []
     [req] = builds(yb)
     decisions.transition(req["id"], ("executing",), "done", **decisions.ended_as("delivered"))
     advance(yb)
@@ -281,7 +281,7 @@ def test_a_send_back_whose_feedback_did_not_arrive_says_why(yb, monkeypatch):
     asked(yb)
     answers(yb, 1, choice="send-back", note="rename x", reason="a name")
     advance(yb)
-    assert state(yb)["step"] == "finished" and logged(yb)[-1]["applied"] is False
+    assert state(yb)["step"] is None and logged(yb)[-1]["applied"] is False
     assert "its send-back did not go through: Delivery could not be confirmed" in yb["waits"][-1]["detail"]
 
 
@@ -313,7 +313,7 @@ def test_ask_hands_it_to_the_human(yb):
     asked(yb)
     answers(yb, 1, choice="ask", reason="needs a person")
     advance(yb)
-    assert builds(yb) == [] and state(yb)["step"] == "finished" and yb["completed"] == [PR]
+    assert builds(yb) == [] and state(yb)["step"] is None and yb["completed"] == [PR]
     [wait] = yb["waits"]
     assert wait["detail"].startswith("The run's orchestrator did not answer this: it handed this to you, saying: "
                                      "needs a person")
@@ -323,14 +323,14 @@ def test_nothing_leaves_it_to_the_coordinator(yb):
     asked(yb)
     answers(yb, 1, choice="nothing", reason="fine as it is")
     advance(yb)
-    assert builds(yb) == [] and yb["waits"] == [] and state(yb)["step"] == "finished"
+    assert builds(yb) == [] and yb["waits"] == [] and state(yb)["step"] is None
     assert logged(yb)[-1]["choice"] == "nothing" and logged(yb)[-1]["applied"] is True
 
 
 def test_not_clean_at_yolo_finishes_as_before(yb, monkeypatch):
     monkeypatch.setattr(pipeline, "reviewed_only", lambda run, state, head: False)
     concluded(yb)
-    assert state(yb)["step"] == "finished" and yb["completed"] == [PR]
+    assert state(yb)["step"] is None and yb["completed"] == [PR]
     assert state(yb).get("orchestrator") is None
     assert not (runs.run_dir(yb["card"]) / "orchestrator" / "question-1.md").exists()
 
@@ -352,7 +352,7 @@ def test_auto_closes_the_orchestrator_before_the_run_finishes(br, monkeypatch):
     (runs.run_dir(br["card"]) / pipeline.ORCHESTRATOR_LOG).write_text(json.dumps(
         {"n": 1, "question": "Pipeline", "class": "stuck", "choice": "Retry", "reason": "r", "handed_up": None}) + "\n")
     concluded(br)
-    assert state(br)["step"] == "finished" and pane in closed(br)
+    assert state(br)["step"] is None and pane in closed(br)
     assert len(orchestrator_comments(br)) == 1
     assert order.index("orchestrator") < order.index("complete")
 
@@ -371,7 +371,7 @@ def test_skip_with_the_record_not_published_closes_the_orchestrator(br, monkeypa
         {"n": 1, "question": "Pipeline", "class": "stuck", "choice": "Retry", "reason": "r", "handed_up": None}) + "\n")
     answer(br, "Skip")
     advance(br)
-    assert state(br)["step"] == "finished"
+    assert state(br)["step"] is None
     assert pane in closed(br) and state(br)["orchestrator"] is None
     assert len(orchestrator_comments(br)) == 1
 
@@ -382,13 +382,13 @@ def test_through_runs_flush_at_yolo(yb):
     agents(yb, "idle")
     stop_sessions(yb["card"])
     runs.flush()
-    assert state(yb)["step"] == "build" and runs.load(yb["card"]).get("closed") is not True
+    assert state(yb)["step"] == "deciding-merge" and runs.load(yb["card"]).get("closed") is not True
     runs.flush()
     assert (runs.run_dir(yb["card"]) / "orchestrator" / "question-1.md").is_file()
     pane = orch(yb)["pane"]
     answers(yb, 1, choice="nothing")
     runs.flush()
-    assert state(yb)["step"] == "finished" and states.blocked(yb["card"]) is None
+    assert state(yb)["step"] is None and states.blocked(yb["card"]) is None
     assert pane in closed(yb) and len(orchestrator_comments(yb)) == 1
 
 
@@ -411,10 +411,10 @@ def test_a_failed_complete_never_asks_the_build_question_again(yb, monkeypatch, 
     answers(yb, 1, choice=choice, **fields)
     completes_once_failing(yb, monkeypatch)
     advance(yb)
-    assert state(yb)["step"] == "build" and runs.load(yb["card"])["state"]["next"]["error"] == "set_blocked: busy"
+    assert state(yb)["step"] == "deciding-merge" and runs.load(yb["card"])["state"]["next"]["error"] == "set_blocked: busy"
     advance(yb)
     assert state(yb).get("asked") == 1 and not (runs.run_dir(yb["card"]) / "orchestrator" / "question-2.md").exists()
-    assert builds(yb) == [] and state(yb)["step"] == "finished" and yb["completed"] == [PR]
+    assert builds(yb) == [] and state(yb)["step"] is None and yb["completed"] == [PR]
     assert len(yb["waits"]) == (choice == "ask")
 
 
@@ -430,10 +430,10 @@ def test_a_stop_after_complete_still_opens_the_wait_card(yb, monkeypatch):
         return real(*a, **kw)
     monkeypatch.setattr(pipeline.events, "open_wait", open_wait)
     advance(yb)  # the move to finished fails at its wait, after the block is cleared
-    assert state(yb)["step"] == "build" and runs.load(yb["card"])["state"]["next"]["done"] == ["set_blocked", "close_wait",
+    assert state(yb)["step"] == "deciding-merge" and runs.load(yb["card"])["state"]["next"]["done"] == ["set_blocked", "close_wait",
                                                                                                 "touch"]
     advance(yb)
-    assert state(yb)["step"] == "finished" and len(yb["waits"]) == 1
+    assert state(yb)["step"] is None and len(yb["waits"]) == 1
     assert yb["waits"][0]["detail"].startswith("The run's orchestrator did not answer this")
 
 
@@ -454,7 +454,7 @@ def test_a_replay_after_the_merge_looks_for_the_request_before_the_merge_rule(yb
         advance(yb)
     monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("wait", "GitHub reads UNKNOWN"))
     advance(yb)
-    assert len(builds(yb)) == 1 and state(yb)["step"] == "finished" and yb["completed"] == [PR]
+    assert len(builds(yb)) == 1 and state(yb)["step"] is None and yb["completed"] == [PR]
     assert yb["waits"] == [] and state(yb).get("merging") is None
 
 
@@ -475,7 +475,7 @@ def test_a_death_after_the_merge_records_it_merged_as_github_reads_it(yb, monkey
         advance(yb)
     advance(yb)
     [req] = builds(yb)  # recovered as GitHub reads it before the move to merged: stored and read agree
-    assert req["status"] == "done" and req["outcome"].startswith("✅ Merged") and state(yb)["step"] == "finished"
+    assert req["status"] == "done" and req["outcome"].startswith("✅ Merged") and state(yb)["step"] is None
     assert state(yb)["build_outcome"]["merged"] is True and logged(yb)[-1]["applied"] is True
     assert runs.load(yb["card"])["state"]["name"] == "merged"
 
@@ -490,10 +490,10 @@ def test_a_merge_github_cannot_read_back_waits_then_is_recorded_once_confirmed(y
         yb["github"] = core.CommandError("gh: timeout")
     monkeypatch.setattr(decisions, "execute", execute)
     advance(yb)
-    assert state(yb)["step"] == "build" and "build_outcome" not in state(yb)
+    assert state(yb)["step"] == "deciding-merge" and "build_outcome" not in state(yb)
     yb["github"] = "MERGED"
     advance(yb)
-    assert len(builds(yb)) == 1 and state(yb)["step"] == "finished"
+    assert len(builds(yb)) == 1 and state(yb)["step"] is None
     assert state(yb)["build_outcome"]["merged"] is True and logged(yb)[-1]["applied"] is True
 
 
@@ -502,10 +502,10 @@ def test_a_merge_by_hand_during_the_wait_is_recorded_merged(yb, monkeypatch):
     answers(yb, 1, choice="merge", reason="small and tested")
     monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("wait", "GitHub reads UNKNOWN"))
     advance(yb)
-    assert state(yb)["step"] == "build"
+    assert state(yb)["step"] == "deciding-merge"
     yb["github"] = "MERGED"  # a person merged it by hand
     advance(yb)
-    assert builds(yb) == [] and state(yb)["step"] == "finished" and yb["waits"] == []
+    assert builds(yb) == [] and state(yb)["step"] is None and yb["waits"] == []
     assert state(yb)["build_outcome"]["merged"] is True
 
 

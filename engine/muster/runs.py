@@ -50,21 +50,42 @@ def ended(run_card, standing):
     """Whether the run's work ended, from states.standing: it reads ended, or blocked with its pipeline stopped or
     finished with skipped work (states.py: stopped, finished-skipped)."""
     if standing == "blocked":
+        from . import states
+
         try:
-            return step(load(run_card)) in ("stopped", "finished")
+            return (states.stored(run_card) or {}).get("name") in ("stopped", "finished-skipped")
         except (OSError, ValueError):
             return False
     return standing == "ended"
 
 
-def step(run):
-    """The step of a run's steps record; None when it has none, or one that is no record."""
-    state = run.get("pipeline_state")
-    return state.get("step") if isinstance(state, dict) else None
-
-
 def load(card):
     return json.loads((run_dir(card) / "run.json").read_text())
+
+
+OLD_STEPS = {"build": "deciding-merge", "finished": None, "left": None}
+
+
+def _step_records(run):
+    """The saved pipeline record and the step patch of any pending move."""
+    state = run.get("state")
+    pending = state.get("next") if isinstance(state, dict) else None
+    patch = ((pending or {}).get("args") or {}).get("patch")
+    return [record for record in (run.get("pipeline_state"), patch) if isinstance(record, dict)]
+
+
+def carry_steps(card):
+    """Carry old step names together, before a reader uses either step or replays a move."""
+    run = load(card)
+    if any(record.get("step") in OLD_STEPS for record in _step_records(run)):
+        with launcher.launch_lock(run_dir(card)):
+            run = load(card)
+            old = [record for record in _step_records(run) if record.get("step") in OLD_STEPS]
+            for record in old:
+                record["step"] = OLD_STEPS[record["step"]]
+            if old:
+                core.save_json(run_dir(card) / "run.json", run)
+    return run
 
 
 OWNED = ("pipeline_state", "state", "problems", "tries")  # pipeline.save writes the first, muster.states the others

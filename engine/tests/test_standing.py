@@ -9,7 +9,7 @@ from tests import stored
 from tests.test_runs import CARD, board, run1  # noqa: F401 - fixtures
 
 HELD = ("done", "blocked")
-AFTER = ("none", "finished")
+AFTER = (None,)
 # (stored name, the card values the table had for it, the pipeline steps and the revising values of that mix)
 OLD = [
     ("gone", ("archived",), states.FACTS["step"], ("yes", "no")),
@@ -20,14 +20,14 @@ OLD = [
     ("asking", ("blocked",), ("none",), ("yes", "no")),  # a role run whose session ended
     ("asking", ("done",), AFTER, ("yes",)),  # a role that asked during a revision
     ("stopped", ("blocked",), ("stopped",), ("yes", "no")),
-    ("dismissed", ("done",), ("left",), ("yes", "no")),
-    ("deciding-merge", ("ready",), ("build",), ("yes", "no")),
+    ("dismissed", ("done",), AFTER, ("yes", "no")),
+    ("deciding-merge", ("ready",), ("deciding-merge",), ("yes", "no")),
     ("finished", ("done",), AFTER, ("no",)),
-    ("finished-skipped", ("blocked",), ("finished",), ("yes", "no")),
+    ("finished-skipped", ("blocked",), AFTER, ("yes", "no")),
     ("recommended", HELD, AFTER, ("yes", "no")),
     ("revising", ("done",), AFTER, ("yes",)),
     ("merging", HELD, AFTER, ("yes", "no")),
-    ("merging", ("ready",), ("build",), ("yes", "no")),
+    ("merging", ("ready",), ("deciding-merge",), ("yes", "no")),
     ("merged", HELD, AFTER, ("yes", "no")),
     ("merged", ("blocked",), ("stopped",), ("yes", "no")),
     ("not-released", HELD, AFTER, ("yes", "no")),
@@ -194,7 +194,7 @@ def test_holds_worktree_for_the_facts_beside_the_name(run1):
     from tests import steps
 
     stored.put(CARD, "merging")
-    steps.save(CARD, {"step": "build", "pr": "u", "tasks": []})
+    steps.save(CARD, {"step": "deciding-merge", "pr": "u", "tasks": []})
     assert states.standing(CARD) == "active"
     assert states.holds_worktree(CARD) is True
     stored.put(CARD, "asking")

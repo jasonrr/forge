@@ -114,7 +114,7 @@ def test_the_option_text_is_the_action_that_runs(step, code, word, request, monk
 
 def test_every_stop_is_walked():
     assert set(pipeline.STOPS) <= {code for _, code in CASES}
-    assert {step for step in pipeline.STEPS if step not in ("build", "root-cause")} <= {step for step, _ in CASES}
+    assert {step for step in pipeline.STEPS if step not in ("deciding-merge", "root-cause")} <= {step for step, _ in CASES}
     assert set(pipeline.RETRIES) | set(pipeline.SKIPS) <= EXPECTED
 
 

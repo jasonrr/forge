@@ -157,7 +157,8 @@ def tip(w):
 def landed(w, run):
     """The merge is on the pull request, its review is due in the finished run's record, and the conflict run is gone."""
     due = runs.load(CARD).get("review_due") or {}
-    return due.get("head") == tip(w) and states.name_of(run["card"]) == "gone"
+    return (due.get("head") == tip(w) and states.name_of(run["card"]) == "gone"
+            and pipeline.load(run["card"])["step"] is None)
 
 
 def test_a_conflict_is_resolved_in_a_copy_reviewed_and_landed_as_one_merge(w):
