@@ -1457,3 +1457,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A release carrier can be merged but not enrolled yet → include its existing run lock in the final release check.
 - Parameterized walk arguments look like fixture names to the generic crash harness → register fixture-only entry points and keep the parameter variants as ordinary tests.
 - Publishing saved issue evidence needs its own approval because the experiment exposed credentials in some shell forms. The state and hold fixes ship with the existing Leave it behavior, and #385 stays open for a separate design.
+
+- A hold can be confirmed during a GitHub or workspace read → guard the actual write under the existing run locks, including every request producer and late-enrollment lookup.
+- A saved release result can be ahead of its stored run state after a crash → replay its local state projection before the initial check, without finishing another pending journal or bypassing an existing confirmed hold.
+- Comparing argv positions in race probes → pagination can silently stop the injection; match the endpoint and assert the injected event happened.
