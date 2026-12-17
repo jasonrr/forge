@@ -10,7 +10,7 @@ import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
 import { esc, link, post, agentMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
 import { archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT, unavailable } from "./model.js";
+  MODES, WAYS, REFUSED, modelsOf, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT, unavailable } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -476,7 +476,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const mine = all?.find((i) => i.number === Number(sent.issue)); // an issue picked after a search can be past the first 50
         if (mine && issues && !issues.includes(mine)) issues.unshift(mine);
       }
-      const body = startPage({ repo, draft, issues, q, picked: Number(sent.issue) || null, kinds, def, offer, typed: sent,
+      const text = dl?.text ?? null, models = Object.fromEntries(kinds.map((a) => [a.key, modelsOf(a.key, text)]));
+      const body = startPage({ repo, draft, issues, q, picked: Number(sent.issue) || null, kinds, def, offer, typed: sent, models, build: buildModel(text),
         way: offer ? wayOf(one(WAYS, sent.way), dl?.buildWith ?? null) : "full-access", mode: modeFor(one(MODES, sent.mode), dl?.fileMode ?? null), said });
       said = null;
       return { status: 200, body };
@@ -499,6 +500,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const dl = await core.devLoop(repo.root, null, script);
         const mode = MODES.some(([k]) => k === form.get("mode")) ? form.get("mode") : modeFor(null, dl?.fileMode ?? null);
         const sandboxed = form.get("way") === "sandboxed";
+        const model = form.get("custom") === "1" ? form.get("model." + agent.key) || null : null;
+        if (model && !modelsOf(agent.key, dl?.text ?? null).some((m) => m.name === model)) return back(agent.name + " has no model " + model + ".");
         if (sandboxed && !canStartRun({ muster: !!core.musterOf(null)?.starts, kind: kindFor(agent.key) })) return back(REFUSED);
         const done = async (text, opened) => {
           said = { text, bad: false };
@@ -511,7 +514,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           if (!draft) return gone("That draft is gone.");
           const no = await core.checkDraft({ root: repo.root, on: null, draft, call });
           if (no) return back(no);
-          if (!sandboxed) { const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null }); return done(startedText(repo.root).text, opened); }
+          if (!sandboxed) { const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null, model, script }); return done(startedText(repo.root).text, opened); }
           const r = await core.draftRun({ root: repo.root, on: null, draft, agent, mode, say() {}, call });
           if (r.ok === false) return back(r.message);
           return done(r.message ?? `The run started on the branch ${r.branch}. It works by itself now, and messages you when it has a question.`);
@@ -527,7 +530,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const p = await core.prepareStart({ root: repo.root, on: null, base: core.snap(repo.root, null)?.base ?? "origin/main", repoName: repo.root.split("/").pop(), issue, title,
           brief: issue ? "" : (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say() {}, call });
         if (!p.ok) return back(p.message);
-        const opened = await core.openAgent(p.path, p.task, { agent, on: null });
+        const opened = await core.openAgent(p.path, p.task, { agent, on: null, model, script });
         return done(startedText(p.path).text, opened);
       } catch (e) { return back(String(e?.message ?? e)); }
     }, back);
