@@ -32,7 +32,7 @@ export function closed(text) {
     .filter((m) => {
       if (!/\b(?:fix|close|resolve):?[ \t]+#\d+/i.test(m[0])) return true;
       const line = body.slice(body.lastIndexOf("\n", m.index - 1) + 1, body.indexOf("\n", m.index) < 0 ? body.length : body.indexOf("\n", m.index));
-      return /^[ \t]*(?:[-+>*][ \t]+)?(?:fix|close|resolve):?[ \t]+#\d+[.!]?[ \t]*$/i.test(line);
+      return /^[ \t]*(?:[-+>*][ \t]+)?[*_]*(?:fix|close|resolve):?[ \t]+#\d+[*_]*[.!]?[ \t]*$/i.test(line);
     }).map((m) => Number(m[1] ?? m[2])))];
 }
 // What Home's "Write the design" gives brainstorm. It asks for the line closed() reads: without it the work built from the design is not

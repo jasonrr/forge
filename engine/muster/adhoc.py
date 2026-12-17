@@ -1102,8 +1102,6 @@ def read_design(clone, design):
     if not DESIGN_NAME.fullmatch(source.name):
         raise core.LaunchError("the design's file name must be plain and end in .md")
     text = pipeline.document_text(source, "design", clone)
-    if text is None:
-        return None, None
     if not text.strip():
         raise core.LaunchError(f"the design {design} is empty")
     return source.name, text
