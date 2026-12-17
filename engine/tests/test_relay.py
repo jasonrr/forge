@@ -508,3 +508,9 @@ def test_an_option_with_no_id_is_not_listed():
     event = r.events[0]
     assert event["options"] == [{"name": "b", "kind": "reject_once"}]
     assert list(r.open.values())[0]["options"] == [("reject_once", "b1")]
+
+
+def test_omp_starts_with_no_approval_prompts():
+    # omp asks for each shell command in ACP mode unless it starts with --auto-approve (measured 2026-12-17, omp 19.7.1)
+    assert "--auto-approve" in relay.adapter_argv("omp")
+    assert "--auto-approve" in relay.adapter_argv("omp", "some/model")

@@ -25,9 +25,10 @@ from pathlib import Path
 
 from . import config, core, redact, track
 
-ADAPTERS = {"claude": ["claude-agent-acp"], "codex": ["codex-acp"], "pi": ["pi-acp"], "omp": ["omp", "--mode", "acp"]}
+ADAPTERS = {"claude": ["claude-agent-acp"], "codex": ["codex-acp"], "pi": ["pi-acp"], "omp": ["omp", "--mode", "acp", "--auto-approve"]}
 PINNED = {"claude-agent-acp": "0.117.1", "codex-acp": "2.15.0", "pi-acp": "0.0.36"}
 MODEL_BY_FLAG = ("omp",)  # these take the model on the command line, the others through session/set_config_option
+# omp's --auto-approve: in ACP mode omp asks before each shell command, though in a terminal it never asks
 MODE = {"codex": "agent-full-access"}  # session/set_mode after the session exists: Codex starts read-only otherwise
 STRIP = {  # a provider key in the environment would put the agent on metered billing instead of the plan login
     "claude": ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"),
