@@ -17,7 +17,7 @@ Research follows existing relay RPC/registry/folder locks, native forge.track la
 ## Task 2
 **Preserve run identity and refuse branch-mismatched actions**
 - **Exists because:** #725 delivers on another branch; #726 recovers damaged links as a second run.
-- **Model:** sonnet
+- **Model:** opus
 - **Files:** engine/muster/track.py and existing test_track*.py tests; existing status projection tests if needed.
 - **Interfaces:** preserve branch-independent worktree_presence; share action guard and existing refusal reasons.
 - **Steps, test first:** reproduce damaged link after branch switch and detached HEAD. Recover by repo/nonce before branch checks; restore link without rewriting the original run or reviving archived runs. Reproduce reply/approve/interrupt branch mismatch. Withhold all actions, including final delivery rechecks, with actual branch or detached HEAD explanation in status and refusals. Trace callers. Follow torn-link tests and existing reply guards.
@@ -26,7 +26,7 @@ Research follows existing relay RPC/registry/folder locks, native forge.track la
 ## Task 3
 **Bind relay tracks explicitly and compare canonical stored folders**
 - **Exists because:** #752 infers ownership from visits; #754 uses start folder; #613 repeatedly resolves old cwd and loses deleted subfolders.
-- **Model:** sonnet
+- **Model:** opus
 - **Files:** engine/muster/{relay,serve,cli,track,events}.py and corresponding tests, hooks/track.sh and its tests, multiplexers/{README,herdr-app}.md, home/{AGENTS.md,herdr-app.js} and adapter tests, AGENTS.md, docs/muster/setup.md.
 - **Interfaces:** existing relay registry/RPC, muster track CLI, native label, folder locks; no new service/store.
 - **Steps, test first:** prove reports from visits, children and reset ids cannot move ownership. Implement explicit bind/unbind using existing CLI/RPC with canonical target validation. Route hooks through binding, not visited cwd; child reports must not borrow parent's reply address. Preserve binding across resets/restarts. Store canonical start folder once; migrate legacy registry entries conservatively once. folder_busy and restart use binding without per-entry git; transfer shares destination exclusion locks. Native terminal labels bind to owning foreground process evidence (hc get foreground.pid, existing herdr_core process identity); both hooks and Home reject replacement-process stale labels. Explicit return removes binding; a shell visit alone does not. #669's same-session missed unbind case is superseded by approved explicit ownership and must be documented honestly. Follow relay validation/save/lock and hook tests. Verify flags against help; keep multiplexer commands out of skills.
@@ -47,3 +47,5 @@ Relay hook identity: reports cannot mutate track. Capture owning hook pid/start 
 Terminal binding: native label remains the authority until explicit clear. Add owner proof to the label operation using `hc get` foreground.pid and process start time (same ps lstart format as track.start_time). Store proof in `forge.track-owner`; both Home and hooks require it to match current native foreground process and start time. Missing/unreadable/legacy proof ignores the label instead of assigning a different session's track. Avoid requiring muster to set labels: forge-side still works without an engine. Verify native flags against hc help. Explicit clear removes path and proof. Tests cover original owner, replacement process and unreadable proof. Update setup/AGENTS and multiplexer instructions so all move callers set/clear both labels.
 
 Additional Task 3 verification: `bash hooks/track.test.sh`, `bash hooks/multiplexers.test.sh`, `node --test home/herdr-app.test.js`, `bash hooks/standards.test.sh`, `bash hooks/glossary.test.sh`.
+
+Task 3 final review clarifications: registry owner proof is captured by a route RPC from a hook carrying session_id/pid/start, only after matching the held session (use load id during restart; retry early startup report briefly if session/new has not completed). Child agent_id is rejected before proof capture; later reset reports require original pid/start. RPC uses existing local relay protocol and explicit CLI is authorized to move its named relay. Save failure restores prior in-memory binding and emits no ownership-change event. Native owner label JSON includes path as well as pid/start; consumers require exact proof.path == forge.track, so partial writes fail closed. Set both keys with one native hc label call; clear both the same way. An ambiguous legacy record without an existing verifiable Git ancestor blocks starts rather than guesses. Launch cwd never reserves an extra folder; only binding owns it.
