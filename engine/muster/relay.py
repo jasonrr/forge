@@ -82,38 +82,46 @@ def registry(id):
     return data if isinstance(data, dict) else None
 
 
-def tracks():
-    """Relay id -> the worktree of the Full access run whose session reported from that relay last. An agent that
-    moves into another worktree keeps its relay's start folder (cwd), so the folder alone names the wrong track."""
+def tracks(entries):
+    """Relay id -> the worktree of the Full access run where the relay's own session reported last. An agent that
+    moves into another worktree keeps its relay's start folder (cwd), so the folder alone names the wrong track.
+    Only the session the relay holds counts: a child agent it starts (claude -p, codex exec) reports with the same
+    MUSTER_RELAY and a session id of its own, and must not move its parent's chat. A session that ended still
+    counts, so an ended relay keeps its row and its Restart. A worktree that is gone names no track."""
     from . import status  # lazy: status reads every run
 
+    own = {e["id"]: e["session"] for e in entries if isinstance(e.get("id"), str) and isinstance(e.get("session"), str)}
     found = {}
-    for card, rec, _ in status.records():
+    for card, rec, _ in status.records() if own else ():
         launch = rec["launch"] if isinstance(rec.get("launch"), dict) else {}
         path = rec.get("worktree") or launch.get("path")
         if not path or not track.is_ours(rec) or status.over(card, rec):
             continue
         for s in track.sessions(card):
-            address = s.get("address")
-            if s.get("gone") or not isinstance(address, dict) or address.get("multiplexer") != "relay":
+            address = s.get("address") if isinstance(s, dict) else None
+            if not isinstance(address, dict) or address.get("multiplexer") != "relay":
                 continue
-            id, at = address.get("pane"), track.seen(s)
-            if isinstance(id, str) and at >= found.get(id, (0, None))[0]:
+            id, at = address.get("pane"), s.get("at")
+            if not isinstance(id, str) or own.get(id) != s.get("session") or not isinstance(at, (int, float)):
+                continue
+            if at >= found.get(id, (0, None))[0] and Path(path).is_dir():
                 found[id] = (at, path)
     return {id: path for id, (_, path) in found.items()}
 
 
 def listing():
-    out, where = [], tracks()
+    out = []
     for file in sorted(folder().glob("*.json")):
         entry = registry(file.stem)
         if entry is None:
             continue
         if not track.alive(entry.get("pid"), entry.get("started")):
             entry["state"] = "gone"
-        if file.stem in where:
-            entry["track"] = where[file.stem]  # the worktree its agent works in now; cwd stays the start folder
         out.append(entry)
+    where = tracks(out)
+    for entry in out:
+        if entry.get("id") in where:
+            entry["track"] = where[entry["id"]]  # the worktree its agent works in now; cwd stays the start folder
     return out
 
 
