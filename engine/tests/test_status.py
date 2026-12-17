@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 
@@ -159,6 +160,32 @@ def test_a_full_access_run_prints_the_rows_and_every_run_a_kind(home, tmp_path):
     assert run["worktree_presence"] == "available" and run["worktree_own"] is True and run["reply"] is True
     assert run["why"] == "the agent stopped and waits for your message · 1 of 4 tasks done"
     assert (one(PIPE)["kind"], one(OLD)["kind"]) == ("sandboxed", "sandboxed")
+
+
+def test_status_shows_every_question_of_the_run_reply_target(home, tmp_path, monkeypatch):
+    recorded_worktree(tmp_path, FULL)
+    address = {"multiplexer": "herdr-app", "pane": "t1"}
+    track.hooked({"card": FULL}, "prompt", {"session_id": "s1", "agent": "claude", "address": address})
+    second = {"session_id": "s2", "agent": "codex", "address": {**address, "pane": "t2"}}
+    questions = [{"title": "Color?", "options": [{"label": "Blue"}, {"label": "Red"}]},
+                 {"question": "Size?", "options": ["Small"]}]
+    ask = {**second, "hook_event_name": "PostToolUse", "tool_name": "request_user_input_async",
+           "tool_input": {"questions": questions}}
+    monkeypatch.setattr(track.time, "time_ns", lambda: 123)
+    track.hooked({"card": FULL}, "ask", ask)
+    run = one(FULL)
+    assert run["chat"]["id"] == "s1" and run["reply"]
+    fixture = Path("tests/contract/status/nowait-ask.json")
+    assert run["ask"] == json.loads(fixture.read_text())
+
+    track.hooked({"card": FULL}, "ask", ask, bridged=True)
+    assert "ask" not in one(FULL)
+    track.hooked({"card": FULL}, "ask", {**ask, "hook_event_name": "PermissionRequest"})
+    assert "ask" not in one(FULL)
+    for bad in (None, {"question": "Size?", "options": ["Small", {"label": 1}]},
+                {"question": "Size?", "options": "Small"}):
+        track.hooked({"card": FULL}, "ask", {**ask, "tool_input": {"questions": [questions[0], bad]}})
+        assert "ask" not in one(FULL)
 
 
 def one(cid):

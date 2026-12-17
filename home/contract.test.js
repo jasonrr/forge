@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { pickAgent, planTasks, progress, taskFor, tracks, launchArgv } from "./model.js";
+import { pickAgent, planTasks, progress, taskFor, tracks, launchArgv, runs } from "./model.js";
 
 const fixture = (...p) => readFileSync(new URL(`../engine/tests/contract/${p.join("/")}`, import.meta.url), "utf8");
 const skill = (name) => readFileSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url), "utf8");
@@ -93,6 +93,13 @@ test("status: the fixtures carry the version and the keys Home reads", () => {
     }
   }
   assert.notEqual(JSON.parse(fixture("status", "unknown-api.json")).api, 3);
+});
+
+test("status: Home preserves every question on the run's optional ask", () => {
+  const status = JSON.parse(fixture("status", "files.json"));
+  const ask = JSON.parse(fixture("status", "nowait-ask.json"));
+  status.runs.at(-1).ask = ask;
+  assert.deepEqual(runs(status, "files").runs.at(-1).ask, ask);
 });
 
 test("deviations: the pipeline's bullets have the shape the build and review skills write", () => {

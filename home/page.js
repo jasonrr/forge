@@ -177,10 +177,19 @@ export const confirmPage = ({ text, action, fields, label, back, code = false })
   return dialog("Confirm", "Confirm", "", back, `<form method="post" action="${esc(action)}">${hiddens}<div class="pad confirm"><p>${esc(text)}</p>${ask}<div class="line"><span class="grow"></span>${link(back, "Cancel", "btn secondary")}<button class="danger">${esc(label)}</button></div></div></form>`, "", "small");
 };
 
+const replyForm = (card, place, inner, ask = null) => `<form method="post" action="/reply"><input type="hidden" name="card" value="${esc(card)}">${repoField(place)}${ask ? `<input type="hidden" name="expectAsk" value="${esc(ask.id)}">` : ""}${inner}</form>`;
+const replyText = '<input type="text" name="text" placeholder="message to the agent"><button>Send</button>';
+const replyQuestions = (card, place, ask) => {
+  const form = (inner) => replyForm(card, place, inner, ask);
+  const blocks = ask.questions.map(({ text, options }) => `<fieldset class="qb"><legend class="q">${esc(text)}</legend>${options.length ? form(options.map((option) => `<button name="text" value="${esc(`${text} ${option}`)}">${esc(option)}</button>`).join("")) : ""}</fieldset>`);
+  return `<div class="ask"><div class="rq">${blocks.join("")}${form(replyText)}</div></div>`;
+};
+
 // Native Home opens this block with the row's Answer button. A page with no script shows it open.
 export const askUnder = (lane, row, repo = "") => (row.requests?.length ? `<div class="ask">${row.requests.map((q) => requestBlock(q, repo)).join("")}</div>`
   : row.approve ? `<div class="ask"><div class="rq"><div class="cap"><b>${esc(CAPTION.permission)}</b></div><div><code>${esc(row.approve.text)}</code></div><form method="post" action="/approve"><input type="hidden" name="card" value="${esc(row.approve.card)}"><input type="hidden" name="expect" value="${esc(row.approve.id)}">${repoField(repo)}<button class="primary" name="act" value="allow">Allow</button><button class="outline" name="act" value="deny">Deny</button><input type="text" name="message" placeholder="reason, if you deny"></form></div></div>`
-  : row.reply ? `<details class="reply"><summary class="btn">Reply</summary><form method="post" action="/reply"><input type="hidden" name="card" value="${esc(row.reply)}">${repoField(repo)}<input type="text" name="text" placeholder="message to the agent"><button>Send</button></form></details>` : "");
+  : row.reply && row.ask ? replyQuestions(row.reply, repo, row.ask)
+  : row.reply ? `<details class="reply"><summary class="btn">Reply</summary>${replyForm(row.reply, repo, replyText)}</details>` : "");
 
 // The first button of a card whose tone is you is the yellow one.
 const youify = (h) => h.replace(/<button(?![^>]*\bclass=)|class="btn"/, (m) => (m === 'class="btn"' ? 'class="btn you"' : '<button class="you"'));

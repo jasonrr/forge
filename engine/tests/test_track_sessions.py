@@ -100,6 +100,28 @@ def test_a_nowait_ask_survives_stop_and_a_prompt_ends_it(card, monkeypatch):
     assert saved(card)["state"] == "working" and saved(card)["ask"] is None
 
 
+def test_unrelated_tool_completions_keep_the_open_nowait_question(card, monkeypatch):
+    spec = {"questions": [{"title": "Choose?", "options": ["A", "B"]}]}
+    hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input=spec)
+    ask = saved(card)["ask"]
+    opened = saved(card)["ask_opened"]
+    for event in ("PostToolUse", "PostToolUseFailure"):
+        hook(monkeypatch, card, "prompt", hook_event_name=event, tool_name="Bash", tool_input={"command": "pwd"})
+        assert saved(card)["state"] == "asking" and saved(card)["ask"] == ask
+        assert saved(card)["ask_opened"] == opened
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="A")
+    assert saved(card)["state"] == "working" and saved(card)["ask"] is None
+
+
+def test_a_replacement_terminal_does_not_inherit_the_open_nowait_question(card, monkeypatch):
+    spec = {"questions": [{"title": "Choose?", "options": ["A", "B"]}]}
+    hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input=spec,
+         address={"multiplexer": "herdr-app", "pane": "t1"})
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Bash",
+         address={"multiplexer": "herdr-app", "pane": "t2"})
+    assert saved(card)["state"] == "working" and saved(card)["ask"] is None
+
+
 def test_a_nowait_ask_is_a_question_with_its_text_or_none(card, monkeypatch):
     hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input={})
     assert (saved(card)["ask"]["kind"], saved(card)["ask"]["text"]) == ("question", "")
@@ -112,6 +134,18 @@ def test_a_codex_async_ask_keeps_its_title(card, monkeypatch):
     spec = {"questions": [{"title": "Approve the design?", "options": ["Approve", "Revise"]}]}  # Codex 0.178, from a real rollout
     hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input=spec)
     assert saved(card)["ask"]["text"] == "Approve the design?" and saved(card)["ask"]["options"] == ["Approve", "Revise"]
+
+
+def test_a_nowait_ask_preserves_full_redacted_question_blocks(card, monkeypatch):
+    secret = "ghp_" + "a" * 36
+    long = "long " * 75
+    spec = {"questions": [{"title": long, "options": []}, {"question": f"Use {secret}?", "options": [secret]}]}
+    hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input=spec)
+    ask = saved(card)["ask"]
+    assert ask["text"] == long[:track.ASK_CUT]
+    assert ask["questions"] == [{"text": long, "options": []}, {"text": "Use [redacted]?", "options": ["[redacted]"]}]
+    assert secret not in json.dumps(ask)
+    assert saved(card)["ask_opened"] > 0
 
 
 def test_a_payload_ask_without_text_does_not_raise(card, monkeypatch):

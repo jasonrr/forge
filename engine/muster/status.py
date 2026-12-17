@@ -69,6 +69,8 @@ def ours(card, rec, file, now, presence=None):
     rel = release.public(card) if change else None
     approving = track.approve_of(rec, now, presence)
     deliveries = inbox.deliveries(card)
+    replying = track.reply_to(rec, now, presence)
+    ask = track.reply_ask(replying)
     if deliveries and a["state"] == "asking":
         asking = next((s for s in sessions if not s.get("gone") and s.get("state") == "asking"), {})
         if asking.get("session") and (asking.get("ask") or {}).get("held"):
@@ -90,7 +92,7 @@ def ours(card, rec, file, now, presence=None):
             "worktree_presence": presence, "problem": None, "actor": a["actor"], "why": a["why"], "kind": "full-access",
             "chat": chat_of(rec, now, presence),
             "approve": {"text": approving["ask"]["text"], "id": approving["ask"]["sha"]} if approving else None,
-            "reply": track.reply_to(rec, now, presence) is not None, **({"deliveries": deliveries} if deliveries else {})}
+            "reply": replying is not None, **({"ask": ask} if ask else {}), **({"deliveries": deliveries} if deliveries else {})}
 
 
 def entry(card, rec, file, now, waits, requests, presence=None):

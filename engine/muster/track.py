@@ -282,6 +282,20 @@ def reply_to(run, now, presence=None, states=REPLY, session=None):
     return max(typed, key=seen, default=None)
 
 
+def reply_ask(target):
+    """The nowait question shown with Reply, bound to its session and occurrence."""
+    target = target or {}
+    ask = target.get("ask") or {}
+    questions = ask.get("questions")
+    if (target.get("state") != "asking" or target.get("ended") or not target.get("session")
+            or ask.get("kind") != "question" or not ask.get("nowait") or ask.get("held")
+            or not target.get("ask_opened") or not questions):
+        return None
+    identity = [target.get(k) for k in ("session", "address", "pid", "started")]
+    identity.extend((target["ask_opened"], questions))
+    return {"id": fingerprint("reply-ask", identity), "questions": questions}
+
+
 def approve_of(run, now, presence=None):
     """The Codex session whose open approval dialog a key can answer (`muster approve`), or None. Codex's
     PermissionRequest hook only reports (hooks/track.sh: a held hook hides Codex's own prompt), so there is no
@@ -494,7 +508,11 @@ def reply(args):
     session = getattr(args, "session", None)  # a chat's Send names the session it showed: only the run's chat session takes it
     if session and (chat.session_of(run["card"]) or {}).get("session") != session:
         return say("Not sent: this chat is of another session of the agent. Load the page again.")
+    expect = getattr(args, "expect_ask", None)
+    changed_ask = "Not sent: the question changed. Load the page again."
     target = reply_to(run, time.time(), presence, session=session)
+    if expect is not None and (not expect or (reply_ask(target) or {}).get("id") != expect):
+        return say(changed_ask)
     if target is None:
         return say("Not sent: the agent has a dialog open, or its session has no terminal to type into")
     pane = target["address"]["pane"]
@@ -512,6 +530,10 @@ def reply(args):
             return say(UNAVAILABLE)
         if not alive(target.get("pid"), target.get("started")):
             return say("Not sent: the agent's session is gone")
+        if expect is not None:
+            current = reply_to(runs.load(run["card"]), time.time(), session=session)
+            if (reply_ask(current) or {}).get("id") != expect:
+                return say(changed_ask)
         if now.get("agent_status") == "working":  # the multiplexer's, not the session file's: a crash leaves no Stop (#463)
             mux.queue(pane, text)
             return say("Sent to the agent. It works now and takes the message when its turn ends.", 0)
@@ -648,26 +670,48 @@ def fingerprint(name, spec):
 ASK_CUT = 300  # an ask's text is cut to this many characters
 
 
+def question_of(question):
+    options = question.get("options")
+    options = [o.get("label") if isinstance(o, dict) else o for o in options] if isinstance(options, list) else []
+    text = question.get("question") or question.get("title")
+    return {"text": redact.secrets(text) if isinstance(text, str) else "",
+            "options": [redact.secrets(o) for o in options if isinstance(o, str)]}
+
+
+def question_blocks(questions):
+    """Offer choices only when every question and option can be displayed."""
+    blocks = []
+    for item in questions:
+        if not isinstance(item, dict) or not isinstance(options := item.get("options", []), list):
+            return []
+        question = question_of(item)
+        if not question["text"].strip() or len(question["options"]) != len(options):
+            return []
+        blocks.append(question)
+    return blocks
+
+
 def ask_of(payload):
     """The ask this event opens, as the session file keeps it."""
     given = payload.get("ask")
     if isinstance(given, dict):
-        return {"kind": given.get("kind"), "text": redact.secrets(given.get("text"))[:ASK_CUT],
-                "options": [redact.secrets(o) for o in given.get("options") or [] if isinstance(o, str)],
-                "nowait": given.get("nowait") is True, "tool": None}
+        item = {"question": given.get("text"), "options": given.get("options", [])}
+        question = question_of(item)
+        nowait = given.get("nowait") is True
+        return {"kind": given.get("kind"), **question, "text": question["text"][:ASK_CUT], "nowait": nowait, "tool": None,
+                **({"questions": blocks} if nowait and (blocks := question_blocks([item])) else {})}
     tool, spec = payload.get("tool_name"), payload.get("tool_input")
     spec = spec if isinstance(spec, dict) else {}
     questions = spec.get("questions")
     nowait = payload.get("hook_event_name") == "PostToolUse"
     first = questions[0] if isinstance(questions, list) and questions and isinstance(questions[0], dict) else None
     if first is not None or nowait:  # a nowait ask is always a question, even with no text
-        first = first or {}
-        text, kind = first.get("question") or first.get("title"), "question"  # title: Codex's request_user_input_async
-        options = [o.get("label") if isinstance(o, dict) else o for o in first.get("options") or []]
+        kind, question = "question", question_of(first or {})
     else:
         detail = spec.get("command") or (json.dumps(spec) if spec else "")
-        text, kind, options = f"{tool}: {detail}", "approval", []
-    return {"kind": kind, "text": redact.secrets(text)[:ASK_CUT], "options": [redact.secrets(o) for o in options if isinstance(o, str)],
+        kind, question = "approval", {"text": redact.secrets(f"{tool}: {detail}")[:ASK_CUT], "options": []}
+    blocks = question_blocks(questions) if nowait and first else []
+    return {"kind": kind, **question, "text": question["text"][:ASK_CUT], **({"questions": blocks} if blocks else {}),
             "nowait": nowait, "tool": None if nowait else tool, "sha": None if nowait else fingerprint(tool, payload.get("tool_input"))}
 
 
@@ -701,33 +745,44 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
                 saved["ended"] = False
                 launcher.prompt_seen(runs.run_dir(link["card"]), payload, at=at)
         saved["agent"] = payload.get("agent") or saved["agent"]
-        if saved["address"] and payload.get("address") and payload["address"] != saved["address"]:
+        moved = saved["address"] and payload.get("address") and payload["address"] != saved["address"]
+        replaced = False
+        if moved:
             saved["first"] = at  # in another terminal now: a session that was resumed there starts again, as one that had ended
         saved["address"] = payload.get("address") or saved["address"]
         if isinstance(payload.get("pid"), int) and not isinstance(payload["pid"], bool):
             changed = saved.get("pid") != payload["pid"]
-            if changed and saved.get("pid") is not None:
+            replaced = changed and saved.get("pid") is not None
+            if replaced:
                 saved["first"] = at  # another process: resumed after a kill that sent no SessionEnd
             saved["pid"] = payload["pid"]  # the agent's process (hooks/track.sh): reply checks it still runs
             started = start_time(payload["pid"])
             if started:
+                replaced = replaced or (saved.get("started") is not None and saved["started"] != started)
                 saved["started"] = started
             elif changed:
                 saved.pop("started", None)  # never one pid's start time beside another pid
+        if (moved or replaced) and (saved["ask"] or {}).get("nowait"):
+            saved.update(state="working", ask=None)
         ask = saved["ask"]
         post = payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure")
         if event == "prompt":
             if saved["state"] == "asking" and payload.get("hook_event_name") == "SubagentActivity":
                 pass  # activity cannot answer a question
-            elif saved["state"] == "asking" and held and post:
-                pass  # a tool ended while the held dialog stays open: bridge.settle ends it only on its own tool (#457 #467)
+            elif saved["state"] == "asking" and post and (held or (ask or {}).get("nowait") and not closed):
+                pass  # a tool completion does not answer an open question
             elif (saved["state"] == "asking" and post and ask and ask.get("tool") and not ask.get("held") and not closed
                     and ask.get("sha") != fingerprint(payload.get("tool_name"), payload.get("tool_input"))):
                 pass  # a dialog with no request (Codex, a subagent): only its own tool and input ends it
             else:  # ponytail: a parallel tool that ends between a held ask and its request's creation ends it early
                 saved.update(state="working", ask=None, gone=False)
         elif event == "ask":  # a held ask whose request ended (Home's Deny: Claude goes on) is over at the next tool
-            saved.update(state="asking", ask={**ask_of(payload), **({"held": True} if bridged else {})})
+            opened = ask_of(payload)
+            if opened.get("nowait"):
+                saved["ask_opened"] = max(time.time_ns(), (saved.get("ask_opened") or 0) + 1)
+            if bridged:
+                opened["held"] = True
+            saved.update(state="asking", ask=opened)
         elif event == "stop":
             if not (saved["state"] == "asking" and ask and ask.get("nowait")):
                 saved["state"] = "stopped"

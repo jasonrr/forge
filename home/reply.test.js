@@ -106,3 +106,19 @@ test("reply takes a session", async () => {
   await f.core.reply("f1", "a\nb", { session: "s1" });
   assert.deepEqual(musters(f)[0].args, ["reply", "f1", "--text=a\nb", "--session=s1"]);
 });
+
+test("Home and Track bind every question choice and free text to the shown ask", async () => {
+  const { app, f } = setup({ ask: { id: "ask-id", questions: [{ text: "<Color?>", options: ["Blue & green"] }, { text: "Size?", options: ["Small"] }] } });
+  f.core.repos[0].data.worktrees.push({ path: "/w/full-x", branch: "feat/full-x", main: false });
+  for (const [path, query] of [["/", ""], ["/track", "repo=/r/forge&path=/w/full-x"]]) {
+    const { body } = await app(rq({ path, query: new URLSearchParams(query) }));
+    assert.ok(body.includes("&lt;Color?&gt;"));
+    assert.ok(body.includes('value="&lt;Color?&gt; Blue &amp; green"'));
+    assert.ok(body.includes('value="Size? Small"'));
+    assert.equal((body.match(/name="expectAsk" value="ask-id"/g) ?? []).length, 3);
+  }
+  for (const token of ["old", ""]) await app(POST("/reply", `card=f1&text=Small&expectAsk=${token}`));
+  assert.equal(musters(f).length, 0);
+  await app(POST("/reply", "card=f1&text=Size%3F+Small&expectAsk=ask-id"));
+  assert.deepEqual(musters(f)[0].args, ["reply", "f1", "--text=Size? Small", "--expect-ask=ask-id"]);
+});

@@ -15,6 +15,7 @@ A surface is anything a human uses to start, watch and decide. All surfaces use 
 | Watch | `muster status --json` |
 | List | `muster decisions list --json`, `muster decisions show ID` |
 | Answer | `muster decisions answer ID --choice LABEL`, `muster decisions answer ID --text WORDS`. Refused inside a muster pane. An agent in a relay (`MUSTER_RELAY` set) is refused a permission request (`--allow` or `--deny`), exit 1; it can answer every other kind. `muster decisions answer ID --allow` and `muster decisions answer ID --deny --message WHY` answer the permission prompts of an old run with no role only (its record can still be on disk); a surface offers them only on a run labelled "not locked in". |
+| Reply | `muster reply CARD --text WORDS`. When the run exposes a nonblocking question in `ask`, draw every question and its choices, and pass `--expect-ask ID` with either a choice or typed reply. Terminal Chat Send uses `--session ID` for its own session. |
 | Review | `muster recommend RUN-CARD --pr URL --head SHA --choice merge --review FILE --activation FILE --feedback FILE --summary FILE` (choices `merge`, `send-back`, `nothing`; the feedback file is needed for send-back only, the summary is optional). |
 | Check a plan | `muster plan check FILE` (exit 0 valid, 1 refused, 2 could not check) |
 | Housekeeping | `muster tick --dry-run`, `muster flush --once`, `muster cleanup --dry-run`, `muster recover CARD --resend`, `muster recover CARD --adopt` |

@@ -255,11 +255,15 @@ export function runs(status, backend) {
   if (!status || typeof status !== "object") return { ok: false, error: "status printed no JSON object" };
   if (status.api !== MUSTER_API) return { ok: false, error: `it speaks surface API ${status.api ?? "?"} and this Forge reads ${MUSTER_API}: update forge` };
   const str = (v) => (typeof v === "string" && v ? v : null), list = (v) => (Array.isArray(v) ? v : []);
+  const askOf = (ask) => str(ask?.id) && Array.isArray(ask.questions) && ask.questions.length
+    && ask.questions.every((q) => str(q?.text) && Array.isArray(q.options) && q.options.every((o) => typeof o === "string"))
+    ? { ask: { id: ask.id, questions: ask.questions.map(({ text, options }) => ({ text, options })) } } : null;
   const why = new Map(list(status.blocked).filter((b) => b && str(b.card)).map((b) => [b.card, str(b.reason) ?? "blocked"])); // card -> why its launch or setup failed
   const rs = list(status.runs).filter((r) => r && str(r.card) && (str(r.branch) || r.kind === "full-access" && r.worktree_presence === "unavailable")).map((r) => ({
     backend, card: r.card, repo: str(r.repo), clone: str(r.clone), branch: str(r.branch), worktree: str(r.worktree), agent: str(r.agent),
     lockedIn: r.locked_in === true, role: str(r.role),
     kind: str(r.kind), reply: r.reply === true,
+    ...(r.reply === true && r.kind === "full-access" ? askOf(r.ask) : null),
     canStop: r.can_stop === true,
     stop: ["requested", "stopping", "failed", "stopped", "merged"].includes(r.stop?.phase) ? { phase: r.stop.phase, error: str(r.stop.error) } : null,
     stopPr: str(r.stop_pr),
@@ -339,7 +343,7 @@ export const retryArgv = (r) => ["recover", r.card, "--background"];
 export const RETRY = { label: "Try again", tip: "Start this run's launch again", done: "The launch is being tried again. Home will show its outcome.", refused: "That launch cannot be tried again now.", running: "That launch is being tried again now. Wait for it.", failed: "Try again failed" };
 // The arguments of a Reply (engine/muster/track.py reply): the human's text, typed into the terminal of a Full access run's agent.
 // `=` keeps a text that starts with "-". Returns { argv } or { error }: the words the row shows.
-export const replyArgv = (run, text, session = null) => (String(text ?? "").trim() ? { argv: ["reply", run.card, `--text=${String(text).trim()}`, ...(session ? [`--session=${session}`] : [])] } : { error: "Type a message first." });
+export const replyArgv = (run, text, session = null, expectAsk = null) => (String(text ?? "").trim() ? { argv: ["reply", run.card, `--text=${String(text).trim()}`, ...(session ? [`--session=${session}`] : []), ...(expectAsk ? [`--expect-ask=${expectAsk}`] : [])] } : { error: "Type a message first." });
 // The arguments of a Stop (engine/muster/track.py interrupt): one Esc in the terminal of a chat's agent. session: the chat's id, so a newer session gets nothing.
 export const interruptArgv = (run, session = null) => ({ argv: ["interrupt", run.card, ...(session ? [`--session=${session}`] : [])] });
 // The Send and Stop of a terminal chat (docs/decisions/2026-12-17-terminal-chat.md): always drawn; null means it can run, a string is why not.
@@ -893,6 +897,7 @@ export function homeRow(lane, it, now = Date.now()) {
     return { key: `run:${it.on ?? ""}:${it.run.card}${it.root ? ":" + it.root : ""}`, lane, dense: false, tone: ask ? "blocked" : busy ? "working" : "idle", icon: ask ? "circle-help" : busy ? "loader" : "circle",
       ref: null, title: rel ? `Release ${rel.changes.length} changes to ${rel.branch}` : (it.pr?.title ?? it.run.title ?? title), meta: rel ? meta(held, ...carries, unavailable(it.run) ? WORKTREE_UNAVAILABLE : null) : meta(...runLine(it), held), url: deploy ?? url ?? it.run.pr,
       requests: unavailable(it.run) ? (it.requests ?? []).filter(releaseAsk) : it.requests ?? [],
+      ...(it.run.ask && !unavailable(it.run) ? { ask: it.run.ask } : {}),
       reply: it.run.reply && !unavailable(it.run) ? it.run.card : null, approve: it.run.approve && !unavailable(it.run) ? { card: it.run.card, text: it.run.approve.text, id: it.run.approve.id } : null, ...(deploy ? { urlLabel: "Open deploy" } : {}) };
   }
   const a = lead(it), tasks = it.progress?.total ? `${it.progress.done} of ${it.progress.total} tasks` : null;

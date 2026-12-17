@@ -558,6 +558,17 @@ test("runs: a status fixture as plain data, tagged with its backend; another API
   const bad = runs(fx("status/unknown-api.json"), "files");
   assert.equal(bad.ok, false); assert.match(bad.error, /surface API 4.*update forge/);
 });
+test("runs: a missing or malformed question never becomes a partial ask", () => {
+  const s = fx("status/files.json"), run = s.runs.at(-1);
+  assert.equal(runs(s, "files").runs.at(-1).ask, undefined);
+  const ask = fx("status/nowait-ask.json");
+  run.ask = { ...ask, questions: [...ask.questions, null] };
+  assert.equal(runs(s, "files").runs.at(-1).ask, undefined);
+  run.ask = ask;
+  run.reply = false;
+  assert.equal(runs(s, "files").runs.at(-1).ask, undefined);
+});
+
 test("runs: a request keeps what its checks said, without the time of the reading", () => {
   const of = (checks) => runs({ api: 3, runs: [], requests: [{ id: "r1", run_card: "t_1", checks }] }, "files").requests[0].checks;
   assert.deepEqual([{ head: "a", result: "running", at: 5 }, null, undefined, "x"].map(of), ["running", null, null, null]);

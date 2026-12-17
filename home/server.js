@@ -423,7 +423,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       return home;
     }, gone);
     if (method === "POST" && path === "/reply") return act(async () => {
-      const r = await core.reply(form.get("card"), form.get("text") ?? "", { on: null, call });
+      const r = await core.reply(form.get("card"), form.get("text") ?? "", { on: null, call, expectAsk: form.get("expectAsk") });
       if (r.refused) return gone(r.refused);
       said = r.done;
       return home;
