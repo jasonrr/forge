@@ -1295,3 +1295,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - Pi's brand-new startup already contains model_change and thinking_level_change entries → getEntryCount is not evidence of recovered conversation history; probe the native startup before using it to select a conservative restored-session status.
 - Pi subagent result delivery and native process-terminal proof are separate observations → a completion notification must not erase a pending or unknown exit observation; retain the veto until matching observed proof arrives, even when the native fleet count is zero.
+
+## detached-head-reads-unavailable (2026-12-16)
+
+- muster: `track.worktree_presence` compared the checked-out branch with the run's branch → a Full access run whose agent ran `git checkout origin/main` (detached `HEAD`) read "Worktree unavailable" with only Archive; a worktree's identity is its Git link and nonce, never its branch, which an agent can change at any time.

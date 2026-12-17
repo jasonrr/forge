@@ -205,6 +205,12 @@ def test_a_copied_link_cannot_resume_the_original_run(board, tree):
     assert track.worktree_presence(runs.load(card)) == "unavailable"
 
 
+def test_a_worktree_off_its_branch_is_still_the_runs_worktree(board, tree):
+    card = track.make(tree["wt"])
+    sh("git", "-C", str(tree["wt"]), "checkout", "--detach")
+    assert track.worktree_presence(runs.load(card)) == "available"
+
+
 def test_sweep_rechecks_removal_after_the_release_read(board, tree, monkeypatch):
     card = track.make(tree["wt"])
     sh("git", "-C", str(tree["main"]), "worktree", "remove", str(tree["wt"]))
