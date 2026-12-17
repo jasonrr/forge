@@ -99,6 +99,8 @@
       "worktree_own": true
     }
   ],
+  "complete": true,
+  "omitted": [],
   "requests": [
     {
       "id": "0123456789abcdef",

@@ -62,3 +62,13 @@ backout fix/work "$tmp/wt-work"
 git -C "$tmp/main" rev-parse -q --verify refs/heads/fix/work >/dev/null || fail "scratch: a branch with its own commit was deleted"
 [ -z "$(git -C "$tmp/main" config --get branch.fix/work.merge || true)" ] || fail "scratch: the kept branch got an upstream"
 echo "back-out.test.sh: OK"
+
+# Every finished-track check must reject an explicitly partial engine response in its first projection.
+for skill in start debug brainstorm plan; do
+  filter=$(sed -n "s/.*jq -r --arg w .* --arg b .* '\(if .* end\)' 2>\/dev\/null.*/\1/p" "skills/$skill/SKILL.md")
+  [ -n "$filter" ] || fail "$skill: missing completeness projection"
+  [ "$(printf '%s\n' '{"complete":false,"runs":[]}' | jq -r --arg w /tree --arg b branch "$filter")" = incomplete ] || fail "$skill: partial scan accepted"
+  [ -z "$(printf '%s\n' '{"complete":true,"runs":[]}' | jq -r --arg w /tree --arg b branch "$filter")" ] || fail "$skill: complete scan rejected"
+  [ -z "$(printf '%s\n' '{"runs":[]}' | jq -r --arg w /tree --arg b branch "$filter")" ] || fail "$skill: older status rejected"
+  grep -Fq "If it prints \`incomplete\`, stop" "skills/$skill/SKILL.md" || fail "$skill: no incomplete stop"
+done

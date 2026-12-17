@@ -304,7 +304,7 @@ export function runs(status, backend) {
     if (!str(b?.card) || !str(b.reason) || rs.some((r) => r.card === b.card) || problems.some((p) => p.card === b.card) || qs.some((q) => q.id === b.card)) continue;
     problems.push({ backend, card: b.card, kind: str(b.block_kind), text: b.reason, title: str(b.title), at: 0, run: b.card.endsWith(":activation") ? str(b.run_card) : null }); // run: the run of an activation row (engine/muster/inbox.py), which Done records; null for every other row
   }
-  return { ok: true, runs: rs, requests: qs, needed, problems };
+  return { ok: true, runs: rs, requests: qs, needed, problems, ...(status.complete === false ? { omitted: list(status.omitted).length } : {}) };
 }
 // MUSTER_SCRIPT's stdout and the entry stored before, as the next entry { files? }. null: muster is not configured here.
 // Exit 0: the last line that opens with "{" is the status, and `has` lists the launch flags that backend named. A failure keeps
@@ -327,7 +327,7 @@ export function musterView(entry) {
   return ok.length ? { backends: ok, runs: ok.flatMap((b) => entry[b].runs), requests: ok.flatMap((b) => entry[b].requests), needed: ok.flatMap((b) => entry[b].needed ?? []), problems: ok.flatMap((b) => entry[b].problems ?? []), has: entry.files?.ok ? entry.files.has ?? [] : [], starts: entry.files?.ok === true } : null;
 }
 // The last read's failure, for the health indicator. A person reads these, so they name what failed, not the product.
-export const musterErrors = (entry) => BACKENDS.filter((b) => entry?.[b]?.error).map((b) => `run start: ${entry[b].error}`);
+export const musterErrors = (entry) => BACKENDS.flatMap((b) => entry?.[b]?.error ? [`run start: ${entry[b].error}`] : entry?.[b]?.omitted !== undefined ? [`Run list incomplete — ${entry[b].omitted} ${entry[b].omitted === 1 ? "run" : "runs"} could not be read`] : []);
 // A Herdr program key (knownAgents) as the kind `launch --agent` takes; null: the engine cannot start it (a custom key such as claude-alt).
 const KINDS = { claude: "claude", codex: "codex", pi: "pi", omp: "omp" };
 export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);

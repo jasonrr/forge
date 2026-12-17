@@ -77,7 +77,7 @@ test("status: the fixtures carry the version and the keys Home reads", () => {
   const kinds = Object.keys(JSON.parse(fixture("agents.json")).kinds);
   for (const name of ["files.json", "release.json"]) {
     const s = JSON.parse(fixture("status", name));
-    assert.deepEqual(Object.keys(s), ["api", "backend", "runs", "requests", "reviews", "blocked", "problems", "releases"], name);
+    assert.deepEqual(Object.keys(s), ["api", "backend", "runs", "complete", "omitted", "requests", "reviews", "blocked", "problems", "releases"], name);
     assert.equal(s.api, 3);
     for (const q of s.requests) assert.deepEqual(Object.keys(q).filter((k) => REQ_TAIL.includes(k)).slice(-4), REQ_TAIL, name);
     for (const q of s.requests) assert.equal(Object.keys(q).at(-1), "release", name);

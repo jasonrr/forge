@@ -167,6 +167,8 @@
       "worktree_own": false
     }
   ],
+  "complete": true,
+  "omitted": [],
   "requests": [
     {
       "id": "b44234116e520241",

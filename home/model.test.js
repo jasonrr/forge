@@ -1789,3 +1789,15 @@ test("retained drafts remain visible after the archived run disappears", () => {
   const rows = homeGroups({ muster: { "": status } }).find((g) => g.key === "needs").items;
   assert.ok(rows.some((row) => row.problem?.text.includes("/data/t_1/plan.md")));
 });
+
+test("incomplete run list warns without disabling starts and clears on recovery", () => {
+  const status = { api: 3, backend: "files", runs: [{ card: "t_1", branch: "fix/a" }], complete: false, omitted: ["bad"], requests: [], reviews: [], blocked: [] };
+  const entry = musterEntry(`@@files 0\n${JSON.stringify(status)}\n`);
+  assert.equal(musterView(entry).runs.length, 1);
+  assert.equal(musterView(entry).starts, true);
+  assert.deepEqual(musterErrors(entry), ["Run list incomplete — 1 run could not be read"]);
+  const partial = musterEntry(`@@files 0\n${JSON.stringify({ ...status, omitted: ["a", "b"] })}\n`, entry);
+  assert.deepEqual(musterErrors(partial), ["Run list incomplete — 2 runs could not be read"]);
+  const recovered = musterEntry(`@@files 0\n${JSON.stringify({ ...status, complete: true, omitted: [] })}\n`, entry);
+  assert.deepEqual(musterErrors(recovered), []);
+});
