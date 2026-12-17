@@ -461,13 +461,13 @@ def test_a_finished_run_is_stuck_for_the_coordinator_without_a_live_check(home, 
     assert [(c, s, p) for c, s, p, _ in state_problems] == [(cid, "finished", "stuck")]
 
 
-def test_full_access_and_conflict_runs_are_not_checked(home, state_problems):
+def test_full_access_runs_are_not_checked_but_conflict_runs_are(home, state_problems):
     full, lands = mixed("t_f0000001"), mixed("t_1a000001")
     path = runs.run_dir(full) / "run.json"
     core.save_json(path, {k: v for k, v in json.loads(path.read_text()).items() if k not in ("pipeline", "role")})
     set_run(lands, lands="x")
     states.sweep(max(changed(full), changed(lands)) + 1000)
-    assert state_problems == []
+    assert [(card, name, problem) for card, name, problem, _ in state_problems] == [(lands, "recommended", "differs")]
 
 
 def test_a_retired_run_is_not_read(home, monkeypatch):
@@ -638,3 +638,111 @@ def test_a_blocked_pipeline_still_ended_after_its_pull_request_advanced(home, na
     steps.save(cid, {**pipeline.load(cid), "step": step, "last_skipped": step is None, "branch_skipped": False})
     assert states.standing(cid) == "blocked"
     assert runs.ended(cid, "blocked")
+
+
+@pytest.fixture(params=["C", "D"])
+def auxiliary_run(home, request):
+    card = "t_a0a0a0a0"
+    adhoc_run(card, pipeline=True, launched=True, **{"lands" if request.param == "C" else "deploy": {"head": "h"}})
+    steps.save(card, {"step": "coder"})
+    stored.put(card, "working")
+    return card, request.param
+
+
+@pytest.mark.parametrize(("name", "step", "launched", "question"), [
+    ("launching", None, False, False),
+    ("launching", "coder", False, False),
+    ("launch-failed", None, False, False),
+    ("launch-failed", "coder", False, False),
+    ("working", "coder", True, False),
+    ("asking", "coder", True, True),
+    ("stopped", "stopped", True, False),
+    ("gone", None, True, False),
+])
+def test_conflict_and_debugger_rows(auxiliary_run, name, step, launched, question):
+    card, kind = auxiliary_run
+    set_run(card, launched=launched)
+    stored.put(card, name)
+    steps.save(card, {"step": step, **({"request": ask(card)["id"]} if question else {})})
+    found = states.check(card, changed(card), confirm=False)
+    assert found[0] == name and found[2] is None and found[3]["kind"] == kind
+    assert states.fits(name, found[3])
+    if name == "gone":  # cleanup can leave any mix of earlier facts
+        return
+    if name == "launching":
+        set_run(card, launched=True)
+    else:
+        steps.save(card, {"step": "coder" if name == "stopped" else "stopped"})
+    invalid = states.check(card, states.stored(card)["since"] + states.SETTLE + 1, confirm=False)
+    assert not states.fits(name, invalid[3])
+    if name != "stopped":  # placed() does not compare an end state's facts
+        assert invalid[2] == "differs"
+
+
+@pytest.mark.parametrize("name", ["recorded", "dismissed"])
+def test_debugger_terminal_rows(home, name):
+    card = piped()
+    set_run(card, deploy={"repo": "o/r", "branch": "production", "sha": "h"})
+    steps.save(card, {"step": None})
+    stored.put(card, name)
+    got = states.check(card, changed(card), confirm=False)
+    assert got[:3] == (name, None, None)
+    assert got[3]["kind"] == "D" and states.fits(name, got[3])
+    steps.save(card, {"step": "debug"})
+    assert not states.fits(name, facts_of(card))
+
+
+@pytest.mark.parametrize(("name", "step", "pending"), [
+    ("deciding-merge", "deciding-merge", None),
+    ("merging", "deciding-merge", "answered"),
+    ("finished-skipped", None, None),
+])
+def test_a_debugger_fix_uses_pipeline_rows(home, name, step, pending):
+    card = piped()
+    set_run(card, deploy={"repo": "o/r", "branch": "production", "sha": "h"})
+    steps.save(card, {"step": step, **({"merging": {"choice": "merge"}} if pending else {})})
+    if pending:
+        request(card, pending, answer={"action": "merge", "by": "orchestrator"})
+    stored.put(card, name)
+    now = states.stored(card)["since"] + states.SETTLE + 1
+    assert states.check(card, now, confirm=False)[2] is None
+    steps.save(card, {"step": "stopped"})
+    assert states.check(card, now, confirm=False)[2] == "differs"
+
+
+def test_auxiliary_run_carries_an_old_archive_once(auxiliary_run):
+    card, _ = auxiliary_run
+    set_run(card, carried=False)
+    stored.old_card(card, status="archived")
+    states.carry(card)
+    gone = states.stored(card)
+    assert gone["name"] == "gone" and runs.load(card)["carried"]
+    states.carry(card)
+    assert states.stored(card) == gone
+
+
+def test_conflict_and_debugger_mismatches_are_checked(auxiliary_run):
+    card, kind = auxiliary_run
+    now = states.stored(card)["since"] + states.SETTLE + 1
+    assert states.check(card, now, confirm=False)[2:4] == (None, {**WORKING, "kind": kind})
+    steps.save(card, {"step": None})
+    assert states.check(card, now, confirm=False)[2] == "differs"
+
+
+def test_conflict_and_debugger_can_go_quiet(auxiliary_run):
+    card, _ = auxiliary_run
+    activity = progress.activity(card)
+    activity.mkdir(parents=True)
+    tool = activity / "tool"
+    tool.touch()
+    last = tool.stat().st_mtime
+    now = last + progress.QUIET + 1
+    assert states.quiet(card, states.check(card, now, confirm=False), now) == last
+
+
+@pytest.mark.parametrize("name", ["finished", "gone"])
+def test_progress_keeps_the_stored_state_after_cleanup_saw_a_merge(home, name):
+    card = piped()
+    progress.mark_resolved(card, 1)
+    got = (name, states.placed(name, FINISHED)[0], None, FINISHED, 0)
+    assert progress.state(card, 2, [], False, got=got)[0].split(":")[0] == name
