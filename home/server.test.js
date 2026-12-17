@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
 import { readFileSync } from "node:fs";
-import { createApp, gate, serve, muxes, linksOf } from "./server.js";
+import { createApp, gate, serve, muxes, linksOf, agentOf } from "./server.js";
 import { esc, link, post, matchQ, requestBlock, confirmPage, homePage, homeTitle, trackPage, backlogPage } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
 import { tracks, homeRow, EMPTY } from "./model.js";
@@ -897,4 +897,44 @@ test("a terminal chat: a quiet run draws as working; no chat means no Chat tab; 
   assert.ok(o.r.stream, "an ended relay does not hide the terminal chat");
   o.close();
   c.close();
+});
+
+
+test("agentOf uses track instead of the start folder when set", () => {
+  const row = { item: { run: { worktree: "/w/a" } } };
+  assert.equal(agentOf(row, {}, [{ address: "x", cwd: "/w/a", track: "/w/b" }]), null);
+});
+
+test("an idle relay stream closes when its owner moves", async () => {
+  const relays = [{ ...RELAY }];
+  const s = chatSetup({ relays });
+  const e = await open(s.app);
+  relays[0].track = "/w/else";
+  await wait(1200);
+  assert.deepEqual(e.out.at(-1), ['event: gone\ndata: {"changed":true}\n\n', true]);
+  assert.equal(s.st.made[0].stopped, true);
+  e.close();
+});
+
+test("an idle terminal stream closes when replaced by a relay", async () => {
+  const relays = [];
+  const s = termSetup({ relays });
+  await s.f.core.loadMuster(null, { changed() {} }, true);
+  const e = await open(s.app, TEQ());
+  relays.push({ ...RELAY, id: "s1" });
+  await wait(1200);
+  assert.deepEqual(e.out.at(-1), ['event: gone\ndata: {"changed":true}\n\n', true]);
+  assert.equal(s.st.made[0].stopped, true);
+  e.close();
+});
+
+
+test("a moved relay emits no queued pieces", async () => {
+  const relays = [{ ...RELAY }];
+  const s = chatSetup({ relays, lines: [said(1, "private")] });
+  const e = await open(s.app);
+  relays[0].track = "/w/else";
+  await wait(30);
+  assert.deepEqual(e.out, [['event: gone\ndata: {"changed":true}\n\n', true]]);
+  e.close();
 });

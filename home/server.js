@@ -45,7 +45,7 @@ export function agentOf(row, step, agents) {
   const address = step.address ?? (row.item?.agents ? lead(row.item)?.address : null);
   if (address) return agents.find((a) => a.address === address) ?? null;
   const w = row.item?.run?.worktree;
-  return w ? agents.find((a) => a.track === w || a.cwd === w) ?? null : null;
+  return w ? agents.find((a) => (a.track ?? a.cwd) === w) ?? null : null;
 }
 // The second button of an empty track (rowAction's remove), or null: drawn only while the row's own step is still a live post to /next (not "Started", not a link).
 export const removeAct = (a, o) => (o?.remove && a?.post === "/next" ? { label: o.remove.label, post: "/next", fields: { ...a.fields, step: o.remove.label } } : null);
@@ -305,17 +305,33 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         Object.defineProperty(at, "reply", { enumerable: true, get() { const row = trackOf(hereOf(query), query.get("path")), now = row && chatOf(row.row); return now?.term ? now.reply : relay.reply; } });
       }
       return { stream: (write, onClose, closed = () => false) => {
-        let timer = null, child = null;
-        onClose(() => { clearTimeout(timer); child?.stop(); streams.set(relay.id, streams.get(relay.id) - 1); }); // first: a start that fails still gives back its place
+        let timer = null, poll = null, child = null, ended = false;
+        const state = chatState(), sent = new Map(), held = new Map();
+        const cleanup = () => { ended = true; clearTimeout(timer); clearTimeout(poll); held.clear(); child?.stop(); };
+        onClose(() => { cleanup(); streams.set(relay.id, streams.get(relay.id) - 1); }); // first: a start that fails still gives back its place
         streams.set(relay.id, (streams.get(relay.id) ?? 0) + 1); // counted here, after the handler: a reader that left while Home looked never runs its handlers
         if (closed()) return; // the server runs the handlers at once
-        const state = chatState(), sent = new Map(), held = new Map();
         child = A.stream("muster", relay.term ? ["chat", "watch", relay.card, `--session=${relay.id}`] : ["relay", "watch", relay.id]);
-        const out = (p) => { write(`event: piece\ndata: ${JSON.stringify(p)}\n\n`); sent.set(p.id, Date.now()); };
+        const current = () => { const row = trackOf(hereOf(query), query.get("path")); return row && chatOf(row.row); };
+        const owned = () => { const now = current(); return now?.id === relay.id && !!now.term === !!relay.term; };
+        const check = () => {
+          if (ended) return false;
+          if (owned()) return true;
+          cleanup();
+          write('event: gone\ndata: {"changed":true}\n\n', true);
+          return false;
+        };
+        const refresh = async () => {
+          await A.look().catch(() => null);
+          if (check()) { poll = setTimeout(refresh, 1000); poll.unref(); }
+        };
+        poll = setTimeout(refresh, 1000); poll.unref();
+        const out = (p) => { if (!check()) return; write(`event: piece\ndata: ${JSON.stringify(p)}\n\n`); sent.set(p.id, Date.now()); };
         // A piece of an id goes at once when none went in the last 100 ms. Else it is held (the newest per id) and goes after 100 ms,
         // or at once and first when a piece of another id goes out: the page never shows a tool row above the message that came before it.
         const flush = () => { clearTimeout(timer); timer = null; const list = [...held.values()]; held.clear(); list.forEach(out); };
         const push = (p) => {
+          if (!check()) return;
           if (held.has(p.id) || Date.now() - (sent.get(p.id) ?? -1e9) < 100) { held.set(p.id, p); timer ??= setTimeout(flush, 100); return; }
           flush();
           out(p);
@@ -326,11 +342,14 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         });
         // The watch ends when the relay ends, and also when muster serve stops. Only a relay that is gone says gone: else the browser connects again by itself.
         child.onEnd(async () => {
-          flush();
+          if (ended) return;
           await A.look().catch(() => null);
-          const row = trackOf(hereOf(query), query.get("path")), now = row && chatOf(row.row);
-          // A newer relay in the folder is another chat: gone, and the page says to load again (#603).
-          write(now && now.id !== relay.id ? 'event: gone\ndata: {"changed":true}\n\n' : !now || now.state === "gone" ? "event: gone\ndata: {}\n\n" : "", true);
+          if (!check()) return;
+          flush();
+          if (ended) return;
+          const now = current();
+          cleanup();
+          write(now.state === "gone" ? "event: gone\ndata: {}\n\n" : "", true);
         });
       } };
     }
