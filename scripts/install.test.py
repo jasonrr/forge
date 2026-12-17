@@ -1680,6 +1680,7 @@ def checkout_install(updater):
                 self.calls, self.pip_codes = [], []
                 self.home_status, self.diff_status, self.diff = 0, 0, ""
                 self.target_tree = None  # Paths in the target revision; None: its object is not local.
+                self.target_mode = "100644"
                 self.dist = self.venv / "lib/python3/site-packages/hermes_muster-1.0.dist-info"
                 self.pip_check = 0
 
@@ -1701,10 +1702,11 @@ def checkout_install(updater):
                     assert cwd == self.root and "--name-only" in argv, argv
                     return self.diff_status, self.diff
                 if argv[:2] == ["git", "ls-tree"]:
-                    assert cwd == self.root and argv[2:5] == ["--name-only", TARGET, "--"], argv
+                    assert cwd == self.root and argv[2:4] == [TARGET, "--"], argv
                     if self.target_tree is None:
                         return 128, ""
-                    return 0, "".join(path + "\n" for path in argv[5:] if path in self.target_tree)
+                    return 0, "".join(f"{self.target_mode} blob {COMMIT}\t{path}\n"
+                                      for path in argv[4:] if path in self.target_tree)
                 if argv[:3] == ["/test/uv", "tool", "dir"]:
                     return 0, str(self.tools) + "\n"
                 if argv[:5] == [str(self.py), "-E", "-s", "-B", "-c"]:
@@ -1845,6 +1847,10 @@ def update_checkout_integrations_links_a_mod_missing_while_this_checkout_owns_th
                 _, rows = integration_rows(u, m, check=True, state="pending")
                 assert row in rows and sum(r in rows for r in (would, soft, absent)) == 1, (in_old_tree, tree, rows)
                 assert not os.path.lexists(m.mods / "forge-open")
+        # The target has a link there: it may point at nothing, so the preview does not promise.
+        m.target_mode = "120000"
+        _, rows = integration_rows(u, m, check=True, state="pending")
+        assert soft in rows and would not in rows, rows
         old_source.write_text("// the mod\n")
         # --check says what the update would do, and changes nothing.
         ok, rows = integration_rows(u, m, check=True, state="updated")

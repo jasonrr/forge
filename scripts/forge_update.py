@@ -375,8 +375,9 @@ def ships_mod(m, state, target, paths):
     # --check never fetches, so the target's object may not be local.
     if not target or not SHA.fullmatch(target):
         return None
-    status, text = m.run(["git", "ls-tree", "--name-only", target.lower(), "--", paths[0] + "main.js"], cwd=m.root)
-    return None if status else bool(text.strip())
+    status, text = m.run(["git", "ls-tree", target.lower(), "--", paths[0] + "main.js"], cwd=m.root)
+    # A link (mode 120000) may point at nothing, and only the merged checkout can say.
+    return None if status or text.startswith("120000 ") else bool(text.strip())
 
 
 def checkout_mods(m, check, state, changed, out, revision=None):

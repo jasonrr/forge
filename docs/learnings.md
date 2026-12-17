@@ -1299,3 +1299,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## detached-head-reads-unavailable (2026-12-16)
 
 - muster: `track.worktree_presence` compared the checked-out branch with the run's branch → a Full access run whose agent ran `git checkout origin/main` (detached `HEAD`) read "Worktree unavailable" with only Archive; a worktree's identity is its Git link and nonce, never its branch, which an agent can change at any time.
+
+## forge-update-check-previews-a-mod-lin (PR #727, 2026-12-17)
+
+- A `--check` preview that reads the checkout's files to say what the update will do → it describes the old revision, and is wrong each time the update itself adds or removes that file. Ask the target revision's tree (`git ls-tree <sha> -- <path>`), and say "the update decides" when that object is not local.
