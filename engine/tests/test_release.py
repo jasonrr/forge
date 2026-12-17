@@ -4486,3 +4486,20 @@ def test_unenrolled_full_access_carrier_uses_its_saved_merged_pr(shipped, monkey
     rec["base"] = "main"
     assert release.carries_held("o/r", rec, "c7")
     assert "t_held" in release.carrier_cards("o/r", rec, "c7", ())
+
+
+def test_unmerged_full_access_hold_does_not_block_unrelated_release(shipped, monkeypatch):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.NOW)
+    full_access(shipped, "t_held", 8, state="ready", launch={})
+    held_before = states.held
+    monkeypatch.setattr(states, "held", lambda card: card == "t_held" or held_before(card))
+    release.releases()
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
+
+
+def test_full_access_without_a_saved_pr_keeps_its_carrier_lock(shipped, monkeypatch):
+    full_access(shipped, "t_held", 8, state="ready", launch={})
+    (runs.run_dir("t_held") / "pr.json").unlink()
+    monkeypatch.setattr(states, "held", lambda card: card == "t_held")
+    assert release.carries_held("o/r", release.load("o/r"), "c7")

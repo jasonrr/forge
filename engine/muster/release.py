@@ -471,9 +471,11 @@ def unenrolled_carriers(repo, rec, sha, listed, known, *, held_only=False):
             continue
         try:
             if track.is_ours(run):
-                merged = track.merged_of(track.pr_of(card))
+                reading = track.pr_of(card)
+                merged = track.merged_of(reading)
                 if not merged:
-                    yield card  # no proven pull request: keep its lock rather than adopt a reused branch
+                    if "at" not in reading:
+                        yield card  # no saved reading: keep its lock without adopting a reused branch
                     continue
                 url = merged["url"]
             else:
