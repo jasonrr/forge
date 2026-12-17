@@ -1,0 +1,36 @@
+# Relay and terminal track ownership
+
+Status: approved by Jason on 2026-12-17 through dispatcher t3zk. Explicit moves transfer ownership; shell visits do not.
+
+## Problem and evidence
+
+Read issues #752 (including its comment), #725, #669, #726, #753, #754 and #613 in full.
+
+Code inspection supports these hypotheses; none has yet been reproduced live:
+
+- `relay.tracks` chooses the newest matching session report across runs. Main-checkout reports never enter those runs, so a visit can persist as the relay's track. Its session filter also cannot follow a new Claude session id after `/clear`.
+- `hooks/track.sh` deliberately replaces a non-Claude main-checkout cwd with `forge.track`. An intentional session move and a stale label have the same inputs at this boundary. This behavior implements the accepted worktree-from-the-start design, rather than being an accidental fallback.
+- `track.reply_to` checks worktree presence but not the checked-out branch. Presence intentionally permits another branch or detached HEAD.
+- `track.own_run` includes branch in its recovery identity although the nonce belongs to the worktree. A damaged link and a changed branch can therefore lose the existing run.
+- `home/server.js` `agentOf` permits cwd to match even when track names another folder. Its chat watcher checks ownership when the child ends, rather than throughout the stream.
+- `serve.folder_busy` resolves every live relay's start cwd with git, ignoring its track and repeating a potentially slow lookup.
+
+## Decision needed
+
+Recommend making track ownership an explicit session move, rather than inferring it from arbitrary tool activity. A shell visiting another worktree must not transfer its chat or reply address. Returning explicitly to the main checkout must remove the binding. A session reset must preserve the same agent's binding while rejecting child-agent reports.
+
+This changes the accepted implicit relay movement behavior and requires recording a relay's explicit current binding alongside its start folder in the existing registry. It adds no service or credential. The cost is maintaining that binding through move, return, reset and restart; the benefit is distinguishing ownership from visits. Terminal moves must update the existing native label, and stale-label handling needs independent evidence of a move or an explicit unbind; a repeated start-folder cwd alone cannot establish that evidence.
+
+Alternative: continue treating the newest observed folder as ownership and add main-checkout reports. This is smaller, but a tool visit or same-session subagent can still take another track, so it does not satisfy #752 in full.
+
+#669 is superseded by this approved ownership rule: an explicit binding remains authoritative until an explicit move or unbind. Returning with a shell command alone is a visit, not a transfer. A missed explicit unbind cannot be inferred from a repeated launch-folder report. Document this behavior and test that tool visits never transfer ownership; do not claim to detect an unreported intent.
+
+## Scope after approval
+
+Trace every caller and add failing regressions before each fix. Reach relay registry/listing/hooks, terminal track reporting and native labels, run identity recovery and reply eligibility, Home agent matching and open stream ownership, and folder-start/restart exclusion. Reuse the existing registry, nonce, labels and server stream machinery. Audit related actions in these touched paths so approval, interrupt and chat do not inherit a routing error.
+
+Preserve one run per worktree across branch changes; refuse branch-dependent delivery with an explanation naming the actual branch or detached HEAD. Recover damaged links by worktree identity without reviving archived runs. Record canonical start-folder identity once; compare explicit current bindings without a git call for each existing relay. Define migration behavior for old registry entries in the implementation plan.
+
+## Verification and delivery
+
+Each implemented issue needs a regression observed failing before the fix, followed by its focused checks. Run the full engine suite and lint, Home suite and relevant hook/pi tests, plus repository standards and glossary checks. Test move, visit, return, child session, reset, restart, missing folder, damaged link, changed branch and detached HEAD. Rebase on origin/main, review the branch, then merge the single PR under yolo's review gate. Its body must carry one `Closes #n` line for each fixed issue. Do not claim fixes or close issues from this proposal alone.
