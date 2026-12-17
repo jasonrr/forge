@@ -2369,7 +2369,8 @@ def test_a_repo_with_no_live_check_and_no_deploy_run_is_released_with_no_run(dep
     later(deploying, 6)
     release.deploys()
     assert deploy()["state"] == "released" and changes()[7]["state"] == "released"
-    assert deploy()["run"] is None and release.words(release.of("t_7"))[1].endswith(" · not checked live")
+    assert deploy()["run"] is None
+    assert release.words(release.of("t_7")) == ("merged:c7", "✅ PR #7 released to production · not checked live", True)
 
 
 def test_a_later_released_release_makes_an_earlier_not_live_change_released(deploying, released):

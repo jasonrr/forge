@@ -1454,7 +1454,7 @@ def words(change):
     if state == "live":
         return f"live:{sha}", f"✅ Live · {pr} on {branch} · checked {progress.hm(change['live_at'])}", True
     if state == "released":
-        return f"finished:{sha}", f"✅ {pr} released to {branch} · not checked live", True
+        return f"merged:{sha}", f"✅ {pr} released to {branch} · not checked live", True
     if state == "not-live":
         why = f" · {d['why']}" if d.get("why") else ""
         return (f"not-live:{d.get('state')}:{d.get('sha')}", f"⚠️ Not live · {pr} on {branch}{why}",
