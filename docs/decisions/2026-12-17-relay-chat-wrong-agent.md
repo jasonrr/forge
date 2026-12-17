@@ -51,3 +51,5 @@ Each implemented issue needs a regression observed failing before the fix, follo
 ## Final verification
 
 The full local engine rerun passed 4,940 tests, with 353 skips and two expected failures. Full forge checks and engine lint passed. Final legacy migration and native Return follow-ups passed focused checks; final-head CI covers them before merge. ACP lifecycle behavior was tested with the adapter harness; native ancestry was checked read-only in Herdr. No live model call or label mutation was made for verification.
+
+- review commit 872418b7 — deviation: native and relay Return now resolve Git common dir and main inside the same shell call, because variables from an earlier tool call need not survive. The Track-section-only contract failed first; scoped fresh-shell re-review passed. — not fixed: none

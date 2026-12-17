@@ -1425,3 +1425,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A hook that lacks native proof is not proof that a binding became optional → retain the recorded ownership requirement, and use the existing relay epoch in ephemeral message and permission ids so old taps cannot target a restarted lifetime.
 - A missing legacy launch cwd may mean a deleted nested worktree, not a deleted subfolder → report unknown when the old root cannot be proved; new records store the canonical top before any deletion.
 - Removing a native label restores the terminal's original-folder fallback → explicit Return must bind main with the same process proof, as relay Return does, to release an initial linked worktree.
+
+- A Return command that uses ROOT from an earlier tool call can leave ownership unchanged → resolve main from Git in the same command and stop before binding when Git fails.
