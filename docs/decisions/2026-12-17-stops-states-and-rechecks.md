@@ -93,3 +93,5 @@ None.
 - PR 2 decision, 2026-12-17: Jason answered No to a separate unfinished-last-step state; finished-skipped keeps that meaning.
 
 - PR 2, T2 commits d96645dd, d0a531cb — deviation: updated the status assertion and public surfaces manual too; review found release.words also emitted finished for an unchecked release, now merged. Used the capable coding model after repeated incomplete lower-cost workers — not fixed: none
+
+- PR 2, T3 commit e47316d0 — deviation: necessary CLI/question/carry callers and release terminal outcomes updated too; persisted pre-upgrade orchestrator Leave it answers are handed back to the human. Large saved reproduction evidence is published in bounded, ordered, replay-safe comments instead of exceeding GitHub limits — not fixed: none
