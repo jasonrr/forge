@@ -1469,3 +1469,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A --design run publishes through accept_plan, while --plan uses commit_plan → a publication check must cover both paths and older plan_link evidence; retained copies alone cannot prove a document was unpublished.
 - Sharing a flush snapshot across runs → a later synchronous wait write can be absent from it; keep the shared stable reads and recheck the wait immediately before an idle nudge.
 - Path.exists/is_file can suppress permission errors → ownership checks need explicit stat/read failure handling, and a closed agent session must not be mistaken for an archived run.
+- A queue sentinel cannot interrupt a socket send already blocked in the kernel → bound the actual write at each forwarding hop, and keep idle select loops independent of that write deadline.
