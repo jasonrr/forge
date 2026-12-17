@@ -51,8 +51,11 @@ for name in "${ADAPTERS[@]}"; do
 done
 [ "$(grep -cxF -- "## Track" multiplexers/herdr-app.md || true)" = 1 ] || fail "multiplexers/herdr-app.md lacks '## Track'"
 grep -qF -- 'forge.track=' multiplexers/herdr-app.md || fail "multiplexers/herdr-app.md: Track does not set the forge.track label"
-grep -qF -- 'path="$ROOT"' multiplexers/herdr-app.md || fail "multiplexers/herdr-app.md: Track does not bind explicit return to the main checkout"
-grep -qF -- 'muster relay track "$MUSTER_RELAY" --cwd ' multiplexers/relay.md || fail "multiplexers/relay.md lacks the relay binding operation"
+herdr_track=$(sed -n '/^## Track$/,/^## /p' multiplexers/herdr-app.md)
+relay_track=$(sed -n '/^## Track$/,/^## /p' multiplexers/relay.md)
+return_root='common=$(git rev-parse --path-format=absolute --git-common-dir) && ROOT=$(dirname "$common") &&'
+grep -qF -- "$return_root "'path="$ROOT"' <<<"$herdr_track" || fail "multiplexers/herdr-app.md: Track return does not resolve the main checkout"
+grep -qF -- "$return_root "'muster relay track "$MUSTER_RELAY" --cwd "$ROOT"' <<<"$relay_track" || fail "multiplexers/relay.md: Track return does not resolve the main checkout"
 for name in "${ADAPTERS[@]}"; do
   [ "$(grep -cF -- "From a skill that is already in the track's worktree:" "multiplexers/$name.md" || true)" = 1 ] || fail "multiplexers/$name.md: Checkout needs one paragraph for a worktree that exists"
 done

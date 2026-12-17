@@ -82,6 +82,6 @@ owner=$(jq -cn --arg path "$path" --argjson pid "$pid" --arg started "$started" 
 hc label "$HC_TERMINAL_ID" "forge.track=$path" "forge.track-owner=$owner"
 ```
 
-**Explicit return (the clearing line in the skills).** Run the same block, replacing the first `path` assignment with `path="$ROOT" &&`, where `ROOT` is the main checkout. The main checkout binding releases the linked worktree, even when Herdr still reports it as the terminal's first folder.
+**Explicit return (the clearing line in the skills).** Run the same block, replacing the first `path` assignment with `common=$(git rev-parse --path-format=absolute --git-common-dir) && ROOT=$(dirname "$common") && path="$ROOT" &&`. The main checkout binding releases the linked worktree, even when Herdr still reports it as the terminal's first folder.
 
 Home and the hook require the path, PID and process start time to agree. Run the Track step again for an older label without owner proof. A shell visit leaves the binding in place. Manual label removal restores Herdr's first-folder fallback.
