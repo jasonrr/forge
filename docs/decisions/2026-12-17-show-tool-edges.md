@@ -41,3 +41,5 @@ Keep this as fixes to existing functions and protocols. No daemon, dependency, c
 - review commit 3d9d8746 — deviation: helper lock ownership is published atomically in a populated directory, eliminating the hard-kill ownerless-lock gap; question-only success includes retained-backup warnings — not fixed: none.
 
 - review commit 60c06e9b — deviation: open and serve share the existing owner-proven lock implementation per page for final stamp-check/publication exclusion; lock cleanup warns without masking successful publication or its original failure — not fixed: none.
+
+- review commit 3f229a93 — deviation: asynchronous command streams decode UTF-8 across chunk boundaries while retaining byte-based output caps — not fixed: none.
