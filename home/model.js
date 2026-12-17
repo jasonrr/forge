@@ -24,7 +24,7 @@ export function progress(body) {
 // The #n a text says its track closes, not merely mentions: one of GitHub's closing keywords where a statement starts, or a design's own
 // "Issue: #n" line with nothing said after it. Strict on purpose: a miss leaves a "design needed" row in sight, a false match hides one,
 // so "does not fix #n" and "Issue #n, deferred" must not count.
-const CLOSES = /(?<=^[ \t]*(?:[-+>*][ \t]+)?[*_]*|[.!?;][ \t]+|#\d+[,;]?[ \t]+(?:and[ \t]+)?)(?:(?:this(?: PR| change)?|it|and|also)[ \t]+)?(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?[ \t]+#(\d+)\b/.source;
+const CLOSES = /(?<=^[ \t]*(?:[-+>*][ \t]+)?[*_]*|[.!?;][ \t]+|#\d+[*_]*[,;]?[ \t]+(?:and[ \t]+)?[*_]*)(?:(?:this(?: PR| change)?|it|and|also)[ \t]+)?(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?[ \t]+#(\d+)\b/.source;
 const ISSUE_LINE = /^[ \t]*(?:[-+*][ \t]+(?=[*_]*issue[*_]*:))?[*_]*(?:from )?issue[*_: \t]+#(\d+)(?=[*_]*(?:[ \t]*\(from [^)\n]*\))?[.;]?[ \t]*(?:$|·[ \t]*branch\b))/.source;
 export function closed(text) {
   const body = text ?? "";
@@ -32,7 +32,7 @@ export function closed(text) {
     .filter((m) => {
       if (!/\b(?:fix|close|resolve):?[ \t]+#\d+/i.test(m[0])) return true;
       const line = body.slice(body.lastIndexOf("\n", m.index - 1) + 1, body.indexOf("\n", m.index) < 0 ? body.length : body.indexOf("\n", m.index));
-      return /^[ \t]*(?:[-+>*][ \t]+)?[*_]*(?:fix|close|resolve):?[ \t]+#\d+[*_]*[.!]?[ \t]*$/i.test(line);
+      return /^[ \t]*(?:[-+>*][ \t]+)?[*_]*(?:fix|close|resolve):?[ \t]+#\d+[*_]*(?:[,;][ \t]+(?:and[ \t]+)?[*_]*(?:fix|close|resolve):?[ \t]+#\d+[*_]*)*[.!]?[ \t]*$/i.test(line);
     }).map((m) => Number(m[1] ?? m[2])))];
 }
 // What Home's "Write the design" gives brainstorm. It asks for the line closed() reads: without it the work built from the design is not

@@ -1780,6 +1780,8 @@ test("deferred closing mentions do not hide issues", () => {
   assert.deepEqual(closed("Closes #12. Fixes #13"), [12, 13]);
   assert.deepEqual(closed("Fix #12\nCloses #13"), [12, 13]);
   for (const text of ["**Fix #12**", "- **Fix #12**"]) assert.deepEqual(closed(text), [12]);
+  assert.deepEqual(closed("Fix #12, fix #13"), [12, 13]);
+  assert.deepEqual(closed("- **Fix #12**, **fix #13**"), [12, 13]);
 });
 
 test("retained drafts remain visible after the archived run disappears", () => {
