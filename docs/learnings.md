@@ -1266,3 +1266,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## answer-delivery (PR #716, 2026-12-16)
 
 - Session identity on a terminal record cannot detect a conversation reset inside the same process. Trace prompt and reset evidence through each native hook and the Sandboxed event drain before setting the files in scope.
+- A filed prompt serves both dialog settlement and receipt capture. Validate and attach its session before either consumer so the dialog and the receipt have the same owner.
