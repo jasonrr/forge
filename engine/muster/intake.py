@@ -505,6 +505,9 @@ def tick(args):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
+            if args.dry_run:
+                print("tick is busy; settings were not checked", file=sys.stderr)
+                return 2
             return 0
         failed = False
         for repo in config.repos():

@@ -1,5 +1,6 @@
 // Web Home: Home in a browser. A node:http server on 127.0.0.1 that draws the loader core's lanes as HTML. Design: docs/decisions/2026-12-06-web-home.md.
 import http from "node:http";
+import { codeChanged } from "./code-check.js";
 import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE } from "./load.js";
@@ -83,7 +84,7 @@ const CHAT = {
   "/chat/end": (f, id) => ({ ask: "End this session? The agent stops and its chat is closed.", args: ["relay", "end", id] }),
 };
 
-export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [] }) {
+export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   const retrying = new Set(); // cards whose Try again runs now
   // What each button started: a second tap must not start it again. For one minute a tap stops every button of its key, because the data still shows the old state.
@@ -169,7 +170,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const relay = chatOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab], branch: it.branch } : null; // a CRLF file gets no form: a browser sends back \n
     const stepForm = actions(here, extra, texts)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary", null, pick(text));
-    const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live });
+    const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live, codeChanged: changedCode() });
     if (!quiet) said = null;
     return { status: 200, body };
   };
@@ -191,7 +192,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
     const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
     if (issues) core.homeIssues(call, () => here);
-    const body = homePage({ ...core.homeLanes(here), actions: actions(here, {}, texts), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost, links }); // a line that waits says more: what the tap that ended the track did
+    const body = homePage({ ...core.homeLanes(here), actions: actions(here, {}, texts), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost, links, codeChanged: changedCode() }); // a line that waits says more: what the tap that ended the track did
     if (!quiet) said = null;
     return { status: 200, body };
   };

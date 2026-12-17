@@ -10,7 +10,7 @@ const Q = (extra = "at=track") => rq({ path: "/events", query: new URLSearchPara
 const HOME = () => rq({ path: "/events", query: new URLSearchParams("repo=/r/forge&at=home") });
 
 // A track with a design file that a test changes through files.design. git answers the HEAD log path; a test gives another run to change it.
-const setup = ({ watch = true, git = { code: 0, stdout: "/r/forge/.git/worktrees/feat-x/logs/HEAD\n" } } = {}) => {
+const setup = ({ changedCode = () => false, watch = true, git = { code: 0, stdout: "/r/forge/.git/worktrees/feat-x/logs/HEAD\n" } } = {}) => {
   const files = { design: "# One" }, follows = [], timers = [];
   const f = fakeCore({ readText: async (p) => { if (p === "/w/feat-x/docs/decisions/x.md") return files.design; throw new Error("no file " + p); } },
     (cmd, args) => (cmd === "git" && args.includes("--git-path") ? git : {}));
@@ -20,7 +20,7 @@ const setup = ({ watch = true, git = { code: 0, stdout: "/r/forge/.git/worktrees
   const every = (fn, ms) => { timers.push({ fn, ms, cleared: false }); return timers.length - 1; };
   const never = (id) => { timers[id].cleared = true; };
   const loads = []; const load = f.core.loadMuster; f.core.loadMuster = async (...a) => { loads.push(a); return load(...a); };
-  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x", watch: watch ? fw : null, every, never });
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x", watch: watch ? fw : null, every, never, changedCode });
   return { f, app, files, follows, timers, loads };
 };
 const open = async (app, req = Q()) => {
@@ -154,4 +154,20 @@ test("the 5 s tick syncs the follower, so a multiplexer that came up since is fo
   await s.timers.find((t) => t.ms === 5000).fn();
   assert.equal(s.follows[0].synced, before + 1);
   c.close();
+});
+
+test("code changes reach open Home and Track streams and render restart guidance", async () => {
+  let changed = false;
+  const s = setup({ changedCode: () => changed }), h = await open(s.app, HOME()), t = await open(s.app);
+  await s.follows[0].onChange();
+  const beforeH = changes(h), beforeT = changes(t);
+  changed = true;
+  await s.timers[0].fn();
+  assert.equal(changes(h), beforeH + 1); assert.equal(changes(t), beforeT + 1);
+  for (const req of [rq(), rq({ path: "/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x") })]) {
+    const body = (await s.app(req)).body;
+    assert.match(body, /launchctl kickstart -k gui\/\$\(id -u\)\/com.forge.home/);
+    assert.match(body, /stop and rerun its original command/);
+  }
+  h.close(); t.close();
 });

@@ -263,6 +263,9 @@ test("the Chat tab shows only with a relay, and tab=chat without one is the desi
   const detail = { text: "# The design", issues: [], log: [], error: null };
   const relay = { id: "ab12cd34", state: "idle", why: null, kind: "claude", cwd: "/w/feat-x" };
   const page = (r, tab) => trackPage({ place: { repo: "/r/forge", track: "/w/feat-x", tab }, row, detail, relay: r });
+  const warning = trackPage({ place: { repo: "/r/forge", track: "/w/feat-x", tab: "chat" }, row, detail, relay, codeChanged: true });
+  assert.match(warning, /<aside class="rail">[\s\S]*launchctl kickstart -k/);
+  assert.match(warning, /stop and rerun its original command/);
   const on = page(relay, "chat");
   assert.ok(on.includes("tab=chat") && on.includes('action="/chat/send"') && on.includes(".compose") && !on.includes("http-equiv"));
   assert.ok(page(relay, "design").includes("tab=chat") && !page(relay, "design").includes("/chat/send"));

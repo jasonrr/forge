@@ -334,7 +334,7 @@ def parsed(text):
 def installer(m, url):
     """Download an install script and run it; a failed download runs nothing."""
     dest = Path(m.tmp()) / "install.sh"
-    return m.fetch(url, dest) and m.hand(["sh", str(dest)]) == 0
+    return m.fetch(url, dest) and m.hand(["bash", str(dest)]) == 0
 
 
 def linked(m, name, src):
@@ -941,7 +941,7 @@ PARTS += [
 
 
 def last_check(m, out):
-    """Run muster tick --dry-run; false only when it does not run (exit 2: no or bad settings)."""
+    """Run muster tick --dry-run; false only when it does not run (exit 2: busy, no settings, or bad settings)."""
     code, text = m.run(["muster", "tick", "--dry-run"], timeout=180)
     if code == 0:
         out("Check: muster tick --dry-run ... ok")

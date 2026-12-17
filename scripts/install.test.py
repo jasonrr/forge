@@ -360,6 +360,15 @@ def installer_broken_download_runs_nothing():
     assert calls_of(m, "hand") == [], m.calls
 
 
+@test
+def installer_runs_download_with_bash():
+    m = Fake()
+    assert install.installer(m, "https://claude.ai/install.sh") is True
+    assert calls_of(m, "hand") == [("bash", "/tmp/t/install.sh")], m.calls
+    m.effects[("bash",)] = lambda m, argv: 1
+    assert install.installer(m, "https://claude.ai/install.sh") is False
+
+
 def omp_machine(output, code=0):
     """A Fake with omp on the PATH whose credential store count prints output."""
     return Fake(bins=("omp",), runs={("sqlite3", "-readonly"): (code, output)})
@@ -752,7 +761,9 @@ def settings_machine(code, text):
 def muster_settings_check():
     a = {"starts": "herdr", "agents": ["claude"]}
     both = 'multiplexer = "herdr"\nagent_kind = "claude"\n'
-    assert find("muster-settings").check(settings_machine(2, both), a)[0] == "missing"
+    busy = "tick is busy; settings were not checked"
+    m = Fake(runs={("muster", "tick", "--dry-run"): (2, busy)}, files={"/h/.muster/config.toml": both})
+    assert find("muster-settings").check(m, a)[0] == "missing"
     assert find("muster-settings").check(settings_machine(127, both), a)[0] == "missing"
     core = dict(a, starts="herdr-core")
     assert find("muster-settings").check(settings_machine(0, both), core)[0] == "missing"
@@ -826,6 +837,10 @@ def timers_act_writes_three():
 
 @test
 def last_check_codes():
+    busy = "tick is busy; settings were not checked"
+    m = Fake(runs={("muster", "tick", "--dry-run"): (2, busy)})
+    result, out = printed(lambda: install.last_check(m, print))
+    assert result is False and busy in out
     for code, want in ((0, True), (1, True), (2, False)):
         m = Fake(runs={("muster", "tick", "--dry-run"): (code, "x: gh failed")})
         result, out = printed(lambda: install.last_check(m, print))
@@ -1060,7 +1075,7 @@ def effects_for(fake, multiplexer, agent):
     settings = 'multiplexer = "%s"\nagent_kind = "%s"\n' % (multiplexer, agent)
     claude_forge = sets(runs={("claude", "plugin", "list"): (0, CLAUDE_FORGE)})
     effects = {
-        ("sh", "/tmp/t/install.sh"): ran_script,
+        ("bash", "/tmp/t/install.sh"): ran_script,
         ("gh", "auth", "login"): signed(("gh", "auth", "status")),
         ("claude", "auth", "login"): signed(("claude", "auth", "status")),
         ("codex", "login"): signed(("codex", "login", "status")),
