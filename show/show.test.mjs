@@ -145,7 +145,7 @@ test('open denies a failed pane.split and keeps what opened', () => {
     const r = open(stats, t.env)
     assert.equal(r.status, 0, r.stderr)
     assert.match(JSON.parse(r.stdout).deny, /^forge show could not open the pane: /)
-    assert.deepEqual(JSON.parse(readFileSync(join(t.dir, 't1-chk.json'), 'utf8')).panes, {})
+    assert.equal(existsSync(join(t.dir, 't1-chk.json')), false)
   }
   const t = rig('echo \'{"error":"nope"}\'')
   t.theme()
@@ -320,7 +320,7 @@ test('open asks a choice in a floating window when a new node start is slow', ()
 })
 
 test('open writes a snapshot per question', () => {
-  const t = rig('if [ "$2" = mod.open ]; then ack; fi')
+  const t = rig('if [ "$2" = mod.open ]; then ack; else echo \'{"pane":"p2","terminal":"t2"}\'; fi')
   t.theme()
   const view = { ...choice, terminal: 't9', blocks: [{ type: 'log', command: 'x' }, choice.blocks[0]] }
   open(view, t.env)
@@ -666,11 +666,12 @@ const mirrorRig = (o = {}) => {
   // exec --on m sh -c <script> sh <arg>: $6 is the script, $8 the argument.
   fake('hc', `echo "hc $*" >> '${log}'
 case "$1" in
-exec) case "$6" in *base64*) ${o.picture ? o.picture(bin) : 'base64 < "$8"'} ;; *) cat '${remote}'/"$8" ;; esac ;;
+exec) case "$6" in *stat*) sh -c "$6" sh "$8" ;; *base64*) ${o.picture ? o.picture(bin) : 'base64 < "$8"'} ;; *) cat '${remote}'/"$8" ;; esac ;;
 get) n=$(cat '${bin}/n' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '${bin}/n'
   ${o.get ? o.get(remote) : `echo '{"state":"live","argv":["node","x","serve","t5-chk"],"exit_code":null,"finished_ms":null}'`} ;;
 esac`)
   fake('herdr-app', `echo "$*" >> '${log}'\necho '{"pane":"p5"}'`)
+  if (o.stat) fake('stat', o.stat)
   fake('terminal-browser', o.browser ?? 'exec sleep 30') // exec: a killed sh must not leave sleep holding the test's stdout pipe
   const env = { ...process.env, FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin }
   const args = [SHOW, 'mirror', 'mbp', 't5-chk', 'mbp/t5']
@@ -760,6 +761,75 @@ test('mirror retries a picture it could not copy until the copy lands', () => {
   assert.match(first, /^window\.__v="[0-9a-f]+"$/)
   assert.notEqual(readFileSync(join(m.local, 't5-chk.v.js'), 'utf8'), first) // the retried copy reloads the page
   assert.notEqual(first, 'window.__v="v1"')
+})
+
+test('mirror reports ready before a slow picture finishes', async () => {
+  const m = mirrorRig({ picture: () => 'sleep 3; base64 < "$8"' })
+  const child = m.start()
+  try {
+    await waitFor(() => existsSync(m.ready), 1500)
+    assert.ok(existsSync(m.ready))
+    assert.equal(readdirSync(m.local).filter((f) => f.includes('-pic-')).length, 0)
+  } finally {
+    const closed = new Promise((r) => child.once('close', r))
+    child.kill(); await closed
+  }
+})
+
+test('mirror reuses unchanged pictures and notices an overwrite without a page change', async () => {
+  const m = mirrorRig()
+  const child = m.start()
+  const copies = () => (m.calls().match(/base64 </g) ?? []).length
+  const pics = () => readdirSync(m.local).filter((f) => f.includes('-pic-'))
+  try {
+    await waitFor(() => pics().length === 1)
+    assert.equal(copies(), 1)
+    writeFileSync(join(m.remote, 't5-chk.v.js'), 'window.__v="v2"')
+    await new Promise((r) => setTimeout(r, 1800))
+    assert.equal(copies(), 1)
+    writeFileSync(join(m.remote, 'p.png'), 'NEW')
+    await waitFor(() => copies() === 2)
+    await waitFor(() => pics().some((p) => readFileSync(join(m.local, p), 'utf8') === 'NEW'))
+    assert.ok(pics().some((p) => readFileSync(join(m.local, p), 'utf8') === 'NEW'))
+  } finally {
+    const closed = new Promise((r) => child.once('close', r))
+    child.kill(); await closed
+  }
+})
+
+test('mirror retries a picture changed during transfer and accepts Linux stat fallback', async () => {
+  const m = mirrorRig({
+    stat: 'if [ "$1" = -f ]; then exit 1; fi; wc -c < "$3" | tr -d " \n"; printf ":1\\n"',
+    picture: (bin) => `base64 < "$8"; if [ ! -f '${bin}/mutated' ]; then printf 'changed during copy' > "$8"; touch '${bin}/mutated'; fi`,
+  })
+  const child = m.start()
+  const pics = () => readdirSync(m.local).filter((f) => f.includes('-pic-'))
+  try {
+    await waitFor(() => existsSync(join(m.bin, 'mutated')))
+    assert.equal(pics().length, 0, 'bytes copied under stale metadata are not published')
+    await waitFor(() => pics().length > 0)
+    assert.equal(readFileSync(join(m.local, pics()[0]), 'utf8'), 'changed during copy')
+  } finally {
+    const closed = new Promise((r) => child.once('close', r))
+    child.kill(); await closed
+  }
+})
+
+test('mirror cancels its in-flight picture command when closed', async () => {
+  const m = mirrorRig({ picture: (bin) => `echo $$ > '${bin}/picture-pid'; exec sleep 30` })
+  const child = m.start()
+  await waitFor(() => existsSync(join(m.bin, 'picture-pid')))
+  assert.ok(existsSync(join(m.bin, 'picture-pid')))
+  const pid = Number(readFileSync(join(m.bin, 'picture-pid'), 'utf8'))
+  const closed = new Promise((r) => child.once('close', r))
+  const started = Date.now()
+  child.kill(); await closed
+  assert.ok(Date.now() - started < 3000, 'closing does not wait for the remote read timeout')
+  const gone = () => { try { process.kill(pid, 0); return false } catch (e) { return e.code === 'ESRCH' } }
+  try {
+    await waitFor(gone, 1000)
+    assert.ok(gone(), 'the owned picture process ends with the mirror')
+  } finally { try { process.kill(pid) } catch { /* already gone */ } }
 })
 
 test('mirror refuses a bad machine or stem', () => {
@@ -890,6 +960,26 @@ test('watch does not open a second window when the same serve is announced again
   assert.equal(w.calls().match(/hc run /g).length, 1)
 })
 
+test('watch preserves an existing mirror when its status is unknown', () => {
+  const w = watchRig([snapshot([{ address: 't9', state: 'live', argv: mirrorT9.argv }]), remoteServe], acks, { mirror: `echo 'connection lost' >&2; exit 1` })
+  w.run()
+  assert.doesNotMatch(w.calls(), /hc run |terminal.park/)
+})
+
+test('watch retries recovery when an existing mirror status is unknown', () => {
+  const w = watchRig([snapshot([{ address: 't9', state: 'live', argv: mirrorT9.argv }])], acks, { hold: 2, mirror: `n=$(cat "$FORGE_SHOW_DIR/m" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FORGE_SHOW_DIR/m"; if [ $n -le 2 ]; then exit 1; fi; echo '${JSON.stringify(mirrorT9)}'` })
+  w.seed()
+  w.run()
+  assert.doesNotMatch(w.calls(), /hc run /)
+  assert.ok((w.calls().match(/hc get t9/g) || []).length > 1)
+})
+
+test('watch leaves a ready mirror alone when its status is unknown', () => {
+  const w = watchRig([remoteServe], acks, { mirror: `exit 1` })
+  w.run()
+  assert.doesNotMatch(w.calls(), /hc kill t9|terminal.park/)
+})
+
 test('watch reopens a window for a page it hid whose mirror is gone, without hiding again', () => {
   const w = watchRig([snapshot([])], acks)
   w.seed()
@@ -908,7 +998,7 @@ test('watch retries a hidden page while its machine is unreachable', () => {
 test('watch retries a hidden page whose reopened window failed to show', () => {
   // The first mod.open is never acked, the second is; terminal.keep fails, so the record stays. The mirror is gone
   // once killed, until the next hc run starts one.
-  const w = watchRig([snapshot([])], `if [ "$2" = mod.open ]; then c=$(cat "$FORGE_SHOW_DIR/c" 2>/dev/null || echo 0); c=$((c+1)); echo $c > "$FORGE_SHOW_DIR/c"; [ $c -gt 1 ] && ack; fi; true`, {
+  const w = watchRig([snapshot([])], `if [ "$2" = mod.open ]; then c=$(cat "$FORGE_SHOW_DIR/c" 2>/dev/null || echo 0); c=$((c+1)); echo $c > "$FORGE_SHOW_DIR/c"; [ $c -gt 2 ] && ack; fi; true`, {
     hold: 3,
     mirror: `l="$(dirname "$0")/log"; if [ $(grep -c 'hc kill t9' "$l") -ge $(grep -c '^hc run' "$l") ]; then echo '{"error":{"kind":"not_found"}}' >&2; exit 3; fi; echo '${JSON.stringify(mirrorT9)}'`,
   })
@@ -1008,4 +1098,282 @@ test('serve starts terminal-browser without its graphics check', () => {
   chmodSync(join(bin, 'terminal-browser'), 0o755)
   const r = spawnSync('node', [SHOW, 'serve', 't1-p'], { env: { ...process.env, PIXEL_SKIP_GRAPHICS_CHECK: '', FORGE_SHOW_DIR: tmp(), FORGE_SHOW_PATH_FIRST: bin }, timeout: 10000 })
   assert.equal(r.status, 0)
+})
+
+test('page warns after successful staging cleanup failure and cleans it on a later unchanged write', (t) => {
+  const cwd = tmp()
+  const dir = join(cwd, '.forge-show', stats.pane)
+  const remove = fs.rmSync
+  t.mock.method(fs, 'rmSync', (file, options) => {
+    if (String(file).includes('/.write-') && options?.recursive) throw new Error('injected cleanup busy')
+    return remove(file, options)
+  })
+  syncBuiltinESMExports()
+  let result
+  try { result = pageFolder(stats, cwd) } finally { t.mock.restoreAll(); syncBuiltinESMExports() }
+  assert.ok(result.result, JSON.stringify(result))
+  assert.match(result.result, /cleanup.*busy/)
+  const stage = readdirSync(dir).find((n) => n.startsWith('.write-'))
+  assert.ok(stage)
+  const stateFile = join(dir, stage, 'state.json')
+  const state = JSON.parse(readFileSync(stateFile, 'utf8'))
+  assert.equal(state.phase, 'committed')
+  writeFileSync(stateFile, JSON.stringify({ ...state, pid: 2147483647 }))
+  assert.ok(pageFolder(stats, cwd).result)
+  assert.ok(!existsSync(join(dir, stage)))
+})
+
+test('page reclaims only proven dead safe stages and reports uncertain backups', () => {
+  const cwd = tmp()
+  assert.ok(pageFolder(stats, cwd).result)
+  const dir = join(cwd, '.forge-show', stats.pane)
+  const seed = (name, state) => {
+    const p = join(dir, '.write-' + name); mkdirSync(p)
+    writeFileSync(join(p, 'index.html.old'), 'backup')
+    if (state) writeFileSync(join(p, 'state.json'), JSON.stringify(state))
+    return p
+  }
+  const safe = ['staging', 'committed', 'restored'].map((phase) => seed(phase, { pid: 2147483647, phase }))
+  const retained = [seed('live', { pid: process.pid, phase: 'committed' }), seed('publishing', { pid: 2147483647, phase: 'publishing' }), seed('legacy'), seed('invalid', { pid: -1, phase: 'committed' })]
+  const result = pageFolder(stats, cwd)
+  assert.ok(result.result)
+  for (const p of safe) assert.ok(!existsSync(p), p)
+  for (const p of retained) assert.equal(readFileSync(join(p, 'index.html.old'), 'utf8'), 'backup')
+  assert.match(result.result, /retained.*\.write-publishing/)
+  assert.match(result.result, /retained.*\.write-legacy/)
+})
+
+test('page retains failed rollback backups and does not mask publication errors with cleanup errors', (t) => {
+  const cwd = tmp()
+  assert.ok(pageFolder(stats, cwd).result)
+  const dir = join(cwd, '.forge-show', stats.pane)
+  const rename = fs.renameSync
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === join(dir, 'index.v.js') || String(from).endsWith('.old')) throw new Error('injected rename refusal')
+    return rename(from, to)
+  })
+  syncBuiltinESMExports()
+  let result
+  try { result = pageFolder({ ...stats, title: 'new' }, cwd) } finally { t.mock.restoreAll(); syncBuiltinESMExports() }
+  assert.match(result.deny, /cannot restore/)
+  const stage = readdirSync(dir).find((n) => n.startsWith('.write-'))
+  assert.equal(JSON.parse(readFileSync(join(dir, stage, 'state.json'), 'utf8')).phase, 'publishing')
+  assert.ok(existsSync(join(dir, stage, 'index.html.old')))
+})
+
+test('page preserves publication error when staging cleanup also fails', (t) => {
+  const cwd = tmp()
+  assert.ok(pageFolder(stats, cwd).result)
+  const dir = join(cwd, '.forge-show', stats.pane)
+  const rename = fs.renameSync, remove = fs.rmSync
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === join(dir, 'index.v.js') && !String(from).endsWith('.old')) throw new Error('publication refused')
+    return rename(from, to)
+  })
+  t.mock.method(fs, 'rmSync', (file, options) => {
+    if (options?.recursive && String(file).includes('/.write-')) throw new Error('cleanup refused')
+    return remove(file, options)
+  })
+  syncBuiltinESMExports()
+  try {
+    const result = pageFolder({ ...stats, title: 'new' }, cwd)
+    assert.match(result.deny, /publication refused/)
+    assert.match(result.deny, /cleanup.*cleanup refused/)
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports() }
+})
+
+test('page reports stale picture cleanup failures as warnings after publication', (t) => {
+  const cwd = tmp(), picture = join(tmp(), 'p.png')
+  writeFileSync(picture, 'old')
+  const view = { ...stats, blocks: [{ type: 'image', path: picture }] }
+  assert.ok(pageFolder(view, cwd).result)
+  const dir = join(cwd, '.forge-show', stats.pane)
+  const stale = readdirSync(dir).find((n) => n.startsWith('p0-'))
+  writeFileSync(picture, 'new')
+  const remove = fs.rmSync
+  t.mock.method(fs, 'rmSync', (file, options) => {
+    if (file === join(dir, stale)) throw new Error('stale picture busy')
+    return remove(file, options)
+  })
+  syncBuiltinESMExports()
+  try {
+    const result = pageFolder(view, cwd)
+    assert.ok(result.result, JSON.stringify(result))
+    assert.match(result.result, /stale picture busy/)
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports() }
+})
+
+test('page warns when stale picture enumeration fails after publication', (t) => {
+  const cwd = tmp()
+  const dir = join(cwd, '.forge-show', stats.pane)
+  const list = fs.readdirSync
+  let calls = 0
+  t.mock.method(fs, 'readdirSync', (file, options) => {
+    if (file === dir && ++calls === 2) throw new Error('cleanup enumeration refused')
+    return list(file, options)
+  })
+  syncBuiltinESMExports()
+  try {
+    const result = pageFolder(stats, cwd)
+    assert.ok(result.result, JSON.stringify(result))
+    assert.match(result.result, /cleanup enumeration refused/)
+    assert.ok(existsSync(join(dir, 'index.html')))
+  } finally { t.mock.restoreAll(); syncBuiltinESMExports() }
+})
+
+test('helper retries a toggle lost before ack', () => {
+  const t = rig(`if [ "$2" = mod.open ]; then if [ -f "$FORGE_SHOW_DIR/once" ]; then ack; else touch "$FORGE_SHOW_DIR/once"; fi; fi`)
+  t.theme()
+  assert.match(JSON.parse(open(choice, { ...t.env, FORGE_SHOW_ACK_MS: '100' }).stdout).result ?? '', /Asked/)
+  assert.equal(t.calls().match(/mod.open/g).length, 2)
+})
+
+test('pick termination cleans the snapshot and owned fzf', async () => {
+  for (const signal of ['SIGTERM', 'SIGHUP']) {
+    const bin = tmp(), file = join(tmp(), 'ask.json'), pid = join(bin, 'pid')
+    writeFileSync(file, JSON.stringify({ pane: 'x', title: 'x', terminal: 't1', block: choice.blocks[0] }))
+    writeFileSync(join(bin, 'fzf'), `#!/bin/sh\necho $$ > '${pid}'\nexec sleep 30\n`); chmodSync(join(bin, 'fzf'), 0o755)
+    const child = spawn(process.execPath, [SHOW, 'pick', file], { stdio: 'ignore', env: { ...process.env, FORGE_SHOW_PATH_FIRST: bin } })
+    await waitFor(() => existsSync(pid))
+    child.kill(signal)
+    await waitFor(() => !existsSync(file), 1500)
+    assert.equal(existsSync(file), false)
+    const owner = Number(readFileSync(pid, 'utf8'))
+    await waitFor(() => { try { process.kill(owner, 0); return false } catch { return true } }, 1500)
+    assert.throws(() => process.kill(owner, 0))
+  }
+})
+
+test('pick numbered fallback sends valid choice and cancels invalid input or EOF', () => {
+  for (const answer of ['2\n', '99\n', '\n', '']) {
+    const bin = tmp(), file = join(tmp(), 'ask.json'), calls = join(bin, 'calls')
+    writeFileSync(file, JSON.stringify({ pane: 'p', title: 't', terminal: 't1', block: choice.blocks[0] }))
+    const preload = join(bin, 'no-fzf.mjs')
+    writeFileSync(preload, `import cp from 'node:child_process'; import { syncBuiltinESMExports } from 'node:module'; const original = cp.spawn; cp.spawn = (file, ...args) => original(file === 'fzf' ? '/no-such-fzf' : file, ...args); syncBuiltinESMExports();`)
+    writeFileSync(join(bin, 'hc'), `#!/bin/sh\necho "$*" >> '${calls}'\n`); chmodSync(join(bin, 'hc'), 0o755)
+    const r = spawnSync(process.execPath, ['--import', preload, SHOW, 'pick', file], { input: answer, encoding: 'utf8', timeout: 3000, env: { ...process.env, FORGE_SHOW_PATH_FIRST: bin } })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(existsSync(file), false)
+    assert.equal(existsSync(calls), answer === '2\n')
+    if (existsSync(calls)) assert.match(readFileSync(calls, 'utf8'), /send t1 .*B/)
+  }
+})
+
+test('open denied update leaves the prior stored view and page untouched', () => {
+  const t = rig(`if [ "$2" = pane.split ]; then echo '{"error":"split refused"}'; fi`)
+  t.theme()
+  const old = { ...stats, terminal: 't1', cwd: '/', stamp: 1, panes: { page: { terminal: 't9', pane: 'p9' } } }
+  writeFileSync(join(t.dir, 't1-chk.json'), JSON.stringify(old))
+  writeFileSync(join(t.dir, 't1-chk.html'), 'OLD'); writeFileSync(join(t.dir, 't1-chk.v.js'), 'VERSION')
+  const result = JSON.parse(open({ ...stats, title: 'changed', blocks: [...stats.blocks, logOnly.blocks[0]] }, t.env).stdout)
+  assert.match(result.deny, /split refused/)
+  assert.deepEqual(JSON.parse(readFileSync(join(t.dir, 't1-chk.json'), 'utf8')), old)
+  assert.equal(readFileSync(join(t.dir, 't1-chk.html'), 'utf8'), 'OLD')
+  assert.equal(readFileSync(join(t.dir, 't1-chk.v.js'), 'utf8'), 'VERSION')
+})
+
+test('serve runs command blocks concurrently and caches repo diffs per view', async () => {
+  const dir = tmp(), bin = tmp(), gate = join(dir, 'go'), diff = join(dir, 'diff-count')
+  writeFileSync(join(bin, 'terminal-browser'), '#!/bin/sh\nexec sleep 30\n'); chmodSync(join(bin, 'terminal-browser'), 0o755)
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\necho ran >> '${diff}'\n`); chmodSync(join(bin, 'git'), 0o755)
+  const command = (id) => `touch '${dir}/${id}'; while [ ! -f '${gate}' ]; do sleep .05; done; echo '{"columns":["x"],"rows":[[1]]}'`
+  writeFileSync(join(dir, 'x.json'), JSON.stringify({ pane: 'p', terminal: 't1', title: 'x', stamp: 1, blocks: [{ type: 'table', command: command('a'), every: 1 }, { type: 'table', command: command('b'), every: 1 }, { type: 'diff', repo: '/' }] }))
+  const child = spawn(process.execPath, [SHOW, 'serve', 'x'], { stdio: 'ignore', env: { ...process.env, FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin } })
+  try {
+    await waitFor(() => existsSync(join(dir, 'b')), 2300)
+    assert.ok(existsSync(join(dir, 'b')), 'second command starts while first is waiting')
+    writeFileSync(gate, '')
+    await waitFor(() => existsSync(diff)); await new Promise((done) => setTimeout(done, 2400))
+    assert.equal(readFileSync(diff, 'utf8').trim().split('\n').length, 1)
+  } finally { writeFileSync(gate, ''); child.kill() }
+})
+
+test('helper skips malformed floats instead of inventing dimensions and keys', async () => {
+  const source = readFileSync(new URL('../herdr/mods/forge-show/main.js', import.meta.url), 'utf8').replace(/^import .*;$/gm, '')
+  const calls = []
+  globalThis.__showHelper = { calls, request: { id: 'x', floats: [{ terminal: 'bad' }, { terminal: 'good', key: 'k', width: 640, height: 320 }] } }
+  const prefix = `const View = class {}; const home=()=>'/tmp'; const checking=()=>false; const props=()=>({}); const openOverlay=(x)=>globalThis.__showHelper.calls.push(x); const closeOverlay=()=>{}; const readTextFile=async(p)=>p.endsWith('request.json')?JSON.stringify(globalThis.__showHelper.request):null; const writeTextFile=async()=>{};`
+  try {
+    const { default: Helper } = await import('data:text/javascript,' + encodeURIComponent(prefix + source))
+    let task
+    new Helper().init({}, { spawn: (f) => { task = f() } }); await task
+    assert.deepEqual(calls.map((x) => x.key), ['k'])
+  } finally { delete globalThis.__showHelper }
+})
+
+test('new serve waits for publication and accepts a superseding stamp', async () => {
+  const dir = tmp(), bin = tmp(), marker = join(dir, 'opened')
+  writeFileSync(join(bin, 'terminal-browser'), `#!/bin/sh\ntouch '${marker}'\n`); chmodSync(join(bin, 'terminal-browser'), 0o755)
+  writeFileSync(join(dir, 'x.json'), JSON.stringify({ stamp: 1 }))
+  const child = spawn(process.execPath, [SHOW, 'serve', 'x', '2'], { stdio: 'ignore', env: { ...process.env, FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin } })
+  try {
+    await new Promise((done) => setTimeout(done, 200)); assert.equal(existsSync(marker), false)
+    writeFileSync(join(dir, 'x.json'), JSON.stringify({ stamp: 3 }))
+    await waitFor(() => existsSync(marker)); assert.ok(existsSync(marker))
+  } finally { child.kill() }
+})
+
+test('ask-only success reports preserved staging backup paths', () => {
+  const t = rig('if [ "$2" = mod.open ]; then ack; fi')
+  t.theme()
+  const backup = join(t.dir, '.write-uncertain'); mkdirSync(backup)
+  const result = JSON.parse(open(choice, t.env).stdout)
+  assert.match(result.result, /Asked in a floating window/)
+  assert.ok(result.result.includes(backup), result.result)
+  assert.ok(existsSync(backup))
+})
+
+test('serve publication cannot overwrite a concurrently committed open', async () => {
+  const t = rig('echo \'{"pane":"p9","terminal":"t9"}\''); t.theme()
+  const bin = t.env.FORGE_SHOW_PATH_FIRST, marker = join(t.dir, 'checked'), written = join(t.dir, 'published'), preload = join(bin, 'pause.mjs')
+  writeFileSync(join(bin, 'terminal-browser'), '#!/bin/sh\nexec sleep 30\n'); chmodSync(join(bin, 'terminal-browser'), 0o755)
+  const initial = { ...stats, stamp: 1, terminal: 't1', panes: { page: { terminal: 't9', pane: 'p9' } } }
+  writeFileSync(join(t.dir, 't1-chk.json'), JSON.stringify(initial))
+  writeFileSync(preload, `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module'; const read=fs.readFileSync; let reads=0; fs.readFileSync=(file,...args)=>{ const value=read(file,...args); if(String(file).endsWith('t1-chk.json') && ++reads===2) { fs.writeFileSync(${JSON.stringify(marker)},''); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,800); } return value; }; const rename=fs.renameSync; fs.renameSync=(from,to)=>{rename(from,to);if(String(to).endsWith('t1-chk.html')) fs.writeFileSync(${JSON.stringify(written)},'');}; syncBuiltinESMExports();`)
+  const child = spawn(process.execPath, ['--import', preload, SHOW, 'serve', 't1-chk'], { stdio: 'ignore', env: { ...process.env, ...t.env } })
+  try {
+    await waitFor(() => existsSync(marker)); assert.ok(existsSync(marker))
+    const result = JSON.parse(open({ ...stats, title: 'NEW COMMITTED VIEW' }, t.env).stdout)
+    assert.ok(result.result, JSON.stringify(result))
+    await waitFor(() => existsSync(written)); assert.ok(existsSync(written))
+    assert.match(readFileSync(join(t.dir, 't1-chk.html'), 'utf8'), /NEW COMMITTED VIEW/)
+  } finally { child.kill() }
+})
+
+test('publication lock cleanup warns after success and preserves a failed write error', () => {
+  for (const failWrite of [false, true]) {
+    const t = rig('echo \'{"pane":"p2","terminal":"t2"}\''); t.theme()
+    const preload = join(t.env.FORGE_SHOW_PATH_FIRST, 'lock-failure.mjs')
+    writeFileSync(preload, `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module'; const remove=fs.rmdirSync, rename=fs.renameSync; fs.rmdirSync=(file,...args)=>{if(String(file).endsWith('.lock')) throw new Error('lock cleanup fault'); return remove(file,...args);}; fs.renameSync=(from,to)=>{if(${failWrite} && String(to).endsWith('t1-chk.html')) throw new Error('publication fault'); return rename(from,to);}; syncBuiltinESMExports();`)
+    const r = spawnSync(process.execPath, ['--import', preload, SHOW, 'open'], { input: JSON.stringify(stats), encoding: 'utf8', env: { ...process.env, ...t.env } })
+    const result = JSON.parse(r.stdout)
+    if (failWrite) assert.match(result.deny, /publication fault/)
+    else { assert.ok(result.result, r.stdout); assert.match(result.result, /lock cleanup fault/) }
+  }
+})
+
+test('serve preserves multibyte rows split across command output chunks', async () => {
+  const dir = tmp(), bin = tmp()
+  writeFileSync(join(bin, 'terminal-browser'), '#!/bin/sh\nexec sleep 30\n'); chmodSync(join(bin, 'terminal-browser'), 0o755)
+  const command = `printf '{"columns":["x"],"rows":[["\\342'; sleep .1; printf '\\202\\254"]]}'`
+  writeFileSync(join(dir, 'x.json'), JSON.stringify({ pane: 'p', terminal: 't1', title: 'x', stamp: 1, blocks: [{ type: 'table', command }] }))
+  const child = spawn(process.execPath, [SHOW, 'serve', 'x'], { stdio: 'ignore', env: { ...process.env, FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin } })
+  try {
+    await waitFor(() => existsSync(join(dir, 'x.html')))
+    const html = readFileSync(join(dir, 'x.html'), 'utf8')
+    assert.match(html, /€/)
+    assert.doesNotMatch(html, /�/)
+  } finally { child.kill() }
+})
+
+test('serve counts raw output bytes before decoding invalid stderr', async () => {
+  const dir = tmp(), bin = tmp()
+  writeFileSync(join(bin, 'terminal-browser'), '#!/bin/sh\nexec sleep 30\n'); chmodSync(join(bin, 'terminal-browser'), 0o755)
+  const command = `'${process.execPath}' -e 'process.stderr.write(Buffer.alloc(3*1024*1024,255)); process.stdout.write(JSON.stringify({columns:["x"],rows:[["VALID ROW"]]}))'`
+  writeFileSync(join(dir, 'x.json'), JSON.stringify({ pane: 'p', terminal: 't1', title: 'x', stamp: 1, blocks: [{ type: 'table', command }] }))
+  const child = spawn(process.execPath, [SHOW, 'serve', 'x'], { stdio: 'ignore', env: { ...process.env, FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin } })
+  try {
+    await waitFor(() => existsSync(join(dir, 'x.html')))
+    assert.match(readFileSync(join(dir, 'x.html'), 'utf8'), /"rows":\[\["VALID ROW"\]\]/)
+  } finally { child.kill() }
 })

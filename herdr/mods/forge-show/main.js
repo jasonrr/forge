@@ -55,8 +55,8 @@ export default class ForgeShow extends View {
           try { await put(`${DIR}/theme.json`, JSON.stringify({ key: req.key ?? "", theme: theme(), settings: settings() })); } catch (e) { }
         }
         for (const f of Array.isArray(req.floats) ? req.floats : []) {
-          if (typeof f?.terminal !== "string") continue;
-          openOverlay({ kind: "window", key: String(f.key ?? f.terminal), keep: f.keep === true, layout: layoutOf(f), width: f.width ?? 640, height: f.height ?? 320 });
+          if (typeof f?.terminal !== "string" || typeof f.key !== "string" || !Number.isFinite(f.width) || !Number.isFinite(f.height) || f.width <= 0 || f.height <= 0) continue;
+          openOverlay({ kind: "window", key: f.key, keep: f.keep === true, layout: layoutOf(f), width: f.width, height: f.height });
         }
       } catch (e) { /* a bad request draws nothing; the script falls back to its default palette */ }
       try { await put(`${DIR}/ack.json`, JSON.stringify({ id })); } catch (e) { }
