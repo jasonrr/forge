@@ -27,6 +27,7 @@ from . import config, core, redact, track
 
 ADAPTERS = {"claude": ["claude-agent-acp"], "codex": ["codex-acp"], "pi": ["pi-acp"], "omp": ["omp", "--mode", "acp"]}
 PINNED = {"claude-agent-acp": "0.117.1", "codex-acp": "2.15.0", "pi-acp": "0.0.36"}
+MODEL_BY_FLAG = ("omp",)  # these take the model on the command line, the others through session/set_config_option
 MODE = {"codex": "agent-full-access"}  # session/set_mode after the session exists: Codex starts read-only otherwise
 STRIP = {  # a provider key in the environment would put the agent on metered billing instead of the plan login
     "claude": ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"),
@@ -35,6 +36,7 @@ STRIP = {  # a provider key in the environment would put the agent on metered bi
 TERMINAL_VARS = ("HC_TERMINAL_ID", "HERDR_ENV", "HERDR_PANE_ID", "ORCA_TERMINAL_HANDLE", "MUSTER_PANE")
 EVENT_KINDS = ("state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice")
 START_WAIT = 60  # seconds initialize and the session call may take together
+MODEL_WAIT = 10  # seconds the model call may take: a model never stops a start
 REQUEST_WAIT = 10  # seconds a client has to send its request line
 # 24: the socket path (<SOCKET_BASE>/muster-<uid>-<hash>/<id>.sock) must stay under 104 bytes on macOS
 ID = re.compile(r"[A-Za-z0-9_-]{1,24}")
@@ -188,8 +190,9 @@ class Handler(socketserver.StreamRequestHandler):
 
 
 class Relay:
-    def __init__(self, id, kind, cwd, argv, load, strip):
+    def __init__(self, id, kind, cwd, argv, load, strip, model=None):
         self.id, self.kind, self.cwd, self.argv, self.load, self.strip = id, kind, cwd, argv, load, strip
+        self.model = model
         self.lock = threading.Lock()  # every field below but proc and pending
         self.out = queue.Queue()  # lines for the adapter's stdin; only the writer thread writes them
         # ponytail: the whole session in memory; drop the oldest updates once a session is too big to replay
@@ -221,7 +224,7 @@ class Relay:
             "id": self.id, "pid": os.getpid(), "started": self.started, "kind": self.kind, "cwd": self.cwd,
             "session": self.session or self.load, "state": self.state, "why": self.why, "seq": len(self.events),
             "turns": self.turns, "queued": len(self.queue), "agent_info": self.agent_info, "at": time.time(),
-            "agent_pgid": self.proc.pid if self.proc else None})
+            "agent_pgid": self.proc.pid if self.proc else None, "model": self.model})
 
     def refresh(self):
         if self.state == "gone":
@@ -534,6 +537,18 @@ class Relay:
                 if mode and "error" in mode:
                     with self.lock:
                         self.emit("notice", text=f"the agent kept its own mode: {(mode['error'] or {}).get('message')}")
+            if self.model and self.kind not in MODEL_BY_FLAG:
+                why = None
+                try:
+                    answer = self.call_wait("session/set_config_option", {"sessionId": session, "configId": "model", "value": self.model},
+                                            min(deadline, time.monotonic() + MODEL_WAIT))
+                    if answer and "error" in answer:
+                        why = (answer["error"] or {}).get("message") or "the agent refused it"
+                except TimeoutError:
+                    why = "the agent did not answer"
+                if why:
+                    with self.lock:
+                        self.emit("notice", text=f"model {self.model} was not set: {why}")
         except TimeoutError:
             self.gone_why = f"the agent did not start within {START_WAIT:g} seconds"
             self.kill()
@@ -548,7 +563,13 @@ class Relay:
             self.refresh()
 
 
-def serve_one(id, kind, cwd, argv, load=None, strip=()):
+def adapter_argv(kind, model=None):
+    if model and kind in MODEL_BY_FLAG:
+        return [*ADAPTERS[kind], f"--model={model}"]
+    return list(ADAPTERS[kind])
+
+
+def serve_one(id, kind, cwd, argv, load=None, strip=(), model=None):
     """Run one relay in the calling thread until it ends: 0 after `end`, 1 when the adapter died or never started."""
     lock = os.open(folder() / (id + ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
     try:
@@ -562,7 +583,7 @@ def serve_one(id, kind, cwd, argv, load=None, strip=()):
         path.unlink(missing_ok=True)  # the lock is held: no live process owns it
         server = Server(str(path), Handler)
         path.chmod(0o600)
-        relay = server.relay = Relay(id, kind, str(cwd), argv, load, strip)
+        relay = server.relay = Relay(id, kind, str(cwd), argv, load, strip, model)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         core.log_path("relay-" + id).parent.mkdir(parents=True, exist_ok=True)
         with open(core.log_path("relay-" + id), "ab") as log:
@@ -586,7 +607,7 @@ def run(args):
     if not ID.fullmatch(args.id):
         print("muster relay: a relay id is letters, digits, - and _ (at most 24)")
         return 1
-    argv = ADAPTERS[args.kind]
+    argv = adapter_argv(args.kind, args.model)
     if shutil.which(argv[0]) is None:
         old = registry(args.id)
         if old and track.alive(old.get("pid"), old.get("started")):  # a live relay owns the file
@@ -597,10 +618,10 @@ def run(args):
         core.save_json(folder() / (args.id + ".json"), {
             "id": args.id, "pid": os.getpid(), "started": track.start_time(os.getpid()), "kind": args.kind, "cwd": args.cwd,
             "session": None, "state": "gone", "why": why, "seq": 0, "turns": 0, "queued": 0, "agent_info": None,
-            "at": time.time(), "agent_pgid": None})
+            "at": time.time(), "agent_pgid": None, "model": args.model})
         print(f"muster relay: {why}")
         return 1
-    return serve_one(args.id, args.kind, args.cwd, argv, args.load, STRIP.get(args.kind, ()))
+    return serve_one(args.id, args.kind, args.cwd, argv, args.load, STRIP.get(args.kind, ()), model=args.model)
 
 
 def redacted(value):
@@ -638,7 +659,7 @@ def verb(args):
         if person_only(args):
             return 1
     if command == "start":
-        request.update(kind=args.kind, cwd=str(Path(args.cwd).expanduser().resolve()))
+        request.update(kind=args.kind, cwd=str(Path(args.cwd).expanduser().resolve()), model=args.model)
     else:
         request["id"] = args.id
     if command == "send":
