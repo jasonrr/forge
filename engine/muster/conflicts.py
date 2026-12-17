@@ -32,7 +32,7 @@ CANNOT = "Muster is stuck on the merge conflicts of "  # opens its wait's text (
 GONE = "This question no longer matters: the pull request moved on, or you left it open."
 
 
-def notice(run):
+def notice(run, prs=None):
     """The flush's look at a closed run: one conflict run for each head that conflicts. Whatever keeps it from starting
     for PATIENCE is told once; a launch that is refused is told at once."""
     card, path, now = run["card"], runs.run_dir(run["card"]) / "conflicts-seen", time.time()
@@ -40,7 +40,9 @@ def notice(run):
     if (run.get("lands") or not Path(run.get("worktree") or "/nonexistent").is_dir() or now - seen.get("at", 0) < LOOK):
         return
     core.save_json(path, {**seen, "at": now})  # first: a look that fails waits for its turn too
-    pr = next((pr for pr in pulls.of_branch(run["repo"], run["branch"], env=publish.bot_env())
+    if prs is None:
+        prs = pulls.of_branch(run["repo"], run["branch"], env=publish.bot_env())
+    pr = next((pr for pr in prs
                if pr["state"] == "OPEN" and pr["baseRefName"] == run["base"]), None)
     if not pr:
         return tell(run)

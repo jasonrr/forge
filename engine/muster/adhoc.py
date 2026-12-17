@@ -75,7 +75,7 @@ DESIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.md")
 WAITS = ("draft", "behind")  # GitHub can be late to show a push or a ready mark
 
 
-def verified(run):
+def verified(run, prs=None):
     """(pull request, None, None) when the run's pull request is its finished result, else (None, code, why): code is
     "no-pr", "many-prs", "wrong-base", "draft", "behind" (the newest commits are not pushed) or "dirty".
 
@@ -85,7 +85,9 @@ def verified(run):
     git = publish.git_of(run)
     head = core.run([*git, "rev-parse", "HEAD"]).strip()
     dirty = core.run([*git, "status", "--porcelain", "--untracked-files=no"]).strip()
-    prs = [pr for pr in pulls.of_branch(run["repo"], run["branch"]) if pr["state"] in ("OPEN", "MERGED")]
+    if prs is None:
+        prs = pulls.of_branch(run["repo"], run["branch"])
+    prs = [pr for pr in prs if pr["state"] in ("OPEN", "MERGED")]
     if len(prs) != 1:
         return (None, "no-pr", "there is no open pull request yet") if not prs else (
             None, "many-prs", f"{len(prs)} pull requests are open from this branch")
@@ -101,12 +103,12 @@ def verified(run):
     return pr, None, None
 
 
-def verify(run):
+def verify(run, prs=None):
     """(pull request, None) when the run's pull request is its finished result, else (None, why).
 
     Raises CommandError when git or gh cannot answer: unknown is never success.
     """
-    pr, _, why = verified(run)
+    pr, _, why = verified(run, prs) if prs is not None else verified(run)
     return pr, why
 
 
@@ -118,14 +120,15 @@ def ended(run):
     return max(datetime.fromisoformat(pr["closedAt"].replace("Z", "+00:00")).timestamp() for pr in prs)
 
 
-def end_wait(run):
+def end_wait(run, requests=None):
     """Queue the close of a wait whose pull request was merged or closed after it opened (issue 170): no event of
     the pane says so. A question asked after that still stands. An unfinished run keeps its wait, as its agent may
     still need the answer. A failure never holds up the run's other events.
     ponytail: one GitHub read a minute per open wait."""
     card = run["card"]
     try:
-        wait = decisions.wait(card)
+        wait = decisions.wait(card) if requests is None else next(
+            (r for r in requests if r.get("kind") == decisions.WAIT and r.get("status") == "open"), None)
         if wait is None or runs.pending(card):
             return
         at = ended(run)
@@ -397,7 +400,7 @@ def follow(run, git, tip):
     return True
 
 
-def revised(run):
+def revised(run, requests=None, prs=None):
     """The flush's look at a closed run that was sent back, for what its own stop missed. Three things:
 
     - A revision with no re-review (issue 149): right after the push GitHub still shows the pull request's old head, so
@@ -417,7 +420,9 @@ def revised(run):
     card = run["card"]
     if not Path(run.get("worktree") or "/nonexistent").is_dir():
         return
-    requests = decisions.for_run_card(card)
+    grouped = requests
+    if requests is None:
+        requests = decisions.for_run_card(card)
     sent = next(iter(sendback.delivered(requests)), None)
     if not sent:
         return
@@ -442,7 +447,7 @@ def revised(run):
     if sendback.covered(requests, sent, head):
         return
     if head != sent.get("head"):
-        _, code, why = decisions.rereview(card, run)
+        _, code, why = decisions.rereview(card, run, prs=prs)
         if not why:
             if opened(card, "stalled"):  # it is under review now; a blocked note's wait still stands
                 events.close_wait(card, "revised")
@@ -450,15 +455,17 @@ def revised(run):
         runs.log(f"{card} revised: no re-review yet: {why}")
         if code == "busy":
             return  # the next flush looks again
-    stall(run, sent, agent)
+    stall(run, sent, agent, grouped)
 
 
-def stall(run, sent, agent):
+def stall(run, sent, agent, requests=None):
     """The idle clock of a sent-back run, as reconcile's of a first build: a stop in the middle of work is normal.
     IDLE_AFTER without a change prompts the agent, once per send-back; another IDLE_AFTER ends the revision or asks the
     human (deliver)."""
     card, directory = run["card"], runs.run_dir(run["card"])
-    if decisions.wait(card) or runs.owned(card):
+    waiting = decisions.wait(card) if requests is None else any(
+        r.get("kind") == decisions.WAIT and r.get("status") == "open" for r in requests)
+    if waiting or runs.owned(card):
         return
     path, seq = directory / "idle.json", (agent or {}).get("state_change_seq")
     idle = read_idle(path)

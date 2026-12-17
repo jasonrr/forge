@@ -564,7 +564,7 @@ def test_a_launch_that_is_refused_tells_the_human_once_and_its_wait_closes_when_
 
 
 def test_the_flush_looks_at_a_closed_run_even_when_its_revision_look_fails(w, monkeypatch):
-    monkeypatch.setattr(adhoc, "revised", lambda run: (_ for _ in ()).throw(core.CommandError("multiplexer down")))
+    monkeypatch.setattr(adhoc, "revised", lambda run, requests=None, prs=None: (_ for _ in ()).throw(core.CommandError("multiplexer down")))
     runs.flush()
     assert len(made()) == 1
     monkeypatch.setattr(conflicts, "LOOK", 300)

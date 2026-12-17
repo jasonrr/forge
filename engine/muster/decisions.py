@@ -349,7 +349,7 @@ def run_of(run_card):
     raise core.CommandError(f"no run found for card {run_card}")
 
 
-def rereview(run_card, run=None, again=False):
+def rereview(run_card, run=None, again=False, prs=None):
     """(the head whose review is due, None, None) once a verified revision follows a delivered send-back, else
     (None, code, why) or (None, None, None). The code is one of REREVIEWS: "busy" when the run's lock is held or its move is
     not finished, "wait" for every other reason.
@@ -368,7 +368,7 @@ def rereview(run_card, run=None, again=False):
     if not Path(run.get("worktree") or "/nonexistent").is_dir():
         core.log("decisions", f"rereview {run_card}: worktree gone")
         return None, "wait", "worktree gone"
-    pr, why = adhoc.verify(run)
+    pr, why = adhoc.verify(run, prs) if prs is not None else adhoc.verify(run)
     if why:
         return None, "wait", why
     head = pr["headRefOid"]

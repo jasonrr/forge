@@ -337,6 +337,9 @@ def flush(args=None):
         conflicts,
         decisions,
         pipeline,
+        publish,
+        pulls,
+        release,
         states,
         stopping,
         track,
@@ -362,6 +365,7 @@ def flush(args=None):
             decisions.carry_facts_2()
         except Exception as error:  # noqa: BLE001 - the carry never stops a flush
             log(f"carry of the facts kept in words, 2: {error}")
+    grouped_requests = None
     for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
         card = directory.name
         try:
@@ -403,24 +407,46 @@ def flush(args=None):
                     states.carry(card)
                 except Exception as error:  # noqa: BLE001 - the carry never stops a flush
                     log(f"{card} carry: {error}")
+                prs = None
                 try:  # the pull request merged or closed on GitHub
-                    states.outside(card)
+                    prs = states.outside(card)
                 except Exception as error:  # noqa: BLE001 - reading outside changes never stops a flush
                     log(f"{card} outside: {error}")
                 # A shut-in pi or omp role's hook events, first: they are the evidence below, and a closed run's agent
                 # can still be sent back, so its files are what queues work again.
                 events.drain(directory)
-                adhoc.end_wait(load(card))
+                current = load(card)
+                if current.get("closed") and grouped_requests is None:
+                    grouped_requests = states.grouped(waits=True)
+                adhoc.end_wait(current, None if grouped_requests is None or not current.get("closed")
+                               else grouped_requests.get(card, []))
                 if load(card).get("blocked_request"):
                     try:  # a typed answer reaches the pane, a Stop archives the run (#436)
                         adhoc.answer_blocked(load(card))
                     except ERRORS as error:
                         log(f"{card} blocked answer: {error}")
                 if load(card).get("closed") and not pending(card):
-                    # A revision whose stop made no review due, or that stopped unfinished. A pull request that conflicts.
-                    for look in (adhoc.revised, conflicts.notice):
+                    if states.name_of(card) in ("merged", "releasing", "live", "not-live", "not-released", "gone"):
+                        continue
+                    run = load(card)
+                    url = release.pr_of(card, run)
+                    if prs is None and url:
                         try:
-                            look(load(card))
+                            prs = pulls.of_branch(run["repo"], run["branch"], env=publish.bot_env())
+                        except core.CommandError as error:
+                            log(f"{card} pull requests: {error}")
+                            continue
+                    if prs is not None and not any(
+                        pr.get("state") == "OPEN" and (not url or pr.get("url") == url) for pr in prs
+                    ):
+                        continue
+                    own_prs = [pr for pr in prs if pr.get("url") == url] if prs is not None and url else prs
+                    if grouped_requests is None:
+                        grouped_requests = states.grouped(waits=True)
+                    # A revision whose stop made no review due, or that stopped unfinished. A pull request that conflicts.
+                    for look, args in ((adhoc.revised, (grouped_requests.get(card, []), prs)), (conflicts.notice, (own_prs,))):
+                        try:
+                            look(load(card), *args)
                         except ERRORS as error:  # one that keeps failing must not hide the other
                             log(f"{card} flush: {error}")
                     continue

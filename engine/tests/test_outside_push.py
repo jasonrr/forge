@@ -55,7 +55,7 @@ def outside(board, tmp_path, monkeypatch):
             raise core.CommandError(f"{argv}: {done.stderr}")
         return done.stdout
     monkeypatch.setattr(core, "run", run)
-    monkeypatch.setattr(conflicts, "notice", lambda run: None)  # tests/test_conflicts.py
+    monkeypatch.setattr(conflicts, "notice", lambda run, prs=None: None)  # tests/test_conflicts.py
     git_dirs = {"tree_git_dir": git(tree, "rev-parse", "--absolute-git-dir"),
                 "git_dir": str(clone / ".git"), "git_pointer": (tree / ".git").read_text()}
     core.save_json(runs.run_dir(CARD) / "run.json", states.start(CARD, {**RUN, **git_dirs, "worktree": str(tree), "closed": True}))
