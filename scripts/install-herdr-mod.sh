@@ -14,9 +14,14 @@ while [ $# -gt 0 ]; do
 done
 [ -z "$home_url" ] || [[ "$home_url" =~ ^https?://[^[:space:]?#]+$ ]] || usage # the origin and an optional path: web-home.sh appends its own
 root="$(cd "$(dirname "$0")/.." && pwd)"
+stable="$root"
+if common="$(for name in ${!GIT_@}; do unset "$name"; done; git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
+  stable="${common%/.git}"
+fi
 app="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 for mod in forge-show forge-open; do
   src="$root/herdr/mods/$mod"
+  [ ! -f "$stable/herdr/mods/$mod/main.js" ] || src="$stable/herdr/mods/$mod"
   dst="$app/mods/$mod"
   [ -f "$src/main.js" ] || { echo "install-herdr-mod: $src/main.js missing" >&2; exit 1; }
   mkdir -p "$app/mods"
@@ -40,7 +45,7 @@ if [ -L "$legacy" ] && saved_target="$(readlink -n "$legacy" && printf '.')" && 
   while [[ "$target" = */ ]]; do target="${target%/}"; done
   [[ "$target" = /* ]] || target="$mods/$target"
   [[ "$target" = */forge ]] && actual="$(physical_dir "${target%/*}/")" &&
-    expected="$(physical_dir "$root/herdr/mods")" && [ "$actual" = "$expected" ]
+    { expected="$(physical_dir "$root/herdr/mods")" && [ "$actual" = "$expected" ] || expected="$(physical_dir "$stable/herdr/mods")" && [ "$actual" = "$expected" ]; }
 }; then
   # Isolate the directory entry before deleting anything: rollback can replace the live path.
   backup="$(mktemp -d "$mods/.forge-retirement.XXXXXX")"
@@ -67,14 +72,18 @@ fi
 if [ -n "$watch" ]; then
   show_dir="${FORGE_SHOW_DIR:-$HOME/.cache/forge/show}"
   mkdir -p "$show_dir" && touch "$show_dir/watch-on"
+  show_root="$root"
+  [ ! -f "$stable/show/show.mjs" ] || show_root="$stable"
   if command -v node >/dev/null; then
-    echo "install-herdr-mod: show watcher $(node "$(cd "$(dirname "$0")/.." && pwd)/show/show.mjs" watch --ensure || echo 'not started; the next session start tries again')"
+    echo "install-herdr-mod: show watcher $(node "$show_root/show/show.mjs" watch --ensure || echo 'not started; the next session start tries again')"
   else
     echo 'install-herdr-mod: show watcher on; node not found, so it starts at the next session start'
   fi
 fi
 command -v node >/dev/null || { echo "install-herdr-mod: node not found; keys and the hide hint skipped" >&2; exit 0; }
-node - "$app" "$(cd "$(dirname "$0")" && pwd)/web-home.sh" "$home_url" <<'EOF'
+web_script="$root/scripts/web-home.sh"
+[ ! -f "$stable/scripts/web-home.sh" ] || web_script="$stable/scripts/web-home.sh"
+node - "$app" "$web_script" "$home_url" <<'EOF'
 const fs = require("fs"), path = require("path"), { isDeepStrictEqual: same } = require("util"), [app, script, given] = process.argv.slice(2), f = path.join(app, "keys.json");
 const web = (url, page) => ({ command: "pane.split", args: { direction: "right", argv: ["/bin/bash", script, url, page] } });
 const page = { "cmd-shift-h": "home", "cmd-shift-n": "start", "cmd-shift-j": "track" };

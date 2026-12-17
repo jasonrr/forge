@@ -5,7 +5,9 @@ here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/forge-keys.XXXXXX")"; trap 'rm -rf "$tmp"' EXIT
 tmp="$(cd -P "$tmp" && pwd)"
 export HOME="$tmp/home"
-web() { printf '{"command":"pane.split","args":{"direction":"right","argv":["/bin/bash","%s","%s","%s"]}}' "${3:-$here}/web-home.sh" "$1" "$2"; }
+common="$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)"
+stable="${common%/.git}"
+web() { printf '{"command":"pane.split","args":{"direction":"right","argv":["/bin/bash","%s","%s","%s"]}}' "${3:-$stable/scripts}/web-home.sh" "$1" "$2"; }
 fail() { echo "FAIL $*" >&2; exit 1; }
 native() { printf '{"command":"pane.split","args":{"direction":"right","mod":"forge","props":{"view":"%s"}}}' "$1"; }
 tab='{"command":"tab.new","args":{"name":"Forge","mod":"forge","props":{"view":"home"}}}'
@@ -18,10 +20,25 @@ check() { # name, keys.json before, key, that key after, then install-herdr-mod.
   [ "$got" = "$want" ] || { echo "FAIL $name: $got" >&2; exit 1; }
   echo "ok $name"
 }
+# A linked checkout may be deleted after installation.
+repo="$tmp/repo"; wt="$tmp/worktree"; app="$tmp/stable-app"
+mkdir -p "$repo/scripts" "$repo/herdr/mods/forge-show" "$repo/herdr/mods/forge-open" "$app"
+cp "$here/install-herdr-mod.sh" "$repo/scripts/"
+touch "$repo/scripts/web-home.sh" "$repo/herdr/mods/forge-show/main.js" "$repo/herdr/mods/forge-open/main.js"
+git -C "$repo" init -q
+git -C "$repo" add .
+git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm initial
+git -C "$repo" worktree add -q -b test "$wt"
+printf '{}' >"$app/keys.json"
+HERDR_APP_HOME="$app" bash "$wt/scripts/install-herdr-mod.sh" >/dev/null
+git -C "$repo" worktree remove -f "$wt"
+for mod in forge-show forge-open; do [ -f "$app/mods/$mod/main.js" ] && [ "$(readlink "$app/mods/$mod")" = "$repo/herdr/mods/$mod" ] || fail "stable $mod"; done
+node -e 'const fs=require("fs"); const a=JSON.parse(fs.readFileSync(process.argv[1])).global["cmd-shift-h"].args.argv; if(a[1]!==process.argv[2] || !fs.existsSync(a[1])) process.exit(1)' "$app/keys.json" "$repo/scripts/web-home.sh" || fail 'stable key'
+echo 'ok stable checkout paths'
 check new-home '{}' cmd-shift-h "$(web "$local_url" home)"
 [ "$(ls -A "$tmp/new-home/mods")" = $'forge-open\nforge-show' ] || fail 'fresh install must link only forge-show and forge-open'
 for mod in forge-show forge-open; do
-  [ "$(readlink "$tmp/new-home/mods/$mod")" = "$(cd "$here/.." && pwd)/herdr/mods/$mod" ] || { echo "FAIL link $mod: $(readlink "$tmp/new-home/mods/$mod" 2>&1)" >&2; exit 1; }
+  [ "$(readlink "$tmp/new-home/mods/$mod")" = "$stable/herdr/mods/$mod" ] || { echo "FAIL link $mod: $(readlink "$tmp/new-home/mods/$mod" 2>&1)" >&2; exit 1; }
 done
 echo "ok fresh forge-show and forge-open links"
 check new-start '{}' cmd-shift-n "$(web "$local_url" start)"
