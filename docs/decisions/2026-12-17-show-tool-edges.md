@@ -35,3 +35,5 @@ Keep this as fixes to existing functions and protocols. No daemon, dependency, c
 - T1 commits 6ba1c3b2, e96b52c0 — deviation: owned subprocess groups are cancelled and reaped on mirror shutdown; high precision stat avoids same-size rapid-overwrite cache misses — not fixed: none.
 
 - T2 commit 1b2535b8 — deviation: stale-picture removal and enumeration also warn after successful publication, preventing the same false failure beyond staging cleanup — not fixed: none.
+
+- T3 commit 5f93c1a6 — deviation: helper lock ownership uses exact PID-named file removal to prevent competing stale reclamation; page publication waits accept newer pages while superseded logs exit without executing the wrong block — not fixed: none.
