@@ -211,3 +211,12 @@ def test_removed_array_entries_keep_comments():
         out = configure.apply(text, {'repos': values})
         assert '# first' in out and '# second' in out
         assert tomllib.loads(out)['repos'] == values
+
+
+def test_array_comments_are_not_duplicated():
+    text = 'repos = [\n # standalone\n "o/a", # inline\n # trailing\n]\n'
+    for values in (['o/a'], [], ['o/a', 'o/b']):
+        out = configure.apply(text, {'repos': values})
+        for comment in ('# standalone', '# inline', '# trailing'):
+            assert out.count(comment) == 1
+        assert tomllib.loads(out)['repos'] == values

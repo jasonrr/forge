@@ -45,7 +45,7 @@ def apply(text, values):
             for i, item in enumerate(value[:len(array)]):
                 if array[i] != item:
                     array[i] = item
-            groups = [group for group in array._value if group.value is not None]
+            groups = [group for group in array._value if group.value is not None and not isinstance(group.value, tomlkit.items.Null)]
             comments = [group.comment.trivia.comment[1:].lstrip() for group in groups[len(value):] if group.comment]
             while len(array) > len(value):
                 array.pop()
