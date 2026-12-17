@@ -2631,7 +2631,9 @@ def test_not_live_ends_without_publication(deploying, not_live, monkeypatch, end
         release.save(rec)
     release.settle_failed("o/r", release.load("o/r"))
     if ending != "missing":
-        assert decisions.load(req["id"])["outcome"] == "Ended with no answer"
+        outcome = ("The release changed before this answer could be applied." if ending == "superseded"
+                   else "Ended with no answer")
+        assert decisions.load(req["id"])["outcome"] == outcome
     assert states.stored(req["run_card"])["name"] == "not-live"
     assert deploy()["state"] == ("failed" if ending == "superseded" else "dismissed")
 
@@ -2773,7 +2775,7 @@ def test_fallback_for_same_commit_on_old_branch_cannot_settle_new_branch(deployi
     deploying.raises.append(core.LaunchError("debugger unavailable"))
     release.rollbacks()
     release.rollbacks()
-    assert decisions.load(old["id"])["outcome"] == "Ended with no answer"
+    assert decisions.load(old["id"])["outcome"] == "The release changed before this answer could be applied."
     assert deploy()["state"] == "failed" and deploy()["request"] != old["id"]
     assert decisions.load(deploy()["request"])["release"]["branch"] == "other-production"
 
@@ -2802,7 +2804,7 @@ def test_new_release_closes_unsaved_fallback_on_the_old_card(deploying, not_live
     assert decisions.load(req["id"])["outcome"] == "Ended with no answer"
 
 
-def test_supersession_closes_an_answer_submitted_while_the_request_is_open(deploying, not_live, monkeypatch):
+def test_supersession_preserves_an_answer_submitted_while_the_request_is_open(deploying, not_live, monkeypatch):
     req = fallback(deploying, not_live)
     real = decisions.transition
 
@@ -2815,8 +2817,13 @@ def test_supersession_closes_an_answer_submitted_while_the_request_is_open(deplo
     finished(deploying, "t_9", 9, "Change 9")
     deploying.merge(9, "Change 9")
     release.releases()
+    from muster import publish
+
+    monkeypatch.setattr(publish, "open_issue", lambda *_: ("https://issue", True))
+    release.rollbacks()
     done = decisions.load(req["id"])
-    assert done["status"] == "stale" and done["outcome"] == "Ended with no answer"
+    assert done["status"] == "done" and done["outcome"] == "Recorded"
+
 
 
 def test_a_leave_it_a_crash_cut_short_is_ended_on_the_next_pass(deploying, not_live, monkeypatch):

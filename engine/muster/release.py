@@ -198,7 +198,11 @@ def follow_states(rec):
         try:
             if states.held(change["card"]):
                 continue
-            name = (states.stored(change["card"]) or {}).get("name")
+            state = states.stored(change["card"]) or {}
+            pending = state.get("next") or {}
+            if (pending.get("args") or {}).get("fallback"):
+                continue  # its admitted answer owns this run until it finishes, independently of the new deploy
+            name = state.get("name")
             if to and name not in (None, to):
                 # enrolled after the deploy that carried it ended: the run goes through releasing, as its change did
                 if not states.legal(name, to) and states.legal(name, "releasing") and states.legal("releasing", to):
@@ -416,16 +420,20 @@ def carries_held(repo, rec, sha, commits=()):
         if states.held(card) and change["sha"] and (
                 change["sha"] in listed or change["state"] in WAITING and contains(repo, sha, change["sha"])):
             return True
+    return any(unenrolled_carriers(repo, rec, sha, listed, known, held_only=True))
+
+
+def unenrolled_carriers(repo, rec, sha, listed, known, *, held_only=False):
     for card, run, _ in status.records():
-        if run["repo"].lower() != repo.lower() or not states.held(card) or (card in known and known[card]["sha"]):
+        if (run["repo"].lower() != repo.lower() or (card in known and known[card]["sha"])
+                or held_only and not states.held(card)):
             continue
         url = pr_of(card, run)
-        pr = decisions.view(url, FIELDS) if url else by_branch(repo, run["launch"].get("branch"))
+        pr = decisions.view(url, FIELDS) if url else by_branch(repo, (run.get("launch") or {}).get("branch"))
         if pr and pr["state"] == "MERGED" and pr.get("baseRefName") == rec["base"]:
             merged = (pr.get("mergeCommit") or {}).get("oid")
             if merged and (merged in listed or contains(repo, sha, merged)):
-                return True
-    return False
+                yield card
 
 
 def change_held(rec, change):
@@ -931,11 +939,15 @@ def advance(repo, rec, sha, *, branch=None):
     rec["moving"] = {"sha": sha, "commits": [c["sha"] for c in commits]}
     save(rec)
     cards = (rec.get("deploy") or {}).get("cards", ())
-    carriers = [c["card"] for c in rec["changes"] if c["sha"] in carried]
+    known = {c["card"]: c for c in rec["changes"]}
+    listed = set(carried)
+    carriers = [card for card, c in known.items() if c["sha"] and (
+        c["sha"] in listed or c["state"] in WAITING and contains(repo, target, c["sha"]))]
+    carriers.extend(unenrolled_carriers(repo, rec, target, listed, known))
     tip = sha
     try:
         with lock_carriers([*cards, *carriers]):
-            if deploy_held(rec) or carries_held(repo, rec, target, carried):
+            if any(states.held(card) for card in (*cards, *carriers)):
                 raise Held
             core.run(["gh", "api", "-X", "PATCH", f"repos/{repo}/git/refs/heads/{branch}", "-f", f"sha={sha}",
                       "-F", "force=false"], env=decisions.human_gh_env())
@@ -1081,31 +1093,26 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False, tip=None, 
             or carries_held(repo, rec, tip or sha, [sha, *commits])):
         return
     prior = rec["deploy"]
-    if rollback and prior and (rid := prior.get("request")):
-        req, _ = answered(rid)
-        if req:
-            with stopping.locked(req["run_card"]):
-                req, value = answered(rid)
-                if req and req["status"] == "open":
+    if prior and prior["state"] == "failed" and not prior["rollback"]:
+        _, newest = cards_of(rec)
+        old = found_failed(newest["card"], aimed(repo, rec)) if newest and not prior.get("request") else None
+        rid = prior.get("request") or (old and old["id"])
+        if rid:
+            no_answer(rid, preserve_answer=True)
+            req, value = answered(rid)
+            if req and value is not None and not (req.get("record") or failed_move(req)):
+                if value.strip().lower() in (RECORD.lower(), DISMISS.lower(), "leave it"):
+                    prior["request"] = rid
+                    settle_failed(repo, rec, defer_publication=True)
+                    req, _ = answered(rid)
+                    if req and not (req.get("record") or failed_move(req)):
+                        return
+                else:
                     no_answer(rid)
-            if req and value and value.strip().lower() in (RECORD.lower(), DISMISS.lower(), "leave it"):
-                settle_failed(repo, rec)
-                if answered(rid)[0]:
-                    return
     if cards is None:
         for c in going:
             c.update(state="deploying", decision=None)
         cards = [c["card"] for c in going]
-    if prior:
-        rid = prior.get("request")
-        if not rid and prior["state"] == "failed" and not prior["rollback"]:
-            _, newest = cards_of(rec)
-            old = found_failed(newest["card"], aimed(repo, rec)) if newest else None
-            rid = old["id"] if old else None
-        if rid:
-            req, _ = answered(rid)
-            if req is None or not (req.get("record") or failed_move(req)):
-                no_answer(rid)
     after = prior and {"sha": installed(prior), "state": prior["state"]}  # where the branch was, and how that ended
     earlier = []
     if prior and prior["state"] in FOLLOWED:
@@ -1872,16 +1879,27 @@ def unfound(deploy, why):
             save(rec)
 
 
-def no_answer(rid):
-    """Give an unanswered fallback its final wording, including one already archived."""
+def end_replaced(req):
+    if old := req.get("replaces"):
+        end(old, f"Not understood\nTap {' or '.join(req['choices'][0])}.")
+
+
+def no_answer(rid, *, preserve_answer=False):
+    """Close a superseded fallback. A tap is kept with a truthful outcome even when its target is gone."""
     try:
         req = decisions.load(rid)
     except FileNotFoundError:
         return
+    end_replaced(req)
     status = req["status"]
     if status != "done" and req.get("outcome") != NO_ANSWER:
-        statuses = (*decisions.PENDING, "stale") if status in decisions.PENDING else (status,)
-        decisions.transition(rid, statuses, "stale" if status in decisions.PENDING else status, outcome=NO_ANSWER)
+        if req.get("answer"):
+            if preserve_answer:
+                return
+            decisions.transition(rid, ("answered", "stale"), "stale",
+                                 outcome="The release changed before this answer could be applied.")
+        else:
+            decisions.transition(rid, (status,), "stale" if status in decisions.PENDING else status, outcome=NO_ANSWER)
 
 
 def failed_move(req):
@@ -1912,7 +1930,7 @@ def failed_record(req, rec, d):
             "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - pipeline.ISSUE_SKEW))}
 
 
-def settle_failed(repo, rec):
+def settle_failed(repo, rec, *, defer_publication=False):
     """Replay the fallback answer until its publication and settlement have completed."""
     rid = rec["deploy"]["request"]
     try:
@@ -1921,8 +1939,8 @@ def settle_failed(repo, rec):
         saved = None
     if saved and states.held(saved["run_card"]):
         return
-    if saved and (old := saved.get("replaces")):
-        end(old, f"Not understood\nTap {' or '.join(saved['choices'][0])}.")
+    if saved:
+        end_replaced(saved)
     target = (saved or {}).get("release") or {}
     identity = aimed(repo, rec)
     same = same_target(target, identity)
@@ -1987,16 +2005,21 @@ def settle_failed(repo, rec):
             names = ["end_failed_deploy", "end_request"]
             if how == "recorded":
                 record = req.get("record") or failed_record(req, current, failed)
-                if not states.stored(card) and not req.get("record"):
-                    decisions.update(rid, record=record)  # a Full access track has no state move to keep the snapshot
+                if not states.stored(card):
+                    if not req.get("record"):
+                        decisions.update(rid, record=record)  # a Full access track has no state move to keep the snapshot
+                    if defer_publication:
+                        return
                 args["record"] = record
                 names.insert(0, "publish_root")
-            states.move(card, how, args, names)
+            states.move(card, how, args, names, defer=defer_publication and how == "recorded")
     else:  # a request a crash made and did not save is adopted, with any tap on it
         again = next((r for r in decisions.for_run_card(req["run_card"], "question") if r["id"] != rid
                       and r["status"] in decisions.PENDING and r.get("release") == req["release"]), None)
         again = again or decisions.create("question", req["run_card"], replaces=rid, **{k: req[k] for k in (
             "held", "wait", "run", "release", "questions", "choices")})
+        if again.get("replaces") != rid:
+            decisions.update(again["id"], replaces=rid)
         rec["deploy"]["request"] = again["id"]
         save(rec)
         end(rid, f"Not understood\nTap {' or '.join(req['choices'][0])}.")
