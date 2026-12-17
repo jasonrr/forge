@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
-import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
+import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, chatState, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -1257,6 +1257,19 @@ test("reply: runs reads it, replyArgv builds the command, homeRow offers it on a
   const row = (over, lane = "flight") => homeRow(lane, { repo: "forge", path: "/w/x", slug: "x", at: 0, run: { ...FA, card: "t_1", backend: "files", reply: true, ...over } }, 1e12);
   assert.equal(row({}).reply, "t_1"); assert.equal(row({ reply: false }).reply, null);
   assert.equal(row({}, "done").reply == null, true);
+});
+
+test("chat: runs reads it, the argv builders take a session, chatState maps the engine's state", () => {
+  const ch = (v) => runs({ api: 3, runs: [{ ...REL.runs[0], ...(v === undefined ? {} : { chat: v }) }], requests: [] }, "files").runs[0].chat;
+  assert.deepEqual(ch({ id: "s1", agent: "claude", lines: true, interrupt: 1, more: 1 }), { id: "s1", agent: "claude", lines: true, interrupt: false });
+  for (const v of [null, undefined, "yes", { agent: "claude" }, { id: "s1" }]) assert.equal(ch(v), null);
+  const run = { card: "t_1" };
+  assert.deepEqual(interruptArgv(run), { argv: ["interrupt", "t_1"] });
+  assert.deepEqual(interruptArgv(run, "s1"), { argv: ["interrupt", "t_1", "--session=s1"] });
+  assert.deepEqual(replyArgv(run, " hi "), { argv: ["reply", "t_1", "--text=hi"] });
+  assert.deepEqual(replyArgv(run, "hi", "s1"), { argv: ["reply", "t_1", "--text=hi", "--session=s1"] });
+  const want = { working: "working", quiet: "working", asking: "blocked", idle: "idle", waiting: "idle", ready: "idle", "": "idle" };
+  for (const [s, w] of Object.entries(want)) assert.equal(chatState(s), w, s);
 });
 
 test("approve: runs reads it, approveArgv builds the command", () => {

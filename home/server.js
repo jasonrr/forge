@@ -8,6 +8,7 @@ import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
+import { chatState as termState } from "./model.js";
 import { esc, link, post, agentMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
 import { archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT, unavailable } from "./model.js";
@@ -124,13 +125,16 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     for (const lane of core.homeLanes(here).lanes) for (const row of lane.rows) if (path && row.item?.path === path) return { lane, row };
     return null;
   };
+  // The chat of a Full access run whose agent is in a terminal (the run's own `chat`, from the engine), drawn like a relay. runState, not state: the engine's working/quiet/asking.
+  const termOf = (row) => { const run = row.run, c = run?.chat; return !c || row.item.worktreeUnavailable || unavailable(run) ? null : { id: c.id, state: termState(run.runState), why: null, kind: c.agent, cwd: row.item.path, term: true, card: run.card, lines: c.lines, interrupt: c.interrupt, reply: run.reply }; };
   // The relay in a track's worktree: the server's own find, never a form's id. The newest when there are several.
   const relayOf = (row) => row.item.worktreeUnavailable || unavailable(row.run) ? null
     : A.relays().filter((r) => r.cwd === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
   // The Track page of a found row. edit: true draws the form with the file as read; { text, base } draws it with those; live: false for a page whose address no GET serves.
+  const chatOf = (row) => relayOf(row) ?? termOf(row); // a relay wins when a track has both
   const trackView = async (here, found, tab, { quiet, framed, edit = null, live = true }) => {
     const { lane, row } = found, it = { ...row.item }, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
-    const relay = relayOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
+    const relay = chatOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab], branch: it.branch } : null; // a CRLF file gets no form: a browser sends back \n
     const stepForm = actions(here, extra)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary", null, pick());
     const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live });
@@ -258,17 +262,17 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const site = req.headers["sec-fetch-site"];
       if (site !== undefined && site !== "same-origin") return { status: 403, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Wrong site." };
       await A.look();
-      const here = hereOf(query), found = trackOf(here, query.get("path")), relay = found && relayOf(found.row);
+      const here = hereOf(query), found = trackOf(here, query.get("path")), relay = found && chatOf(found.row);
       if (!relay || query.get("chat") !== relay.id) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "No chat here." };
       if ((streams.get(relay.id) ?? 0) >= 4) return { status: 429, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Too many open chats." };
-      const at = { repo: here.root, track: found.row.item.path, chat: relay.id };
+      const at = { repo: here.root, track: found.row.item.path, chat: relay.id, ...(relay.term ? { term: true, interrupt: relay.interrupt } : {}) };
       return { stream: (write, onClose, closed = () => false) => {
         let timer = null, child = null;
         onClose(() => { clearTimeout(timer); child?.stop(); streams.set(relay.id, streams.get(relay.id) - 1); }); // first: a start that fails still gives back its place
         streams.set(relay.id, (streams.get(relay.id) ?? 0) + 1); // counted here, after the handler: a reader that left while Home looked never runs its handlers
         if (closed()) return; // the server runs the handlers at once
         const state = chatState(), sent = new Map(), held = new Map();
-        child = A.stream("muster", ["relay", "watch", relay.id]);
+        child = A.stream("muster", relay.term ? ["chat", "watch", relay.card] : ["relay", "watch", relay.id]);
         const out = (p) => { write(`event: piece\ndata: ${JSON.stringify(p)}\n\n`); sent.set(p.id, Date.now()); };
         // A piece of an id goes at once when none went in the last 100 ms. Else it is held (the newest per id) and goes after 100 ms,
         // or at once and first when a piece of another id goes out: the page never shows a tool row above the message that came before it.
@@ -286,7 +290,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         child.onEnd(async () => {
           flush();
           await A.look().catch(() => null);
-          const row = trackOf(hereOf(query), query.get("path")), now = row && relayOf(row.row);
+          const row = trackOf(hereOf(query), query.get("path")), now = row && chatOf(row.row);
           // A newer relay in the folder is another chat: gone, and the page says to load again (#603).
           write(now && now.id !== relay.id ? 'event: gone\ndata: {"changed":true}\n\n' : !now || now.state === "gone" ? "event: gone\ndata: {}\n\n" : "", true);
         });
@@ -306,9 +310,16 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const it = found.row.item, no = await core.checkWorktree({ root: it.root, path: it.path, branch: it.branch }, call);
         if (no) return answer(no);
       }
-      const current = found && trackOf(here, found.row.item.path), relay = current && relayOf(current.row);
+      const current = found && trackOf(here, found.row.item.path), relay = current && chatOf(current.row);
       if (!relay) return answer("That chat is gone.");
       if (form.get("chat") !== relay.id) return answer("This chat changed since the page was drawn. Nothing ran. Look at it again.");
+      if (relay.term) { // a terminal chat: the engine's reply and interrupt, for this session only; the other chat routes are the relay's
+        if (!["/chat/send", "/chat/stop"].includes(path)) return answer("This agent runs in a terminal. That action is for a relay session.", 400);
+        const text = form.get("text") ?? "";
+        if (path === "/chat/send" && !text.trim()) return answer("Not sent: the message is empty");
+        const r = path === "/chat/send" ? await core.reply(relay.card, text, { on: null, call, session: relay.id }) : await core.interrupt(relay.card, { on: null, call, session: relay.id });
+        return answer(r.refused ?? (r.done.bad ? r.done.text : ""));
+      }
       const a = CHAT[path](form, relay.id);
       if (typeof a === "string") return answer(a, 400);
       if (a.empty) return answer("Not sent: the message is empty");

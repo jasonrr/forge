@@ -237,6 +237,7 @@ export function runs(status, backend) {
     stopPr: str(r.stop_pr),
     ...(Array.isArray(r.deliveries) ? { deliveries: r.deliveries.filter((d) => str(d?.id) && DELIVERY_LABELS.has(d.phase))
       .map((d) => ({ id: d.id, phase: d.phase, reason: str(d.reason) ?? "", action: str(d.action) ?? "" })) } : {}),
+    chat: r.chat && typeof r.chat === "object" && str(r.chat.id) && str(r.chat.agent) ? { id: r.chat.id, agent: r.chat.agent, lines: r.chat.lines === true, interrupt: r.chat.interrupt === true } : null,
     approve: r.approve && typeof r.approve === "object" && typeof r.approve.text === "string" && typeof r.approve.id === "string" && r.approve.id ? { text: r.approve.text, id: r.approve.id } : null,
     worktreeOwn: typeof r.worktree_own === "boolean" ? r.worktree_own : null, state: String(r.state ?? "").split(":")[0], text: str(r.text) ?? "", step: str(r.step), runState: str(r.run_state), actor: str(r.actor), why: str(r.why),
     ...(["available", "unavailable", "removed"].includes(r.worktree_presence) ? { worktreePresence: r.worktree_presence } : {}),
@@ -310,7 +311,11 @@ export const retryArgv = (r) => ["recover", r.card, "--background"];
 export const RETRY = { label: "Try again", tip: "Start this run's launch again", done: "The launch is being tried again. Home will show its outcome.", refused: "That launch cannot be tried again now.", running: "That launch is being tried again now. Wait for it.", failed: "Try again failed" };
 // The arguments of a Reply (engine/muster/track.py reply): the human's text, typed into the terminal of a Full access run's agent.
 // `=` keeps a text that starts with "-". Returns { argv } or { error }: the words the row shows.
-export const replyArgv = (run, text) => (String(text ?? "").trim() ? { argv: ["reply", run.card, `--text=${String(text).trim()}`] } : { error: "Type a message first." });
+export const replyArgv = (run, text, session = null) => (String(text ?? "").trim() ? { argv: ["reply", run.card, `--text=${String(text).trim()}`, ...(session ? [`--session=${session}`] : [])] } : { error: "Type a message first." });
+// The arguments of a Stop (engine/muster/track.py interrupt): one Esc in the terminal of a chat's agent. session: the chat's id, so a newer session gets nothing.
+export const interruptArgv = (run, session = null) => ({ argv: ["interrupt", run.card, ...(session ? [`--session=${session}`] : [])] });
+// One state for the page and the stream: the engine's run state as the chat shows it. A quiet agent may be stuck in a turn, so it reads as working and Stop stays on.
+export const chatState = (s) => (s === "working" || s === "quiet" ? "working" : s === "asking" ? "blocked" : "idle");
 // The arguments of an approval (engine/muster/track.py approve): one key in the terminal of a Full access run's Codex agent. The engine's approve key says when; Home never decides that.
 // --expect: the id of the approval as the engine has it now; actions.js approve first checks it is the one the surface drew.
 export const approveArgv = (run, input) => { const base = ["approve", run.card, `--expect=${run.approve.id}`]; return input?.allow ? { argv: [...base, "--allow"] }

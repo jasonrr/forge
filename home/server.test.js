@@ -790,3 +790,57 @@ test("an engine refresh stops stale actions on a folder that now holds a replace
   assert.deepEqual(f.opened, []);
   assert.deepEqual(f.calls.filter((c) => c.cmd === "muster" || c.args.includes("worktree")), []);
 });
+
+const TCHAT = { id: "s1", agent: "claude", lines: true, interrupt: true };
+const termSetup = ({ chat = TCHAT, relays = [], state = "waiting", lines = [] } = {}) => {
+  const a = chatSetup({ relays, lines });
+  a.f.store.get("forge.muster.").files.runs.push({ card: "f1", backend: "files", kind: "full-access", runState: state, actor: "human", why: "w", reply: true,
+    state: "running", title: "Full access run", repo: "o/forge", clone: "/r/forge", worktree: "/w/feat-x", branch: "feat/x", base: "main", chat });
+  return a;
+};
+const TEQ = (chat = "s1") => rq({ path: "/chat/events", query: new URLSearchParams(`repo=/r/forge&path=/w/feat-x&tab=chat&chat=${chat}`) });
+const TPOST = (path, extra = {}) => rq({ method: "POST", path, form: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "chat", chat: "s1", ...extra }), headers: { accept: "application/json" } });
+const TRACK = (app) => app(rq({ path: "/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat") }));
+const mus = (f) => f.calls.filter((c) => c.cmd === "muster").map((c) => c.args);
+
+test("a terminal chat: the Chat tab, the stream of muster chat watch, and a wrong chat id", async () => {
+  const a = termSetup({ lines: [said(1, "hi")] });
+  await a.f.core.loadMuster(null, { changed() {} }, true);
+  const b = (await TRACK(a.app)).body;
+  assert.ok(b.includes("tab=chat") && b.includes('name="chat" value="s1"'));
+  assert.equal((await a.app(TEQ("zz"))).status, 404);
+  const c = await open(a.app, TEQ());
+  await wait(30);
+  assert.deepEqual([a.st.made[0].cmd, a.st.made[0].args], ["muster", ["chat", "watch", "f1"]]);
+  assert.deepEqual(dataOf(c.texts()).map((p) => p.id), ["u-1"]);
+  c.close();
+});
+
+test("a terminal chat: send keeps newlines and names the session; stop interrupts it; end is refused", async () => {
+  const a = termSetup();
+  await a.f.core.loadMuster(null, { changed() {} }, true);
+  assert.deepEqual(await (async () => { const r = await a.app(TPOST("/chat/send", { text: "one\ntwo" })); return JSON.parse(r.body); })(), { ok: true });
+  assert.deepEqual((await a.app(TPOST("/chat/send", { text: " " }))).body, JSON.stringify({ ok: false, said: "Not sent: the message is empty" }));
+  await a.app(TPOST("/chat/stop"));
+  assert.deepEqual(mus(a.f), [["reply", "f1", "--text=one\ntwo", "--session=s1"], ["interrupt", "f1", "--session=s1"]]);
+  const e = await a.app(TPOST("/chat/end"));
+  assert.equal(e.status, 400);
+  assert.ok(JSON.parse(e.body).said.includes("This agent runs in a terminal."));
+  assert.equal(mus(a.f).length, 2);
+  assert.ok(JSON.parse((await a.app(TPOST("/chat/send", { text: "x", chat: "old" }))).body).said.includes("changed"));
+});
+
+test("a terminal chat: a quiet run draws as working; no chat means no Chat tab; a relay wins", async () => {
+  const q = termSetup({ state: "quiet" });
+  await q.f.core.loadMuster(null, { changed() {} }, true);
+  const c = await open(q.app, TEQ());
+  assert.ok(c.r.stream);
+  const n = termSetup({ chat: null });
+  await n.f.core.loadMuster(null, { changed() {} }, true);
+  assert.ok(!(await TRACK(n.app)).body.includes("tab=chat"));
+  const both = termSetup({ relays: [RELAY] });
+  await both.f.core.loadMuster(null, { changed() {} }, true);
+  assert.equal((await both.app(TEQ())).status, 404);
+  assert.ok((await both.app(rq({ ...EQ() }))).stream);
+  c.close();
+});
