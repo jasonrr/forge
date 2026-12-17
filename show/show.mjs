@@ -311,7 +311,7 @@ const opened = new Map()
 function mirrorFor({ machine, stem, serve, script }, { hidden = false } = {}) {
   const key = machine + '/' + stem
   const had = opened.get(key)
-  if (had?.serve === serve && runs(had.mirror, ['mirror', stem]) === 'yes') return true // announced again (a reconnect)
+  if (had && runs(had.mirror, ['mirror', stem]) !== 'no') return had.serve === serve // announced again or status unknown
   // A show.mjs that cannot hide pages would split a second pane on its next update: leave that page as a pane.
   if (!hidden && sh(['hc', 'exec', '--on', machine, 'sh', '-c', 'exec node "$1" hidden', 'sh', script], { timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'] }).trim() !== 'yes') {
     console.log(`forge show: ${serve}: its show.mjs cannot hide pages; left as a pane`)
@@ -331,7 +331,9 @@ function mirrorFor({ machine, stem, serve, script }, { hidden = false } = {}) {
   const isReady = () => { try { return readFileSync(ready, 'utf8') === serve } catch { return false } }
   const wait = Number(process.env.FORGE_SHOW_READY_MS) || 5000
   for (const end = Date.now() + wait; acked && !isReady() && Date.now() < end; sleep(100));
-  const why = !acked ? 'helper did not ack' : !isReady() ? `browser not ready in ${wait} ms` : runs(address, ['mirror', stem]) !== 'yes' ? 'mirror not running' : null
+  const status = runs(address, ['mirror', stem])
+  if (acked && isReady() && status === 'unknown') { opened.set(key, { serve, mirror: address }); return false }
+  const why = !acked ? 'helper did not ack' : !isReady() ? `browser not ready in ${wait} ms` : status !== 'yes' ? 'mirror not running' : null
   const record = join(dir, stem + '.hidden')
   if (why) {
     console.log(`forge show: ${serve}: ${why}; left as a pane`)
@@ -405,7 +407,11 @@ function recover() {
       try { rec = read(file) } catch { continue }
       const key = machine + '/' + stem
       if (!MACHINE.test(machine) || !STEM.test(stem)) continue
-      if (opened.has(key) && runs(opened.get(key).mirror, ['mirror', stem]) === 'yes') continue
+      if (opened.has(key)) {
+        const mirrorState = runs(opened.get(key).mirror, ['mirror', stem])
+        if (mirrorState === 'unknown') { unsure++; continue }
+        if (mirrorState === 'yes') continue
+      }
       const state = runs(rec.serve, ['serve', stem])
       if (state === 'no') rmSync(file, { force: true })
       else if (state === 'unknown') unsure++

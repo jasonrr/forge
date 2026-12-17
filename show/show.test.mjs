@@ -890,6 +890,26 @@ test('watch does not open a second window when the same serve is announced again
   assert.equal(w.calls().match(/hc run /g).length, 1)
 })
 
+test('watch preserves an existing mirror when its status is unknown', () => {
+  const w = watchRig([snapshot([{ address: 't9', state: 'live', argv: mirrorT9.argv }]), remoteServe], acks, { mirror: `echo 'connection lost' >&2; exit 1` })
+  w.run()
+  assert.doesNotMatch(w.calls(), /hc run |terminal.park/)
+})
+
+test('watch retries recovery when an existing mirror status is unknown', () => {
+  const w = watchRig([snapshot([{ address: 't9', state: 'live', argv: mirrorT9.argv }])], acks, { hold: 2, mirror: `n=$(cat "$FORGE_SHOW_DIR/m" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$FORGE_SHOW_DIR/m"; if [ $n -le 2 ]; then exit 1; fi; echo '${JSON.stringify(mirrorT9)}'` })
+  w.seed()
+  w.run()
+  assert.doesNotMatch(w.calls(), /hc run /)
+  assert.ok((w.calls().match(/hc get t9/g) || []).length > 1)
+})
+
+test('watch leaves a ready mirror alone when its status is unknown', () => {
+  const w = watchRig([remoteServe], acks, { mirror: `exit 1` })
+  w.run()
+  assert.doesNotMatch(w.calls(), /hc kill t9|terminal.park/)
+})
+
 test('watch reopens a window for a page it hid whose mirror is gone, without hiding again', () => {
   const w = watchRig([snapshot([])], acks)
   w.seed()
