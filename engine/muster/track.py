@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+import stat
 import time
 from datetime import datetime
 from pathlib import Path
@@ -92,6 +93,16 @@ def worktree_gone(run):
         return True
 
 
+def complete_registry(clone, listed):
+    """Git can silently omit an admin directory whose gitdir file is missing."""
+    common = git_path(clone, "--git-common-dir")
+    try:
+        entries = list((common / "worktrees").iterdir())
+    except FileNotFoundError:
+        return listed == 1 and stat.S_ISDIR(common.stat().st_mode)
+    return listed == 1 + sum(stat.S_ISDIR(entry.stat().st_mode) for entry in entries)
+
+
 def worktree_presence(run):
     """Read the recorded worktree identity, or prove removal from the recorded clone's registry."""
     from . import multiplexers
@@ -112,7 +123,8 @@ def worktree_presence(run):
             except FileNotFoundError:
                 registered = multiplexers.git_worktrees(clone, strict=True)
                 if (Path(registered[0]["path"]).resolve() == clone.resolve()
-                        and all(Path(entry["path"]).resolve() != canonical for entry in registered)):
+                        and all(Path(entry["path"]).resolve() != canonical for entry in registered)
+                        and complete_registry(clone, len(registered))):
                     try:
                         tree.lstat()
                     except FileNotFoundError:
@@ -398,6 +410,10 @@ def approve(args):
         mux = multiplexers.get(target["address"]["multiplexer"])
         if mux.agent(pane) is None:
             return say("Not sent: the agent's session is gone")
+        if record_presence(run["card"]) != "available":
+            return say(UNAVAILABLE)
+        if not alive(target.get("pid"), target.get("started")):
+            return say("Not sent: the agent's session is gone")
         width = mux.width(pane) if callable(getattr(mux, "width", None)) else None
         if not shown(mux.screen(pane), target["ask"]["text"], width):
             return say("Not sent: the agent's terminal does not show this approval now. Look at the agent's terminal")
@@ -405,8 +421,6 @@ def approve(args):
         # (both API schemas read, 2026-12-16). So both keys are letters, never esc: when a person answered the dialog in
         # the terminal in that instant, a letter lands in Codex's message box and stops nothing, where esc would
         # interrupt the turn (#699). Codex 0.178 takes n as its "No" (seen live; test_approve_live.py holds it).
-        if record_presence(run["card"]) != "available":
-            return say(UNAVAILABLE)
         mux.press(pane, "y" if args.allow else "n")
     except Exception as error:  # noqa: BLE001 - core.CommandError, or a multiplexer name this engine does not know
         core.log("track", f"{args.card} approve: {' '.join(str(error).split())}")
@@ -466,6 +480,8 @@ def reply(args):
             return say("Not sent: the agent's session is gone")
         if record_presence(run["card"]) != "available":
             return say(UNAVAILABLE)
+        if not alive(target.get("pid"), target.get("started")):
+            return say("Not sent: the agent's session is gone")
         if now.get("agent_status") == "working":  # the multiplexer's, not the session file's: a crash leaves no Stop (#463)
             mux.queue(pane, text)
             return say("Sent to the agent. It works now and takes the message when its turn ends.", 0)

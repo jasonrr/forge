@@ -179,6 +179,15 @@ def test_a_relative_gitdir_link_matches_the_original_worktree(board, tree):
     assert track.worktree_presence(runs.load(card)) == "available"
 
 
+def test_git_can_omit_an_unreadable_registration_without_proving_removal(board, tree):
+    card = track.make(tree["wt"])
+    tree["wt"].rename(tree["wt"].with_name("offline"))
+    (tree["main"] / ".git" / "worktrees" / tree["wt"].name / "gitdir").unlink()
+    assert track.worktree_presence(runs.load(card)) == "unavailable"
+    track.sweep()
+    assert card in dict(track.records())
+
+
 @pytest.mark.parametrize("output", ["", "worktree /c\0\0", "worktree /c\0branch refs/heads/main\0"])
 def test_bad_registry_output_cannot_prove_removal(board, tree, monkeypatch, output):
     card = track.make(tree["wt"])

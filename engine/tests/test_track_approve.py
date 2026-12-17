@@ -169,6 +169,20 @@ def test_allow_presses_y(card, mux, monkeypatch, capsys):
     assert capsys.readouterr().out.strip() == "Allowed."
 
 
+def test_approval_screen_is_checked_after_the_final_worktree_read(card, mux, monkeypatch):
+    asks(monkeypatch, card)
+    mux.shown = DIALOG.format(command="touch x")
+    original = track.record_presence
+
+    def changed(card_id):
+        mux.shown = DIALOG.format(command="touch y")
+        return original(card_id)
+
+    monkeypatch.setattr(track, "record_presence", changed)
+    assert tap(card, "--allow") == 1
+    assert not mux.pressed
+
+
 def test_deny_presses_n(card, mux, monkeypatch, capsys):
     asks(monkeypatch, card)
     mux.shown = DIALOG.format(command="touch x")

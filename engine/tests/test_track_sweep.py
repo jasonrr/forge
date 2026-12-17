@@ -1,7 +1,6 @@
 """track.read_pr and track.sweep: what the engine reads of a Full access run's pull request and sessions."""
 import json
 from datetime import datetime, timezone
-from pathlib import Path
 
 import pytest
 
@@ -33,7 +32,7 @@ def pull(number, state="OPEN", **fields):
 
 
 @pytest.fixture(autouse=True)
-def registry(monkeypatch):
+def registry(monkeypatch, tmp_path):
     def listed(clone, *, strict):
         assert str(clone) == "/c" and strict
         return [{"path": "/c"}]
@@ -45,7 +44,7 @@ def registry(monkeypatch):
 
     def git_path(path, flag):
         if flag == "--git-common-dir":
-            return Path("/c/.git")
+            return tmp_path
         if flag == "--show-toplevel":
             return path
         run = next(rec for _, rec in track.records(retired=True) if rec.get("worktree") == str(path))

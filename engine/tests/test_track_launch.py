@@ -8,12 +8,14 @@ CARD = "t_fa1"
 
 
 @pytest.fixture(autouse=True)
-def registry(board, clone, monkeypatch):
+def registry(board, clone, monkeypatch, tmp_path):
     run = core.run
 
     def git(argv, **kw):
         if argv == ["git", "-C", "/c", "worktree", "list", "--porcelain", "-z"]:
             return f"worktree /c\0HEAD {'a' * 40}\0branch refs/heads/main\0\0"
+        if argv == ["git", "-C", "/c", "rev-parse", "--path-format=absolute", "--git-common-dir"]:
+            return str(tmp_path) + "\n"
         return run(argv, **kw)
 
     monkeypatch.setattr(core, "run", git)
