@@ -711,7 +711,7 @@ def presented(req, now=None, *, presence=None):
 
 FACTS_CARRIED = "facts-carried"  # <data dir>/facts-carried: carry_facts() ran on every record
 OLD_RESULTS = (("✅ Merged", "merged"), ("Merged PR", "merged"), ("⏳ Merge queued", "queued"))  # an outcome's first words
-OLD_SENT = (DELIVERED, "✓ Feedback delivered · revision pending", "Sent ✓")  # delivered: now, before #58, before #48
+OLD_SENT = (DELIVERED, "↩️ Sent back\nYour feedback reached the builder; revisions are pending.", "✓ Feedback delivered · revision pending", "Sent ✓")  # delivered: now, before #58, before #48
 OLD_ASKS = {"Root cause": "root-cause", "Pipeline": "pipeline", "Blocked": "blocked", "Build": "build"}  # header: ask
 OLD_FAILED = ("the check ", " did not pass")  # release.checks' words for a check that failed
 

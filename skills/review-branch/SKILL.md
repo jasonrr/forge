@@ -15,7 +15,7 @@ Read `standard.md` beside this file before anything else. It holds the severitie
 
 ## Reviewers
 
-Dispatch one fresh subagent per lens on `sonnet`, with an explicit model on every dispatch. Which lenses, how many, and what to say about the ones left out are in `standard.md`.
+Dispatch one fresh subagent per lens on `sonnet`. In Claude Code's Agent tool, always pass an explicit model; other harnesses use the mapping below. Which lenses, how many, and what to say about the ones left out are in `standard.md`.
 Each brief is adversarial and live-tree:
 
 - Give the worktree path and the diff path. The diff is a map; the tree is the territory.

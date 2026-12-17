@@ -169,7 +169,7 @@ _Avoid_: tally file
 Anything a person uses to start work, watch it and decide.
 
 **Home**:
-The surface that shows the work of every repository. It is drawn in Herdr, and in a browser by web Home.
+The surface that shows the work of every repository, served in a browser by Web Home.
 
 **Web Home**:
 Home in a browser, served by one machine.
@@ -223,6 +223,9 @@ A review after a fix round: one reviewer confirms the numbered findings of the r
 The severity of a finding: p1 blocks the merge, p2 is an edge case, p3 is tidiness.
 
 ### Release
+
+**Activation**:
+The steps needed after a merge to make a change usable, with evidence that those steps passed. The engine keeps an activation row when these steps are not verified; a release moves the deploy branch and follows its deploy separately.
 
 **Release**:
 The act that sends merged changes to the installs.

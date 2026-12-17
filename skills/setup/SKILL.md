@@ -40,7 +40,7 @@ Say what the key is, in one line: it is the **default offered at dispatch, not a
 
 ## 3a. Models for Codex, pi and omp
 
-Ask (use AskUserQuestion when available, multiSelect) which other agents you run forge in: Codex, pi, omp, or none. For each one picked, ask one free-text question (the answer typed as Other): its models as entries `<name>=<model>` separated by spaces, for any of `haiku`, `sonnet`, `opus` and `fable`, with an example such as `sonnet=gpt-5.4 opus=gpt-6.2-sol`. A name left out keeps that agent's default for it. For pi and omp, say that provider/model (`openai/gpt-5.4`) is the safe form. Drop any name that is not one of the four, and say so. Write one line per agent that got at least one model, in this order: `haiku`, `sonnet`, `opus`, `fable`:
+Ask (use AskUserQuestion when available, multiSelect) which other agents you run forge in: Codex, pi, omp, or none. For each one picked, ask one free-text question (the answer typed as Other): its models as entries `<name>=<model>` separated by spaces, for any of `haiku`, `sonnet`, `opus` and `fable`, with an example such as `sonnet=gpt-5.4 opus=gpt-6.2-sol`. A name left out keeps that agent's default for it. For pi and omp, require `provider/model` (for example, `openai/gpt-5.4`), with both parts nonempty. If either part or the slash is missing, explain that a bare model lets the agent pick its own provider, and ask again before writing that mapping. Drop any name that is not one of the four, and say so. Write one line per agent that got at least one model, in this order: `haiku`, `sonnet`, `opus`, `fable`:
 
     codex-models: sonnet=gpt-5.4 opus=gpt-6.2-sol
 

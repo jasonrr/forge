@@ -2,10 +2,10 @@
 (docs/decisions/2026-12-13-facts-in-fields.md). Each record is written here in its old shape, as an older muster saved it."""
 import json
 
-from muster import config, core, decisions, launcher, orchestrator, pipeline, runs, sendback, states
+from muster import config, core, decisions, launcher, orchestrator, pipeline, runs, states
 
 WHY = "it chose Skip, which this run leaves to you"
-SENT = (sendback.DELIVERED, "✓ Feedback delivered · revision pending", "Sent ✓")  # an outcome now, before #58, #48
+SENT = ("↩️ Sent back\nYour feedback reached the builder; revisions are pending.", "✓ Feedback delivered · revision pending", "Sent ✓")  # an outcome now, before #58, #48
 
 
 def old(rid, **fields):
