@@ -19,3 +19,5 @@ Jason approved this design as written on 2026-12-17. No change to production is 
 ## Deviations
 
 - T1 commit 5c56afb2 — deviation: executing merge errors stay unconfirmed for read-back rather than immediately posting a fresh request, preserving uncertainty after a possible merge — not fixed: none
+- T2 commit 91bed175 — deviation: use first-parent landed PR history for both initial and later base-branch releases, and git revert -m 1 for ordinary and merge commits; paginated association review fix included in T3 — not fixed: none
+- T3 commit 0dbba45a — deviation: root completed implementation after the dispatched coder returned without changes; exact archived PR projection corrected in follow-up, preserving no active row resurrection — not fixed: none
