@@ -1439,3 +1439,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A saved publication snapshot without a stored run journal → replay it from the durable request even after a newer deploy replaces its pointer.
 - A deploy request may exist before its pointer is saved → match the prior full target and prior carried card during supersession, and settle racing archived or answered requests atomically.
 - Shared pytest numbered-directory cleanup can dominate test teardown → use a private basetemp when several agents run large suites.
+- Removing a kind exemption → exercise its continuation after Fix it too; debugger identity survives into the ordinary build and merge rows.
+- Pair-only state-walk coverage can count a plan run for a debugger or conflict move → add kind-specific paths and mutate their actual effects to prove coverage.
