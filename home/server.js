@@ -576,7 +576,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           if (!sandboxed) { const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null, model, script, loop }); return done(startedText(repo.root).text, opened); }
           const r = await core.draftRun({ root: repo.root, on: null, draft, agent, mode, say() {}, call });
           if (r.ok === false) return back(r.message);
-          return done(r.message ?? `The run started on the branch ${r.branch}. It works by itself now, and messages you when it has a question.`);
+          return done(r.message ?? `The run started on the branch ${r.branch}. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask.`);
         }
         let issue = null;
         if (from === "issue") {

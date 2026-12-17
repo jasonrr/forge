@@ -72,8 +72,7 @@ The skills and Home's Start work window ask one question, "Where does it work?",
 It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.
 
 **Sandboxed.**
-It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on
-when you leave, and messages you when it has a question and when the work is ready to look at. Each step is
+It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask. Each step is
 tested and checked by a second agent before the next one starts.
 
 A surface that cannot start a sandboxed run does not draw that answer, and a surface that can only start a sandboxed run does not ask. Labels, options, cards and chat text say "Full access", "Sandboxed", "sandboxed run", "shut in", "locked in", "by itself", "Release now", "Don't release" and "live", and never name the engine. Command lines, code and this page may name it.

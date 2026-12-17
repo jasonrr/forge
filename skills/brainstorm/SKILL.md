@@ -22,7 +22,7 @@ Do this first, before you read the code or ask anything. `ROOT=$(dirname "$(git 
 
 ## Process
 
-Read `standard.md` beside this file and follow it: the questions, the approaches, the cut test, the mockups, the file's sections and who approves. Two things are this harness's own. Delegate broad scans of the code to an Explore subagent and keep the judgment here. Ask a round with AskUserQuestion when available: it takes four questions in a call, so a longer round takes more calls, and the answer you recommend is the first option.
+Read `standard.md` beside this file and follow it: the questions, the approaches, the cut test, the mockups, the file's sections and who approves. Two things are this harness's own. Delegate broad scans of the code to an Explore subagent and keep the judgment here. Ask a round with AskUserQuestion when available: it takes four questions in a call, so a longer round takes more calls, and the answer you recommend is the first option. For an open question, offer your recommended answer and let the person type their own answer.
 
 ## Output
 
@@ -48,7 +48,7 @@ Skip this section unless a step above sent you here.
 > Where does it work?
 >
 > - **Full access.** It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.
-> - **Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave, and messages you when it has a question and when the work is ready to look at. Each step is tested and checked by a second agent before the next one starts.
+> - **Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask. Each step is tested and checked by a second agent before the next one starts.
 
 List first, with `(default)` after its name, the answer the `build-with` setting names: `sandboxed` names **Sandboxed**. Anything else, or nothing, names **Full access**.
 
@@ -66,6 +66,6 @@ Ask nothing when you were started with `--sandboxed`: the human already chose **
 - Add `--issue <n>` when the work came from issue `<n>` and `muster launch --help | grep -q -- --issue` exits 0.
 - Add `--agent <kind>` when you were started with `--agent <kind>` and `muster launch --help | grep -q -- --agent` exits 0.
 - Add `--mode <mode>` when the launch starts from `--design`, `--plan` or `--bug`, the mode (**The mode** above) is `auto` or `yolo`, and `muster launch --help | grep -qw -- --mode` exits 0. At `auto` the run's own agent answers the questions about stuck work for the human; at `yolo` it also answers the root cause question and may merge the finished pull request. At `ask` add nothing.
-- After a launch that worked, tell the human: "Run started on branch `<branch>`. It works by itself now, and messages you when it has a question or the work is ready to look at." Then stop. Send no report line, write no `.claude/dispatch-log.md` line, open no worktree or space, and clean nothing up later: none of the dispatch contract applies to a run.
+- After a launch that worked, tell the human: "Run started on branch `<branch>`. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask." Then stop. Send no report line, write no `.claude/dispatch-log.md` line, open no worktree or space, and clean nothing up later: none of the dispatch contract applies to a run.
 - A launch that failed prints `muster launch: <why>` and removes nothing. Tell the human what it said and offer to go on in this conversation (**Full access**) instead. Do not launch again on another branch.
 - Never pass `--brief` without `--role`.

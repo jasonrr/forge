@@ -24,7 +24,7 @@ The human approves the design in this conversation, in their own words. Your own
 > Where does it work?
 >
 > - **Full access.** It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.
-> - **Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave, and messages you when it has a question and when the work is ready to look at. Each step is tested and checked by a second agent before the next one starts.
+> - **Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask. Each step is tested and checked by a second agent before the next one starts.
 
 Offer "Full access" only when you are a session that can build in that checkout with forge's skills. Then the next step is forge's plan skill. An agent that is not such a session does not build: say the design is ready and offer "Sandboxed" alone.
 
