@@ -60,3 +60,8 @@ for case in ('cache','cache/tmp','scratch'):
         except subprocess.TimeoutExpired: code='timeout'
     print(case,code,'target files:',{p.name:p.read_text() for p in target.iterdir()}, 'control:',(control/'ok.txt').exists(),flush=True)
 ```
+
+
+## Deviations
+
+- T4 commit 4c67784d — deviation: completed the read-only live probe while Task 1 was running; Claude refused all three tool writes for all three swapped folders, so #113 was closed with proof and no production guard — not fixed: none
