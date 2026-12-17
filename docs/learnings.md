@@ -1308,3 +1308,18 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## forge-update-check-previews-a-mod-lin (PR #727, 2026-12-17)
 
 - A `--check` preview that reads the checkout's files to say what the update will do → it describes the old revision, and is wrong each time the update itself adds or removes that file. Ask the target revision's tree (`git ls-tree <sha> -- <path>`), and say "the update decides" when that object is not local.
+
+## terminal-chat (PR #739, 2026-12-17)
+
+- A real Claude session line copied as a contract sample carried `service_tier` in its `usage` block, and `hooks/glossary.test.sh` matched the retired word `tier` there → drop `usage` and other fields the reader never reads when cutting an agent's session file into a sample.
+- The plan had `muster interrupt` reuse `reply_to`, but `reply_to` only takes the `REPLY` states, which leave out `quiet` → before a plan reuses a guard function, check that its state list holds every state the new command must act on.
+- muster: the Codex scratch run showed `Hook failed: plugin contents changed` on every turn → hooks of a plugin are not trusted in a scratch folder; do not read that line as a failure of the chat or Stop proof.
+- muster: pi's mid-turn send and interrupt, and `session` for kinds pi and omp, stayed `not-run` in `gate.json` (no session record of kind pi or omp exists unless the track hook wrote one in a linked worktree with routing on) → a live proof for those kinds needs a record made by a real tracked run first.
+- muster: `herdr workspace list` answered `server_not_running` (herdr 0.9.5 installed, no server) and only Claude was run in Orca → every herdr value and the other Orca kinds are `not-run`; a pair with no pass stays off `LINES` and `INTERRUPT`.
+- muster: `hc interrupt` at an open permission dialog (Claude, Herdr app) printed `{"key":"esc","outcome":"stopped"}`, closed the dialog and denied the command → Stop at a dialog is a denial, so the engine refuses it while a dialog is open and Home answers the request instead.
+- muster: a message queued with `hc send` while Claude counted, then `hc interrupt` → the queued text was neither dropped nor left in the input box; it was sent as its own user message after `[Request interrupted by user]` and answered → Stop does not clear the queue, so say so where Stop is drawn.
+- muster: a bare `pi` started by `hc run` in a scratch folder failed its model login (no provider key in that terminal's environment) → start pi with `--provider` and `--model` from `PI_PROVIDER` and `PI_MODEL` for a live proof, as `multiplexers/herdr-app.md` does.
+- A docs task changed a sentence of `home/AGENTS.md` that `home/load.test.js` matches word for word, and its Verify ran no Home test → a task that edits `home/AGENTS.md` names `node --test home/load.test.js` in its Verify.
+- A message sent to Claude mid-turn is written as an `attachment` row (type `queued_command`), not a user row, and the Task 1 samples sent every message between turns → a reader's samples need a message sent mid-turn, since that is how Home's messages usually arrive.
+- A tool title was cut to its display length before `redact` ran, so a cut could split a secret past the finder's pattern → redact the whole text first, then cut.
+- A stream place built once at open carried a run value (`reply`) that changes during the stream → a stream reads run values from the server's current row for each piece, never from the open-time copy.

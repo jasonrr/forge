@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from muster import cli, config, core, decisions, multiplexers, runs, status, track
+from muster import chat, cli, config, core, decisions, multiplexers, runs, status, track
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 from tests.test_track import tree  # noqa: F401 - fixture
 from tests.test_track_sessions import QUESTION, hook
@@ -295,3 +295,71 @@ def test_a_stale_reply_does_not_type_into_an_unavailable_run(card, fake, tree, m
     assert target(card)
     tree["wt"].rename(tree["wt"].with_name("moved"))
     assert send(card) == 1 and fake.calls == []
+
+
+HERD = {"multiplexer": "herdr-core", "pane": "t1"}
+MANY = "one\n  two  \n\n\n\nthree\x1b[31m\x03"
+
+
+def test_a_pasting_multiplexer_keeps_the_lines(card, fake, monkeypatch):
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "claude")}))
+    waiting(monkeypatch, card, address=HERD, agent="claude")
+    assert send(card, MANY) == 0
+    assert fake.calls == [("prompt", "t1", "one\n  two\n\nthree[31m")]
+
+
+def test_a_queued_reply_keeps_the_lines(card, fake, monkeypatch):
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "claude")}))
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=HERD, agent="claude")
+    fake.status = "working"
+    assert send(card, MANY) == 0
+    assert fake.calls == [("queue", "t1", "one\n  two\n\nthree[31m")]
+
+
+def test_without_the_gate_the_lines_join(card, fake, monkeypatch):
+    monkeypatch.setattr(chat, "LINES", frozenset())
+    waiting(monkeypatch, card, address=HERD, agent="claude")
+    assert send(card, MANY) == 0
+    assert fake.calls == [("prompt", "t1", "one two three[31m")]
+
+
+def test_only_blank_lines_is_empty(card, fake, monkeypatch, capsys):
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "claude")}))
+    waiting(monkeypatch, card, address=HERD, agent="claude")
+    assert send(card, " \n \n") == 1 and fake.calls == []
+    assert capsys.readouterr().out.strip() == "Not sent: the message is empty"
+
+
+def test_a_reply_names_its_session(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card, address=HERD, agent="claude")
+    assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s1"]) == 0
+    assert fake.calls == [("prompt", "t1", "go on")]
+    fake.calls.clear()
+    capsys.readouterr()
+    assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "other"]) == 1
+    assert fake.calls == []
+    assert capsys.readouterr().out.strip() == "Not sent: this chat is of another session of the agent. Load the page again."
+
+
+def test_many_lines_keeps_words_apart_at_a_tab_and_breaks_at_a_unicode_separator():
+    assert track.many_lines("a\tb\x0bc\x0cd") == "a    b c d"
+    assert track.many_lines("x\u2028y\u2029z") == "x\ny\nz"
+
+
+SID = "5f0c2a9e-0000-4000-8000-000000000001"
+
+
+def test_status_names_the_chat_of_a_terminal_session(card, fake, monkeypatch):
+    assert snap(card)["chat"] is None                                    # no session
+    waiting(monkeypatch, card, session=SID, address=ADDRESS, agent="claude")
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "claude")}))
+    monkeypatch.setattr(chat, "INTERRUPT", frozenset())
+    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": True, "interrupt": False}
+    monkeypatch.setattr(chat, "LINES", frozenset())
+    monkeypatch.setattr(chat, "INTERRUPT", frozenset({("herdr-core", "claude")}))
+    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": False, "interrupt": True}
+
+
+def test_status_names_no_chat_for_a_relay_session(card, fake, monkeypatch):
+    waiting(monkeypatch, card, session=SID, address={"multiplexer": "relay", "pane": "r1"}, agent="claude")
+    assert snap(card)["chat"] is None

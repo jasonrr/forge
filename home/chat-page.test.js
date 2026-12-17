@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { TERM_OFF } from "./model.js";
+import { esc } from "./page.js";
 import { chatState, pieces, chatTab, CHAT_CSS } from "./chat-page.js";
 
 const place = { repo: "/r/forge", track: "/w/feat-x", chat: "ab12cd34" };
@@ -280,4 +282,46 @@ test("the tab: the log scrolls in its own box, with an empty invite, the key swi
   assert.ok(!CHAT_CSS.includes(".shell .acts"));
   assert.ok(CHAT_CSS.includes("@scope (.chatbox) {") && /^:root\{/.test(CHAT_CSS) && !CHAT_CSS.includes("position:sticky;bottom:0"));
   assert.ok(CHAT_CSS.includes("field-sizing:content") && CHAT_CSS.includes("#nomsg:has(+ .chat:not(:empty)){display:none}"));
+});
+
+// A terminal chat (docs/decisions/2026-12-17-terminal-chat.md): the ten rows of model.test.js through the real tab.
+test("a terminal chat draws Send and Stop in every state, off with its reason, and never End or Restart", () => {
+  for (const [state, interrupt, send, stop] of [["working",true,null,null],["working",false,null,"noStop"],["blocked",true,"dialog","stopDialog"],["blocked",false,"dialog","stopDialog"],["idle",true,null,"idle"],["idle",false,null,"noStop"],["starting",true,null,"idle"],["starting",false,null,"noStop"],["gone",true,"gone","gone"],["gone",false,"gone","gone"]]) {
+    const html = chatTab({ place: { ...place, term: true }, relay: { id: "s1", state, kind: "claude", cwd: "/w", term: true, interrupt, reply: true } });
+    const name = state + " " + interrupt, sendWhy = send && TERM_OFF[send], stopWhy = stop && TERM_OFF[stop];
+    assert.ok(html.includes(">Stop</button>"), name);
+    assert.equal(/<form method="post" action="\/chat\/stop">/.test(html), stop === null, name);
+    assert.equal(/<textarea[^>]* disabled>/.test(html), send !== null, name);
+    for (const why of [sendWhy, stopWhy].filter(Boolean)) assert.ok(html.includes(esc(why)), name + " " + why);
+    assert.ok(!html.includes("/chat/end") && !html.includes("/chat/restart") && !html.includes("endrow"), name);
+    assert.ok(html.includes("claude · terminal") && html.includes("What the agent says in its terminal shows here."), name);
+  }
+});
+
+test("a terminal chat's placeholder carries the hint while working, and a reply that cannot be sent turns Send off", () => {
+  const tab = (state, over = {}) => chatTab({ place, relay: { id: "s1", state, kind: "claude", cwd: "/w", term: true, interrupt: true, reply: true, ...over } });
+  assert.ok(tab("working").includes('placeholder="Message claude… It is typed into the terminal when this turn ends."'));
+  assert.ok(tab("idle").includes('placeholder="Message claude…"'));
+  assert.ok(tab("idle", { reply: false }).includes('placeholder="A message cannot be sent to this agent now." disabled'));
+  assert.ok(tab("working", { reply: false }).includes('data-ph="Message claude… It is typed into the terminal when this turn ends."')); // the placeholder Send gets back when it turns on
+  assert.ok(tab("blocked", { reply: false }).includes(esc(TERM_OFF.dialog)));
+  assert.ok(tab("idle", { kind: "<i>x" }).includes("&lt;i&gt;x · terminal") && !tab("idle", { kind: "<i>x" }).includes("<i>x"));
+});
+
+test("a terminal chat's blocked state is one row of words, once per change, and one status piece", () => {
+  const s = chatState(), tp = { ...place, term: true }, blocked = { kind: "state", state: "blocked" };
+  const a = pieces(s, blocked, tp);
+  assert.equal(a.filter((p) => p.id === "status").length, 1);
+  assert.equal(a.filter((p) => p.html.includes("The agent waits for your answer.")).length, 1);
+  assert.equal(pieces(s, blocked, tp).filter((p) => p.html.includes("waits for your answer")).length, 0);
+  pieces(s, { kind: "state", state: "working" }, tp);
+  assert.equal(pieces(s, blocked, tp).filter((p) => p.html.includes("waits for your answer")).length, 1);
+  assert.equal(pieces(chatState(), blocked, place).length, 1); // a relay draws no row
+});
+
+test("a stream's status piece keeps Send off for a run that takes no message", () => {
+  const out = pieces(chatState(), { kind: "state", state: "working" }, { repo: "/r", track: "/w", chat: "s1", term: true, interrupt: true, reply: false });
+  const status = out.find((p) => p.id === "status");
+  assert.ok(status, "a status piece");
+  assert.match(status.html, /data-send-off="A message cannot be sent to this agent now\."/);
 });
