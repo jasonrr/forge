@@ -28,7 +28,7 @@ Research: follows existing status records, Home musterEntry, launcher delivered 
 **Finish relabel and draft handling (#137 #278)**
 **Exists because:** archived kept branch blocks relabel, consumed design silently vanishes, archive hides draft location, Home hides or duplicates design-needed issues.
 **Model:** sonnet
-**Files:** engine/muster/intake.py, engine/muster/adhoc.py, engine/muster/cleanup.py, engine/muster/inbox.py; home/model.js, home/core.js, home/adapter.js only if draft content loading requires it; existing tests covering these functions.
+**Files:** engine/muster/intake.py, engine/muster/adhoc.py, engine/muster/cleanup.py, engine/muster/inbox.py; home/model.js, home/load.js, home/adapter.js only if draft content loading requires it; existing tests covering these functions.
 **Interfaces:** read home/AGENTS.md; preserve draft rows, closed(text), launch_run and archive contracts.
 **Steps, test first:** test kept local branch with archived holder; choose fresh branch with existing naming pattern, no rejected-commit adoption. #137 hold/triage superseded by one-run-record-no-cards: explain in issue comment. Test all three deferring closing-reference examples; repair parser preserving real Closes references. Load uncommitted draft design text through existing loader; feed Issue references into built so draft replaces needed row. Explicit named missing design must fail visibly; audit launch callers. Archive uncommitted plan/design names preserved location; test both #278 cases through actual entry points.
 **Verify:** `bash scripts/test-engine.sh tests/test_core.py tests/test_cleanup.py tests/test_cli.py && node --test home/*.test.js`
