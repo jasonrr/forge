@@ -365,9 +365,10 @@ def discover(repo, rec):
 def waiting(repo, branch, sha):
     """(status, commits, tip) of what moving `branch` to `sha` would carry: commits [{"sha", "title"}], oldest first.
     `tip` is the commit `branch` is at now."""
-    got = json.loads(core.run(["gh", "api", f"repos/{repo}/compare/{branch}...{sha}"], env=decisions.human_gh_env()))
-    return got["status"], [{"sha": c["sha"], "title": adhoc.said((c["commit"]["message"].splitlines() or [""])[0], 120)}
-                           for c in got["commits"]], got["base_commit"]["sha"]
+    pages = json.loads(core.run(["gh", "api", "--paginate", "--slurp", f"repos/{repo}/compare/{branch}...{sha}?per_page=100"],
+                                env=decisions.human_gh_env()))
+    return pages[0]["status"], [{"sha": c["sha"], "title": adhoc.said((c["commit"]["message"].splitlines() or [""])[0], 120)}
+                                for page in pages for c in page["commits"]], pages[0]["base_commit"]["sha"]
 
 
 def named(rec, commits):
@@ -901,6 +902,8 @@ def move(repo, rec, change):
     try:
         commits, tip = advance(repo, rec, change["sha"])
         begin_deploy(repo, rec, change["sha"], commits, tip=tip)
+    except Unread:
+        return
     except NotYet as why:
         if change["decision"] == "release":  # a tap is answered at once
             refuse(repo, rec, change, str(why))
@@ -988,6 +991,10 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False, tip=None, 
             c.update(state="deploying", decision=None)
         cards = [c["card"] for c in going]
     prior = rec["deploy"]
+    if prior and prior.get("revert") and not rollback:
+        for c in rec["changes"]:
+            if c["card"] in prior["cards"]:
+                c["rollback_stopped"] = f"Roll back stopped because a newer release at {sha[:7]} already landed."
     if prior and prior.get("request"):  # a failed deploy's fallback: its tap would act on a release that is gone
         stale(prior["request"], f"Out of date\n{rec['branch']} was released again at {sha[:7]}.")
     after = prior and {"sha": installed(prior), "state": prior["state"]}  # where the branch was, and how that ended
@@ -1019,9 +1026,10 @@ def carried(repo, rec, change):
     release carried it, or it merged before a revert the roll back released. A roll back's deploy is judged once it
     ended; a failed deploy whose revert is made is not joined, since the revert does not undo the change."""
     d = rec["deploy"]
-    if not d or not change["sha"] or d["rollback"] and d["state"] in FOLLOWED:
+    if not d or d.get("branch", rec["branch"]) != rec["branch"] or not change["sha"] or d["rollback"] and d["state"] in FOLLOWED:
         return False
-    made = d["state"] == "failed" and (d.get("revert") or {}).get("step") in ("pr", "merged")
+    revert = d.get("revert") or {}
+    made = d["state"] == "failed" and (revert.get("head") or revert.get("step") in ("pr", "merged"))
     if made and change["sha"] not in d["commits"]:
         return False
     return change["sha"] in d["commits"] or contains(repo, d["sha"], change["sha"])
@@ -1049,15 +1057,17 @@ def join(repo, rec, change):
         change.update(as_ended(after["state"]), decision=None)
         save(rec)
         return
+    additions = landed(repo, change) if change["sha"] not in d["commits"] else []
+    commits = list(d["commits"])
+    for sha in additions:
+        if sha not in commits:
+            at = next((i for i, existing in enumerate(commits) if contains(repo, existing, sha)), len(commits))
+            commits.insert(at, sha)
     peer = next((c for c in rec["changes"] if c["card"] in d["cards"]),
                 {"state": "deploying"} if d["state"] in FOLLOWED else as_ended(d["state"]))
     change.update({k: peer[k] for k in ("state", "live_at") if k in peer}, decision=None)
     d["cards"].append(change["card"])
-    if change["sha"] not in d["commits"]:
-        when = {c["sha"]: c["merged_at"] or "" for c in rec["changes"] if c.get("sha")}
-        at = change["merged_at"] or ""
-        d["commits"].insert(next((i for i, c in enumerate(d["commits"]) if when.get(c, "") > at), len(d["commits"])),
-                            change["sha"])
+    d["commits"] = commits
     save(rec)
 
 
@@ -1184,10 +1194,7 @@ def take(repo, rec):
         # branch gained since that the carried changes made, so a roll back reverts all of a rebase merge and none of
         # what people merged and deployed by their own push
         going = sorted(through(repo, rec, newest, ()), key=order)
-        shas = [c["sha"] for c in going]
-        if rec["deploy"]:
-            status, gained, _ = waiting(repo, rec["deploy"]["sha"], newest["sha"])
-            shas = made_by(repo, rec, going, gained) if status == "ahead" else shas
+        shas = [sha for c in going for sha in landed(repo, c)]
         begin_deploy(repo, rec, newest["sha"], shas, going=going)
         return
     for change in fresh:
@@ -1205,18 +1212,20 @@ def take(repo, rec):
                 ask(repo, rec, change)
 
 
-def made_by(repo, rec, going, gained):
-    """The shas of `gained` (commits, oldest first) that the changes `going` made: each one's merge commit, and the
-    other commits of a rebase merge, which GitHub links to its pull request. Another enrolled change's commit is not
-    read; a commit no enrolled change made is read once, with the human's login."""
-    mine, numbers = {c["sha"] for c in going}, {c["number"] for c in going if c["number"] is not None}
-    known = {c["sha"] for c in rec["changes"] if c.get("sha")}
-
-    def linked(sha):
+def landed(repo, change):
+    """The contiguous first-parent commits GitHub associates with this change, oldest first."""
+    sha, found = change["sha"], []
+    while sha:
         pulls = json.loads(core.run(["gh", "api", f"repos/{repo}/commits/{sha}/pulls"], env=decisions.human_gh_env()))
-        return any(p["number"] in numbers for p in pulls)
-
-    return [c["sha"] for c in gained if c["sha"] in mine or c["sha"] not in known and linked(c["sha"])]
+        if not isinstance(pulls, list) or any(not isinstance(p.get("number"), int) for p in pulls):
+            raise ValueError("malformed commit pull requests")
+        if found and change["number"] not in [p["number"] for p in pulls]:
+            break
+        found.append(sha)
+        commit = json.loads(core.run(["gh", "api", f"repos/{repo}/commits/{sha}"], env=decisions.human_gh_env()))
+        parents = commit["parents"]
+        sha = parents[0]["sha"] if len(parents) == 1 else None
+    return list(reversed(found))
 
 
 def judged(req):
@@ -1572,10 +1581,15 @@ def investigate(repo, rec):
         d["request"] = (asked or ask_failed(repo, rec, d["unfound"], read_log(repo, d), looked=True))["id"]
         save(rec)
         return
-    held = next((card for card, run, _ in status.records() if run["repo"].lower() == repo.lower()
+    held = next(((card, run) for card, run, _ in status.records() if run["repo"].lower() == repo.lower()
                  and run["launch"].get("branch") == branch), None)
+    if held and (not held[1].get("launched") or (held[1].get("state") or {}).get("name") in ("launch-failed", "stopped", "gone")):
+        d["unfound"] = "The debugger could not start or stopped before finding a cause."
+        d["request"] = ask_failed(repo, rec, d["unfound"], read_log(repo, d), looked=True)["id"]
+        save(rec)
+        return
     if held:
-        d["bug"] = held
+        d["bug"] = held[0]
         save(rec)
         return
     log, where = read_log(repo, d), deployed_to(rec)
@@ -1800,7 +1814,7 @@ def push_revert(clone, rec, branch, reverted):
         # The author is the operator's, read from their own config; the commit itself reads only the clone's.
         name = core.run(["git", "-C", str(clone), "config", "user.name"]).strip()
         email = core.run(["git", "-C", str(clone), "config", "user.email"]).strip()
-        core.run(git_in(folder, "-c", f"user.name={name}", "-c", f"user.email={email}", "revert", "--no-edit",
+        core.run(git_in(folder, "-c", f"user.name={name}", "-c", f"user.email={email}", "revert", "-m", "1", "--no-edit",
                         *reverted), env=publish.repo_only_env())
         revert["head"] = core.run(git_in(folder, "rev-parse", "HEAD"), env=publish.repo_only_env()).strip()
         save(rec)

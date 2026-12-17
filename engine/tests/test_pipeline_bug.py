@@ -485,3 +485,12 @@ def test_the_steps_record_keeps_the_choice_of_the_answer(bug):
     answer(bug, "Leave it")
     advance(bug)
     assert state(bug)["choice"] == "leave" and state(bug)["step"] == "left"
+
+
+def test_debugger_stop_and_skip_explain_following_rollback_choice(deployed):
+    settle(deployed)
+    [req] = requests(deployed)
+    options = req["questions"][0]["options"]
+    for option in options:
+        if option["label"] in (pipeline.LABELS["stop"], pipeline.LABELS["skip"]):
+            assert "Roll back" in option["description"]
