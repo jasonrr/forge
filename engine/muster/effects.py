@@ -345,5 +345,5 @@ def stop_step(card, args, n):
     pipeline.post_orchestrator_answers(run, state)
     text = f"The pipeline was stopped by {pipeline._who(state)} at {pipeline.where(state)}. {lands.stopped_says(run) or outcome}"
     states.block(card, None if req.get("merged_pr") else {"kind": "needs_input", "text": text})
-    save_step(card, {"patch": {**dict.fromkeys(("request", "why", "code", "decision", "by", "asking")),
+    save_step(card, {"patch": {**dict.fromkeys(("request", "why", "code", "detail", "decision", "by", "asking")),
                                "step": "stopped"}}, n)

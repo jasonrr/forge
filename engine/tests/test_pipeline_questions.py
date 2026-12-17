@@ -100,3 +100,8 @@ def test_every_role_prompt_has_the_plain_words_rules(name):
     assert text.count("- Use small, everyday words.") == 1
     for label in ("Doing:", "Stuck on:", "Need:", "Tried:"):
         assert (label in text) == (name != "role-orchestrator")
+
+
+def test_a_rounds_detail_that_ends_in_a_period_does_not_double_it(pipe):
+    words = pipeline.task_rounds_words(run(pipe), state(pipe), "task-rounds", "the pull request is closed.")
+    assert "fix rounds: the pull request is closed. Its check is:" in words

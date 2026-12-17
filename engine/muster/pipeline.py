@@ -86,7 +86,7 @@ def branch_unchanged_words(run, state, code, detail):
 
 def task_rounds_words(run, state, code, detail):
     verify = state["tasks"][state["at"]]["verify"]
-    return (f"it is still failing after {MAX_ROUNDS} fix rounds{': ' + detail if detail else ''}. "
+    return (f"it is still failing after {MAX_ROUNDS} fix rounds{': ' + detail.rstrip('.') if detail else ''}. "
             f"Its check is: {verify}" + still_open(state))
 
 
@@ -119,6 +119,7 @@ STOPS = {
     "branch-unchanged": Stop(branch_unchanged_words, klass="stuck"),
     "branch-check": Stop("{detail}", klass="stuck"),
     "task-rounds": Stop(task_rounds_words, klass="stuck", retry="round"),
+    "unfiled": Stop(task_rounds_words, retry="round"),  # the human's alone: no klass
     "plan-rounds": Stop(plan_rounds_words, klass="plan", retry="round"),
     "unfinished": Stop("the pull request is not finished: {detail}", klass="stuck"),
 }
@@ -1967,7 +1968,7 @@ def file_unfixed(run, state, task, found):
             runs.log(f"{run['card']} pipeline: task {n} put in {task['issue']}, not commented yet: {error}")
             states.failed(run["card"], what, error, "check `gh auth status` and GitHub; muster tries again each hour")
             return
-        return stop(run, state, "task-rounds", f"its open findings could not be put in an issue: {adhoc.last_line(error)}")
+        return stop(run, state, "unfiled", f"its open findings could not be put in an issue: {adhoc.last_line(error)}")
     tick(run, state, task)
 
 

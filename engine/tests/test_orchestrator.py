@@ -20,6 +20,7 @@ def test_a_stops_class_is_its_row_in_stops():
     assert pipeline.STOPS["plan-rounds"].klass == "plan"
     assert pipeline.STOPS["task-rounds"].klass == "stuck"
     assert pipeline.STOPS["session"].klass is None
+    assert pipeline.STOPS["unfiled"].klass is None
 
 
 def test_the_table():

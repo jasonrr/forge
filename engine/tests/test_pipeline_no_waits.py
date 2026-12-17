@@ -242,6 +242,7 @@ def test_a_heartbeat_since_the_idle_clock_started_restarts_it(pipe, monkeypatch)
 def test_every_code_a_stop_passes_is_in_a_table():
     """A mistyped code would go to the human with no error, as a reworded sentence did."""
     base = Path(pipeline.__file__).parent
+    coders = ("publish_code", "plan_code", "code_of")
     used, seen = set(), set()
 
     def strings(node):
@@ -253,11 +254,17 @@ def test_every_code_a_stop_passes_is_in_a_table():
             if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", None)) == "stop" \
                     and [getattr(a, "id", None) for a in node.args[:2]] == ["run", "state"]:
                 assert len(node.args) > 2, f"{module}.py:{node.lineno}: a stop with no code"
-                seen |= strings(node.args[2])
+                code = node.args[2]
+                if isinstance(code, ast.Call):
+                    assert getattr(code.func, "id", None) in coders, f"{module}.py:{node.lineno}: not a known code function"
+                else:
+                    assert isinstance(code, ast.Constant) and isinstance(code.value, str), \
+                        f"{module}.py:{node.lineno}: the code is not a string constant"
+                    seen.add(code.value)
         if module == "pipeline":
             for node in ast.walk(tree):
-                if isinstance(node, ast.FunctionDef) and node.name in ("publish_code", "plan_code", "code_of"):
-                    used |= strings(node)
+                if isinstance(node, ast.FunctionDef) and node.name in coders:
+                    used |= {v for r in ast.walk(node) if isinstance(r, ast.Return) and r.value for v in strings(r.value)}
                 if isinstance(node, ast.ClassDef):
                     used |= {n.value.value for n in node.body if isinstance(n, ast.Assign)
                              and [getattr(t, "id", None) for t in n.targets] == ["code"]
