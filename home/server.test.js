@@ -429,6 +429,13 @@ test("GET /chat/events streams one piece event for each piece, and starts the wa
   c.close();
 });
 
+test("a relay whose agent moved into another worktree is that track's chat, not its start folder's", async () => {
+  const moved = chatSetup({ relays: [{ ...RELAY, cwd: "/w/else", track: "/w/feat-x" }], end: true });
+  assert.notEqual((await moved.app(EQ())).status, 404); // a stream, not "no chat here"
+  const left = chatSetup({ relays: [{ ...RELAY, track: "/w/else" }] });
+  assert.equal((await left.app(EQ())).status, 404);
+});
+
 test("GET /chat/events: no track or no relay is 404 and starts nothing; another site is 403; a fifth stream is 429", async () => {
   const none = chatSetup({ relays: [] });
   assert.equal((await none.app(EQ())).status, 404);
@@ -790,7 +797,7 @@ test("an engine refresh stops stale actions on a folder that now holds a replace
   assert.deepEqual(f.calls.filter((c) => c.cmd === "muster" || c.args.includes("worktree")), []);
 });
 
-const TCHAT = { id: "s1", agent: "claude", lines: true, interrupt: true };
+const TCHAT = { id: "s1", agent: "claude", lines: true, interrupt: true, state: "idle" };
 const termSetup = ({ chat = TCHAT, relays = [], state = "waiting", lines = [] } = {}) => {
   const a = chatSetup({ relays, lines });
   a.f.store.get("forge.muster.").files.runs.push({ card: "f1", backend: "files", kind: "full-access", runState: state, actor: "human", why: "w", reply: true,
@@ -810,7 +817,7 @@ test("a terminal chat: the Chat tab, the stream of muster chat watch, and a wron
   assert.equal((await a.app(TEQ("zz"))).status, 404);
   const c = await open(a.app, TEQ());
   await wait(30);
-  assert.deepEqual([a.st.made[0].cmd, a.st.made[0].args], ["muster", ["chat", "watch", "f1"]]);
+  assert.deepEqual([a.st.made[0].cmd, a.st.made[0].args], ["muster", ["chat", "watch", "f1", "--session=s1"]]);
   assert.deepEqual(dataOf(c.texts()).map((p) => p.id), ["u-1"]);
   c.close();
 });
@@ -849,8 +856,31 @@ test("a terminal chat: send keeps newlines and names the session; stop interrupt
   assert.ok(JSON.parse((await a.app(TPOST("/chat/send", { text: "x", chat: "old" }))).body).said.includes("changed"));
 });
 
+test("a terminal chat: the engine's chat state decides Send, so a nowait ask leaves it on (#740)", async () => {
+  const body = async (state) => { const a = termSetup({ state: "asking", chat: { ...TCHAT, state } }); await a.f.core.loadMuster(null, { changed() {} }, true); return (await TRACK(a.app)).body; };
+  assert.ok((await body("blocked")).includes('data-send-off="A dialog is open in the terminal. Answer it first."'));
+  assert.ok((await body("idle")).includes('data-send-off=""')); // asking, but nothing waits in the terminal
+  const a = termSetup({ chat: { ...TCHAT, reply: false } }); // the run takes a Reply (another session), this chat's session does not
+  await a.f.core.loadMuster(null, { changed() {} }, true);
+  assert.ok((await TRACK(a.app)).body.includes("A message cannot be sent to this agent now."));
+  assert.deepEqual(JSON.parse((await a.app(TPOST("/chat/send", { text: "go" }))).body), { ok: false, said: "A reply cannot be sent to that run now." });
+  const b = termSetup({ chat: { ...TCHAT, reply: true } }); // and the other way: another session's dialog does not stop this chat's Send
+  b.f.store.get("forge.muster.").files.runs.at(-1).reply = false;
+  await b.f.core.loadMuster(null, { changed() {} }, true);
+  assert.deepEqual(JSON.parse((await b.app(TPOST("/chat/send", { text: "go" }))).body), { ok: true });
+});
+
+test("a terminal chat: a send that is still on its way is not sent again (#743)", async () => {
+  const a = termSetup();
+  await a.f.core.loadMuster(null, { changed() {} }, true);
+  const [one, two] = (await Promise.all([a.app(TPOST("/chat/send", { text: "go" })), a.app(TPOST("/chat/send", { text: "go" }))])).map((r) => JSON.parse(r.body));
+  assert.deepEqual([one, two], [{ ok: true }, { ok: false, said: "Not sent: the message before it is still being sent." }]);
+  assert.deepEqual(mus(a.f), [["reply", "f1", "--text=go", "--session=s1"]]);
+  assert.deepEqual(JSON.parse((await a.app(TPOST("/chat/send", { text: "go" }))).body), { ok: true }); // the first one ended
+});
+
 test("a terminal chat: a quiet run draws as working; no chat means no Chat tab; a relay wins", async () => {
-  const q = termSetup({ state: "quiet" });
+  const q = termSetup({ state: "quiet", chat: { ...TCHAT, state: "working" } });
   await q.f.core.loadMuster(null, { changed() {} }, true);
   const c = await open(q.app, TEQ());
   assert.ok(c.r.stream);

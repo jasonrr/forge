@@ -183,14 +183,35 @@ export function modelFor(key, name, text) {
 // The model names an agent kind offers, each with the text the page shows for it: Claude Code its four names; codex, pi and omp the names on
 // their <kind>-models: line, shown as the model each maps to without its provider. []: the kind offers none (no line, or an unknown kind).
 export const MODEL_NAMES = ["haiku", "sonnet", "opus", "fable"];
-export function modelsOf(key, text) {
-  if (key === "claude") return MODEL_NAMES.map((name) => ({ name, label: name }));
-  return MODEL_NAMES.map((name) => ({ name, model: modelFor(key, name, text) })).filter((m) => m.model).map(({ name, model }) => ({ name, label: model.split("/").pop() }));
+// agent: the installed kind's entry ({ key, name, run }). A kind whose command cannot take a model (takesModel) offers none, so no button promises one.
+// model: the whole model a name starts, which a form sends back beside the name (pickValue), so a tap starts what its label showed or nothing.
+export const takesModel = (argv) => ["claude", ...MAPPED].includes(argv?.[0]?.split("/").pop());
+export function modelsOf(agent, text) {
+  if (!takesModel(agent.run)) return [];
+  if (agent.key === "claude") return MODEL_NAMES.map((name) => ({ name, label: name, model: name }));
+  return MODEL_NAMES.map((name) => ({ name, model: modelFor(agent.key, name, text) })).filter((m) => m.model).map(({ name, model }) => ({ name, label: model.split("/").pop(), model }));
+}
+// Why a kind offers no model, as the page says it. text null: the dev-loop file was not read, which is not "no line".
+export function noModels(agent, text) {
+  if (!takesModel(agent.run)) return `${agent.name} takes no model from Home: its command starts with ${agent.run?.[0] ?? "another program"}.`;
+  if (text == null) return "The dev-loop file could not be read.";
+  return `${agent.name} has no ${agent.key}-models line in .claude/dev-loop.md.`;
+}
+// What a model's button or radio sends, and the check of what came back: the name must still be offered and still start the model the page showed.
+export const pickValue = (m) => `${m.name}:${m.model}`;
+export function pickedModel(agent, value, text) {
+  const i = value.indexOf(":"), name = i < 0 ? value : value.slice(0, i), shown = i < 0 ? null : value.slice(i + 1);
+  if (shown === null) return { refused: "That button is from an older page. Nothing started. Load the page again." };
+  if (text == null && takesModel(agent.run) && agent.key !== "claude") return { refused: "The dev-loop file could not be read, so the model is not known. Nothing started. Try again." };
+  const m = modelsOf(agent, text).find((x) => x.name === name);
+  if (!m) return { refused: `${agent.name} has no model ${name} now. Nothing started. Pick again.` };
+  if (m.model !== shown) return { refused: `${name} is now ${m.model} for ${agent.name}, not the model the page showed. Nothing started. Pick again.` };
+  return { name };
 }
 // The command with this model in place of one it already names: Codex refuses --model given twice, and a pi run can name a provider and a model.
 // A command that starts another program first (ollama launch claude, python3 -m wrapper) is the person's own choice and is passed on as it is.
 export function withModel(argv, model) {
-  if (!model || !["claude", ...MAPPED].includes(argv[0]?.split("/").pop())) return argv;
+  if (!model || !takesModel(argv)) return argv;
   const named = /^(-m|--(model|provider)(=|$))/, kept = argv.filter((a, i) => !named.test(a) && !/^(-m|--model|--provider)$/.test(argv[i - 1] ?? ""));
   return [...kept, "--model", model];
 }
@@ -244,7 +265,7 @@ export function runs(status, backend) {
     stopPr: str(r.stop_pr),
     ...(Array.isArray(r.deliveries) ? { deliveries: r.deliveries.filter((d) => str(d?.id) && DELIVERY_LABELS.has(d.phase))
       .map((d) => ({ id: d.id, phase: d.phase, reason: str(d.reason) ?? "", action: str(d.action) ?? "" })) } : {}),
-    chat: r.chat && typeof r.chat === "object" && str(r.chat.id) && str(r.chat.agent) ? { id: r.chat.id, agent: r.chat.agent, lines: r.chat.lines === true, interrupt: r.chat.interrupt === true } : null,
+    chat: r.chat && typeof r.chat === "object" && str(r.chat.id) && str(r.chat.agent) ? { id: r.chat.id, agent: r.chat.agent, lines: r.chat.lines === true, interrupt: r.chat.interrupt === true, state: ["working", "blocked"].includes(r.chat.state) ? r.chat.state : "idle", reply: typeof r.chat.reply === "boolean" ? r.chat.reply : null } : null, // state: the engine's own word (chat.state_of); Home never works it out from the run's state (#740)
     approve: r.approve && typeof r.approve === "object" && typeof r.approve.text === "string" && typeof r.approve.id === "string" && r.approve.id ? { text: r.approve.text, id: r.approve.id } : null,
     worktreeOwn: typeof r.worktree_own === "boolean" ? r.worktree_own : null, state: String(r.state ?? "").split(":")[0], text: str(r.text) ?? "", step: str(r.step), runState: str(r.run_state), actor: str(r.actor), why: str(r.why),
     ...(["available", "unavailable", "removed"].includes(r.worktree_presence) ? { worktreePresence: r.worktree_presence } : {}),
@@ -321,7 +342,6 @@ export const RETRY = { label: "Try again", tip: "Start this run's launch again",
 export const replyArgv = (run, text, session = null) => (String(text ?? "").trim() ? { argv: ["reply", run.card, `--text=${String(text).trim()}`, ...(session ? [`--session=${session}`] : [])] } : { error: "Type a message first." });
 // The arguments of a Stop (engine/muster/track.py interrupt): one Esc in the terminal of a chat's agent. session: the chat's id, so a newer session gets nothing.
 export const interruptArgv = (run, session = null) => ({ argv: ["interrupt", run.card, ...(session ? [`--session=${session}`] : [])] });
-// One state for the page and the stream: the engine's run state as the chat shows it. A quiet agent may be stuck in a turn, so it reads as working and Stop stays on.
 // The Send and Stop of a terminal chat (docs/decisions/2026-12-17-terminal-chat.md): always drawn; null means it can run, a string is why not.
 export const TERM_OFF = { dialog: "A dialog is open in the terminal. Answer it first.", gone: "The agent's session has ended.", noStop: "Stop is not available for this agent's terminal.", idle: "The agent is not working.", stopDialog: "Stop is off while a dialog is open." };
 export const termControls = (state, caps) => ({
@@ -329,7 +349,6 @@ export const termControls = (state, caps) => ({
   stop: state === "gone" ? TERM_OFF.gone : state === "blocked" ? TERM_OFF.stopDialog : !caps.interrupt ? TERM_OFF.noStop : state !== "working" ? TERM_OFF.idle : null,
   hint: state === "working" ? "It is typed into the terminal when this turn ends." : "",
 });
-export const chatState = (s) => (s === "working" || s === "quiet" ? "working" : s === "asking" ? "blocked" : "idle");
 // The arguments of an approval (engine/muster/track.py approve): one key in the terminal of a Full access run's Codex agent. The engine's approve key says when; Home never decides that.
 // --expect: the id of the approval as the engine has it now; actions.js approve first checks it is the one the surface drew.
 export const approveArgv = (run, input) => { const base = ["approve", run.card, `--expect=${run.approve.id}`]; return input?.allow ? { argv: [...base, "--allow"] }

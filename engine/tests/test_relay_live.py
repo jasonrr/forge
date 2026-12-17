@@ -177,15 +177,15 @@ def test_the_model_is_set(kind, model, worktree, monkeypatch):
         live.end()
 
 
-def test_a_model_claude_refuses_is_one_notice_and_the_relay_goes_on(worktree, monkeypatch):
+def test_a_model_claude_refuses_ends_the_relay(worktree, monkeypatch):
     if shutil.which("claude-agent-acp") is None:
         pytest.skip("claude-agent-acp is not installed")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "bad")
     live = Live("live1", "claude", worktree, model="no-such-model-x")
     try:
-        until(lambda: live.state() == "idle", "idle", 90)
-        notices = model_notices(live)
-        assert len(notices) == 1 and notices[0].startswith("model no-such-model-x was not set:"), notices
+        until(lambda: live.state() == "gone", "gone", 90)
+        why = relay.registry("live1")["why"]
+        assert why.startswith("model no-such-model-x was not set:"), why
     finally:
         live.end()
 

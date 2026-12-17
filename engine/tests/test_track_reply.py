@@ -234,6 +234,23 @@ def test_an_open_request_wins_over_the_session_file(card, fake, monkeypatch, kin
     assert send(card) == 1 and fake.calls == []
 
 
+def test_a_request_of_another_session_does_not_stop_a_chats_reply(card, fake, monkeypatch):
+    def chat_takes():
+        return track.reply_to(runs.load(card["card"]), time.time(), session="s1") is not None
+
+    waiting(monkeypatch, card, address=ADDRESS)
+    decisions.create("permission", card["card"], questions=[], choices=[], session="s2")
+    assert target(card) is None and chat_takes()  # the run has a dialog open, but it is not this chat's
+    decisions.create("permission", card["card"], questions=[], choices=[], session="s1")
+    assert not chat_takes()
+
+
+def test_a_request_no_session_owns_stops_a_chats_reply(card, fake, monkeypatch):
+    waiting(monkeypatch, card, address=ADDRESS)
+    decisions.create("question", card["card"], questions=[], choices=[])
+    assert track.reply_to(runs.load(card["card"]), time.time(), session="s1") is None
+
+
 def test_a_release_request_does_not_stop_a_reply(card, fake, monkeypatch):
     """The run's first pull request merged and its Release request is open; the agent goes on in the same worktree."""
     waiting(monkeypatch, card, address=ADDRESS)
@@ -341,6 +358,49 @@ def test_a_reply_names_its_session(card, fake, monkeypatch, capsys):
     assert capsys.readouterr().out.strip() == "Not sent: this chat is of another session of the agent. Load the page again."
 
 
+def test_a_chat_reply_goes_to_its_own_session_when_a_newer_one_is_live(card, fake, monkeypatch):
+    waiting(monkeypatch, card, address=HERD, agent="claude")
+    waiting(monkeypatch, card, session="s2", address={**HERD, "pane": "t2"}, agent="claude")
+    assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s1"]) == 0
+    assert fake.calls == [("prompt", "t1", "go on")]
+
+
+def test_a_chat_reply_follows_its_own_sessions_state(card, fake, monkeypatch, capsys):
+    other = {**HERD, "pane": "t2"}
+    waiting(monkeypatch, card, address=HERD, agent="claude")
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="s2", address=other)
+    hook(monkeypatch, card, "ask", session_id="s2", address=other, **QUESTION)  # a dialog in the other agent's terminal
+    assert snap(card)["chat"]["id"] == "s1" and snap(card)["chat"]["reply"] is True and snap(card)["reply"] is False
+    assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s1"]) == 0
+    assert fake.calls == [("prompt", "t1", "go on")]
+    fake.calls.clear()
+    capsys.readouterr()
+    assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s2"]) == 1 and fake.calls == []
+    assert capsys.readouterr().out.strip() == "Not sent: this chat is of another session of the agent. Load the page again."
+    hook(monkeypatch, card, "ask", session_id="s1", address=HERD, **QUESTION)
+    assert snap(card)["chat"]["reply"] is False and snap(card)["chat"]["state"] == "blocked"
+    assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s1"]) == 1 and fake.calls == []
+    assert capsys.readouterr().out.strip() == "Not sent: the agent has a dialog open, or its session has no terminal to type into"
+
+
+def test_a_send_of_a_chat_that_moved_on_types_nothing(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card, session="old", address=HERD, agent="codex")  # it died with no SessionEnd: no pid, nobody knows
+    waiting(monkeypatch, card, session="new", address=HERD, agent="codex")  # the next agent in the same terminal
+    assert cli.standalone(["reply", card["card"], "--text", "for the old one", "--session", "old"]) == 1 and fake.calls == []
+    assert capsys.readouterr().out.strip() == "Not sent: this chat is of another session of the agent. Load the page again."
+    assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "new"]) == 0
+
+
+def test_an_agent_cannot_send_the_reply_of_a_person(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card, address=HERD, agent="claude")
+    for name in ("MUSTER_RELAY", "MUSTER_PANE"):
+        monkeypatch.setenv(name, "abc")
+        assert send(card) == 1 and fake.calls == []
+        assert capsys.readouterr().out.strip() == "Not sent: an agent cannot send a message for the person"
+        monkeypatch.delenv(name)
+    assert send(card) == 0
+
+
 def test_many_lines_keeps_words_apart_at_a_tab_and_breaks_at_a_unicode_separator():
     assert track.many_lines("a\tb\x0bc\x0cd") == "a    b c d"
     assert track.many_lines("x\u2028y\u2029z") == "x\ny\nz"
@@ -354,10 +414,12 @@ def test_status_names_the_chat_of_a_terminal_session(card, fake, monkeypatch):
     waiting(monkeypatch, card, session=SID, address=ADDRESS, agent="claude")
     monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "claude")}))
     monkeypatch.setattr(chat, "INTERRUPT", frozenset())
-    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": True, "interrupt": False}
+    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": True, "interrupt": False, "state": "idle", "reply": True}
     monkeypatch.setattr(chat, "LINES", frozenset())
     monkeypatch.setattr(chat, "INTERRUPT", frozenset({("herdr-core", "claude")}))
-    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": False, "interrupt": True}
+    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": False, "interrupt": True, "state": "idle", "reply": True}
+    hook(monkeypatch, card, "ask", session_id=SID, address=ADDRESS, **QUESTION)
+    assert snap(card)["chat"]["state"] == "blocked"
 
 
 def test_status_names_no_chat_for_a_relay_session(card, fake, monkeypatch):

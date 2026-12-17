@@ -342,7 +342,7 @@ test("Pause and the step on the Track page carry the agent menu with nothing pic
 
 test("Pause starts the agent the person picked, and the default for none or an unknown one", async () => {
   const argvOf = async (extra) => { const { f, app } = setup({ loop: "codex-models: haiku=gpt-6-luna\n" }); await app(POST("/pause", { ...from, ...extra })); assert.equal(f.opened.length, 1); return f.opened[0].argv; };
-  const picked = await argvOf({ pick: "codex:haiku" });
+  const picked = await argvOf({ pick: "codex:haiku:gpt-6-luna" });
   assert.equal(picked[0], "codex"); assert.deepEqual(picked.slice(-2), ["--model", "gpt-6-luna"]);
 });
 

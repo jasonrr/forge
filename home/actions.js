@@ -84,7 +84,8 @@ export const engineActions = (A) => ({
       }
       const of = find();
       if (unavailable(of)) return { refused: WORKTREE_UNAVAILABLE };
-      if (!of || !of.reply) return { refused: "A reply cannot be sent to that run now." };
+      const can = session && typeof of?.chat?.reply === "boolean" ? of.chat.reply : of?.reply; // a chat's Send: its own session's word, not the run's
+      if (!of || !can) return { refused: "A reply cannot be sent to that run now." };
       const a = replyArgv(of, text, session);
       if (a.error) return { refused: a.error };
       return { done: await engine(this, A, a.argv, "reply", 60000, on, call) };
@@ -201,21 +202,21 @@ export const engineActions = (A) => ({
     // because a run can own the worktree since the last read. branch: the branch the surface showed. agent: the agent kind the person picked, or null.
     // done: { text: null, bad: false, folder, opened } (opened: what the adapter's openAgent gave), or { text, bad: true } when the agent did not start.
     // Nothing is read after the start: an agent that started a moment ago has changed nothing in the engine.
-    async pause(find, { branch = "", agent = null, model = null, script = null, on = null, call } = {}) {
+    async pause(find, { branch = "", agent = null, model = null, script = null, loop = null, on = null, call } = {}) {
       const read = await this.loadMuster(on, call, true), it = find();
       if (!pausable(it)) return { refused: "That track cannot be paused now." };
-      return startAgent(this, read, on, it, branch, it.path, () => this.openAgent(it.path, { skill: "pause" }, { agent, on, track: it, model, script }));
+      return startAgent(this, read, on, it, branch, it.path, () => this.openAgent(it.path, { skill: "pause" }, { agent, on, track: it, model, script, loop }));
     },
     // A row's step that starts an agent (AGENT_STEPS). find(): { lane, row } as the surface's data has them now, or null; called after the read of the engine.
     // label: the step's label the surface showed (a row that now offers another step runs nothing). branch: the branch it showed, for a row with a worktree.
     // root: the main checkout that a design start and a removal work from (default: the item's). instead(s, it): the surface's own way to do the step, after
     // the checks: true when it did it (for example, a removal dialog), false to let the agent start. done: as for pause; opened is null when
-    // instead did it. script: the path of hooks/dev-loop.sh, for a step that names a model (openAgent).
-    async step(find, { label, branch = "", agent = null, model = null, on = null, call, root = null, instead = null, script = null } = {}) {
+    // instead did it. script: the path of hooks/dev-loop.sh, for a step that names a model (openAgent). agent: the kind the person picked in the ▾ menu, and then model is their pick too, null for that kind's own model; with no agent the step's own model holds.
+    async step(find, { label, branch = "", agent = null, model = null, on = null, call, root = null, instead = null, script = null, loop = null } = {}) {
       const read = await this.loadMuster(on, call, true), at = find(), a = at ? rowAction(at.lane, at.row) : null, s = a ? (a.remove && a.remove.label === label ? a.remove : a.step) : null;
       if (!s || !AGENT_STEPS.includes(s.kind)) return { refused: "That row has no step to start now." };
       if (s.label !== label) return { refused: `This row changed. It now shows “${s.label}”. Nothing ran.` };
       const it = at.row.item, folder = s.kind === "agent" ? s.path : root ?? it.root; // an agent step works in the track's worktree; the design start and the removal work from the main checkout
-      return startAgent(this, read, on, it, branch, folder, async () => (instead && await instead(s, it) ? null : this.openAgent(folder, s.task, { agent, on, model: model ?? s.model, script, ...(s.kind === "design" ? {} : { track: it }) })));
+      return startAgent(this, read, on, it, branch, folder, async () => (instead && await instead(s, it) ? null : this.openAgent(folder, s.task, { agent, on, model: agent ? model : s.model, script, loop, ...(s.kind === "design" ? {} : { track: it }) })));
     },
 });

@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
 import { termControls, TERM_OFF } from "./model.js";
-import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, chatState, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
+import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -1260,17 +1260,17 @@ test("reply: runs reads it, replyArgv builds the command, homeRow offers it on a
   assert.equal(row({}, "done").reply == null, true);
 });
 
-test("chat: runs reads it, the argv builders take a session, chatState maps the engine's state", () => {
+test("chat: runs reads it, the argv builders take a session", () => {
   const ch = (v) => runs({ api: 3, runs: [{ ...REL.runs[0], ...(v === undefined ? {} : { chat: v }) }], requests: [] }, "files").runs[0].chat;
-  assert.deepEqual(ch({ id: "s1", agent: "claude", lines: true, interrupt: 1, more: 1 }), { id: "s1", agent: "claude", lines: true, interrupt: false });
+  assert.deepEqual(ch({ id: "s1", agent: "claude", lines: true, interrupt: 1, more: 1 }), { id: "s1", agent: "claude", lines: true, interrupt: false, state: "idle", reply: null });
+  assert.deepEqual([true, false, 1].map((reply) => ch({ id: "s1", agent: "claude", reply }).reply), [true, false, null]);
+  assert.deepEqual(["working", "blocked", "idle", "asking", 7].map((state) => ch({ id: "s1", agent: "claude", state }).state), ["working", "blocked", "idle", "idle", "idle"]);
   for (const v of [null, undefined, "yes", { agent: "claude" }, { id: "s1" }]) assert.equal(ch(v), null);
   const run = { card: "t_1" };
   assert.deepEqual(interruptArgv(run), { argv: ["interrupt", "t_1"] });
   assert.deepEqual(interruptArgv(run, "s1"), { argv: ["interrupt", "t_1", "--session=s1"] });
   assert.deepEqual(replyArgv(run, " hi "), { argv: ["reply", "t_1", "--text=hi"] });
   assert.deepEqual(replyArgv(run, "hi", "s1"), { argv: ["reply", "t_1", "--text=hi", "--session=s1"] });
-  const want = { working: "working", quiet: "working", asking: "blocked", idle: "idle", waiting: "idle", ready: "idle", "": "idle" };
-  for (const [s, w] of Object.entries(want)) assert.equal(chatState(s), w, s);
 });
 
 test("approve: runs reads it, approveArgv builds the command", () => {
@@ -1329,7 +1329,7 @@ test("engine answer: a draft of the same slug is still drawn beside a covered ru
   assert.equal(g.flatMap((x) => x.items).filter((i) => i.draft).length, 1);
 });
 
-import { modelFor, withModel, modelsOf, buildModel } from "./model.js";
+import { modelFor, withModel, modelsOf, noModels, pickValue, pickedModel, buildModel } from "./model.js";
 test("modelFor: Claude takes the name, codex, pi and omp their line, anything else nothing", () => {
   const text = "mode: yolo\ncodex-models: haiku=gpt-6-luna opus=gpt-6.2-sol\nomp-models: sonnet=openai/x\npi-models: haiku=\n";
   assert.equal(modelFor("claude", "haiku", null), "haiku");
@@ -1341,10 +1341,27 @@ test("modelFor: Claude takes the name, codex, pi and omp their line, anything el
   assert.equal(modelFor("claude-alt", "haiku", text), null);
 });
 test("modelsOf, buildModel: Claude its four names, the others their line without provider, in MODEL_NAMES order", () => {
-  assert.deepEqual(modelsOf("claude", null), ["haiku", "sonnet", "opus", "fable"].map((name) => ({ name, label: name })));
-  assert.deepEqual(modelsOf("omp", "omp-models: opus=openai-codex/gpt-6.2-sol haiku=openai-codex/gpt-6-luna\n"), [{ name: "haiku", label: "gpt-6-luna" }, { name: "opus", label: "gpt-6.2-sol" }]);
-  assert.deepEqual(modelsOf("pi", "omp-models: haiku=x\n"), []);
-  assert.deepEqual(modelsOf("claude-alt", "omp-models: haiku=x\n"), []);
+  const kind = (key, run = [key]) => ({ key, name: key, run });
+  assert.deepEqual(modelsOf(kind("claude"), null), ["haiku", "sonnet", "opus", "fable"].map((name) => ({ name, label: name, model: name })));
+  assert.deepEqual(modelsOf(kind("omp"), "omp-models: opus=openai-codex/gpt-6.2-sol haiku=openai-codex/gpt-6-luna\n"), [{ name: "haiku", label: "gpt-6-luna", model: "openai-codex/gpt-6-luna" }, { name: "opus", label: "gpt-6.2-sol", model: "openai-codex/gpt-6.2-sol" }]);
+  assert.deepEqual(modelsOf(kind("pi"), "omp-models: haiku=x\n"), []);
+  assert.deepEqual(modelsOf(kind("claude-alt"), "omp-models: haiku=x\n"), []);
+  // #735: a command that withModel would pass on as it is offers no model, and the page says why
+  const own = kind("claude", ["ollama", "launch", "claude"]);
+  assert.deepEqual(modelsOf(own, null), []); assert.equal(withModel(own.run, "opus"), own.run);
+  assert.equal(noModels(own, ""), "claude takes no model from Home: its command starts with ollama.");
+  assert.equal(noModels(kind("pi"), ""), "pi has no pi-models line in .claude/dev-loop.md.");
+  assert.equal(noModels(kind("pi"), null), "The dev-loop file could not be read."); // #736: not "no line"
+});
+test("pickedModel: a name starts the model the page showed, or nothing (#737)", () => {
+  const codex = { key: "codex", name: "Codex", run: ["codex"] }, was = "codex-models: opus=x/gpt-6.2-sol\n", [m] = modelsOf(codex, was);
+  assert.equal(pickValue(m), "opus:x/gpt-6.2-sol");
+  assert.deepEqual(pickedModel(codex, pickValue(m), was), { name: "opus" });
+  assert.match(pickedModel(codex, pickValue(m), "codex-models: opus=x/other\n").refused, /opus is now x\/other for Codex, not the model the page showed\. Nothing started/);
+  assert.match(pickedModel(codex, pickValue(m), "").refused, /Codex has no model opus now/);
+  assert.match(pickedModel(codex, "opus", was).refused, /from an older page/); // a value with no model is never taken on trust
+  assert.match(pickedModel(codex, pickValue(m), null).refused, /could not be read/); // not "has no model"
+  assert.deepEqual(pickedModel({ key: "claude", name: "Claude Code", run: ["claude"] }, "opus:opus", null), { name: "opus" }); // Claude needs no file
   assert.equal(buildModel("build-model: opus\n"), "opus");
   assert.equal(buildModel("build-model: gpt-9\n"), null);
   assert.equal(buildModel(null), null);

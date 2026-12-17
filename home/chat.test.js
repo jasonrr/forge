@@ -12,6 +12,7 @@ const page = ({ top = 0, height = 1000, client = 500, toasts = false, extra = {}
   const so = (h) => (/data-send-off="([^"]*)"/.test(h) ? { sendOff: /data-send-off="([^"]*)"/.exec(h)[1] } : {});
   const el = (id, html = "") => ({ id, dataset: so(html), _h: html, get outerHTML() { return this._h; }, set outerHTML(h) { this._h = h; this.dataset = so(h); }, hidden: false, textContent: "", value: "", children: [],
     append(c) { this.children.push(c); byId.set(c.id, c); sc.scrollHeight += 100; },
+    replaceChildren() { for (const c of this.children) byId.delete(c.id); this.children = []; },
     remove() { byId.delete(this.id); } });
   for (const id of ["chat", "queued", "latest", "reconnecting", "said"]) byId.set(id, el(id));
   byId.get("chat").dataset = { chat: "ab12cd34" };
@@ -63,6 +64,29 @@ test("a reader at the bottom stays there; one who scrolled up does not move and 
   up.byId.get("latest").onclick();
   assert.equal(up.sc.scrollTop, up.sc.scrollHeight);
   assert.equal(up.byId.get("latest").hidden, true);
+});
+
+test("each connection draws the chat from nothing: a reconnect's pieces never land in the boxes of the stream before (#742)", () => {
+  const p = page();
+  p.es.on.open();
+  p.send({ id: "u-1", html: '<div id="u-1">msg13</div>' });
+  p.send({ id: "g-1", html: '<div id="g-1">cmd14</div>' });
+  p.send({ id: "q-2", html: '<div id="q-2">later</div>' });
+  p.es.on.open(); // the stream connected again: the server numbers its pieces from the start, over a later window of events
+  assert.deepEqual([p.byId.get("chat").children.length, p.byId.get("queued").children.length, p.byId.get("u-1")], [0, 0, undefined]);
+  p.send({ id: "g-1", html: '<div id="g-1">cmd16</div>' });
+  p.send({ id: "u-1", html: '<div id="u-1">msg15</div>' });
+  assert.deepEqual(p.byId.get("chat").children.map((c) => c.outerHTML), ['<div id="g-1">cmd16</div>', '<div id="u-1">msg15</div>']);
+});
+
+test("a form that is still being sent is not sent again (#743)", async () => {
+  const p = page(), box = { value: "hello" }, form = { action: "http://h/chat/send", fields: [["text", "hello"]], querySelector: () => box };
+  const submit = () => p.listeners.submit({ target: form, preventDefault() {} });
+  const first = submit(), second = submit(); // Enter twice while the first post is on its way
+  await first; await second;
+  assert.equal(p.posts.length, 1);
+  await submit();
+  assert.equal(p.posts.length, 2);
 });
 
 test("an error on the stream shows Reconnecting, and the next piece hides it", () => {

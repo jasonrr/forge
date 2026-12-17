@@ -1134,6 +1134,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - An absolute CLI path does not fix a relative `PATH` for its `env` shebang → keep interpreter lookup anchored to the caller for harness probes, but exclude relative entries from isolated Git calls.
 - A fixed launcher path can hold the command the installer refused to replace → check its symlink and marker before running either preview or apply, even when the path is absolute.
 - A clean cache can hold unpublished commits outside its checked-out branch, even in a remote-tracking namespace → verify the refs a native directory replacement will discard, not just the working tree and `HEAD`.
+- omp rewrites tracked symlinks to paths in a temporary install directory → use regular copies so the links cannot dangle and fresh installs pass the updater's clean-cache check.
+- omp's native marketplace refresh replaces a separate checkout, and even a scoped upgrade can overwrite an existing cache for another version → check both caches and rule out other versions and project installs before manual recovery.
 
 ## ended-session-row (PR #664, 2026-12-15)
 
@@ -1318,6 +1320,12 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A `--check` preview that reads the checkout's files to say what the update will do → it describes the old revision, and is wrong each time the update itself adds or removes that file. Ask the target revision's tree (`git ls-tree <sha> -- <path>`), and say "the update decides" when that object is not local.
 
+## home-model-pick-follow-ups (2026-12-17)
+
+- A page that shows a mapped value (a model's label) while its form sends only the name → the server maps the name again later, from another read or another repository's text, and starts a model the person did not tap. Send what was shown beside the name, refuse a mismatch, and map once from the text that was checked.
+- A rule written for one surface ("the model on the label, or nothing") with an older path that still allows the opposite (the relay went on with the agent's own model after a refusal) → the review reads it as a broken invariant. When a fix states a rule, search every path that reaches the same end and change or name each one in the same PR.
+- Advice to stop a process by name (`pkill -f 'muster serve'`) → it matches any process whose arguments hold those words, an agent with that text in its task too. A Unix socket gives its listener's pid (`LOCAL_PEERPID` on macOS, `SO_PEERCRED` on Linux), also for a server too old to know a stop request.
+- A client that restarts a shared server after an old answer → a second client with the same old answer stops the new server. Take one lock and ask again before stopping anything.
 ## terminal-chat (PR #739, 2026-12-17)
 
 - A real Claude session line copied as a contract sample carried `service_tier` in its `usage` block, and `hooks/glossary.test.sh` matched the retired word `tier` there → drop `usage` and other fields the reader never reads when cutting an agent's session file into a sample.
@@ -1340,3 +1348,24 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: a new "goes on" path (a plan at its round limit) left a saved key set on purpose so a repeated flush still matched its sessions → a later early return (`accept_plan` calling `plan_fix`) inherited the stale key and the next review was a recheck of an old list. When a key is left set across a call, read every early return of that call.
 - muster: a plan task changed a function's signature (`blocking(findings)` → `blocking(findings, kind)`) and its Verify named six test files, not the seventh that called it → the suite was red for one commit. A task that changes a signature greps `tests/` for every caller and names each file in its Verify.
 - muster: the walk of every (review, finding) pair passed on its first run, and each real fault of this branch was on a path beside the walk (a crash repeat, a restarted session, a refused accept, a run from before the change) → a walk proves the table, not the repeats. A plan for a stateful rule lists, beside the walk, the repeat of each step after a crash and a run that started under the old code.
+## terminal-chat-follow-ups (PR #755, 2026-12-17)
+
+- "The newest session" was worked out again in each place that needed the chat's session (the watch, status, Reply, Stop) → a child agent's first event moved all four to another session and the chat said the agent ended. Pick the session in one function and pass its id to the verbs, which then judge that session by its own state.
+- The first fix picked "the live session seen first" → review showed a dead Codex (no pid, no SessionEnd) then held the chat of the next agent in its pane, and Send typed into that agent. "Newest" and "first" both fail; in one pane only a running process tells a child from the next agent. Ask what proves the fact before a rule is built on it.
+- The second fix kept an ended session as a pane's last resort (to show a resumed session before its first prompt) → an ended Codex session kept Send on, and the text went to the next agent in the pane. A session that said it ended gets nothing typed into it; a resumed one shows again at its first event.
+- `--session` was compared only after a target was found, and the watch took no session at all → a page drawn for one session could type into, stop or follow the next. A verb that acts for a page takes the id the page showed and checks it first, before any other rule.
+- A test called `monkeypatch.undo()` to take back one patch → it took back every fixture's patch too, and the next line read the real data dir. Use `with monkeypatch.context() as patch:` for a patch that ends inside a test.
+- A chat of one session read the state of the whole run → another agent's dialog turned its Send off, and another agent's work turned its Stop on. A view of one part takes its state from that part (`track.answer(only=)`).
+- Home kept its own table from the run state to the chat state beside the engine's → `asking` read as "a dialog is open" in both, though a nowait ask opens none and the engine took the Reply. A second surface for a state takes the engine's word as a key; it never maps the run state again.
+- A piece id that counts from the start of a connection is only good inside that connection → a replay that starts at a later event (the last 200) wrote new text into old boxes. Draw from nothing on each connection, or give ids that do not depend on where the replay starts.
+- A new verb that types into another agent's terminal (`reply`, `interrupt`) was added without the `core.agent_calling()` check its relay twin has → when a verb gets a second transport, copy its caller check with it.
+
+## relay-chat-follows-moved-session (PR #751, 2026-12-17)
+
+- A relay's registry `cwd` is its start folder, and Home found a track's chat by it; a session that makes a new worktree for new work (#718) left its chat on the finished track's row → find an agent's track from the run its session reports to (`relay.tracks`), never from the folder it started in.
+- The first fix took the newest report that carried the relay's id, and a child agent (`claude -p`, `codex exec`) inherits `MUSTER_RELAY` → an id an agent's environment hands down names a family of processes; match the session id the relay itself holds.
+- `tracks()` skipped an ended session and named a worktree that was removed → a lookup that places a chat must say where an ended agent last was, and must check that the place is still there.
+## omp-relay-auto-approve (2026-12-17)
+
+- muster: omp in a terminal never asks (its approval mode is yolo), but `omp --mode acp` asks before each shell command (measured, omp 19.7.1: a `session/request_permission` for `echo`) → a relay omp stopped at every command. The relay now starts it with `--auto-approve` (measured: no request), as a role's omp starts. A new agent kind behind the relay needs its own approval probe: the terminal's behaviour proves nothing about ACP mode.
+- muster: omp's `--auto-approve` forces its approval mode to yolo, so it also overrides a stricter `tools.approvalMode` in the person's own omp config; a `prompt` or `deny` rule for one tool still applies (review of PR #750, omp 19.7.1) → `docs/muster/setup.md` says so. omp in ACP mode turns a default yolo into always-ask, so the relay cannot tell a default from a choice.

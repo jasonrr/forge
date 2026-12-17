@@ -42,15 +42,18 @@ def moved_at(rec):
     return int(state.get("since") or 0) if isinstance(state, dict) else 0
 
 
-def chat_of(card):
-    """The chat a Full access run has in a terminal, or None: the session's id and agent, and what the multiplexer proved for it."""
+def chat_of(rec, now, presence):
+    """The chat a Full access run has in a terminal, or None: the session's id and agent, what the multiplexer proved
+    for it, its own state (working, blocked or idle: chat.state_of), and whether it takes a message now."""
     from . import chat  # lazy, as track.reply_to
 
-    s = chat.session_of(card)
+    s = chat.session_of(rec["card"])
     if s is None:
         return None
     pair = (s["address"]["multiplexer"], s.get("agent"))
-    return {"id": s["session"], "agent": s.get("agent"), "lines": pair in chat.LINES, "interrupt": pair in chat.INTERRUPT}
+    return {"id": s["session"], "agent": s.get("agent"), "lines": pair in chat.LINES, "interrupt": pair in chat.INTERRUPT,
+            "state": chat.state_of(rec, now, presence, s["session"]),
+            "reply": track.reply_to(rec, now, presence, session=s["session"]) is not None}
 
 
 def ours(card, rec, file, now, presence=None):
@@ -85,7 +88,7 @@ def ours(card, rec, file, now, presence=None):
             "updated_at": int(max(track.seen(last), file.stat().st_mtime, moved_at(rec), (rel or {}).get("live_at") or 0)),
             "release": rel, "run_state": a["state"],
             "worktree_presence": presence, "problem": None, "actor": a["actor"], "why": a["why"], "kind": "full-access",
-            "chat": chat_of(card),
+            "chat": chat_of(rec, now, presence),
             "approve": {"text": approving["ask"]["text"], "id": approving["ask"]["sha"]} if approving else None,
             "reply": track.reply_to(rec, now, presence) is not None, **({"deliveries": deliveries} if deliveries else {})}
 

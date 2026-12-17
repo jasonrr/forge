@@ -183,7 +183,7 @@ test("Remove worktree starts its agent on haiku; another step names no model", a
   await g.app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Remove worktree" }));
   assert.deepEqual(g.f.opened[0].argv, ["claude", "--model", "haiku"]); assert.equal(g.f.opened[0].folder, "/r/forge");
   const remove = { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Remove worktree" };
-  for (const [pick, argv] of [["claude:opus", ["claude", "--model", "opus"]], ["claude:", ["claude", "--model", "haiku"]]]) {
+  for (const [pick, argv] of [["claude:opus:opus", ["claude", "--model", "opus"]], ["claude:", ["claude"]]]) {
     const h = setup(), t = new Date().toISOString();
     h.f.core.repos[0].data.prs = [{ number: 5, title: "X", url: "https://github.com/o/forge/pull/5", state: "MERGED", isDraft: false, headRefName: "feat/x", mergedAt: t, updatedAt: t, body: "" }];
     await h.app(POST("/next", { ...remove, pick }));
@@ -204,11 +204,11 @@ test("two From-scratch starts with the same title start one worktree", async () 
 
 // #423: a start that fails comes back with everything the person typed and picked.
 const noWindow = { openAgent: async () => { throw new Error("no window"); } };
-const typed = { repo: "/r/forge", from: "scratch", title: 'Fix <the> "thing"', brief: "\nLine one\nLine & </textarea>", also: "on", way: "sandboxed", mode: "yolo", agent: "codex", custom: "1", "model.codex": "haiku" };
+const typed = { repo: "/r/forge", from: "scratch", title: 'Fix <the> "thing"', brief: "\nLine one\nLine & </textarea>", also: "on", way: "sandboxed", mode: "yolo", agent: "codex", custom: "1", "model.codex": "haiku:gpt-6-luna" };
 const keepsAll = (b) => {
   assert.ok(b.includes("no window"));
   for (const s of ['name="from" id="from-scratch" value="scratch" checked', 'name="title" value="Fix &lt;the&gt; &quot;thing&quot;"', 'name="also" checked',
-    'name="way" value="sandboxed" checked', 'name="mode" value="yolo" checked', 'value="codex" checked', 'name="custom" value="1" checked', 'name="model.codex" value="haiku" checked']) assert.ok(b.includes(s), s);
+    'name="way" value="sandboxed" checked', 'name="mode" value="yolo" checked', 'value="codex" checked', 'name="custom" value="1" checked', 'name="model.codex" value="haiku:gpt-6-luna" checked']) assert.ok(b.includes(s), s);
 };
 
 test("a failed start keeps the tab, the text and every choice", async () => {
@@ -234,7 +234,7 @@ test("GET /start: a value that is no choice gives the default", async () => {
   const b = (await app(GET("/start", { repo: "/r/forge", way: "x", mode: "x", agent: "x" }))).body;
   for (const s of ['name="way" value="full-access" checked', 'name="mode" value="ask" checked', 'value="claude" checked']) assert.ok(b.includes(s), s);
   const m = (await setup({}, withLoop(LOOP)).app(GET("/start", { repo: "/r/forge", "model.codex": "x" }))).body;
-  assert.ok(m.includes('name="model.codex" value="opus" checked'));
+  assert.ok(m.includes('name="model.codex" value="opus:gpt-6.2-sol" checked'));
 });
 
 test("GET /start draws the picked issue when it is past the first 50", async () => {
@@ -257,7 +257,7 @@ test("Where and How much are segments, each with one hint that the picked segmen
   assert.ok(b.includes('<button class="primary">Start</button>'));
   const c = setup({}, withLoop(LOOP));
   const d = (await c.app(GET("/start", { repo: "/r/forge", from: "scratch" }))).body;
-  for (const s of ['<input type="radio" name="agent" value="claude" checked>', 'name="custom" value="" checked', 'name="model.claude" value="opus" checked', 'name="model.codex" value="opus" checked', "gpt-6.2-sol"]) assert.ok(d.includes(s), s);
+  for (const s of ['<input type="radio" name="agent" value="claude" checked>', 'name="custom" value="" checked', 'name="model.claude" value="opus:opus" checked', 'name="model.codex" value="opus:gpt-6.2-sol" checked', "gpt-6.2-sol"]) assert.ok(d.includes(s), s);
   assert.ok(!d.includes('<details class="menu">'));
 });
 
@@ -272,12 +272,15 @@ test("a draft shows why a Sandboxed run takes no model", async () => {
   const { app } = setup();
   const line = "A Sandboxed run from a draft uses the engine's model.";
   assert.ok((await app(GET("/start", { repo: "/r/forge", draft: "web-home" }))).body.includes(line));
-  assert.ok(!(await app(GET("/start", { repo: "/r/forge" }))).body.includes("A Sandboxed run from a draft"));
+  const plain = (await app(GET("/start", { repo: "/r/forge" }))).body; // #733: an issue or a brief keeps the model, and says whose it is
+  assert.ok(!plain.includes("A Sandboxed run from a draft"));
+  assert.ok(plain.includes(`<p class="msand">This model is for the agent that opens. The Sandboxed run it starts uses the engine's model.</p>`));
+  assert.ok(plain.includes("form.start:has(input[name=way][value=sandboxed]:checked) :is(.mdraft,.msand){display:block}"));
 });
 
 test("a Sandboxed start from a draft sends no model to muster launch", async () => {
   const { f, app } = setup({}, withLoop(LOOP, (cmd, args) => (cmd === "muster" ? { code: 0, stdout: JSON.stringify({ worktree: "/w/web-home" }) } : gitOk(cmd, args))));
-  await app(POST("/start", { repo: "/r/forge", draft: "web-home", way: "sandboxed", mode: "ask", agent: "claude", custom: "1", "model.claude": "sonnet" }));
+  await app(POST("/start", { repo: "/r/forge", draft: "web-home", way: "sandboxed", mode: "ask", agent: "claude", custom: "1", "model.claude": "sonnet:sonnet" }));
   const launch = f.calls.find((c) => c.args?.includes("launch"));
   assert.ok(launch, JSON.stringify(f.calls.map((c) => [c.cmd, c.args])));
   assert.ok(!launch.args.some((a) => /model/.test(a)));
@@ -285,14 +288,15 @@ test("a Sandboxed start from a draft sends no model to muster launch", async () 
 
 test("POST /start passes the picked model name, or none for Default", async () => {
   const argv = async (form) => { const { f, app } = setup({}, withLoop(LOOP, gitOk)); await app(POST("/start", { ...scratch, ...form })); return f.opened[0]?.argv; };
-  assert.deepEqual(await argv({ agent: "claude", custom: "1", "model.claude": "sonnet" }), ["claude", "--model", "sonnet"]);
-  assert.deepEqual((await argv({ agent: "codex", custom: "1", "model.codex": "opus" })).slice(-2), ["--model", "gpt-6.2-sol"]);
-  assert.deepEqual(await argv({ agent: "claude", custom: "", "model.claude": "sonnet" }), ["claude"]);
+  assert.deepEqual(await argv({ agent: "claude", custom: "1", "model.claude": "sonnet:sonnet" }), ["claude", "--model", "sonnet"]);
+  assert.deepEqual((await argv({ agent: "codex", custom: "1", "model.codex": "opus:gpt-6.2-sol" })).slice(-2), ["--model", "gpt-6.2-sol"]);
+  assert.deepEqual(await argv({ agent: "claude", custom: "", "model.claude": "sonnet:sonnet" }), ["claude"]);
+  assert.equal(await argv({ agent: "codex", custom: "1", "model.codex": "opus:gpt-old" }), undefined); // #737: the line changed since the page was drawn
   const { f, app } = setup({}, withLoop(LOOP, gitOk));
-  const r = await app(POST("/start", { ...scratch, agent: "claude", custom: "1", "model.claude": "gpt-9" }));
+  const r = await app(POST("/start", { ...scratch, agent: "claude", custom: "1", "model.claude": "gpt-9:gpt-9" }));
   assert.equal(f.opened.length, 0);
   const b = (await app(rq({ path: "/start", query: new URL(r.headers.location, "http://x").searchParams }))).body;
-  assert.ok(b.includes("Claude Code has no model gpt-9."));
+  assert.ok(b.includes("Claude Code has no model gpt-9 now. Nothing started. Pick again."));
   assert.ok(b.includes('name="custom" value="1" checked'));
 });
 
@@ -304,15 +308,15 @@ test("POST /next starts the agent kind and model the person picked, and the defa
   };
   const plain = await argvOf({});
   assert.deepEqual(plain.argv, ["claude"]);
-  const h = await argvOf({ pick: "codex:haiku" });
+  const h = await argvOf({ pick: "codex:haiku:gpt-6-luna" });
   assert.equal(h.argv[0], "codex"); assert.deepEqual(h.argv.slice(-2), ["--model", "gpt-6-luna"]);
   const d = await argvOf({ pick: "codex:" });
   assert.equal(d.argv[0], "codex"); assert.ok(!d.argv.includes("--model"));
-  for (const pick of ["codex:fable", "nope:"]) {
+  for (const [pick, why] of [["codex:fable:x", "Codex has no model fable now. Nothing started. Pick again."], ["nope:", "That agent is not offered. Try again."], ["codex:haiku:gpt-old", "haiku is now gpt-6-luna for Codex, not the model the page showed. Nothing started. Pick again."], ["codex:haiku", "That button is from an older page. Nothing started. Load the page again."]]) {
     const { f, app } = setup({}, withLoop("codex-models: haiku=gpt-6-luna\n"));
     await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start", pick }));
     assert.equal(f.opened.length, 0, pick);
-    assert.ok((await page(app)).includes("That agent or model is not offered. Try again."), pick);
+    assert.ok((await page(app)).includes(why), pick);
   }
 });
 
@@ -321,7 +325,7 @@ test("GET / puts the agent kind and model menu in the step's form only, and keep
   f.store.get("forge.muster.").files.requests = []; // an answer form has a text field, which holds the tag back by itself
   const b = await page(app), form = (a) => b.match(new RegExp(`<form[^>]*action="${a}".*?</form>`, "s"))?.[0] ?? "";
   const n = form("/next");
-  for (const s of ['<details class="menu pick">', '<button name="pick" value="claude:">Default</button>', 'value="claude:opus"', 'value="codex:haiku"', "gpt-6-luna"]) assert.ok(n.includes(s), s);
+  for (const s of ['<details class="menu pick">', '<button name="pick" value="claude:">Default</button>', 'value="claude:opus:opus"', 'value="codex:haiku:gpt-6-luna"', "gpt-6-luna"]) assert.ok(n.includes(s), s);
   assert.ok(!n.includes('type="radio"'));
   for (const a of ["/refresh", "/archive", "/retry", "/focus"]) assert.ok(!form(a).includes("menu pick"), a);
   assert.ok(b.includes('name="forge-refresh"'));
@@ -331,5 +335,49 @@ test("with one installed agent kind the menu still offers its models", async () 
   const { f, app } = setup();
   f.store.set("forge.agents", { "": [{ key: "claude", name: "Claude Code", run: ["claude"], installed: true }] });
   const b = await page(app);
-  assert.ok(b.includes('<details class="menu pick">') && b.includes('value="claude:haiku"'));
+  assert.ok(b.includes('<details class="menu pick">') && b.includes('value="claude:haiku:haiku"'));
+});
+
+// #734: Home keeps one dev-loop text for each repository, and a row's menu and its tap use the row's own.
+test("a row of another repository shows and starts that repository's models", async () => {
+  const run = (cmd, args, opts) => (cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? { code: 0, stdout: opts?.cwd?.startsWith("/r/other") || opts?.cwd?.startsWith("/w/other") ? "codex-models: opus=x/other-model haiku=y\n" : "codex-models: opus=x/forge-model\n" } : {});
+  const { f, app } = setup({}, run);
+  const one = f.core.repos[0];
+  f.core.repos.push({ ...one, root: "/r/other", data: { ...one.data, nwo: "o/other", worktrees: [{ path: "/r/other", branch: "main", main: true }, { path: "/w/other-y", branch: "feat/y", main: false }], docs: { "/w/other-y": { design: null, plan: null, designText: null } }, ages: { "/w/other-y": one.data.ages["/w/feat-x"] }, ahead: { "/w/other-y": 1 }, drafts: [] } });
+  const n = (await page(app)).match(/<form[^>]*action="\/next">(?:(?!<\/form>).)*value="t::\/w\/other-y".*?<\/form>/s)?.[0] ?? ""; // drawn for /r/forge: the row is the other repository's
+  assert.ok(n.includes('value="codex:opus:x/other-model"') && n.includes('value="codex:haiku:y"') && !n.includes("forge-model"), n);
+  assert.ok((await page(app)).includes('value="codex:opus:x/forge-model"')); // the shown repository's own row keeps its own
+  await app(POST("/next", { key: "t::/w/other-y", repo: "/r/forge", branch: "feat/y", step: "Start", pick: "codex:opus:x/other-model" }));
+  assert.deepEqual(f.opened[0]?.argv.slice(-2), ["--model", "x/other-model"]);
+});
+
+// #736: a failed read of the dev-loop file is not kept for a minute.
+test("a failed read of the dev-loop file is read again at the next draw, and the menu does not say that the line is missing", async () => {
+  let ok = false;
+  const { app } = setup({}, (cmd) => (cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? (ok ? { code: 0, stdout: "codex-models: haiku=gpt-6-luna\n" } : { code: 1, stdout: "" }) : {}));
+  const bad = await page(app);
+  assert.ok(bad.includes("The dev-loop file could not be read.") && !bad.includes("no codex-models line"));
+  const tap = await setup({}, (cmd) => (cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? { code: 1, stdout: "" } : {}));
+  await tap.app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start", pick: "codex:haiku:gpt-6-luna" }));
+  assert.equal(tap.f.opened.length, 0);
+  assert.ok((await page(tap.app)).includes("The dev-loop file could not be read, so the model is not known. Nothing started. Try again.")); // not "Codex has no model haiku now"
+  ok = true;
+  const now = Date.now; Date.now = () => now() + 6000; // a failed read is tried again after 5 s
+  try { assert.ok((await page(app)).includes('value="codex:haiku:gpt-6-luna"')); } finally { Date.now = now; }
+  ok = false; // a later failed read keeps the last good text
+  assert.ok((await page(app)).includes('value="codex:haiku:gpt-6-luna"'));
+});
+
+// #738: on a phone the row menu keeps its 12 px margin (.pop.down.r alone would win with right:0).
+test("the phone rule of the model menu is as specific as the rule that opens it to the right", async () => {
+  const { app } = setup();
+  assert.ok((await page(app)).includes(".pop.grid,.pop.grid.down.r{position:fixed;left:12px;right:12px;"));
+});
+
+test("POST /start refuses an agent kind that is not installed now, and starts no other kind in its place", async () => {
+  const { f, app } = setup({}, withLoop(LOOP, gitOk));
+  const r = await app(POST("/start", { ...scratch, agent: "omp", custom: "1", "model.omp": "opus:x", "model.claude": "haiku:haiku" }));
+  assert.equal(f.opened.length, 0);
+  const b = (await app(rq({ path: "/start", query: new URL(r.headers.location, "http://x").searchParams }))).body;
+  assert.ok(b.includes("That agent is not installed now. Pick again."));
 });

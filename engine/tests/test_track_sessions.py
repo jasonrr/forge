@@ -33,6 +33,43 @@ def saved(card, name="s1"):
     return json.loads((track.session_dir(card["card"]) / f"{name}.json").read_text())
 
 
+def test_a_relay_is_on_the_track_its_own_session_reported_from_last(card, tmp_path):
+    import shutil
+
+    from muster import relay, runs
+
+    def session(name, at, id="s1", **more):
+        track.session_dir(name).mkdir(parents=True, exist_ok=True)
+        (track.session_dir(name) / f"{id}.json").write_text(json.dumps(
+            {"session": id, "at": at, "gone": False, "address": {"multiplexer": "relay", "pane": "ab12cd34"}, **more}))
+
+    def run(name, worktree):  # one more Full access run, in another worktree
+        shutil.copytree(runs.run_dir(card["card"]), runs.run_dir(card["card"]).with_name(name))
+        file = runs.run_dir(card["card"]).with_name(name) / "run.json"
+        file.write_text(json.dumps({**json.loads(file.read_text()), "card": name, "worktree": str(worktree)}))
+        shutil.rmtree(track.session_dir(name), ignore_errors=True)
+
+    held = [{"id": "ab12cd34", "session": "s1"}]
+    session(card["card"], 10)
+    assert relay.tracks(held) == {"ab12cd34": card["cwd"]}
+    assert relay.tracks([{"id": "ab12cd34", "session": None}]) == {}  # no session yet: the start folder stands
+    (tmp_path / "next").mkdir()
+    run("t_moved", tmp_path / "next")
+    session("t_moved", 20, gone=True)  # the same session, later, in another worktree; ended still counts
+    assert relay.tracks(held) == {"ab12cd34": str(tmp_path / "next")}
+    (tmp_path / "child").mkdir()
+    run("t_child", tmp_path / "child")
+    session("t_child", 30, id="s2")  # a child agent: the relay's id, a session of its own
+    (track.session_dir("t_child") / "bad.json").write_text("[]")
+    assert relay.tracks(held) == {"ab12cd34": str(tmp_path / "next")}
+    relay.folder().mkdir(parents=True, exist_ok=True)
+    (relay.folder() / "ab12cd34.json").write_text(json.dumps({"id": "ab12cd34", "pid": 1, "started": "x", "cwd": card["cwd"], "session": "s1"}))
+    [entry] = relay.listing()
+    assert (entry["cwd"], entry["track"]) == (card["cwd"], str(tmp_path / "next"))
+    (tmp_path / "next").rmdir()  # the worktree is removed: back to the last one that is there
+    assert relay.tracks(held) == {"ab12cd34": card["cwd"]}
+
+
 QUESTION = {"hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion", "tool_input": {
     "questions": [{"question": "Which color?", "options": [{"label": "Red"}, {"label": "Blue"}]}]}}
 

@@ -49,6 +49,20 @@ The open ▾ menu in the Done lane draws under the next rows' text today (seen 2
 
 **Proof by eye.** The build takes a picture of the open Start page and of an open ▾ menu on a Home row, a Track rail step and Pause, at 1280×800 and 390×844, from real data, and checks that every option is the top element at its position.
 
+## One rule for every pick (added with the fixes of #732 to #738)
+
+A tap starts the model its label showed, or nothing, and the page says why. The seven faults were all a break of that rule, so the design now holds it in one place each:
+
+- A model's button or radio sends `<name>:<model>`. The server refuses a name that no longer starts that model (#737), and the start maps the name with the text the check read, never a second read.
+- A row's menu and its tap use the dev-loop text of the row's own repository (#734). A failed read is not kept, and the page does not call it a missing line (#736).
+- A kind whose command cannot take a model offers none, by the same rule that `withModel` uses (#735).
+- A Sandboxed start from an issue or a brief keeps the model for the agent that opens, and the page says the run uses the engine's model (#733).
+- `muster relay start` ends the relay it got when the server's answer does not name the model it sent, ends that `muster serve` (its process is found from the socket's peer) and starts again on a new one; `muster serve` refuses a start field it does not know, with the same result (#732). What breaks without the restart: the person must find and stop the right process by hand, and a `pkill` by name can stop an agent whose task holds those words. A restart loses nothing: the server keeps no state and relays are their own sessions.
+- Under the relay, a model the adapter refuses ends the relay and its task never runs. `muster relay start` waits up to 20 seconds to hear of it, so the tap itself says why; a Restart of a session whose model is refused goes on with a notice, so the session stays reachable. This replaces "a start never fails because of a model" below: an agent that works with another model than the one tapped is the fault this rule exists for.
+- In a ▾ menu, Default is that kind's own model on every step, also on Remove worktree. Only the step's own button uses the step's model.
+- `POST /start` refuses a kind that is no longer installed. It never starts another kind in its place.
+- The phone rule of the row menu is as specific as the rule that opens it to the right (#738).
+
 ## Cut and why
 
 - A model list read from the adapter (ACP `availableModels`): it exists only after a session starts. The dev-loop file's lines are the project's one list.
