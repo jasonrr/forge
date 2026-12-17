@@ -1341,6 +1341,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A tool title was cut to its display length before `redact` ran, so a cut could split a secret past the finder's pattern → redact the whole text first, then cut.
 - A stream place built once at open carried a run value (`reply`) that changes during the stream → a stream reads run values from the server's current row for each piece, never from the open-time copy.
 
+## relay-chat-follows-moved-session (PR #751, 2026-12-17)
+
+- A relay's registry `cwd` is its start folder, and Home found a track's chat by it; a session that makes a new worktree for new work (#718) left its chat on the finished track's row → find an agent's track from the run its session reports to (`relay.tracks`), never from the folder it started in.
+- The first fix took the newest report that carried the relay's id, and a child agent (`claude -p`, `codex exec`) inherits `MUSTER_RELAY` → an id an agent's environment hands down names a family of processes; match the session id the relay itself holds.
+- `tracks()` skipped an ended session and named a worktree that was removed → a lookup that places a chat must say where an ended agent last was, and must check that the place is still there.
 ## omp-relay-auto-approve (2026-12-17)
 
 - muster: omp in a terminal never asks (its approval mode is yolo), but `omp --mode acp` asks before each shell command (measured, omp 19.7.1: a `session/request_permission` for `echo`) → a relay omp stopped at every command. The relay now starts it with `--auto-approve` (measured: no request), as a role's omp starts. A new agent kind behind the relay needs its own approval probe: the terminal's behaviour proves nothing about ACP mode.

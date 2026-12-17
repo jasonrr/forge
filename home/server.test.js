@@ -429,6 +429,13 @@ test("GET /chat/events streams one piece event for each piece, and starts the wa
   c.close();
 });
 
+test("a relay whose agent moved into another worktree is that track's chat, not its start folder's", async () => {
+  const moved = chatSetup({ relays: [{ ...RELAY, cwd: "/w/else", track: "/w/feat-x" }], end: true });
+  assert.notEqual((await moved.app(EQ())).status, 404); // a stream, not "no chat here"
+  const left = chatSetup({ relays: [{ ...RELAY, track: "/w/else" }] });
+  assert.equal((await left.app(EQ())).status, 404);
+});
+
 test("GET /chat/events: no track or no relay is 404 and starts nothing; another site is 403; a fifth stream is 429", async () => {
   const none = chatSetup({ relays: [] });
   assert.equal((await none.app(EQ())).status, 404);

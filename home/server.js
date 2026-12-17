@@ -159,9 +159,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   };
   // The chat of a Full access run whose agent is in a terminal (the run's own `chat`, from the engine), drawn like a relay. runState, not state: the engine's working/quiet/asking.
   const termOf = (row) => { const run = row.run, c = run?.chat; return !c || row.item.worktreeUnavailable || unavailable(run) ? null : { id: c.id, state: termState(run.runState), why: null, kind: c.agent, cwd: row.item.path, term: true, card: run.card, lines: c.lines, interrupt: c.interrupt, reply: run.reply }; };
-  // The relay in a track's worktree: the server's own find, never a form's id. The newest when there are several.
+  // The relay in a track's worktree: the server's own find, never a form's id. The newest when there are several. track: the worktree the engine says its agent moved into; cwd is only where it started.
   const relayOf = (row) => row.item.worktreeUnavailable || unavailable(row.run) ? null
-    : A.relays().filter((r) => r.cwd === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
+    : A.relays().filter((r) => (r.track || r.cwd) === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
   // The Track page of a found row. edit: true draws the form with the file as read; { text, base } draws it with those; live: false for a page whose address no GET serves.
   const chatOf = (row) => { const r = relayOf(row); return r && r.state !== "gone" ? r : termOf(row) ?? r; }; // a live relay wins when a track has both; an ended one does not hide the terminal chat
   const trackView = async (here, found, tab, { quiet, framed, edit = null, live = true }) => {
