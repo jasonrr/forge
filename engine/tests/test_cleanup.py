@@ -189,6 +189,8 @@ class World:
             pid = argv[4]
             return json.dumps({"result": {"process_info": {"foreground_processes": self.processes.get(pid, []),
                                                             "shell_pid": self._shell(pid)}}})
+        if argv == ["lsof", "-a", "-d", "cwd", "-Fpn"]:
+            return ""
         if argv == ["ps", "-A", "-o", "pid=,ppid=,command="]:
             return self._ps()
         if argv[:3] == ["herdr", "pane", "read"]:
@@ -222,6 +224,8 @@ def main(argv):
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
+    import muster.multiplexers.orca as orca
+    monkeypatch.setattr(orca, "cwd_pids", lambda path: set())
     w = World(tmp_path)
     monkeypatch.setattr(core, "run", w.run)
     t = [BASE]
@@ -241,9 +245,9 @@ def tick(world, minutes, argv=None):
 
 def window(world, runs=6, argv=None):
     """Minute 0, then `runs` more runs five minutes apart."""
-    assert main([] if argv is None else argv) == 0
-    for _ in range(runs):
-        tick(world, 5, argv)
+    assert main([]) == 0
+    for i in range(runs):
+        tick(world, 5, argv if i == runs - 1 else None)
 
 
 def removes(world):
@@ -2631,3 +2635,41 @@ def test_a_checkout_that_changed_after_a_failed_removal_is_backed_up_again(world
     put(world.path, "notes.txt", "more notes\n")
     window(world)
     assert len(backups()) == 2
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_dry_run_does_not_write_clock(world, exists):
+    path = cleanup.state_path()
+    if exists:
+        path.write_bytes(b'{"quiet": {}, "warned": {}}\n')
+    before = path.read_bytes() if exists else None
+    cleanup.run_once(True)
+    assert (path.read_bytes() if path.exists() else None) == before
+
+
+def test_vanished_uses_run_multiplexer(world, monkeypatch):
+    run_card = vanished(world)
+    world.card["multiplexer"] = "orca"
+    world._write_card()
+    import muster.multiplexers.orca as orca
+    called = []
+    monkeypatch.setattr(orca, "worktrees", lambda clone: called.append(clone) or [])
+    cleanup.vanished(run_card, cleanup.provenance(run_card))
+    assert called
+
+
+def test_herdr_quiet_refuses_outside_process(world, monkeypatch):
+    import muster.multiplexers.herdr as herdr
+    import muster.multiplexers.orca as orca
+    monkeypatch.setattr(orca, "cwd_pids", lambda path: {999999})
+    with pytest.raises(cleanup.NotReady):
+        herdr.quiet(world.workspace, world.path)
+
+
+def test_herdr_quiet_refuses_unavailable_cwd_evidence(world, monkeypatch):
+    import muster.multiplexers.herdr as herdr
+    import muster.multiplexers.orca as orca
+    def fail(path):
+        raise core.CommandError("lsof failed")
+    monkeypatch.setattr(orca, "cwd_pids", fail)
+    with pytest.raises(cleanup.NotReady, match="cannot inspect"):
+        herdr.quiet(world.workspace, world.path)

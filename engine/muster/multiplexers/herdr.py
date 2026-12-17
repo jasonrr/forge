@@ -187,13 +187,13 @@ def screen(pane_id):
     return core.run(["herdr", "pane", "read", pane_id, "--source", "visible"])
 
 
-def quiet(workspace):
+def quiet(workspace, path=None):
     """Each pane's evidence. NotReady when a pane is busy."""
     listed = panes(workspace)
     if not listed or any(p.get("workspace_id") != workspace for p in listed):
         raise NotReady(f"workspace {workspace} lists no panes, or another workspace's")
     table = processes()
-    seen = []
+    seen, known = [], set()
     for entry in sorted(listed, key=lambda p: p["pane_id"]):
         pid = entry["pane_id"]
         info = result("pane", "process-info", "--pane", pid)["process_info"]
@@ -204,6 +204,8 @@ def quiet(workspace):
         if info.get("shell_pid") not in table:
             raise NotReady(f"pane {pid}: its shell {info.get('shell_pid')} is not running")
         tree = under(info["shell_pid"], table)
+        known.add(info["shell_pid"])
+        known.update(p for p, _, _ in tree)
         foreground = {p.get("pid") for p in procs}
         busy = [c for p, depth, c in tree if not (depth == 1 and p in foreground) and not helper(c)]
         if busy:
@@ -222,6 +224,15 @@ def quiet(workspace):
         seen.append([pid, entry.get("terminal_id"), state,
                      sorted(json.dumps([p.get("pid"), p.get("cmdline")]) for p in procs), shot.hexdigest(),
                      [p for p, _, _ in tree]])
+    if path is not None:
+        from .orca import cwd_pids
+
+        try:
+            inside = cwd_pids(path)
+        except (core.CommandError, OSError, ValueError) as error:
+            raise NotReady(f"{path}: cannot inspect process directories: {error}") from error
+        if inside - known:
+            raise NotReady(f"{path}: process runs outside any pane")
     return seen
 
 

@@ -322,12 +322,15 @@ def quiet(workspace):
     than a QUIET one in a shell with no agent, or anything under a terminal's shell but its foreground program and
     MCP/language servers (a job started with &, an agent's background command; under srt the harness itself is not
     one). Terminals: every live one in the checkout, muster's or not (the space's own shell, a person's). None at all
-    is quiet (empty evidence): nothing runs in hc there, whether a person closed them or a remove ended them and then
-    failed at git (retried)."""
+    is quiet only when no process has its cwd there, including after a failed removal is retried."""
+    from .orca import cwd_pids
+
     rows = terminals(workspace)
-    if not rows:
-        return []
-    table, seen = processes(), []
+    try:
+        inside = cwd_pids(workspace)
+    except (core.CommandError, OSError, ValueError) as error:
+        raise NotReady(f"{workspace}: cannot inspect process directories: {error}") from error
+    table, seen, known = processes(), [], set()
     for row in sorted(rows, key=lambda r: r["address"]):
         address = row["address"]
         t = get(address)
@@ -337,6 +340,8 @@ def quiet(workspace):
             raise NotReady(f"terminal {address}: its shell {t.get('pid')} is not running")
         status, fg = t.get("status") or {}, t.get("foreground") or {}
         tree = under(t["pid"], table)
+        known.add(t["pid"])
+        known.update(p for p, _, _ in tree)
         # A shut-in pi or omp role (muster/pi.py): srt is the foreground and stays the harness's parent (every wrapper
         # between them execs), so its harness child is the agent too, judged by its state below.
         walled = shape(t) and "srt" in map(program, (fg.get("argv") or [])[:2])
@@ -354,6 +359,8 @@ def quiet(workspace):
         screen = core.run(["hc", "read", address])
         seen.append([address, t.get("name"), app(t), status.get("state"), t.get("turn"), t.get("status_ms"),
                      fg.get("argv"), hashlib.sha256(screen.encode()).hexdigest(), [p for p, _, _ in tree]])
+    if inside - known:
+        raise NotReady(f"{workspace}: process runs outside any terminal")
     return seen
 
 

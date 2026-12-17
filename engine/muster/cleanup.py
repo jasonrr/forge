@@ -535,7 +535,7 @@ def coding(link, wt, now, clone, run_card=None, multiplexer=None):
     hard = unpreservable(path, rest)
     if hard:
         problems.append(hard)
-    seen = multiplexer.quiet(workspace)
+    seen = multiplexer.quiet(workspace, path) if multiplexer.NAME == "herdr" else multiplexer.quiet(workspace)
     # An open pull request is work still under way: its own run pages for it.
     under_way = any(pr.get("state") == "open" for pr in prs)
     # `hard` too: an index flag shows in neither HEAD nor status, and it takes away the choice Back up and remove
@@ -565,7 +565,9 @@ def analysis(rec):
     """(fingerprint, None, None) of a quiet analysis workspace that is still the recorded one."""
     multiplexer = multiplexers.of(rec)
     multiplexer.analysis_check(rec)
-    return fingerprint(record=rec, seen=multiplexer.quiet(rec["workspace"])), None, None
+    seen = (multiplexer.quiet(rec["workspace"], rec["cwd"]) if multiplexer.NAME == "herdr"
+            else multiplexer.quiet(rec["workspace"]))
+    return fingerprint(record=rec, seen=seen), None, None
 
 
 def warning_key(signature):
@@ -950,7 +952,7 @@ def vanished(run_card, link):
     # A revising run stands ended too. Right here: its worktree is gone, so its agent has nothing left to revise.
     if not runs.ended(run_card, standing):
         raise NotReady(f"run {run_card} has not ended")
-    if any(w.get("path") == link["worktree"] for w in listed(link["clone"], multiplexers.configured())) or os.path.lexists(link["worktree"]):
+    if any(w.get("path") == link["worktree"] for w in listed(link["clone"], multiplexers.of(runs.load(run_card)))) or os.path.lexists(link["worktree"]):
         raise NotReady(f"worktree {link['worktree']} still exists")
     if any(pr.get("state") == "open" for pr in pull_requests(link["repo"], link["branch"])):
         raise NotReady(f"a pull request from {link['branch']} is open")
@@ -1213,14 +1215,15 @@ def run_once(dry):
         clear_gone()
         failed = forget_gone(warned, found) or failed
     failed = settle(dry) or failed
-    try:
-        state_path().parent.mkdir(parents=True, exist_ok=True)
-        tmp = state_path().with_suffix(".tmp")
-        tmp.write_text(json.dumps({"quiet": new, "warned": warned}))
-        os.replace(tmp, state_path())
-    except OSError as error:  # the old file stays; the next run judges from it or starts over
-        say(f"state not saved: {error}")
-        failed = True
+    if not dry:
+        try:
+            state_path().parent.mkdir(parents=True, exist_ok=True)
+            tmp = state_path().with_suffix(".tmp")
+            tmp.write_text(json.dumps({"quiet": new, "warned": warned}))
+            os.replace(tmp, state_path())
+        except OSError as error:  # the old file stays; the next run judges from it or starts over
+            say(f"state not saved: {error}")
+            failed = True
     return 1 if failed else 0
 
 
