@@ -735,16 +735,55 @@ def test_stalled_watch_is_removed_without_blocking_replay(tmp_path):
 
 def test_watch_replays_more_than_live_queue_capacity(tmp_path):
     instance = relay.Relay("test", "fake", str(tmp_path), [], None, ())
-    for _ in range(300):
+    instance.emit("track", track="old")
+    for _ in range(299):
         instance.emit("update")
     server, client = socket.socketpair()
     thread = threading.Thread(target=instance.watch, args=(server,), daemon=True)
     thread.start()
     try:
         stream = client.makefile("rb")
-        assert [json.loads(stream.readline())["n"] for _ in range(300)] == list(range(1, 301))
+        seen = [json.loads(stream.readline()) for _ in range(300)]
+        assert [event["n"] for event in seen] == list(range(1, 301))
+        assert seen[0]["replay"] is True
     finally:
         client.close()
         stream.close()
         thread.join(2)
         server.close()
+
+
+def test_healthy_watch_receives_finish_after_another_overflows(tmp_path, monkeypatch):
+    instance = relay.Relay("test", "fake", str(tmp_path), [], None, ())
+    monkeypatch.setattr(instance, "save", lambda: None)
+    stalled, unread = socket.socketpair()
+    stalled.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1024)
+    healthy, reader = socket.socketpair()
+    reader.settimeout(5)
+    threads = [threading.Thread(target=instance.watch, args=(sock,), daemon=True) for sock in (stalled, healthy)]
+    for thread in threads:
+        thread.start()
+    stream = reader.makefile("rb")
+    try:
+        deadline = time.monotonic() + 2
+        while len(instance.watchers) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert len(instance.watchers) == 2
+        for number in range(400):
+            with instance.lock:
+                instance.emit("update", text="x" * 4096)
+            assert json.loads(stream.readline())["n"] == number + 1
+        threads[0].join(2)
+        assert not threads[0].is_alive()
+        instance.finish("ended")
+        assert json.loads(stream.readline())["state"] == "gone"
+        instance.end()
+        assert instance.ending
+    finally:
+        unread.close()
+        reader.close()
+        stream.close()
+        for thread in threads:
+            thread.join(2)
+        stalled.close()
+        healthy.close()

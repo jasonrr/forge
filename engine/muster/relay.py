@@ -745,10 +745,11 @@ class Relay:
             if expected_track is not None and expected_track != self.track:
                 conn.sendall((json.dumps({"kind": "track", "track": self.track}) + "\n").encode())
                 return
-            replay = self.events[:]
+            replay = len(self.events)
             self.watchers.append((mine, conn))
         try:
-            for event in replay:
+            for index in range(replay):
+                event = self.events[index]
                 event = {**event, "replay": True} if event["kind"] == "track" else event
                 conn.sendall((json.dumps(event) + "\n").encode())
             while True:
