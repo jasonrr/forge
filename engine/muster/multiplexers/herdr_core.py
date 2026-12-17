@@ -14,7 +14,7 @@ import secrets
 import shlex
 import time
 
-from .. import core
+from .. import config, core
 from . import (
     QUIET,
     READY,
@@ -223,14 +223,19 @@ def shape(t):
     foreground is then the shell, not the agent). state_change_seq is hc's status_ms, which every status change
     moves and which holds still while idle (live check); hc has no completion seq."""
     fg = (t or {}).get("foreground") or {}
-    if t is None or app(t) is None or not runs(fg.get("argv") or [], app(t)):
+    kind_ = app(t) if t else None
+    startup_dialog = bool(t and not (t.get("status") or {}).get("state"))
+    if startup_dialog and not kind_:
+        kind_ = next((k for k in config.KINDS if runs(fg.get("argv") or [], k)), None)
+    if t is None or kind_ is None or not runs(fg.get("argv") or [], kind_):
         return None
-    status = t["status"]
+    status = ({"state": "blocked", "msg": "a session is waiting at a start-up dialog: look at its tab"}
+              if startup_dialog else t["status"])
     state = status.get("state")
-    return {"agent": app(t), "name": t.get("name"), "cwd": t.get("cwd"),
+    return {"agent": kind_, "name": t.get("name"), "cwd": t.get("cwd"),
             "foreground_cwd": (t.get("foreground") or {}).get("cwd"),
             "agent_status": state if state in STATES else f"hc-{state}", "state_change_seq": t.get("status_ms"),
-            "completion_seq": None, "pane_id": t.get("name") or t["address"], "workspace_id": labels(t).get(LABEL),
+            "startup_dialog": startup_dialog, "completion_seq": None, "pane_id": t.get("name") or t["address"], "workspace_id": labels(t).get(LABEL),
             "reason": ": ".join(str(status[k]) for k in ("kind", "msg") if status.get(k)) or None}
 
 
@@ -303,11 +308,14 @@ def start_agent(name, kind_, pane_id, argv, env, clean=False):
             line = "env " + " ".join(shlex.quote(pair) for pair in env) + " " + line
         send(pane_id, line)
     deadline = clock() + START_WAIT
+    now = None
     while clock() < deadline:
         now = agent(pane_id)
-        if now and now["agent_status"] in (*READY, "blocked"):
+        if now and now["agent_status"] in (*READY, "blocked") and not now.get("startup_dialog"):
             return
         sleep(1)
+    if now and now.get("agent_status") == "blocked":
+        return
     raise core.CommandError(f"herdr-core: {kind_} was not ready in {pane_id} within {START_WAIT} s")
 
 

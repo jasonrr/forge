@@ -428,9 +428,9 @@ def take_agent(rec, save, hook, env):
     adapter = core.adapter(kind)
     rec["phase"] = "agent"
     agent = multiplexer.agent(rec["pane"])
-    started = agent is None
+    started = agent is None or agent.get("startup_dialog", False)
     if started:
-        elsewhere = multiplexer.agent(rec["name"])
+        elsewhere = multiplexer.agent(rec["name"]) if agent is None else None
         if elsewhere:
             raise LaunchFailure("refused", f"agent name {rec['name']} already runs in pane {elsewhere.get('pane_id')}")
         rec["step"] = "agent"
@@ -461,8 +461,9 @@ def take_agent(rec, save, hook, env):
     if status in READY:
         return agent
     if status == "blocked":
-        raise LaunchFailure("readiness", f"{adapter.NAME} in pane {rec['pane']} shows a dialog before its first prompt. "
-                                         f"Answer it in the pane, then recover")
+        raise LaunchFailure("readiness", agent.get("reason") or
+                            f"{adapter.NAME} in pane {rec['pane']} shows a dialog before its first prompt. "
+                            f"Answer it in the pane, then recover")
     raise LaunchFailure("busy", f"{adapter.NAME} in pane {rec['pane']} is {status}, not ready, and this launch has not sent "
                                 f"its prompt. Check the pane, then recover")
 

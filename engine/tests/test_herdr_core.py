@@ -695,3 +695,30 @@ def test_cwd_scan_includes_descendant_folders(tmp_path, monkeypatch):
     path = str(tmp_path)
     monkeypatch.setattr(core, "run", lambda argv: f"p999\nn{path}/nested\np1000\nn{path}-other\n")
     assert orca.cwd_pids(path) == {999}
+
+
+@pytest.mark.parametrize("status", [None, {}, {"app": "claude-code"}])
+def test_missing_status_with_proven_foreground_is_startup_dialog(w, status):
+    _, address = w.hc_live(w.clone, "muster/7", "run-x")
+    w.hc[address]["status"] = status
+    agent = herdr_core.agent("run-x")
+    assert agent["agent_status"] == "blocked"
+    assert "start-up dialog" in agent["reason"]
+    w.hc[address]["foreground"] = {"argv": ["/bin/zsh", "-l"]}
+    assert herdr_core.agent("run-x") is None
+
+
+def test_start_waits_past_missing_status_then_accepts_ready(w, monkeypatch):
+    path, address = w.hc_live(w.clone, "muster/7", "run-x")
+    w.hc[address]["status"] = None
+    monkeypatch.setattr(herdr_core, "sleep", lambda _: w.hc[address].update(status={"app": "claude-code", "state": "idle"}))
+    herdr_core.start_agent("run-x", "claude", "run-x", ["claude"], [])
+    assert herdr_core.agent("run-x")["agent_status"] == "idle"
+
+
+def test_start_reports_persistent_missing_status_after_wait(w, monkeypatch):
+    _, address = w.hc_live(w.clone, "muster/7", "run-x")
+    w.hc[address]["status"] = None
+    jump(monkeypatch, 0, 1, 121)
+    herdr_core.start_agent("run-x", "claude", "run-x", ["claude"], [])
+    assert herdr_core.agent("run-x")["startup_dialog"]

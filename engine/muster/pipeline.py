@@ -1222,6 +1222,8 @@ def advance(run):
         except runs.ERRORS as error:
             if stopping.pending(card):
                 return stopping.advance(card)
+            if isinstance(error, launcher.LaunchFailure) and error.kind == "readiness":
+                return stop(run, state, "dialog", adhoc.said(error))
             return stop(run, state, "session", f"a session did not start: {adhoc.said(error)}")
         if turn_ended(run, state):
             STEPS[state["step"]](run, state)
