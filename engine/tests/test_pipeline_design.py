@@ -820,3 +820,95 @@ def test_a_new_p1_in_a_plan_recheck_sends_the_plan_back(dz):
     planned(dz)
     reviewed(dz, ("p1",))
     assert state(dz)["step"] == "plan"
+
+
+def carried_p2(dz):
+    """A plan whose recheck left one p2 as a note: accepted, with plan_carried holding it."""
+    planned(dz)
+    reviewed(dz, ("p1",), ())
+    planned(dz)
+    reviewed(dz, ("p2",))
+    s = state(dz)
+    assert s["step"] == "coder" and len(s["plan_carried"]) == 1
+    return s["plan_carried"][0]
+
+
+def test_every_tasks_coder_and_first_reviewer_get_the_carried_plan_notes(dz):
+    line = pipeline.quoted([carried_p2(dz)])
+    assert "## Notes from earlier reviews" in brief(dz) and line in brief(dz)
+    assert "## Notes from the plan review" not in brief(dz)
+    for at in (0, 1):
+        for step, heading, other in (("coder", "## Notes from earlier reviews", "## Notes from the plan review"),
+                                     ("review", "## Notes from the plan review", "## Notes from earlier reviews")):
+            s = state(dz)
+            s.update(step=step, at=at, sessions=[])
+            s["tasks"][at].pop("fix", None)
+            steps.save(dz["card"], s)
+            advance(dz)
+            assert heading in brief(dz) and line in brief(dz) and other not in brief(dz)
+
+
+def test_a_plan_with_no_carried_note_has_neither_heading(dz):
+    accepted(dz)
+    assert "## Notes from" not in brief(dz)
+    s = state(dz)
+    s.update(step="review", sessions=[])
+    steps.save(dz["card"], s)
+    advance(dz)
+    assert "## Notes from" not in brief(dz)
+
+
+def test_a_recheck_brief_has_no_plan_notes():
+    task = {"text": "do it"}
+    text = pipeline.recheck_brief(task, {"base": "b", "feedback": "> 1. p2 real a:1: x"}, "/o", "lenses")
+    assert "## Notes from" not in text
+
+
+def test_the_plan_comment_holds_the_carried_p2_after_the_p3_notes_once(dz):
+    carried_p2(dz)
+    [text] = [t for marker, t in dz["comments"] if marker == "plan-review"]
+    assert text.count("finding p2") == 1
+
+
+def at_the_limit(dz):
+    """A first review with a p2, a revised plan, then the plan at its round limit."""
+    planned(dz)
+    reviewed(dz, ("p2",), ())
+    planned(dz)
+    s = state(dz)
+    s["plan_rounds"] = pipeline.MAX_ROUNDS
+    steps.save(dz["card"], s)
+
+
+def test_a_plan_recheck_at_the_limit_with_a_p2_open_goes_on_with_it_carried(dz):
+    at_the_limit(dz)
+    findings_of(dz, 0, "p2", extra={"of": 1})
+    settle(dz)
+    s = state(dz)
+    assert s["step"] == "coder" and requests(dz) == []
+    assert [f["summary"] for f in s["plan_carried"]] == ["[recheck] finding p2"]
+
+
+def test_a_plan_recheck_at_the_limit_with_a_p1_open_still_stops(dz):
+    at_the_limit(dz)
+    findings_of(dz, 0, "p1")
+    settle(dz)
+    assert state(dz)["code"] == "plan-rounds" and len(requests(dz)) == 1
+
+
+def test_a_first_plan_review_at_the_limit_that_blocks_still_stops(dz):
+    planned(dz)
+    s = state(dz)
+    s["plan_rounds"] = pipeline.MAX_ROUNDS
+    steps.save(dz["card"], s)
+    reviewed(dz, ("p2",), ())
+    assert state(dz)["code"] == "plan-rounds"
+
+
+def test_an_early_return_of_the_accept_at_the_limit_leaves_the_recheck_set(dz, monkeypatch):
+    at_the_limit(dz)
+    monkeypatch.setattr(pipeline.states, "due", lambda card, what: what != "gh plan link")
+    findings_of(dz, 0, "p2", extra={"of": 1})
+    settle(dz)
+    s = state(dz)
+    assert s["step"] == "plan-review" and s["plan_recheck"] and len(s["sessions"]) == 1

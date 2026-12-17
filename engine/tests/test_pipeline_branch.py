@@ -1008,3 +1008,16 @@ def test_a_run_with_findings_put_in_an_issue_at_a_round_limit_is_never_clean(br)
     headed(br)
     settle(br)
     assert state(br)["step"] == "finished" and state(br)["verdict"]["clean"] is False
+
+
+def test_branch_reviewers_get_the_p2_notes_of_the_task_reviews_and_not_the_p3_notes(br):
+    from tests.test_pipeline_loop import NOTE_P2
+    built(br)
+    for held, heading in (([NOTE_P2], True), ([{**NOTE_P2, "severity": "p3"}], False), ([], False)):
+        s = state(br)
+        s.update(step="branch-review", sessions=[])
+        s["tasks"][0]["p3"] = held
+        steps.save(br["card"], s)
+        advance(br)
+        assert ("## Notes left by the task reviews" in brief(br)) is heading
+        assert (bool(held) and pipeline.quoted(held) in brief(br)) is heading

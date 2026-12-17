@@ -635,8 +635,20 @@ def _must_fix(what, feedback):
             "following. " + DATA_NOTE + "\n\n" + feedback) if feedback else ""
 
 
-def coder_brief(task, feedback=None, note=None, by=None):
-    return task["text"] + _must_fix("task", feedback) + (_note(_NOTE, note, by) if note else "")
+def _carried(title, rule, findings):
+    """A brief's section of notes handed on from an earlier review, or ""."""
+    return f"\n\n## {title}\n\n{rule} {DATA_NOTE}\n\n{quoted(findings)}" if findings else ""
+
+
+def _p2s(found):
+    """The notes that would block a first review: what is handed on."""
+    return [f for f in found if blocking([f], "first")]
+
+
+def coder_brief(task, feedback=None, note=None, by=None, carried=()):
+    return (task["text"] + _must_fix("task", feedback) + (_note(_NOTE, note, by) if note else "")
+            + _carried("Notes from earlier reviews", "Reviewers left these, and no work was sent back for them. "
+                       "Where one applies to your task, handle it.", carried))
 
 
 def planner_brief(name, feedback=None, note=None, by=None):
@@ -666,9 +678,12 @@ def plan_recheck_brief(name, feedback, reviewed, out, note=None, by=None):
             + DATA_NOTE + "\n\n" + feedback + (_note(_NOTE, note, by) if note else ""))
 
 
-def reviewer_brief(task, base, out, lens_text, note=None, by=None):
+def reviewer_brief(task, base, out, lens_text, note=None, by=None, carried=()):
     return (f"Review only the change `git diff {base}..HEAD` against the task below. Write your findings to `{out}`.\n\n"
             f"## Lenses\n\n{lens_text}" + (_note(_RULING, note, by) + _RULING_HOLDS if note else "")
+            + _carried("Notes from the plan review", "The plan's reviewers left these, and the plan was not changed for "
+                       "them. Check each against this change: one that applies to this task and still holds is a "
+                       "finding, at its own severity. Leave out one that is about another task.", carried)
             + f"\n\n## The task\n\n{task['text']}")
 
 
@@ -685,7 +700,7 @@ def unfixed_findings(state):
     return [(t["issue"], each) for t in state["tasks"] if t.get("issue") for each in t.get("issue_findings", [])]
 
 
-def branch_brief(lens, base, out, note=None, unfixed=(), by=None):
+def branch_brief(lens, base, out, note=None, unfixed=(), by=None, carried=()):
     """unfixed: what unfixed_findings(state) returns. A reviewer is shut in and cannot read an issue, so the brief quotes the
     findings each issue holds."""
     known = ("\n\n## Findings already in an issue\n\nThe quoted findings below were left open at a task's round limit and "
@@ -693,7 +708,10 @@ def branch_brief(lens, base, out, note=None, unfixed=(), by=None):
              "lens it is a p1. "
              + DATA_NOTE + "".join(f"\n\n{url}\n{quoted(found)}" for url, found in unfixed)) if unfixed else ""
     return (f"Review the whole branch, `git diff origin/{base}...HEAD`, through one lens, {lens[0]}: {lens[1]}\n\n"
-            f"Write your findings to `{out}`." + known + (_note(_NOTE, note, by) if note else ""))
+            f"Write your findings to `{out}`." + known + (_note(_NOTE, note, by) if note else "")
+            + _carried("Notes left by the task reviews", "A task's reviewer found these after a fix round, and they sent "
+                       "no work back. Check each against the branch: one that still holds is a finding, at its own "
+                       "severity.", carried))
 
 
 def checklist(tasks, link=None):
@@ -1006,7 +1024,8 @@ def begin(run, state):
             out = directory / "scratch" / f"findings-{lens[0]}.json"
             out.unlink(missing_ok=True)
             start_session(run, state, "reviewer", roles.reviewer_model(run["repo"]),
-                          branch_brief(lens, run["base"], str(out), state["note"], unfixed_findings(state), note_by(state)),
+                          branch_brief(lens, run["base"], str(out), state["note"], unfixed_findings(state), note_by(state),
+                                       carried=_p2s([f for t in state["tasks"] for f in t.get("p3", [])])),
                           out=str(out),
                           label=f"branch-{lens[0]}")
         return
@@ -1043,7 +1062,8 @@ def begin(run, state):
                       label="planner")
     elif step == "coder":
         task = state["tasks"][state["at"]]
-        start_session(run, state, "coder", task["model"], coder_brief(task, state["feedback"], state["note"], note_by(state)),
+        start_session(run, state, "coder", task["model"], coder_brief(task, state["feedback"], state["note"], note_by(state),
+                                  carried=(state.get("plan_carried") or []) + _p2s(task.get("p3", []))),
                       label=f"t{task['n']}-coder")
     elif step == "review":
         task = state["tasks"][state["at"]]
@@ -1051,7 +1071,8 @@ def begin(run, state):
         out.unlink(missing_ok=True)
         again = task.get("fix")  # get: a task saved before this key. Set by review_step: a fix round came before
         text = (recheck_brief(task, again, str(out), lens_text(run), state["note"], note_by(state)) if again
-                else reviewer_brief(task, task["base"], str(out), lens_text(run), state["note"], note_by(state)))
+                else reviewer_brief(task, task["base"], str(out), lens_text(run), state["note"], note_by(state),
+                                    carried=state.get("plan_carried") or []))
         start_session(run, state, "reviewer", roles.reviewer_model(run["repo"]), text, out=str(out),
                       label=f"t{task['n']}-reviewer")
     elif step == "branch-fix":
@@ -1327,12 +1348,18 @@ def plan_review_step(run, state):
     carried = list(state.get("plan_carried") or []) if rechecked else []  # a full review starts the notes again
     # A recheck's notes that would block a first review (a p2): Task 3 hands them to each task's coder and reviewer.
     state["plan_carried"] = carried + [f for f in notes_of(found, kind) if blocking([f], "first") and f not in carried]
-    if open_:
+    at_limit = state.get("plan_rounds", 0) >= state.get("plan_rounds_allowed", MAX_ROUNDS)
+    if open_ and not (rechecked and at_limit and not blocking(open_, "limit")):
         # The next round is a recheck of these findings against this plan, as a task's review after a fix round.
         state["plan_recheck"] = numbered(open_)
         shutil.copyfile(plan_path(run, state), runs.run_dir(run["card"]) / "scratch" / REVIEWED)
         return plan_fix(run, state, state["plan_recheck"])
-    state["plan_recheck"] = None  # the findings are fixed: a failed accept's fix round gets a full review
+    if open_:  # a recheck at the round limit with no p1 open: as a task there, the run goes on. A task's open findings
+        # are filed; a plan's go to each task's coder and reviewer, who check them against the real code.
+        state["plan_carried"] += [f for f in open_ if f not in state["plan_carried"]]
+        runs.log(f"{run['card']} pipeline: the plan goes on at its round limit, {len(open_)} open findings carried")
+    else:
+        state["plan_recheck"] = None  # the findings are fixed: a failed accept's fix round gets a full review
     accept_plan(run, state, found)
 
 
@@ -1417,7 +1444,9 @@ def accept_plan(run, state, found):
         state["plan_link"] = (None if publish.ignored(run, f"docs/plans/{name}")  # not on the branch: no link
                               else f"https://github.com/{run['repo']}/blob/{publish.head(run)}/docs/plans/{name}")
         publish.set_body(run, checklist(tasks, state["plan_link"]))
-        if p3s := plan_notes(run, state, found):
+        p3s = plan_notes(run, state, found)
+        p3s += [f for f in state.get("plan_carried") or [] if f not in p3s]
+        if p3s:
             publish.comment(run, comment("Plan review: notes, not fixed", p3s), "plan-review")
     except core.LaunchError as error:
         return stop(run, state, "refused", adhoc.said(error))

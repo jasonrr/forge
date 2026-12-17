@@ -876,3 +876,20 @@ def test_round_findings_stops_or_keeps_and_returns_the_findings(pipe, monkeypatc
     assert pipeline.round_findings(run(pipe), s) is None
     assert stops[-1][0] == "reviewer-blocked"
     assert len(kept.read_text().splitlines()) == 2  # a blocked reviewer's findings are not kept
+
+
+NOTE_P2 = {"severity": "p2", "verdict": "real", "where": "a.py:1", "summary": "an old note", "scenario": "it breaks"}
+
+
+def test_a_coder_of_a_task_gets_its_p2_notes_and_not_its_p3_notes(pipe):
+    to_review(pipe)
+    findings(pipe, "p1")
+    settle(pipe)
+    for held, heading in (([NOTE_P2], True), ([{**NOTE_P2, "severity": "p3"}], False)):
+        s = state(pipe)
+        s.update(step="coder", sessions=[])
+        s["tasks"][0]["p3"] = held
+        steps.save(pipe["card"], s)
+        advance(pipe)
+        assert ("## Notes from earlier reviews" in brief(pipe)) is heading
+        assert (pipeline.quoted(held) in brief(pipe)) is heading
