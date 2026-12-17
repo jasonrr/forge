@@ -33,6 +33,29 @@ def saved(card, name="s1"):
     return json.loads((track.session_dir(card["card"]) / f"{name}.json").read_text())
 
 
+def test_a_relay_is_on_the_track_its_agent_reported_from_last(card):
+    import shutil
+
+    from muster import relay, runs
+
+    def session(name, at):
+        track.session_dir(name).mkdir(parents=True, exist_ok=True)
+        (track.session_dir(name) / "s1.json").write_text(json.dumps(
+            {"session": "s1", "at": at, "gone": False, "address": {"multiplexer": "relay", "pane": "ab12cd34"}}))
+
+    session(card["card"], 10)
+    assert relay.tracks() == {"ab12cd34": card["cwd"]}
+    moved = runs.run_dir(card["card"]).with_name("t_moved")  # the same session, later, on a run in another worktree
+    shutil.copytree(runs.run_dir(card["card"]), moved)
+    (moved / "run.json").write_text(json.dumps({**json.loads((moved / "run.json").read_text()), "card": "t_moved", "worktree": "/w/next"}))
+    session("t_moved", 20)
+    assert relay.tracks() == {"ab12cd34": "/w/next"}
+    relay.folder().mkdir(parents=True, exist_ok=True)
+    (relay.folder() / "ab12cd34.json").write_text(json.dumps({"id": "ab12cd34", "pid": 1, "started": "x", "cwd": card["cwd"]}))
+    [entry] = relay.listing()
+    assert (entry["cwd"], entry["track"]) == (card["cwd"], "/w/next")
+
+
 QUESTION = {"hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion", "tool_input": {
     "questions": [{"question": "Which color?", "options": [{"label": "Red"}, {"label": "Blue"}]}]}}
 

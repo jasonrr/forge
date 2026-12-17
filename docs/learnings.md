@@ -1338,3 +1338,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A message sent to Claude mid-turn is written as an `attachment` row (type `queued_command`), not a user row, and the Task 1 samples sent every message between turns → a reader's samples need a message sent mid-turn, since that is how Home's messages usually arrive.
 - A tool title was cut to its display length before `redact` ran, so a cut could split a secret past the finder's pattern → redact the whole text first, then cut.
 - A stream place built once at open carried a run value (`reply`) that changes during the stream → a stream reads run values from the server's current row for each piece, never from the open-time copy.
+
+## relay-chat-follows-moved-session (2026-12-17)
+
+- A relay's registry `cwd` is its start folder, and Home found a track's chat by it; a session that makes a new worktree for new work (#718) left its chat on the finished track's row → find an agent's track from the run its session reports to (`relay.tracks`), never from the folder it started in.

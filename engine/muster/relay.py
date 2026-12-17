@@ -82,14 +82,37 @@ def registry(id):
     return data if isinstance(data, dict) else None
 
 
+def tracks():
+    """Relay id -> the worktree of the Full access run whose session reported from that relay last. An agent that
+    moves into another worktree keeps its relay's start folder (cwd), so the folder alone names the wrong track."""
+    from . import status  # lazy: status reads every run
+
+    found = {}
+    for card, rec, _ in status.records():
+        launch = rec["launch"] if isinstance(rec.get("launch"), dict) else {}
+        path = rec.get("worktree") or launch.get("path")
+        if not path or not track.is_ours(rec) or status.over(card, rec):
+            continue
+        for s in track.sessions(card):
+            address = s.get("address")
+            if s.get("gone") or not isinstance(address, dict) or address.get("multiplexer") != "relay":
+                continue
+            id, at = address.get("pane"), track.seen(s)
+            if isinstance(id, str) and at >= found.get(id, (0, None))[0]:
+                found[id] = (at, path)
+    return {id: path for id, (_, path) in found.items()}
+
+
 def listing():
-    out = []
+    out, where = [], tracks()
     for file in sorted(folder().glob("*.json")):
         entry = registry(file.stem)
         if entry is None:
             continue
         if not track.alive(entry.get("pid"), entry.get("started")):
             entry["state"] = "gone"
+        if file.stem in where:
+            entry["track"] = where[file.stem]  # the worktree its agent works in now; cwd stays the start folder
         out.append(entry)
     return out
 

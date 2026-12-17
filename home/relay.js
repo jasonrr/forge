@@ -20,7 +20,7 @@ export function relayMux(exec) {
         if (r.code === 0) relays = JSON.parse(r.stdout).relays;
       } catch { /* unread */ }
       if (!Array.isArray(relays)) return { up: false, agents: null, relays: null, folders: [], spaces: [] };
-      const agents = relays.filter((x) => x.state !== "gone").map((x) => ({ address: x.id, status: STATUS[x.state] ?? "idle", key: x.kind, cwd: x.cwd, mux: "relay" }));
+      const agents = relays.filter((x) => x.state !== "gone").map((x) => ({ address: x.id, status: STATUS[x.state] ?? "idle", key: x.kind, cwd: x.cwd, mux: "relay", ...(typeof x.track === "string" && x.track ? { track: x.track } : {}) })); // track: the worktree the agent moved into (muster relay list); cwd is where the relay started
       return { up: true, agents, relays, folders: [], spaces: [] };
     },
     async kinds() {
