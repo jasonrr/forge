@@ -696,3 +696,15 @@ test('forge_ask: an already interrupted relay question receives an aborted signa
     assert.equal(aborted, true)
   } finally { s.restore(); if (old === undefined) delete process.env.MUSTER_RELAY; else process.env.MUSTER_RELAY = old }
 })
+
+test('forge_ask: interrupt aborts a waiting relay dialog', async () => {
+  const old = process.env.MUSTER_RELAY; process.env.MUSTER_RELAY = 'relay'
+  const s = setup({ omp: false }); const ac = new AbortController()
+  try {
+    const select = (_q, _o, { signal }) => new Promise((resolve) => signal.addEventListener('abort', () => resolve(undefined)))
+    const pending = askTool(s).execute('id', Q, ac.signal, undefined, ctx({ hasUI: true, ui: { select } }))
+    ac.abort()
+    assert.match(textOf(await pending), /closed/)
+    assert.equal(s.held.length, 0)
+  } finally { s.restore(); if (old === undefined) delete process.env.MUSTER_RELAY; else process.env.MUSTER_RELAY = old }
+})
