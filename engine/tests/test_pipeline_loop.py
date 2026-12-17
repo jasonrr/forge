@@ -893,3 +893,11 @@ def test_a_coder_of_a_task_gets_its_p2_notes_and_not_its_p3_notes(pipe):
         advance(pipe)
         assert ("## Notes from earlier reviews" in brief(pipe)) is heading
         assert (pipeline.quoted(held) in brief(pipe)) is heading
+
+
+@pytest.mark.parametrize("count, said", [(25, "(5 more are in the pull request's comments.)"), (20, None)])
+def test_carried_quotes_at_most_twenty_findings(count, said):
+    found = [{"severity": "p2", "summary": f"finding {n}", "where": "a:1", "scenario": "s"} for n in range(count)]
+    text = pipeline._carried("Notes", "Rule.", found)
+    assert text.count("> ") == 20 and "finding 19" in text and "finding 20" not in text
+    assert (said in text) if said else "more are in" not in text

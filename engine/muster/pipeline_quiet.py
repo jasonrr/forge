@@ -128,6 +128,8 @@ def evaluate(run, state):
     fresh = pipeline.plan_session(run, seq, rec["role"], rec["model"], rec["brief"], rec.get("out"), rec["tab"],
                                   kind=core.kind_of(rec))
     fresh.update(multiplexer=multiplexers.of(rec).NAME)
+    if "confirms" in rec:  # a recheck's reviewer: its review still confirms the same numbered findings
+        fresh["confirms"] = rec["confirms"]
     # Planning is local. Evidence can arrive while it runs, so check once more before admitting closure.
     if (not working(rec) or replaced(rec) or target(run, rec) != bound
             or runs.owned(card) or stopping.cancelled(card)):

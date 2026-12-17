@@ -641,9 +641,16 @@ def _must_fix(what, feedback):
             "following. " + DATA_NOTE + "\n\n" + feedback) if feedback else ""
 
 
+CARRIED_MAX = 20  # the findings a brief quotes from earlier reviews: the rest are in the pull request's comments
+
+
 def _carried(title, rule, findings):
-    """A brief's section of notes handed on from an earlier review, or ""."""
-    return f"\n\n## {title}\n\n{rule} {DATA_NOTE}\n\n{quoted(findings)}" if findings else ""
+    """A brief's section of notes handed on from an earlier review, or "". At most CARRIED_MAX, most severe first."""
+    if not findings:
+        return ""
+    more = len(findings) - CARRIED_MAX
+    left = f"\n({more} more are in the pull request's comments.)" if more > 0 else ""
+    return f"\n\n## {title}\n\n{rule} {DATA_NOTE}\n\n{quoted(findings[:CARRIED_MAX])}{left}"
 
 
 def _p2s(found):
@@ -1372,6 +1379,8 @@ def plan_review_step(run, state):
 
 
 def plan_fix(run, state, feedback):
+    if feedback != state.get("plan_recheck"):  # not a review's list (the accept refused the plan): a full review next
+        state["plan_recheck"] = None
     state["feedback"] = feedback
     state["plan_accepting"] = False  # the plan goes back to the planner: its next review runs in full
     if state.get("plan_rounds", 0) >= state.get("plan_rounds_allowed", MAX_ROUNDS):

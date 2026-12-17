@@ -910,6 +910,15 @@ def test_a_plan_recheck_at_the_limit_with_a_p2_open_goes_on_with_it_carried(dz):
     assert [f["summary"] for f in s["plan_carried"]] == ["[recheck] finding p2"]
 
 
+def test_a_plan_the_accept_refuses_at_the_limit_gets_a_full_review_after_the_retry(dz, monkeypatch):
+    at_the_limit(dz)
+    monkeypatch.setattr(pipeline, "checked_plan", lambda run, state: (None, None, "the plan is invalid"))
+    findings_of(dz, 0, "p2", extra={"of": 1})
+    settle(dz)
+    s = state(dz)
+    assert s["code"] == "plan-rounds" and s["plan_recheck"] is None
+
+
 def test_a_plan_recheck_at_the_limit_with_a_p1_open_still_stops(dz):
     at_the_limit(dz)
     findings_of(dz, 0, "p1")

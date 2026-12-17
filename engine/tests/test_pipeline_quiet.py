@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from muster import adhoc, cli, config, core, decisions, events, launcher, multiplexers, pipeline, runs, states, stopping
+from tests import steps
 from tests.test_pipeline_branch import br, built, write  # noqa: F401 - br is a fixture
 from tests.test_pipeline_bug import bug, env, report, scratch  # noqa: F401 - bug and env are fixtures
 from tests.test_pipeline_loop import PLAN, advance, agents, fakes, pipe, requests, run, state  # noqa: F401
@@ -63,6 +64,21 @@ def test_restart_replaces_one_session(quiet):
     assert new["brief"] == rec["brief"]
     assert rec["pane"] not in pipe["world"].agents
     assert decisions.load(req["id"])["status"] == "done"
+
+
+@pytest.mark.parametrize("count", [2, None])
+def test_restart_keeps_the_count_a_recheck_session_confirms(quiet, count):
+    pipe, rec, now = quiet
+    if count:
+        data = state(pipe)
+        data["sessions"][0]["confirms"] = count
+        steps.save(pipe["card"], data)
+    now[0] += 1
+    advance(pipe)
+    [req] = requests(pipe)
+    assert answer(req, "Restart") == 0
+    advance(pipe)
+    assert state(pipe)["sessions"][0].get("confirms") == count
 
 
 def test_an_old_prompt_receipt_does_not_confirm_a_replacement_send(quiet):
