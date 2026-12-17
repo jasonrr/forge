@@ -54,7 +54,7 @@ def records(omitted=None, all_runs=False):
                 and (not isinstance(launch, dict) or not isinstance(launch.get("branch"), str) or not launch["branch"].strip())):
             from . import states
 
-            if not all_runs and not rec.get("closed") and states.standing(file.parent.name) != "gone" and omitted is not None:
+            if not all_runs and states.standing(file.parent.name) != "gone" and omitted is not None:
                 omitted.append(core.display(f"{file.parent.name}: invalid run launch"))
             if not all_runs:
                 continue

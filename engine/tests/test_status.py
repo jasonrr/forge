@@ -1002,3 +1002,13 @@ def test_relay_refuses_when_git_link_cannot_be_stated(home, tmp_path, monkeypatc
     obj = object.__new__(relay.Relay)
     obj.track = str(tmp_path)
     assert "could not be read" in obj.branch_refusal()
+
+
+def test_closed_session_with_live_run_and_missing_launch_is_incomplete(home):
+    adhoc_run(OLD, role="coder", closed=True)
+    path = runs.run_dir(OLD) / "run.json"
+    record = json.loads(path.read_text())
+    del record["launch"]
+    core.save_json(path, record)
+    stored.put(OLD, "finished")
+    assert status.snapshot()["complete"] is False
