@@ -156,7 +156,7 @@ test("the 5 s tick syncs the follower, so a multiplexer that came up since is fo
   c.close();
 });
 
- test("code changes reach open Home and Track streams and render restart guidance", async () => {
+test("code changes reach open Home and Track streams and render restart guidance", async () => {
   let changed = false;
   const s = setup({ changedCode: () => changed }), h = await open(s.app, HOME()), t = await open(s.app);
   await s.follows[0].onChange();

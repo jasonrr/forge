@@ -23,3 +23,4 @@ None.
 - T1 commit 3ebbfce2 — deviation: none — not fixed: none
 - T2 commit 11275775 — deviation: none — not fixed: none
 - T3 commit e6f3b5cb — deviation: none; one concurrent installer run failed an unrelated updater fixture, which passed in isolation and in the parent's full run — not fixed: none
+- T4 commit 6d535e9e — deviation: none — not fixed: none
