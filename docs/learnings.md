@@ -1427,3 +1427,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Removing a native label restores the terminal's original-folder fallback → explicit Return must bind main with the same process proof, as relay Return does, to release an initial linked worktree.
 
 - A Return command that uses ROOT from an earlier tool call can leave ownership unchanged → resolve main from Git in the same command and stop before binding when Git fails.
+
+- A concurrent phase projection still called report-derived relay location after ownership became explicit → trace newly merged callers too, and project phase from the persisted binding plus current hook-owner proof instead of restoring inference.
