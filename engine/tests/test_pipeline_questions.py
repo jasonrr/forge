@@ -1,6 +1,7 @@
 """pipeline questions: every Pipeline and Root cause question says what is stuck and why in plain words, with at most
 three choices and the one muster would pick."""
 
+import contextlib
 from pathlib import Path
 
 import pytest
@@ -140,6 +141,58 @@ def test_retry_after_a_failed_plan_publish_starts_no_reviewer(env, monkeypatch, 
     s = state(env)
     # the plan was accepted and only task 1's coder started: no reviewer ran again
     assert s["step"] == "coder" and s["seq"] == seq + 1 and [r["role"] for r in s["sessions"]] == ["coder"]
+
+
+def stopped_at_the_plan_publish(env, monkeypatch, recheck):
+    """A plan review that came back clean and whose publish was refused once: the run waits at plan-unpublished."""
+    env["card"] = design.launch(env)["card"]
+    design.planned(env)
+    if recheck:
+        design.reviewed(env, ("p1",), ())
+        design.planned(env)
+    accept, refusals = publish.publish, [1]
+
+    def once(run, message=None, draft=False, pr_body=None):
+        if refusals:
+            refusals.pop()
+            raise core.CommandError("git push: exit 1\nrejected")
+        return accept(run, message, draft, pr_body)
+    monkeypatch.setattr(publish, "publish", once)
+    design.reviewed(env, ()) if recheck else design.reviewed(env, (), ())
+    assert state(env)["code"] == "plan-unpublished"
+
+
+@pytest.mark.parametrize("recheck", [False, True])
+def test_a_crash_after_retry_cleared_the_answer_accepts_the_plan_without_a_review(env, monkeypatch, recheck):
+    stopped_at_the_plan_publish(env, monkeypatch, recheck)
+    real, dead = pipeline.accept_plan, [1]
+
+    def crash(run, state, found):
+        if dead:
+            dead.pop()
+            raise RuntimeError("killed after the answer was cleared")
+        return real(run, state, found)
+    monkeypatch.setattr(pipeline, "accept_plan", crash)
+    answer(env, "Retry")
+    with contextlib.suppress(RuntimeError):
+        advance(env)
+    s = state(env)
+    assert s["step"] == "plan-review" and not s["decision"] and s["plan_accepting"]
+    seq = s["seq"]
+    advance(env)
+    s = state(env)
+    assert s["step"] == "coder" and s["seq"] == seq + 1 and [r["role"] for r in s["sessions"]] == ["coder"]
+    assert not s.get("plan_accepting")
+
+
+def test_a_plan_sent_back_to_the_planner_is_no_longer_accepting(env):
+    env["card"] = design.launch(env)["card"]
+    design.planned(env)
+    s = state(env)
+    s["plan_accepting"] = True
+    with steps.lock(env["card"]):
+        pipeline.plan_fix(run(env), s, "> fix it")
+    assert not state(env).get("plan_accepting")
 
 
 def test_skip_at_the_branch_review_says_branch_not_task(br):

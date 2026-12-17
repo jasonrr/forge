@@ -1097,6 +1097,8 @@ def advance(run):
             return next_task(run, state)  # a crash after a skip or a tick was saved
         if state["branch_skipped"] and state["step"] in BRANCH_STEPS:
             return goto(run, state, "conclude")  # a crash after a branch skip was saved
+        if state["step"] == "plan-review" and state.get("plan_accepting"):
+            return accept_plan(run, state, [])  # a crash after Retry's answer was cleared: no review, only the accept
         if state["step"] == "conclude" and skipped(state):
             return STEPS["conclude"](run, state)  # no session to wait for
         try:
@@ -1290,6 +1292,7 @@ def plan_review_step(run, state):
 
 def plan_fix(run, state, feedback):
     state["feedback"] = feedback
+    state["plan_accepting"] = False  # the plan goes back to the planner: its next review runs in full
     if state.get("plan_rounds", 0) >= state.get("plan_rounds_allowed", MAX_ROUNDS):
         state["plan_at_limit"] = True  # as a task's at_limit: see retry
         save(run["card"], state)
@@ -1380,7 +1383,7 @@ def accept_plan(run, state, found):
     run["verify"] = tasks[0]["verify"]  # first: a crash after it leaves a planning run whose unused verify is right
     runs.patch(card, verify=run["verify"])
     (runs.run_dir(card) / "plan.md").write_text(text)
-    state.update(tasks=tasks, at=0, feedback=None, note=None, plan_recheck=None)
+    state.update(tasks=tasks, at=0, feedback=None, note=None, plan_recheck=None, plan_accepting=False)
     goto(run, state, "coder")
 
 
@@ -2398,6 +2401,12 @@ def fresh(run, state):
 def again(run, state):
     """Retry with the work that is there: the next flush runs the step again with its idle sessions. The plan review
     accepts here, not at that flush, which would count its sessions again and could start a reviewer."""
+    if state["step"] == "plan-review":
+        # Only a stop raised inside accept_plan (the review was clean) or plan_skipped (the human's Skip) reaches
+        # `again` here: every other plan-review stop is the reviewers' own and gets a fresh agent. So the flag
+        # never lets an unreviewed plan in. Saved before the answer is cleared: a crash after that replays the accept.
+        state["plan_accepting"] = True
+        save(run["card"], state)
     answered(run, state)
     if state["step"] == "plan-review":
         return accept_plan(run, state, [])
