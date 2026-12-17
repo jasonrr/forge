@@ -93,8 +93,9 @@ MOVES = [
                           "After: the question, request and wait all exist."),
     ("working", "finished", "The last step passed, the pull request is ready and read back, and run.json blocked "
                             "is cleared. After: verdict.head is the pull request's head."),
-    ("working", "finished-skipped", "As finished, with a task or review skipped. After: the pull request is a draft "
-                                    "and run.json blocked is set."),
+    ("working", "finished-skipped", "As finished, with a task or review skipped, or with the last step not finished. "
+                                    "After: run.json blocked is set, and the pull request is a draft unless the last "
+                                    "step had marked it ready."),
     ("working", "deciding-merge", "The mode is yolo and the verdict is clean."),
     ("working", "gone", "A conflict run only: it pushed its merge, or the pull request moved on."),
     ("asking", "asking", "Restart was chosen for a quiet session. After: its guarded close and replacement reservation."),
@@ -501,7 +502,7 @@ WHY = {
     ("deciding-merge", "agent"): "the run's own agent decides the merge",
     ("finished", "coordinator"): "the coordinator is reviewing the pull request",
     ("finished", None): "finished, nothing to decide",
-    ("finished-skipped", "human"): "finished with skipped work: your decision",
+    ("finished-skipped", "human"): "ended with work skipped or its last step not finished: your decision",
     ("recommended", "human"): "reviewed: the merge is your decision",
     ("recommended", "nobody"): "waiting to merge",
     ("recommended", "engine"): "it merges by itself once its checks pass",

@@ -311,7 +311,7 @@ def told(got, run_card, now, waits, m, read, rel, who):
     fixed = {("stopped", None): "Stopped · nobody acts", ("recorded", None): "Root cause recorded · no change made",
              ("dismissed", None): "Dismissed · no change made",
              ("deciding-merge", "agent"): f"The run's own agent decides the merge of {pr}",
-             ("finished-skipped", "human"): "🟡 Your decision: finished with skipped work",
+             ("finished-skipped", "human"): "🟡 Your decision: ended with work skipped or the last step not finished",
              ("merging", "engine"): f"Merging {pr}", ("merged", "cleanup"): f"✅ {pr} merged"}
     if (state, actor) in fixed:
         return {("merged", "cleanup"): "merged:done"}.get((state, actor), state), fixed[(state, actor)], False

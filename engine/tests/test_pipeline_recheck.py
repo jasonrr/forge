@@ -111,4 +111,4 @@ def test_a_fix_round_that_commits_nothing_asks_the_human_instead_of_a_recheck(pi
     settle(pipe)
     monkeypatch.setattr(publish, "publish", lambda run, **kw: None)  # the head stays at the fix's base
     settle(pipe)
-    assert state(pipe)["step"] == "coder" and "the coder changed nothing for this task" in state(pipe)["why"]
+    assert state(pipe)["step"] == "coder" and "ended its turn without changing any file" in state(pipe)["why"]

@@ -196,7 +196,7 @@ the revision broke it or it is a p1, as a task's review does after its fix round
 plan holds, muster commits the design and the plan, opens the draft pull request, and the tasks run as with
 `--plan`. The p3 notes since the last full review go in one pull request comment, after a recheck or a Skip too. You
 approve the design, not the plan. A stuck plan asks once with Retry, Skip and Stop; at the plan review, Skip
-accepts the plan as written (the pull request then stays a draft); with no plan yet, Skip ends the run as Stop does.
+accepts the plan as written (the pull request then stays a draft); with no plan yet, Skip ends the run as Stop does, and so does it when the push of the plan or GitHub failed (a publish that muster itself refused, such as a pull request merged by hand, still offers the plan as written). A failed publish of the plan retries once, then asks; Retry does the publish again and starts no agent.
 
 `--plan <file>` takes a plan in forge's format: each `## Task N` has a Model and a Verify command, and a task with
 no Verify is refused before the run's id is drawn. Muster's first commit, `plan: <name>`, holds the plan and the design its
@@ -219,9 +219,9 @@ sends the task back. One fix round follows for p1 findings.
 Findings are posted as pull request comments. At the end muster removes the plan from the branch when the branch added
 it, and writes one `- T<n> commit <hash> — deviation: … — not fixed: …` bullet per task, plus one for the review's fix
 round, under `## Deviations` in the design (as one pull request comment when the run has no design file in the
-worktree). It commits only those paths as `Remove the plan; record deviations`, then marks the pull request ready. It gives GitHub a few seconds to show the push before it checks the pull request, and it asks you instead of recording when the plan or the design has changes that are not committed; Skip there leaves the pull request a draft on a blocked run whose reason says the record was not made, and skips no review. The
+worktree). It commits only those paths as `Remove the plan; record deviations`, then marks the pull request ready. It gives GitHub a few seconds to show the push before it checks the pull request, and it asks you instead of recording when the plan or the design has changes that are not committed. Skip there ends the run at once, with the pull request as GitHub has it, and the blocked reason says whether it is a draft or ready; it skips no review. After the ready mark, muster reads the pull request back. A pull request that is still a draft or behind is read again at each flush; after 5 flushes muster asks you (`the pull request is not finished`), and Retry reads it again. A GitHub that cannot be asked is a `failing` row, and muster tries again each hour; that is no question. The
 run finishes like any build; a coder session stays open so a send-back still works. A run with skipped work does
-none of this: its pull request stays a draft with its plan. It can still be recommended for merge: `muster recommend` accepts that draft, the request says what was skipped and that the plan file is still on the branch, and Merge marks the pull request ready before it merges. It cannot be sent back: no agent is left, so its request has no send-back choice and a typed reply is refused (a fresh request follows). Merge waits for GitHub to settle the merge state after the ready mark, and the run is recorded as merged once the pull request is merged. If git or the push fails while muster records this (someone
+none of this: its pull request stays a draft with its plan (a run ended by Skip at the last step can have a ready pull request with the plan already removed). It can still be recommended for merge: `muster recommend` accepts that draft, the request says what was skipped and that the plan file is still on the branch (for a run that skipped only its last step, it says to look at the pull request first), and Merge marks the pull request ready before it merges. It cannot be sent back: no agent is left, so its request has no send-back choice and a typed reply is refused (a fresh request follows). Merge waits for GitHub to settle the merge state after the ready mark, and the run is recorded as merged once the pull request is merged. If git or the push fails while muster records this (someone
 else pushed to the branch, say), muster asks you instead of retrying on its own.
 
 A stop that is a session's or the network's trouble, not the work's, is retried once before muster asks you: a session
@@ -236,8 +236,25 @@ at two flushes in a row has lost its connection while its multiplexer still show
 (on herdr and herdr-core: the multiplexers muster reads a screen from; measured on herdr-core). A pi or omp session sends a heartbeat every 10 seconds while its model streams or a tool runs; one its multiplexer shows working, with none for a minute, has lost its connection too (measured on omp). A failed publish of the final record is not retried: it asks.
 
 A stuck step (three rounds used, a `BLOCKED.md`, a failure a retry will not fix) opens one request to you with
-**Retry**, **Skip** and **Stop the pipeline**. After "publishing failed" on a task or on the branch fix, Retry checks and publishes the same work again and starts no agent (unless there was nothing to publish); typed text still starts a fresh one. Typed text is a retry with that text as a note. The note is in every later brief of that task until the task ends or is skipped, and its reviewer is told that the note holds where it and the task differ.
-Skip leaves the pull request a draft and blocks the run with what was skipped. Answer it where you answer any
+**Retry**, **Skip** and **Stop the pipeline**. Every stop has a code, and the code with the step decides what Retry and Skip do. `pipeline.STOPS` in `engine/muster/pipeline.py` is the list of codes; the option texts you read come from the same table, so they say what the tap does.
+
+Retry does one of three things:
+
+- Run this step again with a fresh agent.
+- Give it one more fix round, with a fresh agent (a task or plan that used its fix rounds).
+- Do this step again with the work that is already there. No new agent starts. This is the Retry after a stop that came when the work was done: a failed publish, the last step, a conflict run's push.
+
+Typed text is a retry with that text as a note, and at a step that has an agent it always gets a fresh one (not at the plan review, whose agents only read, and not at the last step, whose standby agent reads no hint). The note is in every later brief of that task until the task ends or is skipped, and its reviewer is told that the note holds where it and the task differ.
+
+Skip does one of five things:
+
+- Leave this task undone and go on to the next one; the pull request stays a draft.
+- Leave the rest of the branch review undone and finish; the pull request stays a draft.
+- Use the plan as it is and start building it (the plan review); the pull request stays a draft.
+- End the run here, with the pull request as it is now (the last step): muster reads it and says whether it is a draft or ready.
+- End the run, like Stop, where there is nothing to go on with (no plan, no root cause).
+
+A skipped task or review blocks the run with what was skipped. Answer a stop where you answer any
 question (Home, web Home, or `muster decisions`).
 
 ### Stopping a run
@@ -357,7 +374,7 @@ while that worktree has changes or commits that are not on the pull request. Whe
 conflict up for an hour, a wait on the finished run says what. A run that is refused (no `srt`, no push permission)
 says so at once. A draft is left alone, and so is a pull request that you chose to leave open at that commit.
 
-A stuck run asks **Retry** or **Stop the pipeline**. Stop keeps the conflict run's worktree and leaves the
+A stuck run asks **Retry** or **Stop the pipeline**; it has no Skip, since half a merge is no merge. Stop keeps the conflict run's worktree and leaves the
 original pull request as it was. Archive the stopped run to allow muster to try again. When someone pushes, merges
 or closes the original pull request meanwhile, or you leave it open, the conflict run ends without a question.
 In `run.json`, `lands` names the pull request, its branch, and the two commits merged.

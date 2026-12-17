@@ -50,7 +50,7 @@ Where a run is, stored in run.json and changed only by a move; its records are t
 - dismissed: a debug run ended with nothing built and nothing recorded.
 - deciding-merge: at mode yolo the work is clean and the run's own agent decides whether to merge.
 - finished: the pull request is ready and no recommendation is open.
-- finished-skipped: the run ended with a task or a review skipped, and the pull request stays a draft.
+- finished-skipped: the run ended with a task or a review skipped, or with its last step not finished. Its block text says how the pull request stands.
 - recommended: a build request is open for the pull request's head.
 - revising: a send-back reached the agent and no new head was reviewed yet.
 - merging: the engine is merging the pull request.

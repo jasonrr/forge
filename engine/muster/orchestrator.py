@@ -7,28 +7,17 @@ MODES = ("ask", "auto", "yolo")
 MODEL = "opus"  # the orchestrator's model name; roles.mapped_model maps it for another agent kind
 CAP = 2  # answers per step of a task; the next question there is the human's. Cut test: Retry looping for ever
 PIPELINE = ("Retry", "Skip", "Stop the pipeline")
-TABLE = {  # (the question's ask, decisions.HEADERS, and its class) -> {mode: the choices the orchestrator may give}
+TABLE = {  # (the question's ask, decisions.HEADERS, and its class: a Pipeline stop's is pipeline.STOPS' klass) -> {mode: the choices the orchestrator may give}
     ("pipeline", "stuck"): {"auto": PIPELINE, "yolo": PIPELINE},
     ("pipeline", "plan"): {"yolo": PIPELINE},
     ("root-cause", None): {"yolo": ("Fix it", "Leave it")},  # never Roll back
     ("build", None): {"yolo": ("merge", "send-back", "nothing")},
 }
-# A Pipeline stop's class, by the reason code pipeline.stop was given. A code that is not here, or none, is the human's:
-# a session or the network failing, a dialog, and any code added later until it is listed here.
-CLASSES = {"plan-rounds": "plan", **dict.fromkeys(
-    ("coder-blocked", "reviewer-blocked", "planner-blocked", "debugger-blocked", "unchanged", "task-rounds",
-     "branch-check", "branch-unchanged", "unfinished"), "stuck")}
 
 
 def mode(run):
     """The run's mode: run.json's mode; absent (every run from before this feature) is ask."""
     return run.get("mode") or "ask"
-
-
-def classify(code, unpushed=False):
-    """"stuck", "plan" or None (the human's) for a Pipeline stop's code. A stop with the branch finished
-    (pipeline.stop's unpushed: the final record is not published) is always the human's."""
-    return None if unpushed else CLASSES.get(code)
 
 
 def may_ask(mode_, ask, klass):
