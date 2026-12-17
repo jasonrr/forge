@@ -1116,6 +1116,7 @@ def turn_ended(run, state):
             complete = False
         elif not seen.get("stop") or seen["stop"] < max(seen.get("prompt", 0), seen.get("tool", 0), seen.get("beat", 0),
                                                   (rec.get("prompt") or {}).get("at") or 0):
+            # shortcut: pipeline roles disable child providers, require native child liveness before enabling them.
             idle = rec.get("idle_since")
             if idle is None or max(seen.get("tool", 0), seen.get("beat", 0), seen.get("prompt", 0),
                                    (rec.get("prompt") or {}).get("at") or 0) > idle:

@@ -117,3 +117,16 @@ def test_new_unbound_prompt_restarts_old_readiness_clock(tmp_path, monkeypatch):
     rec = {'pane': 'one', 'sha256': 'brief', 'prompt': {'at': 20}, 'idle_since': 10}
     assert not pipeline.turn_ended({'card': 'run'}, {'sessions': [rec]})
     assert rec['idle_since'] > 20
+
+
+def test_native_subagent_activity_is_session_scoped_tool_progress(tmp_path, monkeypatch):
+    from muster import progress
+    monkeypatch.setattr(runs, 'run_dir', lambda card: tmp_path)
+    monkeypatch.setattr(progress, 'touch', lambda *args: None)
+    launch = {'sha256': 'brief', 'prompt': {'at': 10}, 'kind': 'pi'}
+    launcher.append_receipt(tmp_path, {'sha256': 'brief'}, {'session_id': 'one'}, 10)
+    progress.hooked('run', 'prompt', {'hook_event_name': 'SubagentActivity', 'session_id': 'two', 'at': 12})
+    assert pipeline.session_seen({'card': 'run'}, launch) == {}
+    progress.hooked('run', 'prompt', {'hook_event_name': 'SubagentActivity', 'session_id': 'one', 'at': 13})
+    assert pipeline.session_seen({'card': 'run'}, launch) == {'tool': 13}
+    assert not pipeline.silent('run', launch)

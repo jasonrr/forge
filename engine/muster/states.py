@@ -668,22 +668,23 @@ def sweep(now=None):
     requests = grouped()
     for directory in folders:
         try:
-            got = check(directory.name, now, requests)
-            if got and got[2]:
-                try:
-                    run = json.loads((directory / "run.json").read_text())
-                except FileNotFoundError:
-                    run = None
-                notify(directory.name, run, got[0], got[2], got[3], got[4])
-            for kind in ("orphan", "open-agent", "differs"):  # the next check no longer finds it: its row ends
-                if (not got or got[2] != kind) and any(p["kind"] == kind for p in record(directory.name).get("problems") or []):
-                    clear(directory.name, kind)
-            last = quiet(directory.name, got, now)
-            if last is not None:  # a row, apart from check(): live() and the heartbeat must not hide it
-                # the stuck problem's key: one hang is told once, whichever of the two is first
-                problem(directory.name, "quiet", quiet_text(last), key=key(directory.name, "working", "stuck"))
-            elif any(p["kind"] == "quiet" for p in record(directory.name).get("problems") or []):
-                clear(directory.name, "quiet")  # an event came, or the run left working: its row ends
+            with lock(directory.name):
+                got = check(directory.name, now, requests)
+                if got and got[2]:
+                    try:
+                        run = json.loads((directory / "run.json").read_text())
+                    except FileNotFoundError:
+                        run = None
+                    notify(directory.name, run, got[0], got[2], got[3], got[4])
+                for kind in ("orphan", "open-agent", "differs"):  # the next check no longer finds it: its row ends
+                    if (not got or got[2] != kind) and any(p["kind"] == kind for p in record(directory.name).get("problems") or []):
+                        clear(directory.name, kind)
+                last = quiet(directory.name, got, now)
+                if last is not None:  # a row, apart from check(): live() and the heartbeat must not hide it
+                    # the stuck problem's key: one hang is told once, whichever of the two is first
+                    problem(directory.name, "quiet", quiet_text(last), key=key(directory.name, "working", "stuck"))
+                elif any(p["kind"] == "quiet" for p in record(directory.name).get("problems") or []):
+                    clear(directory.name, "quiet")  # an event came, or the run left working: its row ends
         except Exception as error:  # noqa: BLE001 - one run's check never hides another's
             runs.log(f"{directory.name} state check: {error}")
 

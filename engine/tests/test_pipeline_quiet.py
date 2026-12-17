@@ -95,7 +95,7 @@ def test_codex_has_the_same_threshold(board, clone, srt, tmp_path, monkeypatch):
     assert ask_now(pipe, now)["ask"] == "quiet"
 
 
-@pytest.mark.parametrize("hook", ["UserPromptSubmit", "PostToolUse", "PostToolUseFailure"])
+@pytest.mark.parametrize("hook", ["UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "SubagentActivity"])
 @pytest.mark.parametrize("filed", [False, True])
 def test_only_the_target_progress_stales_the_question(quiet, hook, filed):
     pipe, _, now = quiet
