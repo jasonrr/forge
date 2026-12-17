@@ -12,3 +12,8 @@ def test_claude_passed_every_order():
 def test_no_kind_failed_an_order_it_has():
     for kind in ("claude", "codex", "pi", "omp"):
         assert "fail" not in [GATE[kind][k] for k in ("chat-allows-first", "chat-denies", "home-answers-first")], kind
+
+
+def test_every_relay_kind_home_offers_records_its_model_probe():
+    for kind in ("claude", "pi", "omp"):
+        assert GATE[kind].get("model") == "pass", kind
