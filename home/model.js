@@ -111,11 +111,12 @@ export function runFor(list, { root, nwo }, branch) {
 // What a row says about a run, as the segments of one line, in the merge design's words (point 7): "sandboxed run", or "not locked in" for a run
 // of the old builder; blocked: the engine's reason when the launch or setup failed; task n of m (the PR checklist first, else the pipeline's
 // count); the step or role while nothing waits on the human and nothing is blocked; the engine's own state text; then the coordinator's recommendation.
+const relayWaiting = (t) => covered(t.run) && t.run.kind === "full-access" && runLive(t.run) && !t.run.stop && !unavailable(t.run) && !MERGED_RUN.has(t.run.runState) && t.pr?.state !== "MERGED" && !t.run.deliveries?.some((d) => ["waiting", "sending", "uncertain"].includes(d.phase)) && (t.agents ?? []).some((a) => a.mux === "relay" && a.status === "blocked");
 export function runLine(t) {
   const r0 = t.run, p0 = t.progress?.total ? t.progress : r0.tasks;
   if (r0.stop) return [r0.text || r0.why].filter(Boolean);
   if (r0.kind === "full-access" && (covered(r0) || unavailable(r0))) {
-    const text = r0.text || r0.why;
+    const text = relayWaiting(t) && r0.actor !== "human" ? "The agent asked you something" : r0.text || r0.why;
     return ["full access", text, unavailable(r0) && (r0.runState !== "unavailable" || !text) ? WORKTREE_UNAVAILABLE : null].filter(Boolean);
   }
   if (covered(r0)) return [r0.lockedIn ? "sandboxed run" : "not locked in", r0.blocked ? "blocked: " + r0.blocked : null, p0?.total ? "task " + Math.min(p0.done + 1, p0.total) + " of " + p0.total : null, r0.text || r0.why].filter(Boolean);
@@ -129,7 +130,7 @@ function group(t) {
   if (t.run?.deliveries?.length && (t.requests?.length || t.run.approve || t.run.blocked
     || t.run.stop?.phase === "failed" || t.run.deliveries.some((d) => d.phase === "uncertain"))) return "needs";
   if (t.run?.deliveries?.some((d) => d.phase === "waiting" || d.phase === "sending")) return "flight";
-  if (covered(t.run)) return t.run.actor === "human" ? "needs" : ACTS.has(t.run.actor) ? "flight" : "done"; // null or cleanup: an end state, or live and waiting only for cleanup
+  if (covered(t.run)) return t.run.actor === "human" || relayWaiting(t) ? "needs" : ACTS.has(t.run.actor) ? "flight" : "done"; // null or cleanup: an end state, or live and waiting only for cleanup
   const st = t.agents.map((a) => a.status), merged = t.pr?.state === "MERGED";
   if (st.includes("blocked")) return "needs";
   if (!merged && (t.requests?.length || t.run?.state === "waiting" || t.run?.blocked)) return "needs"; // a run: an open request on the run's card, its own "your decision" state, or a launch the engine blocked
@@ -897,7 +898,7 @@ export function homeRow(lane, it, now = Date.now()) {
   const key = `t:${it.on ?? ""}:${it.path ?? it.pr?.url ?? it.run?.card}`, title = it.pr?.title ?? humanize(it.slug), url = it.pr?.url ?? null;
   if (lane === "done") return { key, lane, dense: true, tone: "done", icon: "circle-check", ref: it.pr ? `#${it.pr.number}` : null, title, meta: meta([covered(it.run) ? it.run.why || it.run.text : "merged", age(it.at, now)].filter(Boolean).join(" "), releaseWord(it.release) === it.run?.why ? null : releaseWord(it.release)), url }; // a covered run prints the engine's words
   if (it.run) {
-    const cov = covered(it.run), ask = cov ? it.run.actor === "human" : it.requests?.length || it.run.state === "waiting" || it.run.blocked, busy = cov ? ACTS.has(it.run.actor) : RUN_FLIGHT.has(it.run.state);
+    const cov = covered(it.run), ask = cov ? it.run.actor === "human" || relayWaiting(it) : it.requests?.length || it.run.state === "waiting" || it.run.blocked, busy = cov ? ACTS.has(it.run.actor) : RUN_FLIGHT.has(it.run.state);
     const deploy = ["deploying", "not-live"].includes(it.run.release?.state) ? it.run.release.deploy : null; // the release's own state: an open request makes the run read "waiting"
     const rel = it.requests?.find((q) => q.release && ["waiting", "release"].includes(q.release.ask) && (q.release.changes?.length ?? 0) > 1)?.release;
     const carries = rel ? rel.changes.map((c) => c.number != null ? `PR #${c.number} ${c.title}` : `${String(c.sha).slice(0, 7)} ${c.title}`) : null;

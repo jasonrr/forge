@@ -1691,3 +1691,67 @@ test("an explicit binding on main or another repository frees the launch track",
   ];
   assert.deepEqual(tracks({ worktrees, agents })[0].agents, []);
 });
+
+test('covered Full access run shows a blocked relay question', () => {
+  const agents = [{ ...AG('blocked')[0], mux: 'relay', track: '/r/.claude/worktrees/ring' }];
+  const t = covTr({ agents }, FA);
+  assert.equal(t.group, 'needs');
+  const row = homeRow('needs', t);
+  assert.equal(row.tone, 'blocked');
+  assert.match(row.meta, /agent.*(asked|waiting)/i);
+});
+
+test('delivery history does not hide a later relay question', () => {
+  const agents = [{ ...AG('blocked')[0], mux: 'relay', track: '/r/.claude/worktrees/ring' }];
+  for (const phase of ['delivered', 'failed']) {
+    const t = covTr({ agents }, { ...FA, deliveries: [{ phase }] });
+    assert.equal(t.group, 'needs', phase);
+    const row = homeRow(t.group, t);
+    assert.equal(row.tone, 'blocked', phase);
+    assert.match(row.meta, /agent asked you something/i);
+  }
+});
+
+test('blocked relay respects covered run lifecycle', () => {
+  const agents = [{ ...AG('blocked')[0], mux: 'relay', track: '/r/.claude/worktrees/ring' }];
+  assert.equal(covTr({ agents: [{ ...agents[0], status: 'working' }] }, FA).group, 'flight');
+  assert.equal(covTr({ agents: [{ ...agents[0], status: 'idle' }] }, FA).group, 'flight');
+  assert.equal(covTr({ agents }, { ...FA, actor: 'human', why: 'Review the plan' }).group, 'needs');
+  assert.match(homeRow('needs', covTr({ agents }, { ...FA, actor: 'human', why: 'Review the plan' })).meta, /Review the plan/);
+  assert.equal(covTr({ agents }, { ...FA, runState: 'live', actor: 'cleanup' }).group, 'done');
+  assert.equal(covTr({ agents, prs: [{ ...OPEN, state: 'MERGED' }] }, FA).group, 'flight');
+});
+
+test('relay question presentation follows activity and run lifecycle', () => {
+  const agent = { ...AG('blocked')[0], mux: 'relay', track: '/r/.claude/worktrees/ring' };
+  const row = (status, run = FA, over = {}) => {
+    const t = covTr({ agents: [{ ...agent, status }], ...over }, run);
+    return { group: t.group, row: homeRow(t.group, t) };
+  };
+  for (const status of ['working', 'idle']) {
+    const result = row(status);
+    assert.equal(result.group, 'flight');
+    assert.equal(result.row.tone, 'working');
+    assert.doesNotMatch(result.row.meta, /agent asked you something/i);
+  }
+  const quiet = row('blocked', { ...FA, runState: 'quiet', state: 'quiet' });
+  assert.equal(quiet.group, 'needs');
+  assert.equal(quiet.row.tone, 'blocked');
+  for (const run of [
+    { ...FA, stop: { phase: 'stopped' }, actor: null },
+    { ...FA, worktreePresence: 'unavailable' },
+    { ...FA, runState: 'finished', actor: null },
+    { ...FA, runState: 'merged', actor: 'engine' },
+    { ...FA, runState: 'releasing', actor: 'engine' },
+    { ...FA, runState: 'live', actor: 'cleanup' },
+    { ...FA, deliveries: [{ phase: 'waiting' }] },
+    { ...FA, deliveries: [{ phase: 'uncertain' }] },
+  ]) {
+    const blocked = row('blocked', run), idle = row('idle', run);
+    assert.equal(blocked.group, idle.group, JSON.stringify(run));
+    assert.equal(blocked.row.tone, idle.row.tone, JSON.stringify(run));
+    assert.equal(blocked.row.meta, idle.row.meta, JSON.stringify(run));
+  }
+  const merged = { prs: [{ ...OPEN, state: 'MERGED' }] };
+  assert.equal(row('blocked', FA, merged).row.meta, row('idle', FA, merged).row.meta);
+});

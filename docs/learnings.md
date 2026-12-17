@@ -1429,3 +1429,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A Return command that uses ROOT from an earlier tool call can leave ownership unchanged → resolve main from Git in the same command and stop before binding when Git fails.
 
 - A concurrent phase projection still called report-derived relay location after ownership became explicit → trace newly merged callers too, and project phase from the persisted binding plus current hook-owner proof instead of restoring inference.
+
+## relay-turns (PR #767, 2026-12-17)
+
+- A native UI bridge can create an ACP permission distinct from a tool's held hook request; aborting that UI locally need not cancel ACP → relay forge_ask uses the native ACP answer path alone, and Home projects its blocked state for active Full access rows.
+- A global npm pi install can differ from the managed pi on PATH → compare native RPC and ACP startup through the actual executable before duplicating default-model selection.
+- Delivery history retains delivered and failed terminal outcomes → a current-question indicator must distinguish unresolved delivery precedence from completed history.
