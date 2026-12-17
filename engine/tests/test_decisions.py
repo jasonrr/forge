@@ -918,7 +918,7 @@ def test_a_herdr_error_that_did_deliver_is_still_sent(world):
     assert state(rid) == ("done", decisions.DELIVERED)
 
 
-@pytest.mark.parametrize("replace", [False, True])
+@pytest.mark.parametrize("replace", [False, True, "parallel"])
 def test_full_access_feedback_uses_the_request_session_even_without_run_pane(world, monkeypatch, replace):
     world.run_dict.update(kind="full-access", pane=None)
     session = {"session": world.session, "address": {"pane": "p_1", "multiplexer": "herdr"},
@@ -928,19 +928,23 @@ def test_full_access_feedback_uses_the_request_session_even_without_run_pane(wor
     identity = {"pane": "p_1", "multiplexer": "herdr", "pid": 123, "started": "original"}
     monkeypatch.setattr(track, "delivery_sessions", lambda card: [session, newer])
     monkeypatch.setattr(track, "alive", lambda pid, started: True)
-    monkeypatch.setattr(stopping, "session_identity", lambda rec: identity)
-    monkeypatch.setattr(stopping, "same_session", lambda rec, saved: identity == saved)
+    parallel = {**newer, "address": {**newer["address"], "pane": "p_2"}, "started": "parallel"}
+    other_identity = {**identity, "pane": "p_2", "pid": 456, "started": "parallel"}
+    monkeypatch.setattr(stopping, "session_identity", lambda rec: identity if rec["pane"] == "p_1" else other_identity)
+    monkeypatch.setattr(stopping, "same_session", lambda rec, saved: saved in (identity, other_identity))
     rid = feedback(world, {"action": "send"})
     decisions.execute(rid)
     req = decisions.load(rid)
     assert req["delivery"]["phase"] == "waiting" and req["delivery"]["target"]["session"] == world.session
-    if replace:
+    if replace == "parallel":
+        monkeypatch.setattr(track, "delivery_sessions", lambda card: [session, parallel])
+    elif replace:
         monkeypatch.setattr(track, "delivery_sessions", lambda card: [{**session, "session": "replacement"}])
     world.agent["agent_status"] = "idle"
     inbox.sweep()
     req = decisions.load(rid)
-    assert req["delivery"]["phase"] == ("failed" if replace else "delivered")
-    assert world.prompts == ([] if replace else [wire_of(rid)])
+    assert req["delivery"]["phase"] == ("failed" if replace is True else "delivered")
+    assert world.prompts == ([] if replace is True else [wire_of(rid)])
 
 
 def test_only_late_evidence_from_the_original_session_and_attempt_counts(world):

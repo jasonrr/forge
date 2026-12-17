@@ -1876,7 +1876,7 @@ FRESH_DELIVERY = "Open the original session and obtain a fresh request for the c
 INSPECT_DELIVERY = "Inspect the original session before sending anything again."
 
 
-def delivery_record(card):
+def delivery_record(card, target=None):
     """The exact tracked Full access session or the original role launch and its first prompt."""
     from . import runs, stopping, track
 
@@ -1888,6 +1888,8 @@ def delivery_record(card):
     found = []
     for entry in track.delivery_sessions(card):
         address = entry["address"]
+        if target and (address.get("pane"), address.get("multiplexer")) != (target["pane"], target["multiplexer"]):
+            continue
         mux = multiplexers.get(address["multiplexer"])
         agent = mux.agent(address["pane"])
         if not agent or not agent.get("name") or agent.get("agent") != entry.get("agent"):
@@ -2057,7 +2059,7 @@ def current_delivery(card, target):
     from . import stopping
 
     try:
-        rec, identity, session = delivery_record(card)
+        rec, identity, session = delivery_record(card, target)
         if delivery_target(rec, identity, session) != target:
             return False
         return stopping.same_session(rec, identity)
