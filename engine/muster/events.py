@@ -193,7 +193,8 @@ def hook(args):
 
 
 # A shut-in pi or omp role's events (pi_events.ts, MUSTER_EVENTS): the hook names each file may carry, per event.
-WALLED = {"prompt": ("UserPromptSubmit", "PostToolUse", "Heartbeat", "SubagentActivity"), "stop": ("Stop",), "session-end": ("SessionEnd",)}
+WALLED = {"prompt": ("UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Heartbeat", "SubagentActivity"),
+          "stop": ("Stop",), "session-end": ("SessionEnd",)}
 EVENT_FILE = re.compile(r"[0-9]{21}-(prompt|stop|session-end)")
 MAX_EVENT_BYTES = 256 * 1024
 MAX_EVENTS = 200  # per pass: a flood waits for the next flush, it never holds this one
@@ -343,6 +344,8 @@ def take(card, folder, name):
         clean["prompt"] = payload["prompt"]
     if event == "session-end":
         clean["reason"] = "quit" if payload.get("reason") == "quit" else "clear"
+    if payload.get("agent_id"):
+        clean["agent_id"] = True
     session_id = payload.get("session_id")
     if launcher.valid_session(session_id) and track.session_name(payload) == session_id:
         clean.update(session_id=session_id, at=int(name[:15]) / 1000)

@@ -10,7 +10,6 @@ import muster.core as core
 import muster.decisions as decisions
 import muster.effects as effects
 import muster.pipeline as pipeline
-import muster.progress as progress
 import muster.publish as publish
 import muster.release as release
 import muster.runs as runs
@@ -19,7 +18,7 @@ from tests import steps
 from tests.test_decisions import rec_args, world  # noqa: F401
 from tests.test_orchestrator_hold import Died, answers, dies, logged, orch  # noqa: F401
 from tests.test_pipeline_branch import br, passing, to_conclude  # noqa: F401 - br is a fixture
-from tests.test_pipeline_loop import PR, advance, agents, answer, closed, pipe, run, settle, state  # noqa: F401
+from tests.test_pipeline_loop import PR, advance, agents, answer, closed, pipe, run, settle, state, stop_sessions  # noqa: F401
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
@@ -380,7 +379,7 @@ def test_through_runs_flush_at_yolo(yb):
     to_conclude(yb)
     yb["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None))
     agents(yb, "idle")
-    progress.touch(yb["card"], "stop")
+    stop_sessions(yb["card"])
     runs.flush()
     assert state(yb)["step"] == "build" and runs.load(yb["card"]).get("closed") is not True
     runs.flush()

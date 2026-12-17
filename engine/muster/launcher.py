@@ -482,7 +482,7 @@ def delivered(rec, directory):
     completion = agent.get("completion_seq") if agent else None
     if completion is not None and completion > (rec["prompt"].get("seq") or 0):
         return "done"  # a turn finished after the send without herdr seeing it work (agent-automation.mdx)
-    if seen(directory, rec["sha256"]):
+    if seen(directory, rec["sha256"], since=rec["prompt"].get("at") or 0):
         return "done" if status in READY else "working"
     return None
 

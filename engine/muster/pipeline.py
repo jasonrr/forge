@@ -79,6 +79,7 @@ ROOT_CHOICES = ("fix", "leave", "roll-back")  # the choices of a Root cause ques
 ROOT_OUTCOMES = {"fix": "Fixing it", "leave": "Left as it is", "note": "Fixing it, with your note",
                  "rollback": "Rolling back", "unrolled": "Not rolled back\nThat release is no longer one that can be "
                                                          "rolled back. You are asked again: fix it or leave it."}
+DEBUG_OUTPUTS = ("root-cause.md", "repro.sh")
 ROOT_SHOWN = 1500  # characters of the root cause muster keeps and the request shows whole, as decisions.FEEDBACK_MAX
 ROOT_CUT = "\n\n(Cut here: the debugger wrote more, which no one was shown.)"
 FINDINGS_MAX = 64 * 1024  # bytes of a findings file muster will read
@@ -684,16 +685,14 @@ def new_state(tasks, design=None, bug=None):
             "reviewed_head": None}
 
 
-def start_session(run, state, role, model, brief, out=None, label="run"):
-    """A new session record, saved before anything starts, then launched. Returns the record."""
+def plan_session(run, sequence, role, model, brief, out=None, label="run", *, kind=None):
+    """Plan the next launch using its already mapped model."""
     card, directory = run["card"], runs.run_dir(run["card"])
     stopping.check(card)
-    kind = core.kind_of(run["launch"])
-    model = roles.mapped_model(kind, model)  # first: a missing name refuses before the counter or the sessions change
-    state["seq"] += 1
+    kind = kind or core.kind_of(run["launch"])
     # Unique per live session: two sessions of one run share its workspace.
-    name = launcher.agent_name("run", f"{run['repo'].split('/', 1)[1]}-{run['branch'].split('/', 1)[-1]}-s{state['seq']}")
-    settings = directory / f"settings-{state['seq']}.json"
+    name = launcher.agent_name("run", f"{run['repo'].split('/', 1)[1]}-{run['branch'].split('/', 1)[-1]}-s{sequence}")
+    settings = directory / f"settings-{sequence}.json"
     rec = launcher.plan(card, run["repo"], run["clone"], run["branch"], run["base"], run["title"][:40], name, model,
                         settings, label, adhoc.role_env(card, kind, run.get("codex_home"), settings), kind=kind)
     rec.update(tools=list(roles.get(role)["tools"]), role=role, out=out, brief=brief)
@@ -701,6 +700,15 @@ def start_session(run, state, role, model, brief, out=None, label="run"):
         rec.update(path=run["worktree"], planned=run["worktree"], workspace=run.get("workspace"))
     elif run.get("lands"):
         rec["adopt"] = True  # its branch already holds the merge to resolve (conflicts.notice)
+    return rec
+
+
+def start_session(run, state, role, model, brief, out=None, label="run"):
+    """A new session record, saved before anything starts, then launched. Returns the record."""
+    card = run["card"]
+    sequence = state["seq"] + 1
+    rec = plan_session(run, sequence, role, roles.mapped_model(core.kind_of(run["launch"]), model), brief, out, label)
+    state["seq"] = sequence
     if role == "orchestrator":  # kept apart: goto and close_sessions close a step's sessions, never this one
         rec["open"] = True  # until heard() reads its answer; saved with the record, so a crash cannot lose it
         state["orchestrator"] = rec
@@ -917,7 +925,7 @@ def begin(run, state):
     if state["sessions"]:
         return
     if step == "debug":
-        for name in ("root-cause.md", "repro.sh"):  # a retry is judged by its own files
+        for name in DEBUG_OUTPUTS:  # a retry is judged by its own files
             (directory / "scratch" / name).unlink(missing_ok=True)
         text = (directory / "caller-brief.md").read_text()  # the bug report, fixed at launch
         start_session(run, state, "debugger", "opus",
@@ -989,7 +997,11 @@ def advance(run):
             return stopping.advance(card)
         if not states.finish(card):  # a move cut off or failing: nothing else until it is done
             return
+        from . import pipeline_quiet
+
         state = load(card)
+        if state["step"] in ("finished", "stopped", "left") or states.standing(card) in ("ended", "gone"):
+            pipeline_quiet.end_questions(card)
         if state["step"] in ("finished", "stopped", "left"):
             return
         if state["decision"]:  # before standing: a stop that blocked the run, then crashed, finishes
@@ -1005,8 +1017,13 @@ def advance(run):
                 return
         if state["step"] == "build":
             return STEPS["build"](run, state)  # no request and no step session
-        if state["request"] and not answer(run, state):
-            return
+        if state["request"]:
+            if pipeline_quiet.handles(state):
+                if not pipeline_quiet.evaluate(run, state):
+                    return
+                state = load(card)
+            elif not answer(run, state):
+                return
         if state["step"] in NO_SESSION:
             return STEPS[state["step"]](run, state)  # no session to wait for
         tasks = state["tasks"]
@@ -1030,6 +1047,8 @@ def advance(run):
             return stop(run, state, f"a session did not start: {adhoc.said(error)}", "session")
         if turn_ended(run, state):
             STEPS[state["step"]](run, state)
+        elif not state["request"] and not load(card)["request"] and states.name_of(card) == "working":
+            pipeline_quiet.maybe_ask(run, state)
 
 
 def move(run, state, to, args=None, names=()):
@@ -1045,11 +1064,27 @@ def move(run, state, to, args=None, names=()):
     return states.move(run["card"], to, args, names)
 
 
+def session_seen(run, rec):
+    """Observations from this launch's native session since its current prompt."""
+    directory = runs.run_dir(run["card"])
+    session = launcher.first_prompt_session(directory, rec)
+    if session is None:
+        return {}
+    since = (rec.get("prompt") or {}).get("at") or 0
+    seen = {}
+    for row in launcher.session_events(directory, since):
+        if row.get("session") == session and row.get("event") in ("prompt", "tool", "beat", "stop"):
+            kind = row["event"]
+            seen[kind] = max(seen.get(kind, 0), row["at"])
+    return seen
+
+
 def turn_ended(run, state):
     """True when every session is ready and its turn has ended. A multiplexer's status alone has read idle mid-work
     (docs/learnings.md), so it also takes a Stop hook since the newest prompt, or IDLE_AFTER of readiness with no
     tool in it for a hook that never ran."""
     card, busy, moved = run["card"], False, False
+    complete = True
     for rec in state["sessions"]:
         agent = multiplexers.of(rec).agent(rec["pane"])
         if agent is None or agent.get("agent") != core.kind_of(rec):
@@ -1071,36 +1106,35 @@ def turn_ended(run, state):
             return False
         if was != now:
             rec["lost"], moved = now, True
-        busy = busy or agent.get("agent_status") not in multiplexers.READY
-    if busy:
-        if state["idle_since"] is not None or moved:
-            state["idle_since"] = None
-            save(card, state)
-        return False
-    if runs.owned(card):  # an event is queued: the drain runs first
-        return False
-    # The orchestrator's Stop hook writes the same marker, so while its turn may be open (a human answered first, or
-    # it passed ORCH_MAX) the marker proves nothing about a step's: the readiness check below decides. ponytail: that
-    # costs IDLE_AFTER at each turn end until it is asked again.
-    if not (state.get("orchestrator") or {}).get("open") and progress.mtimes(card).get("stop", 0) >= state["sessions"][-1]["prompt"]["at"]:
-        return True
-    seen = progress.mtimes(card)
-    if state["idle_since"] is None or max(seen.get("tool", 0), seen.get("beat", 0)) > state["idle_since"]:
-        state["idle_since"] = time.time()  # a tool since the clock started: it was working, whatever the multiplexer showed
+        ready = agent.get("agent_status") in multiplexers.READY
+        busy = busy or not ready
+        seen = session_seen(run, rec)
+        if not ready:
+            if rec.get("idle_since") is not None:
+                rec["idle_since"] = None
+                moved = True
+            complete = False
+        elif not seen.get("stop") or seen["stop"] < max(seen.get("prompt", 0), seen.get("tool", 0), seen.get("beat", 0),
+                                                  (rec.get("prompt") or {}).get("at") or 0):
+            # shortcut: pipeline roles disable child providers, require native child liveness before enabling them.
+            idle = rec.get("idle_since")
+            if idle is None or max(seen.get("tool", 0), seen.get("beat", 0), seen.get("prompt", 0),
+                                   (rec.get("prompt") or {}).get("at") or 0) > idle:
+                rec["idle_since"] = time.time()
+                moved = True
+                complete = False
+            elif time.time() - idle < IDLE_AFTER:
+                complete = False
+    if moved:
         save(card, state)
-        return False
-    return time.time() - state["idle_since"] >= IDLE_AFTER
+    return not busy and not runs.owned(card) and complete
 
 
 def silent(card, rec):
-    """True when a pi or omp session has sent no heartbeat, finished no tool and taken no prompt for SILENT_AFTER.
-    Only a session that has sent a heartbeat since its own prompt is judged: an older extension sends none, and the
-    wait for a first token (a large context) is not a silence. ponytail: the evidence is the run's, not the
-    session's, so of several sessions working at once a hung one is seen only when the others are done, and a
-    session that hangs before its first heartbeat is not seen; a file per session if either matters."""
-    seen = progress.mtimes(card)
-    since = (rec.get("prompt") or {}).get("at") or 0
-    if not core.adapter(core.kind_of(rec)).EVENT_FILES or seen.get("beat", 0) < since:
+    """Detect silence after this session's first heartbeat."""
+    seen = session_seen({"card": card}, rec)
+    since = max((rec.get("prompt") or {}).get("at") or 0, seen.get("prompt", 0))
+    if not core.adapter(core.kind_of(rec)).EVENT_FILES or not seen.get("beat") or seen["beat"] < since:
         return False
     return time.time() - max(seen["beat"], seen.get("tool", 0), seen.get("prompt", 0)) > SILENT_AFTER
 
@@ -2450,6 +2484,9 @@ def heard(run, state, choices):
         save(card, state)
         return "failed", "its session shows a dialog: look at its tab"
     if agent.get("agent_status") not in multiplexers.READY:
+        if asking["idle_since"] is not None:
+            asking["idle_since"] = None
+            save(card, state)
         now = lost(rec)
         if silent(card, rec) or (rec.get("lost") and now):
             return orchestrator_failed(run, state, "its session lost its connection to the model")
@@ -2457,11 +2494,11 @@ def heard(run, state, choices):
             rec["lost"] = now
             save(card, state)
         return "wait", None
-    seen = progress.mtimes(card)
+    seen = session_seen(run, rec)
     # asking["at"] can be older than this session (a fresh one keeps it): a dead session's Stop is not this one's
-    since = max(asking["at"], (rec.get("prompt") or {}).get("at") or 0)
-    if seen.get("stop", 0) < since and not os.path.lexists(answer):
-        if asking["idle_since"] is None or max(seen.get("tool", 0), seen.get("beat", 0)) > asking["idle_since"]:
+    since = max(asking["at"], (rec.get("prompt") or {}).get("at") or 0, seen.get("prompt", 0))
+    if seen.get("stop", 0) < max(since, seen.get("tool", 0), seen.get("beat", 0)) and not os.path.lexists(answer):
+        if asking["idle_since"] is None or max(seen.get("tool", 0), seen.get("beat", 0), since) > asking["idle_since"]:
             asking["idle_since"] = time.time()
             save(card, state)
             return "wait", None

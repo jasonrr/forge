@@ -342,6 +342,11 @@ def answer(args):
         return fail("Stop requested: the run is no longer accepting answers", 1)
     if kind == "permission" and core.agent_calling():
         return fail("an agent cannot answer a permission request; the person answers it in Home or in the agent's terminal", 1)
+    if decisions.ask_of(req) == "quiet":
+        if core.agent_calling():
+            return fail("A person must answer the quiet question.", 1)
+        if args.text is not None or args.choice not in (["Wait"], ["Restart"]):
+            return fail("Choose Wait or Restart with --choice.", 1)
     if kind == decisions.WAIT:
         return fail(f"{rid} is a wait, not a question: answer in the run's pane, or end the run with "
                     f"`muster archive {req['run_card']}`")
@@ -419,7 +424,9 @@ def end_asks(card):
     (cleanup.owner_free). Not cleanup's own request, and not a release request: that is about more than this run."""
     for req in decisions.for_run_card(card):
         ask = (req.get("release") or {}).get("ask")
-        if req["status"] == "open" and req["kind"] != "cleanup" and ask in (None, "merge"):
+        if decisions.ask_of(req) in ("pipeline", "quiet") and not req.get("release"):
+            decisions.transition(req["id"], decisions.OPEN, "stale", outcome="The run is archived.")
+        elif req["status"] == "open" and req["kind"] != "cleanup" and ask in (None, "merge"):
             decisions.transition(req["id"], ("open",), "stale", outcome="The run is archived.")
 
 

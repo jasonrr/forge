@@ -972,17 +972,21 @@ def sweep(now=None):
     now = time.time() if now is None else now
     for card, run in records():
         try:
-            presence = worktree_presence(run)
-            read_pr(run, now, presence=presence)
-            for path in sorted(session_dir(card).glob("*.json")):
-                try:
-                    gone(card, path, now)
-                except (OSError, ValueError, KeyError) as error:
-                    runs.log(f"{card} session {path.name}: {error}")
-            if answer(run, now, presence)["state"] == "ready":
-                ask_merge(card, run, pr_of(card))
-            if req := progress.build_request(card):  # its checks, so the request and the row say what a tap would meet
-                decisions.read_checks(req, now)
-            retire_removed(card, run, now, "worktree gone", presence)
+            with launcher.launch_lock(runs.run_dir(card)):
+                run = runs.load(card)
+                if not is_ours(run) or (run.get("retired") or {}).get("archived"):
+                    continue
+                presence = worktree_presence(run)
+                read_pr(run, now, presence=presence)
+                for path in sorted(session_dir(card).glob("*.json")):
+                    try:
+                        gone(card, path, now)
+                    except (OSError, ValueError, KeyError) as error:
+                        runs.log(f"{card} session {path.name}: {error}")
+                if answer(run, now, presence)["state"] == "ready":
+                    ask_merge(card, run, pr_of(card))
+                if req := progress.build_request(card):  # its checks, so the request and the row say what a tap would meet
+                    decisions.read_checks(req, now)
+                retire_removed(card, run, now, "worktree gone", presence)
         except Exception as error:  # noqa: BLE001 - a hook-fed record can be anything
             runs.log(f"{card} track sweep: {error}")

@@ -85,6 +85,10 @@ def hooked(run_card, event, payload):
         kind = {"stop": "stop", "session-end": "end"}.get(event) or HOOKED.get((event, name))
         if kind and isinstance(run_card, str) and run_card:
             touch(run_card, kind)
+            if kind in ("prompt", "tool", "beat", "stop") and not payload.get("agent_id"):
+                from . import launcher, runs
+                if launcher.valid_session(payload.get("session_id")):
+                    launcher.append_receipt(runs.run_dir(run_card), {"event": kind}, payload, payload.get("at"))
     except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
         with contextlib.suppress(Exception):
             core.log("progress", f"{run_card}: {event}: {caught}")

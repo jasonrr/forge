@@ -14,7 +14,6 @@ import muster.decisions as decisions
 import muster.events as events
 import muster.launcher as launcher
 import muster.pipeline as pipeline
-import muster.progress as progress
 import muster.publish as publish
 import muster.runs as runs
 import muster.sandbox as sandbox
@@ -137,8 +136,18 @@ def advance(p):
 def settle(p):
     """Every session idle with a Stop hook since its prompt, then one flush's advance."""
     agents(p, "idle")
-    progress.touch(p["card"], "stop")
+    stop_sessions(p["card"])
     advance(p)
+
+
+def stop_sessions(card):
+    for rec in pipeline.load(card)["sessions"]:
+        directory = runs.run_dir(card)
+        session = launcher.first_prompt_session(directory, rec)
+        payload = {"session_id": session or rec["pane"]}
+        if session is None:
+            launcher.append_receipt(directory, {"sha256": rec["sha256"]}, payload, rec["prompt"]["at"])
+        launcher.append_receipt(directory, {"event": "stop"}, payload, time.time())
 
 
 def brief(p):
@@ -243,18 +252,18 @@ def test_a_working_agent_is_left_alone_and_an_idle_one_waits_for_its_stop_hook(p
     agents(pipe, "idle")
     advance(pipe)
     advance(pipe)
-    assert checks(pipe) == [] and state(pipe)["idle_since"] is not None
+    assert checks(pipe) == [] and state(pipe)["sessions"][0].get("idle_since") is not None
     agents(pipe, "working")  # it went on working: the idle clock starts over
     advance(pipe)
-    assert state(pipe)["idle_since"] is None
+    assert state(pipe)["sessions"][0].get("idle_since") is None
     agents(pipe, "idle")
     advance(pipe)
-    assert state(pipe)["idle_since"] is not None
+    assert state(pipe)["sessions"][0].get("idle_since") is not None
     now = time.time()
     monkeypatch.setattr(time, "time", lambda: now + adhoc.IDLE_AFTER)
     advance(pipe)
     assert len(checks(pipe)) == 1 and state(pipe)["step"] == "review"
-    assert state(pipe)["idle_since"] is None  # a new step starts its own idle clock
+    assert state(pipe)["sessions"][0].get("idle_since") is None  # a new step starts its own idle clock
 
 
 def test_a_passing_check_commits_and_starts_the_reviewer_in_a_new_tab(pipe):

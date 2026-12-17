@@ -221,6 +221,27 @@ def close_sessions(card, args, n):
 
 
 @effect("checked")
+def end_pipeline_questions(card, args, n):
+    from . import pipeline_quiet
+
+    pipeline_quiet.end_questions(card)
+
+
+@effect("checked")
+def restart_session(card, args, n):
+    from . import adhoc, pipeline_quiet, runs, states, stopping
+
+    try:
+        pipeline_quiet.restart_session(card, args)
+    except stopping.Cancelled:
+        raise
+    except (*runs.ERRORS, RuntimeError) as error:
+        states.problem(card, "failing", f"Restart could not confirm closure. {adhoc.said(error)}. "
+                       f"Run muster recover {card} to retry.", what="move")
+        raise
+
+
+@effect("checked")
 def stop_sessions(card, args, n):
     from . import core, pi, pipeline, runs, stopping
 

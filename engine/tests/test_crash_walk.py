@@ -68,7 +68,7 @@ from tests import test_cleanup as tc
 from tests.test_orchestrator_build import asked, yb  # noqa: F401 - yb is a fixture
 from tests.test_orchestrator_hold import answers
 from tests.test_pipeline_branch import br, to_conclude  # noqa: F401 - br is a fixture
-from tests.test_pipeline_loop import PLAN, PR, agents, fakes, pipe  # noqa: F401 - pipe is a fixture
+from tests.test_pipeline_loop import PLAN, PR, agents, fakes, pipe, stop_sessions  # noqa: F401 - pipe is a fixture
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import CARD, board, clone, launch, run1  # noqa: F401 - fixtures
 from tests.test_state_walk import (  # noqa: F401 - ship, rship and recommended_run are fixtures
@@ -164,7 +164,7 @@ def concluding(br):
     to_conclude(br)
     br["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None))
     agents(br, "idle")
-    progress.touch(br["card"], "stop")
+    stop_sessions(br["card"])
     at(br["card"], "working")
     return br
 

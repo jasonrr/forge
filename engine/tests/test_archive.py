@@ -201,7 +201,8 @@ def test_archive_ends_the_open_requests_of_the_run_but_no_release_request(mux, c
 
     run = role_run("finished")
     question, release = ask("question"), ask("question", release={"ask": "release", "repo": "o/r"})
+    quiet = ask("question", ask="quiet", held=True, status="answered")
     assert archive(run) == 0
-    assert [decisions.load(r)["status"] for r in (question, release)] == ["stale", "open"]
+    assert [decisions.load(r)["status"] for r in (question, release, quiet)] == ["stale", "open", "stale"]
     late = ask("question")  # a kill between the move and the end of the requests: the next try ends them
     assert archive(run) == 0 and decisions.load(late)["status"] == "stale"

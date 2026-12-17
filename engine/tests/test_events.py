@@ -392,3 +392,21 @@ def test_filed_prompt_settles_only_its_session_and_unbound_questions(board, monk
     assert decisions.load(other["id"])["status"] == "open"
     assert decisions.load(legacy["id"])["status"] == "stale"
     assert decisions.load(held["id"])["status"] == "open"
+
+
+def test_filed_observation_preserves_time_and_excludes_subagents(board):
+    from muster import launcher
+
+    card = "t_abc123"
+    folder = runs.run_dir(card)
+    at = int((time.time() - 60) * 1000)
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        for index, extra in enumerate(({}, {"agent_id": "child"})):
+            name = f"{at:015d}{index:06d}-prompt"
+            (folder / name).write_text(json.dumps({"session_id": "native", "hook_event_name": "PostToolUseFailure", **extra}))
+            assert events.take(card, fd, name) == ("prompt", None)
+    finally:
+        os.close(fd)
+    rows = [r for r in launcher.session_events(folder, 0) if r.get("event") == "tool"]
+    assert len(rows) == 1 and rows[0]["at"] == at / 1000

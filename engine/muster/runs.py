@@ -319,9 +319,10 @@ def flush(args=None):
             decisions.carry_facts_2()
         except Exception as error:  # noqa: BLE001 - the carry never stops a flush
             log(f"carry of the facts kept in words, 2: {error}")
-        for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
-            card = directory.name
-            try:
+    for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
+        card = directory.name
+        try:
+            with launcher.launch_lock(directory):
                 if not (directory / "run.json").is_file():
                     continue
                 rec = load(card)
@@ -386,20 +387,22 @@ def flush(args=None):
                     adhoc.reconcile(current)
                 drain(card)
                 if closed(card):
-                    with launcher.launch_lock(directory):  # relaunch saves run.json under it; busy: the next flush
-                        patch(card, closed=True)
-            except ERRORS as error:
+                    patch(card, closed=True)
+        except launcher.LaunchFailure as error:
+            if error.kind != "busy":
                 log(f"{card} flush: {error}")
-        try:
-            states.sweep()
-        except Exception as error:  # noqa: BLE001 - the state check never stops a flush
-            log(f"state check: {error}")
-        try:
-            from . import track  # lazy: track imports runs
+        except Exception as error:  # noqa: BLE001 - one run never stops another or housekeeping
+            log(f"{card} flush: {error}")
+    try:
+        states.sweep()
+    except Exception as error:  # noqa: BLE001 - the state check never stops a flush
+        log(f"state check: {error}")
+    try:
+        from . import track  # lazy: track imports runs
 
-            track.sweep()
-        except Exception as error:  # noqa: BLE001 - the Full access sweep never stops a flush
-            log(f"track sweep: {error}")
+        track.sweep()
+    except Exception as error:  # noqa: BLE001 - the Full access sweep never stops a flush
+        log(f"track sweep: {error}")
     from . import release  # lazy: release imports runs
 
     release.tick()  # never raises; in a repo with no rule set it reads local files only
