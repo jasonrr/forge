@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from muster import (
+    adhoc,
     bridge,
     cleanup,
     cli,
@@ -18,6 +19,7 @@ from muster import (
     release,
     runs,
     states,
+    status,
     stopping,
 )
 from tests.test_bridge import ASK, LINK
@@ -204,6 +206,8 @@ def test_rollback_preserves_record_answer(deploying, not_live, monkeypatch, duri
     calls = []
     monkeypatch.setattr(publish, "open_issue", lambda *args: (calls.append(args), ("https://issue", True))[1])
     release.rollbacks()
+    assert deploy()["sha"] == "r90"
+    release.rollbacks()
     assert decisions.load(req["id"])["outcome"].startswith("Recorded")
     assert calls
 
@@ -377,8 +381,138 @@ def test_open_legacy_not_live_offers_record(deploying, not_live, monkeypatch):
     assert cli.standalone(["decisions", "answer", req["id"], "--choice", "Record it"]) == 0
 
 
-
 def test_malformed_legacy_question_remains_readable():
     req = decisions.create("question", "t_1", ask="root-cause", choices=[["Fix it", "Leave it"]], questions=[{}])
     assert decisions.load(req["id"]) == req
     assert req in decisions.read_all(False)
+
+
+@pytest.mark.parametrize("flag", [
+    "-u 'health:fake-review-secret'",
+    "--oauth2-bearer fake-review-secret",
+    "--oauth2-bearer='fake-review-secret'",
+    "--proxy-user 'health:fake-review-secret'",
+    "--pass fake-review-secret",
+    "-H 'Authorization:Bearer fake-review-secret'",
+])
+def test_publication_never_exposes_live_check_credential(deploying, not_live, monkeypatch, flag):
+    req = fallback(deploying, not_live, live_check=[f"o/r=curl {flag} https://example.test/health"])
+    sent = []
+    monkeypatch.setattr(publish, "open_issue", lambda *args: (sent.append(args[2]), ("https://issue", True))[1])
+    answer(req["id"], "Record it")
+    release.rollbacks()
+    assert sent
+    assert "fake-review-secret" not in sent[0]
+
+
+@pytest.mark.parametrize("tap", ["Record it", "Dismiss it"])
+def test_supersession_preserves_saved_answer(deploying, not_live, monkeypatch, tap):
+    req = fallback(deploying, not_live)
+    sent = []
+    monkeypatch.setattr(publish, "open_issue", lambda *args: (sent.append(args[2]), ("https://issue", True))[1])
+    answer(req["id"], tap)
+    finished(deploying, "t_9", 9, "Change 9")
+    deploying.merge(9, "Change 9")
+    release.releases()
+    assert deploy()["sha"] == "c9"
+    release.rollbacks()
+    saved = decisions.load(req["id"])
+    assert saved["answer"]
+    assert saved["outcome"] == ("Recorded" if tap == "Record it" else "Dismissed")
+    if tap == "Record it":
+        assert len(sent) == 1 and "Change 9" not in sent[0]
+    else:
+        assert not sent
+
+
+def test_rollback_follows_already_pushed_revert_when_publication_fails(deploying, not_live, monkeypatch):
+    req = fallback(deploying, not_live, rollback_rule=["o/r=by-itself"])
+    for _ in range(8):
+        if deploy()["revert"]["step"] == "merged":
+            break
+        release.rollbacks()
+    assert deploy()["revert"]["step"] == "merged"
+    answer(req["id"], "Record it")
+
+    def fail(*args):
+        raise core.CommandError("synthetic publication unavailable")
+
+    monkeypatch.setattr(publish, "open_issue", fail)
+    for _ in range(8):
+        release.rollbacks()
+    assert deploying.branches["production"][-1] == "r90", (deploying.branches, [argv for argv, _ in deploying.calls if "-X" in argv], release.load("o/r")["moving"])
+    assert deploy()["sha"] == "r90"
+    assert decisions.load(req["id"])["status"] == "answered"
+    assert states.stored(req["run_card"])["next"]["tries"] == states.TRIES
+    deploying.runs["r90"] = [deploy_run()]
+    release.deploys()
+    assert release.of(req["run_card"])["state"] == "rolled-back"
+    monkeypatch.setattr(publish, "open_issue", lambda *_: ("https://issue", True))
+    assert adhoc.recover(req["run_card"]) == 0
+    assert decisions.load(req["id"])["outcome"].startswith("Recorded")
+    facts = states.facts(states.read(req["run_card"]))
+    assert (facts["kind"], facts["change"]) == ("R", "rolled-back")
+    assert states.name_of(req["run_card"]) == "recorded"
+    assert states.fits("recorded", facts)
+
+
+def test_adopted_legacy_replacement_replays_prior_settlement(deploying, not_live, monkeypatch):
+    req = fallback(deploying, not_live)
+    rid = req["id"]
+    answer(rid, "maybe")
+    # The old version crashed after creating a replacement, before saving its pointer.
+    replacement = decisions.create("question", req["run_card"], **{key: req[key] for key in
+        ("held", "wait", "run", "release", "questions", "choices")})
+    real = release.end
+
+    def interrupted(target, outcome):
+        if target == rid:
+            raise KeyboardInterrupt
+        return real(target, outcome)
+
+    monkeypatch.setattr(release, "end", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        release.rollbacks()
+    assert deploy()["request"] == replacement["id"]
+    monkeypatch.setattr(release, "end", real)
+    answer(replacement["id"], "Dismiss it")
+    release.rollbacks()
+    assert decisions.load(replacement["id"])["status"] == "done"
+    assert decisions.load(rid)["status"] == "done"
+
+
+def test_root_publication_redacts_debugger_evidence(bug, monkeypatch):
+    credential = "review-placeholder-only"
+    asked(bug, repro=f"curl https://health:{credential}@example.test/health")
+    sent = []
+    monkeypatch.setattr(publish, "open_issue", lambda *args: (sent.append(args[2]), ("https://issue", True))[1])
+    bug_answer(bug, "Record it")
+    advance(bug)
+    assert sent
+    assert credential not in sent[0]
+
+
+def test_unenrolled_carrier_hold_at_branch_update(shipped, monkeypatch):
+    finished(shipped, "t_6", 6, "Change 6")
+    shipped.merge(6, "Change 6")
+    rid = merged_and_asked(shipped, "t_7", 7)
+    # Delay the carrier's enrollment, as if its merge had yet to be observed by muster.
+    record = release.load("o/r")
+    record["changes"] = [c for c in record["changes"] if c["card"] != "t_6"]
+    release.save(record)
+    answer(rid, release.NOW)
+    real_records = status.records
+
+    def records(*args, **kwargs):
+        for row in real_records(*args, **kwargs):
+            yield row
+            if row[0] == "t_6" and (release.load("o/r").get("moving") or {}).get("sha") == "c7":
+                with ThreadPoolExecutor(max_workers=1) as other:
+                    other.submit(states.problem, "t_6", "differs", "competing observer confirmed the mismatch").result()
+    monkeypatch.setattr(status, "records", records)
+    assert shipped.branches["production"][-1] != "c7"
+
+    with pytest.raises(release.Held):
+        release.advance("o/r", release.load("o/r"), "c7")
+    assert states.held("t_6")
+    assert shipped.branches["production"][-1] != "c7"

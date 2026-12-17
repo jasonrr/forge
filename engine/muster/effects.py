@@ -230,8 +230,8 @@ def publish_root(card, args, n):
     record = args["record"]
     run = {"repo": record["repo"]}
     fallback = bool(args.get("fallback"))
-    text = core.display(record["text"]) if fallback else record["text"]
-    title = core.display(record["title"]) if fallback else record["title"]
+    text = core.display(record["text"])
+    title = core.display(record["title"])
     parts = iter(root_publication(text, script=not fallback))
     text, marker = next(parts), record["marker"]
     if record["issue"]:

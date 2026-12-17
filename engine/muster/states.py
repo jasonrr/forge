@@ -740,10 +740,11 @@ def legal(name, to):
     return any(row[:2] in ((name, to), ("any", to)) for row in MOVES) or (name, to) in DIFFERS_MOVES
 
 
-def move(card, to, args=None, effects=(), wait=0):
+def move(card, to, args=None, effects=(), wait=0, *, defer=False):
     """Move the run to `to`, running effects (names of effects.EFFECTS) in order: next is saved before the first, so a
-    move cut off is finished by finish(). True once moved, False when refused or not finished yet, None for a run with
-    no stored state (its effects ran, nothing recorded). Raises launcher.LaunchFailure when the lock stays busy."""
+    move cut off is finished by finish(). True once moved or admitted with defer, False when refused or not finished
+    yet, None for a run with no stored state (its effects ran, nothing recorded).
+    Raises launcher.LaunchFailure when the lock stays busy."""
     from . import runs, stopping  # lazy: see told_path
 
     if to in ("finished", "finished-skipped", "merged", "gone"):
@@ -794,7 +795,7 @@ def move(card, to, args=None, effects=(), wait=0):
                 write_state(card, next=move)
         else:
             write_state(card, next=move)
-        return finish(card)
+        return True if defer else finish(card)
 
 
 def finish(card):
