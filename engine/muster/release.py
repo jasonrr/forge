@@ -199,8 +199,11 @@ def follow_states(rec):
             with decisions.run_lock(change["card"]):
                 if states.held(change["card"]):
                     continue
-                name = (states.stored(change["card"]) or {}).get("name")
-                if to and name not in (None, to):
+                state = states.stored(change["card"]) or {}
+                if state.get("next") is not None:  # the state kernel owns pending effects
+                    continue
+                name = state.get("name")
+                if name not in (None, to):
                     # enrolled after the deploy that carried it ended: the run goes through releasing, as its change did
                     if not states.legal(name, to) and states.legal(name, "releasing") and states.legal("releasing", to):
                         if not states.move(change["card"], "releasing"):
@@ -679,7 +682,7 @@ def moved(rec, req):
 
 
 def standing(repo, rec, refused=None):
-    """The one standing request that releases everything held: made again whenever the held list changes. A tap on
+    """Return the standing request id after publishing it for everything held. A tap on
     the old one is out of date: it never releases more than it was shown. A refusal refuse saved is said by the
     first request made after it, on a later pass when this one fails."""
     refused = refused or rec.get("refused")
@@ -691,26 +694,40 @@ def standing(repo, rec, refused=None):
         return
     req = found(newest["card"], "waiting", newest["sha"], exclude=rec["standing"]) if newest else None
     entries = carries(repo, rec, newest) if newest and req is None else None
-    if rec["standing"]:
-        decisions.transition(rec["standing"], decisions.PENDING, "stale",
-                             outcome="Superseded: the list of waiting changes changed")
-    if newest is None:
-        # a refusal waits for the standing request made after the asked one is answered, while anything is held
-        rec.update(standing=None, refused=refused if newest_held(rec) else None)
-        save(rec)
+    cards = []
+    if old:
+        prior = old["release"]
+        cards = [old["run_card"], *carrier_cards(repo, rec, prior["sha"], [c["sha"] for c in prior["changes"]])]
+    if newest:
+        listed = entries if req is None else req["release"]["changes"]
+        cards.extend([newest["card"], *carrier_cards(repo, rec, newest["sha"], [c["sha"] for c in listed])])
+    try:
+        with lock_carriers(cards):
+            if any(states.held(card) for card in cards):
+                return
+            if rec["standing"]:
+                decisions.transition(rec["standing"], decisions.PENDING, "stale",
+                                     outcome="Superseded: the list of waiting changes changed")
+            if newest is None:
+                # a refusal waits for the standing request made after the asked one is answered, while anything is held
+                rec.update(standing=None, refused=refused if newest_held(rec) else None)
+                save(rec)
+                return
+            if req is None:
+                text = (f"**Release what is waiting ({len(entries)} change{'s' * (len(entries) != 1)})**\n\n{lines(entries)}"
+                        f"\n\nThis moves {rec['branch']} to {rec['base']} as of PR #{newest['number']}.")
+                if refused:
+                    text = f"The last release was refused: {refused}. {rec['branch']} is unchanged.\n\n" + text
+                options = [{"label": NOW, "description": f"Moves {rec['branch']} to {rec['base']} as of PR "
+                                                         f"#{newest['number']}."},
+                           {"label": DONT, "description": DONT_MEANS}]
+                req = question(repo, rec, newest, "waiting", entries, text, options, [[NOW, DONT]], refused=refused)
+            rec.update(standing=req["id"], refused=None)
+            save(rec)
+            roll_up(rec, newest, req, rolled=("asked",))  # an older asked change it lists waits as held, with this request
+            return req["id"]
+    except launcher.LaunchFailure:
         return
-    if req is None:
-        text = (f"**Release what is waiting ({len(entries)} change{'s' * (len(entries) != 1)})**\n\n{lines(entries)}"
-                f"\n\nThis moves {rec['branch']} to {rec['base']} as of PR #{newest['number']}.")
-        if refused:
-            text = f"The last release was refused: {refused}. {rec['branch']} is unchanged.\n\n" + text
-        options = [{"label": NOW, "description": f"Moves {rec['branch']} to {rec['base']} as of PR "
-                                                 f"#{newest['number']}."},
-                   {"label": DONT, "description": DONT_MEANS}]
-        req = question(repo, rec, newest, "waiting", entries, text, options, [[NOW, DONT]], refused=refused)
-    rec.update(standing=req["id"], refused=None)
-    save(rec)
-    roll_up(rec, newest, req, rolled=("asked",))  # an older asked change it lists waits as held, with this request
 
 
 def after_merge(run):
@@ -1234,6 +1251,8 @@ def join(repo, rec, change):
         if sha not in commits:
             at = next((i for i, existing in enumerate(commits) if contains(repo, existing, sha)), len(commits))
             commits.insert(at, sha)
+    if states.held(change["card"]):
+        return
     change_shas = membership(rec, d)
     if change["sha"] not in change_shas:
         change_shas.append(change["sha"])
@@ -2332,26 +2351,34 @@ def reopen(args):
             if not candidates:
                 print("muster release: no waiting release")
                 return 1
-            rebind(rec, config.repo_value("deploy_branch", repo))
             newest = max(candidates, key=lambda c: c["merged_at"] or "")
-            if req := carrier(rec, newest["sha"]):
-                if req["status"] != "open":
+            cards = [*(c["card"] for c in candidates), *carrier_cards(repo, rec, newest["sha"], ())]
+            held_reason = "muster release: a run has a confirmed state mismatch"
+            with lock_carriers(cards):
+                if any(states.held(card) for card in cards) or not rebind(rec, config.repo_value("deploy_branch", repo)):
+                    print(held_reason)
+                    return 1
+                if req := carrier(rec, newest["sha"]):
+                    if req["status"] != "open":
+                        print("muster release: a release answer is still being settled; flush and try again")
+                        return 1
+                    print(req["id"])
+                    return 0
+                if any(c.get("decision") for c in candidates):
                     print("muster release: a release answer is still being settled; flush and try again")
                     return 1
-                print(req["id"])
-                return 0
-            if any(c.get("decision") for c in candidates):
-                print("muster release: a release answer is still being settled; flush and try again")
-                return 1
-            reopened = {c["sha"] for c in candidates if c["state"] in ("unreleased", "merged")}
-            for c in candidates:
-                if c["state"] in ("unreleased", "merged"):
-                    c.update(state="held", request=None)
-            rec["declined"] = [sha for sha in rec.get("declined", []) if sha not in reopened]
-            save(rec)
-            standing(repo, rec)
-            print(rec["standing"])
-    except Busy as why:
+                reopened = {c["sha"] for c in candidates if c["state"] in ("unreleased", "merged")}
+                for c in candidates:
+                    if c["state"] in ("unreleased", "merged"):
+                        c.update(state="held", request=None)
+                rec["declined"] = [sha for sha in rec.get("declined", []) if sha not in reopened]
+                rid = standing(repo, rec)
+                if rid is None:
+                    print(held_reason if any(states.held(card) for card in cards)
+                          else "muster release: could not open a release request; try again later")
+                    return 1
+                print(rid)
+    except (Busy, launcher.LaunchFailure) as why:
         print(f"muster release: {why}")
         return 1
     return 0

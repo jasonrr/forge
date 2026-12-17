@@ -4309,3 +4309,123 @@ def test_flush_replays_saved_release_before_confirming_a_mismatch(shipped, monke
     assert runs.flush() == 0
     assert states.name_of(card) == ("releasing" if confirmed_hold else "live")
     assert states.held(card) == confirmed_hold
+
+
+def test_hold_during_standing_request_read_keeps_the_original_request(shipped, monkeypatch):
+    held(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    old = rec["standing"]
+    saved = decisions.load(old)
+    finished(shipped, "t_2", 9)
+    shipped.merge(9, "Change 9")
+    release.discover("o/r", rec)
+    rec["changes"][1].update(state="held", merged_at=rec["changes"][0]["merged_at"])
+    rec["changes"].reverse()
+    release.save(rec)
+    real = core.run
+
+    def command(argv, **kwargs):
+        result = real(argv, **kwargs)
+        if argv[:2] == ["gh", "api"] and argv[-1].split("?")[0] == "repos/o/r/compare/production...c9":
+            states.problem("t_1", "differs", "Confirmed while reading what a new standing request would carry")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "run", command)
+        release.standing("o/r", rec)
+    assert states.held("t_1")
+    assert decisions.load(old) == saved
+    assert [req["id"] for req in opened()] == [old]
+    assert release.load("o/r")["standing"] == old
+
+    states.clear("t_1", "differs")
+    release.standing("o/r", rec)
+    assert decisions.load(old)["status"] == "stale"
+    [replacement] = opened()
+    assert replacement["release"]["sha"] == "c9"
+    assert release.load("o/r")["standing"] == replacement["id"]
+
+
+def test_release_replay_leaves_pending_archive_effects_to_the_state_kernel(shipped, monkeypatch):
+    released_nine(shipped, "by-itself")
+    rec = release.load("o/r")
+    card = rec["deploy"]["cards"][0]
+    state = states.stored(card)
+    pending = {"to": "gone", "args": {}, "n": state["count"] + 1, "effects": ["close_sessions"],
+               "done": [], "tries": 0, "error": None}
+    states.write_state(card, next=pending)
+    rec["deploy"]["state"] = "live"
+    rec["changes"][0].update(state="live", live_at=time.time())
+    core.save_json(release.path("o/r"), rec)
+    closed = []
+    monkeypatch.setitem(states.EFFECTS, "close_sessions", ("checked", lambda cid, *_: closed.append(cid)))
+
+    release.replay_saved_states()
+    assert closed == []
+    assert states.stored(card)["next"] == pending
+
+    assert states.finish(card)
+    release.replay_saved_states()
+    assert closed == [card] and states.name_of(card) == "gone"
+
+
+def test_hold_during_late_join_commit_lookup_preserves_deploy_membership(shipped, monkeypatch):
+    released_nine(shipped, "by-itself")
+    finished(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    rec["deploy"]["commits"] = ["c9"]
+    release.save(rec)
+    real = core.run
+
+    def command(argv, **kwargs):
+        result = real(argv, **kwargs)
+        if argv[:2] == ["gh", "api"] and argv[-1].split("?")[0] == "repos/o/r/commits/c7/pulls":
+            states.problem("t_1", "differs", "Confirmed while reading the late change's GitHub membership")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "run", command)
+        release.releases()
+    assert states.held("t_1")
+    assert changes()[7]["state"] == "merged"
+    assert deploy() == rec["deploy"]
+
+    states.clear("t_1", "differs")
+    release.releases()
+    assert changes()[7]["state"] == "deploying"
+    assert "t_1" in deploy()["cards"] and "c7" in deploy()["change_shas"]
+
+
+@pytest.mark.parametrize("during_compare", [False, True])
+def test_release_command_refuses_held_declined_change(shipped, monkeypatch, capsys, during_compare):
+    from muster import cli
+
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    release.releases()
+    rec = release.load("o/r")
+    old = decisions.load(rid)
+    real = core.run
+
+    def command(argv, **kwargs):
+        result = real(argv, **kwargs)
+        if argv[:2] == ["gh", "api"] and argv[-1].split("?")[0] == "repos/o/r/compare/production...c7":
+            states.problem("t_1", "differs", "Confirmed while reading the reopened request")
+        return result
+
+    with monkeypatch.context() as patch:
+        if during_compare:
+            patch.setattr(core, "run", command)
+        else:
+            states.problem("t_1", "differs", "Already confirmed before reopening")
+        assert cli.standalone(["release", "o/r"]) == 1
+    assert states.held("t_1")
+    assert "confirmed state mismatch" in capsys.readouterr().out
+    assert release.load("o/r") == rec
+    assert decisions.load(rid) == old
+    assert not opened()
+
+    states.clear("t_1", "differs")
+    assert cli.standalone(["release", "o/r"]) == 0
+    assert [req["id"] for req in opened()] == [release.load("o/r")["standing"]]
