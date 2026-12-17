@@ -215,21 +215,76 @@ async function mirror(machine, stem, serve) {
   const file = join(dir, stem + '.html')
   const record = join(dir, stem + '.hidden')
   const ready = join(dir, stem + '.ready')
-  const picture = (p) => Buffer.from(sh(['hc', 'exec', '--on', machine, 'sh', '-c', 'base64 < "$1"', 'sh', p], { timeout: 20000, maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'pipe'] }), 'base64')
-  let stamp, child, ending = false
-  // .v.js first: the .html read after it is at least as new, so the local page never sits on a stale copy.
-  // A picture that failed to copy leaves stamp as it was, so the next tick tries the page again.
-  // The local copy has its own version, a hash of the local html: a retried picture changes the html but not the
-  // remote version, and the page reloads only when its version differs from the one it was written with.
-  const sync = () => {
-    const v = remoteRead(machine, stem + '.v.js')
-    if (v === stamp) return
-    const { html, failed } = localPictures(remoteRead(machine, stem + '.html'), picture, dir, stem)
+  const requests = new Set()
+  const remote = (script, arg) => new Promise((done, fail) => {
+    if (ending) return fail(new Error('mirror ended'))
+    const request = spawn('hc', ['exec', '--on', machine, 'sh', '-c', script, 'sh', arg], { env: env(), detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    const chunks = []
+    let size = 0, error
+    const stop = () => { try { process.kill(-request.pid, 'SIGTERM') } catch { /* already gone */ } }
+    const timer = setTimeout(() => { error = new Error('remote read timed out'); stop() }, 20000)
+    request.stdout.on('data', (chunk) => {
+      size += chunk.length
+      if (size > 64 << 20) { error = new Error('remote read exceeds output limit'); stop() }
+      else chunks.push(chunk)
+    })
+    request.on('error', (e) => { error = e })
+    request.on('close', (code) => {
+      clearTimeout(timer)
+      requests.delete(request)
+      if (error || code !== 0) fail(error ?? new Error('remote read failed'))
+      else done(Buffer.concat(chunks).toString('utf8'))
+    })
+    requests.add(request)
+  })
+  const metadata = async (p) => {
+    const value = (await remote("if value=$(stat -f '%z:%Fm' \"$1\" 2>/dev/null); then printf '%s\\n' \"$value\"; else stat -c '%s:%y' \"$1\"; fi", p)).trim()
+    if (!/^\d+:[^\r\n]+$/.test(value)) throw new Error('invalid picture metadata')
+    return value
+  }
+  const cache = new Map()
+  let stamp, source, child, ending = false, syncing = false
+  const publish = (html) => {
     const lv = JSON.stringify(createHash('sha1').update(html).digest('hex').slice(0, 12))
     put(file, html.replace(/^window\.__seen=.*$/m, () => 'window.__seen=' + lv))
     put(join(dir, stem + '.v.js'), 'window.__v=' + lv)
-    if (!failed) stamp = v
     for (const f of readdirSync(dir)) if (f.startsWith(stem + '-pic-') && !html.includes(f)) rmSync(join(dir, f), { force: true })
+  }
+  const sync = async () => {
+    if (syncing || ending) return
+    syncing = true
+    try {
+      const v = await remote('cat "$HOME/.cache/forge/show/$1"', stem + '.v.js')
+      if (v !== stamp) {
+        source = await remote('cat "$HOME/.cache/forge/show/$1"', stem + '.html')
+        stamp = v
+      }
+      const bytes = new Map()
+      const paths = new Set()
+      for (const match of source.matchAll(/"(?:url|before|after)":"(file:\/\/\/[^"\\]+)"/g)) {
+        try { paths.add(decodeURIComponent(match[1].slice('file://'.length))) } catch { /* malformed URL */ }
+      }
+      for (const p of paths) {
+        try {
+          const before = await metadata(p)
+          let entry = cache.get(p)
+          if (entry?.meta !== before) {
+            const data = Buffer.from(await remote('base64 < "$1"', p), 'base64')
+            if (before !== await metadata(p)) continue // changed during transfer: retry next tick
+            entry = { meta: before, data }
+            cache.set(p, entry)
+          }
+          bytes.set(p, entry.data)
+        } catch { /* failed reads are retried, including on an unchanged page */ }
+      }
+      if (ending || await remote('cat "$HOME/.cache/forge/show/$1"', stem + '.v.js') !== stamp) return
+      const { html } = localPictures(source, (p) => {
+        if (!bytes.has(p)) throw new Error('picture unavailable')
+        return bytes.get(p)
+      }, dir, stem)
+      publish(html)
+      for (const p of cache.keys()) if (!paths.has(p)) cache.delete(p)
+    } finally { syncing = false }
   }
   // Every way out. ended: the serve finished. quit: the person quit the browser, or the mirror was killed; a page this
   // window hid is ended too, like Close. failed: the window cannot show the page; a hidden page gets its pane back.
@@ -239,6 +294,7 @@ async function mirror(machine, stem, serve) {
   const finish = (how, code = 0) => {
     if (ending) return
     ending = true
+    for (const request of requests) try { process.kill(-request.pid, 'SIGTERM') } catch { /* already gone */ }
     try { if (readFileSync(ready, 'utf8') === serve) rmSync(ready) } catch { /* not there */ } // a newer mirror's is left
     try { child?.kill() } catch { /* already gone */ }
     const own = mine()
@@ -250,15 +306,19 @@ async function mirror(machine, stem, serve) {
       else if (s === 'yes') try { settled = !herdr('terminal.keep', '--terminal', serve).error } catch { /* left for recover() */ }
     }
     if (settled && own) rmSync(record, { force: true })
-    process.exit(code)
+    Promise.all([...requests].map((request) => new Promise((done) => request.once('close', done)))).then(() => process.exit(code))
   }
-  try { sync() } catch (e) {
+  try {
+    stamp = remoteRead(machine, stem + '.v.js')
+    source = remoteRead(machine, stem + '.html')
+    publish(source)
+  } catch (e) {
     console.log(`forge show: could not copy the page from ${machine}: ${first200(e)}`)
     await enter()
     return finish('failed', 1)
   }
   child = spawn('terminal-browser', ['open', file], { stdio: 'inherit', env: env() })
-  child.on('spawn', () => put(ready, serve))
+  child.on('spawn', () => { put(ready, serve); void sync().catch(() => {}) })
   child.on('exit', (code) => finish(code === 0 ? 'quit' : 'failed', code ?? 1))
   child.on('error', async () => {
     console.log(`forge show: terminal-browser is not installed (brew install …); the page is at ${file}`)
@@ -269,7 +329,7 @@ async function mirror(machine, stem, serve) {
   process.on('SIGHUP', () => finish('quit'))
   setInterval(() => {
     if (runs(serve, ['serve', stem]) === 'no') return finish('ended') // ended, not merely unreachable
-    try { sync() } catch { /* unreachable for now: try again next tick */ }
+    void sync().catch(() => {}) // unreachable for now: try again next tick
   }, 1500)
 }
 

@@ -666,11 +666,12 @@ const mirrorRig = (o = {}) => {
   // exec --on m sh -c <script> sh <arg>: $6 is the script, $8 the argument.
   fake('hc', `echo "hc $*" >> '${log}'
 case "$1" in
-exec) case "$6" in *base64*) ${o.picture ? o.picture(bin) : 'base64 < "$8"'} ;; *) cat '${remote}'/"$8" ;; esac ;;
+exec) case "$6" in *stat*) sh -c "$6" sh "$8" ;; *base64*) ${o.picture ? o.picture(bin) : 'base64 < "$8"'} ;; *) cat '${remote}'/"$8" ;; esac ;;
 get) n=$(cat '${bin}/n' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '${bin}/n'
   ${o.get ? o.get(remote) : `echo '{"state":"live","argv":["node","x","serve","t5-chk"],"exit_code":null,"finished_ms":null}'`} ;;
 esac`)
   fake('herdr-app', `echo "$*" >> '${log}'\necho '{"pane":"p5"}'`)
+  if (o.stat) fake('stat', o.stat)
   fake('terminal-browser', o.browser ?? 'exec sleep 30') // exec: a killed sh must not leave sleep holding the test's stdout pipe
   const env = { ...process.env, FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin }
   const args = [SHOW, 'mirror', 'mbp', 't5-chk', 'mbp/t5']
@@ -760,6 +761,75 @@ test('mirror retries a picture it could not copy until the copy lands', () => {
   assert.match(first, /^window\.__v="[0-9a-f]+"$/)
   assert.notEqual(readFileSync(join(m.local, 't5-chk.v.js'), 'utf8'), first) // the retried copy reloads the page
   assert.notEqual(first, 'window.__v="v1"')
+})
+
+test('mirror reports ready before a slow picture finishes', async () => {
+  const m = mirrorRig({ picture: () => 'sleep 3; base64 < "$8"' })
+  const child = m.start()
+  try {
+    await waitFor(() => existsSync(m.ready), 1500)
+    assert.ok(existsSync(m.ready))
+    assert.equal(readdirSync(m.local).filter((f) => f.includes('-pic-')).length, 0)
+  } finally {
+    const closed = new Promise((r) => child.once('close', r))
+    child.kill(); await closed
+  }
+})
+
+test('mirror reuses unchanged pictures and notices an overwrite without a page change', async () => {
+  const m = mirrorRig()
+  const child = m.start()
+  const copies = () => (m.calls().match(/base64 </g) ?? []).length
+  const pics = () => readdirSync(m.local).filter((f) => f.includes('-pic-'))
+  try {
+    await waitFor(() => pics().length === 1)
+    assert.equal(copies(), 1)
+    writeFileSync(join(m.remote, 't5-chk.v.js'), 'window.__v="v2"')
+    await new Promise((r) => setTimeout(r, 1800))
+    assert.equal(copies(), 1)
+    writeFileSync(join(m.remote, 'p.png'), 'NEW')
+    await waitFor(() => copies() === 2)
+    await waitFor(() => pics().some((p) => readFileSync(join(m.local, p), 'utf8') === 'NEW'))
+    assert.ok(pics().some((p) => readFileSync(join(m.local, p), 'utf8') === 'NEW'))
+  } finally {
+    const closed = new Promise((r) => child.once('close', r))
+    child.kill(); await closed
+  }
+})
+
+test('mirror retries a picture changed during transfer and accepts Linux stat fallback', async () => {
+  const m = mirrorRig({
+    stat: 'if [ "$1" = -f ]; then exit 1; fi; wc -c < "$3" | tr -d " \n"; printf ":1\\n"',
+    picture: (bin) => `base64 < "$8"; if [ ! -f '${bin}/mutated' ]; then printf 'changed during copy' > "$8"; touch '${bin}/mutated'; fi`,
+  })
+  const child = m.start()
+  const pics = () => readdirSync(m.local).filter((f) => f.includes('-pic-'))
+  try {
+    await waitFor(() => existsSync(join(m.bin, 'mutated')))
+    assert.equal(pics().length, 0, 'bytes copied under stale metadata are not published')
+    await waitFor(() => pics().length > 0)
+    assert.equal(readFileSync(join(m.local, pics()[0]), 'utf8'), 'changed during copy')
+  } finally {
+    const closed = new Promise((r) => child.once('close', r))
+    child.kill(); await closed
+  }
+})
+
+test('mirror cancels its in-flight picture command when closed', async () => {
+  const m = mirrorRig({ picture: (bin) => `echo $$ > '${bin}/picture-pid'; exec sleep 30` })
+  const child = m.start()
+  await waitFor(() => existsSync(join(m.bin, 'picture-pid')))
+  assert.ok(existsSync(join(m.bin, 'picture-pid')))
+  const pid = Number(readFileSync(join(m.bin, 'picture-pid'), 'utf8'))
+  const closed = new Promise((r) => child.once('close', r))
+  const started = Date.now()
+  child.kill(); await closed
+  assert.ok(Date.now() - started < 3000, 'closing does not wait for the remote read timeout')
+  const gone = () => { try { process.kill(pid, 0); return false } catch (e) { return e.code === 'ESRCH' } }
+  try {
+    await waitFor(gone, 1000)
+    assert.ok(gone(), 'the owned picture process ends with the mirror')
+  } finally { try { process.kill(pid) } catch { /* already gone */ } }
 })
 
 test('mirror refuses a bad machine or stem', () => {
