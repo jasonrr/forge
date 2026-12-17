@@ -1,0 +1,23 @@
+# Status tells readers when its run list is incomplete
+
+Issue: #763. Approved by Jason through the dispatcher on 2026-12-17.
+
+## Problem
+
+`engine/muster/status.py` skips unreadable `run.json` files in `records()` and failed rows in `snapshot()`. JSON and exit 0 cannot distinguish absence from unreadability. One bad record must not hide readable runs. PR #759's finished-track checks require successful readers but cannot detect today's successful partial response.
+
+## Chosen approach
+
+Jason chose the smaller response contract: add top-level `complete: true|false` and `omitted` to status. Keep exit 0 and all readable rows. Report unreadable records and failed row projections, including a file disappearing during projection. Preserve deliberate exclusions of archived runs and unrelated records. Diagnostics follow existing display/redaction rules.
+
+Home shows one health line, for example `Run list incomplete — 1 run could not be read`, and keeps its buttons. Consumers that conclude no run owns a worktree from a missing row must check completeness and stop on false: the skills' finished-track checks and any equivalent engine readers found by the caller audit. Keep API 3 with additive fields. Audit direct readers of `status.records()` in relay and release separately; use a completeness check wherever a missing row authorizes an ownership decision.
+
+Follow the surface boundary in `2026-11-29-forge-muster-merge.md`, record ownership in `2026-12-10-one-stored-run-state.md`, and existing status/consumer test patterns. Tests cover readable and unreadable records together, projection failure/disappearance, a complete empty list, recovery, unchanged CLI exit 0, Home health with buttons retained, and ownership readers stopping on explicit false.
+
+## Cut and why
+
+No exit code change and no disabled Home actions, per Jason. No automatic repair, retry loop, new store or cache: they do not establish completeness. Do not hide healthy rows because another record failed.
+
+## Open questions
+
+None. Jason approved this smaller design and instructed plan, build, review, rebase, CI and merge for all twelve issues.
