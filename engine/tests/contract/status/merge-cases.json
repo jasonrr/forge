@@ -1,0 +1,26 @@
+[
+  {
+    "name": "older engine without a stored state field",
+    "status": {"state": "finished", "text": "✅ Finished · PR #9 merged"},
+    "state": "merged",
+    "runState": null
+  },
+  {
+    "name": "older engine with no stored state",
+    "status": {"state": "finished", "run_state": null, "text": "✅ Finished · PR #9 merged"},
+    "state": "merged",
+    "runState": null
+  },
+  {
+    "name": "resolved merge with no stored state",
+    "status": {"state": "merged", "run_state": null, "text": "✅ Finished · PR #9 merged"},
+    "state": "merged",
+    "runState": null
+  },
+  {
+    "name": "stored state for a ready pull request",
+    "status": {"state": "finished:open", "run_state": "finished", "text": "PR #9 open · nothing to decide"},
+    "state": "finished",
+    "runState": "finished"
+  }
+]

@@ -37,23 +37,23 @@ def state(waits=(), archived=False, now=NOW):
     return progress.state(L, now, list(waits), archived)
 
 
-def test_finished_only_once_the_work_resolved():
+def test_merged_only_once_the_work_resolved():
     launched()
-    assert state()[0] != "finished"
+    assert state()[0] != "merged"
     progress.mark_resolved(L, 5)
-    assert state() == ("finished", "✅ Finished · the pull request merged", True)
+    assert state() == ("merged", "✅ Finished · the pull request merged", True)
     at("review", NOW - 600, "https://github.com/o/r/pull/9")
     assert state()[1] == "✅ Finished · PR #9 merged"
 
 
-def test_a_run_reads_finished_once_cleanup_recorded_the_merge():
+def test_a_run_reads_merged_once_cleanup_recorded_the_merge():
     """#501: cleanup records the merge in its activity folder."""
     launched()
     at("review", NOW - 600, "https://github.com/o/r/pull/9")
-    assert progress.resolved_at(L) is None and state()[0] != "finished"
+    assert progress.resolved_at(L) is None and state()[0] != "merged"
     progress.mark_resolved(L, 5)
     assert progress.resolved_at(L) == 5
-    assert state() == ("finished", "✅ Finished · PR #9 merged", True)
+    assert state() == ("merged", "✅ Finished · PR #9 merged", True)
 
 
 def test_the_resolved_record_makes_a_missing_activity_folder():
@@ -78,7 +78,7 @@ def test_a_resolved_runs_final_line_is_history_and_points_at_its_activation_row(
     for activation in ("steps t_act1", "unknown t_act1", "none"):
         at("activation", NOW - 60, activation)
         lines[activation] = state()
-        assert lines[activation][0] == "finished" and lines[activation][2] is True
+        assert lines[activation][0] == "merged" and lines[activation][2] is True
     assert lines["steps t_act1"][1] == ("✅ PR #9 merged · activation not verified at merge; current state in its "
                                        "activation row")
     assert lines["unknown t_act1"][1] == "✅ PR #9 merged · activation unknown; current state in its activation row"
@@ -227,8 +227,8 @@ def test_a_run_with_no_release_reads_as_before(monkeypatch):
     launched()
     monkeypatch.setattr(release, "of", lambda run_card: None)
     progress.mark_resolved(L, 5)
-    assert state() == ("finished", "✅ Finished · the pull request merged", True)
-    assert state(waits=[(NOW - 100, "question")])[0] == "finished"
+    assert state() == ("merged", "✅ Finished · the pull request merged", True)
+    assert state(waits=[(NOW - 100, "question")])[0] == "merged"
 
 
 def test_two_observations_in_one_instant_keep_their_order(monkeypatch):

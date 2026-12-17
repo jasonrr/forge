@@ -649,7 +649,7 @@ def test_a_merged_run_with_no_release_still_points_at_its_activation_row_after_c
     assert one(PIPE)["release"] is None
     progress.mark_resolved(PIPE, time.time())
     run = one(PIPE)
-    assert (run["run_state"], run["state"]) == ("merged", "finished")
+    assert (run["run_state"], run["state"]) == ("merged", "merged")
     assert run["text"] == "✅ PR #70 merged · activation not verified at merge; current state in its activation row"
 
 
