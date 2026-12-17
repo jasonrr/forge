@@ -64,7 +64,7 @@ Research: follows existing status records, Home musterEntry, launcher delivered 
 **Bound stalled relay watchers (same-kind #611 audit finding)**
 **Exists because:** watch sockets have no write timeout and unbounded duplicate event queues grow when a client stops reading; Jason requires same-kind faults in touched files fixed here.
 **Model:** sonnet
-**Files:** engine/muster/relay.py, engine/tests/test_relay.py.
+**Files:** engine/muster/relay.py, engine/muster/serve.py, engine/tests/test_relay.py, engine/tests/test_serve.py.
 **Interfaces:** idle watch stays connected, late watch receives complete replay; healthy watchers and cancel/end remain responsive.
-**Steps, test first:** reproduce stalled socket watch with full buffer and event production. Bound live watcher queues; disconnect overflowing watcher without blocking relay lock, no idle read timeout. Take replay snapshot and register live watcher under one lock; replay from watch thread instead of preloading bounded queue. Audit emit, finish and cleanup for nonblocking shutdown and already-removed watchers. Preserve whole-session history; cap duplicate per-client backlog. Test healthy watcher, replay beyond cap, cancel/end after overflow. No config/dependency.
-**Verify:** `bash scripts/test-engine.sh tests/test_relay.py`
+**Steps, test first:** reproduce stalled socket watch with full buffer and event production. Bound live watcher queues; disconnect overflowing watcher without blocking relay lock, no idle read timeout. Take replay snapshot and register live watcher under one lock; replay from watch thread instead of preloading bounded queue. Audit emit, finish and cleanup for nonblocking shutdown and already-removed watchers. Preserve whole-session history; cap duplicate per-client backlog. Test healthy watcher, replay beyond cap, cancel/end after overflow. Bound socket writes through the existing request timeout in relay and forwarding server; idle select loops remain unlimited and healthy final events drain. No config/dependency.
+**Verify:** `bash scripts/test-engine.sh tests/test_relay.py tests/test_serve.py`
