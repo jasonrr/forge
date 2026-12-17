@@ -6,7 +6,7 @@ import muster.core as core
 import muster.pipeline as pipeline
 import muster.publish as publish
 import muster.runs as runs
-from tests.test_pipeline_design import dz, env, planned, reviewed  # noqa: F401 - dz and env are fixtures
+from tests.test_pipeline_design import dz, env, findings_of, planned, reviewed  # noqa: F401 - dz and env are fixtures
 from tests.test_pipeline_loop import advance, answer, requests, run, settle, state
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
@@ -152,3 +152,15 @@ def test_a_full_review_whose_line_was_lost_does_not_open_the_way_to_an_older_pla
     planned(dz)
     reviewed(dz, ())
     assert notes(dz) == []
+
+
+def test_a_p3_an_earlier_recheck_blocked_on_is_not_posted_as_not_fixed(dz):  # noqa: F811
+    planned(dz)
+    reviewed(dz, ("p1",), ())
+    planned(dz)
+    findings_of(dz, 0, "p3", extra={"of": 1})
+    settle(dz)
+    assert state(dz)["step"] == "plan"  # the p3 was not fixed: it blocked this round
+    planned(dz)
+    reviewed(dz, ())
+    assert "finding p3" not in "".join(notes(dz))

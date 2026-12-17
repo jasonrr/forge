@@ -56,14 +56,13 @@ def test_a_recheck_blocks_on_what_is_not_fixed_and_on_a_new_p1():
     assert pipeline.notes_of(found, "recheck") == [p2]
 
 
-def test_review_kind_reads_the_numbers_of_the_feedback():
+def test_review_kind_reads_the_confirms_of_the_sessions():
     found = [{**finding("p2"), "of": 1}, {**finding("p2"), "of": 2}]
-    assert pipeline.review_kind("> 1. p2 confirmed a.py:1: x", found) == "recheck"
+    assert pipeline.review_kind([{"confirms": 1}], found) == "recheck"
     assert found[0]["of"] == 1 and "of" not in found[1]
-    old = [{**finding("p2"), "of": 1}]
-    assert pipeline.review_kind("> p2 confirmed a.py:1: x", old) == "first"  # a run in a fix round before the numbers
-    first = [{**finding("p2"), "of": 1}]
-    assert pipeline.review_kind(None, first) == "first" and "of" not in first[0]
+    for sessions in ([{"confirms": 0}], [{}], []):  # a run from before the numbers, a first review: the old rule
+        found = [{**finding("p2"), "of": 1}]
+        assert pipeline.review_kind(sessions, found) == "first" and "of" not in found[0]
 
 
 def test_numbered_is_quoted_with_numbers():

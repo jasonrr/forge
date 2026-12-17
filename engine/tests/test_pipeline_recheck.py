@@ -155,7 +155,43 @@ def test_a_recheck_of_a_run_from_before_the_numbers_keeps_the_old_rule(pipe):
     s = state(pipe)
     s["tasks"][0]["fix"]["feedback"] = pipeline.quoted([
         {"severity": "p2", "verdict": "real", "where": "a.py:0", "summary": "finding p2", "scenario": "it breaks"}])
+    s["sessions"][0]["confirms"] = 0  # the session a run started before the numbers
     steps.save(pipe["card"], s)
     findings(pipe, "p2")
     settle(pipe)
     assert state(pipe)["step"] == "coder" and state(pipe)["tasks"][0]["state"] != "done"
+
+
+def crashed_send_back(pipe, monkeypatch):
+    """Advance once with goto dying: review_step has saved the round (fix), the sessions are not cleared."""
+    real = pipeline.goto
+
+    def die(run, state, step):
+        raise RuntimeError("killed")
+    monkeypatch.setattr(pipeline, "goto", die)
+    try:
+        settle(pipe)
+    except RuntimeError:
+        pass
+    monkeypatch.setattr(pipeline, "goto", real)
+    assert state(pipe)["step"] == "review"
+
+
+def test_a_first_review_repeated_after_a_crash_still_sends_the_task_back(pipe, monkeypatch):
+    to_review(pipe)
+    findings(pipe, "p2")
+    crashed_send_back(pipe, monkeypatch)
+    assert state(pipe)["tasks"][0]["fix"]  # the next round's feedback is saved: a repeat must not read it as a recheck
+    settle(pipe)
+    s = state(pipe)
+    assert s["step"] == "coder" and s["tasks"][0]["state"] != "done" and not s["tasks"][0]["p3"]
+
+
+def test_a_recheck_repeated_after_a_crash_still_sends_the_task_back(pipe, monkeypatch):
+    to_review(pipe)
+    fixed(pipe, "p2", "p2", "p2")
+    findings(pipe, "p2", extra={"of": 3})
+    crashed_send_back(pipe, monkeypatch)
+    settle(pipe)
+    s = state(pipe)
+    assert s["step"] == "coder" and s["tasks"][0]["state"] != "done" and not s["tasks"][0]["p3"]

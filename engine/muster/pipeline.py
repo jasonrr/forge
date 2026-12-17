@@ -572,11 +572,17 @@ def numbered(findings):
     return "\n".join(f"> {n}. {_line(f)}" for n, f in enumerate(findings, 1))
 
 
-def review_kind(feedback, found):
-    """The kind of a task's or a plan's review, "first" or "recheck", from the feedback its reviewer was given (None:
-    a first review). It drops from found each "of" that names no line of that feedback. A feedback with no numbers is
-    from a run that was in a fix round before the list had them: its recheck keeps the old rule, "first"."""
-    count = len(re.findall(r"(?m)^> \d+\. ", feedback or ""))
+def confirms(feedback):
+    """How many numbered findings a recheck's feedback holds: what its session confirms."""
+    return len(re.findall(r"(?m)^> \d+\. ", feedback or ""))
+
+
+def review_kind(sessions, found):
+    """The kind of a task's or a plan's review, "first" or "recheck": a fact of its sessions, fixed when `begin` started
+    them (their "confirms": how many numbered findings they were briefed with), never read from the feedback the
+    step overwrites when it sends the work back. It drops from found each "of" above that count. No "confirms", or 0
+    (a first review, or a run in a fix round before the list had numbers), is "first"."""
+    count = max((rec.get("confirms") or 0 for rec in sessions), default=0)
     for f in found:
         if f.get("of", 0) > count:
             del f["of"]
@@ -826,11 +832,13 @@ def plan_session(run, sequence, role, model, brief, out=None, label="run", *, ki
     return rec
 
 
-def start_session(run, state, role, model, brief, out=None, label="run"):
-    """A new session record, saved before anything starts, then launched. Returns the record."""
+def start_session(run, state, role, model, brief, out=None, label="run", **extra):
+    """A new session record, saved before anything starts, then launched. Returns the record. extra: keys of the
+    record, saved with it."""
     card = run["card"]
     sequence = state["seq"] + 1
     rec = plan_session(run, sequence, role, roles.mapped_model(core.kind_of(run["launch"]), model), brief, out, label)
+    rec.update(extra)
     state["seq"] = sequence
     if role == "orchestrator":  # kept apart: goto and close_sessions close a step's sessions, never this one
         rec["open"] = True  # until heard() reads its answer; saved with the record, so a crash cannot lose it
@@ -1036,7 +1044,7 @@ def begin(run, state):
             start_session(run, state, "reviewer", roles.reviewer_model(run["repo"]),
                           plan_recheck_brief(state["design"], state["plan_recheck"], str(directory / "scratch" / REVIEWED),
                                              str(out), state["note"], note_by(state)),
-                          out=str(out), label="plan-recheck")
+                          out=str(out), label="plan-recheck", confirms=confirms(state["plan_recheck"]))
         return
     if step == "plan-review":  # side by side, as the branch reviewers; sessions[i] reviews through PLAN_LENSES[i]
         for lens in PLAN_LENSES[len(state["sessions"]):]:
@@ -1074,7 +1082,7 @@ def begin(run, state):
                 else reviewer_brief(task, task["base"], str(out), lens_text(run), state["note"], note_by(state),
                                     carried=state.get("plan_carried") or []))
         start_session(run, state, "reviewer", roles.reviewer_model(run["repo"]), text, out=str(out),
-                      label=f"t{task['n']}-reviewer")
+                      label=f"t{task['n']}-reviewer", **({"confirms": confirms(again["feedback"])} if again else {}))
     elif step == "branch-fix":
         set_verify(run, state)
         start_session(run, state, "coder", FIX_MODEL,
@@ -1343,7 +1351,7 @@ def plan_review_step(run, state):
     if (found := round_findings(run, state, lenses)) is None:
         return
     rechecked = lenses is not PLAN_LENSES
-    kind = review_kind(state.get("plan_recheck") if rechecked else None, found)
+    kind = review_kind(state["sessions"], found)
     open_ = blocking(found, kind)
     carried = list(state.get("plan_carried") or []) if rechecked else []  # a full review starts the notes again
     # A recheck's notes that would block a first review (a p2): Task 3 hands them to each task's coder and reviewer.
@@ -1403,7 +1411,7 @@ def plan_notes(run, state, found):
             break
     notes = []
     for f in (f for each in rounds for f in each):
-        if not blocking([f], "first") and f not in notes:  # a step repeated after a crash writes its record twice
+        if not blocking([f], "first") and not f.get("of") and f not in notes:  # a step repeated after a crash writes its record twice
             notes.append(f)
     return notes
 
@@ -1515,7 +1523,7 @@ def review_step(run, state):
     if (found := round_findings(run, state)) is None:
         return
     rechecked = task.get("fix") is not None  # a recheck: the earlier notes still stand
-    kind = review_kind(task["fix"]["feedback"] if rechecked else None, found)
+    kind = review_kind(state["sessions"], found)
     earlier = task.get("p3", []) if rechecked else []
     open_ = blocking(found, kind)
     # "p3" is the key's old name: it holds every note of this task's reviews, a recheck's p2 too
@@ -1524,7 +1532,7 @@ def review_step(run, state):
         # What the next review of this task confirms, and the commit it starts from: the reviewer is read-only, so
         # HEAD is the commit these findings are about. Saved by fix, with the round.
         task["fix"] = {"base": publish.head(run), "feedback": numbered(open_)}
-        return fix(run, state, task["fix"]["feedback"], open_ if rechecked else None)
+        return fix(run, state, task["fix"]["feedback"], open_ if kind == "recheck" else None)
     tick(run, state, task)
 
 

@@ -814,6 +814,27 @@ def test_a_plan_finding_that_is_not_fixed_sends_the_plan_back(dz):
     assert s["step"] == "plan" and s["plan_recheck"].startswith("> 1. ")
 
 
+def test_a_plan_recheck_repeated_after_a_crash_still_sends_the_plan_back(dz, monkeypatch):
+    planned(dz)
+    reviewed(dz, ("p2", "p2", "p2"), ())
+    planned(dz)
+    findings_of(dz, 0, "p2", extra={"of": 3})
+    real = pipeline.goto
+
+    def die(run, state, step):
+        raise RuntimeError("killed")
+    monkeypatch.setattr(pipeline, "goto", die)
+    try:
+        settle(dz)
+    except RuntimeError:
+        pass
+    monkeypatch.setattr(pipeline, "goto", real)
+    assert state(dz)["step"] == "plan-review"
+    settle(dz)
+    s = state(dz)
+    assert s["step"] == "plan" and dz["commits"] == []
+
+
 def test_a_new_p1_in_a_plan_recheck_sends_the_plan_back(dz):
     planned(dz)
     reviewed(dz, ("p2",), ())
