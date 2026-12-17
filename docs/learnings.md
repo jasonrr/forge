@@ -1284,3 +1284,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## pi-subagent-status (PR #722, 2026-12-16)
 
 - Pi's brand-new startup already contains model_change and thinking_level_change entries → getEntryCount is not evidence of recovered conversation history; probe the native startup before using it to select a conservative restored-session status.
+- Pi subagent result delivery and native process-terminal proof are separate observations → a completion notification must not erase a pending or unknown exit observation; retain the veto until matching observed proof arrives, even when the native fleet count is zero.
