@@ -21,11 +21,26 @@ test("look reads agents, folders, spaces", async () => {
   assert.deepEqual(r.spaces, [{ id: "sp1", folder: "/space" }]);
 });
 
-test("look gives an agent its terminal's forge.track label", async () => {
-  const f = fx(base({ "hc get t2f --json": { stdout: '{"address":"t2f","cwd":"/path","labels":{"forge.track":"/path/.claude/worktrees/a","where":"a / b"}}' } }));
+const trackPath = "/path/.claude/worktrees/a";
+const start = "Thu Dec 17 10:00:00 2026";
+const labeled = (pid, proof) => ({ stdout: JSON.stringify({
+  foreground: { pid }, labels: { "forge.track": trackPath, "forge.track-owner": proof },
+}) });
+const owner = JSON.stringify({ path: trackPath, pid: 7, started: start });
+
+test("look gives an agent the forge.track label owned by its foreground process", async () => {
+  const f = fx(base({ "hc get t2f --json": labeled(7, owner), "env LC_ALL=C TZ=UTC0 ps -o lstart= -p 7": { stdout: start } }));
   const r = await herdrApp(f.exec).look();
-  assert.deepEqual(r.agents, [{ address: "t2f", status: "working", key: "claude", cwd: "/path", track: "/path/.claude/worktrees/a" }]);
-  assert.deepEqual(f.calls.filter((c) => c[0] === "hc" && c[1] === "get"), [["hc", "get", "t2f", "--json"]]); // only live local agent terminals are asked: not the shell, the remote one or the finished one
+  assert.equal(r.agents[0].track, trackPath);
+  assert.deepEqual(f.calls.filter((c) => c[0] === "hc" && c[1] === "get"), [["hc", "get", "t2f", "--json"]]);
+});
+
+test("look ignores a label with missing, unreadable or replacement owner proof", async () => {
+  for (const [pid, proof, stdout] of [[7, undefined, start], [7, "bad JSON", start], [8, owner, start],
+    [7, owner, ""], [7, owner, "Fri Dec 18 10:00:00 2026"], [7, JSON.stringify({ path: "/other", pid: 7, started: start }), start]]) {
+    const f = fx(base({ "hc get": labeled(pid, proof), "env LC_ALL=C TZ=UTC0 ps": { stdout } }));
+    assert.equal((await herdrApp(f.exec).look()).agents[0].track, undefined);
+  }
 });
 
 test("look: no label, an empty label or a failed hc get leaves the row as it was", async () => {

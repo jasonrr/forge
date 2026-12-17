@@ -3,6 +3,7 @@ import io
 import json
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -33,41 +34,19 @@ def saved(card, name="s1"):
     return json.loads((track.session_dir(card["card"]) / f"{name}.json").read_text())
 
 
-def test_a_relay_is_on_the_track_its_own_session_reported_from_last(card, tmp_path):
-    import shutil
+def test_legacy_relay_uses_git_ancestor_instead_of_session_history(card):
+    from muster import relay
 
-    from muster import relay, runs
-
-    def session(name, at, id="s1", **more):
-        track.session_dir(name).mkdir(parents=True, exist_ok=True)
-        (track.session_dir(name) / f"{id}.json").write_text(json.dumps(
-            {"session": id, "at": at, "gone": False, "address": {"multiplexer": "relay", "pane": "ab12cd34"}, **more}))
-
-    def run(name, worktree):  # one more Full access run, in another worktree
-        shutil.copytree(runs.run_dir(card["card"]), runs.run_dir(card["card"]).with_name(name))
-        file = runs.run_dir(card["card"]).with_name(name) / "run.json"
-        file.write_text(json.dumps({**json.loads(file.read_text()), "card": name, "worktree": str(worktree)}))
-        shutil.rmtree(track.session_dir(name), ignore_errors=True)
-
-    held = [{"id": "ab12cd34", "session": "s1"}]
-    session(card["card"], 10)
-    assert relay.tracks(held) == {"ab12cd34": card["cwd"]}
-    assert relay.tracks([{"id": "ab12cd34", "session": None}]) == {}  # no session yet: the start folder stands
-    (tmp_path / "next").mkdir()
-    run("t_moved", tmp_path / "next")
-    session("t_moved", 20, gone=True)  # the same session, later, in another worktree; ended still counts
-    assert relay.tracks(held) == {"ab12cd34": str(tmp_path / "next")}
-    (tmp_path / "child").mkdir()
-    run("t_child", tmp_path / "child")
-    session("t_child", 30, id="s2")  # a child agent: the relay's id, a session of its own
-    (track.session_dir("t_child") / "bad.json").write_text("[]")
-    assert relay.tracks(held) == {"ab12cd34": str(tmp_path / "next")}
-    relay.folder().mkdir(parents=True, exist_ok=True)
-    (relay.folder() / "ab12cd34.json").write_text(json.dumps({"id": "ab12cd34", "pid": 1, "started": "x", "cwd": card["cwd"], "session": "s1"}))
+    track.session_dir(card["card"]).mkdir(parents=True, exist_ok=True)
+    (track.session_dir(card["card"]) / "s1.json").write_text(json.dumps(
+        {"session": "s1", "at": 10, "address": {"multiplexer": "relay", "pane": "ab12cd34"}}))
+    cwd = f"{card['cwd']}/subfolder"
+    Path(cwd).mkdir()
+    registry = relay.folder() / "ab12cd34.json"
+    registry.write_text(json.dumps({"id": "ab12cd34", "pid": 1, "started": "x", "cwd": cwd, "session": "s1"}))
     [entry] = relay.listing()
-    assert (entry["cwd"], entry["track"]) == (card["cwd"], str(tmp_path / "next"))
-    (tmp_path / "next").rmdir()  # the worktree is removed: back to the last one that is there
-    assert relay.tracks(held) == {"ab12cd34": card["cwd"]}
+    assert (entry["cwd"], entry["track"]) == (cwd, card["cwd"])
+    assert "track" not in json.loads(registry.read_text())
 
 
 QUESTION = {"hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion", "tool_input": {
@@ -307,3 +286,73 @@ def test_phase_lifecycle_ignores_failure_malformed_and_clears_at_replacement(car
     hook(monkeypatch, card, "prompt", agent="claude", pid=1, hook_event_name="UserPromptSubmit", prompt="/forge:build")
     hook(monkeypatch, card, "prompt", agent="claude", pid=2, hook_event_name="UserPromptSubmit", prompt="continue")
     assert "phase" not in saved(card)
+
+
+def test_relay_chat_cannot_deliver_on_another_branch_or_detached_head(card):
+    from muster import relay
+
+    held = relay.Relay("test", "claude", card["cwd"], [], None, ())
+    held.session, held.state, held.proc = "s1", "idle", object()
+    track.git(card["cwd"], "checkout", "-qb", "other")
+    for op in ("send", "answer", "cancel"):
+        assert "branch other" in held.handle({"op": op, "text": "hello"})["why"]
+    held.queue.append((1, "waiting"))
+    held.next_queued()
+    assert held.queue == [(1, "waiting")] and held.out.empty()
+    track.git(card["cwd"], "checkout", "--detach")
+    (track.git_path(card["cwd"], "--absolute-git-dir") / "muster-card.json").unlink()
+    assert "detached HEAD" in held.handle({"op": "send", "text": "hello"})["why"]
+    assert held.handle({"op": "end"})["ok"]
+
+
+def test_relay_hook_ignores_inherited_identity_and_routes_owner(card, monkeypatch, tmp_path):
+    from muster import relay
+
+    monkeypatch.setenv("MUSTER_RELAY", "test")
+    monkeypatch.setattr(relay, "hook_track", lambda *_: None)
+    hook(monkeypatch, card, "prompt")
+    assert not track.sessions(card["card"])
+    monkeypatch.setattr(relay, "hook_track", lambda *_: card["cwd"])
+    hook(monkeypatch, card, "prompt", cwd=str(tmp_path))
+    assert saved(card)["address"] == {"multiplexer": "relay", "pane": "test"}
+
+
+def test_hook_rejects_a_link_to_another_worktrees_run(card, monkeypatch, tree):
+    other_tree = tree["wt"].with_name("other")
+    track.git(tree["main"], "worktree", "add", "-b", "feat/other", str(other_tree))
+    other = track.make(other_tree)
+    link = track.git_path(tree["wt"], "--absolute-git-dir") / "muster-card.json"
+    other_link = track.git_path(other_tree, "--absolute-git-dir") / "muster-card.json"
+    link.write_bytes(other_link.read_bytes())
+    assert hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit") == 0
+    assert track.sessions(other) == []
+
+
+
+@pytest.mark.parametrize("damage", ["torn", "foreign"])
+def test_a_hook_recovers_a_damaged_link_before_reporting(card, monkeypatch, damage):
+    from muster import core, runs
+
+    path = track.git_path(card["cwd"], "--absolute-git-dir") / core.CARD_FILE
+    foreign = "t_0000f001"
+    run = runs.load(card["card"])
+    core.save_json(runs.run_dir(foreign) / "run.json",
+                   {**run, "card": foreign, "nonce": "f" * 32})
+    if damage == "torn":
+        path.write_text('{"card":')
+    else:
+        core.save_json(path, {**json.loads(path.read_text()), "card": foreign})
+    assert hook(monkeypatch, card, "stop", recover_link=True) == 0
+    assert json.loads(path.read_text())["card"] == card["card"]
+    assert saved(card)["state"] == "stopped"
+    assert not track.sessions(foreign)
+
+
+def test_a_native_hook_without_proof_cannot_clear_a_previous_binding(card, monkeypatch):
+    from muster.multiplexers import herdr_core
+
+    address = {"multiplexer": "herdr-core", "pane": "t9"}
+    hook(monkeypatch, card, "prompt", address=address, native_track=True)
+    hook(monkeypatch, card, "stop", address=address)
+    monkeypatch.setattr(herdr_core, "track_address", lambda _: None)
+    assert not track.session_owns_track(card["card"], saved(card))

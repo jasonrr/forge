@@ -1930,6 +1930,8 @@ def delivery_record(card, target=None, *, drain=True, presence=None):
         return launch, launch.get("identity"), session
     if (presence or track.record_presence(card)) != "available":
         raise core.CommandError(track.UNAVAILABLE)
+    if why := track.branch_refusal(run):
+        raise core.CommandError(why)
     found = []
     for entry in track.delivery_sessions(card):
         address = entry["address"]
@@ -2198,7 +2200,8 @@ def _send(req, boot):
         if not ok:
             return
         try:
-            mux.prompt(pane, wire)
+            binding = {"expected_track": run["worktree"]} if target["multiplexer"] == "relay" else {}
+            mux.prompt(pane, wire, **binding)
         except multiplexers.Blocked:
             end_delivery(req, "failed", "A dialog blocked delivery before the answer was sent.")
             return

@@ -10,8 +10,8 @@ from muster import core
 from muster.multiplexers import NotReady, herdr_core
 from muster.multiplexers import relay as mux
 
-REG = {"id": "r1", "pid": os.getpid(), "started": track.start_time(os.getpid()), "kind": "claude", "cwd": "/w",
-       "state": "working", "seq": 7, "turns": 2}
+REG = {"id": "r1", "pid": os.getpid(), "started": track.start_time(os.getpid()), "kind": "claude", "cwd": "/launch",
+       "track": "/w", "track_version": 1, "state": "working", "seq": 7, "turns": 2}
 
 
 @pytest.fixture
@@ -44,7 +44,7 @@ def test_pane_and_panes(regs):
     assert mux.pane("r1") == {"pane_id": "r1", "workspace_id": "/w"}
     assert mux.pane("x") is None
     assert mux.panes("/w") == [{"pane_id": "r1", "workspace_id": "/w", "terminal_id": "r1", "agent": "claude"}]
-    assert mux.panes("/other") == []
+    assert mux.panes(REG["cwd"]) == []
     regs["r1"]["state"] = "gone"
     assert mux.pane("r1") is None and mux.panes("/w") == []
 

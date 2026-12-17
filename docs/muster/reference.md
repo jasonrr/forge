@@ -28,7 +28,7 @@ You run few of these by hand. Your timer runs `tick`, `cleanup` and `flush`; the
 | `muster relay send <id> --text=<words>` | Home | Sends the agent a message; one sent while a turn runs waits in the relay. Refused when `MUSTER_RELAY` or `MUSTER_PANE` is set. |
 | `muster relay answer <id> --request <token> --allow\|--deny\|--choice <n>` | Home | Answers one of the agent's requests. `--allow` and `--deny` answer a plain permission (one allow-once option, at most one reject-once); any other request has several answers, which the request event lists in `options` (names and kinds), and `--choice <n>` picks `options[n]` (an "always" option is refused). Refused when `MUSTER_RELAY` or `MUSTER_PANE` is set. |
 | `muster relay cancel <id>` | Home | Cancels the running turn, and answers each open request as cancelled. Refused when `MUSTER_RELAY` or `MUSTER_PANE` is set. |
-| `muster relay unqueue <id> --q <n>` | Home | Removes a waiting message. Refused when `MUSTER_RELAY` or `MUSTER_PANE` is set. |
+| `muster relay unqueue <id> --q <token>` | Home | Removes the waiting message identified by the token in the relay event. Refused when `MUSTER_RELAY` or `MUSTER_PANE` is set. |
 | `muster relay end <id>` | Home | Ends the relay and its agent. Refused when `MUSTER_RELAY` or `MUSTER_PANE` is set. |
 | `muster relay restart <id>` | Home | Starts an ended relay again with the same id, loading the agent's session. Refused when `MUSTER_RELAY` or `MUSTER_PANE` is set. |
 | `muster relay run --id <id> --kind <kind> --cwd <dir> [--load <session>] [--model <model>]` | `muster serve` | Holds one agent and serves its events on a socket until it ends. |

@@ -32,6 +32,8 @@ def tree(board, tmp_path, monkeypatch):  # noqa: F811
             return REAL_RUN(argv, env=env, **kw)
         if argv[:1] == ["git"]:
             return "git@github.com:o/r.git\n"
+        if argv[:2] == ["hc", "get"]:
+            return '{"state":"live","labels":{}}'
         return fake(argv, env=env)
 
     monkeypatch.setattr(core, "run", run)
@@ -249,3 +251,46 @@ def test_subagent_activity_preserves_asking(board, tool, held):
     after = json.loads(path.read_text())
     assert after["state"] == "asking"
     assert after["ask"] == before["ask"]
+
+
+@pytest.mark.parametrize("checkout", [("--detach",), ("-b", "feat/other")])
+def test_torn_link_recovers_original_run_off_branch(board, tree, checkout):
+    card = track.make(tree["wt"])
+    run_file = runs.run_dir(card) / "run.json"
+    original = run_file.read_bytes()
+    link = track.git_path(tree["wt"], "--absolute-git-dir") / core.CARD_FILE
+    original_link = json.loads(link.read_text())
+    link.write_text("{")
+    sh("git", "-C", str(tree["wt"]), "checkout", *checkout)
+    assert track.make(tree["wt"]) == card
+    assert run_file.read_bytes() == original
+    assert json.loads(link.read_text()) == original_link
+    assert board["made"] == [card]
+
+
+@pytest.mark.parametrize("archived", [False, True])
+def test_torn_link_never_recovers_a_retired_run(board, tree, archived):
+    card = track.make(tree["wt"])
+    run_file = runs.run_dir(card) / "run.json"
+    run = runs.load(card) | {"retired": {"archived": archived}}
+    core.save_json(run_file, run)
+    link = track.git_path(tree["wt"], "--absolute-git-dir") / core.CARD_FILE
+    link.unlink()
+    assert track.make(tree["wt"]) != card
+    assert runs.load(card) == run
+
+
+def test_a_mispointed_link_recovers_its_own_run(board, tree):
+    original = track.make(tree["wt"])
+    other_tree = tree["wt"].with_name("other")
+    sh("git", "-C", str(tree["main"]), "worktree", "add", "-b", "feat/other", str(other_tree))
+    other = track.make(other_tree)
+    records = {card: (runs.run_dir(card) / "run.json").read_bytes() for card in (original, other)}
+    link = track.git_path(tree["wt"], "--absolute-git-dir") / core.CARD_FILE
+    other_link = track.git_path(other_tree, "--absolute-git-dir") / core.CARD_FILE
+    link.write_bytes(other_link.read_bytes())
+    assert track.make(tree["wt"]) == original
+    assert json.loads(link.read_text())["card"] == original
+    assert json.loads(other_link.read_text())["card"] == other
+    assert {card: (runs.run_dir(card) / "run.json").read_bytes() for card in records} == records
+    assert board["made"] == [original, other]

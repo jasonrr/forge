@@ -111,18 +111,24 @@ def setup(parser):
     p.add_argument("--id", required=True)
     p.add_argument("--kind", required=True, choices=["claude", "codex", "pi", "omp"])
     p.add_argument("--cwd", required=True)
+    p.add_argument("--track", help=argparse.SUPPRESS)
     p.add_argument("--load", default=None, help="an ACP session id to load instead of a new session")
     p.add_argument("--model", default=None, help="the model the agent starts with; the agent's own when not given")
     p = relay.add_parser("start", help="start a relay in a folder and print its id")
     p.add_argument("--kind", required=True, choices=["claude", "codex", "pi", "omp"])
     p.add_argument("--cwd", required=True)
     p.add_argument("--model", default=None, help="the model the agent starts with; the agent's own when not given")
+    p = relay.add_parser("track", help="move a relay's binding to a Git checkout")
+    p.add_argument("id")
+    p.add_argument("--cwd", required=True)
+    relay.add_parser("route", help="resolve the relay track of the owning hook on stdin")
     relay.add_parser("list", help="every relay, from the registry files").add_argument("--json", action="store_true")
     for name, text in (("watch", "print the relay's events, one JSON object a line"), ("send", "send the agent a message"),
                        ("answer", "answer one of the agent's requests"), ("cancel", "cancel the running turn"),
                        ("unqueue", "remove a waiting message"), ("end", "end the relay"), ("restart", "start an ended relay again")):
         p = relay.add_parser(name, help=text)
         p.add_argument("id")
+        p.add_argument("--track", help="refuse if the relay no longer owns this checkout")
         if name == "send":
             p.add_argument("--text", required=True, help="write --text=<words> when they start with -")
         if name == "answer":
@@ -132,7 +138,7 @@ def setup(parser):
             how.add_argument("--deny", action="store_true")
             how.add_argument("--choice", type=int, help="the number of one answer in the request event's options")
         if name == "unqueue":
-            p.add_argument("--q", type=int, required=True)
+            p.add_argument("--q", metavar="TOKEN", required=True)
     p = sub.add_parser("chat", help="the chat of a Full access run's terminal agent")
     chat = p.add_subparsers(dest="chat_command", required=True)
     p = chat.add_parser("watch", help="print the chat of a Full access run's terminal agent as JSON lines, then follow it")

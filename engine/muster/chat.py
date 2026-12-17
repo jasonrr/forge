@@ -215,7 +215,8 @@ def session_of(card):
     # few seconds per pid if a run ever holds many sessions
     live = [(s, runs(s)) for s in track.sessions(card) if not s.get("gone") and ok_id(s.get("session"))
             and isinstance(s.get("address"), dict) and isinstance(s["address"].get("pane"), str)  # as track.reply_to
-            and isinstance(s["address"].get("multiplexer"), str) and s["address"]["multiplexer"] != "relay"]
+            and isinstance(s["address"].get("multiplexer"), str) and s["address"]["multiplexer"] != "relay"
+            and track.session_owns_track(card, s)]
     holds = [(s, up) for s, up in live if up is not False and (up or not s.get("ended"))]
     if not holds:
         return None
@@ -315,15 +316,27 @@ def watch(card, emit, sleep=time.sleep, rounds=None, home=None, want=None):
         return 0
     session = session_of(card)
     if session is None or want and session["session"] != want:
-        out(dict(GONE))
+        moved = bool(want and any(s.get("session") == want and isinstance(s.get("address"), dict)
+                                  and not track.session_owns_track(card, s) for s in track.sessions(card)))
+        out({**GONE, **({"changed": True} if moved else {})})
         return 0
-    sid, tail = session["session"], _Tail(session.get("agent"))
+    initial = session
+    sid, tail = initial["session"], _Tail(initial.get("agent"))
+
+    def batch(path):
+        events = tail.read(path) if path else []
+        if not track.session_owns_track(card, initial):
+            out({**GONE, "changed": True})
+            return False
+        for event in events:
+            out(event)
+        return True
+
     path = find(tail.kind, sid, home)
     if path is None:
         out({"kind": "notice", "text": "No session file was found for this agent. The chat shows nothing, and Send and Stop still work."})
-    else:
-        for e in tail.read(path):
-            out(e)
+    elif not batch(path):
+        return 0
     last = _state(card, sid)
     if last:
         out({"kind": "state", "state": last, "why": None})
@@ -332,8 +345,8 @@ def watch(card, emit, sleep=time.sleep, rounds=None, home=None, want=None):
         done += 1
         sleep(1)
         path = path or find(tail.kind, sid, home)
-        for e in tail.read(path) if path else []:  # before the gone check: keep the last lines of an ended session
-            out(e)
+        if not batch(path):  # keep the last lines of an ended session while it still owns this track
+            return 0
         session = session_of(card)
         if session is None or session.get("session") != sid:
             out(dict(GONE))

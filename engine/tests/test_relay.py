@@ -557,3 +557,51 @@ def test_end_during_process_creation_stops_the_child(start, monkeypatch):
         assert run.result == [0]
     finally:
         run.end()
+
+
+def test_binding_save_error_changes_nothing_and_queued_message_does_not_follow_a_move(tmp_path, monkeypatch):
+    a, b = str(tmp_path / "a"), str(tmp_path / "b")
+    r = relay.Relay("x", "fake", a, [], None, (), bound_track=a)
+    r.session, r.state, r.turn = "held", "working", True
+    r.queue.append((1, "old track message"))
+
+    def cannot_save():
+        raise OSError("disk unavailable")
+
+    monkeypatch.setattr(r, "save", cannot_save)
+    assert not r.handle({"op": "track", "track": b})["ok"]
+    assert r.track == a and r.queue == [(1, "old track message")] and not r.events
+    monkeypatch.setattr(r, "save", lambda: None)
+    assert r.handle({"op": "track", "track": b})["ok"]
+    assert r.track == b and not r.queue
+    assert r.handle({"op": "track", "track": a})["ok"]
+    r.turn_ended({"result": {}})
+    assert r.out.empty()
+    assert {event["kind"] for event in r.events} >= {"track", "unqueued"}
+
+
+def test_end_checks_ownership_before_recording_early_cancellation(tmp_path):
+    r = relay.Relay("x", "fake", str(tmp_path), [], None, (), bound_track=str(tmp_path))
+    assert not r.handle({"op": "end", "expected_track": str(tmp_path / "other")})["ok"]
+    assert not r.ending
+    assert r.handle({"op": "end", "expected_track": str(tmp_path)})["ok"]
+    assert r.ending
+
+
+def test_a_same_track_restart_does_not_reuse_waiting_message_or_permission_ids(tmp_path, monkeypatch):
+    monkeypatch.setattr(relay.time, "time", lambda: 1_000)
+
+    def instance():
+        r = relay.Relay("x", "fake", str(tmp_path), [], None, ())
+        r.state, r.turn = "working", True
+        monkeypatch.setattr(r, "save", lambda: None)
+        assert r.handle({"op": "send", "text": "waiting"})["ok"]
+        r.permission(5, {"toolCall": {"title": "ask"}, "options": [{"kind": "allow_once", "optionId": "a"}]})
+        return r
+
+    old, restarted = instance(), instance()
+    [stale], [current] = old.queue, restarted.queue
+    assert not restarted.handle({"op": "unqueue", "q": stale[0]})["ok"]
+    assert restarted.queue == [current]
+    assert set(old.open).isdisjoint(restarted.open)
+    assert restarted.handle({"op": "unqueue", "q": current[0]})["ok"]

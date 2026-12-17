@@ -52,7 +52,8 @@ class World:
         self.argvs.append(argv)
         opts = dict(zip(argv[argv.index("run") + 1::2], argv[argv.index("run") + 2::2]))
         thread = threading.Thread(target=relay.serve_one, daemon=True, args=(opts["--id"], opts["--kind"], opts["--cwd"]),
-                                  kwargs={"argv": [sys.executable, FAKE], "load": opts.get("--load"), "model": opts.get("--model")})
+                                  kwargs={"argv": [sys.executable, FAKE], "load": opts.get("--load"), "model": opts.get("--model"),
+                                          "bound_track": opts.get("--track")})
         thread.start()
         self.threads.append(thread)
         return Stub()
@@ -451,3 +452,121 @@ def test_a_launch_waits_for_the_registry_file(monkeypatch):
     monkeypatch.setattr(serve, "clock", lambda: 100)
     assert serve.wait_socket("x", Stub(), 100) is None  # an old file (a Restart) and a gone file are not the new relay's
     assert len(calls) == 4
+
+
+def test_explicit_track_routes_owner_and_survives_restart(world, repo, tmp_path):
+    other = make_repo(tmp_path / "other")
+    id = relay.call({"op": "start", "kind": "claude", "cwd": repo})["id"]
+    wait_state(id, "idle")
+    session = relay.registry(id)["session"]
+    pid = os.getpid()
+    proof = {"op": "route", "id": id, "pid": pid, "started": relay.track.start_time(pid)}
+    assert not relay.call({**proof, "session_id": "early-child"})["ok"]
+    assert not relay.call({**proof, "session_id": session, "agent_id": "child"})["ok"]
+    assert relay.call({**proof, "session_id": session})["track"] == repo
+    lock, refused = serve.folder_lock(other)
+    assert not refused
+    try:
+        assert not relay.call({"op": "track", "id": id, "cwd": other})["ok"]
+        assert relay.registry(id)["track"] == repo
+    finally:
+        os.close(lock)
+    assert relay.call({"op": "track", "id": id, "cwd": other})["ok"]
+    denied = relay.call({"op": "send", "id": id, "text": "old page", "expected_track": repo})
+    assert not denied["ok"] and "changed tracks" in denied["why"]
+    for op, fields in [("end", {}), ("unqueue", {"q": 1})]:
+        refused = relay.call({"op": op, "id": id, "expected_track": repo, **fields})
+        assert not refused["ok"] and "changed tracks" in refused["why"]
+    refused = relay.ask(serve.sock(id), {"op": "end", "expected_track": repo})
+    assert not refused["ok"] and "changed tracks" in refused["why"]
+    assert relay.call({"op": "status", "id": id})["state"] == "idle"
+    assert next(relay.watch(relay.sockets() / "serve.sock", {"op": "watch", "id": id, "expected_track": repo})) == {
+        "kind": "track", "track": other,
+    }
+    assert not relay.call({**proof, "session_id": session, "started": "replaced"})["ok"]
+    t = time.time()
+    assert relay.call({**proof, "session_id": "reset", "at": t})["track"] == other
+    assert relay.call({**proof, "session_id": session, "at": t - 1})["track"] == other
+    from muster.multiplexers import relay as mux
+    assert mux.session({"pane": id, "path": other})[1]["session"] == "reset"
+    assert relay.registry(id)["session"] == session
+    assert not relay.call({"op": "start", "kind": "claude", "cwd": other})["ok"]
+    relay.ask(serve.sock(id), {"op": "end"})
+    world.threads[0].join(10)
+    dead_entry(id, repo, track=other, track_version=1, session=session)
+    refused = relay.call({"op": "restart", "id": id, "expected_track": repo})
+    assert not refused["ok"] and "changed tracks" in refused["why"]
+    assert relay.call({"op": "restart", "id": id})["ok"]
+    assert relay.registry(id)["track"] == other
+    assert relay.registry(id)["cwd"] == repo
+    assert relay.call({"op": "start", "kind": "claude", "cwd": repo})["ok"]
+
+
+@pytest.mark.parametrize("reject_git", [False, True])
+def test_folder_exclusion_uses_binding_even_after_deleted_launch_subfolder(repo, tmp_path, monkeypatch, reject_git):
+    other = make_repo(tmp_path / "bound")
+    launch = Path(repo) / "deleted"
+    monkeypatch.setattr(relay, "listing", lambda: [
+        {"id": "r1", "state": "idle", "cwd": str(launch), "track": other, "track_version": 1},
+    ])
+
+    def no_git(*args, **kwargs):
+        pytest.fail("folder_busy reran Git for a stored canonical binding")
+
+    if reject_git:
+        monkeypatch.setattr(core, "run", no_git)
+    assert serve.folder_busy(other) == "a relay already runs in this folder: r1"
+    assert serve.folder_busy(repo) is None
+
+
+def test_ambiguous_live_legacy_excludes_new_starts(repo):
+    core.save_json(relay.folder() / "legacy.json", {
+        "id": "legacy", "pid": os.getpid(), "started": relay.track.start_time(os.getpid()), "kind": "claude",
+        "state": "idle", "cwd": "/no-valid-checkout/unknown",
+    })
+    assert serve.folder_busy(repo) == "relay legacy has an unknown track. End it and start a relay in the intended checkout"
+
+
+def test_only_a_relay_owner_can_run_track_from_an_inherited_relay_environment(repo, monkeypatch, capsys):
+    monkeypatch.setenv("MUSTER_RELAY", "r1")
+    monkeypatch.setattr(relay, "registry", lambda _: {"hook_owner": {"pid": 41, "started": "original"}})
+    monkeypatch.setattr(relay.track, "start_time", lambda pid: "original" if pid == 41 else None)
+    monkeypatch.setattr(relay.os, "getppid", lambda: 43)
+    names = {43: "42 /bin/sh", 42: "41 claude"}
+    monkeypatch.setattr(core, "run", lambda cmd, **kw: names[int(cmd[-1])])
+    sent = []
+    monkeypatch.setattr(relay, "call", lambda request, **kw: sent.append(request) or {"ok": True})
+    args = ["relay", "track", "r1", "--cwd", repo]
+    assert cli.standalone(args) == 1 and not sent
+    assert "does not own" in capsys.readouterr().out
+    names[42] = "41 /bin/bash"
+    assert cli.standalone(args) == 0
+    assert sent == [{"op": "track", "id": "r1", "cwd": repo}]
+
+
+def test_restart_compares_the_track_after_rereading_the_registry(repo, tmp_path, monkeypatch):
+    other = make_repo(tmp_path / "new-track")
+    dead_entry("r1", repo, track=repo, track_version=1)
+    previous = relay.registry("r1")
+    core.lock_path("relay-restart-r1").parent.mkdir(parents=True, exist_ok=True)
+    core.save_json(relay.folder() / "r1.json", {**previous, "track": other})
+    monkeypatch.setattr(serve, "which", lambda _: "/bin/true")
+    monkeypatch.setattr(serve, "launch", lambda *a, **kw: pytest.fail("restarted the wrong track"))
+    assert serve.restart(previous, expected_track=repo) == {"ok": False, "why": relay.TRACK_CHANGED}
+
+
+def test_deleted_nested_legacy_worktree_does_not_become_its_parent_checkout(repo):
+    cwd = str(Path(repo) / "nested")
+    git = ["git", "-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "commit", "--allow-empty", "-qm", "base"], check=True)
+    subprocess.run([*git, "worktree", "add", "-qb", "nested", cwd], check=True)
+    core.save_json(relay.folder() / "legacy.json", {
+        "id": "legacy", "pid": os.getpid(), "started": relay.track.start_time(os.getpid()), "kind": "claude",
+        "state": "idle", "cwd": cwd,
+    })
+    subprocess.run([*git, "worktree", "remove", cwd], check=True)
+    [entry] = relay.listing()
+    assert entry["track"] is None
+
+    subprocess.run([*git, "worktree", "add", "-q", cwd, "nested"], check=True)
+    assert "unknown track" in serve.folder_busy(cwd)

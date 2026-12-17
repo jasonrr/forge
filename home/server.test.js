@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
 import { readFileSync } from "node:fs";
-import { createApp, gate, serve, muxes, linksOf } from "./server.js";
+import { createApp, gate, serve, muxes, linksOf, agentOf } from "./server.js";
 import { esc, link, post, matchQ, requestBlock, confirmPage, homePage, homeTitle, trackPage, backlogPage } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
 import { tracks, homeRow, EMPTY } from "./model.js";
@@ -353,7 +353,7 @@ test("web Home keeps no rule of its own for a row's step: actOf and POST /next m
   const text = readFileSync(new URL("./server.js", import.meta.url), "utf8");
   assert.doesNotMatch(text, /nextStep\(|designStep\(/);
   assert.match(text, /rowAction\(/);
-  assert.doesNotMatch(text.replace("every(() => core.loadMuster(null, call, true)", ""), /ownsTree\(|--show-current|skill: "pause"|loadMuster\(/); // the 5 s read of GET /events is a plain read, not a check // Pause and a row's step run in the loader core, with its checks
+  assert.doesNotMatch(text.replace("core.loadMuster(null, call, true)", ""), /ownsTree\(|--show-current|skill: "pause"|loadMuster\(/); // the 5 s read of GET /events is a plain read, not a check // Pause and a row's step run in the loader core, with its checks
   for (const re of [/core\.pause\(/, /core\.step\(/]) assert.match(text, re);
 });
 
@@ -422,7 +422,7 @@ test("GET /chat/events streams one piece event for each piece, and starts the wa
   const { st, app } = chatSetup({ lines: [said(1, "hi <b>"), ev({ kind: "state", state: "working", why: null })] });
   const c = await open(app);
   await wait(30);
-  assert.deepEqual([st.made[0].cmd, st.made[0].args], ["muster", ["relay", "watch", "ab12cd34"]]);
+  assert.deepEqual([st.made[0].cmd, st.made[0].args], ["muster", ["relay", "watch", "ab12cd34", "--track", "/w/feat-x"]]);
   const got = dataOf(c.texts());
   assert.deepEqual(got.map((p) => p.id), ["u-1", "status"]);
   assert.ok(got[0].html.includes("hi &lt;b&gt;") && !got[0].html.includes("<b>"));
@@ -505,14 +505,14 @@ const LOCATION = "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat";
 
 test("the chat routes run the relay command for the relay the server finds, and go back to the Chat tab", async () => {
   const cases = [
-    ["/chat/send", { text: "hello there" }, ["relay", "send", "ab12cd34", "--text=hello there"]],
-    ["/chat/stop", {}, ["relay", "cancel", "ab12cd34"]],
-    ["/chat/unqueue", { q: "3" }, ["relay", "unqueue", "ab12cd34", "--q", "3"]],
-    ["/chat/answer", { request: "1700-2", answer: "allow" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--allow"]],
-    ["/chat/answer", { request: "1700-2", answer: "deny" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--deny"]],
-    ["/chat/answer", { request: "1700-2", answer: "choice", choice: "2" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--choice", "2"]],
-    ["/chat/restart", {}, ["relay", "restart", "ab12cd34"]],
-    ["/chat/end", { confirmed: "1" }, ["relay", "end", "ab12cd34"]],
+    ["/chat/send", { text: "hello there" }, ["relay", "send", "ab12cd34", "--text=hello there", "--track", "/w/feat-x"]],
+    ["/chat/stop", {}, ["relay", "cancel", "ab12cd34", "--track", "/w/feat-x"]],
+    ["/chat/unqueue", { q: "741-3" }, ["relay", "unqueue", "ab12cd34", "--q", "741-3", "--track", "/w/feat-x"]],
+    ["/chat/answer", { request: "1700-2", answer: "allow" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--allow", "--track", "/w/feat-x"]],
+    ["/chat/answer", { request: "1700-2", answer: "deny" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--deny", "--track", "/w/feat-x"]],
+    ["/chat/answer", { request: "1700-2", answer: "choice", choice: "2" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--choice", "2", "--track", "/w/feat-x"]],
+    ["/chat/restart", {}, ["relay", "restart", "ab12cd34", "--track", "/w/feat-x"]],
+    ["/chat/end", { confirmed: "1" }, ["relay", "end", "ab12cd34", "--track", "/w/feat-x"]],
   ];
   for (const [path, body, args] of cases) {
     const { f, app } = chatSetup({ relays: [{ ...RELAY, id: "old00000", at: 1 }, RELAY, { ...RELAY, id: "other000", cwd: "/w/else", at: 9 }] });
@@ -524,7 +524,7 @@ test("the chat routes run the relay command for the relay the server finds, and 
 });
 
 test("the chat routes refuse a bad value with 400 and run nothing; an empty text says so", async () => {
-  const bad = [["/chat/unqueue", { q: "x" }], ["/chat/unqueue", { q: "-1" }], ["/chat/answer", { request: "1;rm", answer: "allow" }], ["/chat/answer", { request: "1-2", answer: "maybe" }], ["/chat/answer", { request: "1-2", answer: "choice" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "-1" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "1;x" }]];
+  const bad = [["/chat/unqueue", { q: "1" }], ["/chat/unqueue", { q: "x" }], ["/chat/unqueue", { q: "-1" }], ["/chat/answer", { request: "1;rm", answer: "allow" }], ["/chat/answer", { request: "1-2", answer: "maybe" }], ["/chat/answer", { request: "1-2", answer: "choice" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "-1" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "1;x" }]];
   for (const [path, body] of bad) {
     const { f, app } = chatSetup();
     assert.equal((await app(CHAT(path, body))).status, 400, path + JSON.stringify(body));
@@ -896,5 +896,75 @@ test("a terminal chat: a quiet run draws as working; no chat means no Chat tab; 
   const o = await open(old.app, TEQ());
   assert.ok(o.r.stream, "an ended relay does not hide the terminal chat");
   o.close();
+  c.close();
+});
+
+
+test("agentOf uses track instead of the start folder when set", () => {
+  const row = { item: { run: { worktree: "/w/a" } } };
+  assert.equal(agentOf(row, {}, [{ address: "x", cwd: "/w/a", track: "/w/b" }]), null);
+});
+
+test("an idle relay stream closes when its owner moves", async () => {
+  const relays = [{ ...RELAY }];
+  const s = chatSetup({ relays });
+  const e = await open(s.app);
+  relays[0].track = "/w/else";
+  await wait(1200);
+  assert.deepEqual(e.out.at(-1), ['event: gone\ndata: {"changed":true}\n\n', true]);
+  assert.equal(s.st.made[0].stopped, true);
+  e.close();
+});
+
+test("an idle terminal stream closes when replaced by a relay", async () => {
+  const relays = [];
+  const s = termSetup({ relays });
+  await s.f.core.loadMuster(null, { changed() {} }, true);
+  const e = await open(s.app, TEQ());
+  relays.push({ ...RELAY, id: "s1" });
+  await wait(1200);
+  assert.deepEqual(e.out.at(-1), ['event: gone\ndata: {"changed":true}\n\n', true]);
+  assert.equal(s.st.made[0].stopped, true);
+  e.close();
+});
+
+
+test("a moved relay emits no queued pieces", async () => {
+  const relays = [{ ...RELAY }];
+  const s = chatSetup({ relays, lines: [said(1, "private")] });
+  const e = await open(s.app);
+  relays[0].track = "/w/else";
+  await wait(30);
+  assert.deepEqual(e.out, [['event: gone\ndata: {"changed":true}\n\n', true]]);
+  e.close();
+});
+
+test("an idle terminal stream discovers a replacement session without a page stream", async () => {
+  const s = termSetup();
+  await s.f.core.loadMuster(null, { changed() {} }, true);
+  const data = structuredClone(s.f.store.get("forge.muster."));
+  s.f.core.loadMuster = async () => { s.f.store.set("forge.muster.", structuredClone(data)); };
+  const e = await open(s.app, TEQ());
+  data.files.runs.find((r) => r.card === "f1").chat.id = "s2";
+  await wait(6200);
+  assert.deepEqual(e.out.at(-1), ['event: gone\ndata: {"changed":true}\n\n', true]);
+  assert.equal(s.st.made[0].stopped, true);
+  e.close();
+});
+
+
+test("relay watch ignores historical moves and closes immediately on a new ownership change", async () => {
+  const { st, app } = chatSetup({ lines: [
+    ev({ kind: "track", track: "/w/old", replay: true }),
+    said(1, "original"),
+    ev({ kind: "track", track: "/w/new" }),
+    said(2, "private on new track"),
+  ] });
+  const c = await open(app);
+  await wait(30);
+  assert.equal(dataOf(c.texts()).length, 1);
+  assert.ok(c.texts().includes("original") && !c.texts().includes("private"));
+  assert.deepEqual(c.out.at(-1), ['event: gone\ndata: {"changed":true}\n\n', true]);
+  assert.equal(st.made[0].stopped, true);
   c.close();
 });

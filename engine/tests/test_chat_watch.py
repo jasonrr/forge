@@ -292,3 +292,20 @@ def test_a_gone_session_ends_the_watch(run):
 
     got = go(card, path, rounds=5, steps=[end])
     assert got[-1]["kind"] == "state" and got[-1]["state"] == "gone"
+
+
+def test_a_native_terminal_move_closes_before_reading_its_new_lines(run, monkeypatch):
+    card, path = run
+    owner = [card["cwd"]]
+    from muster.multiplexers import herdr_core
+    monkeypatch.setattr(herdr_core, "track_address", lambda pane: owner[0])
+    path.write_text(user("original"))
+
+    def move():
+        owner[0] = "/other-track"
+        with path.open("a") as out:
+            out.write(user("private on the new track"))
+
+    got = go(card, path, rounds=1, steps=[move])
+    assert "private" not in str(got)
+    assert got[-1]["state"] == "gone" and got[-1]["changed"] is True

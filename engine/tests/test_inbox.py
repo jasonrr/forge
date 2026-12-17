@@ -603,6 +603,7 @@ def test_status_keeps_waiting_and_archived_delivery_separate_from_open_requests(
                        "launch": {"path": str(home), "branch": "fix/x", "kind": "claude"}}, "working")
     monkeypatch.setattr(track, "fill", lambda *_: None)
     monkeypatch.setattr(track, "worktree_presence", lambda *_: "available")
+    monkeypatch.setattr(track, "branch_refusal", lambda *_: None)
     waiting = question(rid="waiting", session="original", hook_binding={
         "phase": "waiting", "target": {"session": "original"}, "revision": {"kind": "question"},
         "reason": "Answer waiting for delivery", "action": ""})

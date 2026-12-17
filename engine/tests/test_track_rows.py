@@ -9,8 +9,9 @@ CARD = "t_fa1"
 
 
 @pytest.fixture
-def run(standalone_home, tmp_path):
+def run(standalone_home, tmp_path, monkeypatch):
     config.load_file()
+    monkeypatch.setattr(track, "branch_refusal", lambda _: None)  # this fixture has no Git checkout
     core.save_json(runs.run_dir(CARD) / "run.json", {"card": CARD, "worktree": str(tmp_path)})
     track.session_dir(CARD).mkdir(parents=True)
     return {"card": CARD, "worktree": str(tmp_path)}

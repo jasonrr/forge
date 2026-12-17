@@ -477,3 +477,47 @@ def test_reply_expecting_no_question_refuses_a_new_ask(card, fake, monkeypatch, 
     ret = cli.standalone(args)
     assert ret == 1 and not fake.calls
     assert send(card) == 0 and fake.calls == [("prompt", "t1", "go on")]
+
+
+def test_an_off_branch_reply_is_withheld_in_status_and_cli(card, fake, tree, monkeypatch, capsys):
+    waiting(monkeypatch, card, address=ADDRESS)
+    subprocess.run(["git", "-C", str(tree["wt"]), "checkout", "-b", "feat/other"], check=True, capture_output=True)
+    row = snap(card)
+    assert row["worktree_presence"] == "available" and row["reply"] is False
+    assert "feat/other" in row["why"]
+    assert send(card) == 1 and fake.calls == []
+    assert "feat/other" in capsys.readouterr().out
+
+
+def test_reply_rechecks_after_reading_the_terminal(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card, address=ADDRESS)
+    agent = fake.agent
+
+    def switched(pane):
+        subprocess.run(["git", "-C", card["cwd"], "checkout", "--detach"], check=True, capture_output=True)
+        return agent(pane)
+
+    monkeypatch.setattr(fake, "agent", switched)
+    assert send(card) == 1 and fake.calls == []
+    assert "detached HEAD" in capsys.readouterr().out
+
+
+
+def test_moved_relay_cannot_take_reply_from_old_track(card, monkeypatch, fake):
+    from muster import relay
+
+    address = {"multiplexer": "relay", "pane": "r1"}
+    run = runs.load(card["card"])
+    track.hooked(run, "stop", {"session_id": "s1", "address": address, "agent": "claude"})
+    monkeypatch.setattr(relay, "registry", lambda _: {"track": "/other", "track_version": 1})
+    assert target(card) is None
+    assert not track.delivery_sessions(card["card"])
+    assert send(card) == 1 and fake.calls == []
+
+
+def test_moved_native_terminal_leaves_its_previous_run_without_chat_or_reply(card, fake, monkeypatch):
+    waiting(monkeypatch, card, session=SID, address=ADDRESS, agent="claude")
+    fake.track_address = lambda pane: "/different-track"
+    assert chat.session_of(card["card"]) is None
+    assert target(card) is None
+    assert send(card) == 1 and fake.calls == []

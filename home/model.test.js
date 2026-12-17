@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
 import { termControls, TERM_OFF } from "./model.js";
-import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
+import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -92,12 +92,7 @@ test("tracks: a terminal's forge.track label wins over its folder, when it names
   const mainLabel = { address: "t3", status: "idle", key: "claude", cwd: "/r/.claude/worktrees/a", track: "/r" };
   const plain = { address: "t4", status: "idle", key: "claude", cwd: "/r/.claude/worktrees/a/src" };
   const [t] = tracks({ worktrees, agents: [moved, stale, mainLabel, plain] });
-  assert.deepEqual(t.agents.map((a) => a.address), ["t1", "t3", "t4"]); // t2: its label names no worktree, so its folder (the main checkout) decides
-  assert.equal(labelTrack(worktrees, "/r/.claude/worktrees/a"), "/r/.claude/worktrees/a");
-  assert.equal(labelTrack(worktrees, "/r"), null); // the main checkout is not a track
-  assert.equal(labelTrack(worktrees, "/r/.claude/worktrees/gone"), null);
-  assert.equal(labelTrack(worktrees, null), null);
-  assert.equal(labelTrack(undefined, "/x"), null);
+  assert.deepEqual(t.agents.map((a) => a.address), ["t1", "t4"]);
 });
 
 test("uppercase [X] counts as ticked", () => {
@@ -1685,4 +1680,14 @@ test("loop phase uses explicit evidence beside activity in Home and Track", () =
     assert.equal(trackState(item).phase ?? null, label);
     assert.equal(rowCard({ key: "flight" }, { item }).phase ?? null, label);
   }
+});
+
+test("an explicit binding on main or another repository frees the launch track", () => {
+  const launch = "/r/worktrees/launch";
+  const worktrees = [{ path: "/r", main: true }, { path: launch, branch: "launch" }];
+  const agents = [
+    { address: "relay", cwd: launch, track: "/r", mux: "relay" },
+    { address: "terminal", cwd: launch, track: "/other/worktree" },
+  ];
+  assert.deepEqual(tracks({ worktrees, agents })[0].agents, []);
 });

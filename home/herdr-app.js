@@ -10,6 +10,17 @@ const json = async (p) => {
 
 export function herdrApp(exec, env = {}) {
   const spacesOf = (ls) => (ls?.spaces ?? []).filter((s) => !s.machine && typeof s.folder === "string");
+  async function trackOf(info) {
+    const path = info?.labels?.["forge.track"];
+    const pid = info?.foreground?.pid;
+    if (typeof path !== "string" || !path || !Number.isSafeInteger(pid) || pid <= 1) return undefined;
+    try {
+      const proof = JSON.parse(info.labels["forge.track-owner"]);
+      if (proof?.path !== path || proof.pid !== pid || typeof proof.started !== "string" || !proof.started) return undefined;
+      const result = await exec("env", ["LC_ALL=C", "TZ=UTC0", "ps", "-o", "lstart=", "-p", String(pid)]);
+      return result.code === 0 && result.stdout.trim() === proof.started ? path : undefined;
+    } catch { return undefined; }
+  }
   return {
     tabs: true, // the one multiplexer file that has tabs: nodeAdapter's focus goes here even when the relay opens agents
     async look() {
@@ -23,7 +34,7 @@ export function herdrApp(exec, env = {}) {
       const agents = [];
       for (const t of here.filter((t) => KEYS[t.agent])) { // ponytail: one hc get per agent terminal, in turn: hc ls --json prints no labels. If that gets slow, ask hc for a listing with labels.
         const detail = await json(exec("hc", ["get", t.address, "--json"]));
-        const track = detail?.labels?.["forge.track"]; // the worktree a session moved into (multiplexers/herdr-app.md, Track)
+        const track = await trackOf(detail);
         const status_ms = detail?.status_ms ?? t.status_ms;
         agents.push({ address: t.address, status: t.status ?? "idle", ...(typeof status_ms === "number" && Number.isFinite(status_ms) && status_ms > 0 ? { status_ms } : {}), key: KEYS[t.agent], cwd: t.cwd, ...(typeof track === "string" && track ? { track } : {}) });
       }

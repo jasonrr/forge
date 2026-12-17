@@ -154,6 +154,10 @@ omp needs none: the relay runs `omp --mode acp --auto-approve`, so omp asks for 
 
 On a machine with no Herdr and no Orca, set `multiplexer = "relay"`; Sandboxed runs are then refused, because the relay holds Full access sessions only. Run `scripts/install-home.sh --multiplexer relay` so web Home's Start work opens agents on the relay.
 
+A relay starts bound to its Git checkout, including when Start work opened it from a subfolder. To move its Chat and hook reporting, run `muster relay track <id> --cwd <checkout>`. To return to the main checkout, run the same command with the main checkout path. A shell visit leaves the binding in place. Restart still opens the adapter in its original launch folder and preserves the binding. After upgrading, use Restart on an older relay that has already exited. For an older relay still running, end it and start a new one in an existing checkout. If the original checkout cannot be identified, end that relay before starting a new one in the intended checkout.
+
+In Herdr desktop terminals, the Track step sets both `forge.track` and `forge.track-owner`. Run that step again for an older label without owner proof. On explicit return, run the same setter with the main checkout as its target. This releases the linked worktree even when Herdr still reports it as the terminal’s first folder. Manual label removal restores the first-folder fallback.
+
 ### Using Orca
 
 The herdr TUI stays the default. Set `multiplexer: orca` to run new work in Orca instead.

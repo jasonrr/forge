@@ -973,6 +973,7 @@ def test_full_access_feedback_uses_the_request_session_even_without_run_pane(wor
         checks.append("session")
         return saved in (identity, other_identity)
 
+    monkeypatch.setattr(track, "branch_refusal", lambda run: None)
     monkeypatch.setattr(track, "record_presence", read_worktree)
     session = {"session": world.session, "address": {"pane": "p_1", "multiplexer": "herdr"},
                "agent": "claude", "pid": 123, "started": "original"}
