@@ -353,7 +353,7 @@ test("web Home keeps no rule of its own for a row's step: actOf and POST /next m
   const text = readFileSync(new URL("./server.js", import.meta.url), "utf8");
   assert.doesNotMatch(text, /nextStep\(|designStep\(/);
   assert.match(text, /rowAction\(/);
-  assert.doesNotMatch(text.replace("every(() => core.loadMuster(null, call, true)", ""), /ownsTree\(|--show-current|skill: "pause"|loadMuster\(/); // the 5 s read of GET /events is a plain read, not a check // Pause and a row's step run in the loader core, with its checks
+  assert.doesNotMatch(text.replace("core.loadMuster(null, call, true)", ""), /ownsTree\(|--show-current|skill: "pause"|loadMuster\(/); // the 5 s read of GET /events is a plain read, not a check // Pause and a row's step run in the loader core, with its checks
   for (const re of [/core\.pause\(/, /core\.step\(/]) assert.match(text, re);
 });
 
@@ -936,5 +936,18 @@ test("a moved relay emits no queued pieces", async () => {
   relays[0].track = "/w/else";
   await wait(30);
   assert.deepEqual(e.out, [['event: gone\ndata: {"changed":true}\n\n', true]]);
+  e.close();
+});
+
+test("an idle terminal stream discovers a replacement session without a page stream", async () => {
+  const s = termSetup();
+  await s.f.core.loadMuster(null, { changed() {} }, true);
+  const data = structuredClone(s.f.store.get("forge.muster."));
+  s.f.core.loadMuster = async () => { s.f.store.set("forge.muster.", structuredClone(data)); };
+  const e = await open(s.app, TEQ());
+  data.files.runs.find((r) => r.card === "f1").chat.id = "s2";
+  await wait(6200);
+  assert.deepEqual(e.out.at(-1), ['event: gone\ndata: {"changed":true}\n\n', true]);
+  assert.equal(s.st.made[0].stopped, true);
   e.close();
 });
