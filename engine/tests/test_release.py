@@ -4523,7 +4523,7 @@ def test_a_merge_waiting_on_a_hold_keeps_the_hold_reason(ready, monkeypatch):
     decisions.update(rid, created_at=time.time() - release.WAIT_MAX - 1, rule={"state": "wait", "why": "its checks pass"})
     states.problem(RUN["card"], "differs", "Confirmed mismatch")
     req, _ = release.judged(decisions.load(rid))
-    assert req["rule"]["why"] == "the run has a confirmed state mismatch"
+    assert req["rule"] == {"state": "wait", "why": "the run's records fit again"}
 
 
 def test_a_held_merge_before_release_tracking_does_not_block_current_work(shipped):
@@ -4626,11 +4626,13 @@ def test_held_enrolled_pretracking_history_does_not_block_a_new_release(shipped)
 
 
 @pytest.mark.parametrize("clears_on_read", [False, True])
-def test_expired_merge_wait_records_the_observed_hold(ready, monkeypatch, clears_on_read):
+@pytest.mark.parametrize("expired", [False, True])
+def test_merge_wait_records_the_observed_hold(ready, monkeypatch, clears_on_read, expired):
     rid = waiting()
     card = RUN["card"]
     monkeypatch.setattr(decisions, "run_of", lambda _: dict(RUN))
-    decisions.update(rid, created_at=time.time() - release.WAIT_MAX - 1, rule={"state": "wait", "why": "checks running"})
+    created = time.time() - release.WAIT_MAX - 1 if expired else time.time()
+    decisions.update(rid, created_at=created, rule={"state": "wait", "why": "its checks pass"})
     steps.save(card, {"step": None, "sessions": []})
     stored.put(card, "recommended")
     states.problem(card, "differs", "Confirmed mismatch")
@@ -4647,7 +4649,9 @@ def test_expired_merge_wait_records_the_observed_hold(ready, monkeypatch, clears
         release.judged(decisions.load(rid))
     else:
         release.merges()
-    assert decisions.load(rid)["rule"]["why"] == "the run has a confirmed state mismatch"
+    req = decisions.load(rid)
+    assert req["rule"] == {"state": "wait", "why": "the run's records fit again"}
+    assert "once the run's records fit again" in req["questions"][0]["text"]
 
 
 def test_held_rollback_projection_leaves_questions_and_reviews_open(shipped):
@@ -4668,3 +4672,18 @@ def test_held_rollback_projection_leaves_questions_and_reviews_open(shipped):
         assert runs.load(card)["review_due"] == {"head": "h9"}
     finally:
         states.clear(card, "differs")
+
+
+
+def test_held_release_projects_from_merged_to_live_without_a_move(shipped, monkeypatch):
+    released_nine(shipped, "by-itself")
+    rec = release.load("o/r")
+    card = rec["deploy"]["cards"][0]
+    states.write_state(card, name="merged")
+    rec["deploy"]["state"] = "live"
+    rec["changes"][0].update(state="live", live_at=time.time())
+    states.problem(card, "differs", "The release was saved while the run still read merged")
+    monkeypatch.setattr(states, "move", lambda *a, **kw: pytest.fail("a held projection ran the move kernel"))
+    release.save(rec)
+    assert states.name_of(card) == "live"
+    assert states.held(card)

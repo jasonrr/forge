@@ -115,7 +115,7 @@ def merge_rule(run, pr_url, head, by="rule"):
     yolo. The orchestrator needs no merge_rule; it respects merge_paths only when the repo lists some, and needs at
     least one check, every one green. Its mode is read from the run's own run.json: decisions.run_of's run has none."""
     if states.held(run["card"]):
-        return "held", "the run has a confirmed state mismatch"
+        return "held", "the run's records fit again"
     repo = run["repo"]
     if by == "orchestrator":
         if orchestrator.mode(runs.load(run["card"])) != "yolo":
@@ -1497,15 +1497,19 @@ def judged(req):
         word, why, error = "wait", None, caught
     if word == "merge":
         return decisions.transition(req["id"], ("open",), "answered", answer={"action": "merge", "by": by})
-    if word in ("wait", "held"):
-        if time.time() - req.get("created_at", 0) <= WAIT_MAX:
+    if word == "held" or word == "wait" and time.time() - req.get("created_at", 0) <= WAIT_MAX:
+        if why is None:
             return req, False
+        rule = {**req["rule"], "state": "wait", "why": why}
+    else:
         if word == "wait":
             why = (f"the rule could not be checked ({decisions.redact(' '.join(str(error).split()))[:200]})" if error
                    else f"its checks did not settle within {WAIT_MAX // 60} minutes")
-    elif word is None:
-        why = "this repo no longer merges by itself"
-    rule = {"state": "ask", "why": why}
+        elif word is None:
+            why = "this repo no longer merges by itself"
+        rule = {"state": "ask", "why": why}
+    if rule == req["rule"]:
+        return req, False
     return decisions.update(req["id"], rule=rule, questions=decisions.reruled(req, rule)), False
 
 

@@ -743,13 +743,17 @@ def project_release(card, to):
 
     with lock(card):
         state = stored(card)
-        if not state or state.get("next") is not None or not legal(state["name"], to):
+        if not state or state.get("next") is not None:
+            return
+        name = state["name"]
+        direct = legal(name, to)
+        if not direct and not (legal(name, "releasing") and legal("releasing", to)):
             return
         if not fits(to, facts(read(card))):
             return
         with stopping.locked(card):
             if not stopping.cancelled(card):
-                write_state(card, name=to, since=time.time(), count=state["count"] + 1, next=None)
+                write_state(card, name=to, since=time.time(), count=state["count"] + (1 if direct else 2), next=None)
 
 
 def move(card, to, args=None, effects=(), wait=0):
