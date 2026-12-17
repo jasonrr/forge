@@ -69,3 +69,5 @@ for case in ('cache','cache/tmp','scratch'):
 - T1 commits d1dffb66, 8cb3b509, 9fe25c1f — deviation: review found standalone comments duplicated by the initial preservation code; added failing regression and fixed; 132 scoped tests pass, fresh re-review clean — not fixed: none
 
 - T2 commit 774342d3 — deviation: default Herdr accepts an optional known path from the two cleanup callers; no guessed native response fields. Old dry-run test helpers now seed clocks with normal runs and cross-multiplexer fakes handle lsof. 472 scoped tests pass with explicit -n 6; fresh review and live nested-cwd process probe clean — not fixed: none
+
+- T3 commits d6beeeb1, 7e5b67b7 — deviation: native commit-tree/update-ref compare-and-swap prevents a concurrent branch commit being overwritten; native two-tree index merge preserves concurrent staging. Added hard-link refusal before planner/record writes and rooted planner backup reads/writes in the same touched file. Necessary caller fixtures now keep launch documents inside the clone. 425 scoped and 306 compatibility tests pass; full suite and fresh review pending — not fixed: none
