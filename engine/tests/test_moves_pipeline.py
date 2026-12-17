@@ -93,7 +93,7 @@ def test_conclude_finishes_the_run(br):
     to_conclude(br)
     br["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None, None))
     settle(br)
-    assert same(br["card"]) == "finished" and state(br)["step"] == "finished"
+    assert same(br["card"]) == "finished" and state(br)["step"] is None
     assert states.blocked(br["card"]) is None
 
 
@@ -111,7 +111,7 @@ def test_a_skip_at_conclude_finishes_the_run_skipped(br, monkeypatch):
 
 def test_at_yolo_a_clean_finish_decides_the_merge_then_finishes(yb):
     concluded(yb)
-    assert same(yb["card"]) == "deciding-merge"
+    assert same(yb["card"]) == "deciding-merge" and state(yb)["step"] == "deciding-merge"
     advance(yb)
     answers(yb, 1, choice="nothing", reason="fine as it is")
     advance(yb)

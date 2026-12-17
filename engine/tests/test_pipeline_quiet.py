@@ -278,7 +278,7 @@ def test_completion_ends_a_saved_restart_but_keeps_release_question(quiet):
     req = ask_now(pipe, now)
     release = decisions.create("question", pipe["card"], release={"ask": "release", "repo": "o/r"})
     assert answer(req, "Restart") == 0
-    assert states.move(pipe["card"], "finished", {"patch": {"step": "finished"}}, ["close_wait", "save_step"])
+    assert states.move(pipe["card"], "finished", {"patch": {"step": None}}, ["close_wait", "save_step"])
     advance(pipe)
     assert decisions.load(req["id"])["status"] == "stale"
     assert decisions.load(release["id"])["status"] == "open"

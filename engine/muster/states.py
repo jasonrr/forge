@@ -14,7 +14,7 @@ EFFECTS = effects.EFFECTS  # move()'s parameter `effects` hides the module there
 FACTS = {
     "kind": ("P", "R", "C", "D"),  # a plan, design or bug run; a role run; a conflict run; a debugger run after Not live
     "launched": ("yes", "no"),
-    "step": ("none", "work", "build", "finished", "stopped", "left"),  # none: a role run has no pipeline step
+    "step": ("none", "work", "deciding-merge", "stopped"),  # none: there is no pipeline step
     "ask": ("no", "human", "agent"),  # an open question or wait of the run, and who holds it
     "build": ("none", "open", "waiting", "executing", "merged", "queued", "left-open", "sent-back", "ended"),
     # ^ its newest build request; waiting: at yolo the merge is chosen and waits for GitHub's checks
@@ -23,7 +23,7 @@ FACTS = {
     "review": ("due", "none"),  # due: a pull request waits for the coordinator's review
 }
 PIPE = ("P", "C", "D")
-AFTER = ("none", "finished")  # the step of a run whose work ended
+AFTER = ("none",)  # the step of a run whose work ended
 NO_BUILD = ("none", "ended", "sent-back", "left-open")
 FRESH = {"build": ("none",), "change": ("none",)}  # before any pull request is ready
 
@@ -41,7 +41,8 @@ STATES = [
         {"launched": ("no",), "step": ("none", "work"), "ask": ("no",), "revising": ("no",), **FRESH}),
     row("launch-failed", "human", None, {"step": ("none", "work"), **FRESH}),
     row("working", "session", 900,
-        {"launched": ("yes",), "step": ("none", "work"), "ask": ("no",), "revising": ("no",), **FRESH}),
+        {"kind": PIPE, "launched": ("yes",), "step": ("work",), "ask": ("no",), "revising": ("no",), **FRESH},
+        {"kind": ("R",), "launched": ("yes",), "step": AFTER, "ask": ("no",), "revising": ("no",), **FRESH}),
     row("asking", "human", None,
         {"launched": ("yes",), "step": ("none", "work"), "ask": ("human", "agent"), **FRESH},
         {"kind": ("R",), "launched": ("yes",), "step": ("none",), **FRESH},
@@ -53,20 +54,20 @@ STATES = [
         {"kind": PIPE, "step": ("stopped",),
                                 "build": tuple(b for b in FACTS["build"] if b != "merged")}),
     row("recorded", None, None, unbuilt=385),
-    row("dismissed", None, None, {"kind": ("P", "D"), "step": ("left",)}),
+    row("dismissed", None, None, {"kind": ("P", "D"), "step": AFTER}),
     row("deciding-merge", "agent", 600,
-        {"kind": ("P",), "launched": ("yes",), "step": ("build",),
+        {"kind": ("P",), "launched": ("yes",), "step": ("deciding-merge",),
          "build": ("none", "open", "waiting", "sent-back"), "change": ("none",)}),
     row("finished", "coordinator", 3600,
         {"step": AFTER, "build": NO_BUILD, "revising": ("no",), "change": ("none",)}),
     row("finished-skipped", "human", None,
-        {"kind": ("P",), "step": ("finished",), "build": NO_BUILD, "change": ("none",)}),
+        {"kind": ("P",), "step": AFTER, "build": NO_BUILD, "change": ("none",)}),
     row("recommended", "human", None, {"step": AFTER, "build": ("open", "waiting"), "change": ("none",)}),
     row("revising", "session", 900,
         {"step": AFTER, "build": NO_BUILD, "revising": ("yes",), "ask": ("no",), "change": ("none",)}),
     row("merging", "engine", 600,
         {"step": AFTER, "build": ("executing", "queued"), "change": ("none",)},
-        {"kind": ("P",), "step": ("build",), "build": ("executing", "queued"), "change": ("none",)}),
+        {"kind": ("P",), "step": ("deciding-merge",), "build": ("executing", "queued"), "change": ("none",)}),
     row("merged", "human", None,
         {"step": AFTER, "build": ("merged",), "change": ("none",)},
         {"step": AFTER, "change": ("waiting", "rolled-back")},
@@ -170,7 +171,7 @@ WORDS = {"kind": "kind", "launched": "launched", "step": "pipeline step", "ask":
 
 STEP = {**dict.fromkeys(("debug", "plan", "plan-review", "coder", "review", "branch-review", "branch-fix",
                          "branch-rereview", "conclude", "root-cause", "land"), "work"),
-        "build": "build", "finished": "finished", "stopped": "stopped", "left": "left"}
+        None: "none", "deciding-merge": "deciding-merge", "stopped": "stopped"}
 CHANGE = {"merged": "waiting", "asked": "waiting", "held": "waiting", "unreleased": "unreleased", "deploying": "deploying", "live": "live",
           "released": "live", "not-live": "not-live", "rolled-back": "rolled-back", "never": "none", "closed": "none"}
 BUILD = {"open": "open", "answered": "open", "failed": "ended", "stale": "ended"}
@@ -317,7 +318,7 @@ def standing_of(name, blocked, step, revising):
         return "gone"
     if blocked or name in BLOCKED:
         return "blocked"
-    if name in ACTIVE or name == "merging" and step == "build" or name == "asking" and not revising:
+    if name in ACTIVE or name == "merging" and step == "deciding-merge" or name == "asking" and not revising:
         return "active"
     return "ended"
 
@@ -790,10 +791,14 @@ def move(card, to, args=None, effects=(), wait=0):
 def finish(card):
     """Run the effects of the saved move that are not done yet, then store its state. False when one raised (tried again
     by the next call) or the move is past TRIES failed tries."""
-    from . import stopping
+    from . import runs, stopping
 
     with lock(card):
-        pending = (stored(card) or {}).get("next")
+        try:
+            state = runs.carry_steps(card).get("state")
+        except FileNotFoundError:
+            return True
+        pending = state.get("next") if isinstance(state, dict) else None
         if pending is None:
             return True
         stop_rid = (pending.get("args") or {}).get("stop_rid")
@@ -1023,8 +1028,9 @@ def settle(card):
     from . import launcher, runs  # lazy: see told_path
 
     try:
-        state = stored(card)
-        if state is None or state.get("name") is None:
+        run = runs.carry_steps(card)
+        state = run.get("state")
+        if not isinstance(state, dict) or state.get("name") is None:
             return
         if state.get("next") is not None:
             finish(card)
@@ -1033,7 +1039,7 @@ def settle(card):
             return
         if state["name"] == "launching" and runs.load(card).get("launched"):
             move(card, "working")
-    except launcher.LaunchFailure:
+    except (FileNotFoundError, launcher.LaunchFailure):
         return
 
 

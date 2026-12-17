@@ -48,11 +48,11 @@ IDLE_AFTER = 25
 # a tool runs) before it is taken as having lost its connection.
 SILENT_AFTER = 60
 # Every step here has a row in muster/states.py (STEP): a new step fails tests/test_states.py until it is there.
-# run state: deciding-merge (muster/states.py); the code calls that step "build", issue #375
+# Pipeline steps and their run states are listed in muster/states.py.
 TASK_STEPS = ("coder", "review")
 PLAN_STEPS = ("plan", "plan-review")
 BRANCH_STEPS = ("branch-review", "branch-fix", "branch-rereview")
-NO_SESSION = ("build", "root-cause", "land")  # steps with no session: advance runs them while the run is active
+NO_SESSION = ("deciding-merge", "root-cause", "land")  # steps with no session: advance runs them while the run is active
 # Each choice of a Pipeline or Root cause question -> its option's label. Code reads the choice (choice_of, chosen); a
 # person reads the label made from it.
 LABELS = {"retry": "Retry", "skip": "Skip", "stop": "Stop the pipeline", "fix": "Fix it", "leave": "Leave it",
@@ -837,7 +837,7 @@ def with_deviations(text, bullets):
 
 def load(card):
     """The steps record, from run.json. FileNotFoundError when the run has none."""
-    state = runs.load(card).get("pipeline_state")
+    state = runs.carry_steps(card).get("pipeline_state")
     if state is None:
         raise FileNotFoundError(f"run {card} has no steps record")
     return state
@@ -1174,13 +1174,13 @@ def advance(run):
         from . import pipeline_quiet
 
         state = load(card)
-        if state["step"] in ("finished", "stopped", "left") or states.standing(card) in ("ended", "gone"):
+        if state["step"] in (None, "stopped") or states.standing(card) in ("ended", "gone"):
             pipeline_quiet.end_questions(card)
-        if state["step"] in ("finished", "stopped", "left"):
+        if state["step"] in (None, "stopped"):
             return
         if state["decision"]:  # before standing: a stop that blocked the run, then crashed, finishes
             return act(run, state)
-        if state["step"] == "build" and state.get("build_outcome"):
+        if state["step"] == "deciding-merge" and state.get("build_outcome"):
             return build_finish(run, state)  # a crash or a failure in build_done, before the run was finished
         if states.standing(card) != "active":  # blocked, ended or gone: nothing to advance
             return
@@ -1189,8 +1189,8 @@ def advance(run):
 
             if conflicts.over(run, state):
                 return
-        if state["step"] == "build":
-            return STEPS["build"](run, state)  # no request and no step session
+        if state["step"] == "deciding-merge":
+            return STEPS["deciding-merge"](run, state)  # no request and no step session
         if state["request"]:
             if pipeline_quiet.handles(state):
                 if not pipeline_quiet.evaluate(run, state):
@@ -1881,7 +1881,7 @@ def record(run, state):
 def conclude_step(run, state):
     """Hand the pull request back: finished as a build is, or left a draft and blocked when work was skipped.
     The block and the step change in one move, which the next flush finishes when a crash cuts it. At yolo a clean
-    finish goes to the step "build" first, with the run still active, and build_done finishes it. Every other end
+    finish goes to the step "deciding-merge" first, with the run still active, and build_done finishes it. Every other end
     closes the orchestrator before the run finishes: a closed run gets no more flushes."""
     card = run["card"]
     stopping.check(card)
@@ -1892,7 +1892,7 @@ def conclude_step(run, state):
         close_orchestrator(run, state)
         stopping.check(card)
         move(run, state, "finished-skipped", {
-            "status": "blocked", "patch": {"step": "finished"},
+            "status": "blocked", "patch": {"step": None},
             "text": f"The pipeline finished with {what} skipped, so the pull request stays a draft: "
                     f"{state['pr'] or 'none was opened.' + saved(card)}"}, ["set_blocked", "save_step"])
     else:
@@ -1949,13 +1949,13 @@ def conclude_step(run, state):
         if state["verdict"]["clean"] and orchestrator.may_ask(orchestrator.mode(run), "build", None):
             # build_step asks the orchestrator; build_done finishes the run
             stopping.check(card)
-            move(run, state, "deciding-merge", {"patch": {"step": "build"}}, ["save_step"])
+            move(run, state, "deciding-merge", {"patch": {"step": "deciding-merge"}}, ["save_step"])
             return
         close_orchestrator(run, state)
         # the standby session stays open: it is run["launch"], the pane a send-back reaches
         args, names = adhoc.completion(pr)
         stopping.check(card)
-        move(run, state, "finished", {**args, "patch": {"step": "finished"}}, [*names, "save_step"])
+        move(run, state, "finished", {**args, "patch": {"step": None}}, [*names, "save_step"])
 
 
 def debug_step(run, state):
@@ -2056,7 +2056,7 @@ def leave(run, state):
     close_orchestrator(run, state)
     args, names = adhoc.report_completion()
     # run state: recorded or dismissed (muster/states.py); the code has one answer, Leave it, issue #385
-    answered(run, state, "dismissed", {**args, "patch": {"step": "left"}}, ["close_sessions", *names])
+    answered(run, state, "dismissed", {**args, "patch": {"step": None}}, ["close_sessions", *names])
 
 
 def root_design(heading, cause, repro, note=None, who="the human"):
@@ -2275,7 +2275,7 @@ def retry_because(code, again=False, action="fresh"):
 
 
 def where(state):
-    if state["step"] in ("build", "land"):
+    if state["step"] in ("deciding-merge", "land"):
         return "the pull request"
     if state["step"] in ("debug", "root-cause"):
         return "the root cause"
@@ -2616,7 +2616,7 @@ def end_as_is(run, state, why):
     text = (f"The run ended at its last step, which did not finish{f' ({why})' if why else ''}. "
             f"The pull request {is_now}: {state['pr'] or 'none was opened.'}")
     close_orchestrator(run, state)  # before the run ends, as in conclude_step: a finished run gets no more flushes
-    return move(run, state, "finished-skipped", {"status": "blocked", "text": text, "patch": {"step": "finished"}},
+    return move(run, state, "finished-skipped", {"status": "blocked", "text": text, "patch": {"step": None}},
                 ["set_blocked", "save_step"])
 
 
@@ -3116,7 +3116,7 @@ def build_done(run, state, why, ans=None, merged=False, ask=True):
 
 def build_finish(run, state):
     """build_done's steps from the saved outcome, the block and the step in one move. advance runs this again while the
-    step is still build: a crash before the move began."""
+    step is still deciding-merge: a crash before the move began."""
     card, out = run["card"], state["build_outcome"]
     stopping.check(card)
     why, ans = out["why"], out["ans"]
@@ -3132,7 +3132,7 @@ def build_finish(run, state):
         to = "revising"  # its own agent's send-back reached the coder (deciding-merge > revising): no review is due until it revises
         names.remove("touch")
     stopping.check(card)
-    move(run, state, to, {**args, "patch": {"step": "finished"}}, [*names, "save_step"])
+    move(run, state, to, {**args, "patch": {"step": None}}, [*names, "save_step"])
 
 
 def land_step(run, state):
@@ -3146,4 +3146,4 @@ STEPS = {"debug": debug_step, "plan": plan_step, "plan-review": plan_review_step
          "review": review_step,
          "branch-review": branch_review_step,
          "branch-fix": branch_fix_step, "branch-rereview": branch_rereview_step, "conclude": conclude_step,
-         "build": build_step, "root-cause": ask_root_cause, "land": land_step}
+         "deciding-merge": build_step, "root-cause": ask_root_cause, "land": land_step}

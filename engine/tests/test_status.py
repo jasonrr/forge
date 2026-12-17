@@ -442,7 +442,7 @@ def test_a_told_stuck_session_run_shows_no_problem_but_a_finished_one_does(home,
     assert states.told(cid)
     assert status.snapshot(now)["runs"][0]["problem"] is None
     stored.put(cid, "finished")
-    steps.save(cid, {"step": "finished", "pr": "u", "tasks": []})
+    steps.save(cid, {"step": None, "pr": "u", "tasks": []})
     d = progress.activity(cid)
     d.mkdir(parents=True, exist_ok=True)
     (d / "review").write_text("")
@@ -593,7 +593,7 @@ def merged_run(name, change_state=None, deploy=None):
     repo, url = "jasonrr/forge", "https://github.com/jasonrr/forge/pull/70"
     adhoc_run(PIPE, pipeline=True, role="coder", launched=True, worktree="/w/gone",
               state={"name": name, "since": time.time(), "count": 1, "next": None})
-    steps.save(PIPE, {"step": "finished", "pr": url, "tasks": []})
+    steps.save(PIPE, {"step": None, "pr": url, "tasks": []})
     progress.launched(PIPE, runs.run_dir(PIPE), "x")
     progress.touch(PIPE, "review", url)
     progress.touch(PIPE, "activation", "steps t_act1")
