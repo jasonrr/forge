@@ -46,3 +46,7 @@ No new dependency, process, scheduler, configurable timeout framework, heartbeat
 ## Open questions
 
 None. Human approved the full behavior/mockup and metadata trade-off (“264 can go ahead”). Proceed to forge:plan/build; do not merge or add `Fixes #264` until every requirement is satisfied.
+
+## Deviations
+
+- T1 commits d23e9c92, f284e68c — deviation: none; task review added regressions resetting readiness against a recorded new prompt even without bound identity — not fixed: none

@@ -1280,3 +1280,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: closing a revision's wait leaves its blocked activity facts intact → end the revision and held question in the same replayable state move.
 - muster: queued PR-ending evidence can outlive a reopening or a newer question → re-read closure and compare current evidence under the run lock before applying cleanup.
 - muster: state walks also drive crash tests by fixture signature → keep parameterized edge probes separate from the registered walk.
+
+## pipeline-stuck-work (PR #723, 2026-12-16)
+
+- Session-bound hook evidence can be absent after a new prompt → readiness clocks must also reset against the recorded prompt timestamp, including the orchestrator; missing identity is a fallback, never permission to reuse an old idle clock.
