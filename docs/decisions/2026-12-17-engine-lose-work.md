@@ -65,3 +65,5 @@ for case in ('cache','cache/tmp','scratch'):
 ## Deviations
 
 - T4 commit 4c67784d — deviation: completed the read-only live probe while Task 1 was running; Claude refused all three tool writes for all three swapped folders, so #113 was closed with proof and no production guard — not fixed: none
+
+- T1 commits d1dffb66, 8cb3b509, 9fe25c1f — deviation: review found standalone comments duplicated by the initial preservation code; added failing regression and fixed; 132 scoped tests pass, fresh re-review clean — not fixed: none
