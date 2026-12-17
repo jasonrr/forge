@@ -42,3 +42,6 @@ Web Home shows a chat only for a relay session. For a Full access session in a t
 ## Open questions
 
 - A session file format is not a public contract. A new agent version can change it; the reader then skips lines and the chat goes thin. One contract test for each format holds a real sample.
+
+## Deviations
+- T1 commit a3092e85 — deviation: Orca proved for claude (all pass); herdr not reachable (not-run); pi mid-turn and interrupt not-run (no provider key), pi sample cut from an older session without the ALPHA/BETA order; pi and omp session-id not-run (no records); Claude sample is Code Mode's wrapped tool call; account ids scrubbed from the codex sample after review — not fixed: none
