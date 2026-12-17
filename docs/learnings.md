@@ -1303,3 +1303,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## forge-update-check-previews-a-mod-lin (PR #727, 2026-12-17)
 
 - A `--check` preview that reads the checkout's files to say what the update will do → it describes the old revision, and is wrong each time the update itself adds or removes that file. Ask the target revision's tree (`git ls-tree <sha> -- <path>`), and say "the update decides" when that object is not local.
+
+## terminal-chat (PR #739, 2026-12-17)
+
+- A real Claude session line copied as a contract sample carried `service_tier` in its `usage` block, and `hooks/glossary.test.sh` matched the retired word `tier` there → drop `usage` and other fields the reader never reads when cutting an agent's session file into a sample.
+- The plan had `muster interrupt` reuse `reply_to`, but `reply_to` only takes the `REPLY` states, which leave out `quiet` → before a plan reuses a guard function, check that its state list holds every state the new command must act on.
