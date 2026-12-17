@@ -116,3 +116,17 @@ def test_every_stop_is_walked():
     assert set(pipeline.STOPS) <= {code for _, code in CASES}
     assert {step for step in pipeline.STEPS if step not in ("build", "root-cause")} <= {step for step, _ in CASES}
     assert set(pipeline.RETRIES) | set(pipeline.SKIPS) <= EXPECTED
+
+
+def test_a_hint_at_a_conclude_stop_runs_again_and_starts_no_agent(br, monkeypatch, request):
+    """The standby agent of the last step reads no hint: the Retry text does not offer one, and typed text retries."""
+    p = at("conclude", request, monkeypatch)
+    pipeline.stop(run(p), state(p), "push-refused", "x")
+    [req] = [r for r in requests(p) if r["status"] == "open"]
+    options = {o["label"]: o["description"] for o in req["questions"][0]["options"]}
+    assert options["Retry"] == pipeline.RETRIES["again"][1]
+    ran, before = [], state(p)["seq"]
+    monkeypatch.setitem(pipeline.RETRIES, "again", (lambda r, s: ran.append("again"), "x"))
+    answer(p, "try it with this note")
+    advance(p)
+    assert ran == ["again"] and state(p)["seq"] == before

@@ -311,6 +311,16 @@ def skipped_pipeline(run_card):
     return (pipeline.skipped(state) or None) if state.get("step") == "finished" else None
 
 
+def last_step_only(run_card):
+    """Whether the finished pipeline skipped nothing but its last step (skipped_pipeline says it skipped something)."""
+    from . import pipeline  # pipeline imports decisions
+
+    try:
+        return bool(skipped_pipeline(run_card)) and pipeline.only_last_skipped(pipeline.load(run_card))
+    except (OSError, ValueError, KeyError):
+        return False
+
+
 def skipper(run_card):
     """Who skipped the finished pipeline's work: the run's orchestrator when it chose a Skip, else the human."""
     from . import pipeline  # pipeline imports decisions
@@ -1104,8 +1114,13 @@ def recommend(args):
     # the feedback a tap sends comes first, whole (FEEDBACK_MAX); then the reason, the one part a long card may cut
     shown = summary or review
     if skipped:
-        shown = (f"Skipped by {skipper(args.run_card)}: {skipped}. The pull request is a draft, and its plan file is still on the "
-                 f"branch.\n\n{shown}")
+        if last_step_only(args.run_card):  # its pull request may be ready, and the record removed the plan file
+            line = (f"Skipped by {skipper(args.run_card)}: the last step, which did not finish. Look at the pull request "
+                    "before you merge: it may be a draft or ready.")
+        else:
+            line = (f"Skipped by {skipper(args.run_card)}: {skipped}. The pull request is a draft, and its plan file is "
+                    "still on the branch.")
+        shown = f"{line}\n\n{shown}"
     by = who()
     text = card(f"🟡 {pr} · {short(run)}", lead(args.choice, by), feedback, shown,
                 sending=args.choice == "send-back")

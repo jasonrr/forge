@@ -669,6 +669,24 @@ def test_failed_readies_and_late_read_backs_are_counted_apart(br, monkeypatch):
     assert requests(br) == [] and states.record(br["card"])["tries"]["gh read back"]["n"] == 1
 
 
+def test_a_ready_that_worked_clears_the_count_of_failed_readies(br, monkeypatch):
+    real = publish.ready
+
+    def ready_fails(run):
+        raise core.CommandError("gh pr ready: exit 1")
+    monkeypatch.setattr(publish, "ready", ready_fails)
+    to_conclude(br)
+    for _ in range(states.TRIES - 1):
+        settle(br)
+    monkeypatch.setattr(publish, "ready", real)
+    br["verify"] = [(None, "draft", "u is still a draft")]
+    advance(br)  # the ready works, the read back is late
+    monkeypatch.setattr(publish, "ready", ready_fails)
+    br["verify"] = []
+    advance(br)  # one more failed ready
+    assert states.due(br["card"], "gh ready")
+
+
 def test_a_retry_after_late_read_backs_needs_the_tries_again(br):
     br["verify"] = [(None, "draft", "u is still a draft")]
     to_conclude(br)
@@ -710,6 +728,31 @@ def test_skip_at_conclude_when_the_pull_request_cannot_be_read(br, monkeypatch):
     answer(br, "Skip")
     advance(br)
     assert "could not be read" in states.blocked(br["card"])["text"]
+
+
+def test_skip_at_conclude_when_the_pull_request_is_not_open(br, monkeypatch):
+    def closed(run, fields):
+        raise core.LaunchError("no open pull request for this branch")
+    monkeypatch.setattr(publish, "view", closed)
+    br["verify"] = [(None, "many-prs", "2 pull requests are open from this branch")]
+    to_conclude(br)
+    settle(br)
+    answer(br, "Skip")
+    advance(br)
+    text = states.blocked(br["card"])["text"]
+    assert "is not open (closed or merged)" in text and "could not be read" not in text
+
+
+def test_a_run_cut_after_the_skip_still_ends_with_the_pull_request_as_it_is(br, monkeypatch):
+    monkeypatch.setattr(publish, "view", lambda run, fields: ("u", {"isDraft": False}))
+    to_conclude(br)
+    s = state(br)
+    s["last_skipped"] = True  # finish_as_is died after it saved this and cleared the decision
+    steps.save(br["card"], s)
+    advance(br)
+    text = states.blocked(br["card"])["text"]
+    assert state(br)["step"] == "finished" and states.name_of(br["card"]) == "finished-skipped"
+    assert "is ready" in text and "stays a draft" not in text
 
 
 def test_a_read_back_that_cannot_change_stops_at_once(br):

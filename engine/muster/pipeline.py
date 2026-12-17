@@ -138,8 +138,8 @@ def actions(run, state):
 
 def hinted(state):
     """Whether a typed hint at this stop gets a fresh agent: the step has one, and it is not the plan review, whose
-    agents only read."""
-    return state["step"] not in NO_SESSION and state["step"] != "plan-review"
+    agents only read, nor the last step, whose standby agent reads no hint."""
+    return state["step"] not in NO_SESSION and state["step"] not in ("plan-review", "conclude")
 # run state: recorded or dismissed (muster/states.py); the code has one answer, Leave it, issue #385
 ROOT_CHOICES = ("fix", "leave", "roll-back")  # the choices of a Root cause question; the others are a Pipeline question's
 ROOT_OUTCOMES = {"fix": "Fixing it", "leave": "Left as it is", "note": "Fixing it, with your note",
@@ -1561,6 +1561,12 @@ def skipped(state):
     return " and ".join(words + (["the last step"] if state.get("last_skipped") else []))
 
 
+def only_last_skipped(state):
+    """Whether the last step is the only thing skipped: its pull request may be ready, and its plan file is gone."""
+    return bool(state.get("last_skipped")) and not (
+        state.get("plan_skipped") or state["branch_skipped"] or any(t["state"] == "skipped" for t in state["tasks"]))
+
+
 class PublishFailed(core.LaunchError):
     """publishing()'s failure, so the step that stops on it knows its code."""
     code = "publish"
@@ -1723,6 +1729,9 @@ def conclude_step(run, state):
     closes the orchestrator before the run finishes: a closed run gets no more flushes."""
     card = run["card"]
     stopping.check(card)
+    if only_last_skipped(state):  # a crash cut finish_as_is: the pull request may be ready
+        stopping.check(card)
+        return end_as_is(run, state, None)
     if what := skipped(state):
         close_orchestrator(run, state)
         stopping.check(card)
@@ -1739,6 +1748,7 @@ def conclude_step(run, state):
             record(run, state)
             stopping.check(card)
             publish.ready(run)
+            states.worked(card, what)
         except stopping.Cancelled:
             raise
         except core.CommandError as error:  # unknown is never success: the next flush tries again, with the back-off
@@ -1770,7 +1780,6 @@ def conclude_step(run, state):
         if code:
             states.worked(card, back)
             return stop(run, state, "pr-wrong", why)
-        states.worked(card, what)
         states.worked(card, back)
         # The reviewer's verdict, for the repo's merge rule (release.merge_rule): clean means the branch review
         # reported no p1 and no p2 (so no fix round ran) and every lens ran (finish_tasks names lenses past the
@@ -2419,17 +2428,26 @@ def finish_as_is(run, state):
     """Skip at the conclude step: every review ran, so nothing is skipped. The run ends with the pull request as
     GitHub has it, and the words say which that is."""
     why = state["why"]  # answered clears it
+    state["last_skipped"] = True  # the human skipped the last step: Merge and the end read this run as one with skipped work
+    save(run["card"], state)
+    answered(run, state)
+    return end_as_is(run, state, why)
+
+
+def end_as_is(run, state, why):
+    """The end of a run whose last step was skipped, with the pull request as GitHub has it. why is the reason the
+    step did not finish, or None when a crash cut the skip and the reason is gone. Safe to repeat: the next flush
+    runs it again from conclude_step."""
     try:
         _, now = publish.view(run, "isDraft")
         is_now = "is a draft" if now["isDraft"] else "is ready"
-    except (core.CommandError, core.LaunchError, ValueError):
+    except core.LaunchError:  # publish.view: no OPEN pull request is left on the branch
+        is_now = "is not open (closed or merged)"
+    except (core.CommandError, ValueError):
         is_now = "could not be read"
-    state["last_skipped"] = True  # the human skipped the last step: Merge and the end read this run as one with skipped work
-    save(run["card"], state)
-    text = (f"The run ended at its last step, which did not finish ({why}). "
+    text = (f"The run ended at its last step, which did not finish{f' ({why})' if why else ''}. "
             f"The pull request {is_now}: {state['pr'] or 'none was opened.'}")
     close_orchestrator(run, state)  # before the run ends, as in conclude_step: a finished run gets no more flushes
-    answered(run, state)
     return move(run, state, "finished-skipped", {"status": "blocked", "text": text, "patch": {"step": "finished"}},
                 ["set_blocked", "save_step"])
 

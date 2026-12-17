@@ -337,6 +337,17 @@ def test_a_skipped_pipelines_draft_can_be_recommended(world, tmp_path, capsys, m
     assert req["questions"][0]["text"].endswith(f"\n\n{SKIP_LINE}\n\n{summary or req['review']}")
 
 
+def test_a_run_that_skipped_only_its_last_step_does_not_say_draft_or_plan_file(world, tmp_path, capsys, monkeypatch):
+    world.pr["isDraft"] = False
+    monkeypatch.setattr(decisions, "skipped_pipeline", lambda run_card: "the last step")
+    monkeypatch.setattr(decisions, "last_step_only", lambda run_card: True)
+    assert decisions.recommend(rec_args(tmp_path)) == 0
+    text = decisions.load(capsys.readouterr().out.strip())["questions"][0]["text"]
+    assert ("Skipped by the human: the last step, which did not finish. Look at the pull request before you merge: "
+            "it may be a draft or ready.") in text
+    assert "plan file" not in text
+
+
 def test_send_back_is_refused_for_a_skipped_pipeline(world, tmp_path, capsys, monkeypatch):
     skipped(monkeypatch, world)
     assert decisions.recommend(rec_args(tmp_path, "send-back", feedback="Fix it.")) == 1
