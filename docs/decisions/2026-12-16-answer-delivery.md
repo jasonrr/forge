@@ -29,3 +29,5 @@ None. Missing verifiable session/revision is an actionable failure, not authorit
 ## Deviations
 
 - T2 commits d664af19 and 30bf8c57 — deviation: a proposal pin also requires the original session and tool hash because the directory is shared by parallel dialogs. Ambiguous historical pins fail visibly. Unscoped integration coverage remains pending under #335.
+- T1 commit 188069ec — deviation: recheck the bound pane without counting another live pane as a replacement. Full-access pi and omp prompt evidence, Sandboxed session and reset evidence, and integration coverage still block #335.
+- T3 commits 859a17e8, f65e2dce and the status follow-up — deviation: show the latest terminal outcome per scope alongside unresolved outcomes, as the plan specifies. Keep new controls visible and replace a held question's stale status text with its delivery evidence.
