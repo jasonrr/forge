@@ -1411,6 +1411,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Absence of an expectation token is different from an explicit expectation of no question → preserve the empty sentinel through forms, argv and the final target check so a newly opened ask gets no stale generic reply.
 - Starting a full suite while a coder still adds regressions can mix imported code and later test files → run the merge-gate suite only after the implementation tree is stable.
 ## relay-chat-wrong-agent (PR #762, 2026-12-17)
+
 ## muster: relay-chat-wrong-agent (PR #762, 2026-12-17)
 
 - A terminal chat takes its session identity from the engine cache, while a relay chat takes its identity from the multiplexer listing → refreshing only multiplexer data leaves an idle terminal stream attached to its old session; share the page engine read with chat streams.
@@ -1419,3 +1420,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A valid JSON card link can reference another live run → validate the referenced record against the actual Git-dir nonce and canonical worktree before trusting the link, including in `muster/events.py` rather than only the explicit tracking command.
 - Checking directory existence before reading its branch races a worktree rename → confirm presence before treating a branch-read refusal as a held-answer failure, and reread when the state transition loses to a simultaneous answer.
 - A native session's launch folder can be a visit to an opted-out checkout → resolve the proven explicit binding first, then check routing opt-in in its owning checkout before any run report.
+
+- A checked Chat id does not pin its worktree through transport → carry the server-resolved track into every Chat action and compare after the latest registry read, including End and Restart.
+- A hook that lacks native proof is not proof that a binding became optional → retain the recorded ownership requirement, and use the existing relay epoch in ephemeral message and permission ids so old taps cannot target a restarted lifetime.
+- A missing legacy launch cwd may mean a deleted nested worktree, not a deleted subfolder → report unknown when the old root cannot be proved; new records store the canonical top before any deletion.
+- Removing a native label restores the terminal's original-folder fallback → explicit Return must bind main with the same process proof, as relay Return does, to release an initial linked worktree.
