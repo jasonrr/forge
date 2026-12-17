@@ -445,10 +445,19 @@ def carries_held(repo, rec, sha, commits=()):
     listed = {sha, *commits}
     known = {c["card"]: c for c in rec["changes"]}
     for card, change in known.items():
-        if states.held(card) and change["sha"] and (
-                change["sha"] in listed or change["state"] in WAITING and contains(repo, sha, change["sha"])):
+        if states.held(card) and enrolled_carrier(repo, sha, listed, change):
             return True
     return any(unenrolled_carriers(repo, rec, sha, listed, known, held_only=True))
+
+
+def enrolled_carrier(repo, sha, listed, change):
+    commit = change["sha"]
+    if not commit or change["state"] not in WAITING:
+        return bool(commit and commit in listed)
+    try:
+        return commit in listed or contains(repo, sha, commit)
+    except (core.CommandError, OSError, ValueError):
+        return True  # a candidate whose ancestry cannot be read still needs its run lock
 
 
 def unenrolled_carriers(repo, rec, sha, listed, known, *, held_only=False):
@@ -456,12 +465,15 @@ def unenrolled_carriers(repo, rec, sha, listed, known, *, held_only=False):
         if (run["repo"].lower() != repo.lower() or (card in known and known[card]["sha"])
                 or held_only and not states.held(card)):
             continue
-        url = pr_of(card, run)
-        pr = decisions.view(url, FIELDS) if url else by_branch(repo, (run.get("launch") or {}).get("branch"))
-        if pr and pr["state"] == "MERGED" and pr.get("baseRefName") == rec["base"]:
-            merged = (pr.get("mergeCommit") or {}).get("oid")
-            if merged and (merged in listed or contains(repo, sha, merged)):
-                yield card
+        try:
+            url = pr_of(card, run)
+            pr = decisions.view(url, FIELDS) if url else by_branch(repo, (run.get("launch") or {}).get("branch"))
+            if pr and pr["state"] == "MERGED" and pr.get("baseRefName") == rec["base"]:
+                merged = (pr.get("mergeCommit") or {}).get("oid")
+                if merged and (merged in listed or contains(repo, sha, merged)):
+                    yield card
+        except (core.CommandError, OSError, ValueError):
+            yield card  # an unreadable candidate can only prevent a release if its run is held or busy
 
 
 def change_held(rec, change):
@@ -970,8 +982,7 @@ def advance(repo, rec, sha, *, branch=None):
     cards = (rec.get("deploy") or {}).get("cards", ())
     known = {c["card"]: c for c in rec["changes"]}
     listed = set(carried)
-    carriers = [card for card, c in known.items() if c["sha"] and (
-        c["sha"] in listed or c["state"] in WAITING and contains(repo, target, c["sha"]))]
+    carriers = [card for card, c in known.items() if enrolled_carrier(repo, target, listed, c)]
     carriers.extend(unenrolled_carriers(repo, rec, target, listed, known))
     tip = sha
     try:
@@ -1128,9 +1139,10 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False, tip=None, 
             or carries_held(repo, rec, tip or sha, [sha, *commits])):
         return
     prior = rec["deploy"]
-    if prior and prior["state"] == "failed" and not prior["rollback"]:
+    if prior and not prior["rollback"] and prior["state"] in ("failed", "left", "recorded", "dismissed"):
         _, newest = cards_of(rec)
-        old = found_failed(newest["card"], aimed(repo, rec)) if newest and not prior.get("request") else None
+        old = (found_failed(newest["card"], aimed(repo, rec))
+               if newest and not prior.get("request") and prior["state"] == "failed" else None)
         rid = prior.get("request") or (old and old["id"])
         if rid:
             no_answer(rid, preserve_answer=True)

@@ -12,6 +12,7 @@ from muster import (
     config,
     core,
     decisions,
+    effects,
     inbox,
     pipeline,
     progress,
@@ -35,6 +36,7 @@ from tests.test_release import (  # noqa: F401 - fixtures
     deploying,
     fallback,
     finished,
+    full_access,
     gh,
     home,
     merged_and_asked,
@@ -516,3 +518,100 @@ def test_unenrolled_carrier_hold_at_branch_update(shipped, monkeypatch):
         release.advance("o/r", release.load("o/r"), "c7")
     assert states.held("t_6")
     assert shipped.branches["production"][-1] != "c7"
+
+
+@pytest.mark.parametrize("fallback_record", [False, True])
+def test_old_snapshot_quoted_native_credential(monkeypatch, fallback_record):
+    evidence = "curl --proxy-pass 'review-marker-A review-marker-B' https://example.test"
+    text = evidence if fallback_record else pipeline.root_script(evidence)
+    sent = []
+    monkeypatch.setattr(publish, "open_issue", lambda *a: (sent.append(a[2]), ("https://issue", True))[1])
+    effects.publish_root("t_7", {"fallback": fallback_record, "record": {
+        "repo": "o/r", "text": text, "title": "Evidence", "issue": None, "marker": "probe", "since": "today",
+    }}, 0)
+    assert "review-marker-B" not in sent[0], sent[0]
+
+
+@pytest.mark.parametrize("held_during_read", [False, True])
+@pytest.mark.parametrize("whole_pass", [False, True])
+def test_unreadable_unenrolled_candidate_only_blocks_when_held(shipped, monkeypatch, held_during_read, whole_pass):
+    if whole_pass:
+        rid = merged_and_asked(shipped, "t_7", 7)
+        answer(rid, release.NOW)
+    else:
+        shipped.merge(7, "Change 7")
+    finished(shipped, "t_1", 91)
+    rec = release.load("o/r")
+    assert not states.held("t_1")
+    assert not any(change["card"] == "t_1" for change in rec["changes"])
+    rec.update(branch="production", base="main")
+    real = core.run
+
+    def command(argv, **kw):
+        if argv[:4] == ["gh", "pr", "view", "https://github.com/o/r/pull/91"]:
+            if held_during_read:
+                states.problem("t_1", "differs", "mismatch confirmed during an unreadable pull request")
+            raise core.CommandError("unrelated pull request unavailable")
+        return real(argv, **kw)
+
+    monkeypatch.setattr(core, "run", command)
+    if whole_pass:
+        release.releases()
+        assert shipped.branches["production"][-1] == ("c0" if held_during_read else "c7")
+    elif held_during_read:
+        with pytest.raises(release.Held):
+            release.advance("o/r", rec, "c7")
+        assert shipped.branches["production"] == ["c0"]
+    else:
+        release.advance("o/r", rec, "c7")
+        assert shipped.branches["production"][-1] == "c7"
+
+
+def test_stateless_dismiss_crash_then_supersede(deploying, not_live, monkeypatch):
+    req = fallback(deploying, not_live)
+    rid = req["id"]
+    full_access(deploying, req["run_card"], 7)
+    assert states.stored(req["run_card"]) is None
+    answer(rid, "Dismiss it")
+    real = effects.EFFECTS["end_request"]
+
+    def crash(*a):
+        raise KeyboardInterrupt
+
+    monkeypatch.setitem(effects.EFFECTS, "end_request", (real[0], crash))
+    with pytest.raises(KeyboardInterrupt):
+        release.settle_failed("o/r", release.load("o/r"))
+    assert deploy()["state"] == "dismissed"
+    monkeypatch.setitem(effects.EFFECTS, "end_request", real)
+    finished(deploying, "t_9", 9, "Change 9")
+    deploying.merge(9, "Change 9")
+    release.releases()
+    assert deploy()["sha"] == "c9"
+    release.rollbacks()
+    assert decisions.load(rid)["outcome"] == "Dismissed"
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_unreadable_enrolled_ancestry_only_blocks_when_held(shipped, monkeypatch, held):
+    finished(shipped, "t_1", 91)
+    shipped.merge(7, "Change 7")
+    rec = release.load("o/r")
+    rec.update(branch="production", base="main")
+    rec["changes"] = [{"card": "t_1", "sha": "c91", "state": "merged"}]
+    if held:
+        states.problem("t_1", "differs", "mismatch before unreadable ancestry")
+    real = core.run
+
+    def command(argv, **kw):
+        if argv[:3] == ["gh", "api", "repos/o/r/compare/c7...c91"]:
+            raise core.CommandError("unrelated ancestry unavailable")
+        return real(argv, **kw)
+
+    monkeypatch.setattr(core, "run", command)
+    if held:
+        with pytest.raises(release.Held):
+            release.advance("o/r", rec, "c7")
+        assert shipped.branches["production"] == ["c0"]
+    else:
+        release.advance("o/r", rec, "c7")
+        assert shipped.branches["production"][-1] == "c7"
