@@ -242,7 +242,7 @@ Retry does one of three things:
 - Give it one more fix round, with a fresh agent (a task or plan that used its fix rounds).
 - Do this step again with the work that is already there. No new agent starts. This is the Retry after a stop that came when the work was done: a failed publish, the last step, a conflict run's push.
 
-Typed text is a retry with that text as a note, and at a step that has an agent it always gets a fresh one. The note is in every later brief of that task until the task ends or is skipped, and its reviewer is told that the note holds where it and the task differ.
+Typed text is a retry with that text as a note, and at a step that has an agent it always gets a fresh one (not at the plan review, whose agents only read). The note is in every later brief of that task until the task ends or is skipped, and its reviewer is told that the note holds where it and the task differ.
 
 Skip does one of five things:
 
