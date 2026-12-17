@@ -913,7 +913,6 @@ def asking_revision_run(ship, tmp_path, monkeypatch):
     return ship
 
 
-@walks("asking", "finished")
 @pytest.mark.parametrize("merged", [False, True])
 def test_ended_pull_request_clears_a_blocked_revision(asking_revision_run, merged):
     from tests.test_github_walk import hand_merge, later
@@ -931,6 +930,57 @@ def test_ended_pull_request_clears_a_blocked_revision(asking_revision_run, merge
     adhoc.deliver(run(p), {"event": "ended"})  # replay has no second question or move
     runs.flush()
     assert state_of(p["card"]) == ("merged" if merged else "finished")
+
+
+def test_old_ended_event_after_reopening_preserves_revision(asking_revision_run):
+    from muster import progress
+    from tests.test_github_walk import later
+
+    p = asking_revision_run
+    card = p["card"]
+    wait = decisions.wait(card)
+    questions = adhoc.blocked_questions(card, *decisions.PENDING)
+    revision = progress.activity(card) / "revision"
+    assert revision.exists() and questions
+    p["gh"].prs[PR].update(state="CLOSED", closedAt=later())
+    runs.enqueue(card, "ended", "the pull request was merged or closed")
+    p["gh"].prs[PR].update(state="OPEN", closedAt=None)
+    runs.drain(card)
+    assert state_of(card) == "asking"
+    assert decisions.wait(card) == wait
+    assert revision.exists()
+    assert adhoc.blocked_questions(card, *decisions.PENDING) == questions
+
+
+@pytest.mark.parametrize("newer", ["wait", "revision"])
+def test_old_ended_event_preserves_newer_work(asking_revision_run, newer):
+    import os
+
+    from muster import progress
+
+    p = asking_revision_run
+    card = p["card"]
+    closed = int(time.time()) + 60
+    p["gh"].prs[PR].update(state="CLOSED", closedAt=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(closed)))
+    wait = decisions.wait(card)
+    wait["created_at"] = closed + (10 if newer == "wait" else -10)
+    decisions.save(wait)
+    revision = progress.activity(card) / "revision"
+    stamp = closed + (10 if newer == "revision" else -10)
+    os.utime(revision, (stamp, stamp))
+    questions = adhoc.blocked_questions(card, *decisions.PENDING)
+    runs.enqueue(card, "ended", "the pull request was merged or closed")
+    runs.drain(card)
+    assert state_of(card) == "asking"
+    assert decisions.wait(card) == wait
+    assert revision.exists()
+    assert adhoc.blocked_questions(card, *decisions.PENDING) == questions
+
+
+@walks("asking", "finished")
+def test_asking_revision_to_finished_on_closed_pull_request(ship, tmp_path, monkeypatch):
+    blocked_revision(ship, tmp_path, monkeypatch)
+    test_ended_pull_request_clears_a_blocked_revision(ship, False)
 
 
 def test_recommend_while_revising_is_refused(revising_run, tmp_path):

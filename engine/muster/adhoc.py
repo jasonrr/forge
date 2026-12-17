@@ -206,10 +206,17 @@ def deliver(run, entry):
     """One saved event's moves. Nothing reads what it returns. Safe to repeat: every move reads state first."""
     card, event, directory = run["card"], entry["event"], runs.run_dir(run["card"])
     if event == "ended":  # before the gone check: a gone run's wait closes too
-        events.moved(card, ("asking", "revising"), "finished", {"event": event},
-                     ["close_wait", "end_revision"])
-        if states.standing(card) == "ended":  # the human is asked anew about a reopened pull request's stopped revision
-            (directory / "idle.json").unlink(missing_ok=True)
+        if not states.stored(card):
+            return None
+        with decisions.run_lock(card, 10):
+            closed = ended(run)
+            wait = decisions.wait(card)
+            if closed is None or (wait and wait["created_at"] > closed) or progress.mtimes(card).get("revision", 0) > closed:
+                return None
+            events.moved(card, ("asking", "revising"), "finished", {"event": event},
+                         ["close_wait", "end_revision"])
+            if states.standing(card) == "ended":
+                (directory / "idle.json").unlink(missing_ok=True)
         return None
     standing = states.standing(card)
     if standing in (None, "gone"):  # a run with no stored state is not served
