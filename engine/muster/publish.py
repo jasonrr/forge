@@ -8,6 +8,7 @@ reads only the clone's own config. Every step reads state first, so a replayed f
 import json
 import os
 import re
+import tempfile
 import time
 import urllib.parse
 from pathlib import Path
@@ -194,11 +195,108 @@ def publish(run, message=None, draft=False, pr_body=None):
     git = git_of(run)
     if core.run([*git, "diff", "--cached", "--name-only"], env=repo_only_env()).strip():
         core.run([*git, *author(run), "commit", "-q", "--no-verify", "-m", message or run["title"]], env=repo_only_env())
+    _push(run, draft, pr_body)
+
+
+def _tree_entries(git, env, rev, paths):
+    rows = core.run([*git, "ls-tree", rev, "--", *paths], env=env).splitlines()
+    return {path: info.split() for row in rows for info, path in [row.split("\t", 1)]}
+
+
+def _plan_commit(git, env, marker, copies):
+    candidates = core.run([*git, "log", "--format=%H", "--fixed-strings", f"--grep={marker}", "HEAD"], env=env)
+    if not candidates:
+        return None, None, []
+    expected = {path: core.run([*git, "hash-object", "--no-filters", str(copy)], env=env).strip()
+                for path, copy in copies.items()}
+    for commit in candidates.splitlines():
+        body = core.run([*git, "show", "-s", "--format=%b", commit], env=env)
+        if marker not in body.splitlines():
+            continue
+        parents = core.run([*git, "rev-list", "--parents", "-n", "1", commit], env=env).split()
+        if len(parents) != 2:
+            continue
+        parent = parents[1]
+        entries = _tree_entries(git, env, commit, copies)
+        changed = core.run([*git, "diff-tree", "--no-commit-id", "--name-only", "--no-renames",
+                            "--ignore-submodules=none", "-r", parent, commit], env=env).splitlines()
+        if changed and set(changed) <= entries.keys() and all(
+                mode in ("100644", "100755") and kind == "blob" and oid == expected[path]
+                for path, (mode, kind, oid) in entries.items()):
+            return commit, parent, list(entries)
+    return None, None, []
+
+
+def _ignored_in_index(git, env, path):
+    try:
+        core.run([*git, "check-ignore", "--quiet", "--", path], env=env)
+    except core.CommandError as error:
+        if not str(error).partition("\n")[0].endswith(": exit 1"):
+            raise
+        return False
+    return True
+
+
+def _sync_plan_index(git, env, commit, parent, paths):
+    """Advance baseline index entries for the documents, keeping intentional staging and later edits."""
+    before = _tree_entries(git, env, parent, paths)
+    initial = _tree_entries(git, env, commit, paths)
+    current = _tree_entries(git, env, "HEAD", paths)
+    sync = {}
+    for path in paths:
+        entry = before.get(path)
+        if initial[path] == entry or initial[path] != current.get(path):
+            continue
+        baseline = f"{entry[0]} {entry[2]} 0\t{path}\n" if entry else ""
+        staged_entry = core.run([*git, "ls-files", "--stage", "--", path], env=env)
+        if staged_entry == baseline:
+            sync[path] = initial[path]
+    if not sync:
+        return
+    # Git compares and takes the index lock during the two-tree merge. A concurrent staged change can refuse
+    # the merge rather than being discarded by a path reset.
+    with tempfile.TemporaryDirectory() as folder:
+        alt = {**env, "GIT_INDEX_FILE": str(Path(folder) / "index")}
+        core.run([*git, "read-tree", parent], env=alt)
+        for path, (mode, _, oid) in sync.items():
+            core.run([*git, "update-index", "--add", "--cacheinfo", f"{mode},{oid},{path}"], env=alt)
+        desired = core.run([*git, "write-tree"], env=alt).strip()
+        core.run([*git, "read-tree", "-i", "-m", parent, desired], env=env)
+
+
+def plan_snapshot(run, copies, message, pr_body):
+    """Commit the launch copies through a disposable Git index, then publish or replay the branch."""
+    git, env = git_of(run), repo_only_env()
+    env.pop("GIT_INDEX_FILE", None)
+    marker = f"Muster-Plan: {run['card']}"
+    commit, parent, included = _plan_commit(git, env, marker, copies)
+    if not commit:
+        parent = head(run)
+        with tempfile.TemporaryDirectory() as folder:
+            alt = {**env, "GIT_INDEX_FILE": str(Path(folder) / "index")}
+            core.run([*git, "read-tree", parent], env=alt)
+            old = _tree_entries(git, env, parent, copies)
+            included = [path for path in copies if path in old or not _ignored_in_index(git, env, path)]
+            for path in included:
+                oid = core.run([*git, "hash-object", "-w", "--no-filters", str(copies[path])], env=alt).strip()
+                mode = "100755" if old.get(path, [""])[0] == "100755" else "100644"
+                core.run([*git, "update-index", "--add", "--cacheinfo", f"{mode},{oid},{path}"], env=alt)
+            if included and core.run([*git, "diff", "--cached", "--name-only"], env=alt).strip():
+                core.run([*git, *author(run), "commit", "-q", "--no-verify", "-m", message, "-m", marker], env=alt)
+                commit = head(run)
+    if commit:
+        _sync_plan_index(git, env, commit, parent, included)
+    if commit or ahead(run):
+        _push(run, True, pr_body)
+    return (commit or parent) if run["plan"] in included else None
+
+
+def _push(run, draft, pr_body):
     if not lands.owns_pull_request(run):
         return
     if not ahead(run):
         raise NothingToPublish(f"the {run['role']} changed nothing: there is nothing to publish")
-    core.run([*git, *HELPER, "push", "origin", f"HEAD:refs/heads/{run['branch']}"], env=bot_env())
+    core.run([*git_of(run), *HELPER, "push", "origin", f"HEAD:refs/heads/{run['branch']}"], env=bot_env())
     try:
         if not open_prs(run):
             core.run(["gh", "pr", "create", "-R", run["repo"], "--head", run["branch"], "--base", run["base"],

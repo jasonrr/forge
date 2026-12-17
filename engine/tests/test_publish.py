@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -478,3 +479,250 @@ def test_a_run_tied_to_an_issue_closes_it(git):
     publish.set_body(tied, "new")
     [edit] = argvs(git, "edit")
     assert edit["argv"][edit["argv"].index("--body") + 1].endswith("Closes #12")
+
+
+@pytest.fixture
+def plan_repo(tmp_path, monkeypatch):
+    from muster import pipeline
+
+    clone, remote, tree = (tmp_path / name for name in ("clone", "remote", "tree"))
+
+    def git(*args, cwd=tree):
+        return subprocess.check_output(["git", "-C", str(cwd), *args], text=True).strip()
+
+    clone.mkdir()
+    remote.mkdir()
+    git("init", "--bare", "-q", cwd=remote)
+    git("init", "-q", "-b", "main", cwd=clone)
+    git("config", "user.name", "Plan Test", cwd=clone)
+    git("config", "user.email", "plan@example.test", cwd=clone)
+    git("commit", "-qm", "Base", "--allow-empty", cwd=clone)
+    git("remote", "add", "origin", str(remote), cwd=clone)
+    git("push", "-q", "origin", "main", cwd=clone)
+    git("worktree", "add", "-qb", RUN["branch"], str(tree), cwd=clone)
+    run = {**RUN, "clone": str(clone), "worktree": str(tree),
+           "tree_git_dir": git("rev-parse", "--absolute-git-dir"),
+           "git_pointer": (tree / ".git").read_text(), "plan": "docs/plans/p.md", "design": "docs/decisions/d.md"}
+    directory = runs.run_dir(run["card"])
+    directory.mkdir(parents=True)
+    for key in ("plan", "design"):
+        (directory / f"{key}.md").write_text(f"Launch {key}\n")
+        path = tree / run[key]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"Live {key}\n")
+    monkeypatch.setattr(publish, "open_prs", lambda run: [{"state": "OPEN", "url": "https://example.test/pr"}])
+    monkeypatch.setattr(publish, "set_body", lambda *args: None)
+    monkeypatch.setattr(pipeline, "save", lambda *args: None)
+    return run, tree, git, {"tasks": []}
+
+
+@pytest.mark.parametrize("replacement", ["regular", "invalid", "symlink"])
+def test_initial_plan_survives_process_death_at_push(plan_repo, replacement):
+    from muster import pipeline
+
+    run, tree, git, state = plan_repo
+    plan, design = (tree / run[key] for key in ("plan", "design"))
+    if replacement == "invalid":
+        plan.write_bytes(b"\xff\xfe\r\n")
+    if replacement == "symlink":
+        outside = tree.parent / "outside"
+        outside.write_bytes(b"outside\r\n")
+        design.unlink()
+        design.symlink_to(outside)
+    live = plan.read_bytes(), design.read_bytes()
+    (tree / "other").write_text("unrelated staged work")
+    git("add", "other")
+    child = """
+import json
+import os
+import sys
+from pathlib import Path
+from muster import core, pipeline, publish, runs
+
+run, state = json.loads(sys.argv[1])
+runs.run_dir = lambda card: Path(sys.argv[2])
+publish.refuse_merged = lambda run: None
+real = core.run
+
+def crash_at_push(argv, **kwargs):
+    if argv[0] == "git" and "push" in argv:
+        os._exit(71)
+    return real(argv, **kwargs)
+
+core.run = crash_at_push
+pipeline.commit_plan(run, state)
+"""
+    process = subprocess.run([sys.executable, "-c", child, json.dumps([run, state]), str(runs.run_dir(run["card"]))],
+                             timeout=30, capture_output=True, text=True)
+    assert process.returncode == 71, process.stderr
+    assert (plan.read_bytes(), design.read_bytes()) == live
+    assert design.is_symlink() == (replacement == "symlink")
+    initial = git("rev-parse", "HEAD")
+    assert f"Muster-Plan: {run['card']}" in git("show", "-s", "--format=%b")
+    assert sorted(git("diff", "--cached", "--name-only").splitlines()) == ["other"]
+    for key in ("plan", "design"):
+        assert git("show", f"HEAD:{run[key]}") == f"Launch {key}"
+    pipeline.commit_plan(run, state)
+    assert git("rev-parse", "HEAD") == initial
+    assert initial in state["plan_link"]
+
+
+def test_initial_plan_preserves_staged_document_bytes_on_publish_and_retry(plan_repo, monkeypatch):
+    from muster import pipeline
+
+    run, tree, git, state = plan_repo
+    plan = tree / run["plan"]
+    plan.write_text("staged plan")
+    git("add", run["plan"])
+    plan.write_bytes(b"unstaged\r\nplan")
+    real = core.run
+
+    def refused(argv, **kwargs):
+        if argv[0] == "git" and "push" in argv:
+            raise core.CommandError("git push: exit 1")
+        return real(argv, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "run", refused)
+        with pytest.raises(core.CommandError):
+            pipeline.commit_plan(run, state)
+    initial = git("rev-parse", "HEAD")
+    assert git("show", f"HEAD:{run['plan']}") == "Launch plan"
+    assert git("show", f":{run['plan']}") == "staged plan"
+    assert plan.read_bytes() == b"unstaged\r\nplan"
+    pipeline.commit_plan(run, state)
+    assert git("rev-parse", "HEAD") == initial
+    assert git("show", f":{run['plan']}") == "staged plan"
+    assert plan.read_bytes() == b"unstaged\r\nplan"
+
+
+def test_initial_plan_only_replays_its_marked_commit_from_history(plan_repo, monkeypatch):
+    from muster import pipeline
+
+    run, tree, git, state = plan_repo
+    plan, design = (tree / run[key] for key in ("plan", "design"))
+    plan.write_text("Launch plan\n")
+    git("add", run["plan"])
+    git("commit", "-qm", "Historical launch text")
+    plan.write_text("New commits changed this document")
+    git("add", run["plan"])
+    git("commit", "-qm", "Unrelated ahead commit")
+    (tree / ".gitignore").write_text(run["design"] + "\n")
+    design.unlink()  # ignored even when the live file is missing
+    real = core.run
+
+    def refused(argv, **kwargs):
+        if argv[0] == "git" and "push" in argv:
+            raise core.CommandError("git push: exit 1")
+        return real(argv, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "run", refused)
+        with pytest.raises(core.CommandError):
+            pipeline.commit_plan(run, state)
+    initial = git("rev-parse", "HEAD")
+    assert git("diff-tree", "--no-commit-id", "--name-only", "-r", initial) == run["plan"]
+    assert git("show", f"{initial}:{run['plan']}") == "Launch plan"
+    assert not design.exists()
+    plan.write_text("Later plan")
+    design.write_text("Later design")
+    git("add", "-f", run["plan"], run["design"])
+    git("commit", "-qm", "Later edits before retry")
+    later = git("rev-parse", "HEAD")
+    pipeline.commit_plan(run, state)
+    assert git("rev-parse", "HEAD") == later
+    assert initial in state["plan_link"]
+    assert plan.read_text() == "Later plan" and design.read_text() == "Later design"
+
+
+def test_no_marked_commit_when_all_launch_documents_are_ignored(plan_repo):
+    from muster import pipeline
+
+    run, tree, git, state = plan_repo
+    (tree / ".gitignore").write_text("docs/\n")
+    initial = git("rev-parse", "HEAD")
+    pipeline.commit_plan(run, state)
+    assert git("rev-parse", "HEAD") == initial
+    assert state["plan_committed"] and state["plan_link"] is None
+
+
+def test_plan_index_sync_preserves_staging_that_races_it(plan_repo, monkeypatch):
+    from muster import pipeline
+
+    run, tree, git, state = plan_repo
+    plan = tree / run["plan"]
+    real = core.run
+
+    def stage_at_sync(argv, **kwargs):
+        if argv[0] == "git" and ("--no-refresh" in argv or ("read-tree" in argv and "-i" in argv)):
+            plan.write_text("concurrent staged version")
+            git("add", run["plan"])
+            plan.write_text("later live version")
+        return real(argv, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "run", stage_at_sync)
+        try:
+            pipeline.commit_plan(run, state)
+        except core.CommandError:
+            pass  # Git can refuse under the lock; the next attempt can carry that staged entry.
+    assert git("show", f":{run['plan']}") == "concurrent staged version"
+    assert plan.read_text() == "later live version"
+    initial = git("rev-parse", "HEAD")
+    pipeline.commit_plan(run, state)
+    assert git("rev-parse", "HEAD") == initial
+    assert git("show", f":{run['plan']}") == "concurrent staged version"
+    assert not git("diff", "--cached", "--name-only", "--", run["design"])
+
+
+def test_the_staged_plan_is_tracked_even_if_newly_ignored(plan_repo):
+    from muster import pipeline
+
+    run, tree, git, state = plan_repo
+    (tree / ".gitignore").write_text(run["plan"] + "\n")
+    git("add", "-f", run["plan"])
+    pipeline.commit_plan(run, state)
+    assert git("show", f"HEAD:{run['plan']}") == "Launch plan"
+    assert git("show", f":{run['plan']}") == "Live plan"
+
+
+def test_plan_snapshot_uses_existing_head_without_an_empty_commit(plan_repo):
+    from muster import pipeline
+
+    run, tree, git, state = plan_repo
+    for key in ("plan", "design"):
+        (tree / run[key]).write_text(f"Launch {key}\n")
+    git("add", run["plan"], run["design"])
+    git("commit", "-qm", "Already contains the launch copies")
+    head = git("rev-parse", "HEAD")
+    pipeline.commit_plan(run, state)
+    assert git("rev-parse", "HEAD") == head
+    assert head in state["plan_link"]
+
+
+@pytest.mark.parametrize("wrong", ["mode", "blob", "path", "gitlink", "empty"])
+def test_a_marked_commit_with_the_wrong_snapshot_is_not_replayed(plan_repo, wrong):
+    from muster import pipeline
+
+    run, tree, git, state = plan_repo
+    plan = tree / run["plan"]
+    if wrong == "mode":
+        plan.unlink()
+        plan.symlink_to("Launch plan\n")
+    else:
+        plan.write_text("Other content\n" if wrong == "blob" else "Launch plan\n")
+    if wrong == "path":
+        (tree / "unrelated").touch()
+        git("add", "unrelated")
+    git("add", run["plan"])
+    if wrong == "gitlink":
+        git("update-index", "--add", "--cacheinfo", f"160000,{git('rev-parse', 'HEAD')},unrelated")
+    if wrong == "empty":
+        git("commit", "-qm", "Ordinary plan commit")
+    git("commit", "--allow-empty", "-qm", "Other commit", "-m", f"Muster-Plan: {run['card']}")
+    previous = git("rev-parse", "HEAD")
+    pipeline.commit_plan(run, state)
+    initial = git("rev-parse", "HEAD")
+    assert initial != previous and initial in state["plan_link"]
+    assert git("show", f"HEAD:{run['plan']}") == "Launch plan"
+    assert git("ls-tree", "HEAD", "--", run["plan"]).startswith("100644 blob ")

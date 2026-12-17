@@ -53,7 +53,8 @@ def env(board, clone, srt, tmp_path, monkeypatch):
     commit holds yet, the plan's commit takes what is staged, a comment posts once per marker, and the origin's copy
     of the design is p["origin"] and of the plan p["origin_plan"] (None: not there)."""
     p = fakes(board, srt, monkeypatch)
-    p.update(clone=clone, design=tmp_path / NAME, origin=None, origin_plan=None, indexed=[], committed=set(), resets=0)
+    p.update(clone=clone, design=clone["path"] / NAME, origin=None, origin_plan=None, indexed=[], committed=set(), resets=0)
+    clone["path"].mkdir(exist_ok=True)
     p["design"].write_text(DESIGN)
     real_run, inner = core.run, sandbox.run
 
@@ -91,7 +92,7 @@ def env(board, clone, srt, tmp_path, monkeypatch):
             return task_commit(run, message, draft, pr_body)
         p["plan_commits"].append(message)
         if run.get("plan"):
-            p["plan_text_at_commit"] = (Path(run["worktree"]) / run["plan"]).read_text()
+            p["plan_text_at_commit"] = (runs.run_dir(run["card"]) / "plan.md").read_text()
         p["calls"].append("publish")
         if p["indexed"]:
             p["commits"].append({"message": message, "draft": draft, "body": pr_body, "files": sorted(p["indexed"])})
@@ -216,8 +217,8 @@ def test_launch_refuses_a_design_with_another_input(given, words, capsys):
     (NAME, "é" * (pipeline.PLAN_MAX // 2 + 1), "over 256 KB"),  # under 256K characters, over 256 KB
 ])
 def test_a_bad_design_is_refused_before_any_card(env, tmp_path, name, text, words):
-    (tmp_path / "d").mkdir()
-    design = tmp_path / "d" / name
+    (env["clone"]["path"] / "d").mkdir()
+    design = env["clone"]["path"] / "d" / name
     design.write_text(text)
     with pytest.raises(core.LaunchError, match=words):
         launch(env, design)
@@ -226,7 +227,7 @@ def test_a_bad_design_is_refused_before_any_card(env, tmp_path, name, text, word
 
 def test_a_missing_design_is_refused_before_any_card(env, tmp_path):
     with pytest.raises(core.LaunchError):
-        launch(env, tmp_path / "gone.md")
+        launch(env, env["clone"]["path"] / "gone.md")
     assert not env["board"]["made"]
 
 
@@ -287,7 +288,7 @@ def plan_with_design(p, tmp_path, header="d.md", name="plan.md"):
     decided = Path(p["clone"]["path"]) / "docs" / "decisions"
     decided.mkdir(parents=True, exist_ok=True)
     (decided / "d.md").write_text(DESIGN)
-    plan_md = tmp_path / name
+    plan_md = p["clone"]["path"] / name
     plan_md.write_text(f"**Design:** `docs/decisions/{header}`\n\n" + PLAN)
     return plan_md
 
@@ -433,7 +434,7 @@ def test_a_plan_that_does_not_parse_is_a_failed_round_with_the_parsers_words(dz)
 
 @pytest.mark.parametrize("make, why", [
     (lambda f: (f.with_name("real.md").write_text(PLAN), os.symlink(f.with_name("real.md"), f)),
-     "no plan file was written"),
+     "the plan file cannot be read as a regular file without following links"),
     (lambda f: f.write_text("x" * (pipeline.PLAN_MAX + 1)), "the plan file is over 256 KB"),
 ])
 def test_a_plan_the_reader_refuses_is_a_failed_round(dz, make, why):
@@ -953,3 +954,38 @@ def test_an_early_return_of_the_accept_at_the_limit_leaves_the_recheck_set(dz, m
     settle(dz)
     s = state(dz)
     assert s["step"] == "plan-review" and s["plan_recheck"] and len(s["sessions"]) == 1
+
+
+@pytest.mark.parametrize("reviewed", [False, True])
+def test_planner_refuses_a_plan_under_a_linked_parent(dz, tmp_path, reviewed):
+    target = plan_file(dz)
+    if reviewed:
+        planned(dz)
+    else:
+        write_plan(dz)
+    outside = target.parent.parent / "outside-plan"
+    target.parent.rename(outside)
+    target.parent.symlink_to(outside, target_is_directory=True)
+    if reviewed:
+        findings_of(dz, 0, "p1")
+        findings_of(dz, 1)
+    next_round = state(dz)["plan_rounds"] + 1
+    settle(dz)
+    assert state(dz)["step"] == "plan" and state(dz)["plan_rounds"] == next_round
+    assert not (runs.run_dir(dz["card"]) / "scratch" / pipeline.REVIEWED).exists()
+
+
+@pytest.mark.parametrize("link", ["symbolic", "hard"])
+def test_recheck_backup_never_writes_through_a_scratch_link(dz, tmp_path, link):
+    planned(dz)
+    outside = tmp_path / "outside-review"
+    outside.write_bytes(b"keep me")
+    backup = runs.run_dir(dz["card"]) / "scratch" / pipeline.REVIEWED
+    if link == "symbolic":
+        backup.symlink_to(outside)
+    else:
+        os.link(outside, backup)
+    reviewed(dz, ("p1",), ())
+    assert outside.read_bytes() == b"keep me"
+    assert backup.samefile(outside)
+    assert state(dz)["step"] == "plan" and not state(dz)["plan_recheck"]

@@ -817,7 +817,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         raise core.LaunchError("--brief needs --role coder or --role debugger: muster starts no run without a role")
     from . import intake, pipeline  # lazy: pipeline imports adhoc at the top of the module
 
-    clone = Path(clone).expanduser().resolve()
+    source_clone = Path(clone).expanduser().absolute()
+    clone = source_clone.resolve()
     start = "plan" if plan else "design" if design else "bug" if bug is not None else role
     if issue is not None and start not in ("plan", "design", "bug", "coder"):
         raise core.LaunchError("--issue goes with --design, --plan, --bug or --role coder: "
@@ -855,14 +856,14 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         plan_name = Path(plan).name
         if not DESIGN_NAME.fullmatch(plan_name):
             raise core.LaunchError("the plan's file name must be plain and end in .md")
-        plan_text = (clone / Path(plan).expanduser()).read_text()
+        plan_text = pipeline.document_text(source_clone / Path(plan).expanduser(), "plan", source_clone)
         tasks = pipeline.parse(plan_text)  # a refused plan creates nothing
         named = pipeline.design_of(plan_text)
-        if named and (clone / "docs" / "decisions" / named).is_file():
-            design_name, design_text = read_design(clone, f"docs/decisions/{named}")
+        if named:
+            design_name, design_text = read_design(source_clone, f"docs/decisions/{named}", optional=True)
         role, verify, model = "coder", tasks[0]["verify"], tasks[0]["model"]
     elif design:
-        design_name, design_text = read_design(clone, design)
+        design_name, design_text = read_design(source_clone, design)
         tasks, role, verify, model = [], "coder", "true", pipeline.PLANNER_MODEL  # verify: unused until the plan names one
     elif bug is not None:
         if not bug.strip():
@@ -1093,21 +1094,18 @@ def branch_holder(repo, branch):
     return None
 
 
-def read_design(clone, design):
+def read_design(clone, design, optional=False):
     """(file name, text) of a design file, or LaunchError: checked before the run's id."""
     from . import pipeline  # lazy: pipeline imports adhoc at the top of the module
 
     source = clone / Path(design).expanduser()
     if not DESIGN_NAME.fullmatch(source.name):
         raise core.LaunchError("the design's file name must be plain and end in .md")
-    try:
-        text = source.read_text()
-    except (OSError, UnicodeDecodeError) as error:
-        raise core.LaunchError(f"the design {design} cannot be read: {error}") from None
+    text = pipeline.document_text(source, "design", clone, optional=optional)
+    if text is None:
+        return None, None
     if not text.strip():
         raise core.LaunchError(f"the design {design} is empty")
-    if len(text.encode()) > pipeline.PLAN_MAX:
-        raise core.LaunchError(f"the design {design} is over 256 KB")
     return source.name, text
 
 
@@ -1122,13 +1120,11 @@ def read_bug(path):
     from . import pipeline  # lazy: pipeline imports adhoc at the top of the module
 
     try:
-        text = Path(path).expanduser().read_text()
-    except (OSError, UnicodeDecodeError) as error:
+        text = pipeline.document_text(Path(path).expanduser(), "bug report")
+    except core.LaunchError as error:
         raise core.LaunchError(f"the bug report {path} cannot be read: {error}") from None
     if not text.strip():
         raise core.LaunchError("the bug report is empty")
-    if len(text.encode()) > pipeline.PLAN_MAX:
-        raise core.LaunchError(f"the bug report {path} is over 256 KB")
     return text
 
 

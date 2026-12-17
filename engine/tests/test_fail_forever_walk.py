@@ -270,7 +270,8 @@ def orphan(board, clone, srt, tmp_path, monkeypatch):
     from tests.test_pipeline_loop import PLAN, fakes
 
     p = fakes(board, srt, monkeypatch)
-    plan = tmp_path / "plan.md"
+    clone["path"].mkdir(exist_ok=True)
+    plan = clone["path"] / "plan.md"
     plan.write_text(PLAN)
     real = core.save_json
 

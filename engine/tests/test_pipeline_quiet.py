@@ -99,7 +99,8 @@ def test_codex_has_the_same_threshold(board, clone, srt, tmp_path, monkeypatch):
     board["world"].kind = "codex"
     monkeypatch.setitem(config.settings, "model_names", [f"codex:{model}=gpt-test" for model in ("haiku", "sonnet", "opus")])
     pipe = fakes(board, srt, monkeypatch)
-    plan = tmp_path / "plan.md"
+    clone["path"].mkdir(exist_ok=True)
+    plan = clone["path"] / "plan.md"
     plan.write_text(PLAN)
     pipe["card"] = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan), agent="codex")["card"]
     agents(pipe, "working")

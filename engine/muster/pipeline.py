@@ -11,7 +11,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import stat
 import sys
 import time
@@ -303,22 +302,65 @@ def lenses(text):
     return found or [list(lens) for lens in DEFAULT_LENSES]
 
 
-def _read_file(path, cap, what):
-    """(bytes, None, None), or (None, code, why) for anything but a regular file of at most cap bytes: code is
-    "missing" (no regular file) or "big" (over the cap), and why is words for a person. Never reads through a symlink."""
+@contextlib.contextmanager
+def _open_document(path, flags, root=None):
+    """Open a document beneath a trusted root without following replacements of its parents."""
+    path = Path(path)
+    with contextlib.ExitStack() as stack:
+        parent = None
+        if root is not None:
+            anchor = Path(root)
+            resolved = anchor.resolve()
+            relative = path.relative_to(anchor if path.is_relative_to(anchor) else resolved)
+            if not relative.parts or ".." in relative.parts:
+                raise ValueError("document leaves its root")
+            dirs = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK
+            parent = os.open(resolved, dirs)
+            stack.callback(os.close, parent)
+            for part in relative.parts[:-1]:
+                parent = os.open(part, dirs, dir_fd=parent)
+                stack.callback(os.close, parent)
+            path = relative.name
+        fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o666, dir_fd=parent)
+        stack.callback(os.close, fd)
+        yield fd
+
+
+def _read_file(path, cap, what, root=None):
+    """Read a bounded, regular file. A rooted read distinguishes a missing file from an unsafe path."""
+    missing = f"no {what} file was written"
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)  # a FIFO must not block the flush
-    except OSError:
-        return None, "missing", f"no {what} file was written"
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            return None, "missing", f"no {what} file was written"
-        if info.st_size > cap:
+        with _open_document(path, os.O_RDONLY, root) as fd:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                return None, "unsafe" if root is not None else "missing", missing
+            if info.st_size <= cap:
+                with os.fdopen(fd, "rb", closefd=False) as stream:
+                    raw = stream.read(cap + 1)
+                if len(raw) <= cap:
+                    return raw, None, None
             return None, "big", f"the {what} file is over {cap // 1024} KB"
-        return os.read(fd, cap), None, None
-    finally:
-        os.close(fd)
+    except FileNotFoundError:
+        return None, "missing", missing
+    except ValueError:
+        return None, "unsafe", f"the {what} file leaves its folder"
+    except OSError:
+        if root is not None:
+            return None, "unsafe", f"the {what} file cannot be read as a regular file without following links"
+        return None, "missing", missing
+
+
+def document_text(path, what, root=None, optional=False):
+    """Read UTF-8 like read_text, raising a human-facing refusal for an unreadable document."""
+    raw, code, why = _read_file(path, PLAN_MAX, what, root)
+    if code == "missing" and optional:
+        return None
+    if why:
+        raise core.LaunchError(why)
+    try:
+        return raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    except UnicodeDecodeError:
+        raise core.LaunchError(f"the {what} file is not UTF-8") from None
 
 
 BLOCKED_LABELS = ("Doing", "Stuck on", "Need", "Tried")
@@ -344,9 +386,9 @@ def blocked_note(contract):
     return "\n".join(lines)[:1500] or "(no reason given)"
 
 
-def read_plan(path):
+def read_plan(path, root=None):
     """(text, None), or (None, why). Never reads through a symlink."""
-    raw, _, why = _read_file(path, PLAN_MAX, "plan")
+    raw, _, why = _read_file(path, PLAN_MAX, "plan", root)
     if why:
         return None, why
     try:
@@ -928,10 +970,8 @@ def place_design(run, worktree, name):
         target.write_text((runs.run_dir(run["card"]) / "design.md").read_text())
 
 
-def place_docs(run, worktree, fresh=False):
-    """A --plan run's plan and design in the worktree, from muster's own copies in the run folder. fresh: write them
-    again, so the plan commit holds what was launched, not a session's edit (commit_plan puts the edit back afterwards).
-    Never through a link out."""
+def place_docs(run, worktree):
+    """Place a --plan run's launch copies where the first coder reads them."""
     worktree, directory = Path(worktree), runs.run_dir(run["card"])
     for key, copy in (("plan", "plan.md"), ("design", "design.md")):
         if not run.get(key):
@@ -940,36 +980,20 @@ def place_docs(run, worktree, fresh=False):
         if target.is_symlink() or not target.parent.resolve().is_relative_to(worktree.resolve()):
             raise core.LaunchError(f"{run[key]} leaves the worktree")
         target.parent.mkdir(parents=True, exist_ok=True)
-        if fresh or not target.exists():
+        if not target.exists():
             target.write_text((directory / copy).read_text())
 
 
 def commit_plan(run, state):
-    """A --plan run's first commit, `plan: <name>`: the plan and the design its header names and nothing else, as
-    accept_plan makes it for a --design run. Safe to repeat: nothing staged makes no commit, and a commit an earlier try
-    made is still pushed and gets its pull request. A path .gitignore covers stays off the branch, as in forge's build:
-    an ignored plan is not linked. A session's edit to either file is not in that commit: it is written back into the
-    worktree afterwards, so it is part of the task's commit, which its reviewer reads."""
+    """Publish a --plan run's launch copies without writing to the live plan or design."""
     if state.get("plan_committed") or not run.get("plan"):
         return
     publish.guard(run)
     publish.refuse_merged(run)
-    worktree = Path(run["worktree"])
-    edits = {run[key]: (worktree / run[key]).read_text() for key in ("plan", "design")
-             if run.get(key) and (worktree / run[key]).is_file()}
-    place_docs(run, worktree, fresh=True)
-    launched = {path: (worktree / path).read_text() for path in edits}
-    try:
-        publish.stage_paths(run, add=[run[key] for key in ("plan", "design") if run.get(key)])
-        if publish.staged(run) or publish.ahead(run):
-            publish.publish(run, message=f"plan: {Path(run['plan']).stem}"[:72], draft=True,
-                            pr_body=checklist(state["tasks"]))
-    finally:  # also when the push is refused: the edit is in no commit yet
-        for path, text in edits.items():
-            if text != launched[path]:
-                (worktree / path).write_text(text)
-    link = (None if publish.ignored(run, run["plan"])
-            else f"https://github.com/{run['repo']}/blob/{publish.head(run)}/{run['plan']}")
+    directory = runs.run_dir(run["card"])
+    copies = {run[key]: directory / f"{key}.md" for key in ("plan", "design") if run.get(key)}
+    commit = publish.plan_snapshot(run, copies, f"plan: {Path(run['plan']).stem}"[:72], checklist(state["tasks"]))
+    link = f"https://github.com/{run['repo']}/blob/{commit}/{run['plan']}" if commit else None
     state.update(plan_committed=True, plan_link=link, pr=publish.pr_url(run))
     save(run["card"], state)
     if state["pr"]:
@@ -1314,7 +1338,7 @@ def plan_path(run, state):
 
 def checked_plan(run, state):
     """(text, tasks, None), or (None, None, why): the plan file as muster reads it, parsed."""
-    text, why = read_plan(plan_path(run, state))
+    text, why = read_plan(plan_path(run, state), root=run["worktree"])
     if why:
         return None, None, why
     try:
@@ -1375,8 +1399,21 @@ def plan_review_step(run, state):
     at_limit = state.get("plan_rounds", 0) >= state.get("plan_rounds_allowed", MAX_ROUNDS)
     if open_ and not (kind == "recheck" and at_limit and not blocking(open_, "limit")):
         # The next round is a recheck of these findings against this plan, as a task's review after a fix round.
+        text, why = read_plan(plan_path(run, state), root=run["worktree"])
+        if why:
+            return plan_fix(run, state, "> " + why)
+        directory = runs.run_dir(run["card"])
+        try:
+            with _open_document(directory / "scratch" / REVIEWED, os.O_WRONLY | os.O_CREAT, directory) as fd:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise OSError("the backup is not a singly linked regular file")
+                with os.fdopen(fd, "wb", closefd=False) as stream:
+                    stream.write(text.encode("utf-8"))
+                    stream.truncate()
+        except OSError:
+            return plan_fix(run, state, "> the reviewed plan backup cannot be written as a regular file without following links")
         state["plan_recheck"] = numbered(open_)
-        shutil.copyfile(plan_path(run, state), runs.run_dir(run["card"]) / "scratch" / REVIEWED)
         return plan_fix(run, state, state["plan_recheck"])
     if open_:  # a recheck at the round limit with no p1 open: as a task there, the run goes on. A task's open findings
         # are filed; a plan's go to each task's coder and reviewer, who check them against the real code.
@@ -1726,7 +1763,10 @@ def text_at(run, commit, path):
     git, env = publish.git_of(run), publish.repo_only_env()
     if not core.run([*git, "ls-tree", "--name-only", commit, "--", path], env=env).strip():
         return None
-    return core.run([*git, "show", f"{commit}:{path}"], env=env)
+    try:
+        return core.run([*git, "show", f"{commit}:{path}"], env=env)
+    except UnicodeDecodeError:
+        raise core.LaunchError(f"the committed {path} is not UTF-8") from None
 
 
 class Unpushed(core.LaunchError):
@@ -1779,7 +1819,7 @@ def reviewed_only(run, state, head):
             if old is None or text_at(run, head, design) != with_deviations(old, deviations(state)):
                 return False
         return True
-    except core.CommandError:
+    except (core.CommandError, core.LaunchError):
         return False
 
 
@@ -1798,21 +1838,30 @@ def record(run, state):
         raise core.LaunchError("the run has no open pull request")
     with publishing():
         remove = [plan] if plan and publish.added(run, plan) else []
-    target, add = (worktree / design if design else None), []
-    use_design = bool(target and target.is_file() and not target.is_symlink()
-                      and target.resolve().is_relative_to(worktree.resolve()) and not publish.ignored(run, design))
-    # An edit no reviewer saw would be pushed (design) or lost to `git rm -f` (plan). A design already holding the
-    # bullets is a first try that failed to push: that text is allowed.
-    old = committed(run, design) if use_design else None
-    unseen = []
-    if old is not None and target.read_text() not in (old, with_deviations(old, bullets)):
-        unseen.append(design)
-    if remove and (worktree / plan).is_file() and (worktree / plan).read_text() != committed(run, plan):
-        unseen.append(plan)
-    if unseen:
-        raise Unseen(unseen[0])
-    if use_design:
-        target.write_text(with_deviations(old if old is not None else target.read_text(), bullets))  # never through a link out
+    add = []
+    target = worktree / design if design else None
+    design_text = (document_text(target, design, worktree, optional=True)
+                   if target and not publish.ignored(run, design) else None)
+    plan_text = document_text(worktree / plan, plan, worktree, optional=True) if remove else None
+    # A design already holding the bullets is a first try that failed to push.
+    old = committed(run, design) if design_text is not None else None
+    if old is not None and design_text not in (old, with_deviations(old, bullets)):
+        raise Unseen(design)
+    if plan_text is not None and plan_text != committed(run, plan):
+        raise Unseen(plan)
+    if design_text is not None:
+        try:
+            with _open_document(target, os.O_RDWR, worktree) as fd, os.fdopen(fd, "r+b", closefd=False) as stream:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise Unseen(design)
+                if stream.read(PLAN_MAX + 1).decode("utf-8").replace("\r\n", "\n").replace("\r", "\n") != design_text:
+                    raise Unseen(design)
+                stream.seek(0)
+                stream.write(with_deviations(old if old is not None else design_text, bullets).encode("utf-8"))
+                stream.truncate()
+        except (OSError, UnicodeDecodeError):
+            raise Unseen(design) from None
         add = [design]
     else:
         publish.comment(run, "Deviations\n\n" + "\n".join(bullets), "deviations")
