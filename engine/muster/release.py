@@ -1434,7 +1434,8 @@ def failed(repo, rec, what, run=None):
     save(rec)
 
 
-SETTLED = ("left", "fixing", "stuck")  # a failed deploy tasks 7 and 8 finished with: its not-live line is final
+# A failed deploy whose not-live line is final.
+SETTLED = ("left", "fixing", "stuck", "recorded", "dismissed")
 
 
 def words(change):
@@ -1675,7 +1676,7 @@ def roll_back(deploy):
 
 
 def ended(deploy, how):
-    """The human chose: `left` or `fixing`. The deploy's not-live line is final from here. Safe to repeat. A roll back
+    """The human chose to dismiss, record, or fix the cause, or leave the fallback. The deploy's not-live line is final from here. Safe to repeat. A roll back
     already started goes on: its deploy stays `failed`, which task 8 follows. Busy while a release pass runs."""
     with held():
         rec, d = failed_deploy(deploy)

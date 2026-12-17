@@ -72,12 +72,15 @@ def ask_of(req):
     return req.get("ask")
 
 
-def hand_up(req, why, ans):
+def hand_up(req, why, ans, *, reopen=False):
     """The held question is the human's: its handed_up (why the run's orchestrator did not settle it), the lines made
     from it above the question (orchestrator.lines), and the hold lifted, in one write. The request as saved."""
     first, *rest = req["questions"]
     text = orchestrator.lines(why, ans, first["text"], first.get("own_pick"), first.get("again"))
-    return update(req["id"], holder=None, handed_up=why, questions=[{**first, "text": text}, *rest])
+    fields = {"holder": None, "handed_up": why, "questions": [{**first, "text": text}, *rest]}
+    if reopen:
+        return transition(req["id"], ("answered",), "open", **fields, partial={}, answer=None, answered_by=None)[0]
+    return update(req["id"], **fields)
 
 
 def handed_up(req):

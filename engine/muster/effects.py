@@ -193,6 +193,56 @@ def save_step(card, args, n):
         pipeline.save(card, {**state, **args["patch"]})
 
 
+def root_publication(text):
+    """Split only when the rendered evidence would exceed GitHub's issue body or comment limit."""
+    from . import pipeline
+
+    if len(text.encode("utf-8")) <= 64_000:  # leave space for the publication marker
+        yield text
+        return
+    fence = text.rsplit("\n", 1)[-1]
+    heading, script = text[:-len(fence)].rsplit(f"\n{fence}sh\n", 1)
+    lead = heading + ("The script continues in the following comments. Copy the blocks in order. "
+                      "Where a block says it continues a line, join it to the previous block without a newline.\n\n")
+    while len(script) > 8192:  # even four-byte characters and worst-case fences fit with the heading
+        end = script.rfind("\n", 0, 8192) + 1
+        if not end:
+            end = 8192
+        yield lead + pipeline.root_script(script[:end])
+        lead = "Reproduction script continued" + (", continuing the previous line" if script[end - 1] != "\n" else "")
+        lead += ".\n\n"
+        script = script[end:]
+    if script:
+        yield lead + pipeline.root_script(script)
+
+
+@effect("checked")
+def publish_root(card, args, n):
+    from . import publish
+
+    record = args["record"]
+    run = {"repo": record["repo"]}
+    parts = iter(root_publication(record["text"]))
+    text, marker = next(parts), record["marker"]
+    if record["issue"]:
+        url, holds = str(record["issue"]), False
+    else:
+        url, holds = publish.open_issue(run, record["title"], text, marker, record["since"])
+    if not holds:
+        publish.issue_comment(run, url, text, marker)
+    for i, part in enumerate(parts, 2):
+        publish.issue_comment(run, url, part, f"{marker}-part-{i}")
+
+
+@effect("checked")
+def close_root(card, args, n):
+    from . import pipeline, release, runs
+
+    if args.get("deploy_end"):
+        release.ended(*args["deploy_end"])
+    pipeline.close_orchestrator(runs.load(card), pipeline.load(card))
+
+
 @effect("checked")
 def close_sessions(card, args, n):
     """Close the tabs of the step's sessions that are still recorded, then clear them. A role run has one session, its

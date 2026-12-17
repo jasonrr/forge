@@ -55,7 +55,8 @@ BRANCH_STEPS = ("branch-review", "branch-fix", "branch-rereview")
 NO_SESSION = ("deciding-merge", "root-cause", "land")  # steps with no session: advance runs them while the run is active
 # Each choice of a Pipeline or Root cause question -> its option's label. Code reads the choice (choice_of, chosen); a
 # person reads the label made from it.
-LABELS = {"retry": "Retry", "skip": "Skip", "stop": "Stop the pipeline", "fix": "Fix it", "leave": "Leave it",
+LABELS = {"retry": "Retry", "skip": "Skip", "stop": "Stop the pipeline", "fix": "Fix it",
+          "record": "Record it", "dismiss": "Dismiss it",
           "roll-back": "Roll back"}
 OUTCOMES = {"skip": "Skipped", "stop": "Stopped", "retry": "Retrying", "note": "Retrying with your note"}
 STOP_SAYS = "End the run and keep its worktree. Muster checks whether its pull request can return to draft."
@@ -139,11 +140,10 @@ def hinted(state):
     """Whether a typed hint at this stop gets a fresh agent: the step has one, and it is not the plan review, whose
     agents only read, nor the last step, whose standby agent reads no hint."""
     return state["step"] not in NO_SESSION and state["step"] not in ("plan-review", "conclude")
-# run state: recorded or dismissed (muster/states.py); the code has one answer, Leave it, issue #385
-ROOT_CHOICES = ("fix", "leave", "roll-back")  # the choices of a Root cause question; the others are a Pipeline question's
-ROOT_OUTCOMES = {"fix": "Fixing it", "leave": "Left as it is", "note": "Fixing it, with your note",
+ROOT_CHOICES = ("fix", "record", "dismiss", "roll-back")  # the choices of a Root cause question; the others are a Pipeline question's
+ROOT_OUTCOMES = {"fix": "Fixing it", "record": "Recorded", "dismiss": "Dismissed", "note": "Fixing it, with your note",
                  "rollback": "Rolling back", "unrolled": "Not rolled back\nThat release is no longer one that can be "
-                                                         "rolled back. You are asked again: fix it or leave it."}
+                                                         "rolled back. You are asked again: fix it, record it, or dismiss it."}
 DEBUG_OUTPUTS = ("root-cause.md", "repro.sh")
 ROOT_SHOWN = 1500  # characters of the root cause muster keeps and the request shows whole, as decisions.FEEDBACK_MAX
 ROOT_CUT = "\n\n(Cut here: the debugger wrote more, which no one was shown.)"
@@ -2003,7 +2003,7 @@ def ask_root_cause(run, state):
             pick = ("Muster would pick Roll back: it puts back what was live before, and you can still fix the cause "
                     "later." if back else
                     "Muster would pick Fix it: the cause above comes with evidence. Read it first.")
-            decide = "What you need to decide: should muster fix this?"
+            decide = "What you need to decide: should muster fix this, record the evidence in GitHub, or dismiss it?"
             if note:  # only the orchestrator's dialog kept it from answering: said right after the decision
                 decide += "\n\n" + orchestrator.lines(note)
             text = (f"{decide}\n\n{found}\n\n{cause}\n\n"
@@ -2016,7 +2016,9 @@ def ask_root_cause(run, state):
             options += [{"label": LABELS["fix"], "description": "Muster plans a fix from this cause, builds it and opens a "
                                                           "pull request. You approve the cause, not the plan. To add "
                                                           "a note for the fix, type it instead of tapping."},
-                        {"label": LABELS["leave"], "description": "End here. Nothing is built."}]
+                        {"label": LABELS["record"], "description": "Publish the cause and reproduction evidence to a GitHub "
+                                                          "issue and end this run."},
+                        {"label": LABELS["dismiss"], "description": "End this run without publishing the evidence."}]
             released = {"release": {"ask": "not-live", "repo": deploy["repo"], "branch": deploy["branch"],
                                     "sha": deploy["sha"], "changes": []}} if deploy else {}
             args = {"save_as": "request", "request": {
@@ -2044,30 +2046,66 @@ def ask_root_cause(run, state):
 
 
 def root_kind(decision):
-    """A choice typed with its own punctuation is still that choice. Stop, Skip and Stop the pipeline, the words the
-    Pipeline questions end a run with, leave it too: a typed refusal must never be read as a note that builds a fix."""
+    """Read a typed choice, including old Leave it answers and Pipeline stop words."""
     word = decision.strip().lower().rstrip(".!? ")
-    return {"fix it": "fix", "fix": "fix", "leave it": "leave", "leave": "leave", "stop": "leave",
-            "stop the pipeline": "leave", "skip": "leave"}.get(word, "note")
+    return {"fix it": "fix", "fix": "fix", "record it": "record", "record": "record",
+            "dismiss it": "dismiss", "dismiss": "dismiss", "leave it": "dismiss", "leave": "dismiss",
+            "stop": "dismiss", "stop the pipeline": "dismiss", "skip": "dismiss"}.get(word, "note")
 
 
-def leave(run, state):
-    """Nothing is built: the run ends as a debugger run's does (adhoc.report_completion)."""
-    close_orchestrator(run, state)
+def end_root(run, state, word):
+    card = run["card"]
     args, names = adhoc.report_completion()
-    # run state: recorded or dismissed (muster/states.py); the code has one answer, Leave it, issue #385
-    answered(run, state, "dismissed", {**args, "patch": {"step": None}}, ["close_sessions", *names])
+    ending = []
+    if word == "record":
+        directory = runs.run_dir(card)
+        what = "root cause evidence"
+        try:
+            evidence = []
+            for name in DEBUG_OUTPUTS:
+                saved = (directory / name).read_text()
+                if not saved.strip():
+                    raise ValueError(f"{name} is empty")
+                evidence.append(saved)
+        except (OSError, ValueError) as error:
+            states.problem(card, "failing", f"Could not read saved root cause evidence. {adhoc.said(error)}",
+                           what=what)
+            return
+        states.worked(card, what)
+        cause, repro = evidence
+        title = f"Root cause: {adhoc.said(run['title'], 120)}"
+        args["record"] = {
+            "repo": run["repo"], "issue": run.get("issue"), "title": title, "marker": f"root-cause-{card}",
+            "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ISSUE_SKEW)),
+            "text": (f"# {title}\n\n## Root cause\n\n{cause.rstrip()}\n\n## How to see the failure\n\n"
+                     "Run from the repository root. An agent wrote this script; read it before running it.\n\n"
+                     f"{root_script(repro)}"),
+        }
+        ending.append("publish_root")
+    if run.get("deploy") and word != "rollback":
+        args["deploy_end"] = [run["deploy"], "recorded" if word == "record" else "dismissed"]
+    ending.append("close_root")
+    if state["request"]:
+        args["end"] = [[state["request"], ["answered"], "done", {"outcome": ROOT_OUTCOMES[word]}]]
+        ending.append("end_request")
+    answered(run, state, "recorded" if word == "record" else "dismissed",
+             {**args, "patch": {"step": None}}, [*ending, "close_sessions", *names])
+
+
+def root_script(repro):
+    fence = "~" * max(4, 1 + max((len(m) for m in re.findall(r"~+", repro)), default=0))
+    ending = "" if repro.endswith("\n") else "\n"
+    return f"{fence}sh\n{repro}{ending}{fence}"
 
 
 def root_design(heading, cause, repro, note=None, who="the human"):
     """The design a fix is planned from. A fence longer than any run of tildes in the script holds it."""
-    fence = "~" * max(4, 1 + max((len(m) for m in re.findall(r"~+", repro)), default=0))
     return (f"# Root cause: {heading}\n\n"
             f"Status: {who} read this root cause and chose to fix it. A debugger that was shut in wrote it and the "
             "script below. The fix removes the cause, makes the script stop showing the failure, and adds a test that "
             "fails without the fix.\n\n"
             f"## Root cause\n\n{cause.strip()}\n\n## How to see the failure\n\nRun from the repository root:\n\n"
-            f"{fence}sh\n{repro.strip()}\n{fence}\n" + (f"\n## A note from {who}\n\n{note}\n" if note else ""))
+            f"{root_script(repro.strip())}\n" + (f"\n## A note from {who}\n\n{note}\n" if note else ""))
 
 
 def fix_it(run, state):
@@ -2356,7 +2394,7 @@ def page(run, state):
 def wait_detail(run, state):
     """The wait's text for the run's question."""
     if state["step"] == "root-cause":
-        return "The root cause is ready to read: fix it or leave it."
+        return "The root cause is ready to read: fix it, record it, or dismiss it."
     return f"The pipeline stopped at {where(state)}: {reason(run, state['why'])}"
 
 
@@ -2397,6 +2435,16 @@ def answer(run, state, ans=None):
             hand_up(run, state, req, "muster lost track of the question it gave the orchestrator", None)
         page(run, state)
         return False
+    values = list(req["answer"].values()) if isinstance(req.get("answer"), dict) else []
+    if len(values) != 1 or not isinstance(values[0], str):
+        runs.log(f"{card} pipeline: request {req['id']} has an answer of the wrong shape")
+        return False
+    choice = choice_of(run, state, values[0])
+    if (state["step"] == "root-cause" and req.get("answered_by") == "orchestrator"
+            and not orchestrator_root_choice(run, choice)):
+        hand_up(run, state, req, f"it chose {adhoc.said(values[0], 120)}, which this run leaves to you", ans, reopen=True)
+        page(run, state)
+        return False
     if asking.get("request") == req["id"]:
         if req.get("answered_by") == "orchestrator":  # the request says whose answer it is, after a crash too
             log_answer(run, asking, ans or applied(req, asking), applied=True)
@@ -2406,11 +2454,7 @@ def answer(run, state, ans=None):
         state["asking"] = None
         save(card, state)  # the count and the cleared question in one write: a replay never counts an answer twice
         decisions.update(req["id"], holder=None)  # back in open_requests while it is answered, as any request is
-    values = list(req["answer"].values()) if isinstance(req.get("answer"), dict) else []
-    if len(values) != 1 or not isinstance(values[0], str):
-        runs.log(f"{card} pipeline: request {req['id']} has an answer of the wrong shape")
-        return False
-    state.update(decision=values[0], choice=choice_of(run, state, values[0]), by=req.get("answered_by"))
+    state.update(decision=values[0], choice=choice, by=req.get("answered_by"))
     save(card, state)  # from here a crash replays the action, never the question
     act(run, state)
     return False
@@ -2432,6 +2476,11 @@ def choice_of(run, state, value):
         word = value.strip().lower().rstrip(".!? ")
         got = "roll-back" if root and word in ("roll back", "rollback") else root_kind(value) if root else kind(value)
     return "note" if got == "roll-back" and not run.get("deploy") else got
+
+
+def orchestrator_root_choice(run, choice):
+    return orchestrator.may(orchestrator.mode(run), "root-cause", None,
+                            LABELS.get("fix" if choice == "note" else choice))
 
 
 def chosen(state):
@@ -2493,6 +2542,14 @@ def act(run, state):
     stopping.check(run["card"])
     root = state["step"] == "root-cause"
     word = chosen(state)
+    if root and state.get("by") == "orchestrator" and not orchestrator_root_choice(run, word):
+        state.update(decision=None, choice=None, by=None)
+        save(run["card"], state)
+        if state["request"]:
+            return answer(run, state)
+        return
+    if root and word in ("record", "dismiss", "leave"):
+        return end_root(run, state, "dismiss" if word == "leave" else word)
     if word == "roll-back":  # choice_of gives it only to a run that looks into a failed release
         from . import release  # lazy: release imports adhoc
 
@@ -2501,6 +2558,8 @@ def act(run, state):
         word = "rollback" if release.roll_back(run["deploy"]) else "unrolled"
     if not root and word == "stop":
         return halt(run, state, state.get("request"))
+    if word == "rollback":
+        return end_root(run, state, word)
     if state["request"]:
         with contextlib.suppress(FileNotFoundError):
             decisions.transition(state["request"], ("answered",), "done",
@@ -2508,13 +2567,11 @@ def act(run, state):
     if root and run.get("deploy"):  # a failed release (release.investigate): tell the release what was chosen
         from . import release  # lazy: release imports adhoc
 
-        if word == "rollback":
-            return leave(run, state)
         if word == "unrolled":
             return answered(run, state)  # ask_root_cause asks again, with no Roll back
-        release.ended(run["deploy"], "left" if word == "leave" else "fixing")
+        release.ended(run["deploy"], "fixing")
     if root:
-        return leave(run, state) if word == "leave" else fix_it(run, state)
+        return fix_it(run, state)
     {"skip": skip, "stop": halt}.get(word, retry)(run, state)
 
 
@@ -2834,10 +2891,10 @@ def heard(run, state, choices):
     return ("answer", got) if got else ("unusable", f"its answer file cannot be used: {why}")
 
 
-def hand_up(run, state, req, why, ans):
+def hand_up(run, state, req, why, ans, *, reopen=False):
     """The question is the human's: decisions.hand_up saves why, puts the orchestrator's lines above it and lifts the
     hold, in one write. answer() finishes the rest when a crash cuts it here. The caller pages."""
-    decisions.hand_up(req, why, ans)
+    decisions.hand_up(req, why, ans, reopen=reopen)
     log_answer(run, state.get("asking") or {"ask": decisions.ask_of(req)}, ans, applied=False, handed_up=why)
     state["asking"] = None
     save(run["card"], state)
