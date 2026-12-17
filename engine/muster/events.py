@@ -177,8 +177,10 @@ def hook(args):
     held = event == "permission" and not payload.get("agent_id")  # a subagent's dialog shows only after the hook returns
     ended, still = [], False
     try:
-        if event in ("prompt", "stop"):  # the terminal may have ended a dialog a held hook still has open
-            ended = bridge.settle(link["card"], payload, session=session)
+        if event in ("prompt", "stop", "session-end"):  # a pane event can end a held dialog
+            at = payload.get("at")
+            ended = bridge.settle(link["card"], payload, session=session,
+                                  before=at if event == "session-end" and type(at) in (int, float) else None)
             still = any(r.get("run_card") == link["card"] and r.get("session") == session
                         and r.get("kind") in ("question", "permission") for r in decisions.open_requests())
     except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
@@ -341,16 +343,16 @@ def take(card, folder, name):
         clean["prompt"] = payload["prompt"]
     if event == "session-end":
         clean["reason"] = "quit" if payload.get("reason") == "quit" else "clear"
+    session_id = payload.get("session_id")
+    if launcher.valid_session(session_id) and track.session_name(payload) == session_id:
+        clean.update(session_id=session_id, at=int(name[:15]) / 1000)
     if clean["hook_event_name"] == "UserPromptSubmit":
         try:  # the name starts with the milliseconds it was written at (pi_events.ts)
             held = None
             with contextlib.suppress(FileNotFoundError):  # an ad-hoc run has no pipeline state
                 held = pipeline.load(card).get("request")
-            bridge.settle(card, clean, before=int(name[:15]) / 1000, keep=held)
+            bridge.settle(card, clean, before=int(name[:15]) / 1000, keep=held, unbound=True)
         except Exception as error:  # noqa: BLE001 - the prompt is still fed
             log(f"{card}: event {name!r} settle: {error}")
-    session_id = payload.get("session_id")
-    if launcher.valid_session(session_id) and track.session_name(payload) == session_id:
-        clean.update(session_id=session_id, at=int(name[:15]) / 1000)
     adhoc.handle(card, event, io.StringIO(json.dumps(clean)))
     return event, clean.get("reason")

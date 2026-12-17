@@ -338,7 +338,7 @@ def started_at(payload):
 #    it errs by keeping the row until the tool ends.
 # Plus UserPromptSubmit and Stop, which no open dialog lets happen. Do not change these rules again unless a fault is
 # seen twice in real use (#454, #466, #475).
-def settle(run_card, payload, before=None, keep=None, session=None):
+def settle(run_card, payload, before=None, keep=None, session=None, unbound=False):
     """A `prompt` hook's evidence that the pane ended a dialog the bridge still holds: its request is ended here,
     and the waiting hook, seeing it ended, returns without output. An answer waiting on the original hook can still
     lose to the pane. Claude does not SIGTERM the hook when the pane answers an AskUserQuestion
@@ -350,6 +350,7 @@ def settle(run_card, payload, before=None, keep=None, session=None):
       subagent's event is ignored: a request records the subagent's type, not which one asked, so two parallel
       workers asking the same questions are indistinguishable; their requests end by delivery or liveness.
     - Stop: the same, for the session's requests.
+    - SessionEnd: retire dialogs owned by the ended provider session, including a conversation reset.
     - A Full access session's PostToolUse or PostToolUseFailure of a tool: only the same tool and input ends a
       permission request (PostToolUse: done, "Answered in the pane"; PostToolUseFailure: stale, ENDED). Its input is
       the one the PermissionRequest saw, even after another hook rewrote the command (seen live, 2.1.341). Any other
@@ -364,10 +365,19 @@ def settle(run_card, payload, before=None, keep=None, session=None):
     before: when the event happened, for one taken later than that (events.take). A request created after it is left.
     keep: the id of a request this event may not end, whenever it was asked.
     session: only requests that this session asked (a Full access worktree can hold more than one session).
+    unbound: a filed role prompt may also end an engine question with no hook or session.
     """
     session = session or payload.get("session_id")
     event = payload.get("hook_event_name")
-    if event in ("UserPromptSubmit", "Stop"):  # a turn that stopped has no dialog open either
+    if event == "SessionEnd":
+        if not isinstance(session, str) or session in ("", "unknown"):
+            return []
+
+        def verdict(r):
+            if r.get("kind") in ("question", "permission") and not r.get("release"):
+                return "stale", "The original session ended. Nothing was sent."
+            return None
+    elif event in ("UserPromptSubmit", "Stop"):  # a turn that stopped has no dialog open either
         def verdict(r):
             if r.get("kind") in ("question", "permission") and not r.get("subagent") and not r.get("release"):
                 return "stale", "Ended: the builder moved on in the pane. Nothing was sent."
@@ -396,7 +406,8 @@ def settle(run_card, payload, before=None, keep=None, session=None):
         for req in decisions.open_requests():
             waiting = req.get("hook_binding") and req.get("status") == "answered"
             if (req.get("run_card") == run_card and (req.get("status") == "open" or waiting) and req.get("id") != keep
-                    and (req.get("session") == session or session is None and not req.get("hook_binding"))
+                    and (req.get("session") == session and session is not None
+                         or not req.get("hook_binding") and (session is None or unbound and not req.get("session")))
                     and (before is None or req.get("created_at", 0) <= before) and (found := verdict(req))):
                 to = "stale" if waiting else found[0]
                 if decisions.transition(req["id"], (req["status"],), to, outcome=found[1])[1]:

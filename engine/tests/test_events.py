@@ -355,3 +355,26 @@ def test_filed_prompt_binds_the_role_until_a_session_reset(board):
     file(3, "session-end", hook_event_name="SessionEnd", reason="clear")
     assert launcher.first_prompt_session(directory, launch) is None
     assert runs.pending(card) == []
+
+
+def test_filed_prompt_settles_only_its_session_and_unbound_questions(board, monkeypatch):
+    from muster import pipeline
+
+    card = "t_abc123"
+    own = decisions.create("question", card, session="native", hook_binding="own")
+    other = decisions.create("question", card, session="other", hook_binding="other")
+    legacy = decisions.create("question", card)
+    held = decisions.create("question", card)
+    monkeypatch.setattr(pipeline, "load", lambda card: {"request": held["id"]})
+    folder = runs.run_dir(card)
+    name = str(int((time.time() + 1) * 1000)).zfill(15) + "000000-prompt"
+    (folder / name).write_text(json.dumps({"session_id": "native", "hook_event_name": "UserPromptSubmit", "prompt": "continue"}))
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        assert events.take(card, fd, name) == ("prompt", None)
+    finally:
+        os.close(fd)
+    assert decisions.load(own["id"])["status"] == "stale"
+    assert decisions.load(other["id"])["status"] == "open"
+    assert decisions.load(legacy["id"])["status"] == "stale"
+    assert decisions.load(held["id"])["status"] == "open"

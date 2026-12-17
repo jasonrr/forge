@@ -1266,6 +1266,7 @@ def handle(card, event, stream):
         at = payload.get("at") if type(payload.get("at")) in (int, float) else None
         if event == "session-end":
             launcher.session_ended(runs.run_dir(card), payload, at=at)
+            bridge.settle(card, payload, before=at)
         if claude.ignore(event, payload):
             return 0  # /clear ends a session, but the agent keeps working in the same pane
         if claude.asked_by_shell(event, payload) and not core.adapter(core.kind_of(runs.load(card).get("launch"))).DIALOG:

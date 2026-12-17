@@ -429,7 +429,7 @@ def test_native_answer_stays_with_the_original_hook(tmp_path, capsys, monkeypatc
     elif ending == "pane":
         bridge.settle(LINK["card"], used("PostToolUse", ASK["tool_input"]["questions"], session_id="original"))
     elif ending == "session":
-        bridge.settle(LINK["card"], {"hook_event_name": "Stop", "session_id": "original"})
+        bridge.settle(LINK["card"], {"hook_event_name": "SessionEnd", "session_id": "original"})
     elif ending == "dead":
         decisions.update(req["id"], alive=0)
         inbox.sweep()
