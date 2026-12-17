@@ -601,3 +601,26 @@ def test_pipe_drops_stalled_client_and_closes_upstream(tmp_path, monkeypatch):
         upstream.close()
         listener.close()
         path.unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("handler", [relay.Handler, serve.Handler])
+def test_handler_reply_times_out_for_nonreading_client(handler, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(relay, "REQUEST_WAIT", 0.2)
+    answer = {"ok": True, "data": "x" * 1000000}
+    monkeypatch.setattr(serve, "reap", lambda: None)
+    monkeypatch.setattr(serve, "start", lambda request: answer)
+    server = SimpleNamespace(relay=SimpleNamespace(handle=lambda request: answer))
+    connection, client = socket.socketpair()
+    connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1024)
+    thread = threading.Thread(target=handler, args=(connection, None, server), daemon=True)
+    try:
+        thread.start()
+        client.sendall(b'{"op":"start"}\n')
+        thread.join(1)
+        assert not thread.is_alive()
+    finally:
+        client.close()
+        thread.join(2)
+        connection.close()
