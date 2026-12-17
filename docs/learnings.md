@@ -1299,3 +1299,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## detached-head-reads-unavailable (2026-12-16)
 
 - muster: `track.worktree_presence` compared the checked-out branch with the run's branch → a Full access run whose agent ran `git checkout origin/main` (detached `HEAD`) read "Worktree unavailable" with only Archive; a worktree's identity is its Git link and nonce, never its branch, which an agent can change at any time.
+
+## home-harness-model-pickers (PR #730, 2026-12-17)
+
+- A popup inside the Track rail (`overflow:auto`) is cut off at 1280 wide, and no test in `home/` sees it → only the Playwright reachability check found it; a plan that adds a popup anywhere in Home needs that picture check as a task, not as an afterthought.
+- A plan step that names an anchor passage ("from X to Y") in a file an earlier task also edits goes stale → name the passage by its first words only, or let one task own the file.
