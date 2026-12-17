@@ -1670,3 +1670,18 @@ test("Last change includes working agent activity on Home and Track", () => {
   check([{ status: "idle" }], null, "Last change 2h ago");
   check([{ status: "working" }], { at: now / 1000 - 600 }, "Last change 10m ago");
 });
+
+test("loop phase uses explicit evidence beside activity in Home and Track", () => {
+  for (const [step, role, kind, phase, label] of [
+    ["plan-review", "reviewer", "sandboxed", null, "Planning"],
+    ["branch-fix", "reviewer", "sandboxed", null, "Building"],
+    ["branch-rereview", "coder", "sandboxed", null, "Reviewing"],
+    [null, "debugger", "sandboxed", null, "Debugging"],
+    ["plan", "coder", "full-access", "review-branch", "Reviewing"],
+    ["plan", "coder", "full-access", null, null],
+  ]) {
+    const item = { group: "flight", run: { step, role, kind, phase }, agents: [] };
+    assert.equal(trackState(item).phase ?? null, label);
+    assert.equal(rowCard({ key: "flight" }, { item }).phase ?? null, label);
+  }
+});

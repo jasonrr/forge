@@ -715,6 +715,34 @@ def ask_of(payload):
             "nowait": nowait, "tool": None if nowait else tool, "sha": None if nowait else fingerprint(tool, payload.get("tool_input"))}
 
 
+SKILL_PHASES = ("brainstorm", "plan", "build", "review-branch", "debug")
+
+
+def skill_entry(payload):
+    """Return the entered skill, empty for an unrelated skill, or None without entry evidence."""
+    if payload.get("phase_disabled") or payload.get("agent_id"):
+        return None
+    agent, hook = payload.get("agent"), payload.get("hook_event_name")
+    if hook == "SubagentActivity" and agent in ("pi", "omp") and "skill_entry" in payload:
+        skill = payload["skill_entry"]
+        return skill if skill in SKILL_PHASES else "" if skill is None else None
+    tool, prompt = payload.get("tool_input"), payload.get("prompt")
+    if agent == "claude" and hook == "PostToolUse" and payload.get("tool_name") == "Skill" and isinstance(tool, dict):
+        skill = tool.get("skill")
+        if not isinstance(skill, str) or not re.fullmatch(r"[\w-]+(?::[\w-]+)?", skill):
+            return None
+    elif agent in ("claude", "codex") and hook == "UserPromptSubmit" and isinstance(prompt, str):
+        prefix = "/" if agent == "claude" else r"\$"
+        found = re.match(prefix + r"([\w-]+:[\w-]+)(?=\s|$)", prompt)
+        if not found:
+            return None
+        skill = found[1]
+    else:
+        return None
+    namespace, _, name = skill.partition(":")
+    return name if namespace == "forge" and name in SKILL_PHASES else ""
+
+
 def hooked(link, event, payload, closed=False, held=False, bridged=False):
     """Record one hook event of one session of the run; always 0. closed: this event ended the session's held dialog
     (bridge.settle). held: a held dialog of the session is still open after it. bridged: this ask is held as a request
@@ -732,7 +760,10 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
             launcher.session_ended(runs.run_dir(link["card"]), payload, at=at)
         if at < saved["at"]:
             return 0
-        saved["at"] = at
+        skill = skill_entry(payload) if event == "prompt" else None
+        only_skill = skill is not None and payload.get("hook_event_name") == "SubagentActivity"
+        if not only_skill or not saved["at"]:
+            saved["at"] = at
         if "first" in saved and saved["first"] is None:
             saved["first"] = at  # when this life of the session was first seen: chat.session_of orders sessions by it (#741)
         if isinstance(payload.get("session_id"), str) and payload["session_id"] not in ("", "unknown"):
@@ -762,11 +793,20 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
                 saved["started"] = started
             elif changed:
                 saved.pop("started", None)  # never one pid's start time beside another pid
+        if event == "session-end" or moved or replaced:
+            saved.pop("phase", None)
+        if skill is not None and not saved.get("ended"):
+            if skill:
+                saved["phase"] = skill
+            else:
+                saved.pop("phase", None)
         if (moved or replaced) and (saved["ask"] or {}).get("nowait"):
             saved.update(state="working", ask=None)
         ask = saved["ask"]
         post = payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure")
-        if event == "prompt":
+        if only_skill and payload.get("agent") == "omp" and saved["state"] != "asking" and not saved.get("ended"):
+            saved.update(state="working", gone=False, at=at)
+        if event == "prompt" and not only_skill:
             if saved["state"] == "asking" and payload.get("hook_event_name") == "SubagentActivity":
                 pass  # activity cannot answer a question
             elif saved["state"] == "asking" and post and (held or (ask or {}).get("nowait") and not closed):

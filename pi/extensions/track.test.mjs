@@ -656,3 +656,21 @@ test('pi: startup metadata does not make a fresh session uncertain', async () =>
     assert.deepEqual(s.sent.map(([name]) => name), ['Stop', 'SubagentActivity', 'SubagentActivity'])
   } finally { s.restore() }
 })
+
+for (const omp of [false, true]) {
+  test(`${omp ? "omp" : "pi"} recognizes its native invocation and checks Forge resource identity`, async () => {
+    const { handlers, sent, restore } = setup({ omp });
+    const skill = new URL("../../skills/plan/SKILL.md", import.meta.url).pathname;
+    const prompt = (path) => omp
+      ? `[IMPORTANT: User invoked the "plan" skill; follow its instructions. Full skill below.]\n\nbody\n\n---\n\n[Skill directory: ${path.replace(/\/SKILL\.md$/, "")}]\nResolve relative paths in this skill`
+      : `<skill name="plan" location="${path}">\nReferences are relative to the directory.\n\nbody\n</skill>`;
+    try {
+      await handlers.before_agent_start({ prompt: prompt(skill) }, ctx());
+      await handlers.before_agent_start({ prompt: prompt("/other/skills/plan/SKILL.md") }, ctx());
+      await handlers.before_agent_start({ prompt: "mention " + prompt(skill) }, ctx());
+      assert.deepEqual(sent.filter(([event]) => event === "SubagentActivity").map(([, p]) => p.skill_entry), ["plan", null]);
+    } finally {
+      restore();
+    }
+  });
+}

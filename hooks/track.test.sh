@@ -115,6 +115,11 @@ none UserPromptSubmit "{\"cwd\":\"$t/feat-o\"}" "routing off"
 printf '#!/usr/bin/env bash\necho called >> "%s/hc-called"\n' "$t" > "$t/bin/hc"
 HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$t/off\",\"agent\":\"omp\"}" "routing off, main checkout"; [ ! -e "$t/hc-called" ] || bad "routing off: the multiplexer was asked"
 go="$(git -C "$t/feat-o" rev-parse --absolute-git-dir)"; [ ! -e "$go/muster-no-track" ] || bad "routing off: marker in the git folder"
+# An existing run keeps its normal activity hooks even if routing was turned off.
+echo '{"card":"t_1","kind":"full-access"}' > "$go/muster-card.json"
+none SubagentActivity "{\"cwd\":\"$t/feat-o\",\"agent\":\"pi\",\"skill_entry\":\"plan\"}" "skill entry with routing off"
+fire UserPromptSubmit "{\"cwd\":\"$t/feat-o\",\"prompt\":\"/forge:plan\"}"
+sed -n 2p "$log" | jq -e '.phase_disabled == true' >/dev/null || bad "routing off: native phase enabled"
 # the marker stops a second dev-loop.sh run within 10 minutes
 cp -R "$here" "$t/hooks"; printf '#!/usr/bin/env bash\necho x >> "$DLOG"\nexec bash "%s/dev-loop.sh"\n' "$here" > "$t/hooks/dev-loop.sh"
 export DLOG="$t/dl"; : > "$DLOG"

@@ -262,7 +262,7 @@ export function runs(status, backend) {
   const rs = list(status.runs).filter((r) => r && str(r.card) && (str(r.branch) || r.kind === "full-access" && r.worktree_presence === "unavailable")).map((r) => ({
     backend, card: r.card, repo: str(r.repo), clone: str(r.clone), branch: str(r.branch), worktree: str(r.worktree), agent: str(r.agent),
     lockedIn: r.locked_in === true, role: str(r.role),
-    kind: str(r.kind), reply: r.reply === true,
+    kind: str(r.kind), ...(str(r.phase) ? { phase: r.phase } : null), reply: r.reply === true,
     ...(r.reply === true && r.kind === "full-access" ? askOf(r.ask) : null),
     canStop: r.can_stop === true,
     stop: ["requested", "stopping", "failed", "stopped", "merged"].includes(r.stop?.phase) ? { phase: r.stop.phase, error: str(r.stop.error) } : null,
@@ -583,10 +583,19 @@ export const EMPTY = { needs: "Nothing waits on you.", done: "Nothing merged thi
   backlog: (q, label) => `No issue matches${q ? ` "${q}"` : ""}${label ? ` with ${label}` : ""}` };
 // What a track's pane shows. log: [{hash, subject, when}] newest first, or null when it could not be read. tasks: planTasks(), for the current task.
 // step: undefined gives nextStep (a track with a worktree), null none, anything else is drawn as given (rowAction's step).
+const LOOP_PHASE = new Map([
+  ["brainstorm", "Designing"], ["plan", "Planning"], ["plan-review", "Planning"], ["planner", "Planning"],
+  ["build", "Building"], ["coder", "Building"], ["branch-fix", "Building"],
+  ["review-branch", "Reviewing"], ["review", "Reviewing"], ["reviewer", "Reviewing"],
+  ["branch-review", "Reviewing"], ["branch-rereview", "Reviewing"],
+  ["debug", "Debugging"], ["debugger", "Debugging"],
+]);
+const phaseOf = (run) => LOOP_PHASE.get(run?.kind === "full-access" ? run.phase : run?.step ?? run?.role);
+
 export function trackState(t, { now = Date.now(), log = null, step, tasks = null } = {}) {
-  const tone = toneOf(t), p = t.progress ?? { done: 0, total: 0 };
+  const tone = toneOf(t), p = t.progress ?? { done: 0, total: 0 }, phase = phaseOf(t.run);
   return {
-    tone, label: TONE_LABEL[tone], headline: headline(t, tone), text: t.reason, since: sinceOf(t, now),
+    tone, label: TONE_LABEL[tone], ...(phase ? { phase } : null), headline: headline(t, tone), text: t.reason, since: sinceOf(t, now),
     step: step === undefined ? (t.path ? nextStep(t) : null) : step,
     plan: t.plan || p.total ? { done: p.done, total: p.total, current: tasks?.find((x) => !x.done)?.title ?? null } : { empty: EMPTY.plan },
     pr: t.pr ? { number: t.pr.number, state: t.merged ? "Merged" : t.run?.stopPr === "CLOSED" ? "Closed" : t.pr.isDraft || t.run?.stopPr === "OPEN" ? "Draft" : "Open", ahead: t.ahead, checks: t.pr.checks ?? null, review: REVIEW[t.pr.reviewDecision] ?? null } : { empty: EMPTY.pr },
@@ -600,6 +609,8 @@ export function rowCard(lane, row, { now = Date.now() } = {}) {
   const it = row.item;
   if (!it) return null;
   const tone = toneOf(it, lane.key), card = { tone, label: TONE_LABEL[tone], title: row.title, text: it.reason ?? row.meta, facts: [] };
+  const phase = phaseOf(it.run);
+  if (phase) card.phase = phase;
   if (!it.group) return card;
   const c = it.pr?.checks, p = it.progress, since = sinceOf(it, now);
   if (it.repo) card.facts.push({ text: it.repo });

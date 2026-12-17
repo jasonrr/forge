@@ -4,12 +4,30 @@
 // returns one, and nothing throws into the agent.
 // omp's ask tool and approvals are also held for Home's answer: hold() waits on hooks/track.sh, and the answer reaches the
 // agent as a steer message (ask) or ctx.resolveToolApproval (approval). Answered here first, the hold is stopped.
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const TRACK = fileURLToPath(new URL("../../hooks/track.sh", import.meta.url));
 const TIMEOUT_MS = 30_000;
 const ASK_SCHEMA = { type: "object", properties: { question: { type: "string" }, options: { type: "array", items: { type: "string" } } }, required: ["question", "options"] };
+
+function skillEntry(prompt: unknown, omp: boolean): string | null | undefined {
+  if (typeof prompt !== "string") return undefined;
+  const match = omp
+    ? /^\[IMPORTANT: User invoked the "([\w-]+)" skill; follow its instructions\. Full skill below\.\]\n\n[\s\S]*?\n---\n\n\[Skill directory: (\/[^\]\n]+)\]/.exec(prompt)
+    : /^<skill name="([\w-]+)" location="(\/[^"\n]+)">\nReferences are relative to [^\n]+\.\n\n[\s\S]*?\n<\/skill>(?=\s|$)/.exec(prompt);
+  if (!match) return undefined;
+  const [, name, location] = match;
+  if (!["brainstorm", "plan", "build", "review-branch", "debug"].includes(name)) return null;
+  const resource = fileURLToPath(new URL(`../../skills/${name}/SKILL.md`, import.meta.url));
+  try {
+    return realpathSync(omp ? resolve(location, "SKILL.md") : location) === realpathSync(resource) ? name : null;
+  } catch {
+    return null;
+  }
+}
 
 export const sender = {
   script: TRACK,
@@ -347,9 +365,18 @@ export default function (pi: any) {
     const ask = (kind: string, text: string): [string, Record<string, unknown>] => ["Ask", { ask: { kind, text, options: [] } }];
     const answered = (): [string] => ["UserPromptSubmit"];
     let promptSession: unknown;
+    const invocation = (e: any): ["SubagentActivity", { skill_entry: string | null }] | undefined => {
+      const skill = skillEntry(e.prompt, omp);
+      return skill === undefined ? undefined : ["SubagentActivity", { skill_entry: skill }];
+    };
+    if (!omp) on("before_agent_start", invocation);
     on(omp ? "before_agent_start" : "input", (e, ctx) => {
       children?.resume(ctx);
       promptSession = base("UserPromptSubmit", ctx).session_id;
+      if (omp) {
+        const entered = invocation(e);
+        if (entered) return [entered[0], { ...entered[1], prompt: e.prompt, session_id: promptSession }];
+      }
       return ["UserPromptSubmit", { prompt: omp ? e.prompt : e.text, session_id: promptSession }];
     });
     on("tool_result", (e) => {

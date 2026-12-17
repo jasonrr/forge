@@ -264,3 +264,46 @@ def test_a_card_less_ask_prints_nothing(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"cwd": str(tmp_path)})))
     assert events.hook(ns("ask")) == 0
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("agent,prompt,tool,phase", [
+    ("claude", "/forge:plan the work", None, "plan"),
+    ("codex", "$forge:build the work", None, "build"),
+    ("claude", None, "forge:review-branch", "review-branch"),
+    ("claude", "Use /forge:plan", None, None),
+    ("codex", "/forge:plan", None, None),
+    ("codex", None, "forge:plan", None),
+    ("pi", "/skill:plan", None, None),
+    ("omp", "Use the plan skill", None, None),
+])
+def test_explicit_loop_phase(card, monkeypatch, agent, prompt, tool, phase):
+    if tool:
+        hook(monkeypatch, card, "prompt", agent=agent, hook_event_name="PostToolUse",
+             tool_name="Skill", tool_input={"skill": tool})
+    else:
+        hook(monkeypatch, card, "prompt", agent=agent, hook_event_name="UserPromptSubmit", prompt=prompt)
+    assert saved(card).get("phase") == phase
+
+
+def test_skill_report_keeps_open_question_and_session_end_clears_phase(card, monkeypatch):
+    hook(monkeypatch, card, "ask", agent="pi", **QUESTION)
+    prior = saved(card)
+    hook(monkeypatch, card, "prompt", agent="pi", hook_event_name="SubagentActivity", skill_entry="plan")
+    assert saved(card) == {**prior, "phase": "plan"}
+    hook(monkeypatch, card, "session-end", agent="pi")
+    assert "phase" not in saved(card)
+
+
+def test_phase_lifecycle_ignores_failure_malformed_and_clears_at_replacement(card, monkeypatch):
+    hook(monkeypatch, card, "prompt", agent="claude", pid=1, hook_event_name="UserPromptSubmit", prompt="/forge:plan")
+    hook(monkeypatch, card, "prompt", agent="claude", hook_event_name="PostToolUseFailure",
+         tool_name="Skill", tool_input={"skill": "forge:build"})
+    hook(monkeypatch, card, "prompt", agent="claude", hook_event_name="PostToolUse", tool_name="Skill", tool_input=[])
+    hook(monkeypatch, card, "stop", agent="claude")
+    assert saved(card)["phase"] == "plan"
+    hook(monkeypatch, card, "prompt", agent="claude", hook_event_name="PostToolUse",
+         tool_name="Skill", tool_input={"skill": "another:plan"})
+    assert "phase" not in saved(card)
+    hook(monkeypatch, card, "prompt", agent="claude", pid=1, hook_event_name="UserPromptSubmit", prompt="/forge:build")
+    hook(monkeypatch, card, "prompt", agent="claude", pid=2, hook_event_name="UserPromptSubmit", prompt="continue")
+    assert "phase" not in saved(card)

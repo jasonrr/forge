@@ -48,6 +48,19 @@ report() {
     [ -f "$gd/muster-card.json" ] || { : > "$no"; return 0; }
   fi
   jq -e '.kind == "full-access"' "$gd/muster-card.json" >/dev/null 2>&1 || return 0
+  # An existing link keeps reporting activity when routing changes. Skill observation still needs opt-in.
+  if { [ "$event" = SubagentActivity ] && jq -e 'has("skill_entry")' <<<"$payload" >/dev/null; } ||
+     { [ "$event" = UserPromptSubmit ] && jq -e '(.prompt // "") | strings | test("^[/\u0024][[:alnum:]_-]+:")' <<<"$payload" >/dev/null; } ||
+     { [ "$event" = PostToolUse ] && jq -e '.agent == "claude" and .tool_name == "Skill"' <<<"$payload" >/dev/null; }; then
+    if ! (cd "$cwd" && bash "$here/dev-loop.sh" 2>/dev/null) | grep -q '^routing: on$'; then
+      if [ "$event" = SubagentActivity ]; then
+        jq -e '.agent == "omp" and (.prompt | type == "string")' <<<"$payload" >/dev/null || return 0
+        payload="$(jq -c 'del(.skill_entry) | .hook_event_name = "UserPromptSubmit"' <<<"$payload")"
+      else
+        payload="$(jq -c '.phase_disabled = true' <<<"$payload")"
+      fi
+    fi
+  fi
   case "$event" in
     UserPromptSubmit|SubagentActivity) to=prompt ;;
     PostToolUse|PostToolUseFailure) case "$(jq -r '.tool_name // empty' <<<"$payload")" in request_user_input*) to=ask ;; *) to=prompt ;; esac ;;

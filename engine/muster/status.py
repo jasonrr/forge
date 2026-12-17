@@ -42,12 +42,11 @@ def moved_at(rec):
     return int(state.get("since") or 0) if isinstance(state, dict) else 0
 
 
-def chat_of(rec, now, presence):
+def chat_of(rec, now, presence, s):
     """The chat a Full access run has in a terminal, or None: the session's id and agent, what the multiplexer proved
     for it, its own state (working, blocked or idle: chat.state_of), and whether it takes a message now."""
     from . import chat  # lazy, as track.reply_to
 
-    s = chat.session_of(rec["card"])
     if s is None:
         return None
     pair = (s["address"]["multiplexer"], s.get("agent"))
@@ -56,15 +55,44 @@ def chat_of(rec, now, presence):
             "reply": track.reply_to(rec, now, presence, session=s["session"]) is not None}
 
 
+def phase_of(worktree, sessions, terminal):
+    from . import relay
+
+    candidates = []
+    for s in sessions:
+        address = s.get("address")
+        if not isinstance(address, dict) or address.get("multiplexer") != "relay" or not s.get("session"):
+            continue
+        entry = relay.registry(address.get("pane"))
+        if entry and entry.get("id") == address.get("pane") and entry.get("session") == s["session"]:
+            candidates.append((entry, s))
+    where = relay.tracks([entry for entry, _ in candidates])
+    here = [(entry, s) for entry, s in candidates if where.get(entry["id"]) == worktree]
+    relay_owner = max(here, key=lambda pair: pair[0].get("at") or 0, default=None)
+    owner = terminal
+    if relay_owner:
+        entry, s = relay_owner
+        if entry.get("state") != "gone" and track.alive(entry.get("pid"), entry.get("started")):
+            owner = s
+    if owner is terminal and owner and not owner.get("pid"):
+        if any(s.get("session") and s["session"] != owner["session"] and s.get("address") == owner["address"]
+               and not s.get("ended") and not s.get("gone") and track.alive(s.get("pid"), s.get("started"))
+               for s in sessions):
+            return None  # Codex can report several sessions in the same pane without process identity.
+    return owner.get("phase") if owner and not owner.get("ended") and not owner.get("gone") else None
+
+
 def ours(card, rec, file, now, presence=None):
     """A Full access run's entry: its state, actor and why come from track.answer, not from the Sandboxed table."""
-    from . import release  # lazy, as in entry
+    from . import chat, release  # lazy, as in entry
 
     presence = presence or track.worktree_presence(rec)
     launch = rec["launch"] if isinstance(rec.get("launch"), dict) else {}
     a, pr = track.answer(rec, now, presence), track.pr_of(card)
     sessions = track.sessions(card)
     last = track.newest(rec, sessions)
+    terminal = chat.session_of(card)
+    phase = phase_of(rec.get("worktree") or launch.get("path"), sessions, terminal)
     change = track.change_of(rec, pr)
     rel = release.public(card) if change else None
     approving = track.approve_of(rec, now, presence)
@@ -90,7 +118,7 @@ def ours(card, rec, file, now, presence=None):
             "updated_at": int(max(track.seen(last), file.stat().st_mtime, moved_at(rec), (rel or {}).get("live_at") or 0)),
             "release": rel, "run_state": a["state"],
             "worktree_presence": presence, "problem": None, "actor": a["actor"], "why": a["why"], "kind": "full-access",
-            "chat": chat_of(rec, now, presence),
+            "chat": chat_of(rec, now, presence, terminal), **({"phase": phase} if phase else {}),
             "approve": {"text": approving["ask"]["text"], "id": approving["ask"]["sha"]} if approving else None,
             "reply": replying is not None, **({"ask": ask} if ask else {}), **({"deliveries": deliveries} if deliveries else {})}
 

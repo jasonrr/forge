@@ -687,3 +687,42 @@ def test_stop_eligibility_reflects_partial_launch_ownership(home):
     with states.lock(PIPE):
         runs.patch(PIPE, pane="p1")
     assert status.snapshot()["runs"][0]["can_stop"]
+
+
+def test_phase_follows_the_terminal_or_relay_owner(home, tmp_path):
+    from muster import relay
+
+    recorded_worktree(tmp_path, FULL)
+    link = {"card": FULL}
+    terminal = {"multiplexer": "herdr-core", "pane": "t1"}
+    relayed = {"multiplexer": "relay", "pane": "ab12cd34"}
+
+    def enter(session, address, skill, run=link):
+        track.hooked(run, "prompt", {"session_id": session, "agent": "claude", "pid": os.getpid(),
+                                      "address": address, "hook_event_name": "UserPromptSubmit",
+                                      "prompt": "/forge:" + skill})
+
+    enter("s1", terminal, "plan")
+    enter("child", terminal, "build")
+    assert one(FULL)["phase"] == "plan"
+    core.save_json(relay.folder() / "ab12cd34.json", {"id": "ab12cd34", "session": "r1", "pid": os.getpid()})
+    enter("r1", relayed, "brainstorm")
+    enter("relay-child", relayed, "debug")
+    assert one(FULL)["phase"] == "brainstorm"
+    track.hooked(link, "session-end", {"session_id": "r1", "address": relayed})
+    assert "phase" not in one(FULL)
+    other = "t_moved"
+    recorded_worktree(tmp_path / "other", other)
+    enter("r1", relayed, "debug", {"card": other})
+    assert one(FULL)["phase"] == "plan"
+    assert one(other)["phase"] == "debug"
+
+
+def test_phase_stays_unknown_when_terminal_cannot_distinguish_sessions(home, tmp_path):
+    recorded_worktree(tmp_path, FULL)
+    link = {"card": FULL}
+    for session, skill in [("s1", "plan"), ("s2", "build")]:
+        track.hooked(link, "prompt", {"session_id": session, "agent": "codex", "address": {
+            "multiplexer": "herdr-core", "pane": "t1"}, "hook_event_name": "UserPromptSubmit",
+            "prompt": "$forge:" + skill})
+    assert "phase" not in one(FULL)
