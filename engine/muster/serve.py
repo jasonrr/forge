@@ -20,7 +20,7 @@ from . import core, relay, track
 from .relay import ADAPTERS, ID, PINNED
 
 which = shutil.which
-SETTLE_WAIT = 20  # seconds more a start with a model waits to hear that the model was refused; after that the chat says it
+SETTLE_WAIT = 20  # seconds in all a start with a model waits to hear that the model was refused (under the client's 30); after that the chat says it
 SOCKET_WAIT = 10  # seconds a new relay's socket may take to answer (the agent's own start is the relay's to time)
 END_WAIT = 5  # seconds a relay may take to go after `end`
 clock, sleep = time.time, time.sleep  # tests replace both
@@ -60,7 +60,8 @@ def wait_socket(id, proc, began, settle=False):
     old relay's file there); else why not (and the spawned process group is ended on a timeout). settle: a start with a
     model also waits, up to SETTLE_WAIT, until the relay has left "starting", and gives the relay's own why when it
     ended there (a refused model), so the person is told at the tap and no task is sent."""
-    end, up = clock() + SOCKET_WAIT, False
+    first = clock()
+    end, up = first + SOCKET_WAIT, False
     while True:
         entry = relay.registry(id) or {}
         if entry.get("at", 0) < began:
@@ -75,11 +76,11 @@ def wait_socket(id, proc, began, settle=False):
             if not up and relay.ask(sock(id), {"op": "status"}, 1).get("ok") and entry and entry.get("state") != "gone":
                 if not settle:
                     return None
-                end, up = clock() + SETTLE_WAIT, True
+                end, up = first + SETTLE_WAIT, True
                 continue
         except core.CommandError:
             pass
-        if clock() >= end:
+        if not up and clock() >= end:  # a relay whose socket answered is never ended here
             try:
                 os.killpg(proc.pid, signal.SIGTERM)
             except (ProcessLookupError, PermissionError):
