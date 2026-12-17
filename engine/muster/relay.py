@@ -95,7 +95,7 @@ def tracks(entries):
     for card, rec, _ in status.records() if own else ():
         launch = rec["launch"] if isinstance(rec.get("launch"), dict) else {}
         path = rec.get("worktree") or launch.get("path")
-        if not path or not track.is_ours(rec) or status.over(card, rec):
+        if not isinstance(path, str) or not path or not track.is_ours(rec) or status.over(card, rec):
             continue
         for s in track.sessions(card):
             address = s.get("address") if isinstance(s, dict) else None
@@ -120,7 +120,7 @@ def listing():
         out.append(entry)
     where = tracks(out)
     for entry in out:
-        if entry.get("id") in where:
+        if isinstance(entry.get("id"), str) and entry["id"] in where:
             entry["track"] = where[entry["id"]]  # the worktree its agent works in now; cwd stays the start folder
     return out
 
