@@ -36,6 +36,7 @@ def parse(argv):
         ["plan", "check", "--json", "x.md"],
         ["status", "--json"],
         ["chat", "watch", "c1"],
+        ["reply", "c1", "--text", "x", "--session", "s1"],
         ["recommend", "t_1", "--pr", "u", "--head", "h", "--choice", "send-back", "--review", "r", "--feedback", "f",
          "--activation", "a"],
     ],

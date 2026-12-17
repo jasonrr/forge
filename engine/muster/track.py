@@ -306,6 +306,19 @@ def one_line(text):
     return " ".join(word for word in words if word)
 
 
+def many_lines(text):
+    # the lines kept: a multiplexer that pastes takes them as one prompt (engine/tests/contract/chat/gate.json). Every other
+    # control character goes, as in one_line: ESC ends a bracketed paste early, Ctrl-C interrupts the agent
+    lines = ["".join(ch for ch in line if ch >= " " and not "\x7f" <= ch <= "\x9f").rstrip() for line in (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    out = []
+    for line in lines:
+        if line or (out and out[-1]):  # at most one empty line in a row, none at the start
+            out.append(line)
+    while out and not out[-1]:
+        out.pop()
+    return "\n".join(out)
+
+
 # Codex 0.178's approval dialog as its terminal shows it (seen live, 2026-12-16): this heading, lines of text, "$ <command>",
 # then the options, the first of which is PROCEED, then FOOTER as the screen's last line. Another Codex with other words
 # reads as "not shown": nothing is pressed. Codex draws the command 2 columns in and wraps it MARGIN columns short of the
@@ -472,6 +485,12 @@ def reply(args):
     if target is None:
         return say("Not sent: the agent has a dialog open, or its session has no terminal to type into")
     pane = target["address"]["pane"]
+    from . import chat  # lazy: chat imports track
+
+    if (target["address"]["multiplexer"], target.get("agent")) in chat.LINES:
+        text = many_lines(args.text)
+    if getattr(args, "session", None) and target.get("session") != args.session:
+        return say("Not sent: this chat is of another session of the agent. Load the page again.")
     if not alive(target.get("pid"), target.get("started")):  # the session's agent exited: an agent in that pane now is another one (#465)
         return say("Not sent: the agent's session is gone")
     try:

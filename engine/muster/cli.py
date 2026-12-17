@@ -88,6 +88,7 @@ def setup(parser):
     p = sub.add_parser("reply", help="send the human's text to the agent of a Full access run")
     p.add_argument("card")
     p.add_argument("--text", required=True)
+    p.add_argument("--session", help="send only when the session that takes the Reply has this id")
     p = sub.add_parser("approve", help="answer the approval dialog of a Full access run's Codex agent with one key")
     p.add_argument("card")
     p.add_argument("--expect", required=True, help="the id of the command Home drew: the status's approve.id")
