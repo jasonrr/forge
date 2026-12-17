@@ -85,3 +85,4 @@ None.
 - PR 3, T4 commit 1363e7fa — deviation: the walk has 36 cases (the two first reviews also get `p2-of` and `p3-of`), and a place `stray` that no case may hold; no fault found — not fixed: none
 - PR 3, T6 commit 366f58c3 — deviation: the early check in `launch_run` runs only when a branch is known; the send-back option is dropped after `reruled`, which builds `questions` from the old request; the test of the launch lock now expects one read before the lock — not fixed: none
 - PR 3, T7 commit 808f1b4e — deviation: built before T5 (other files) — not fixed: none
+- PR 3, T5 commit 0eeb16e1 — deviation: `reviewer_model` tests `is None`, so an entry with an empty value still gives the agent's own default model — not fixed: none
