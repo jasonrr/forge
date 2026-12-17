@@ -303,6 +303,7 @@ test("a terminal chat's placeholder carries the hint while working, and a reply 
   assert.ok(tab("working").includes('placeholder="Message claude… It is typed into the terminal when this turn ends."'));
   assert.ok(tab("idle").includes('placeholder="Message claude…"'));
   assert.ok(tab("idle", { reply: false }).includes('placeholder="A message cannot be sent to this agent now." disabled'));
+  assert.ok(tab("working", { reply: false }).includes('data-ph="Message claude… It is typed into the terminal when this turn ends."')); // the placeholder Send gets back when it turns on
   assert.ok(tab("blocked", { reply: false }).includes(esc(TERM_OFF.dialog)));
   assert.ok(tab("idle", { kind: "<i>x" }).includes("&lt;i&gt;x · terminal") && !tab("idle", { kind: "<i>x" }).includes("<i>x"));
 });

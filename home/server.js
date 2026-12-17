@@ -266,6 +266,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (!relay || query.get("chat") !== relay.id) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "No chat here." };
       if ((streams.get(relay.id) ?? 0) >= 4) return { status: 429, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Too many open chats." };
       const at = { repo: here.root, track: found.row.item.path, chat: relay.id, ...(relay.term ? { term: true, interrupt: relay.interrupt, reply: relay.reply } : {}) };
+      if (relay.term) { // reply changes while the stream is open (the agent asks, then works): each piece reads it from the server's own current row
+        Object.defineProperty(at, "reply", { enumerable: true, get() { const row = trackOf(hereOf(query), query.get("path")), now = row && chatOf(row.row); return now?.term ? now.reply : relay.reply; } });
+      }
       return { stream: (write, onClose, closed = () => false) => {
         let timer = null, child = null;
         onClose(() => { clearTimeout(timer); child?.stop(); streams.set(relay.id, streams.get(relay.id) - 1); }); // first: a start that fails still gives back its place

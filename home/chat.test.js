@@ -211,3 +211,11 @@ test("a terminal chat's status piece turns Send off with its reason, and on agai
   p.send({ id: "status", html: '<div id="status">relay</div>' });
   assert.deepEqual([box.disabled, btn.disabled, box.placeholder], [true, true, "y"]);
 });
+
+test("Send turning on puts back the placeholder the server drew in data-ph, not the reason it was drawn with", () => {
+  const p = page(), { box } = p.form;
+  box.dataset.ph = "Message claude…";
+  box.placeholder = "A dialog is open.";
+  p.send({ id: "status", html: '<div id="status" data-send-off="">x</div>' });
+  assert.equal(box.placeholder, "Message claude…");
+});

@@ -172,12 +172,12 @@ const hidden = (place) => Object.entries(fields(place)).map(([k, v]) => `<input 
 export const chatTab = ({ place, relay }) => {
   const term = relay.term === true, tp = { ...place, term, interrupt: relay.interrupt, reply: relay.reply };
   const c = term ? termView(relay.state, tp) : null, off = c?.send ?? null;
-  const ph = term ? (off ?? `Message ${relay.kind}…${c.hint ? " " + c.hint : ""}`) : `Message ${relay.kind}…`;
+  const normal = `Message ${relay.kind}…${term && c.hint ? " " + c.hint : ""}`, ph = off ?? normal;
   const dis = off === null ? "" : " disabled";
   return `<div class="chatbox"><div class="clog" id="log"><div class="invite" id="nomsg"><h3>${esc(EMPTY.chatTitle)}</h3><p>${esc(term ? EMPTY.chatTextTerm : EMPTY.chatText(relay.kind))}</p></div><div id="chat" class="chat" data-chat="${esc(relay.id)}"></div></div>
 <button type="button" id="latest" class="jump" hidden>Jump to latest</button>
 <div class="compose"><span class="mono" id="reconnecting" hidden>Reconnecting…</span><p class="said bad" id="said" hidden></p><div id="queued" class="qlist"></div>${statusHtml(relay.state, relay.why, term ? tp : place)}
-<div class="shell"><form method="post" action="/chat/send">${hidden(place)}<textarea name="text" rows="2" placeholder="${esc(ph)}"${dis}></textarea><div class="keyrow"><button type="button" class="keys" id="keys" data-send-toggle title="Change the key that sends"><span data-k="enter"><kbd>Enter</kbd> sends</span><span data-k="mod" hidden><kbd>⌘</kbd> <kbd>Enter</kbd> sends</span></button><span class="hint"><kbd>Shift</kbd> <kbd>Enter</kbd> new line</span><span class="sp"></span><span class="mono" id="meta">${esc(relay.kind)}${term ? " · terminal" : ""}</span><button class="round" title="Send"${dis}>${I.up}</button></div></form></div>
+<div class="shell"><form method="post" action="/chat/send">${hidden(place)}<textarea name="text" rows="2" data-ph="${esc(normal)}" placeholder="${esc(ph)}"${dis}></textarea><div class="keyrow"><button type="button" class="keys" id="keys" data-send-toggle title="Change the key that sends"><span data-k="enter"><kbd>Enter</kbd> sends</span><span data-k="mod" hidden><kbd>⌘</kbd> <kbd>Enter</kbd> sends</span></button><span class="hint"><kbd>Shift</kbd> <kbd>Enter</kbd> new line</span><span class="sp"></span><span class="mono" id="meta">${esc(relay.kind)}${term ? " · terminal" : ""}</span><button class="round" title="Send"${dis}>${I.up}</button></div></form></div>
 ${term ? "" : `<div class="endrow">${post("/chat/end", fields(place), "End session", "pill sm")}</div>`}</div></div>
 <noscript><p class="note">The chat needs the page's script.</p></noscript><script src="/chat.js" defer></script>`;
 };

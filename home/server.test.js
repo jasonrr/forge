@@ -816,6 +816,26 @@ test("a terminal chat: the Chat tab, the stream of muster chat watch, and a wron
   c.close();
 });
 
+test("a terminal chat: a status piece reads the run's reply fresh, not as it was when the stream opened", async () => {
+  const a = termSetup({ state: "asking" });
+  const run = a.f.store.get("forge.muster.").files.runs.at(-1);
+  run.reply = false;
+  await a.f.core.loadMuster(null, { changed() {} }, true);
+  const lines = [];
+  a.f.A.stream = () => ({ onLine: (fn) => lines.push(fn), onEnd() {}, stop() {} });
+  const c = await open(a.app, TEQ());
+  const status = () => dataOf(c.texts()).filter((p) => p.id === "status").at(-1).html;
+  lines[0](JSON.stringify({ kind: "state", state: "working", why: null }));
+  assert.match(status(), /data-send-off="A message cannot be sent to this agent now\."/); // reply false keeps Send off
+  run.reply = true;
+  await a.f.core.loadMuster(null, { changed() {} }, true);
+  await wait(120);
+  lines[0](JSON.stringify({ kind: "state", state: "working", why: "again" }));
+  await wait(120);
+  assert.match(status(), /data-send-off=""/);
+  c.close();
+});
+
 test("a terminal chat: send keeps newlines and names the session; stop interrupts it; end is refused", async () => {
   const a = termSetup();
   await a.f.core.loadMuster(null, { changed() {} }, true);
