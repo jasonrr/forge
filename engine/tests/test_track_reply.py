@@ -287,3 +287,11 @@ def test_a_note_that_equals_a_choice_label_is_that_choice_not_a_reply(card, fake
     cli.standalone(["decisions", "answer", req["id"], "--text", "Merge PR #3"])
     assert fake.calls == []
     assert decisions.load(req["id"])["answer"] == {"action": "merge"}
+
+
+
+def test_a_stale_reply_does_not_type_into_an_unavailable_run(card, fake, tree, monkeypatch):
+    waiting(monkeypatch, card, address=ADDRESS)
+    assert target(card)
+    tree["wt"].rename(tree["wt"].with_name("moved"))
+    assert send(card) == 1 and fake.calls == []

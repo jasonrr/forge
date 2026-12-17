@@ -205,12 +205,18 @@ def stalled(run, directory, entry, why):
 def deliver(run, entry):
     """One saved event's moves. Nothing reads what it returns. Safe to repeat: every move reads state first."""
     card, event, directory = run["card"], entry["event"], runs.run_dir(run["card"])
-    # run state: asking
-    # (muster/states.py); after the pull request ended nothing asks the human and the run still reads asking, issue #397
     if event == "ended":  # before the gone check: a gone run's wait closes too
-        events.close_wait(run["card"], event)
-        if states.standing(card) == "ended":  # the human is asked anew about a reopened pull request's stopped revision
-            (directory / "idle.json").unlink(missing_ok=True)
+        if not states.stored(card):
+            return None
+        with decisions.run_lock(card, 10):
+            closed = ended(run)
+            wait = decisions.wait(card)
+            if closed is None or (wait and wait["created_at"] > closed) or progress.mtimes(card).get("revision", 0) > closed:
+                return None
+            events.moved(card, ("asking", "revising"), "finished", {"event": event},
+                         ["close_wait", "end_revision"])
+            if states.standing(card) == "ended":
+                (directory / "idle.json").unlink(missing_ok=True)
         return None
     standing = states.standing(card)
     if standing in (None, "gone"):  # a run with no stored state is not served
@@ -951,15 +957,20 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             held = branch_holder(repo, branch)
             # unsettled can read GitHub once (at most decisions.CHECKS_WAIT) under this lock: the sweep asks the same question,
             # and a launch that skipped the read could end a run whose merge was not read yet.
-            while (held and track.is_ours(run := runs.load(held)) and track.worktree_gone(run)  # two live Full access runs on one branch are normal (an old and a re-added worktree)
-                   and not track.unsettled(held, run, time.time())):
-                track.end(held, "a Sandboxed run took the branch")
+            while held and track.is_ours(run := runs.load(held)):
+                if not track.retire_removed(held, run, time.time(), "a Sandboxed run took the branch"):
+                    break
                 held = branch_holder(repo, branch)
             if held:
-                if track.is_ours(run := runs.load(held)) and track.worktree_gone(run):
-                    raise core.LaunchError(f"{repo} {branch} already has run {held} (Full access): the release of its merged "
-                                           f"pull request is not settled, or GitHub could not be asked; answer the Release "
-                                           f"request, or use a new branch")
+                run = runs.load(held)
+                if track.is_ours(run):
+                    presence = track.worktree_presence(run)
+                    if presence == "unavailable":
+                        raise core.LaunchError(f"{repo} {branch} already has run {held} (Full access): {track.UNAVAILABLE}")
+                    if presence == "removed":
+                        raise core.LaunchError(f"{repo} {branch} already has run {held} (Full access): the release of its merged "
+                                               f"pull request is not settled, or GitHub could not be asked; answer the Release "
+                                               f"request, or use a new branch")
                 raise core.LaunchError(f"{repo} {branch} already has run {held} "
                                        f"({'Full access' if track.is_ours(runs.load(held)) else states.standing(held) or 'no stored state'}); "
                                        f"use a new branch, or `muster recover {held}`")

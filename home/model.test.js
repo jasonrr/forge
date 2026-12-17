@@ -994,7 +994,10 @@ test("release: runs keeps the release of a run and of a request, and null when t
   assert.equal(runs({ api: 3, runs: [{ ...REL.runs[0], release: undefined }], requests: [] }, "files").runs[0].release, null);
 });
 test("release: a Full access run's merged pull request is drawn by its release, in the engine's words", () => {
-  const run = runs(REL, "files").runs.find((r) => r.kind === "full-access");
+  const held = runs(REL, "files").runs.find((r) => r.kind === "full-access");
+  assert.equal(held.worktreePresence, "unavailable");
+  assert.match(runLine({ run: held }).join(" · "), /following the deploy.*Worktree unavailable/);
+  const run = { ...held, worktreePresence: "available", worktreeOwn: true };
   assert.deepEqual(runLine({ run }), ["full access", "🚀 PR #12 released to production · following the deploy"]);
   for (const [runState, actor, lane] of [["merged", "human", "needs"], ["releasing", "engine", "flight"], ["live", "cleanup", "done"], ["not-live", "human", "needs"], ["not-live", null, "done"], ["not-released", null, "done"]]) {
     const muster = { "": { runs: [{ ...run, runState, actor, at: Date.now() / 1000 }], requests: [] } };
@@ -1545,4 +1548,46 @@ test("runs preserves each answer delivery phase", () => {
   const deliveries = phases.map((phase) => ({ id: phase, phase, reason: "Evidence", action: "Inspect" }));
   const got = runs({ api: 3, runs: [{ card: "t1", branch: "fix/x", deliveries }] }, "files");
   assert.deepEqual(got.runs[0].deliveries, deliveries);
+});
+
+test("a Full access run with a missing worktree keeps its card, even alongside another run on the branch", () => {
+  const raw = { ...fx("status/files.json").runs.at(-1), repo: "o/r", clone: "/r", worktree: "/w/held", branch: "feat/x" };
+  const rows = (runs, worktrees = [], requests = []) => {
+    const repo = { root: "/r", nwo: "o/r", worktrees, runs, requests };
+    return homeGroups({ repos: [{ ...repo, tracks: tracks(repo) }], muster: { "": { runs, requests } } })
+      .flatMap(({ key, items }) => items.map((it) => ({ key, it, row: homeRow(key, it) })));
+  };
+  const read = (over) => runs({ api: 3, runs: [{ ...raw, ...over }] }, "files").runs[0];
+  const held = read({ worktree_presence: "unavailable", worktree_own: false, run_state: "unavailable",
+    text: "Worktree unavailable — run retained.", reply: true, approve: { id: "a", text: "command" } });
+  const other = { ...held, card: "t_other", worktree: "/w/other" };
+  const waiting = [{ ...ASK, run_card: held.card }];
+  const gone = rows([held, other], [], waiting);
+  assert.equal(gone.filter(({ it }) => it.run?.card === held.card).length, 1);
+  const first = gone.find(({ it }) => it.run?.card === held.card);
+  assert.equal(first.key, "needs");
+  assert.equal(first.it.run.worktreeOwn, false);
+  assert.ok(archivable(first.it.run, first.it.requests));
+  assert.deepEqual([first.row.reply, first.row.approve, first.row.requests], [null, null, []]);
+
+  const shipped = { ...held, runState: "merged", release: { state: "merged" }, text: "PR #3 merged · the release is your decision" };
+  const release = { ...ASK, run_card: held.card, release: { ask: "waiting" } };
+  const pending = rows([shipped], [], [...waiting, release])[0];
+  assert.deepEqual(pending.row.requests, [release]);
+  assert.match(pending.row.meta, /merged.*Worktree unavailable/);
+
+  const back = read({ worktree_presence: "available", worktree_own: true });
+  const restored = rows([back], [{ path: raw.worktree, branch: raw.branch }])[0];
+  assert.equal(restored.row.key, first.row.key);
+  assert.equal(restored.it.run.worktreeOwn, true);
+  assert.equal(restored.row.reply, held.card);
+  assert.equal(archivable(restored.it.run), false);
+});
+
+test("Home keeps an unavailable Full access run even when its identity fields are missing", () => {
+  const status = { api: 3, runs: [{ kind: "full-access", card: "t_held", repo: "o/r", worktree_presence: "unavailable" }] };
+  const muster = { "": runs(status, "files") };
+  const { items } = homeGroups({ muster }).find((lane) => lane.key === "needs");
+  assert.deepEqual(items.map((it) => it.run.card), ["t_held"]);
+  assert.match(homeRow("needs", items[0]).meta, /Worktree unavailable/);
 });

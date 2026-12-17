@@ -161,6 +161,17 @@ def close_wait(card, args, n):
 
 
 @effect("checked")
+def end_revision(card, args, n):
+    """A pull request ended: no revision or held Blocked question remains due."""
+    from . import adhoc, decisions, progress
+
+    (progress.activity(card) / "revision").unlink(missing_ok=True)
+    for req in adhoc.blocked_questions(card, *decisions.PENDING):
+        decisions.transition(req["id"], decisions.PENDING, "stale", outcome="The pull request ended.")
+    adhoc.mark_blocked(card, False)
+
+
+@effect("checked")
 def touch(card, args, n):
     """The activity file args["name"] (review or revision), with args "url" as its text, unless it changed at or after
     args["at"], the time the move was asked for."""

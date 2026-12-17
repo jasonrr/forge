@@ -7,9 +7,23 @@ from tests.test_runs import board, clone, launch, srt  # noqa: F401 - fixtures
 CARD = "t_fa1"
 
 
+@pytest.fixture(autouse=True)
+def registry(board, clone, monkeypatch, tmp_path):
+    run = core.run
+
+    def git(argv, **kw):
+        if argv == ["git", "-C", "/c", "worktree", "list", "--porcelain", "-z"]:
+            return f"worktree /c\0HEAD {'a' * 40}\0branch refs/heads/main\0\0"
+        if argv == ["git", "-C", "/c", "rev-parse", "--path-format=absolute", "--git-common-dir"]:
+            return str(tmp_path) + "\n"
+        return run(argv, **kw)
+
+    monkeypatch.setattr(core, "run", git)
+
+
 def full_access(board, worktree):
     core.save_json(runs.run_dir(CARD) / "run.json", {
-        "card": CARD, "repo": "o/r", "branch": "fix/x", "base": "main", "kind": track.KIND, "worktree": str(worktree),
+        "card": CARD, "repo": "o/r", "branch": "fix/x", "base": "main", "kind": track.KIND, "nonce": "n", "worktree": str(worktree),
         "launch": {"clone": "/c", "branch": "fix/x", "base": "main", "path": str(worktree)}})
 
 
@@ -60,3 +74,20 @@ def test_a_full_access_run_holds_its_branch_until_its_retirement_is_finished(boa
         with launcher.launch_lock(runs.run_dir(CARD)):
             runs.patch(CARD, retired=retired)
         assert adhoc.branch_holder("o/r", "fix/x") == holder
+
+
+def test_a_registered_but_missing_worktree_keeps_its_branch(board, clone, srt, tmp_path, monkeypatch):  # noqa: F811
+    missing = tmp_path / "missing"
+    full_access(board, missing)
+    original = core.run
+
+    def git(argv, **kw):
+        output = original(argv, **kw)
+        if argv == ["git", "-C", "/c", "worktree", "list", "--porcelain", "-z"]:
+            return output + f"worktree {missing}\0HEAD {'a' * 40}\0branch refs/heads/fix/x\0prunable\0\0"
+        return output
+
+    monkeypatch.setattr(core, "run", git)
+    with pytest.raises(core.LaunchError, match="Restore the folder or mount"):
+        launch(clone)
+    assert "retired" not in runs.load(CARD)

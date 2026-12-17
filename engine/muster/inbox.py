@@ -28,7 +28,7 @@ def slots(req):
     return [n for n in range(len(req.get("questions") or [])) if str(n) not in (req.get("partial") or {})]
 
 
-def requests():
+def requests(presences=None):
     """The open requests. A request with nothing left to answer is not listed. A request the run's
     orchestrator holds is listed with `with`: it answers first unless you do."""
     from . import stopping
@@ -40,7 +40,8 @@ def requests():
             continue
         if r["kind"] != "cleanup" and stopping.cancelled(r["run_card"]):
             continue
-        choices, shown = r.get("choices") or [], decisions.presented(r)
+        presence = (presences or {}).get(r["run_card"])
+        choices, shown = r.get("choices") or [], decisions.presented(r, presence=presence)
         out.append({"id": r["id"], "kind": r["kind"], "run_card": r["run_card"], "run": r.get("run"),
                     "questions": [masked(shown["questions"][n]) for n in keep],
                     "choices": [decisions.shown(choices[n]) for n in keep] if r.get("questions") else choices,

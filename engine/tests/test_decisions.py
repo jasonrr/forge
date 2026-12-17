@@ -921,6 +921,18 @@ def test_a_herdr_error_that_did_deliver_is_still_sent(world):
 @pytest.mark.parametrize("replace", [False, True, "parallel", "reset"])
 def test_full_access_feedback_uses_the_request_session_even_without_run_pane(world, monkeypatch, replace):
     world.run_dict.update(kind="full-access", pane=None)
+    presence = ["available"]
+    checks = []
+
+    def read_worktree(card):
+        checks.append("worktree")
+        return presence[0]
+
+    def same_session(rec, saved):
+        checks.append("session")
+        return saved in (identity, other_identity)
+
+    monkeypatch.setattr(track, "record_presence", read_worktree)
     session = {"session": world.session, "address": {"pane": "p_1", "multiplexer": "herdr"},
                "agent": "claude", "pid": 123, "started": "original"}
     newer = {**session, "session": "unrelated", "pid": 456, "at": time.time()}
@@ -931,11 +943,16 @@ def test_full_access_feedback_uses_the_request_session_even_without_run_pane(wor
     parallel = {**newer, "address": {**newer["address"], "pane": "p_2"}, "started": "parallel"}
     other_identity = {**identity, "pane": "p_2", "pid": 456, "started": "parallel"}
     monkeypatch.setattr(stopping, "session_identity", lambda rec: identity if rec["pane"] == "p_1" else other_identity)
-    monkeypatch.setattr(stopping, "same_session", lambda rec, saved: saved in (identity, other_identity))
+    monkeypatch.setattr(stopping, "same_session", same_session)
     rid = feedback(world, {"action": "send"})
     decisions.execute(rid)
     req = decisions.load(rid)
     assert req["delivery"]["phase"] == "waiting" and req["delivery"]["target"]["session"] == world.session
+    presence[0] = "unavailable"
+    world.agent["agent_status"] = "idle"
+    inbox.sweep()
+    assert decisions.load(rid)["delivery"]["phase"] == "waiting" and world.prompts == []
+    presence[0] = "available"
     if replace == "parallel":
         monkeypatch.setattr(track, "delivery_sessions", lambda card: [session, parallel])
     elif replace == "reset":
@@ -948,6 +965,8 @@ def test_full_access_feedback_uses_the_request_session_even_without_run_pane(wor
     invalid = replace in (True, "reset")
     assert req["delivery"]["phase"] == ("failed" if invalid else "delivered")
     assert world.prompts == ([] if invalid else [wire_of(rid)])
+    if not invalid:
+        assert checks[-1] == "session"
 
 
 def test_only_late_evidence_from_the_original_session_and_attempt_counts(world):
