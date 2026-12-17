@@ -133,7 +133,7 @@ def folder_busy(cwd, own=None):
         if entry.get("state") == "gone" or entry.get("id") == own:
             continue
         if not entry.get("track"):
-            return f"relay {entry['id']} has an unknown track. End it or restart it from a Git checkout"
+            return f"relay {entry['id']} has an unknown track. End it and start a relay in the intended checkout"
         if entry["track"] == cwd:
             return f"a relay already runs in this folder: {entry['id']}"
     return None

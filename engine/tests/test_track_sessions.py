@@ -3,6 +3,7 @@ import io
 import json
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -39,7 +40,8 @@ def test_legacy_relay_uses_git_ancestor_instead_of_session_history(card):
     track.session_dir(card["card"]).mkdir(parents=True, exist_ok=True)
     (track.session_dir(card["card"]) / "s1.json").write_text(json.dumps(
         {"session": "s1", "at": 10, "address": {"multiplexer": "relay", "pane": "ab12cd34"}}))
-    cwd = f"{card['cwd']}/a/deleted"
+    cwd = f"{card['cwd']}/subfolder"
+    Path(cwd).mkdir()
     registry = relay.folder() / "ab12cd34.json"
     registry.write_text(json.dumps({"id": "ab12cd34", "pid": 1, "started": "x", "cwd": cwd, "session": "s1"}))
     [entry] = relay.listing()

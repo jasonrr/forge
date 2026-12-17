@@ -524,7 +524,7 @@ def test_ambiguous_live_legacy_excludes_new_starts(repo):
         "id": "legacy", "pid": os.getpid(), "started": relay.track.start_time(os.getpid()), "kind": "claude",
         "state": "idle", "cwd": "/no-valid-checkout/unknown",
     })
-    assert serve.folder_busy(repo) == "relay legacy has an unknown track. End it or restart it from a Git checkout"
+    assert serve.folder_busy(repo) == "relay legacy has an unknown track. End it and start a relay in the intended checkout"
 
 
 def test_only_a_relay_owner_can_run_track_from_an_inherited_relay_environment(repo, monkeypatch, capsys):
@@ -553,3 +553,20 @@ def test_restart_compares_the_track_after_rereading_the_registry(repo, tmp_path,
     monkeypatch.setattr(serve, "which", lambda _: "/bin/true")
     monkeypatch.setattr(serve, "launch", lambda *a, **kw: pytest.fail("restarted the wrong track"))
     assert serve.restart(previous, expected_track=repo) == {"ok": False, "why": relay.TRACK_CHANGED}
+
+
+def test_deleted_nested_legacy_worktree_does_not_become_its_parent_checkout(repo):
+    cwd = str(Path(repo) / "nested")
+    git = ["git", "-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "commit", "--allow-empty", "-qm", "base"], check=True)
+    subprocess.run([*git, "worktree", "add", "-qb", "nested", cwd], check=True)
+    core.save_json(relay.folder() / "legacy.json", {
+        "id": "legacy", "pid": os.getpid(), "started": relay.track.start_time(os.getpid()), "kind": "claude",
+        "state": "idle", "cwd": cwd,
+    })
+    subprocess.run([*git, "worktree", "remove", cwd], check=True)
+    [entry] = relay.listing()
+    assert entry["track"] is None
+
+    subprocess.run([*git, "worktree", "add", "-q", cwd, "nested"], check=True)
+    assert "unknown track" in serve.folder_busy(cwd)

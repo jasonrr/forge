@@ -99,12 +99,8 @@ def worktree(cwd):
 @lru_cache(maxsize=None)
 def legacy_track(cwd, pid, started):
     """Read-only migration of an old writer's registry entry, once per identity in this reader."""
-    if not os.path.isabs(cwd):
-        return None
-    path = Path(cwd)
-    while not path.exists() and path != path.parent:
-        path = path.parent
-    return worktree(str(path))
+    # A surviving Git parent may be a different checkout from the deleted launch folder.
+    return worktree(cwd)
 
 
 def binding(entry):
