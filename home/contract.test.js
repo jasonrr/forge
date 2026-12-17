@@ -305,7 +305,7 @@ test("worktree from the start: debug makes the track's worktree before its first
     "before the first change you mean to keep",
     "**`HERE` ≠ `ROOT`:** you are in the track's worktree. First check that its track is not finished",
     "select(.worktree == $w and .worktree_own == true and .branch != $b)", // a worktree whose run is on another branch is not this work's
-    "If at least one reader succeeds and neither reports a finished track, work in place",
+    "Only when every applicable reader succeeds and none reports a finished track, work in place",
     'git -C "$ROOT" worktree add --no-track -b fix/<slug> "$WT" origin/main',
     "call it with `path` set to the value of `$WT`, never with `name`",
     "open no space and start no agent",
@@ -326,9 +326,9 @@ test("skill text fixes: model requirements follow the harness and provider mappi
   assert.ok(skill("setup").includes("ask again before writing"));
 });
 
-test("a blank finished-track check needs at least one working reader", () => {
+test("a blank finished-track check needs every applicable reader", () => {
   for (const name of ["brainstorm", "plan", "debug", "start"]) {
-    assert.ok(skill(name).includes("If both readers fail, stop"), name);
+    assert.ok(skill(name).includes("If either applicable reader fails, stop"), name);
     assert.ok(skill(name).includes("without suppressing stderr"), name);
   }
 });
@@ -356,4 +356,5 @@ test("Sandboxed questions and finished work appear in Home; coordinators check w
     assert.ok(!text.includes("messages you"), path);
   }
   assert.ok(skill("coordinate").includes("Nothing wakes you."));
+  assert.doesNotMatch(skill("coordinate"), /the human is paged|the run reports itself|nobody hears when it ends/);
 });
