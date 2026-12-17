@@ -26,3 +26,5 @@ None. Missing or unreadable identity must not authorize acting on a replacement 
 
 - T1 commit 554f3172 — deviation: status requests reuse the snapshot's presence result through inbox.py, and the Home contract test accepts the additive field — not fixed: none
 - T1 commit 5e3d3248 — deviation: preserve line endings in the shared command reader for the NUL-delimited Git registry — not fixed: none
+- T2 commit e75420c9 — deviation: implemented in this session after two build workers returned without edits — not fixed: none
+- T2 commit 0a9b7a04 — deviation: accept incomplete Full access identity in engine status and Home, and resolve relative Git links with path bytes preserved — not fixed: none
