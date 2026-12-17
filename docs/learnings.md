@@ -1287,7 +1287,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## pipeline-stuck-work (PR #723, 2026-12-16)
 
-- Session-bound hook evidence can be absent after a new prompt → readiness clocks must also reset against the recorded prompt timestamp, including the orchestrator; missing identity is a fallback, never permission to reuse an old idle clock.
+- Session-bound hook evidence can be absent after a new prompt → readiness clocks must also reset against the recorded prompt timestamp, including the orchestrator; missing identity is a fallback, never permission to reuse an old idle clock. Audit deep conflict/crash fixtures too: shared Stop helpers otherwise never reach their intended failure injection.
 - Reusing a brief during a targeted Restart → receipt hashes must also be bounded by the replacement prompt time, or a dead session can falsely confirm its send.
 - Restarting only one reviewer bypasses whole-step cleanup → clear only its generated output before reserving the replacement, and never clear again after that record is saved.
 
