@@ -313,3 +313,14 @@ def test_relay_hook_ignores_inherited_identity_and_routes_owner(card, monkeypatc
     monkeypatch.setattr(relay, "hook_track", lambda *_: card["cwd"])
     hook(monkeypatch, card, "prompt", cwd=str(tmp_path))
     assert saved(card)["address"] == {"multiplexer": "relay", "pane": "test"}
+
+
+def test_hook_rejects_a_link_to_another_worktrees_run(card, monkeypatch, tree):
+    other_tree = tree["wt"].with_name("other")
+    track.git(tree["main"], "worktree", "add", "-b", "feat/other", str(other_tree))
+    other = track.make(other_tree)
+    link = track.git_path(tree["wt"], "--absolute-git-dir") / "muster-card.json"
+    other_link = track.git_path(other_tree, "--absolute-git-dir") / "muster-card.json"
+    link.write_bytes(other_link.read_bytes())
+    assert hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit") == 0
+    assert track.sessions(other) == []

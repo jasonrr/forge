@@ -48,7 +48,19 @@ def context(cwd):
     except core.CommandError:
         return None
     path = git_dir / core.CARD_FILE
-    return (git_dir, json.loads(path.read_text())) if path.is_file() else None
+    if not path.is_file():
+        return None
+    link = json.loads(path.read_text())
+    if not isinstance(link, dict):
+        return None
+    if track.is_ours(link):
+        try:
+            top = str(track.git_path(cwd, "--show-toplevel"))
+        except core.CommandError:
+            return None
+        if not track.owns_link(git_dir, top, link.get("card")):
+            return None
+    return git_dir, link
 
 
 def where(link):

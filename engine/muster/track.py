@@ -944,6 +944,17 @@ def git_path(cwd, flag):
     return path
 
 
+def owns_link(git_dir, top, card):
+    """Check that a Full access link names the record for this Git worktree."""
+    try:
+        run = runs.load(card)
+        nonce = (git_dir / "muster-card.nonce").read_text().strip()
+    except (OSError, ValueError, TypeError):
+        return False
+    return (isinstance(run, dict) and is_ours(run) and bool(nonce)
+            and (run.get("card"), run.get("worktree"), run.get("nonce")) == (card, top, nonce))
+
+
 def make(cwd):
     """The id of the record for the linked worktree at cwd, made when there is none; None when this is no place for one."""
     from . import adhoc  # lazy: adhoc imports runs at the top of the module
@@ -955,6 +966,7 @@ def make(cwd):
         if git_dir == common:  # the main checkout
             return None
         link = git_dir / core.CARD_FILE
+        nonce_file = git_dir / "muster-card.nonce"
         known = None
         if link.is_file():
             try:
@@ -965,7 +977,7 @@ def make(cwd):
         if known is not None:
             if known.get("kind") != KIND:  # an issue run's link
                 return None
-            if (runs.run_dir(card) / "run.json").is_file():
+            if owns_link(git_dir, top, card):
                 return card
         clone = common.parent
         origin = git(clone, "remote", "get-url", "origin")
@@ -978,7 +990,6 @@ def make(cwd):
     runs.runs_dir().mkdir(parents=True, exist_ok=True)
     with open(runs.runs_dir() / "launch.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        nonce_file = git_dir / "muster-card.nonce"
         if nonce_file.is_file():
             nonce = nonce_file.read_text().strip()
             if nonce and (recovered := own_run(repo, top, nonce)):

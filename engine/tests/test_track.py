@@ -278,3 +278,19 @@ def test_torn_link_never_recovers_a_retired_run(board, tree, archived):
     link.unlink()
     assert track.make(tree["wt"]) != card
     assert runs.load(card) == run
+
+
+def test_a_mispointed_link_recovers_its_own_run(board, tree):
+    original = track.make(tree["wt"])
+    other_tree = tree["wt"].with_name("other")
+    sh("git", "-C", str(tree["main"]), "worktree", "add", "-b", "feat/other", str(other_tree))
+    other = track.make(other_tree)
+    records = {card: (runs.run_dir(card) / "run.json").read_bytes() for card in (original, other)}
+    link = track.git_path(tree["wt"], "--absolute-git-dir") / core.CARD_FILE
+    other_link = track.git_path(other_tree, "--absolute-git-dir") / core.CARD_FILE
+    link.write_bytes(other_link.read_bytes())
+    assert track.make(tree["wt"]) == original
+    assert json.loads(link.read_text())["card"] == original
+    assert json.loads(other_link.read_text())["card"] == other
+    assert {card: (runs.run_dir(card) / "run.json").read_bytes() for card in records} == records
+    assert board["made"] == [original, other]
