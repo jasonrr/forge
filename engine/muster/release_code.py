@@ -45,11 +45,14 @@ def matches(code):
 
 
 def check(args):
-    """0 the code on stdin matches, 1 it does not, 2 no code is set or stdin is a terminal, 3 the check failed."""
+    """0 the code on stdin matches, 1 it does not, 2 no code is set or stdin is a terminal, 3 the check failed, 4 the stored code cannot be read."""
     try:
-        if not path().is_file() or matches("") is None:
+        if not path().exists():
             print("muster release-code check: no release code is set; run muster configure", file=sys.stderr)
             return 2
+        if matches("") is None:
+            print("muster release-code check: stored code cannot be read; run muster configure", file=sys.stderr)
+            return 4
         if sys.stdin.isatty():
             print("muster release-code check: give the code on stdin", file=sys.stderr)
             return 2

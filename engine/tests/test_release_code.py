@@ -41,9 +41,10 @@ def test_set_code_takes_a_new_salt_and_replaces_the_old_code(standalone_home, mo
     assert run(monkeypatch, "lilac-99\n") == 0
 
 
-def test_a_broken_line_is_2(standalone_home, monkeypatch):
+def test_a_broken_line_is_4(standalone_home, monkeypatch, capsys):
     release_code.path().write_text("garbage\n")
-    assert run(monkeypatch, "x\n") == 2
+    assert run(monkeypatch, "x\n") == 4
+    assert "cannot be read; run muster configure" in capsys.readouterr().err
 
 
 def test_a_failed_check_is_3(standalone_home, monkeypatch, capsys):
