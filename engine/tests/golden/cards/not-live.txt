@@ -18,6 +18,7 @@
 │
 │ • Roll back: Reverts what that release carried, in one pull request. It is merged when its checks
 │ pass, released the same way and checked live.
-│ • Leave it: Nothing is changed. It stays not live.
+│ • Record it: Publish the evidence in an issue.
+│ • Dismiss it: End without publishing the evidence.
 │
-│ [ Roll back ]  [ Leave it ]
+│ [ Roll back ]  [ Record it ]  [ Dismiss it ]

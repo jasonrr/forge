@@ -125,7 +125,7 @@ def test_release_requests(cards, monkeypatch):
 
     earlier = [change(229, "Fix the date filter"), change(230, "Rename the report tab")]
     export = change(231, "Export CSV", "merged")
-    rec = {"changes": [*earlier, export], "branch": "production", "base": "main", "standing": None, "refused": None,
+    rec = {"repo": "acme/app", "changes": [*earlier, export], "branch": "production", "base": "main", "standing": None, "refused": None,
            "deploy": None}
     commits = [{"sha": c["sha"], "title": c["title"]} for c in rec["changes"]]
     monkeypatch.setattr(release, "waiting", lambda repo, branch, sha: ("ahead", commits, "c" * 40))
@@ -155,5 +155,5 @@ def test_release_requests(cards, monkeypatch):
     compare(cards.shown)
     for name in ("release-now", "release-waiting", "not-live", "pr-merged-by-itself", "release-status-lines"):
         assert not re.search(r"muster|the builder", cards.shown[name].replace("Make Muster docs a manual", ""), re.I), name
-    for label in ("Release now", "Don't release", "Roll back", "Leave it"):
+    for label in ("Release now", "Don't release", "Roll back", "Record it", "Dismiss it"):
         assert any(f"[ {label} ]" in text for text in cards.shown.values()), label

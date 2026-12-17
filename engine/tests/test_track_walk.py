@@ -348,7 +348,7 @@ def ships(standalone_home, tmp_path, monkeypatch, capsys):
     def no_debugger(*a, **k):
         raise core.LaunchError("no srt")
 
-    monkeypatch.setattr(adhoc, "launch_run", no_debugger)  # so a failed deploy asks Roll back or Leave it
+    monkeypatch.setattr(adhoc, "launch_run", no_debugger)  # so a failed deploy asks the fallback question
     card = track.make(wt)
     runs.flush()  # the release record starts here: a merge before it is not asked about
     assert builds(card)[0]["status"] == "open"
@@ -432,9 +432,11 @@ def test_the_walk_of_a_release(ships, end, by, gone):
         passes(s, 0)
         passes(s, 0)
         assert seen(card, "not-live", "human")["text"].startswith("⚠️ Not live · PR #3 on production")
-        asked(card, release.LEAVE)
+        asked(card, release.DISMISS)
         release.tick()
         seen(card, "not-live", None)
+        [dismissed] = [r for r in decisions.for_run_card(card, "question") if r["release"]["ask"] == "not-live"]
+        assert dismissed["status"] == "done" and dismissed["outcome"] == "Dismissed"
     ends(s, gone)
 
 

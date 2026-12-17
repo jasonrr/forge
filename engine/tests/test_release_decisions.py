@@ -484,3 +484,19 @@ def test_no_rule_a_second_recommendation_while_the_first_is_answered_makes_a_new
     decisions.transition(first["id"], ("open",), "answered", answer={"action": "nothing"})
     second = recommended(tmp_path, capsys)
     assert second["id"] != first["id"] and second["status"] == "open"
+
+
+@pytest.mark.parametrize("by", ["human", "rule"])
+def test_an_answered_merge_waits_for_a_confirmed_difference(world, monkeypatch, by):
+    from muster import states
+
+    rid = build(world, {"action": "merge", "by": by}, rule={"state": "merge", "why": None})
+    rule(monkeypatch, "merge", None)
+    states.problem("t_1", "differs", "Confirmed mismatch")
+    decisions.execute(rid)
+    assert world.merge_calls() == []
+    assert decisions.load(rid)["status"] == "answered"
+    states.clear("t_1", "differs")
+    decisions.execute(rid)
+    assert len(world.merge_calls()) == 1
+    assert decisions.load(rid)["status"] == "done"

@@ -746,3 +746,80 @@ def test_progress_keeps_the_stored_state_after_cleanup_saw_a_merge(home, name):
     progress.mark_resolved(card, 1)
     got = (name, states.placed(name, FINISHED)[0], None, FINISHED, 0)
     assert progress.state(card, 2, [], False, got=got)[0].split(":")[0] == name
+
+
+@pytest.mark.parametrize("entry", ["settle", "advance", "flush"])
+def test_confirmed_difference_preserves_pending_move(home, monkeypatch, entry):
+    card = piped()
+    pending = {"to": "finished", "args": {}, "n": 4, "effects": ["close_sessions"], "done": [], "tries": 0, "error": None}
+    states.write_state(card, name="deciding-merge", count=3, next=pending)
+    states.problem(card, "differs", "Confirmed mismatch")
+    effects = []
+    monkeypatch.setitem(states.effects.EFFECTS, "close_sessions", ("checked", lambda *a: effects.append(a)))
+    if entry == "settle":
+        states.settle(card)
+    elif entry == "advance":
+        pipeline.advance(runs.load(card))
+    else:
+        runs.flush()
+    assert not effects
+    assert states.stored(card)["next"] == pending
+    assert differences(card)
+    if entry == "flush":
+        # Once corrected, one flush clears the hold and the next replays the move.
+        states.write_state(card, name="working")
+        runs.flush()
+        assert not differences(card) and states.stored(card)["next"] == pending
+        assert not effects
+        runs.flush()
+        assert [effect[0] for effect in effects] == [card]
+        assert states.stored(card)["next"] is None
+
+
+def test_confirmed_difference_holds_launch_repair_until_sweep(home):
+    card = piped()
+    states.write_state(card, name="launching")
+    states.problem(card, "differs", "Confirmed mismatch")
+    states.settle(card)
+    assert states.name_of(card) == "launching"
+    states.write_state(card, name="working")
+    states.sweep()
+    assert not differences(card)
+
+
+def test_held_pipeline_keeps_its_answer_and_sessions_until_recovered(home, monkeypatch):
+    from muster import adhoc
+
+    card = piped()
+    req = ask(card)["id"]
+    decisions.transition(req, ("open",), "answered", answer={"q": "Retry"})
+    steps.save(card, {**pipeline.load(card), "decision": {"action": "retry"}, "request": req})
+    states.write_state(card, name="launching")
+    states.problem(card, "differs", "Confirmed mismatch")
+    acted = []
+    monkeypatch.setattr(pipeline, "act", lambda run, state: acted.append(state["decision"]))
+    monkeypatch.setattr(pipeline, "close_sessions", lambda *a: pytest.fail("closed held sessions"))
+    monkeypatch.setattr(pipeline, "close_orchestrator", lambda *a: pytest.fail("closed held orchestrator"))
+    pipeline.advance(runs.load(card))
+    assert not acted
+    assert decisions.load(req)["status"] == "answered"
+    assert adhoc.recover(card, state="asking") == 0
+    assert not differences(card)
+    pipeline.advance(runs.load(card))
+    assert acted == [{"action": "retry"}]
+
+
+def test_explicit_archive_ends_a_confirmed_hold(home, monkeypatch):
+    from muster import inbox
+
+    card = piped()
+    req = ask(card)["id"]
+    states.problem(card, "differs", "Confirmed mismatch")
+    closed = []
+    monkeypatch.setattr(pipeline, "close_orchestrator", lambda *a: closed.append("orchestrator"))
+    monkeypatch.setitem(states.effects.EFFECTS, "close_sessions", ("checked", lambda *a: closed.append("sessions")))
+    assert inbox.end_run(card) is None
+    assert states.name_of(card) == "gone"
+    assert not states.held(card)
+    assert closed == ["orchestrator", "sessions"]
+    assert decisions.load(req)["status"] == "stale"
