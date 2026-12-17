@@ -219,7 +219,7 @@ def of(run_card):
             if change["card"] == run_card:
                 deploy = rec["deploy"] if run_card in ((rec["deploy"] or {}).get("cards") or []) else None
                 return {**change, "repo": rec["repo"], "branch": deployed_to(rec, deploy), "base": rec["base"],
-                        "deploy": deploy}
+                        "deploy": deploy, "ci": (rec.get("ci") or {}).get(change["sha"])}
     return None
 
 
@@ -803,6 +803,7 @@ def ci_read(repo, rec):
     shas = {c["sha"] for c in rec["changes"] if c["state"] == "asked" and c["request"]}
     if standing_sha := shown(rec):
         shas.add(standing_sha)
+    shas.update(c["sha"] for c in rec["changes"] if c["state"] == "merged" and c["sha"] in (rec.get("ci") or {}))
     old, now, new = rec.get("ci") or {}, time.time(), {}
     for sha in sorted(shas):
         had = old.get(sha) or {}
@@ -923,6 +924,9 @@ def wait_for_ci(repo, rec, change, why):
             return
     else:
         change.pop("run_since", None)
+    reading = (rec.setdefault("ci", {}).get(change["sha"]) or {})
+    rec["ci"][change["sha"]] = {"kind": "none" if isinstance(why, NoRun) else "runs", "why": str(why),
+                                 "since": ci_since(reading, now), "at": now}
     rec["moving"] = None
     save(rec)
 
@@ -1216,8 +1220,12 @@ def landed(repo, change):
     """The contiguous first-parent commits GitHub associates with this change, oldest first."""
     sha, found = change["sha"], []
     while sha:
-        pulls = json.loads(core.run(["gh", "api", f"repos/{repo}/commits/{sha}/pulls"], env=decisions.human_gh_env()))
-        if not isinstance(pulls, list) or any(not isinstance(p.get("number"), int) for p in pulls):
+        pages = json.loads(core.run(["gh", "api", "--paginate", "--slurp",
+                                     f"repos/{repo}/commits/{sha}/pulls?per_page=100"], env=decisions.human_gh_env()))
+        if not isinstance(pages, list) or any(not isinstance(page, list) for page in pages):
+            raise ValueError("malformed commit pull requests")
+        pulls = [p for page in pages for p in page]
+        if any(not isinstance(p, dict) or type(p.get("number")) is not int for p in pulls):
             raise ValueError("malformed commit pull requests")
         if found and change["number"] not in [p["number"] for p in pulls]:
             break
@@ -1482,7 +1490,10 @@ def public(card):
     run = deploy.get("failed_run") or deploy.get("run")  # the run that did not pass says why it is not live
     return {"branch": change["branch"], "sha": change["sha"],
             "state": "merged" if change["state"] == "asked" else change["state"],
-            "deploy": (run or {}).get("url"), "live_at": change.get("live_at")}
+            "deploy": (run or {}).get("url"), "live_at": change.get("live_at"),
+            "ci": change.get("ci") if change["state"] in ("merged", "asked", "held") else None,
+            "rollback": {"state": deploy["state"], "why": deploy["revert"].get("why")} if deploy.get("revert") else None,
+            "rollback_stopped": change.get("rollback_stopped")}
 
 
 def deploys():
@@ -2018,3 +2029,51 @@ def tick():
         return
     except OSError as caught:
         runs.log(f"release tick: {caught!r}")
+
+
+def archived(active):
+    """Release facts for runs no longer in status, including ones whose run.json is gone."""
+    out = []
+    for repo, rec in every():
+        for change in rec["changes"]:
+            if change["card"] not in active and (shown := public(change["card"])):
+                out.append({"repo": repo, "card": change["card"], "number": change["number"], "pr": change["pr"], **shown})
+    return out
+
+
+def reopen(args):
+    """Ask again after Don't release. This writes a request, never moves a branch."""
+    repo = next((r for r in config.repos() if r.lower() == args.repo.lower()), None)
+    if repo is None or not config.repo_value("deploy_branch", repo) or config.repo_value("release_rule", repo) == "never":
+        print("muster release: repo is unknown or releasing is off")
+        return 1
+    try:
+        with held():
+            rec = load(repo)
+            if busy(rec) or rec.get("moving"):
+                print("muster release: a release or roll back is in progress; try again later")
+                return 1
+            candidates = [c for c in rec["changes"] if c["state"] in ("asked", "held", "unreleased")]
+            if not candidates:
+                print("muster release: no waiting release")
+                return 1
+            rebind(rec, config.repo_value("deploy_branch", repo))
+            newest = max(candidates, key=lambda c: c["merged_at"] or "")
+            if req := carrier(rec, newest["sha"]):
+                print(req["id"])
+                return 0
+            if any(c.get("decision") for c in candidates):
+                print("muster release: a release answer is still being settled; flush and try again")
+                return 1
+            reopened = {c["sha"] for c in candidates if c["state"] in ("unreleased", "merged")}
+            for c in candidates:
+                if c["state"] in ("unreleased", "merged"):
+                    c.update(state="held", request=None)
+            rec["declined"] = [sha for sha in rec.get("declined", []) if sha not in reopened]
+            save(rec)
+            standing(repo, rec)
+            print(rec["standing"])
+    except Busy as why:
+        print(f"muster release: {why}")
+        return 1
+    return 0

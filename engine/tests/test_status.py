@@ -275,7 +275,8 @@ def test_a_released_run_carries_its_release(home, monkeypatch):
     monkeypatch.setattr(release, "of", lambda run_card: change)
     pipeline_run(PIPE)
     run = one(PIPE)
-    assert run["release"] == {"branch": "production", "sha": "c9", "state": "deploying", "deploy": "u", "live_at": None}
+    assert run["release"] == {"branch": "production", "sha": "c9", "state": "deploying", "deploy": "u", "live_at": None,
+                              "ci": None, "rollback": None, "rollback_stopped": None}
     assert run["state"] == "deploying"
 
 
@@ -348,7 +349,7 @@ def test_a_run_is_listed_by_its_stored_state_not_its_card(home):
 def test_status_prints_one_object_with_the_api(home, capsys):
     assert cli.standalone(["status", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert list(out) == ["api", "backend", "runs", "requests", "reviews", "blocked", "problems"]
+    assert list(out) == ["api", "backend", "runs", "releases", "requests", "reviews", "blocked", "problems"]
     assert out["api"] == 3 and out["backend"] == "files"
 
 
@@ -748,3 +749,18 @@ def test_phase_stays_unknown_when_terminal_cannot_distinguish_sessions(home, tmp
             "multiplexer": "herdr-core", "pane": "t1"}, "hook_event_name": "UserPromptSubmit",
             "prompt": "$forge:" + skill})
     assert "phase" not in one(FULL)
+
+
+@pytest.mark.parametrize("state", ["live", "not-live"])
+@pytest.mark.parametrize("archived", [False, True])
+def test_status_retains_release_for_missing_run(home, monkeypatch, state, archived):
+    rec = {"repo": "o/r", "branch": "production", "base": "main", "deploy": None,
+           "changes": [{"card": "t_missing", "number": 7, "pr": "u", "sha": "c7", "state": state}]}
+    monkeypatch.setattr(release, "every", lambda: [("o/r", rec)])
+    if archived:
+        monkeypatch.setattr(status, "records", lambda: iter([("t_missing", {"kind": "full-access", "retired": {"archived": True}}, None)]))
+    assert release.archived({"t_missing"}) == []
+    result = status.snapshot()
+    [row] = result["releases"]
+    assert row["card"] == "t_missing" and row["state"] == state and row["pr"] == "u"
+    assert all(r["card"] != "t_missing" for r in result["runs"])

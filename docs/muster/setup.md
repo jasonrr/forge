@@ -436,3 +436,14 @@ Put the `[[auto_approvers]]` tables after the plain keys of the file.
 `login`, `id` and `repos` are required, and `repos` must be a subset of `repos` above. An issue is approved
 automatically when the bot opened it in one of those repositories and the bot made the newest event for
 both `label` and the entry's own label. Entries are tried in order. These runs are briefed as bugs.
+
+
+After **Don't release**, a later ship request can reopen the ordinary question with
+`muster release <owner/repo>`. It prints the request id and moves no branch. Repeating it
+reuses the open request; answer **Release now** through Home or `muster decisions answer`.
+Releasing must be enabled for the repo, and an in-progress rollback must finish first.
+
+`muster status --json` includes CI wait details (`release.ci`, with its start and reason),
+a stopped rollback's state and reason (`release.rollback`), and a rollback superseded by a
+newer landed release (`release.rollback_stopped`). The top-level `releases` list preserves
+release outcomes for archived runs or runs whose local record is gone; it creates no active run row.

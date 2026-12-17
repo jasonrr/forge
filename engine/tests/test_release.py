@@ -174,10 +174,10 @@ class FakeGh:
             if path.startswith("repos/o/r/compare/"):
                 got = self.compare(*path.removeprefix("repos/o/r/compare/").split("?")[0].split("..."))
                 return json.dumps([got] if "--slurp" in argv else got)
-            if path.startswith("repos/o/r/commits/") and path.endswith("/pulls"):
-                sha = path.removeprefix("repos/o/r/commits/").removesuffix("/pulls")
-                return json.dumps([{"number": n} for n in self.pulls.get(sha, [int(sha[1:])] if sha[1:].isdigit()
-                                                                         else [])])
+            if path.startswith("repos/o/r/commits/") and path.split("?")[0].endswith("/pulls"):
+                sha = path.split("?")[0].removeprefix("repos/o/r/commits/").removesuffix("/pulls")
+                got = [{"number": n} for n in self.pulls.get(sha, [int(sha[1:])] if sha[1:].isdigit() else [])]
+                return json.dumps([got] if "--slurp" in argv else got)
             if path.startswith("repos/o/r/commits/"):
                 sha = path.removeprefix("repos/o/r/commits/")
                 history = self.history(sha)
@@ -3817,3 +3817,118 @@ def test_landed_includes_multiple_association_only_for_its_pr(shipped):
     shipped.branches["main"] += ["a9", "c9"]
     shipped.pulls["a9"] = [8, 9]
     assert release.landed("o/r", {"sha": "c9", "number": 9}) == ["a9", "c9"]
+
+
+def test_landed_reads_all_association_pages(shipped, monkeypatch):
+    shipped.branches["main"] += ["a9", "c9"]
+    original = shipped
+    def pages(argv, **kw):
+        if argv[-1].split("?")[0] == "repos/o/r/commits/a9/pulls":
+            return json.dumps([[{"number": 8}], [{"number": 9}]]) if "--slurp" in argv else json.dumps([{"number": 8}])
+        return original(argv, **kw)
+    monkeypatch.setattr(core, "run", pages)
+    assert release.landed("o/r", {"sha": "c9", "number": 9}) == ["a9", "c9"]
+
+
+def test_release_command_reopens_declined_request_without_deploy(shipped, capsys, monkeypatch):
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    from muster import cli
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    release.releases()
+    assert changes()[7]["state"] == "unreleased" and opened() == []
+    assert cli.standalone(["release", "O/R"]) == 0
+    [req] = opened()
+    assert release.NOW in req["choices"][0] and patches(shipped) == []
+    assert cli.standalone(["release", "o/r"]) == 0
+    assert [r["id"] for r in opened()] == [req["id"]]
+    assert req["id"] in capsys.readouterr().out
+
+
+def test_release_command_empty_unknown_and_never_change_nothing(shipped, monkeypatch):
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    from muster import cli
+    assert cli.standalone(["release", "o/r"]) != 0
+    assert cli.standalone(["release", "unknown/repo"]) != 0
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    release.releases()
+    config.settings["release_rule"] = ["o/r=never"]
+    assert cli.standalone(["release", "o/r"]) != 0
+    assert changes()[7]["state"] == "unreleased" and patches(shipped) == []
+
+
+def test_release_command_reuses_newer_request(shipped, monkeypatch):
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    from muster import cli
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    release.releases()
+    newer = merged_and_asked(shipped, "t_2", 9)
+    assert cli.standalone(["release", "o/r"]) == 0
+    assert [r["id"] for r in opened()] == [newer]
+    assert patches(shipped) == []
+
+
+def test_long_ci_wait_is_public_and_clears_after_release(deploying, monkeypatch):
+    shipped = deploying
+    config.settings["release_rule"] = ["o/r=by-itself"]
+    finished(shipped, "t_1", 7)
+    shipped.merge(7, "Change")
+    shipped.ci["c7"] = [deploy_run(status="in_progress", conclusion=None)]
+    monkeypatch.setattr(release.time, "time", lambda: T0)
+    release.releases()
+    monkeypatch.setattr(release.time, "time", lambda: T0 + 3601)
+    release.releases()
+    assert release.public("t_1")["ci"]["since"] == T0
+    assert "CI still runs" in release.public("t_1")["ci"]["why"]
+    shipped.ci["c7"] = [deploy_run()]
+    release.releases()
+    assert release.public("t_1")["ci"] is None
+
+
+def test_public_says_rollback_stopped(deploying, not_live):
+    not_live()
+    rec = release.load("o/r")
+    rec["deploy"]["revert"] = {"step": "pr", "why": "checks failed"}
+    rec["deploy"]["state"] = "stuck"
+    rec["changes"][0]["rollback_stopped"] = "A newer deploy landed"
+    release.save(rec)
+    got = release.public(rec["changes"][0]["card"])
+    assert got["rollback"] == {"state": "stuck", "why": "checks failed"}
+    assert got["rollback_stopped"] == "A newer deploy landed"
+
+
+def test_reopen_preserves_archived_release_and_refuses_rollback(shipped, monkeypatch):
+    from muster import cli
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    release.releases()
+    inbox.end_asks("t_1")
+    rec = release.load("o/r")
+    rec["deploy"] = {"state": "failed", "revert": {"step": "start"}}
+    release.save(rec)
+    assert cli.standalone(["release", "o/r"]) != 0
+    assert changes()[7]["state"] == "unreleased" and opened() == []
+    rec["deploy"] = None
+    release.save(rec)
+    assert cli.standalone(["release", "o/r"]) == 0
+    assert len(opened()) == 1 and patches(shipped) == []
+
+
+def test_reopen_busy_lock_keeps_decline(shipped, monkeypatch):
+    import contextlib
+
+    from muster import cli
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    release.releases()
+    @contextlib.contextmanager
+    def busy():
+        raise release.Busy("busy")
+        yield
+    monkeypatch.setattr(release, "held", busy)
+    assert cli.standalone(["release", "o/r"]) != 0
+    assert changes()[7]["state"] == "unreleased" and patches(shipped) == []

@@ -23,6 +23,7 @@ def parse(argv):
     [
         ["tick", "--dry-run"],
         ["release-code", "check"],
+        ["release", "o/r"],
         ["recover", "c1", "--adopt"],
         ["recover", "c1", "--background"],
         ["hook", "notification"],
@@ -93,7 +94,7 @@ def test_a_bug_in_a_subcommand_reaches_the_caller_not_swallowed(monkeypatch, sta
         cli.main(parse(["tick"]))
 
 
-WIRED = {"tick": "intake.tick", "recover": "intake.recover", "launch": "adhoc.launch", "flush": "runs.flush_command",
+WIRED = {"release": "release.reopen", "tick": "intake.tick", "recover": "intake.recover", "launch": "adhoc.launch", "flush": "runs.flush_command",
          "hook": "events.hook", "cleanup": "cleanup.cleanup", "open": "cleanup.open_workspace",
          "recommend": "decisions.recommend",
          "decisions": "inbox.main", "card": "inbox.card_cmd", "archive": "inbox.archive", "stop": "stopping.stop",
