@@ -34,15 +34,20 @@ function save(event: string, payload: Record<string, unknown>): Promise<void> {
   return Promise.resolve();
 }
 
+function sessionId(ctx: any): unknown {
+  try {
+    return ctx?.sessionManager?.getSessionId?.() ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function hook(event: string, payload: Record<string, unknown>, ctx: any): Promise<void> {
-  if (EVENTS) return save(event, payload);
+  const recorded = { session_id: sessionId(ctx), ...payload };
+  if (EVENTS) return save(event, recorded);
   return new Promise((resolve) => {
     if (!HOOK) return resolve();
     try {
-      let session: unknown = null;
-      try {
-        session = ctx?.sessionManager?.getSessionId?.() ?? null;
-      } catch {}
       const cwd = ctx?.cwd ?? process.cwd();
       // detached: the hook leads its own process group, so a timeout kills the shell and muster under it.
       const child = spawn(`${HOOK} ${event}`, { shell: true, detached: true, cwd, stdio: ["pipe", "ignore", "ignore"] });
@@ -59,7 +64,7 @@ function hook(event: string, payload: Record<string, unknown>, ctx: any): Promis
       child.on("error", done);
       child.on("close", done);
       child.stdin?.on("error", () => {});
-      child.stdin?.end(JSON.stringify({ ...payload, session_id: session, cwd }));
+      child.stdin?.end(JSON.stringify({ ...recorded, cwd }));
     } catch {
       resolve();
     }
@@ -96,8 +101,11 @@ export default function (pi: any) {
       } catch {}
     };
     // omp does not fire "input" in print mode; its "before_agent_start" carries the prompt in both modes.
-    if (OMP) on("before_agent_start", (e, ctx) => hook("prompt", { hook_event_name: "UserPromptSubmit", prompt: e.prompt }, ctx));
-    else on("input", (e, ctx) => hook("prompt", { hook_event_name: "UserPromptSubmit", prompt: e.text }, ctx));
+    let promptSession: unknown;
+    on(OMP ? "before_agent_start" : "input", (e, ctx) => {
+      promptSession = sessionId(ctx);
+      return hook("prompt", { hook_event_name: "UserPromptSubmit", prompt: OMP ? e.prompt : e.text, session_id: promptSession }, ctx);
+    });
     on("message_update", (_e, ctx) => {
       quiet(); // the model streams again: every tool of the last turn is done
       return beat(ctx);
@@ -120,10 +128,22 @@ export default function (pi: any) {
       quiet(); // a tool that ended with no result (an abort) must not beat through the idle time
       return hook("stop", { hook_event_name: "Stop", last_assistant_message: e.last_assistant_message }, ctx);
     });
-    // Only a quit ends the session. Any other reason (a switch to a new or resumed session) is sent as "clear", which
-    // muster ignores as it ignores Claude's /clear: the agent goes on in the same pane. omp's shutdown event has no
-    // reason (it reports a switch as session_switch), so for omp every shutdown is a quit (measured 2026-11-29, omp 19.3).
-    on("session_shutdown", (e, ctx) =>
-      quiet() ?? hook("session-end", { hook_event_name: "SessionEnd", ...(ORCHESTRATOR ? { orchestrator: true } : {}), reason: OMP || e.reason === "quit" ? "quit" : "clear" }, ctx));
+    // An omp switch runs in the new session's context, after the old session's last prompt.
+    const end = (reason: string, ctx: any, session_id = sessionId(ctx)) =>
+      hook("session-end", { hook_event_name: "SessionEnd", ...(ORCHESTRATOR ? { orchestrator: true } : {}), reason, session_id }, ctx);
+    const switched = (_e: any, ctx: any) => {
+      const previous = promptSession;
+      promptSession = undefined;
+      quiet();
+      return previous ? end("clear", ctx, previous) : Promise.resolve();
+    };
+    if (OMP) {
+      on("session_switch", switched);
+      on("session_branch", switched);
+    }
+    on("session_shutdown", (e, ctx) => {
+      quiet();
+      return !OMP && e.reason === "reload" ? Promise.resolve() : end(OMP || e.reason === "quit" ? "quit" : "clear", ctx);
+    });
   } catch {}
 }

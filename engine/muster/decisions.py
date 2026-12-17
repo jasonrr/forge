@@ -1877,14 +1877,16 @@ FRESH_DELIVERY = "Open the original session and obtain a fresh request for the c
 INSPECT_DELIVERY = "Inspect the original session before sending anything again."
 
 
-def delivery_record(card, target=None):
+def delivery_record(card, target=None, *, drain=True):
     """The exact tracked Full access session or the original role launch and its first prompt."""
     from . import runs, stopping, track
 
     run = run_of(card)
     if run["kind"] != "full-access":
         launch = runs.load(card)["launch"]
-        session = launcher.first_prompt_session(run["evidence_dir"], launch) if run.get("evidence_dir") else None
+        if drain and events.drain(run["evidence_dir"]) is False:
+            raise core.CommandError("The role's session evidence is still being read.")
+        session = launcher.first_prompt_session(run["evidence_dir"], launch)
         return launch, launch.get("identity"), session
     found = []
     for entry in track.delivery_sessions(card):
@@ -2056,12 +2058,12 @@ def wait_for_prompt(evidence, sha, since, session=None):
     return True
 
 
-def current_delivery(card, target):
+def current_delivery(card, target, evidence, bound_at, *, drain=True):
     from . import stopping
 
     try:
-        rec, identity, session = delivery_record(card, target)
-        if delivery_target(rec, identity, session) != target:
+        rec, identity, session = delivery_record(card, target, drain=drain)
+        if delivery_target(rec, identity, session) != target or launcher.ended_at(evidence, session, bound_at) is not None:
             return False
         return stopping.same_session(rec, identity)
     except (OSError, TypeError, ValueError, KeyError, core.CommandError):
@@ -2109,7 +2111,11 @@ def _send(req, boot):
         if why:
             end_delivery(req, "failed", why)
             return
-        current = current_delivery(card, target)
+        bound_at = req["created_at"]
+        if req.get("source"):
+            with contextlib.suppress(FileNotFoundError):
+                bound_at = min(bound_at, load(req["source"])["created_at"])
+        current = current_delivery(card, target, run["evidence_dir"], bound_at)
         if current is False:
             end_delivery(req, "failed", "The original agent's session is gone or was replaced.")
         if current is not True:
@@ -2126,11 +2132,13 @@ def _send(req, boot):
             return
         if run["kind"] == "adhoc":
             adhoc.catch_up(card)
+        if events.drain(run["evidence_dir"]) is False:
+            return
         with stopping.locked(card):
             if stopping.cancelled(card):
                 end_delivery(req, "failed", "The run is stopping. The answer was cancelled.")
                 return
-            current = current_delivery(card, target)
+            current = current_delivery(card, target, run["evidence_dir"], bound_at, drain=False)
             if current is False:
                 end_delivery(req, "failed", "The original agent's session is gone or was replaced.")
             if current is not True:

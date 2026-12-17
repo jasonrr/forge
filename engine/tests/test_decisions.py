@@ -918,7 +918,7 @@ def test_a_herdr_error_that_did_deliver_is_still_sent(world):
     assert state(rid) == ("done", decisions.DELIVERED)
 
 
-@pytest.mark.parametrize("replace", [False, True, "parallel"])
+@pytest.mark.parametrize("replace", [False, True, "parallel", "reset"])
 def test_full_access_feedback_uses_the_request_session_even_without_run_pane(world, monkeypatch, replace):
     world.run_dict.update(kind="full-access", pane=None)
     session = {"session": world.session, "address": {"pane": "p_1", "multiplexer": "herdr"},
@@ -938,13 +938,16 @@ def test_full_access_feedback_uses_the_request_session_even_without_run_pane(wor
     assert req["delivery"]["phase"] == "waiting" and req["delivery"]["target"]["session"] == world.session
     if replace == "parallel":
         monkeypatch.setattr(track, "delivery_sessions", lambda card: [session, parallel])
+    elif replace == "reset":
+        launcher.session_ended(world.evidence, {"session_id": world.session})
     elif replace:
         monkeypatch.setattr(track, "delivery_sessions", lambda card: [{**session, "session": "replacement"}])
     world.agent["agent_status"] = "idle"
     inbox.sweep()
     req = decisions.load(rid)
-    assert req["delivery"]["phase"] == ("failed" if replace is True else "delivered")
-    assert world.prompts == ([] if replace is True else [wire_of(rid)])
+    invalid = replace in (True, "reset")
+    assert req["delivery"]["phase"] == ("failed" if invalid else "delivered")
+    assert world.prompts == ([] if invalid else [wire_of(rid)])
 
 
 def test_only_late_evidence_from_the_original_session_and_attempt_counts(world):

@@ -1,5 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const mod = await import(new URL('./track.ts', import.meta.url))
 const factory = mod.default
@@ -26,19 +29,55 @@ function setup({ omp }) {
 const ctx = (extra = {}) => ({ cwd: '/w', sessionManager: { getSessionId: () => 's1' }, ...extra })
 
 for (const omp of [false, true]) {
+  test((omp ? 'omp' : 'pi') + ': Sandboxed prompt and reset files carry native session identity', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'forge-events-'))
+    const previous = { MUSTER_AGENT: process.env.MUSTER_AGENT, MUSTER_EVENTS: process.env.MUSTER_EVENTS }
+    Object.assign(process.env, { MUSTER_AGENT: omp ? 'omp' : 'pi', MUSTER_EVENTS: dir })
+    try {
+      const { default: sandboxed } = await import(new URL('../../engine/muster/pi_events.ts?' + omp, import.meta.url))
+      const handlers = {}
+      sandboxed({ on: (name, handler) => { handlers[name] = handler } })
+      await handlers[omp ? 'before_agent_start' : 'input'](omp ? { prompt: 'brief' } : { text: 'brief' }, ctx())
+      if (omp) await handlers.session_switch({}, ctx({ sessionManager: { getSessionId: () => 's2' } }))
+      else {
+        await handlers.session_shutdown({ reason: 'reload' }, ctx())
+        await handlers.session_shutdown({ reason: 'new' }, ctx())
+      }
+      const files = (await readdir(dir)).sort()
+      assert.equal(files.length, 2)
+      const [prompt, reset] = await Promise.all(files.map(async (name) => JSON.parse(await readFile(join(dir, name), 'utf8'))))
+      assert.deepEqual(prompt, { hook_event_name: 'UserPromptSubmit', prompt: 'brief', session_id: 's1' })
+      assert.equal(reset.session_id, 's1')
+      assert.equal(reset.hook_event_name, 'SessionEnd')
+      assert.equal(reset.reason, 'clear')
+    } finally {
+      for (const [name, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[name]
+        else process.env[name] = value
+      }
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+}
+
+for (const omp of [false, true]) {
   const agent = omp ? 'omp' : 'pi'
   const base = (name) => ({ hook_event_name: name, session_id: 's1', cwd: '/w', agent, pid: process.pid })
 
   test(agent + ': prompt, tool, stop, shutdown', async () => {
     const { handlers, sent, restore } = setup({ omp })
     try {
-      await handlers[omp ? 'before_agent_start' : 'input']({ text: 'hi', prompt: 'hi' }, ctx())
+      await handlers[omp ? 'before_agent_start' : 'input'](omp ? { prompt: 'hi' } : { text: 'hi' }, ctx())
       await handlers.tool_result({ toolName: 'bash' }, ctx())
       await handlers[omp ? 'session_stop' : 'agent_settled']({}, ctx())
       await handlers.session_shutdown({ reason: 'quit' }, ctx())
       await handlers.session_shutdown({ reason: 'new' }, ctx())
-      assert.deepEqual(sent.map((s) => s[0]), ['UserPromptSubmit', 'PostToolUse', 'Stop', 'SessionEnd', ...(omp ? ['SessionEnd'] : [])])
-      assert.deepEqual(sent[0][1], base('UserPromptSubmit'))
+      if (!omp) await handlers.session_shutdown({ reason: 'reload' }, ctx())
+      if (omp) await handlers.session_branch({}, ctx({ sessionManager: { getSessionId: () => 's2' } }))
+      assert.deepEqual(sent.map((s) => s[0]), ['UserPromptSubmit', 'PostToolUse', 'Stop', 'SessionEnd', 'SessionEnd',
+        ...(omp ? ['SessionEnd'] : [])])
+      assert.deepEqual(sent.at(-1)[1], { ...base('SessionEnd'), reason: 'clear' })
+      assert.deepEqual(sent[0][1], { ...base('UserPromptSubmit'), prompt: 'hi' })
       assert.equal(sent[1][1].tool_name, 'bash')
       assert.equal(sent[1][1].hook_event_name, 'PostToolUse')
       assert.deepEqual(sent[2][1], base('Stop'))

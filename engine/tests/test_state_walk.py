@@ -1546,10 +1546,14 @@ def test_merging_to_finished_skipped(ship, tmp_path):
 
 
 @walks("finished", "revising")
-def test_finished_to_revising(ship, tmp_path, monkeypatch):
-    from tests.test_moves_requests import test_a_send_back_retried_after_a_failed_delivery_stores_revising as walk
-
-    walk(ship, tmp_path, monkeypatch)
+def test_finished_to_revising(ship):
+    finished_run(ship)
+    card = ship["card"]
+    feedback = decisions.create("feedback", card, run=decisions.run_of(card), pr=PR, head="h1", cycle=1,
+                                feedback="Rename x.", status="answered", answer={"action": "send"})
+    decisions.execute(feedback["id"])
+    assert decisions.load(feedback["id"])["delivery"]["phase"] == "delivered"
+    assert state_of(card) == "revising"
 
 
 @walks("deciding-merge", "revising")

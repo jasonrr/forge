@@ -484,6 +484,8 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         except (OSError, ValueError):
             saved = {"state": "stopped", "at": 0, "agent": None, "address": None, "ask": None, "gone": False}
         at = float(payload.get("at") or time.time())
+        if event == "session-end":
+            launcher.session_ended(runs.run_dir(link["card"]), payload, at=at)
         if at < saved["at"]:
             return 0
         saved["at"] = at
@@ -492,8 +494,6 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
             if event == "session-end":
                 saved["ended"] = True
             elif event == "prompt" and isinstance(payload.get("prompt"), str):
-                from . import launcher
-
                 saved["ended"] = False
                 launcher.prompt_seen(runs.run_dir(link["card"]), payload, at=at)
         saved["agent"] = payload.get("agent") or saved["agent"]

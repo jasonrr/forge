@@ -329,3 +329,29 @@ def test_a_run_that_waits_already_only_loses_the_file(board):
     assert len(decisions.waits()) == 1 and not path.exists()
     # the old card file is left as it is
     assert (config.data_dir() / "cards" / "muster" / f"{OLD_WAIT}.json").exists()
+
+
+def test_filed_prompt_binds_the_role_until_a_session_reset(board):
+    from muster import launcher
+
+    card = "t_abc123"
+    directory = runs.run_dir(card)
+    folder = directory / "cache" / "events"
+    folder.mkdir(parents=True)
+    launch = {"kind": "pi", "sha256": decisions.text_sha("brief"), "prompt": {"at": time.time() - 5}}
+    core.save_json(directory / "run.json", {**runs.load(card), "launch": launch})
+    name = str(int(time.time() * 1000)).zfill(15)
+
+    def file(index, event, **payload):
+        (folder / f"{name}{index:06d}-{event}").write_text(json.dumps({"session_id": "native", **payload}))
+        events.drain(directory)
+
+    file(0, "prompt", hook_event_name="Heartbeat", prompt="brief")
+    assert launcher.first_prompt_session(directory, launch) is None
+    file(1, "prompt", hook_event_name="UserPromptSubmit", prompt="brief")
+    assert launcher.first_prompt_session(directory, launch) == "native"
+    file(2, "session-end", hook_event_name="SessionEnd", reason="clear", orchestrator=True)
+    assert launcher.first_prompt_session(directory, launch) == "native"
+    file(3, "session-end", hook_event_name="SessionEnd", reason="clear")
+    assert launcher.first_prompt_session(directory, launch) is None
+    assert runs.pending(card) == []

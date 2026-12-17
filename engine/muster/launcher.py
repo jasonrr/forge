@@ -195,6 +195,19 @@ def prompt_seen(directory, payload, at=None):
             inner = wrapped.group("inner")
     if inner != payload["prompt"]:
         record["inner"] = hashlib.sha256(inner.encode()).hexdigest()
+    append_receipt(directory, record, payload, at)
+
+
+def valid_session(session):
+    return isinstance(session, str) and bool(session) and session != "unknown"
+
+
+def session_ended(directory, payload, at=None):
+    if valid_session(payload.get("session_id")):
+        append_receipt(directory, {"ended": True}, payload, at)
+
+
+def append_receipt(directory, record, payload, at):
     path = Path(directory) / "prompt-seen.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "ab+") as out:
@@ -210,12 +223,13 @@ def prompt_seen(directory, payload, at=None):
 
 def seen(directory, sha, since=0, session=None):
     from . import events  # lazy: events imports launcher at the top of the module
-    events.drain(directory)  # a shut-in pi or omp role's prompt arrives as a file: every wait for evidence takes it
+    if events.drain(directory) is False and session is not None:
+        return False  # a pending file could end this session before the receipt
     return seen_at(directory, sha, since, session) is not None
 
 
-def receipts(directory, sha, since):
-    """Prompt evidence matching the wire hash and its earliest allowed time."""
+def session_events(directory, since):
+    """Prompt receipts and native session ends at or after since."""
     path = Path(directory) / "prompt-seen.jsonl"
     try:
         lines = path.read_text().splitlines()
@@ -224,15 +238,36 @@ def receipts(directory, sha, since):
     for line in lines:
         try:
             record = json.loads(line)
-            if sha and sha in (record.get("sha256"), record.get("inner")) and record.get("at", 0) >= since:
+            if record.get("at", 0) >= since:
                 yield record
         except (ValueError, AttributeError, TypeError):  # a torn or malformed line is no evidence
             continue
 
 
+def receipts(directory, sha, since):
+    return (record for record in session_events(directory, since)
+            if sha and sha in (record.get("sha256"), record.get("inner")))
+
+
+def ended_at(directory, session, since):
+    return min((r.get("at", 0) for r in session_events(directory, since)
+                if r.get("ended") and r.get("session") == session), default=None)
+
+
 def seen_at(directory, sha, since=0, session=None):
     """When the hook first saw this prompt at or after since, in session if specified."""
-    return next((r.get("at", 0) for r in receipts(directory, sha, since) if session is None or r.get("session") == session), None)
+    if session is None:
+        return next((r.get("at", 0) for r in receipts(directory, sha, since)), None)
+    seen, ended = None, None
+    for record in session_events(directory, since):
+        if record.get("session") != session:
+            continue
+        at = record.get("at", 0)
+        if record.get("ended"):
+            ended = at if ended is None else min(ended, at)
+        elif sha and sha in (record.get("sha256"), record.get("inner")):
+            seen = at if seen is None else min(seen, at)
+    return seen if seen is not None and (ended is None or seen < ended) else None
 
 
 def first_prompt_session(directory, launch):
@@ -243,10 +278,13 @@ def first_prompt_session(directory, launch):
     sessions = set()
     for record in receipts(directory, launch["sha256"], prompt["at"]):
         session = record.get("session")
-        if not isinstance(session, str) or not session or session == "unknown":
+        if not valid_session(session):
             return None
         sessions.add(session)
-    return sessions.pop() if len(sessions) == 1 else None
+    if len(sessions) != 1:
+        return None
+    session = sessions.pop()
+    return session if ended_at(directory, session, prompt["at"]) is None else None
 
 
 def owner_of(path):
