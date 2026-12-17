@@ -2,7 +2,7 @@
 // Each action does the whole thing: its checks, the command, the printed line, the read of the engine after. Each gives exactly one of
 // { done: { text, bad } } (it ran: the line to show), { confirm: { text, token, label, again } } (ask first, then send token back as confirmed) and
 // { refused: text } (nothing ran). A Home gives the input and draws the result. It runs none of these commands by itself.
-import { musterCmd, answerArgv, answeredLine, replyArgv, approveArgv, archiveArgv, activatedArgv, ACTIVATED, archivable, retryable, retryArgv, RETRY, stopLabel, stopArgv, asks, confirmOf, notNow, isMerge, RELEASE_CODE, rowAction, pausable } from "./model.js";
+import { musterCmd, answerArgv, answeredLine, replyArgv, approveArgv, archiveArgv, activatedArgv, ACTIVATED, archivable, retryable, retryArgv, RETRY, stopLabel, stopArgv, asks, confirmOf, notNow, isMerge, RELEASE_CODE, rowAction, pausable, unavailable, WORKTREE_UNAVAILABLE, branchFor } from "./model.js";
 
 // The line an engine command printed, as Home shows it. what: "answer", "reply" or "approval".
 const printed = (r, what) => ({ text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || (r.code === 0 && what === "answer" ? "" : `the ${what} command exited ${r.code}`), bad: r.code !== 0 });
@@ -19,7 +19,9 @@ const AGENT_STEPS = ["design", "remove", "agent"];
 // The end of Pause and of a row's step: the two checks that stand in front of every agent start in a track's worktree, then the start.
 // read: what the read of the engine gave. it: the track or the row's item. start(): starts the agent, or does the step in the surface's own way.
 async function startAgent(core, read, on, it, branch, folder, start) {
-  const no = core.unread(on, read) ?? (it.path ? await core.moved(it.path, branch, on) : null);
+  const no = core.unread(on, read) ?? core.worktreeRefusal({
+    root: it.root, on, nwo: it.needed?.repo, path: it.path, branch: it.needed ? branchFor({ number: it.needed.issue, title: it.needed.title }) : branch,
+  }) ?? (it.path ? await core.moved(it.path, branch, on) : null);
   if (no) return { refused: no };
   try { return { done: { text: null, bad: false, folder, opened: await start() } }; }
   catch (e) { return { done: { text: `The agent did not start: ${e?.message ?? e}`, bad: true } }; }
@@ -30,9 +32,16 @@ export const engineActions = (A) => ({
     // A pick must be one of its question's choices. A pick that confirmOf asks about gives confirm first; a yes counts only when the token is that of the
     // request as it is now (the engine is read first: a confirm can be open for long). The token covers the words shown, the pick, the questions, the choices and the release.
     async answer(id, input, { on = null, call, confirmed = null, code = null } = {}) {
-      if (confirmed !== null) { const no = this.unread(on, await this.loadMuster(on, call, true)); if (no) return { refused: no }; } // #571: a yes over a failed read could count for a request that changed
-      const m = this.musterOf(on), q = (m?.requests ?? []).find((x) => x.id === id);
+      let m = this.musterOf(on), q = (m?.requests ?? []).find((x) => x.id === id);
+      if (confirmed !== null || m?.runs.some((r) => r.card === q?.run_card && r.worktreePresence)) {
+        const no = this.unread(on, await this.loadMuster(on, call, true));
+        if (no) return { refused: no };
+        m = this.musterOf(on);
+        q = (m?.requests ?? []).find((x) => x.id === id);
+      }
       if (!q) return { refused: "That request is gone: it was answered or it ended." };
+      const run = m.runs.find((r) => r.card === q.run_card);
+      if (unavailable(run) && (!q.release || q.release.ask === "merge")) return { refused: WORKTREE_UNAVAILABLE };
       if (typeof input === "function") input = input(q);
       if (q.unready && [...(input.picks ?? []).flat(), input.text?.trim()].includes(q.unready.label)) return { refused: notNow(q) };
       if (q.release && input.text != null) return { refused: "A release request takes a choice, not a note." }; // a note equal to a choice's label counts as that choice and skips the confirm and the code
@@ -69,7 +78,12 @@ export const engineActions = (A) => ({
     },
     // One Reply to the agent of a Full access run. The engine's reply key says when a Reply is safe; Home never decides that by itself.
     async reply(card, text, { on = null, call } = {}) {
-      const of = (this.musterOf(on)?.runs ?? []).find((r) => r.card === card);
+      const find = () => this.musterOf(on)?.runs.find((r) => r.card === card);
+      if (find()?.worktreePresence) {
+        const no = this.unread(on, await this.loadMuster(on, call, true)); if (no) return { refused: no };
+      }
+      const of = find();
+      if (unavailable(of)) return { refused: WORKTREE_UNAVAILABLE };
       if (!of || !of.reply) return { refused: "A reply cannot be sent to that run now." };
       const a = replyArgv(of, text);
       if (a.error) return { refused: a.error };
@@ -77,7 +91,12 @@ export const engineActions = (A) => ({
     },
     // One key for the approval dialog of a Full access run's Codex agent. The engine's approve key says when a key is safe, and the command reads the terminal's screen before it presses.
     async approve(card, input, { on = null, call } = {}) {
-      const of = (this.musterOf(on)?.runs ?? []).find((r) => r.card === card);
+      const find = () => this.musterOf(on)?.runs.find((r) => r.card === card);
+      if (find()?.worktreePresence) {
+        const no = this.unread(on, await this.loadMuster(on, call, true)); if (no) return { refused: no };
+      }
+      const of = find();
+      if (unavailable(of)) return { refused: WORKTREE_UNAVAILABLE };
       if (!of || !of.approve) return { refused: "That approval is gone. Nothing was sent." };
       const a = approveArgv(of, input);
       if (a.error) return { refused: a.error };
@@ -86,11 +105,18 @@ export const engineActions = (A) => ({
     },
     // Archives one run, after a read of the engine: the run can work again since the surface drew it. Home asks first on a
     // confirm page. done.text is null when it worked.
-    async archive(card, { on = null, call } = {}) {
+    async archive(card, { on = null, call, confirmed = null } = {}) {
       const no = this.unread(on, await this.loadMuster(on, call, true)); // #572: the run can work again since the last read
       if (no) return { refused: no };
       const m = this.musterOf(on), of = (m?.runs ?? []).find((r) => r.card === card);
       if (!of || !archivable(of, asks(m.requests, of))) return { refused: "That run cannot be archived now." };
+      const held = unavailable(of);
+      const token = held ? (A.digest ?? ((s) => s))(JSON.stringify([of.card, of.worktree, of.worktreePresence])) : "1";
+      if (confirmed !== token) return confirmed !== null ? { refused: "That run changed. Read it again before archiving it." } : {
+        confirm: { token, text: held
+          ? "Archive this unavailable run? This ends this run and its local questions permanently. The worktree is retained."
+          : "Archive this run? It leaves Home. Cleanup removes its worktree once no pull request from it is open (unmerged work is kept as a bundle first)." },
+      };
       const [cmd, args] = musterCmd(archiveArgv(of));
       let done = { text: null, bad: false };
       try { const r = await A.exec(cmd, args, { on, timeout: 30000 }); if (r.code !== 0) done = { text: `Archive failed: ${(r.stderr || r.stdout || `exit ${r.code}`).trim()}`, bad: true }; }

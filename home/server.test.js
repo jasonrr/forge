@@ -726,3 +726,67 @@ test("Home displays a failed Stop as escaped text and a confirmed Stop without a
   const archive = await app(rq({ method: "POST", path: "/archive", form: new URLSearchParams({ card: run.card }) }));
   assert.match(archive.body, /Archive this run\?/);
 });
+
+test("unavailable Full access run stays visible and refuses stale local actions, then archives explicitly", async () => {
+  const f = fakeCore({}, (cmd, args) => cmd === "muster" && args[0] === "archive" ? { code: 0 } : {});
+  const { run } = seed(f);
+  Object.assign(run, { kind: "full-access", runState: "unavailable", worktreePresence: "unavailable", worktreeOwn: false,
+    worktree: "/w/feat-x", branch: "feat/x", text: "Worktree unavailable — run retained. Restore the folder or mount <here>.", reply: true, approve: { id: "token", text: "tool" } });
+  const app = mk(f);
+  const get = (path = "/", query = "") => app(rq({ path, query: new URLSearchParams(query) }));
+  const submit = (path, form) => app(rq({ method: "POST", path, form: new URLSearchParams(form) }));
+  const home = (await get()).body;
+  assert.equal((home.match(/Worktree unavailable/g) ?? []).length, 1);
+  assert.match(home, /&lt;here&gt;/);
+  assert.doesNotMatch(home, /action="\/(reply|approve)"|Merge &lt;b&gt;/);
+  const track = (await get("/track", "repo=/r/forge&path=/w/feat-x")).body;
+  assert.match(track, /Worktree unavailable/);
+  assert.doesNotMatch(track, /action="\/(pause|next|reply|approve)"/);
+  await submit("/reply", { card: run.card, text: "go" });
+  await submit("/approve", { card: run.card, expect: "token", act: "allow" });
+  await submit("/answer", { id: "rq1", pick: "Merge" });
+  await submit("/pause", { repo: "/r/forge", track: "/w/feat-x", branch: "feat/x" });
+  assert.deepEqual(f.calls.filter((c) => c.cmd === "muster"), []);
+  assert.deepEqual(f.opened, []);
+  const confirmation = await submit("/archive", { card: run.card });
+  assert.match(confirmation.body, /ends this run and its local questions permanently/);
+  const token = confirmation.body.match(/name="confirmed" value="([^"]+)"/)?.[1];
+  assert.ok(token);
+  await submit("/archive", { card: run.card, confirmed: token });
+  assert.deepEqual(f.calls.filter((c) => c.cmd === "muster").map((c) => c.args), [["archive", run.card]]);
+});
+
+test("an engine refresh stops stale actions on a folder that now holds a replacement", async () => {
+  const f = fakeCore({ relays: () => [{ id: "ab12cd34", cwd: "/w/feat-x", kind: "codex", state: "ready" }] });
+  const { run } = seed(f);
+  Object.assign(run, { kind: "full-access", runState: "waiting", worktreePresence: "available", worktreeOwn: true,
+    worktree: "/w/feat-x", branch: "feat/x", reply: true, approve: { id: "token", text: "tool" } });
+  const doc = "docs/decisions/x.md", full = `/w/feat-x/${doc}`, repo = "/r/forge", track = "/w/feat-x";
+  f.core.repos[0].data.docs[track].design = doc;
+  f.files.set(full, "original");
+  let reads = 0;
+  f.core.loadMuster = async () => {
+    reads++;
+    Object.assign(run, { worktreePresence: "unavailable", worktreeOwn: false, runState: "unavailable", text: "Worktree unavailable — run retained." });
+    return true;
+  };
+  const app = mk(f);
+  for (const [path, form] of [
+    ["/reply", { card: run.card, text: "keep working" }],
+    ["/approve", { card: run.card, expect: "token", act: "allow" }],
+    ["/answer", { id: "rq1", pick: "Merge", confirmed: "old" }],
+    ["/doc", { repo, track, tab: "design", branch: "feat/x", file: doc, text: "edit", base: "original" }],
+    ["/chat/send", { repo, track, tab: "chat", chat: "ab12cd34", text: "keep working" }],
+    ["/start", { repo, title: "X", way: "full-access" }],
+  ]) {
+    run.worktreePresence = "available";
+    run.worktreeOwn = true;
+    run.runState = "waiting";
+    const before = reads;
+    await app(rq({ method: "POST", path, form: new URLSearchParams(form) }));
+    assert.ok(reads > before, path);
+  }
+  assert.equal(f.files.get(full), "original");
+  assert.deepEqual(f.opened, []);
+  assert.deepEqual(f.calls.filter((c) => c.cmd === "muster" || c.args.includes("worktree")), []);
+});

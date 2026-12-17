@@ -10,7 +10,7 @@ import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
 import { esc, link, post, agentMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
 import { archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT } from "./model.js";
+  MODES, WAYS, REFUSED, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT, unavailable } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -125,7 +125,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return null;
   };
   // The relay in a track's worktree: the server's own find, never a form's id. The newest when there are several.
-  const relayOf = (row) => A.relays().filter((r) => r.cwd === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
+  const relayOf = (row) => row.item.worktreeUnavailable || unavailable(row.run) ? null
+    : A.relays().filter((r) => r.cwd === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
   // The Track page of a found row. edit: true draws the form with the file as read; { text, base } draws it with those; live: false for a page whose address no GET serves.
   const trackView = async (here, found, tab, { quiet, framed, edit = null, live = true }) => {
     const { lane, row } = found, it = { ...row.item }, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
@@ -300,7 +301,12 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         : text ? (said = { text, bad: true }, status === 200 ? back : { status, headers: { "content-type": "text/plain; charset=utf-8" }, body: text }) : back);
       const back = go("/track", { repo: form.get("repo"), path: place.track, tab: "chat" });
       await A.look();
-      const here = hereOf(form), found = trackOf(here, form.get("track")), relay = found && relayOf(found.row);
+      const here = hereOf(form), found = trackOf(here, form.get("track"));
+      if (found && ["/chat/send", "/chat/answer", "/chat/restart"].includes(path)) {
+        const it = found.row.item, no = await core.checkWorktree({ root: it.root, path: it.path, branch: it.branch }, call);
+        if (no) return answer(no);
+      }
+      const current = found && trackOf(here, found.row.item.path), relay = current && relayOf(current.row);
       if (!relay) return answer("That chat is gone.");
       if (form.get("chat") !== relay.id) return answer("This chat changed since the page was drawn. Nothing ran. Look at it again.");
       const a = CHAT[path](form, relay.id);
@@ -378,9 +384,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "POST" && path === "/archive") return act(async () => {
       const row = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows).find((r) => r.run?.card === form.get("card") && archivable(r.item.run, r.item.requests ?? []));
       if (!row) return gone("That run cannot be archived now.");
-      if (form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: "Archive this run? It leaves Home. Cleanup removes its worktree once no pull request from it is open (unmerged work is kept as a bundle first).", action: "/archive", fields: { card: row.run.card, repo: form.get("repo") ?? "", ...place, confirmed: "1" }, label: "Archive", back: home.headers.location }) };
-      const r = await core.archive(row.run.card, { on: null, call });
+      const r = await core.archive(row.run.card, { on: null, call, confirmed: form.get("confirmed") });
       if (r.refused) return gone(r.refused);
+      if (r.confirm) return { status: 200, body: confirmPage({ text: r.confirm.text, action: "/archive", fields: { card: row.run.card, repo: form.get("repo") ?? "", ...place, confirmed: r.confirm.token }, label: "Archive", back: home.headers.location }) };
       if (r.done.bad) said = r.done;
       return home;
     }, gone);
@@ -503,6 +509,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         if (slug) {
           const draft = draftOf(repo, slug);
           if (!draft) return gone("That draft is gone.");
+          const no = await core.checkDraft({ root: repo.root, on: null, draft, call });
+          if (no) return back(no);
           if (!sandboxed) { const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null }); return done(startedText(repo.root).text, opened); }
           const r = await core.draftRun({ root: repo.root, on: null, draft, agent, mode, say() {}, call });
           if (r.ok === false) return back(r.message);
@@ -517,7 +525,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const title = issue ? issue.title : (form.get("title") ?? "").trim();
         if (!title) return back("Pick an issue or type a title.");
         const p = await core.prepareStart({ root: repo.root, on: null, base: core.snap(repo.root, null)?.base ?? "origin/main", repoName: repo.root.split("/").pop(), issue, title,
-          brief: issue ? "" : (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say() {} });
+          brief: issue ? "" : (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say() {}, call });
         if (!p.ok) return back(p.message);
         const opened = await core.openAgent(p.path, p.task, { agent, on: null });
         return done(startedText(p.path).text, opened);

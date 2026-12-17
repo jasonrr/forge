@@ -123,6 +123,15 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
     hook(monkeypatch, wt, "prompt", "s1", address=ADDRESS)
     assert seen(card, "working", "session")["reply"] is True
     replies(mux, card, "queue")
+    moved = wt.with_name("moved")
+    wt.rename(moved)
+    track.sweep()
+    row = seen(card, "unavailable", "human")
+    assert row["worktree_presence"] == "unavailable" and row["worktree_own"] is False
+    replies(mux, card, None)
+    moved.rename(wt)
+    assert seen(card, "working", "session")["worktree_presence"] == "available"
+
 
     hook(monkeypatch, wt, "ask", "s1", address=ADDRESS, **QUESTION)
     assert "Which color?" in seen(card, "asking", "human")["why"]

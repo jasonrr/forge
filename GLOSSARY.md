@@ -9,6 +9,9 @@ Forge is a development loop for work done with coding agents: a person starts wo
 **Track**:
 One piece of work in one worktree, with its design, plan, pull request and issues.
 
+**Worktree unavailable**:
+A Full access run's worktree cannot be read or verified and Git has not proven it was removed. The run stays until its original worktree returns, Git confirms removal, or the person archives it.
+
 **Run**:
 One piece of work that the engine follows from start to end. A Sandboxed run is done by Sandboxed agents, and a person or the coordinator starts it. A Full access run is a track's work in the person's own session, and its record starts with the first hook event in the track's worktree.
 _Avoid_: hand off, hand-off, handed-off work, card, run card, ledger card

@@ -48,6 +48,7 @@ such a multiplexer can carry plain runs only when its own agent starter is enoug
 import importlib
 import re
 import shlex
+from pathlib import Path
 
 from .. import config, core
 from ..config import ConfigError
@@ -90,22 +91,48 @@ def get(name):
     return importlib.import_module(f"{__name__}.{name.replace('-', '_')}")
 
 
-def git_worktrees(clone):
+def git_worktrees(clone, *, strict=False):
     """Every git worktree of the clone, from `git worktree list --porcelain`: [{"path", "branch", "locked", "prunable",
     "is_linked_worktree"}], branch short (no refs/heads/), the main checkout first and not linked. `locked` and
     `prunable` are git's reason text ("" for none given), or None when git prints no such line."""
     found, entry = [], None
-    for line in core.run(["git", "-C", str(clone), "worktree", "list", "--porcelain"]).splitlines() + [""]:
+    argv = ["git", "-C", str(clone), "worktree", "list", "--porcelain"]
+    if strict:
+        argv.append("-z")
+    output = core.run(argv, keep_newlines=True) if strict else core.run(argv)
+    if strict and not output.endswith("\0\0"):
+        raise ValueError("Incomplete worktree registry")
+    lines = output[:-1].split("\0") if strict else output.splitlines() + [""]
+    fields = set()
+    for line in lines:
+        if strict and ((line.startswith("worktree ") and entry is not None)
+                       or (not line.startswith("worktree ") and entry is None)):
+            raise ValueError("Malformed worktree registry")
         if line.startswith("worktree "):
+            fields.clear()
             entry = {"path": line[len("worktree "):], "branch": None, "locked": None, "prunable": None}
         elif line.startswith("branch ") and entry:
+            if strict and (not line.startswith("branch refs/heads/") or not line.removeprefix("branch refs/heads/")):
+                raise ValueError("Invalid worktree branch")
             entry["branch"] = line[len("branch "):].removeprefix("refs/heads/")
         elif line.split(" ", 1)[0] in ("locked", "prunable") and entry:
             word, _, reason = line.partition(" ")
             entry[word] = reason  # "" when git gives no reason: still locked or prunable
         elif not line and entry:
+            if strict and (not Path(entry["path"]).is_absolute() or fields - {"locked", "prunable"} not in ({"bare"}, {"HEAD", "branch"}, {"HEAD", "detached"})):
+                raise ValueError("Invalid worktree registry path")
             found.append(entry)
             entry = None
+        elif strict and not (re.fullmatch(r"HEAD (?:[0-9a-f]{40}|[0-9a-f]{64})", line) or line in ("bare", "detached")):
+            raise ValueError("Unknown worktree registry field")
+        if strict and entry is not None:
+            field = line.split(" ", 1)[0]
+            if field in fields:
+                raise ValueError("Duplicate worktree registry field")
+            if field != "worktree":
+                fields.add(field)
+    if strict and not found:
+        raise ValueError("Empty worktree registry")
     for n, wt in enumerate(found):
         wt["is_linked_worktree"] = n > 0  # git lists the main checkout first
     return found
