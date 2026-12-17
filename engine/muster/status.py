@@ -50,7 +50,7 @@ def chat_of(card):
     if s is None:
         return None
     pair = (s["address"]["multiplexer"], s.get("agent"))
-    return {"id": s["session"], "agent": s["agent"], "lines": pair in chat.LINES, "interrupt": pair in chat.INTERRUPT}
+    return {"id": s["session"], "agent": s.get("agent"), "lines": pair in chat.LINES, "interrupt": pair in chat.INTERRUPT}
 
 
 def ours(card, rec, file, now, presence=None):
