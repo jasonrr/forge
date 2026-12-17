@@ -252,12 +252,12 @@ def over(card, rec):
 def retained_drafts(card, rec):
     """Copies of unpublished launch documents removed from the clone and still kept in the run."""
     state = rec.get("pipeline_state") or {}
-    if not isinstance(state, dict) or state.get("plan_committed") or not isinstance(rec.get("clone"), str) or not rec["clone"]:
+    if not isinstance(state, dict) or state.get("plan_committed", bool(state.get("plan_link"))) or not isinstance(rec.get("clone"), str) or not rec["clone"]:
         return ""
     directory = runs.run_dir(card)
     paths = [f"{rec[key]} at {directory / f'{key}.md'}" for key in ("plan", "design")
              if isinstance(rec.get(key), str) and rec[key] and not (Path(rec["clone"]) / rec[key]).exists() and (directory / f"{key}.md").is_file()]
-    return "Retained unpublished drafts: " + ", ".join(paths) if paths else ""
+    return "Retained launch documents: " + ", ".join(paths) if paths else ""
 
 
 def run_problems():

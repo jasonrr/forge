@@ -242,3 +242,18 @@ def test_archive_reports_retained_unpublished_drafts(mux, capsys, tmp_path):
     (directory / "plan.md").unlink()
     (directory / "design.md").unlink()
     assert not [p for p in status.run_problems() if p["kind"] == "drafts"]
+
+
+def test_old_design_publication_evidence_and_uncertain_copy(mux, tmp_path):
+    from muster import status
+
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    card = role_run("gone", repo="o/r", clone=str(clone), design="docs/decisions/d.md",
+                    pipeline_state={"design": "d.md", "plan_link": "https://example.com/plan"})
+    (runs.run_dir(card) / "design.md").write_text("design")
+    record = runs.load(card)
+    assert not status.retained_drafts(card, record)
+    record["pipeline_state"]["plan_link"] = None
+    notice = status.retained_drafts(card, record)
+    assert "Retained launch documents:" in notice and "unpublished" not in notice

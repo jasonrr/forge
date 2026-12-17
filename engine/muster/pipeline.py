@@ -1503,9 +1503,8 @@ def accept_plan(run, state, found):
         publish.publish(run, message=f"plan: {name.removesuffix('.md')}"[:72], draft=True, pr_body=checklist(tasks))
     except (core.LaunchError, core.CommandError) as error:
         return stop(run, state, plan_code(error), adhoc.last_line(error))
-    if not publish.ignored(run, f"docs/decisions/{name}"):
-        state["plan_committed"] = True
-        save(card, state)
+    state["plan_committed"] = not publish.ignored(run, f"docs/decisions/{name}")
+    save(card, state)
     state["pr"] = publish.pr_url(run)
     what = "gh plan link"
     if not states.due(card, what):

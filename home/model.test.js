@@ -1785,7 +1785,7 @@ test("deferred closing mentions do not hide issues", () => {
 });
 
 test("retained drafts remain visible after the archived run disappears", () => {
-  const status = runs({ api: 3, runs: [], requests: [], problems: [{ card: "t_1", kind: "drafts", text: "Retained unpublished drafts: /data/t_1/plan.md" }] }, "files");
+  const status = runs({ api: 3, runs: [], requests: [], problems: [{ card: "t_1", kind: "drafts", text: "Retained launch documents: /data/t_1/plan.md" }] }, "files");
   const rows = homeGroups({ muster: { "": status } }).find((g) => g.key === "needs").items;
   assert.ok(rows.some((row) => row.problem?.text.includes("/data/t_1/plan.md")));
 });
