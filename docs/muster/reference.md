@@ -191,8 +191,9 @@ start is given issue text.
 task loop. `plan`: a walled planner writes `docs/plans/<file>` in the worktree. `plan-review`: two walled reviewers
 read it side by side. Findings that block send the plan back to a new planner, for up to three fix rounds. In a fix
 round, the run's `text` in `muster status --json` says, for example, `plan fix round 2 of 3`. After a fix
-round, one reviewer rechecks the revised plan: it confirms those findings are fixed and reports anything else only when
-the revision broke it or it is a p1, as a task's review does after its fix round. When the
+round, one reviewer rechecks the revised plan, as a task's review does after its fix round (the rule is below).
+A plan still failing its third recheck with no p1 open goes on: its open findings are carried to the tasks as notes.
+A Skip at that stop carries none of the open findings, but the notes that earlier rechecks left are still handed on. When the
 plan holds, muster commits the design and the plan, opens the draft pull request, and the tasks run as with
 `--plan`. The p3 notes since the last full review go in one pull request comment, after a recheck or a Skip too. You
 approve the design, not the plan. A stuck plan asks once with Retry, Skip and Stop; at the plan review, Skip
@@ -211,7 +212,22 @@ comment. A launch is refused when the plan or the design is on the base with dif
 makes to either file is not in that first commit; it is in task 1's own commit, where its reviewer sees it.
 Muster, not an agent, runs the loop (`muster/pipeline.py`). Per task:
 a walled coder, muster's check and commit (the first push opens a draft pull request whose body is a checklist), a
-walled reviewer and up to three fix rounds. The first review of a task reads the task's whole diff. A review after a fix round is handed the blocking findings of the review before it and reads only the fix (`git diff <the commit that review read>..HEAD`): it confirms each finding is fixed and reports anything outside the fix only when it is a p1. What a later full sweep of the task would have found is left to the branch review. When a review still reports findings after the third fix round and none is a p1, muster opens one GitHub issue, `[p2] <run title>, task N: findings left at the round limit`, posts its link as a pull request comment, names it in the task's Deviations bullet, quotes its findings to the branch reviewers so they are not reported again, ticks the task and goes on. With a p1 open, or when the issue cannot be opened, it asks you. Then reviewers read the whole branch, one lens each, three at most.
+walled reviewer and up to three fix rounds. Muster writes the pull request's description again at each task, so a hand edit of it is replaced; put notes in a comment. The first review of a task reads the task's whole diff. A review after a fix round is handed the blocking findings of the review before it and reads only the fix (`git diff <the commit that review read>..HEAD`): it confirms each finding is fixed and reports anything else it finds at its own severity. What a later full sweep of the task would have found is left to the branch review. When a review still reports findings after the third fix round and none is a p1, muster opens one GitHub issue, `[p2] <run title>, task N: findings left at the round limit`, posts its link as a pull request comment, names it in the task's Deviations bullet, quotes its findings to the branch reviewers so they are not reported again, ticks the task and goes on. With a p1 open, or when the issue cannot be opened, it asks you. Then reviewers read the whole branch, one lens each, three at most.
+
+What blocks depends on the kind of review. `pipeline.BLOCKS` in `engine/muster/pipeline.py` is the one copy of this table:
+
+| Review | Sends the work back on |
+|---|---|
+| First review of a plan or a task | p1, p2 |
+| Recheck after a fix round | an earlier finding not fixed, and a new p1 |
+| Branch review | p1 |
+| Review after the branch fix | nothing; it only reports |
+| A task at its round limit | p1 stops it and asks you; with no p1 its findings go to an issue |
+| The reviewer's clean verdict (what merge reads) | no p1 and no p2 |
+
+A recheck reports an earlier finding that is not fixed with the number it was given, and that sends the work back, whatever its severity. A new p1 sends it back too. A new p2 or p3 does not: it is a note. A run that was already in a fix round when this version started has no numbers on its feedback, so its next recheck keeps the old rule once (p1 and p2 block).
+
+A note goes to the next agent that works on the real code, and to that agent's reviewer. A plan's p2 goes to each task's coder and first reviewer, and into the plan review's comment. A task's notes go into the task's comment; a task's p2 goes on to that task's later coders and to the branch reviewers. A brief carries at most 20 of them; the rest are in the pull request's comments. A note is closed when the next reviewer that gets it does not report it again. The clean verdict does not count notes; a branch reviewer that reports one again as a p2 makes the verdict not clean, as any branch p2 does.
 Every lens in `docs/review-lenses.md` is read; with more than three, the first three in file order run and the
 findings comment names the rest on a line `Lenses not run: <names>`. A repo with no lens file gets correctness,
 invariants and simplicity, and simplicity findings rank no higher than p2. The per-task reviewer's default leaves simplicity out, since a p2 there
