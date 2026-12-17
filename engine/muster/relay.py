@@ -345,7 +345,6 @@ class Relay:
         self.report_session = load
         self.lock = threading.Lock()  # every field below but proc and pending
         self.out = queue.Queue(maxsize=256)  # lines for the adapter's stdin; only the writer thread writes them
-        # ponytail: the whole session in memory; drop the oldest updates once a session is too big to replay
         self.events = []
         self.watchers = []
         self.queue = []  # (q, text) of messages that wait for the turn to end
@@ -366,8 +365,15 @@ class Relay:
     def emit(self, kind, **fields):
         event = {"n": len(self.events) + 1, "at": time.time(), "kind": kind, **fields}
         self.events.append(event)
-        for watcher in self.watchers:
-            watcher.put(event)
+        for watcher, conn in self.watchers[:]:
+            try:
+                watcher.put_nowait(event)
+            except queue.Full:
+                self.watchers.remove((watcher, conn))
+                try:
+                    conn.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
 
     def save(self):
         core.save_json(folder() / (self.id + ".json"), {
@@ -734,15 +740,17 @@ class Relay:
         return {"ok": True}
 
     def watch(self, conn, expected_track=None):
-        mine = queue.Queue()
+        mine = queue.Queue(maxsize=256)
         with self.lock:
             if expected_track is not None and expected_track != self.track:
                 conn.sendall((json.dumps({"kind": "track", "track": self.track}) + "\n").encode())
                 return
-            for event in self.events:
-                mine.put({**event, "replay": True} if event["kind"] == "track" else event)
-            self.watchers.append(mine)
+            replay = self.events[:]
+            self.watchers.append((mine, conn))
         try:
+            for event in replay:
+                event = {**event, "replay": True} if event["kind"] == "track" else event
+                conn.sendall((json.dumps(event) + "\n").encode())
             while True:
                 try:
                     event = mine.get(timeout=1)
@@ -757,7 +765,8 @@ class Relay:
             return
         finally:
             with self.lock:
-                self.watchers.remove(mine)
+                if (mine, conn) in self.watchers:
+                    self.watchers.remove((mine, conn))
 
     # life
     def start(self, log):
@@ -871,8 +880,14 @@ def serve_one(id, kind, cwd, argv, load=None, strip=(), model=None, bound_track=
                 relay.done.wait()
         relay.kill() if relay.proc else None
         with relay.lock:
-            for watcher in relay.watchers:
-                watcher.put(None)
+            for watcher, conn in relay.watchers:
+                try:
+                    watcher.put_nowait(None)
+                except queue.Full:
+                    try:
+                        conn.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
         return 0 if relay.ending else 1
     finally:
         if server:

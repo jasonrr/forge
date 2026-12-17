@@ -708,3 +708,43 @@ def test_live_codex_home_is_absolute_at_import(tmp_path, module):
         cwd=tmp_path, env=env, text=True, capture_output=True, check=True,
     )
     assert result.stdout.strip() == str(tmp_path / 'relative/home')
+
+
+def test_stalled_watch_is_removed_without_blocking_replay(tmp_path):
+    instance = relay.Relay("test", "fake", str(tmp_path), [], None, ())
+    server, client = socket.socketpair()
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1024)
+    thread = threading.Thread(target=instance.watch, args=(server,), daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 2
+        while not instance.watchers and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert instance.watchers
+        with instance.lock:
+            for _ in range(1000):
+                instance.emit("update", text="x" * 4096)
+        thread.join(2)
+        assert not thread.is_alive()
+        assert not instance.watchers
+        assert len(instance.events) == 1000
+    finally:
+        client.close()
+        server.close()
+
+
+def test_watch_replays_more_than_live_queue_capacity(tmp_path):
+    instance = relay.Relay("test", "fake", str(tmp_path), [], None, ())
+    for _ in range(300):
+        instance.emit("update")
+    server, client = socket.socketpair()
+    thread = threading.Thread(target=instance.watch, args=(server,), daemon=True)
+    thread.start()
+    try:
+        stream = client.makefile("rb")
+        assert [json.loads(stream.readline())["n"] for _ in range(300)] == list(range(1, 301))
+    finally:
+        client.close()
+        stream.close()
+        thread.join(2)
+        server.close()
