@@ -59,3 +59,12 @@ Research: follows existing status records, Home musterEntry, launcher delivered 
 **Interfaces:** approved complete and omitted additive fields, exit 0 and readable rows; Home warning with buttons kept; only absence-based ownership consumers stop on explicit false.
 **Steps, test first:** read design. Reproduce unreadable and projection failures/disappearance; collect per-read omissions without global state; complete true for complete empty/success, false for partial; archived filtering not an error. Audit every status.records caller and status --json shell reader for ownership inference. Preserve command errors and stop on false before using absence. Home singular/plural health line, recovery removes warning, buttons stay. Follow snapshot/musterEntry tests and #759 reader-success checks.
 **Verify:** `bash scripts/test-engine.sh tests/test_status.py && node --test home/*.test.js && bash hooks/back-out.test.sh`
+
+## Task 7
+**Bound stalled relay watchers (same-kind #611 audit finding)**
+**Exists because:** watch sockets have no write timeout and unbounded duplicate event queues grow when a client stops reading; Jason requires same-kind faults in touched files fixed here.
+**Model:** sonnet
+**Files:** engine/muster/relay.py, engine/tests/test_relay.py.
+**Interfaces:** idle watch stays connected, late watch receives complete replay; healthy watchers and cancel/end remain responsive.
+**Steps, test first:** reproduce stalled socket watch with full buffer and event production. Bound live watcher queues; disconnect overflowing watcher without blocking relay lock, no idle read timeout. Take replay snapshot and register live watcher under one lock; replay from watch thread instead of preloading bounded queue. Audit emit, finish and cleanup for nonblocking shutdown and already-removed watchers. Preserve whole-session history; cap duplicate per-client backlog. Test healthy watcher, replay beyond cap, cancel/end after overflow. No config/dependency.
+**Verify:** `bash scripts/test-engine.sh tests/test_relay.py`
