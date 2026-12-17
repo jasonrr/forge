@@ -1701,6 +1701,17 @@ test('covered Full access run shows a blocked relay question', () => {
   assert.match(row.meta, /agent.*(asked|waiting)/i);
 });
 
+test('delivery history does not hide a later relay question', () => {
+  const agents = [{ ...AG('blocked')[0], mux: 'relay', track: '/r/.claude/worktrees/ring' }];
+  for (const phase of ['delivered', 'failed']) {
+    const t = covTr({ agents }, { ...FA, deliveries: [{ phase }] });
+    assert.equal(t.group, 'needs', phase);
+    const row = homeRow(t.group, t);
+    assert.equal(row.tone, 'blocked', phase);
+    assert.match(row.meta, /agent asked you something/i);
+  }
+});
+
 test('blocked relay respects covered run lifecycle', () => {
   const agents = [{ ...AG('blocked')[0], mux: 'relay', track: '/r/.claude/worktrees/ring' }];
   assert.equal(covTr({ agents: [{ ...agents[0], status: 'working' }] }, FA).group, 'flight');

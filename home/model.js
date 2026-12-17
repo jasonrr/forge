@@ -111,7 +111,7 @@ export function runFor(list, { root, nwo }, branch) {
 // What a row says about a run, as the segments of one line, in the merge design's words (point 7): "sandboxed run", or "not locked in" for a run
 // of the old builder; blocked: the engine's reason when the launch or setup failed; task n of m (the PR checklist first, else the pipeline's
 // count); the step or role while nothing waits on the human and nothing is blocked; the engine's own state text; then the coordinator's recommendation.
-const relayWaiting = (t) => covered(t.run) && t.run.kind === "full-access" && runLive(t.run) && !t.run.stop && !unavailable(t.run) && !MERGED_RUN.has(t.run.runState) && t.pr?.state !== "MERGED" && !t.run.deliveries?.length && (t.agents ?? []).some((a) => a.mux === "relay" && a.status === "blocked");
+const relayWaiting = (t) => covered(t.run) && t.run.kind === "full-access" && runLive(t.run) && !t.run.stop && !unavailable(t.run) && !MERGED_RUN.has(t.run.runState) && t.pr?.state !== "MERGED" && !t.run.deliveries?.some((d) => ["waiting", "sending", "uncertain"].includes(d.phase)) && (t.agents ?? []).some((a) => a.mux === "relay" && a.status === "blocked");
 export function runLine(t) {
   const r0 = t.run, p0 = t.progress?.total ? t.progress : r0.tasks;
   if (r0.stop) return [r0.text || r0.why].filter(Boolean);
