@@ -10,7 +10,7 @@ export function keep(stored, shown, closedKey) {
 }
 
 // A Reply being typed is never lost to the page's reload: true when a details.reply is open or one of its inputs holds text.
-// anyOpen: a reply is open, or an agent menu is open or has a pick (the same selector as live.js's busy: a reload would reset the pick).
+// anyOpen: a reply is open, or an agent menu is open (the same selector as live.js's busy).
 export const holdReload = (anyOpen, hasText, live = false) => anyOpen || hasText || live;
 
 // The forge-refresh tag's content ("60" or "60;url=/x") as the wait in ms and the address to load (null: the same one); null for a tag that says no wait.
@@ -75,7 +75,7 @@ if (typeof document !== "undefined") {
   });
   const plan = refreshPlan(document.querySelector("meta[name=forge-refresh]")?.content);
   if (plan) setInterval(() => {
-    if (holdReload(!!document.querySelector("details.reply[open], details.menu.pick[open], .pick input:checked"), [...document.querySelectorAll("details.reply input[type=text]")].some((i) => i.value), document.documentElement.dataset.live === "1")) return; // try again on the next tick
+    if (holdReload(!!document.querySelector("details.reply[open], details.menu.pick[open]"), [...document.querySelectorAll("details.reply input[type=text]")].some((i) => i.value), document.documentElement.dataset.live === "1")) return; // try again on the next tick
     if (plan.url) location.assign(plan.url); else location.reload();
   }, plan.ms);
   document.addEventListener("forge-toast", (e) => { draw(e.detail); write(keep(read(), shown(), null)); });
@@ -135,7 +135,7 @@ if (typeof document !== "undefined") {
       try { sessionStorage.setItem(CUR, el.dataset.row); } catch { /* storage refused: the selection lasts until the next load */ }
       el.scrollIntoView({ block: "nearest" });
     };
-    // live.js has its own busy() (it also holds a swap for a checked agent pick; keys do not). Same as it, plus an open menu: a field or a menu has the keyboard.
+    // live.js has its own busy(). Same as it, plus an open menu of any kind: a field or a menu has the keyboard.
     const busy = () => !!document.querySelector("details.reply[open], details.menu[open]") || [...document.querySelectorAll("input, textarea")].some((f) =>
       f === document.activeElement || (f.value && !["hidden", "radio", "checkbox", "submit"].includes(f.type) && !f.hasAttribute("hidden")));
     mark(curKey());

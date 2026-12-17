@@ -180,6 +180,13 @@ export function modelFor(key, name, text) {
   const line = new RegExp(`^${key}-models:(.*)$`, "m").exec(text ?? "")?.[1] ?? "";
   return line.trim().split(/\s+/).find((w) => w.startsWith(`${name}=`))?.slice(name.length + 1) || null;
 }
+// The model names an agent kind offers, each with the text the page shows for it: Claude Code its four names; codex, pi and omp the names on
+// their <kind>-models: line, shown as the model each maps to without its provider. []: the kind offers none (no line, or an unknown kind).
+export const MODEL_NAMES = ["haiku", "sonnet", "opus", "fable"];
+export function modelsOf(key, text) {
+  if (key === "claude") return MODEL_NAMES.map((name) => ({ name, label: name }));
+  return MODEL_NAMES.map((name) => ({ name, model: modelFor(key, name, text) })).filter((m) => m.model).map(({ name, model }) => ({ name, label: model.split("/").pop() }));
+}
 // The command with this model in place of one it already names: Codex refuses --model given twice, and a pi run can name a provider and a model.
 // A command that starts another program first (ollama launch claude, python3 -m wrapper) is the person's own choice and is passed on as it is.
 export function withModel(argv, model) {
@@ -395,6 +402,8 @@ const setting = (text, name, values) => { const v = new RegExp(`^${name}: (.*)$`
 export const buildWith = (text) => setting(text, "build-with", ["full-access", "sandboxed"]);
 // The mode a repo starts runs at: the exact line `mode: ask|auto|yolo` of its dev-loop file; null when absent.
 export const modeOf = (text) => setting(text, "mode", ["ask", "auto", "yolo"]);
+// The dev-loop file's build-model, when it is a model name; else null.
+export const buildModel = (text) => setting(text, "build-model", MODEL_NAMES);
 // The answers Start runs with: the person's pick, else the repo's line (build-with: sandboxed picks Sandboxed, anything else Full access; mode:), else Full access and Ask.
 export const wayOf = (pick, line) => pick ?? (line === "sandboxed" ? "sandboxed" : "full-access");
 export const REFUSED = "That agent cannot start a run yet. Pick another, or choose Full access.";

@@ -1329,7 +1329,7 @@ test("engine answer: a draft of the same slug is still drawn beside a covered ru
   assert.equal(g.flatMap((x) => x.items).filter((i) => i.draft).length, 1);
 });
 
-import { modelFor, withModel } from "./model.js";
+import { modelFor, withModel, modelsOf, buildModel } from "./model.js";
 test("modelFor: Claude takes the name, codex, pi and omp their line, anything else nothing", () => {
   const text = "mode: yolo\ncodex-models: haiku=gpt-6-luna opus=gpt-6.2-sol\nomp-models: sonnet=openai/x\npi-models: haiku=\n";
   assert.equal(modelFor("claude", "haiku", null), "haiku");
@@ -1339,6 +1339,15 @@ test("modelFor: Claude takes the name, codex, pi and omp their line, anything el
   assert.equal(modelFor("pi", "haiku", "pi-models: haiku=a/b\npi-models: haiku=c/d"), "a/b"); // the first line decides
   assert.equal(modelFor("codex", "haiku", null), null);
   assert.equal(modelFor("claude-alt", "haiku", text), null);
+});
+test("modelsOf, buildModel: Claude its four names, the others their line without provider, in MODEL_NAMES order", () => {
+  assert.deepEqual(modelsOf("claude", null), ["haiku", "sonnet", "opus", "fable"].map((name) => ({ name, label: name })));
+  assert.deepEqual(modelsOf("omp", "omp-models: opus=openai-codex/gpt-6.2-sol haiku=openai-codex/gpt-6-luna\n"), [{ name: "haiku", label: "gpt-6-luna" }, { name: "opus", label: "gpt-6.2-sol" }]);
+  assert.deepEqual(modelsOf("pi", "omp-models: haiku=x\n"), []);
+  assert.deepEqual(modelsOf("claude-alt", "omp-models: haiku=x\n"), []);
+  assert.equal(buildModel("build-model: opus\n"), "opus");
+  assert.equal(buildModel("build-model: gpt-9\n"), null);
+  assert.equal(buildModel(null), null);
 });
 test("withModel: one model in the command, and the run it was given is unchanged", () => {
   assert.deepEqual(withModel(["claude"], "haiku"), ["claude", "--model", "haiku"]);

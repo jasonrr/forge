@@ -57,6 +57,9 @@ def done(status, option=None):
     update({"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": status, "rawOutput": option})
 
 
+last_model_call = None
+
+
 def prompt(message):
     text = message["params"]["prompt"][0]["text"]
     if "DIE" in text:
@@ -72,7 +75,9 @@ def prompt(message):
         time.sleep(0.2)
         send({"method": "$/cancel_request", "params": {"requestId": 101}})
         done("completed")
-    if "ENV" in text:
+    if "MODEL" in text:
+        chunk(json.dumps(last_model_call) if last_model_call else "none")
+    elif "ENV" in text:
         chunk(" ".join(f"{name}={os.environ.get(name)}" for name in
                        ("MUSTER_RELAY", "HC_TERMINAL_ID", "MUSTER_PANE", "ANTHROPIC_API_KEY")))
     else:
@@ -104,6 +109,13 @@ def main():
             send({"id": message["id"], "result": {}})
         elif method == "session/set_mode":
             send({"id": message["id"], "result": {}})
+        elif method == "session/set_config_option":
+            global last_model_call
+            last_model_call = message["params"]
+            if last_model_call["value"] == "bad":
+                send({"id": message["id"], "error": {"code": -32602, "message": "Invalid value for config option model: bad"}})
+            elif last_model_call["value"] != "deaf":
+                send({"id": message["id"], "result": {"configOptions": []}})
         elif method == "session/prompt":
             prompt(message)
 

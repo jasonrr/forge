@@ -18,7 +18,7 @@ const page = ({ tag = true, search = "?repo=%2Fr&path=%2Fw&tab=plan", fields = [
   const fresh = { title: "New title", main: el({ innerHTML: "new" }), rail: el({ innerHTML: "new rail" }), tabs: el({ innerHTML: "new tabs" }) };
   const freshDoc = { title: fresh.title, querySelector: (s) => ({ main: fresh.main, "aside.rail": fresh.rail, "nav.tabs": fresh.tabs, "meta[name=forge-count][content=unknown]": unknown ? {} : null })[s] ?? null };
   const live = {}, events = [], doc = { activeElement: null, dispatchEvent: (e) => { events.push(e.type); }, title: "Old", documentElement: { dataset: {} }, mine: { main, rail, tabs },
-    querySelector: (s) => ({ "meta[name=forge-events]": tag ? { content: "/events?at=track" } : null, "details.reply[open]": replyOpen ? {} : null, "details.menu.pick[open], .pick input:checked": picking ? {} : null, "[data-keep]": keep ? {} : null,
+    querySelector: (s) => ({ "meta[name=forge-events]": tag ? { content: "/events?at=track" } : null, "details.reply[open]": replyOpen ? {} : null, "details.menu.pick[open]": picking ? {} : null, "[data-keep]": keep ? {} : null,
       main, "aside.rail": rail, "nav.tabs": tabs })[s] ?? null,
     querySelectorAll: (s) => (s === "input, textarea" ? fields : []), getElementById: (id) => (id === "newdata" ? newdata : null) };
   const sources = [], fetches = [], reloads = { n: 0 }, asked = [];

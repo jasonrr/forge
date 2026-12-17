@@ -107,9 +107,11 @@ def setup(parser):
     p.add_argument("--kind", required=True, choices=["claude", "codex", "pi", "omp"])
     p.add_argument("--cwd", required=True)
     p.add_argument("--load", default=None, help="an ACP session id to load instead of a new session")
+    p.add_argument("--model", default=None, help="the model the agent starts with; the agent's own when not given")
     p = relay.add_parser("start", help="start a relay in a folder and print its id")
     p.add_argument("--kind", required=True, choices=["claude", "codex", "pi", "omp"])
     p.add_argument("--cwd", required=True)
+    p.add_argument("--model", default=None, help="the model the agent starts with; the agent's own when not given")
     relay.add_parser("list", help="every relay, from the registry files").add_argument("--json", action="store_true")
     for name, text in (("watch", "print the relay's events, one JSON object a line"), ("send", "send the agent a message"),
                        ("answer", "answer one of the agent's requests"), ("cancel", "cancel the running turn"),

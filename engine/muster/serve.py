@@ -82,10 +82,12 @@ def reap():
         children[:] = [p for p in children if p.poll() is None]
 
 
-def launch(id, kind, cwd, load=None):
+def launch(id, kind, cwd, load=None, model=None):
     argv = [*core.muster_cmd(), "relay", "run", "--id", id, "--kind", kind, "--cwd", cwd]
     if load:
         argv += ["--load", load]
+    if model:
+        argv += ["--model", model]
     began = clock()
     proc = spawn(argv, "relay-" + id)
     with children_lock:
@@ -157,7 +159,7 @@ def start(request):
         return refused
     try:  # held across the check and the launch: a double tap never puts two agents in one worktree
         why = folder_busy(cwd)
-        return no(why) if why else launch(secrets.token_hex(4), kind, cwd)
+        return no(why) if why else launch(secrets.token_hex(4), kind, cwd, model=request.get("model"))
     finally:
         os.close(lock)
 
@@ -200,7 +202,7 @@ def restart(entry):
                     os.killpg(entry["agent_pgid"], signal.SIGTERM)
                 except (ProcessLookupError, PermissionError):
                     pass
-            return launch(entry["id"], entry["kind"], entry["cwd"], entry.get("session"))
+            return launch(entry["id"], entry["kind"], entry["cwd"], entry.get("session"), model=entry.get("model"))
         finally:
             os.close(folder)
     finally:
