@@ -178,9 +178,11 @@ def test_unreadable_enrolled_ancestry_only_blocks_when_held(shipped, monkeypatch
     if held:
         states.problem("t_1", "differs", "mismatch before unreadable ancestry")
     real = core.run
+    unreadable = []
 
     def command(argv, **kw):
-        if argv[:3] == ["gh", "api", "repos/o/r/compare/c7...c91"]:
+        if argv[:2] == ["gh", "api"] and argv[-1].split("?")[0] == "repos/o/r/compare/c7...c91":
+            unreadable.append(argv[-1])
             raise core.CommandError("unrelated ancestry unavailable")
         return real(argv, **kw)
 
@@ -192,3 +194,4 @@ def test_unreadable_enrolled_ancestry_only_blocks_when_held(shipped, monkeypatch
     else:
         release.advance("o/r", rec, "c7")
         assert shipped.branches["production"][-1] == "c7"
+    assert unreadable

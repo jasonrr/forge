@@ -4209,7 +4209,8 @@ def test_hold_during_rollback_read_defers_next_write(deploying, not_live, monkey
         result = real(argv, **kw)
         if ((checkpoint in ("fetch", "push") and argv[0] == "git" and checkpoint in argv)
                 or checkpoint == "pr-view" and argv[:4] == ["gh", "pr", "view", REVERT_URL]
-                or checkpoint == "merge-compare" and argv[:3] == ["gh", "api", "repos/o/r/compare/production...main"]):
+                or checkpoint == "merge-compare" and argv[:2] == ["gh", "api"]
+                    and argv[-1].split("?")[0] == "repos/o/r/compare/production...main"):
             states.problem("t_7", "differs", f"Confirmed during rollback {checkpoint}")
         return result
 
@@ -4246,7 +4247,7 @@ def test_hold_during_ancestry_read_defers_joining_existing_deploy(shipped, monke
 
     def command(argv, **kw):
         result = real(argv, **kw)
-        if argv[:3] == ["gh", "api", f"repos/o/r/compare/{head}...c7"]:
+        if argv[:2] == ["gh", "api"] and argv[-1].split("?")[0] == f"repos/o/r/compare/{head}...c7":
             states.problem("t_1", "differs", "Confirmed while checking the late change's ancestry")
         return result
 
@@ -4271,7 +4272,7 @@ def test_hold_during_release_question_read_keeps_one_request(shipped, monkeypatc
 
     def command(argv, **kw):
         result = real(argv, **kw)
-        if argv[:3] == ["gh", "api", "repos/o/r/compare/production...c8"]:
+        if argv[:2] == ["gh", "api"] and argv[-1].split("?")[0] == "repos/o/r/compare/production...c8":
             states.problem("t_7", "differs", "Confirmed while reading what the new request would carry")
         return result
 
