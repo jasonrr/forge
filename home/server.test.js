@@ -860,6 +860,9 @@ test("a terminal chat: the engine's chat state decides Send, so a nowait ask lea
   const body = async (state) => { const a = termSetup({ state: "asking", chat: { ...TCHAT, state } }); await a.f.core.loadMuster(null, { changed() {} }, true); return (await TRACK(a.app)).body; };
   assert.ok((await body("blocked")).includes('data-send-off="A dialog is open in the terminal. Answer it first."'));
   assert.ok((await body("idle")).includes('data-send-off=""')); // asking, but nothing waits in the terminal
+  const a = termSetup({ chat: { ...TCHAT, reply: false } }); // the run takes a Reply (another session), this chat's session does not
+  await a.f.core.loadMuster(null, { changed() {} }, true);
+  assert.ok((await TRACK(a.app)).body.includes("A message cannot be sent to this agent now."));
 });
 
 test("a terminal chat: a send that is still on its way is not sent again (#743)", async () => {

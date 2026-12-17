@@ -265,7 +265,7 @@ export function runs(status, backend) {
     stopPr: str(r.stop_pr),
     ...(Array.isArray(r.deliveries) ? { deliveries: r.deliveries.filter((d) => str(d?.id) && DELIVERY_LABELS.has(d.phase))
       .map((d) => ({ id: d.id, phase: d.phase, reason: str(d.reason) ?? "", action: str(d.action) ?? "" })) } : {}),
-    chat: r.chat && typeof r.chat === "object" && str(r.chat.id) && str(r.chat.agent) ? { id: r.chat.id, agent: r.chat.agent, lines: r.chat.lines === true, interrupt: r.chat.interrupt === true, state: ["working", "blocked"].includes(r.chat.state) ? r.chat.state : "idle" } : null, // state: the engine's own word (chat.state_of); Home never works it out from the run's state (#740)
+    chat: r.chat && typeof r.chat === "object" && str(r.chat.id) && str(r.chat.agent) ? { id: r.chat.id, agent: r.chat.agent, lines: r.chat.lines === true, interrupt: r.chat.interrupt === true, state: ["working", "blocked"].includes(r.chat.state) ? r.chat.state : "idle", reply: typeof r.chat.reply === "boolean" ? r.chat.reply : null } : null, // state: the engine's own word (chat.state_of); Home never works it out from the run's state (#740)
     approve: r.approve && typeof r.approve === "object" && typeof r.approve.text === "string" && typeof r.approve.id === "string" && r.approve.id ? { text: r.approve.text, id: r.approve.id } : null,
     worktreeOwn: typeof r.worktree_own === "boolean" ? r.worktree_own : null, state: String(r.state ?? "").split(":")[0], text: str(r.text) ?? "", step: str(r.step), runState: str(r.run_state), actor: str(r.actor), why: str(r.why),
     ...(["available", "unavailable", "removed"].includes(r.worktree_presence) ? { worktreePresence: r.worktree_presence } : {}),

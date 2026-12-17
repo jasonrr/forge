@@ -1262,7 +1262,8 @@ test("reply: runs reads it, replyArgv builds the command, homeRow offers it on a
 
 test("chat: runs reads it, the argv builders take a session", () => {
   const ch = (v) => runs({ api: 3, runs: [{ ...REL.runs[0], ...(v === undefined ? {} : { chat: v }) }], requests: [] }, "files").runs[0].chat;
-  assert.deepEqual(ch({ id: "s1", agent: "claude", lines: true, interrupt: 1, more: 1 }), { id: "s1", agent: "claude", lines: true, interrupt: false, state: "idle" });
+  assert.deepEqual(ch({ id: "s1", agent: "claude", lines: true, interrupt: 1, more: 1 }), { id: "s1", agent: "claude", lines: true, interrupt: false, state: "idle", reply: null });
+  assert.deepEqual([true, false, 1].map((reply) => ch({ id: "s1", agent: "claude", reply }).reply), [true, false, null]);
   assert.deepEqual(["working", "blocked", "idle", "asking", 7].map((state) => ch({ id: "s1", agent: "claude", state }).state), ["working", "blocked", "idle", "idle", "idle"]);
   for (const v of [null, undefined, "yes", { agent: "claude" }, { id: "s1" }]) assert.equal(ch(v), null);
   const run = { card: "t_1" };

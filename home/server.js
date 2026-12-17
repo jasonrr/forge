@@ -156,8 +156,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     for (const lane of core.homeLanes(here).lanes) for (const row of lane.rows) if (path && row.item?.path === path) return { lane, row };
     return null;
   };
-  // The chat of a Full access run whose agent is in a terminal (the run's own `chat`, from the engine), drawn like a relay. Its state is the engine's own (chat.state_of): working, blocked or idle.
-  const termOf = (row) => { const run = row.run, c = run?.chat; return !c || row.item.worktreeUnavailable || unavailable(run) ? null : { id: c.id, state: c.state, why: null, kind: c.agent, cwd: row.item.path, term: true, card: run.card, lines: c.lines, interrupt: c.interrupt, reply: run.reply }; };
+  // The chat of a Full access run whose agent is in a terminal (the run's own `chat`, from the engine), drawn like a relay. Its state is the engine's own (chat.state_of): working, blocked or idle. reply: the chat's own (its session takes a message now); the run's with an engine that has none.
+  const termOf = (row) => { const run = row.run, c = run?.chat; return !c || row.item.worktreeUnavailable || unavailable(run) ? null : { id: c.id, state: c.state, why: null, kind: c.agent, cwd: row.item.path, term: true, card: run.card, lines: c.lines, interrupt: c.interrupt, reply: c.reply ?? run.reply }; };
   // The relay in a track's worktree: the server's own find, never a form's id. The newest when there are several. track: the worktree the engine says its agent moved into; cwd is only where it started.
   const relayOf = (row) => row.item.worktreeUnavailable || unavailable(row.run) ? null
     : A.relays().filter((r) => (r.track || r.cwd) === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;

@@ -193,12 +193,15 @@ def busy(card, now):
                for s in sessions(card) if not s.get("gone"))
 
 
-def answer(run, now, presence=None):
-    """{state, actor, why, text} of a Full access run, worked out from its files each time it is asked."""
+def answer(run, now, presence=None, only=None):
+    """{state, actor, why, text} of a Full access run, worked out from its files each time it is asked.
+    only: as if the session with this id were the run's one session (a chat is of one session; chat.session_of)."""
     from . import decisions, progress  # lazy: both import runs
 
     card = run["card"]
     found, pr = sessions(card), pr_of(card)
+    if only is not None:
+        found = [s for s in found if s.get("session") == only]
     last = newest(run, found)
     live = [s for s in found if not s.get("gone")]
     n, age, actor = pr.get("number"), now - seen(last), None
@@ -252,7 +255,8 @@ REPLY = ("waiting", "working", "idle", "ready")  # the states with no dialog ope
 def reply_to(run, now, presence=None, states=REPLY, session=None):
     """The session whose terminal takes the human's Reply, or None when none may be sent now. The engine's own state
     decides, never the multiplexer's status: with a dialog open, typed text picks an option (spike, 2026-12-09).
-    session: only the session with this id (a chat's own), whatever session reported last (#741)."""
+    session: only the session with this id (a chat's own), by its own state, whatever another session of the run
+    does (#741)."""
     from . import decisions  # lazy: decisions imports runs
 
     presence = presence or worktree_presence(run)
@@ -261,8 +265,8 @@ def reply_to(run, now, presence=None, states=REPLY, session=None):
     if any(r.get("run_card") == run["card"] and r.get("kind") in ("question", "permission") and not r.get("release")
            for r in decisions.open_requests(orchestrated=True)):  # a Release request is no dialog of the agent
         return None  # a held dialog is open, whatever a parallel tool's event made the session file say
-    state = answer(run, now, presence)["state"]
-    live = [s for s in sessions(run["card"]) if not s.get("gone")]
+    state = answer(run, now, presence, session)["state"]
+    live = [s for s in sessions(run["card"]) if not s.get("gone") and (session is None or s.get("session") == session)]
     if state == "asking":
         asking = next((s for s in live if s.get("state") == "asking"), None)  # the session answer() names
         found = [asking] if asking and (asking.get("ask") or {}).get("nowait") else []
@@ -271,7 +275,7 @@ def reply_to(run, now, presence=None, states=REPLY, session=None):
     else:
         found = []
     typed = [s for s in found if isinstance(s.get("address"), dict) and isinstance(s["address"].get("multiplexer"), str)
-             and isinstance(s["address"].get("pane"), str) and (session is None or s.get("session") == session)]
+             and isinstance(s["address"].get("pane"), str)]
     return max(typed, key=seen, default=None)
 
 
@@ -462,7 +466,7 @@ def approve(args):
 def reply(args):
     """`muster reply <card> --text <text>`: type the human's text into the terminal of the run's agent.
     Prints one line for Home; 0 when it was sent."""
-    from . import multiplexers  # lazy, as in gone()
+    from . import chat, multiplexers  # lazy, as in gone(); chat imports track
 
     os.environ.pop("HC_TERMINAL_ID", None)  # inside an hc terminal, `hc send` wraps the text in <hc from="…">
 
@@ -487,11 +491,10 @@ def reply(args):
     session, now = getattr(args, "session", None), time.time()
     target = reply_to(run, now, presence, session=session)
     if target is None:
-        if session and reply_to(run, now, presence):
+        if session and (chat.session_of(run["card"]) or {}).get("session") != session:
             return say("Not sent: this chat is of another session of the agent. Load the page again.")
         return say("Not sent: the agent has a dialog open, or its session has no terminal to type into")
     pane = target["address"]["pane"]
-    from . import chat  # lazy: chat imports track
 
     if (target["address"]["multiplexer"], target.get("agent")) in chat.LINES:
         text = many_lines(args.text)
@@ -525,7 +528,7 @@ def interrupt_to(run, now, presence=None, session=None):
 
     presence = presence or worktree_presence(run)
     target = reply_to(run, now, presence, REPLY + ("quiet",), session)  # quiet: maybe stuck in a turn, so Stop stays on
-    if target is None or answer(run, now, presence)["state"] not in ("working", "quiet"):
+    if target is None or answer(run, now, presence, session)["state"] not in ("working", "quiet"):
         return None
     name = target["address"]["multiplexer"]
     if (name, target.get("agent")) not in chat.INTERRUPT:
@@ -540,7 +543,7 @@ def interrupt_to(run, now, presence=None, session=None):
 def interrupt(args):
     """`muster interrupt <card>`: press the stop key of the run's working agent. Prints one line for Home; 0 when
     the turn was stopped."""
-    from . import multiplexers  # lazy, as in gone()
+    from . import chat, multiplexers  # lazy, as in gone(); chat imports track
 
     os.environ.pop("HC_TERMINAL_ID", None)  # as reply does
 
@@ -563,7 +566,7 @@ def interrupt(args):
     session, now = getattr(args, "session", None), time.time()
     target = interrupt_to(run, now, presence, session)
     if target is None:
-        if session and interrupt_to(run, now, presence):
+        if session and (chat.session_of(run["card"]) or {}).get("session") != session:
             return say("Not stopped: this chat is of another session of the agent. Load the page again.")
         return say("Not stopped: the agent is not working, has a dialog open, or Stop is not available for its terminal")
     pane = target["address"]["pane"]
@@ -678,12 +681,14 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
             return 0
         saved["at"] = at
         if "first" in saved and saved["first"] is None:
-            saved["first"] = at  # when the session was first seen: chat.session_of keeps the chat on the first one (#741)
+            saved["first"] = at  # when this life of the session was first seen: chat.session_of orders sessions by it (#741)
         if isinstance(payload.get("session_id"), str) and payload["session_id"] not in ("", "unknown"):
             saved["session"] = payload["session_id"]
             if event == "session-end":
                 saved["ended"] = True
             elif event == "prompt" and isinstance(payload.get("prompt"), str):
+                if saved.get("ended"):
+                    saved["first"] = at  # a resumed session starts again: it is not older than one that started while it was ended
                 saved["ended"] = False
                 launcher.prompt_seen(runs.run_dir(link["card"]), payload, at=at)
         saved["agent"] = payload.get("agent") or saved["agent"]

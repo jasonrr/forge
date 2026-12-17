@@ -1,5 +1,6 @@
 """muster chat watch: the chat of a run's terminal session as a stream, and the session it follows."""
 import json
+import os
 import time
 
 import pytest
@@ -34,14 +35,14 @@ def go(card, path=None, rounds=0, steps=(), home=None, **kw):
 
 def test_session_of(card, monkeypatch):  # noqa: F811
     assert chat.session_of(card["card"]) is None
-    waiting(monkeypatch, card, session="a", address=ADDRESS, agent="claude")
+    waiting(monkeypatch, card, session="a", address=ADDRESS, agent="claude", pid=os.getpid())
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="b",
          address={"multiplexer": "relay", "pane": "r1"}, agent="claude")
     assert chat.session_of(card["card"])["session"] == "a"  # a relay session is no terminal chat
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="c", address=ADDRESS, agent="codex")
-    assert chat.session_of(card["card"])["session"] == "a"  # #741: a later session does not take the chat
+    assert chat.session_of(card["card"])["session"] == "a"  # #741: a's process runs, so c in its pane is its child
     hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", session_id="a", address=ADDRESS)
-    assert chat.session_of(card["card"])["session"] == "c"  # the first one ended
+    assert chat.session_of(card["card"])["session"] == "c"  # a ended and its process runs on (/clear): the next one
     path = track.session_dir(card["card"]) / "c.json"
     path.write_text(json.dumps({**json.loads(path.read_text()), "gone": True}))
     assert chat.session_of(card["card"]) is None  # only b (relay) is left
@@ -55,6 +56,45 @@ def test_sessions_of_an_older_engine_keep_the_newest(card, monkeypatch):  # noqa
         path = track.session_dir(card["card"]) / f"{name}.json"
         path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "first"}))
     assert chat.session_of(card["card"])["session"] == "b"
+
+
+OTHER = {**ADDRESS, "pane": "t2"}
+
+
+def test_a_session_with_no_process_to_prove_does_not_hold_its_pane(card, monkeypatch):  # noqa: F811
+    waiting(monkeypatch, card, session="a", address=ADDRESS, agent="codex")  # Codex reports no pid; it may be dead
+    waiting(monkeypatch, card, session="b", address=ADDRESS, agent="codex")
+    assert chat.session_of(card["card"])["session"] == "b"  # the agent in the pane now, never a dead one's chat
+
+
+def test_a_second_agent_in_another_pane_never_takes_the_chat(card, monkeypatch):  # noqa: F811
+    waiting(monkeypatch, card, session="a", address=ADDRESS, agent="codex")
+    waiting(monkeypatch, card, session="b", address=OTHER, agent="claude", pid=os.getpid())
+    assert chat.session_of(card["card"])["session"] == "a"
+    path = track.session_dir(card["card"]) / "a.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "gone": True}))
+    assert chat.session_of(card["card"])["session"] == "b"
+
+
+def test_a_resumed_session_is_not_older_than_the_one_that_started_meanwhile(card, monkeypatch):  # noqa: F811
+    waiting(monkeypatch, card, session="a", address=ADDRESS, agent="codex")
+    hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", session_id="a", address=ADDRESS)
+    waiting(monkeypatch, card, session="b", address=OTHER, agent="codex")
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="a", address=ADDRESS, prompt="go on")
+    assert chat.session_of(card["card"])["session"] == "b"
+
+
+def test_the_state_is_of_the_chats_own_session(card, monkeypatch):  # noqa: F811
+    def state(session):
+        return chat.state_of(runs.load(card["card"]), time.time(), session=session)
+
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="a", address=ADDRESS)
+    waiting(monkeypatch, card, session="b", address=OTHER)
+    assert (state("a"), state("b")) == ("working", "idle")
+    hook(monkeypatch, card, "ask", session_id="b", address=OTHER, **QUESTION)
+    assert (state("a"), state("b")) == ("working", "blocked")  # b's dialog is not a's
+    hook(monkeypatch, card, "ask", session_id="b", address=OTHER, ask={"kind": "question", "text": "Which?", "nowait": True})
+    assert (state("a"), state("b")) == ("working", "idle")
 
 
 def test_a_session_whose_process_exited_does_not_hold_the_chat(card, monkeypatch):  # noqa: F811
@@ -190,6 +230,7 @@ def test_a_second_session_does_not_end_the_watch(run, monkeypatch):
     def child():
         hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="child", address=ADDRESS, agent="claude")
 
+    hook(monkeypatch, card, "stop", session_id=SID, address=ADDRESS, pid=os.getpid())  # the parent's process runs
     got = go(card, path, rounds=2, steps=[child])
     assert "gone" not in [e.get("state") for e in got]  # #741
 

@@ -44,7 +44,7 @@ def moved_at(rec):
 
 def chat_of(rec, now, presence):
     """The chat a Full access run has in a terminal, or None: the session's id and agent, what the multiplexer proved
-    for it, and its state (working, blocked or idle: chat.state_of)."""
+    for it, its own state (working, blocked or idle: chat.state_of), and whether it takes a message now."""
     from . import chat  # lazy, as track.reply_to
 
     s = chat.session_of(rec["card"])
@@ -52,7 +52,8 @@ def chat_of(rec, now, presence):
         return None
     pair = (s["address"]["multiplexer"], s.get("agent"))
     return {"id": s["session"], "agent": s.get("agent"), "lines": pair in chat.LINES, "interrupt": pair in chat.INTERRUPT,
-            "state": chat.state_of(rec, now, presence)}
+            "state": chat.state_of(rec, now, presence, s["session"]),
+            "reply": track.reply_to(rec, now, presence, session=s["session"]) is not None}
 
 
 def ours(card, rec, file, now, presence=None):

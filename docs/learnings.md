@@ -1343,7 +1343,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## terminal-chat-follow-ups (2026-12-17)
 
-- "The newest session" was worked out again in each place that needed the chat's session (the watch, status, Reply, Stop) → a child agent's first event moved all four to another session and the chat said the agent ended. Pick the session by a fact that does not move (seen first, still live), in one function, and pass its id to the verbs.
+- "The newest session" was worked out again in each place that needed the chat's session (the watch, status, Reply, Stop) → a child agent's first event moved all four to another session and the chat said the agent ended. Pick the session in one function and pass its id to the verbs, which then judge that session by its own state.
+- The first fix picked "the live session seen first" → review showed a dead Codex (no pid, no SessionEnd) then held the chat of the next agent in its pane, and Send typed into that agent. "Newest" and "first" both fail; in one pane only a running process tells a child from the next agent. Ask what proves the fact before a rule is built on it.
+- A chat of one session read the state of the whole run → another agent's dialog turned its Send off, and another agent's work turned its Stop on. A view of one part takes its state from that part (`track.answer(only=)`).
 - Home kept its own table from the run state to the chat state beside the engine's → `asking` read as "a dialog is open" in both, though a nowait ask opens none and the engine took the Reply. A second surface for a state takes the engine's word as a key; it never maps the run state again.
 - A piece id that counts from the start of a connection is only good inside that connection → a replay that starts at a later event (the last 200) wrote new text into old boxes. Draw from nothing on each connection, or give ids that do not depend on where the replay starts.
 - A new verb that types into another agent's terminal (`reply`, `interrupt`) was added without the `core.agent_calling()` check its relay twin has → when a verb gets a second transport, copy its caller check with it.

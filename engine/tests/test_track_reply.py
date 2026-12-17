@@ -348,6 +348,24 @@ def test_a_chat_reply_goes_to_its_own_session_when_a_newer_one_is_live(card, fak
     assert fake.calls == [("prompt", "t1", "go on")]
 
 
+def test_a_chat_reply_follows_its_own_sessions_state(card, fake, monkeypatch, capsys):
+    other = {**HERD, "pane": "t2"}
+    waiting(monkeypatch, card, address=HERD, agent="claude")
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="s2", address=other)
+    hook(monkeypatch, card, "ask", session_id="s2", address=other, **QUESTION)  # a dialog in the other agent's terminal
+    assert snap(card)["chat"]["id"] == "s1" and snap(card)["chat"]["reply"] is True and snap(card)["reply"] is False
+    assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s1"]) == 0
+    assert fake.calls == [("prompt", "t1", "go on")]
+    fake.calls.clear()
+    capsys.readouterr()
+    assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s2"]) == 1 and fake.calls == []
+    assert capsys.readouterr().out.strip() == "Not sent: this chat is of another session of the agent. Load the page again."
+    hook(monkeypatch, card, "ask", session_id="s1", address=HERD, **QUESTION)
+    assert snap(card)["chat"]["reply"] is False and snap(card)["chat"]["state"] == "blocked"
+    assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s1"]) == 1 and fake.calls == []
+    assert capsys.readouterr().out.strip() == "Not sent: the agent has a dialog open, or its session has no terminal to type into"
+
+
 def test_an_agent_cannot_send_the_reply_of_a_person(card, fake, monkeypatch, capsys):
     waiting(monkeypatch, card, address=HERD, agent="claude")
     for name in ("MUSTER_RELAY", "MUSTER_PANE"):
@@ -371,10 +389,10 @@ def test_status_names_the_chat_of_a_terminal_session(card, fake, monkeypatch):
     waiting(monkeypatch, card, session=SID, address=ADDRESS, agent="claude")
     monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "claude")}))
     monkeypatch.setattr(chat, "INTERRUPT", frozenset())
-    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": True, "interrupt": False, "state": "idle"}
+    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": True, "interrupt": False, "state": "idle", "reply": True}
     monkeypatch.setattr(chat, "LINES", frozenset())
     monkeypatch.setattr(chat, "INTERRUPT", frozenset({("herdr-core", "claude")}))
-    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": False, "interrupt": True, "state": "idle"}
+    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": False, "interrupt": True, "state": "idle", "reply": True}
     hook(monkeypatch, card, "ask", session_id=SID, address=ADDRESS, **QUESTION)
     assert snap(card)["chat"]["state"] == "blocked"
 
