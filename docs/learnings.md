@@ -1389,3 +1389,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A stale relay record already saying idle can satisfy a restart test's readiness check before the new child exists → use a distinct stale state; End during Popen must also be remembered and reap the child once it exists, rather than crashing a kill thread on None.pid.
 - Awaiting a Promise from a deliberately unreferenced child leaves Node's event loop empty → a real sender.hold test needs its own live handle, cleaned in finally, and a test deadline. Node 22.23.0 cancelled the test and its successors before this change.
+
+## engine-lose-work (PR #764, 2026-12-17)
+
+- tomlkit arrays include standalone comment groups with Null values → collecting comments by value-not-None alone duplicates them on every configure save; distinguish actual value groups and test repeated saves plus shrinking to empty.
+- A dry run that no longer saves clocks cannot seed its own quiet window → fixture helpers must use normal checks before the final dry check, and shared fake CLI worlds must model newly required process evidence across multiplexer switches.

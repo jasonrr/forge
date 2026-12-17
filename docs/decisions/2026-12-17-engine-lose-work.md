@@ -67,3 +67,5 @@ for case in ('cache','cache/tmp','scratch'):
 - T4 commit 4c67784d — deviation: completed the read-only live probe while Task 1 was running; Claude refused all three tool writes for all three swapped folders, so #113 was closed with proof and no production guard — not fixed: none
 
 - T1 commits d1dffb66, 8cb3b509, 9fe25c1f — deviation: review found standalone comments duplicated by the initial preservation code; added failing regression and fixed; 132 scoped tests pass, fresh re-review clean — not fixed: none
+
+- T2 commit 774342d3 — deviation: default Herdr accepts an optional known path from the two cleanup callers; no guessed native response fields. Old dry-run test helpers now seed clocks with normal runs and cross-multiplexer fakes handle lsof. 472 scoped tests pass with explicit -n 6; fresh review and live nested-cwd process probe clean — not fixed: none
