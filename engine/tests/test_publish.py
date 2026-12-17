@@ -726,3 +726,76 @@ def test_a_marked_commit_with_the_wrong_snapshot_is_not_replayed(plan_repo, wron
     assert initial != previous and initial in state["plan_link"]
     assert git("show", f"HEAD:{run['plan']}") == "Launch plan"
     assert git("ls-tree", "HEAD", "--", run["plan"]).startswith("100644 blob ")
+
+
+def test_plan_commit_refuses_if_the_branch_moves_during_snapshot_preparation(plan_repo, monkeypatch):
+    from muster import pipeline
+
+    run, tree, git, state = plan_repo
+    real = core.run
+    concurrent = []
+
+    def move_before_commit(argv, **kwargs):
+        if argv[0] == "git" and "update-index" in argv and not concurrent:
+            (tree / "later.txt").write_text("concurrent commit")
+            git("add", "later.txt")
+            git("commit", "-qm", "Concurrent commit")
+            concurrent.append(git("rev-parse", "HEAD"))
+        return real(argv, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "run", move_before_commit)
+        with pytest.raises((core.LaunchError, core.CommandError)):
+            pipeline.commit_plan(run, state)
+    assert git("rev-parse", "HEAD") == concurrent[0]
+    assert git("show", "HEAD:later.txt") == "concurrent commit"
+    assert (tree / run["plan"]).read_text() == "Live plan\n"
+    pipeline.commit_plan(run, state)
+    assert git("rev-parse", "HEAD^") == concurrent[0]
+    assert git("show", "HEAD:later.txt") == "concurrent commit"
+
+
+def test_plan_commit_refuses_a_different_checked_out_branch(plan_repo):
+    from muster import pipeline
+
+    run, tree, git, state = plan_repo
+    initial = git("rev-parse", "HEAD")
+    git("switch", "-qc", "different")
+    with pytest.raises(core.LaunchError, match="branch"):
+        pipeline.commit_plan(run, state)
+    assert git("rev-parse", "HEAD") == git("rev-parse", run["branch"]) == initial
+    assert (tree / run["plan"]).read_text() == "Live plan\n"
+
+
+def test_plan_commit_keeps_repository_signing_enabled(plan_repo):
+    from muster import pipeline
+
+    run, _, git, state = plan_repo
+    git("config", "commit.gpgsign", "true")
+    git("config", "gpg.program", "/usr/bin/false")
+    initial = git("rev-parse", "HEAD")
+    with pytest.raises(core.CommandError, match="sign"):
+        pipeline.commit_plan(run, state)
+    assert git("rev-parse", "HEAD") == initial
+    assert not state.get("plan_committed")
+
+
+def test_initial_plan_pushes_the_run_ref_even_if_the_checkout_switches(plan_repo, monkeypatch):
+    from muster import pipeline
+
+    run, _, git, state = plan_repo
+    base = git("rev-parse", "HEAD")
+    git("branch", "other")
+    real = core.run
+
+    def switch_before_push(argv, **kwargs):
+        if argv[0] == "git" and "push" in argv:
+            git("symbolic-ref", "HEAD", "refs/heads/other")
+        return real(argv, **kwargs)
+
+    monkeypatch.setattr(core, "run", switch_before_push)
+    pipeline.commit_plan(run, state)
+    initial = git("rev-parse", run["branch"])
+    assert git("rev-parse", "HEAD") == base
+    assert git("ls-remote", "origin", f"refs/heads/{run['branch']}").split()[0] == initial
+    assert initial != base and initial in state["plan_link"]
