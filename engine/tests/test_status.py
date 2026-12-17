@@ -950,3 +950,12 @@ def test_invalid_run_record_shape_makes_ownership_unknown(home):
     assert status.snapshot()["complete"] is False
     with pytest.raises(core.LaunchError, match="run.*read"):
         adhoc.branch_holder("jasonrr/forge", "fix/missing")
+
+
+def test_malformed_problems_omit_only_the_affected_run(home):
+    adhoc_run(OLD)
+    adhoc_run(BLOCKED, problems=[1])
+    result = status.snapshot()
+    assert [r["card"] for r in result["runs"]] == [OLD]
+    assert result["complete"] is False
+    assert len(result["omitted"]) == 1

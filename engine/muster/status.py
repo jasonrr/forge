@@ -291,9 +291,12 @@ def run_problems():
         except runs.ERRORS as error:
             runs.log(f"{card} status problems: {error}")
             continue
-        if gone and (text := retained_drafts(card, rec)):
-            problems.append({"card": card, "kind": "drafts", "text": text, "at": 0})
-        problems += [row(card, p) for p in rec.get("problems") or [] if not gone or p.get("kind") in LASTING]
+        try:
+            if gone and (text := retained_drafts(card, rec)):
+                problems.append({"card": card, "kind": "drafts", "text": text, "at": 0})
+            problems += [row(card, p) for p in rec.get("problems") or [] if not gone or p.get("kind") in LASTING]
+        except runs.ERRORS as error:
+            runs.log(f"{card} status problems: {error}")
     for file in sorted(runs.runs_dir().glob("*/problems.json")):  # a card with no run.json (its folder with one is read above)
         try:
             got = json.loads(file.read_text())
