@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
@@ -8,9 +9,9 @@ const mod = await import(new URL('./track.ts', import.meta.url))
 const factory = mod.default
 const sender = mod.sender
 
-function setup({ omp }) {
+function setup({ omp, api }) {
   const handlers = {}
-  const pi = { on: (name, h) => { handlers[name] = h } }
+  const pi = { ...api, on: (name, h) => { handlers[name] = h } }
   if (omp) pi.arktype = {}
   const sent = []
   const held = []
@@ -388,5 +389,268 @@ test('pi: with no forge_ask, ask_user is not blocked; omp blocks nothing', async
   const s = setup({ omp: true })
   try {
     assert.equal(await s.handlers.tool_call({ toolName: 'ask_user', input: { question: 'Which?', options: ['a', 'b'] } }, ctx()), undefined)
+  } finally { s.restore() }
+})
+
+const rpc = 'subagents:rpc:v1:'
+function provider() {
+  const bus = new EventEmitter()
+  const events = {
+    on(name, fn) { bus.on(name, fn); return () => bus.off(name, fn) },
+    emit(name, value) { bus.emit(name, value) },
+  }
+  let clock = 0
+  const native = { events, getAllTools: () => [{ name: 'subagent' }], active: 0, runs: [] }
+  native.reply = (request, override) => {
+    const { version, requestId, method, params } = request
+    assert.deepEqual([version, method, params], [1, 'status', {}])
+    events.emit(rpc + 'reply:' + requestId, { version, requestId, method, success: true,
+      data: { fleet: { version: 1, totalActive: native.active, entries: [], omitted: native.active },
+        asyncSnapshot: { kind: 'pi-subagents.async-status-snapshot', version: 1, generatedAt: clock++, runs: native.runs } },
+      ...override })
+  }
+  native.handle = (request) => native.reply(request)
+  events.on(rpc + 'request', (request) => native.handle(request))
+  native.listeners = (name) => bus.listenerCount(name)
+  return native
+}
+const flush = () => new Promise((resolve) => setImmediate(resolve))
+
+for (const sandbox of [false, true]) {
+  test(`pi ${sandbox ? 'sandbox' : 'tracking'}: native active child holds Stop through settlement`, async () => {
+    const native = provider()
+    const dir = await mkdtemp(join(tmpdir(), 'forge-child-'))
+    const previous = process.env.MUSTER_EVENTS
+    process.env.MUSTER_EVENTS = dir
+    const s = setup({ omp: false, api: sandbox ? undefined : native })
+    try {
+      if (sandbox) {
+        const { default: factory } = await import(new URL('../../engine/muster/pi_events.ts?child', import.meta.url))
+        factory({ ...native, on: (name, handler) => { s.handlers[name] = handler } })
+      }
+      await s.handlers.session_start?.({ reason: 'new' }, ctx())
+      native.active = 2
+      native.events.emit('subagent:async-started', { id: 'child', sessionId: 's1' })
+      await s.handlers.agent_settled({}, ctx())
+      await flush()
+      const names = async () => sandbox
+        ? await Promise.all((await readdir(dir)).sort().map(async (file) => JSON.parse(await readFile(join(dir, file), 'utf8')).hook_event_name))
+        : s.sent.map(([event]) => event)
+      assert.deepEqual(await names(), ['SubagentActivity'])
+      native.active = 1
+      native.events.emit('subagent:jobs-changed', {})
+      await flush()
+      assert.deepEqual(await names(), ['SubagentActivity', 'SubagentActivity'])
+      native.active = 0
+      native.events.emit('subagent:async-complete', { runId: 'child', sessionId: 's1', state: 'complete', success: true })
+      await flush()
+      assert.deepEqual(await names(), ['SubagentActivity', 'SubagentActivity', 'Stop'])
+    } finally {
+      s.restore()
+      if (previous === undefined) delete process.env.MUSTER_EVENTS
+      else process.env.MUSTER_EVENTS = previous
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+}
+
+test('pi: known process proof blocks zero, and only matching terminal evidence clears it', async () => {
+  const native = provider()
+  const s = setup({ omp: false, api: native })
+  const event = (name, e) => native.events.emit(name, e)
+  const proof = (state, runnerProcessInstanceId) => event('subagent:process-terminal', {
+    runId: 'nested', state, runnerProcessInstanceId,
+  })
+  try {
+    await s.handlers.session_start({ reason: 'new' }, ctx())
+    event('subagent:async-started', { id: 'root', sessionId: 's1' })
+    event('task:subagent:lifecycle', { id: 'nested', parentWorkflowRunId: 'root', status: 'started' })
+    proof('pending', 'instance')
+    await s.handlers.agent_settled({}, ctx())
+    await flush()
+    proof('unknown', 'instance')
+    proof('not-started', 'instance')
+    proof('observed', 'other-instance')
+    event('subagent:async-complete', { runId: 'nested', state: 'failed', sessionId: 'foreign' })
+    await flush()
+    assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity'])
+    proof('observed', 'instance')
+    await flush()
+    proof('unknown', 'instance') // a delayed weaker proof cannot undo an observed exit
+    event('task:subagent:lifecycle', { id: 'nested', parentWorkflowRunId: 'root', status: 'started' })
+    await s.handlers.agent_settled({}, ctx())
+    await flush()
+    assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity', 'Stop'])
+    await s.handlers.agent_start({}, ctx())
+    event('subagent:async-started', { id: 'cancelled', sessionId: 's1' })
+    event('subagent:process-terminal', { runId: 'cancelled', state: 'unknown' })
+    await s.handlers.agent_settled({}, ctx())
+    await flush()
+    event('subagent:async-complete', { runId: 'cancelled', state: 'stopped', sessionId: 's1' })
+    await flush()
+    assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity', 'Stop', 'SubagentActivity'])
+    event('subagent:process-terminal', { runId: 'cancelled', state: 'observed' })
+    await flush()
+    assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity', 'Stop', 'SubagentActivity', 'Stop'])
+  } finally { s.restore() }
+})
+
+for (const completion of ['async', 'failed', 'aborted']) {
+  test(`pi: ${completion} completion preserves pending proof and accepts late proof`, async () => {
+    const native = provider()
+    const s = setup({ omp: false, api: native })
+    const emit = (name, value) => native.events.emit(name, value)
+    const proof = (state, childIndex = 0) => emit('subagent:process-terminal', {
+      runId: 'child', runnerProcessInstanceId: 'instance', childIndex, state,
+    })
+    const complete = () => completion === 'async'
+      ? emit('subagent:async-complete', { runId: 'child', sessionId: 's1', state: 'complete' })
+      : emit('task:subagent:lifecycle', { id: 'child', sessionId: 's1', status: completion })
+    try {
+      await s.handlers.session_start({ reason: 'new' }, ctx())
+      emit('subagent:async-started', { id: 'child', sessionId: 's1' })
+      proof('pending')
+      proof('unknown', 1)
+      await s.handlers.agent_settled({}, ctx())
+      await flush()
+      complete()
+      await flush()
+      assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity'])
+      proof('observed')
+      await flush()
+      assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity'])
+      proof('observed', 1)
+      await flush()
+      proof('pending')
+      proof('unknown', 1)
+      await flush()
+      assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity', 'Stop'])
+      proof('unknown', 2)
+      await flush()
+      assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity', 'Stop', 'SubagentActivity'])
+      proof('observed', 2)
+      await flush()
+      assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity', 'Stop', 'SubagentActivity', 'Stop'])
+    } finally { s.restore() }
+  })
+}
+
+test('pi: reload restores activity, deduplicates snapshots, and preserves lost proof uncertainty', async () => {
+  const native = provider()
+  const s = setup({ omp: false, api: native })
+  try {
+    await s.handlers.agent_settled({}, ctx())
+    await flush()
+    await s.handlers.session_shutdown({ reason: 'reload' }, ctx())
+    native.active = 2
+    native.runs = [{ id: 'child', state: 'running', updatedAt: 42 }]
+    await s.handlers.session_start({ reason: 'reload' }, ctx())
+    await flush()
+    native.events.emit(rpc + 'ready', { session: { sessionId: 's1' } })
+    native.events.emit('subagent:jobs-changed', {})
+    await flush()
+    assert.deepEqual(s.sent.map(([name]) => name), ['Stop', 'SubagentActivity'])
+    native.runs[0].updatedAt++
+    native.events.emit('subagent:jobs-changed', {})
+    await flush()
+    assert.deepEqual(s.sent.map(([name]) => name), ['Stop', 'SubagentActivity', 'SubagentActivity'])
+    native.active = 0
+    await s.handlers.input({ text: 'another turn' }, ctx())
+    await s.handlers.agent_settled({}, ctx())
+    await flush()
+    assert.equal(s.sent.at(-1)[0], 'UserPromptSubmit')
+    const fresh = ctx({ sessionManager: { getSessionId: () => 's2' } })
+    await s.handlers.session_start({ reason: 'new' }, fresh)
+    native.events.emit('subagent:async-started', { id: 'old', sessionId: 's1' })
+    native.events.emit('subagent:process-terminal', { runId: 'old', state: 'unknown' })
+    await s.handlers.agent_settled({}, fresh)
+    await flush()
+    assert.equal(s.sent.at(-1)[0], 'Stop')
+    assert.equal(s.sent.at(-1)[1].session_id, 's2')
+  } finally { s.restore() }
+})
+
+test('pi: a newer hint, parent resume, and shutdown invalidate stale settlement', async () => {
+  const native = provider()
+  const s = setup({ omp: false, api: native })
+  const requests = []
+  native.handle = (request) => requests.push(request)
+  try {
+    await s.handlers.session_start({ reason: 'new' }, ctx())
+    await s.handlers.agent_settled({}, ctx())
+    await flush()
+    const old = requests.at(-1)
+    native.events.emit('subagent:jobs-changed', {})
+    native.events.emit('subagent:jobs-changed', {})
+    await flush()
+    const latest = requests.at(-1)
+    assert.equal(requests.length, 3) // start, settle, one coalesced pair of hints
+    native.reply(old)
+    native.active = 2
+    native.reply(latest)
+    await flush()
+    assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity'])
+    native.active = 0
+    native.events.emit('subagent:jobs-changed', {})
+    await flush()
+    await s.handlers.agent_start({}, ctx())
+    native.reply(requests.at(-1))
+    await flush()
+    assert.equal(s.sent.length, 1)
+    await s.handlers.agent_settled({}, ctx())
+    await flush()
+    const pending = requests.at(-1)
+    await s.handlers.session_shutdown({ reason: 'reload' }, ctx())
+    assert.equal(native.listeners(rpc + 'reply:' + pending.requestId), 0)
+    assert.equal(native.listeners('subagent:jobs-changed'), 0)
+    native.reply(pending)
+    await flush()
+    assert.equal(s.sent.length, 1)
+  } finally { s.restore() }
+})
+
+test('pi: error, malformed status and timeout hold Stop with a single uncertainty observation', async () => {
+  const native = provider()
+  const s = setup({ omp: false, api: native })
+  try {
+    native.handle = (request) => native.reply(request, { success: false })
+    await s.handlers.agent_settled({}, ctx())
+    await flush()
+    native.handle = (request) => native.reply(request, { data: { fleet: { version: 1, totalActive: -1 } } })
+    native.events.emit('subagent:jobs-changed', {})
+    await flush()
+    let timed
+    native.handle = (request) => { timed = request }
+    native.events.emit('subagent:jobs-changed', {})
+    await new Promise((resolve) => setTimeout(resolve, 1050))
+    assert.equal(native.listeners(rpc + 'reply:' + timed.requestId), 0)
+    assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity'])
+    native.reply(timed)
+    await flush()
+    assert.equal(s.sent.length, 1)
+    native.handle = (request) => native.reply(request)
+    native.events.emit('subagent:jobs-changed', {})
+    await flush()
+    assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity', 'Stop'])
+  } finally { s.restore() }
+})
+
+test('pi: startup metadata does not make a fresh session uncertain', async () => {
+  const native = provider()
+  const s = setup({ omp: false, api: native })
+  const startup = async (id, entries) => {
+    const c = ctx({ sessionManager: { getSessionId: () => id, getEntryCount: () => entries.length, getEntries: () => entries } })
+    await s.handlers.session_start({ reason: 'startup' }, c)
+    await s.handlers.agent_settled({}, c)
+    await flush()
+  }
+  try {
+    const metadata = [{ type: 'model_change' }, { type: 'thinking_level_change' }]
+    await startup('fresh', metadata)
+    assert.deepEqual(s.sent.map(([name]) => name), ['Stop'])
+    await startup('historical', [...metadata, { type: 'message', message: { role: 'user' } }])
+    assert.deepEqual(s.sent.map(([name]) => name), ['Stop', 'SubagentActivity'])
+    await startup('compacted', [...metadata, { type: 'compaction' }])
+    assert.deepEqual(s.sent.map(([name]) => name), ['Stop', 'SubagentActivity', 'SubagentActivity'])
   } finally { s.restore() }
 })

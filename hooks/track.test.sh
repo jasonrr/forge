@@ -74,6 +74,7 @@ for _ in $(seq 100); do [ -e "$MARK" ] && break; sleep 0.1; done
 [ -e "$MARK" ] || bad "muster not ended after its agent died"
 fire PostToolUse "{\"cwd\":\"$w\",\"tool_name\":\"request_user_input_async\"}"; [ "$(sed -n 1p "$log")" = "hook ask" ] || bad "ptu ask"
 fire PostToolUse "{\"cwd\":\"$w\",\"tool_name\":\"Bash\"}"; [ "$(sed -n 1p "$log")" = "hook prompt" ] || bad "ptu prompt"
+fire SubagentActivity "{\"cwd\":\"$w\",\"session_id\":\"s1\"}"; [ "$(sed -n 1p "$log")" = "hook prompt" ] || bad "subagent activity prompt"
 fire PostToolUseFailure "{\"cwd\":\"$w\",\"tool_name\":\"Bash\"}"; [ "$(sed -n 1p "$log")" = "hook prompt" ] || bad "ptuf prompt"
 fire Ask "{\"cwd\":\"$w\"}"; [ "$(sed -n 1p "$log")" = "hook ask" ] || bad "ask"
 fire Stop "{\"cwd\":\"$w\",\"turn_id\":\"x\"}"; sed -n 2p "$log" | jq -e '.agent=="codex"' >/dev/null || bad "codex agent"

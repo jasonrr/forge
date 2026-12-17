@@ -1284,3 +1284,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: closing a revision's wait leaves its blocked activity facts intact → end the revision and held question in the same replayable state move.
 - muster: queued PR-ending evidence can outlive a reopening or a newer question → re-read closure and compare current evidence under the run lock before applying cleanup.
 - muster: state walks also drive crash tests by fixture signature → keep parameterized edge probes separate from the registered walk.
+
+## pi-subagent-status (PR #722, 2026-12-16)
+
+- Pi's brand-new startup already contains model_change and thinking_level_change entries → getEntryCount is not evidence of recovered conversation history; probe the native startup before using it to select a conservative restored-session status.
+- Pi subagent result delivery and native process-terminal proof are separate observations → a completion notification must not erase a pending or unknown exit observation; retain the veto until matching observed proof arrives, even when the native fleet count is zero.
