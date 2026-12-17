@@ -31,7 +31,7 @@ git -C "$repo" -c user.name=test -c user.email=test@example.com commit -qm initi
 git -C "$repo" worktree add -q -b test "$wt"
 printf '{}' >"$app/keys.json"
 HERDR_APP_HOME="$app" bash "$wt/scripts/install-herdr-mod.sh" >/dev/null
-git -C "$repo" worktree remove -f "$wt"
+git -C "$repo" worktree remove "$wt"
 for mod in forge-show forge-open; do [ -f "$app/mods/$mod/main.js" ] && [ "$(readlink "$app/mods/$mod")" = "$repo/herdr/mods/$mod" ] || fail "stable $mod"; done
 node -e 'const fs=require("fs"); const a=JSON.parse(fs.readFileSync(process.argv[1])).global["cmd-shift-h"].args.argv; if(a[1]!==process.argv[2] || !fs.existsSync(a[1])) process.exit(1)' "$app/keys.json" "$repo/scripts/web-home.sh" || fail 'stable key'
 echo 'ok stable checkout paths'
