@@ -1472,4 +1472,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - An empty effect list on states.move still adds ending housekeeping → effect-free reconciliation needs a kernel-owned metadata write with fact and legal-path validation.
 - A repo with no live check still has a settled released deployment → use proven settled history rather than only the last verified-live SHA, for both enrolled and unenrolled carriers.
-- A stale ancestry anchor can fail while another proves settlement → try available proofs independently, and fail closed only when none succeeds.
+- A stale ancestry anchor can fail while another proves settlement → try available proofs independently; when history proves nothing, the target’s own carrier ancestry still decides.
+
+- Filtering settled history only at release eligibility → a late enrolled held change can still join the request or deployment and strand the moving journal; share the proof across membership and reconcile its settled facts without closing its held human request.
