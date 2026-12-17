@@ -15,8 +15,8 @@ How a request ends without an answer from outside the pane, all from Claude itse
 A subagent's prompt (the payload names `agent_id`) differs: Claude shows its dialog only after this hook
 returns (seen live), so the pane cannot answer it while we wait.
 
-`muster-pin` under the run's directory holds the proposal an AskUserQuestion approval carried (written by
-the PreToolUse hook; consumed here).
+`muster-pin` under the run's directory may hold an AskUserQuestion proposal. The original producer was removed.
+Only a hook with the pin's session and tool hash may claim it.
 
 A Full access run (`run.kind == "full-access"`) is held the same way with three differences: no deny at
 PERMISSION_DEADLINE, a subagent's prompt is not held (events.hook), and a prompt event ends only its own
@@ -26,6 +26,7 @@ session's requests.
 import hashlib
 import json
 import os
+import re
 import signal
 import time
 from pathlib import Path
@@ -113,6 +114,23 @@ def proposal_revision(pin, worktree):
     return None
 
 
+def read_pin(path, session, sha):
+    """Return the proposal and whether this dialog owns the pin."""
+    try:
+        pin = json.loads(path.read_text())
+    except FileNotFoundError:
+        return None, False
+    except (OSError, ValueError):
+        return {}, False
+    if not isinstance(pin, dict):
+        return {}, False
+    owner, tool = pin.get("session"), pin.get("tool_sha")
+    if (not isinstance(owner, str) or not owner or owner == "unknown"
+            or not isinstance(tool, str) or not re.fullmatch(r"[0-9a-f]{64}", tool)):
+        return pin, False  # the historical producer is gone; no dialog may claim its unbound pin
+    return (pin, True) if (owner, tool) == (session, sha) else (None, False)
+
+
 def wait(directory, link, payload, session=None):
     """Hold the PermissionRequest until a person answers; print the decision. Always returns 0."""
     rid = None
@@ -122,19 +140,10 @@ def wait(directory, link, payload, session=None):
         name, tool_input = payload.get("tool_name"), payload.get("tool_input")
         sub = (payload.get("agent_type") or "worker") if payload.get("agent_id") else None
         own = link.get("kind") == "full-access"
-        pin = None
         if name == ASKED:
             questions = [normalize(q) for q in claude.ask(payload) or []]
             if not questions:
                 return 0
-            with_pin = directory / core.PIN_FILE
-            try:
-                pin = json.loads(with_pin.read_text())
-            except FileNotFoundError:
-                pass
-            except (OSError, ValueError):
-                pin = {}  # a present but unreadable proposal cannot authorize this question
-            with_pin.unlink(missing_ok=True)
             fields = {"questions": questions, "choices": [labels(q["options"]) for q in questions]}
             kind = "question"
         else:
@@ -143,15 +152,20 @@ def wait(directory, link, payload, session=None):
                "branch": link["branch"]}
         session = session or payload.get("session_id")
         sha = tool_sha(name, tool_input)
-        revision = (proposal_revision(pin, link.get("worktree")) if pin is not None
-                    else {"kind": "question", "tool_sha": sha})
-        binding = {"phase": "waiting", "target": {"session": session}, "revision": revision,
-                   "prompt_sha": None, "attempt_at": None, "reason": "Answer waiting for delivery", "action": ""}
+        path = directory / core.PIN_FILE
         with stopping.locked(link["card"]):
+            pin, owned = read_pin(path, session, sha) if kind == "question" else (None, False)
+            revision = {"kind": "question", "tool_sha": sha}
+            if pin is not None:
+                revision = proposal_revision(pin, link.get("worktree")) if owned else None
+            binding = {"phase": "waiting", "target": {"session": session}, "revision": revision,
+                       "prompt_sha": None, "attempt_at": None, "reason": "Answer waiting for delivery", "action": ""}
             rid = decisions.create(kind, link["card"], tool={"name": name}, tool_sha=sha, proposal=pin, wait=None, run=run,
                                    hook_binding=binding, proposal_worktree=link.get("worktree"),
                                    alive=time.time(), **fields, **({"subagent": sub} if sub else {}),
                                    **({"session": session} if session else {}))["id"]
+            if owned:
+                path.unlink(missing_ok=True)
         poll(rid, tool_input)
     except Exception as caught:  # noqa: BLE001 - a hook never fails the agent, and never allows on error
         log(f"permission {link.get('card')}: {' '.join(str(caught).split())}")

@@ -67,7 +67,8 @@ def test_question_request_is_created_with_everything_the_plan_lists(tmp_path):
         {"label": "pg", "description": "Postgres"}, {"label": "pg", "description": "again"}]}]
     assert req["choices"] == [["pg", "pg (2)"]]
     assert req["tool"] == {"name": "AskUserQuestion"} and "card" not in req
-    assert req["proposal"] == {"version": 2, "sha": "abc"} and not (tmp_path / core.PIN_FILE).exists()
+    assert req["proposal"] == {"version": 2, "sha": "abc"} and (tmp_path / core.PIN_FILE).exists()
+    assert req["delivery"]["phase"] == "failed"
     assert req["run"] == {"repo": "o/r", "branch": "muster/5", "pane": "w_1:p2", "kind": "adhoc"}
     assert req["alive"] > 0
 
@@ -408,7 +409,8 @@ def test_native_answer_stays_with_the_original_hook(tmp_path, capsys, monkeypatc
 
     proposal = tmp_path / "design.md"
     proposal.write_bytes(b"v2")
-    core.save_json(tmp_path / core.PIN_FILE, {"path": str(proposal), "digest": decisions.text_sha("v2")})
+    owner = {"session": "original", "tool_sha": bridge.tool_sha(ASK["tool_name"], ASK["tool_input"])}
+    core.save_json(tmp_path / core.PIN_FILE, {"path": str(proposal), "digest": decisions.text_sha("v2"), **owner})
     payload = {**ASK, "cwd": str(tmp_path), "session_id": "original"}
     monkeypatch.setattr(bridge, "poll", lambda *_: None)
     bridge.wait(tmp_path, {**LINK, "worktree": str(tmp_path)}, payload)
@@ -417,7 +419,7 @@ def test_native_answer_stays_with_the_original_hook(tmp_path, capsys, monkeypatc
     assert req["delivery"]["phase"] == "waiting"
     if ending == "superseded":
         proposal.write_bytes(b"v3")
-        core.save_json(tmp_path / core.PIN_FILE, {"path": str(proposal), "digest": decisions.text_sha("v3")})
+        core.save_json(tmp_path / core.PIN_FILE, {"path": str(proposal), "digest": decisions.text_sha("v3"), **owner})
         bridge.wait(tmp_path, {**LINK, "worktree": str(tmp_path)}, payload)
         newer = only()
         assert newer["id"] != req["id"] and newer["status"] == "open"
@@ -467,7 +469,8 @@ def test_parallel_proposal_keys_and_sessions_keep_their_own_answers(tmp_path, ca
     for name in ("first", "second"):
         proposal = tmp_path / name
         proposal.write_text(name)
-        core.save_json(tmp_path / core.PIN_FILE, {"path": name, "digest": decisions.text_sha(name)})
+        core.save_json(tmp_path / core.PIN_FILE, {"path": name, "digest": decisions.text_sha(name),
+                                                     "session": name, "tool_sha": bridge.tool_sha(ASK["tool_name"], ASK["tool_input"])})
         bridge.wait(tmp_path, {**LINK, "worktree": str(tmp_path)}, {**ASK, "session_id": name})
         req, _ = decisions.transition(only()["id"], ("open",), "answered", answer={"Which db?": name})
         pending.append(req)
@@ -486,3 +489,31 @@ def test_an_ordinary_question_without_session_identity_keeps_the_answer(tmp_path
     req = only()
     assert req["delivery"]["phase"] == "failed"
     assert req["answer"] == {"Which db?": "pg"}
+
+
+@pytest.mark.parametrize("owned", [False, True])
+def test_shared_proposal_pin_cannot_be_claimed_by_another_session(tmp_path, capsys, monkeypatch, owned):
+    monkeypatch.setattr(bridge, "poll", lambda *_: None)
+    (tmp_path / "design.md").write_text("v2")
+    pin = {"path": "design.md", "digest": decisions.text_sha("v2")}
+    if owned:
+        pin.update(session=ASK["session_id"], tool_sha=bridge.tool_sha(ASK["tool_name"], ASK["tool_input"]))
+    path = tmp_path / core.PIN_FILE
+    core.save_json(path, pin)
+
+    pending = []
+    for session in ("parallel", ASK["session_id"]):
+        bridge.wait(tmp_path, {**LINK, "worktree": str(tmp_path)}, {**ASK, "session_id": session})
+        pending.append(only())
+        assert path.exists() == (not owned or session == "parallel")
+
+    for req in pending:
+        req, _ = decisions.transition(req["id"], ("open",), "answered", answer={"Which db?": "pg"})
+        bridge.deliver(req, ASK["tool_input"])
+        saved = decisions.load(req["id"])
+        assert bool(out(capsys)) == owned
+        assert saved["delivery"]["phase"] == ("delivered" if owned else "failed")
+        if owned:
+            assert saved["delivery"]["revision"]["kind"] == ("question" if req["session"] == "parallel" else "proposal")
+        else:
+            assert saved["answer"] == {"Which db?": "pg"}
