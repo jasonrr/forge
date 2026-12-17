@@ -33,3 +33,8 @@ Jason approved this design through dispatcher t3zk on 2026-12-17, including ACP-
 Home's covered-run projection deliberately ignores terminal status. With no held hook, a relay's ACP question must be recognized from its current relay agent's blocked status for Full access rows. Preserve the engine's lifecycle precedence for removed/unavailable, merged and released runs; do not let a stale relay status revive settled work.
 
 Verification scope: no engine change is planned after #749 proved inapplicable. Per AGENTS.md, skip the local engine suite for an empty engine diff; final-head CI runs it and Ruff. Full forge checks still run locally.
+
+## Deviations
+
+- T1 commits 694ce742, 5ed58217 — deviation: cancellation audit found an already-aborted tool signal was ignored; its regression failed first and the existing abort controller now starts aborted. Initial regressions failed with 3 held requests instead of 0, and flight instead of needs. Scoped verification passed 39 pi tracking tests and 180 Home model/relay tests. — not fixed: none
+- #749 closed without code after native and ACP startup selected the same default; retained explicit model precedence and native resolution. No new model resolver or provider fallback was added.
