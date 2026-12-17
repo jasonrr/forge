@@ -4459,3 +4459,30 @@ def test_release_command_recovers_a_request_created_before_its_pointer(shipped, 
     assert deploy()["sha"] == "c7"
     assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
     assert not opened()
+
+
+def test_unreadable_run_prevents_release_and_incomplete_carrier_locks(shipped, monkeypatch):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.NOW)
+    records = status.records
+
+    def incomplete(omitted=None, all_runs=False):
+        yield from records(omitted, all_runs=all_runs)
+        if omitted is not None:
+            omitted.append("unreadable run")
+
+    monkeypatch.setattr(status, "records", incomplete)
+    release.releases()
+    assert not patches(shipped)
+    with pytest.raises(core.LaunchError, match="run list"):
+        release.carrier_cards("o/r", release.load("o/r"), "c7", ())
+
+
+def test_unenrolled_full_access_carrier_uses_its_saved_merged_pr(shipped, monkeypatch):
+    full_access(shipped, "t_held", 7, launch={})
+    shipped.merge(7, "Held")
+    monkeypatch.setattr(states, "held", lambda card: card == "t_held")
+    rec = release.load("o/r")
+    rec["base"] = "main"
+    assert release.carries_held("o/r", rec, "c7")
+    assert "t_held" in release.carrier_cards("o/r", rec, "c7", ())

@@ -28,7 +28,7 @@ def records(omitted=None, all_runs=False):
     for directory in directories:
         file = directory / "run.json"
         try:
-            file.stat()
+            file.lstat()
         except (FileNotFoundError, NotADirectoryError):
             continue
         except OSError as error:

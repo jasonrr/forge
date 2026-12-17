@@ -1012,3 +1012,13 @@ def test_closed_session_with_live_run_and_missing_launch_is_incomplete(home):
     core.save_json(path, record)
     stored.put(OLD, "finished")
     assert status.snapshot()["complete"] is False
+
+
+def test_dangling_run_record_is_incomplete(home, capsys):
+    bad = runs.run_dir(BLOCKED) / "run.json"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.symlink_to(bad.parent / "missing")
+    assert status.main(None) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["complete"] is False
+    assert len(result["omitted"]) == 1
