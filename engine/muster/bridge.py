@@ -424,7 +424,8 @@ def settle(run_card, payload, before=None, keep=None, session=None, unbound=Fals
     with stopping.locked(run_card):
         for req in decisions.open_requests():
             waiting = req.get("hook_binding") and req.get("status") == "answered"
-            if (req.get("run_card") == run_card and (req.get("status") == "open" or waiting) and req.get("id") != keep
+            if (req.get("run_card") == run_card and decisions.ask_of(req) != "quiet"
+                    and (req.get("status") == "open" or waiting) and req.get("id") != keep
                     and (req.get("session") == session and session is not None
                          or not req.get("hook_binding") and (session is None or unbound and not req.get("session")))
                     and (before is None or req.get("created_at", 0) <= before) and (found := verdict(req))):

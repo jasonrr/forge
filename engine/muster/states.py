@@ -89,16 +89,17 @@ MOVES = [
     ("launch-failed", "working", "The human ran recover. After: the session started, launched is saved, and run.json "
                                  "blocked is cleared. The run is never seen in launching again."),
     ("working", "working", "The step's own check passed. After: the next step's sessions are recorded before they start."),
-    ("working", "asking", "A stop with its code, a blocked note, or an idle role run. After: the question, request and "
-                          "wait all exist."),
+    ("working", "asking", "A stop with its code, a quiet pipeline session, a blocked note, or an idle role run. "
+                          "After: the question, request and wait all exist."),
     ("working", "finished", "The last step passed, the pull request is ready and read back, and run.json blocked "
                             "is cleared. After: verdict.head is the pull request's head."),
     ("working", "finished-skipped", "As finished, with a task or review skipped. After: the pull request is a draft "
                                     "and run.json blocked is set."),
     ("working", "deciding-merge", "The mode is yolo and the verdict is clean."),
     ("working", "gone", "A conflict run only: it pushed its merge, or the pull request moved on."),
-    ("asking", "working", "The answer is Retry, Skip or the human's own words. After: the request is done, the wait "
-                          "is closed, and request, why, code and decision are cleared."),
+    ("asking", "asking", "Restart was chosen for a quiet session. After: its guarded close and replacement reservation."),
+    ("asking", "working", "The answer is Retry, Skip, Wait, Restart or the human's own words, or the quiet session moved on. "
+                          "After: the request has ended, the wait is closed, and request, why, code and decision are cleared."),
     ("asking", "stopped", "The answer is Stop. After: sessions are closed."),
     ("asking", "recorded", "Root cause question, answer Record it (issue #385). After: the root cause is on the run's "
                            "issue, or on a new issue."),
@@ -740,6 +741,8 @@ def move(card, to, args=None, effects=(), wait=0):
     no stored state (its effects ran, nothing recorded). Raises launcher.LaunchFailure when the lock stays busy."""
     from . import runs, stopping  # lazy: see told_path
 
+    if to in ("finished", "finished-skipped", "merged", "gone"):
+        effects = [*effects, "end_pipeline_questions"]
     if to in ENDS_REVIEWS:  # here, not in each caller: one that names no effect ends them too, and a run with no stored state
         effects = [*effects, "end_reviews"]
     if not (runs.run_dir(card) / "run.json").is_file():  # no lock: launch_lock would make the folder

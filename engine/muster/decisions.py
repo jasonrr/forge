@@ -57,7 +57,8 @@ def result_of(req):
 
 
 # A request's ask: which question it is. Code reads the ask (ask_of); a person reads the header made from it.
-HEADERS = {"root-cause": "Root cause", "pipeline": "Pipeline", "blocked": "Blocked", "build": "Build"}
+HEADERS = {"root-cause": "Root cause", "pipeline": "Pipeline", "quiet": "No observable progress",
+           "blocked": "Blocked", "build": "Build"}
 
 
 def asked(ask, text, options, **more):
@@ -171,6 +172,8 @@ def answer_part(rid, n, part, total, compose, by=None, reason=None):
     with locked(rid):
         req = load(rid)
         if req["status"] != "open":
+            return req, "closed"
+        if ask_of(req) == "quiet" and (by or n != 0 or total != 1 or part not in (("Wait", [0]), ("Restart", [1]))):
             return req, "closed"
         partial = req.setdefault("partial", {})
         if str(n) in partial:

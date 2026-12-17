@@ -138,8 +138,10 @@ def settle(p):
     agents(p, "idle")
     for rec in state(p)["sessions"]:
         directory = runs.run_dir(p["card"])
-        payload = {"session_id": rec["pane"]}
-        launcher.append_receipt(directory, {"sha256": rec["sha256"]}, payload, rec["prompt"]["at"])
+        session = launcher.first_prompt_session(directory, rec)
+        payload = {"session_id": session or rec["pane"]}
+        if session is None:
+            launcher.append_receipt(directory, {"sha256": rec["sha256"]}, payload, rec["prompt"]["at"])
         launcher.append_receipt(directory, {"event": "stop"}, payload, time.time())
     advance(p)
 

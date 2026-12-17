@@ -684,16 +684,14 @@ def new_state(tasks, design=None, bug=None):
             "reviewed_head": None}
 
 
-def start_session(run, state, role, model, brief, out=None, label="run"):
-    """A new session record, saved before anything starts, then launched. Returns the record."""
+def plan_session(run, sequence, role, model, brief, out=None, label="run", *, kind=None):
+    """Plan the next launch using its already mapped model."""
     card, directory = run["card"], runs.run_dir(run["card"])
     stopping.check(card)
-    kind = core.kind_of(run["launch"])
-    model = roles.mapped_model(kind, model)  # first: a missing name refuses before the counter or the sessions change
-    state["seq"] += 1
+    kind = kind or core.kind_of(run["launch"])
     # Unique per live session: two sessions of one run share its workspace.
-    name = launcher.agent_name("run", f"{run['repo'].split('/', 1)[1]}-{run['branch'].split('/', 1)[-1]}-s{state['seq']}")
-    settings = directory / f"settings-{state['seq']}.json"
+    name = launcher.agent_name("run", f"{run['repo'].split('/', 1)[1]}-{run['branch'].split('/', 1)[-1]}-s{sequence}")
+    settings = directory / f"settings-{sequence}.json"
     rec = launcher.plan(card, run["repo"], run["clone"], run["branch"], run["base"], run["title"][:40], name, model,
                         settings, label, adhoc.role_env(card, kind, run.get("codex_home"), settings), kind=kind)
     rec.update(tools=list(roles.get(role)["tools"]), role=role, out=out, brief=brief)
@@ -701,6 +699,15 @@ def start_session(run, state, role, model, brief, out=None, label="run"):
         rec.update(path=run["worktree"], planned=run["worktree"], workspace=run.get("workspace"))
     elif run.get("lands"):
         rec["adopt"] = True  # its branch already holds the merge to resolve (conflicts.notice)
+    return rec
+
+
+def start_session(run, state, role, model, brief, out=None, label="run"):
+    """A new session record, saved before anything starts, then launched. Returns the record."""
+    card = run["card"]
+    sequence = state["seq"] + 1
+    rec = plan_session(run, sequence, role, roles.mapped_model(core.kind_of(run["launch"]), model), brief, out, label)
+    state["seq"] = sequence
     if role == "orchestrator":  # kept apart: goto and close_sessions close a step's sessions, never this one
         rec["open"] = True  # until heard() reads its answer; saved with the record, so a crash cannot lose it
         state["orchestrator"] = rec
@@ -989,7 +996,11 @@ def advance(run):
             return stopping.advance(card)
         if not states.finish(card):  # a move cut off or failing: nothing else until it is done
             return
+        from . import pipeline_quiet
+
         state = load(card)
+        if state["step"] in ("finished", "stopped", "left") or states.standing(card) in ("ended", "gone"):
+            pipeline_quiet.end_questions(card)
         if state["step"] in ("finished", "stopped", "left"):
             return
         if state["decision"]:  # before standing: a stop that blocked the run, then crashed, finishes
@@ -1005,8 +1016,13 @@ def advance(run):
                 return
         if state["step"] == "build":
             return STEPS["build"](run, state)  # no request and no step session
-        if state["request"] and not answer(run, state):
-            return
+        if state["request"]:
+            if pipeline_quiet.handles(state):
+                if not pipeline_quiet.evaluate(run, state):
+                    return
+                state = load(card)
+            elif not answer(run, state):
+                return
         if state["step"] in NO_SESSION:
             return STEPS[state["step"]](run, state)  # no session to wait for
         tasks = state["tasks"]
@@ -1030,6 +1046,8 @@ def advance(run):
             return stop(run, state, f"a session did not start: {adhoc.said(error)}", "session")
         if turn_ended(run, state):
             STEPS[state["step"]](run, state)
+        elif not state["request"] and not load(card)["request"] and states.name_of(card) == "working":
+            pipeline_quiet.maybe_ask(run, state)
 
 
 def move(run, state, to, args=None, names=()):

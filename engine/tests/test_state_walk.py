@@ -231,6 +231,32 @@ def test_working_to_working(br, monkeypatch):
     assert states.stored(br["card"])["count"] > count and states.stored(br["card"])["next"] is None  # the step change was a move
 
 
+@walks("asking", "asking")
+def test_asking_to_asking_reserves_one_restart(pipe, monkeypatch):
+    from muster import pipeline_quiet
+    from tests.test_pipeline_loop import agents
+
+    agents(pipe, "working")
+    rec = state(pipe)["sessions"][0]
+    directory = runs.run_dir(pipe["card"])
+    launcher.append_receipt(directory, {"sha256": rec["sha256"]}, {"session_id": rec["pane"]}, rec["prompt"]["at"])
+    monkeypatch.setattr(pipeline_quiet, "AFTER", 0)
+    advance(pipe)
+    assert state_of(pipe["card"]) == "asking"
+    [req] = requests(pipe)
+    decisions.answer_part(req["id"], 0, ("Restart", [1]), 1, lambda parts: decisions.compose(req, parts))
+
+    def after_reservation(*args):
+        assert state_of(pipe["card"]) == "asking"
+        assert states.stored(pipe["card"])["next"] is None
+        new = state(pipe)["sessions"][0]
+        assert new["pane"] is None and new["brief"] == rec["brief"]
+        assert new["settings"] != rec["settings"]
+
+    monkeypatch.setattr(pipeline, "ensure_sessions", after_reservation)
+    advance(pipe)
+
+
 @walks("working", "asking")
 def test_working_to_asking(br):
     assert state_of(br["card"]) == "working"
@@ -327,10 +353,16 @@ def clean_finish(p):
 def test_working_to_finished(br):
     to_conclude(br)
     assert state_of(br["card"]) == "working"
+    quiet = decisions.create("question", br["card"], ask="quiet", held=True, status="answered")
+    release = decisions.create("question", br["card"], release={"ask": "release", "repo": "o/r"},
+                               **decisions.asked("build", "Release this change?", [{"label": "Release now"}]),
+                               choices=[["Release now"]])
     br["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None))
     settle(br)
     assert state_of(br["card"]) == "finished" and states.blocked(br["card"]) is None
     assert state(br)["verdict"]["head"] == "h1"  # the fake pull request's head
+    assert decisions.load(quiet["id"])["status"] == "stale"
+    assert decisions.load(release["id"])["status"] == "open"
 
 
 @walks("working", "finished-skipped")
