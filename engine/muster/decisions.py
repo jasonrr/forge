@@ -147,16 +147,16 @@ def transition(rid, from_statuses, to, **fields):
         req = load(rid)
         if req["status"] not in from_statuses:
             return req, False
-        if to == "stale" and req["kind"] == "feedback":
+        if to == "stale":
             phase = (req.get("delivery") or {}).get("phase")
             if phase in ("waiting", "sending") and req["status"] in ("answered", "executing"):
                 phase = "uncertain" if phase == "sending" else "failed"
                 fields["delivery"] = delivery_outcome(req, phase, fields.get("outcome") or "The request ended.")
                 to = "failed"
         req.update(fields, status=to)
-        if to == "answered" and req["kind"] == "feedback":
-            freeze_feedback(req)
-        req["audit"].append({"at": time.time(), "step": to, "result": fields.get("outcome") or ""})
+        if to == "answered":
+            freeze_answer(req)
+        req["audit"].append({"at": time.time(), "step": req["status"], "result": fields.get("outcome") or ""})
         save(req)
         return req, True
 
@@ -181,9 +181,8 @@ def answer_part(rid, n, part, total, compose, by=None, reason=None):
         if done:
             req.update(answer=compose([partial[str(i)] for i in range(total)]), status="answered",
                        **({"answered_by": by} if by else {}))
-            if req["kind"] == "feedback":
-                freeze_feedback(req)
-            req["audit"].append({"at": time.time(), "step": "answered", "result": ""})
+            freeze_answer(req)
+            req["audit"].append({"at": time.time(), "step": req["status"], "result": req.get("outcome", "")})
         save(req)
         return req, "completed" if done else "accepted"
 
@@ -1926,6 +1925,23 @@ def feedback_delivery(req, target=None):
             "prompt_sha": None, "attempt_at": None, "reason": "Answer waiting for delivery", "action": ""}
 
 
+LEGACY_DESIGN = "The original design approval hook cannot be verified."
+
+
+def design_bound(req):
+    return req.get("kind") == "design" or req.get("proposal") is not None
+
+
+def freeze_answer(req):
+    if req["kind"] == "feedback":
+        freeze_feedback(req)
+    elif (binding := req.get("hook_binding")) is not None:
+        req["delivery"] = binding
+    elif design_bound(req):
+        # f6a0ddbe removed the original design producer. Its surviving answers have no native owner.
+        req.update(status="failed", outcome=LEGACY_DESIGN, delivery=delivery_outcome(req, "failed", LEGACY_DESIGN))
+
+
 def freeze_feedback(req):
     answer = req.get("answer") or {}
     if answer.get("action") == "cancel" or "wire" in req:
@@ -1942,7 +1958,11 @@ def freeze_feedback(req):
 
 def delivery_outcome(req, phase, reason):
     action = {"uncertain": INSPECT_DELIVERY, "failed": FRESH_DELIVERY}.get(phase, "")
-    return {**(req.get("delivery") or feedback_delivery(req)), "phase": phase, "reason": reason, "action": action}
+    base = req.get("delivery")
+    if base is None:
+        base = (feedback_delivery(req) if req.get("kind") == "feedback" else
+                {"target": None, "revision": None, "prompt_sha": None, "attempt_at": None})
+    return {**base, "phase": phase, "reason": reason, "action": action}
 
 
 def end_delivery(req, phase, reason):
@@ -2024,7 +2044,8 @@ def type_prompt(rid, run, text, since=0):
 
 def wait_for_prompt(evidence, sha, since, session=None):
     end = time.monotonic() + SEEN_WAIT
-    while not launcher.seen(evidence, sha, since, session):
+    scope = () if session is None else (session,)
+    while not launcher.seen(evidence, sha, since, *scope):
         remaining = end - time.monotonic()
         if remaining <= 0:
             return False

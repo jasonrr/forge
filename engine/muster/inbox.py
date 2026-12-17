@@ -247,7 +247,18 @@ def sweep():
             try:
                 if req["status"] == "executing":  # the snapshot may predate an `answer` command that has since finished
                     req = decisions.load(rid)
-                if kind in ("build", "feedback") and req["status"] == "answered":
+                if req.get("hook_binding") and req["status"] in ("answered", "executing"):
+                    from . import stopping
+
+                    with stopping.locked(req["run_card"]):
+                        current = decisions.load(rid)
+                        if current["status"] == "executing":
+                            decisions.end_delivery(current, "uncertain", "Output from the original hook could not be confirmed.")
+                        elif current["status"] == "answered" and stopping.cancelled(req["run_card"]):
+                            decisions.end_delivery(current, "failed", "Stop requested before delivery.")
+                elif decisions.design_bound(req) and req["status"] in ("answered", "executing"):
+                    decisions.end_delivery(req, "failed", decisions.LEGACY_DESIGN)
+                elif kind in ("build", "feedback") and req["status"] == "answered":
                     decisions.execute(rid, f"cli:{os.getpid()}")
                 elif kind in ("build", "feedback") and req["status"] == "executing" and (
                     kind == "feedback" or not running(req.get("executing_boot", "")) or kind == "build" and any(

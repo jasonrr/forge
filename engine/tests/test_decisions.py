@@ -1606,3 +1606,11 @@ def test_advised_swaps_the_lead_made_from_advised_by(world):
     other = decisions.update(req["id"], advised_by="Bob")  # the text names Ella: no pattern finds her
     assert decisions.advised(other)["questions"] == other["questions"]
     assert decisions.advised(other)["recommended"] is None
+
+
+def test_legacy_design_answer_is_recorded_as_an_actionable_failure():
+    req = decisions.create("design", "t_legacy")
+    saved, result = decisions.answer_part(req["id"], 0, ["Approve v2", [0]], 1, lambda parts: parts[0][0])
+    assert result == "completed"
+    assert saved["status"] == "failed" and saved["answer"] == "Approve v2"
+    assert "fresh request" in saved["delivery"]["action"]

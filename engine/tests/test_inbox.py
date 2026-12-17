@@ -556,3 +556,17 @@ def test_a_wait_of_a_run_that_is_gone_is_no_row(home):
 def test_a_wait_of_a_run_with_no_record_is_no_row(home):
     decisions.create(decisions.WAIT, "t_none", opened="asked", detail="x", key="k", title="", ask=None, card=None, run={})
     assert inbox.blocked() == []
+
+
+def test_sweep_retains_legacy_design_answers_without_retargeting():
+    from muster import inbox
+
+    first = decisions.create("design", "t_legacy", status="answered",
+                             answer={"text": "Approve v2"}, proposal={"version": 2})
+    later = decisions.create("design", "t_legacy", proposal={"version": 3})
+    inbox.sweep()
+    saved = decisions.load(first["id"])
+    assert saved["status"] == "failed"
+    assert saved["answer"] == {"text": "Approve v2"}
+    assert saved["delivery"]["phase"] == "failed" and "fresh request" in saved["delivery"]["action"]
+    assert decisions.load(later["id"])["status"] == "open"
