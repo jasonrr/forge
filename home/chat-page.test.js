@@ -317,3 +317,10 @@ test("a terminal chat's blocked state is one row of words, once per change, and 
   assert.equal(pieces(s, blocked, tp).filter((p) => p.html.includes("waits for your answer")).length, 1);
   assert.equal(pieces(chatState(), blocked, place).length, 1); // a relay draws no row
 });
+
+test("a stream's status piece keeps Send off for a run that takes no message", () => {
+  const out = pieces(chatState(), { kind: "state", state: "working" }, { repo: "/r", track: "/w", chat: "s1", term: true, interrupt: true, reply: false });
+  const status = out.find((p) => p.id === "status");
+  assert.ok(status, "a status piece");
+  assert.match(status.html, /data-send-off="A message cannot be sent to this agent now\."/);
+});
