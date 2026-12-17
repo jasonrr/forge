@@ -889,7 +889,11 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         raise core.LaunchError(f"{clone}: origin {origin} is not a GitHub repository")
     repo = match.group(1)
     held = branch_holder(repo, branch) if branch else None  # a Sandboxed holder is named before the network is asked
-    if held and not track.is_ours(runs.load(held)):  # a Full access holder may be retired under the lock: that decides
+    try:
+        sandboxed = bool(held) and not track.is_ours(runs.load(held))
+    except runs.ERRORS:  # a record that cannot be read: the check under the lock decides
+        sandboxed = False
+    if sandboxed:  # a Full access holder may be retired under the lock: that decides
         raise held_error(repo, branch, held)
     if issue is not None:  # read before any card: a closed issue, a pull request or a failed gh refuses the launch
         found, comments = intake.issue_data(repo, issue)

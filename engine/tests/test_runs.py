@@ -591,6 +591,23 @@ def test_a_second_launch_says_the_run_exists_before_asking_the_network(board, cl
         launch(clone)
 
 
+def test_an_unreadable_run_record_skips_the_early_check_of_a_launch(board, clone, srt, monkeypatch):
+    card = launch(clone)["card"]
+    real = runs.load
+
+    def unreadable(c):
+        if c == card:
+            raise OSError("run.json is gone")
+        return real(c)
+    monkeypatch.setattr(runs, "load", unreadable)
+
+    def offline(repo):
+        raise core.CommandError("network")
+    monkeypatch.setattr(adhoc.publish, "can_push", offline)
+    with pytest.raises(core.LaunchError, match="^network$"):  # the patched can_push's, not an OSError
+        launch(clone)
+
+
 def test_a_new_id_is_drawn_again_while_a_run_or_an_intake_record_has_it(monkeypatch):
     drawn = iter(["0000aaaa", "0000bbbb", "0000cccc"])
     monkeypatch.setattr(runs.secrets, "token_hex", lambda n: next(drawn))

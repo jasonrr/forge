@@ -213,6 +213,12 @@ One angle from which a reviewer reads a change.
 One claim that a reviewer makes about a change. A finding that is not fixed in the change becomes an issue.
 _Avoid_: parked finding
 
+**Note**:
+A review finding that does not send the work back. It is posted in a pull request comment and handed to the next coder and reviewer.
+
+**Recheck**:
+A review after a fix round: one reviewer confirms the numbered findings of the review before it.
+
 **p1, p2, p3**:
 The severity of a finding: p1 blocks the merge, p2 is an edge case, p3 is tidiness.
 

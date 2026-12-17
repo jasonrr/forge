@@ -57,12 +57,14 @@ def test_a_recheck_blocks_on_what_is_not_fixed_and_on_a_new_p1():
 
 
 def test_review_kind_reads_the_confirms_of_the_sessions():
-    found = [{**finding("p2"), "of": 1}, {**finding("p2"), "of": 2}]
+    found = [{**finding("p2"), "of": 1}, {**finding("p2"), "of": 2}, {**finding("p3"), "of": 0}]
     assert pipeline.review_kind([{"confirms": 1}], found) == "recheck"
-    assert found[0]["of"] == 1 and "of" not in found[1]
+    assert [f["of"] for f in found] == [1, 2, 0]  # none is dropped: an of above the list blocks too
+    assert pipeline.blocking(found, "recheck") == found
     for sessions in ([{"confirms": 0}], [{}], []):  # a run from before the numbers, a first review: the old rule
-        found = [{**finding("p2"), "of": 1}]
-        assert pipeline.review_kind(sessions, found) == "first" and "of" not in found[0]
+        found = [{**finding("p2"), "of": 1}, {**finding("p2"), "of": 0}]
+        assert pipeline.review_kind(sessions, found) == "first" and all("of" not in f for f in found)
+
 
 
 def test_numbered_is_quoted_with_numbers():

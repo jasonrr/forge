@@ -565,6 +565,9 @@ def test_a_merge_whose_run_cannot_be_completed_tells_the_human(world, monkeypatc
     assert state(rid)[0] == "done"  # the merge stays merged
     rows = [p for p in states.record("t_1")["problems"] if p["kind"] == "failing"]
     assert len(rows) == 1 and "complete after merge" in rows[0]["text"] and "x" in rows[0]["text"]
+    monkeypatch.setattr(adhoc, "complete", lambda run, pr: None)  # a later try that works clears the row
+    decisions.complete_skipped({"id": rid, "run_card": "t_1", "pr": URL})
+    assert [p for p in states.record("t_1").get("problems", []) if p["kind"] == "failing"] == []
 
 
 def test_merge_refuses_a_moved_draft_before_marking_it_ready(world, monkeypatch):

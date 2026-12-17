@@ -396,13 +396,16 @@ def read_findings(path):
             text = " ".join(str(entry.get(key, "")).replace("\0", "").split())
             text = text.encode("utf-8", "replace").decode("utf-8")  # lone surrogates: not encodable as they are
             finding[key] = core.SECRET.sub("[redacted]", text)[:500]
-        raw = entry.get("of")  # the number of a recheck's finding that is not fixed; anything else is left out
-        if type(raw) is int and raw >= 1:
-            finding["of"] = raw
-        elif isinstance(raw, str) and raw.isascii() and raw.isdecimal() and len(raw) <= 4 and int(raw) >= 1:
-            finding["of"] = int(raw)
+        raw = entry.get("of")  # the number of a recheck's finding that is not fixed; one that cannot be read is 0
+        if raw is not None:
+            if type(raw) is int and raw >= 1:
+                finding["of"] = raw
+            elif isinstance(raw, str) and raw.isascii() and raw.isdecimal() and len(raw) <= 4 and int(raw) >= 1:
+                finding["of"] = int(raw)
+            else:
+                finding["of"] = 0
         kept.append(finding)
-    kept.sort(key=lambda f: f["severity"])
+    kept.sort(key=lambda f: ("of" not in f, f["severity"]))  # an unfixed finding is never the one the cut drops
     return kept[:FINDINGS_KEPT], None
 
 
@@ -547,9 +550,9 @@ BLOCKS = {"first": ("p1", "p2"), "recheck": ("p1",), "branch": ("p1",), "branch-
 
 
 def blocking(findings, kind):
-    """The findings that send the work back in a review of this kind. In a recheck, an earlier finding that is not
-    fixed (the reviewer gave its number as "of") blocks whatever its severity."""
-    return [f for f in findings if f["severity"] in BLOCKS[kind] or (kind == "recheck" and f.get("of"))]
+    """The findings that send the work back in a review of this kind. In a recheck, a finding with any "of" (an earlier
+    finding that is not fixed, even one whose number cannot be read) blocks whatever its severity."""
+    return [f for f in findings if f["severity"] in BLOCKS[kind] or (kind == "recheck" and "of" in f)]
 
 
 def notes_of(findings, kind):
@@ -580,12 +583,12 @@ def confirms(feedback):
 def review_kind(sessions, found):
     """The kind of a task's or a plan's review, "first" or "recheck": a fact of its sessions, fixed when `begin` started
     them (their "confirms": how many numbered findings they were briefed with), never read from the feedback the
-    step overwrites when it sends the work back. It drops from found each "of" above that count. No "confirms", or 0
-    (a first review, or a run in a fix round before the list had numbers), is "first"."""
+    step overwrites when it sends the work back. No "confirms", or 0 (a first review, or a run in a fix round before
+    the list had numbers), is "first", and it drops every "of" from found: a recheck keeps them all."""
     count = max((rec.get("confirms") or 0 for rec in sessions), default=0)
-    for f in found:
-        if f.get("of", 0) > count:
-            del f["of"]
+    if not count:
+        for f in found:
+            f.pop("of", None)
     return "recheck" if count else "first"
 
 
@@ -650,7 +653,8 @@ def _carried(title, rule, findings):
         return ""
     more = len(findings) - CARRIED_MAX
     left = f"\n({more} more are in the pull request's comments.)" if more > 0 else ""
-    return f"\n\n## {title}\n\n{rule} {DATA_NOTE}\n\n{quoted(findings[:CARRIED_MAX])}{left}"
+    top = sorted(findings, key=lambda f: f["severity"])[:CARRIED_MAX]
+    return f"\n\n## {title}\n\n{rule} {DATA_NOTE}\n\n{quoted(top)}{left}"
 
 
 def _p2s(found):
@@ -1369,7 +1373,7 @@ def plan_review_step(run, state):
     # A recheck's notes that would block a first review (a p2): Task 3 hands them to each task's coder and reviewer.
     state["plan_carried"] = carried + [f for f in notes_of(found, kind) if blocking([f], "first") and f not in carried]
     at_limit = state.get("plan_rounds", 0) >= state.get("plan_rounds_allowed", MAX_ROUNDS)
-    if open_ and not (rechecked and at_limit and not blocking(open_, "limit")):
+    if open_ and not (kind == "recheck" and at_limit and not blocking(open_, "limit")):
         # The next round is a recheck of these findings against this plan, as a task's review after a fix round.
         state["plan_recheck"] = numbered(open_)
         shutil.copyfile(plan_path(run, state), runs.run_dir(run["card"]) / "scratch" / REVIEWED)

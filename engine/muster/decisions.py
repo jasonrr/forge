@@ -1672,6 +1672,7 @@ def complete_skipped(req):
 
     try:
         adhoc.complete(runs.load(req["run_card"]), {"url": req["pr"], "state": "MERGED"})
+        states.worked(req["run_card"], "complete after merge")  # a failing row of an earlier try goes
     except (OSError, ValueError, core.CommandError, core.LaunchError) as caught:
         core.log("decisions", f"{req['id']}: merged, but the run was not completed: {caught}")
         states.failed(req["run_card"], "complete after merge", caught,

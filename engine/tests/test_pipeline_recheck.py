@@ -141,6 +141,15 @@ def test_a_p2_that_is_not_fixed_sends_the_task_back(pipe):
     assert s["tasks"][0]["fix"]["feedback"].startswith("> 1. p2 ")
 
 
+def test_a_p2_with_an_of_that_cannot_be_read_sends_the_task_back(pipe):
+    to_review(pipe)
+    fixed(pipe, "p2")
+    findings(pipe, "p2", extra={"of": "#2"})
+    settle(pipe)
+    s = state(pipe)
+    assert s["step"] == "coder" and s["tasks"][0]["state"] != "done"
+
+
 def test_a_new_p1_in_a_recheck_sends_the_task_back(pipe):
     to_review(pipe)
     fixed(pipe, "p2")

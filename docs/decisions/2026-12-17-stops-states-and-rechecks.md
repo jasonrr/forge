@@ -67,7 +67,7 @@ None.
 - A note is closed when the next reviewer that gets it does not report it again. The clean verdict does not count notes. A note that a branch reviewer reports again as a p2 makes the verdict not clean.
 - A plan's p2 notes go to every task's coder and first reviewer. A task's p2 notes go to that task's later coder and to the branch reviewers.
 - A run that is in a fix round when the new code starts keeps the old rule for that recheck (its feedback has no numbers).
-- An `of` that names no line of the feedback is dropped. Every `of` in a first review is dropped.
+- In a recheck, a finding with any `of` blocks, also one that names no line or cannot be read: the safe side. Every `of` in a first review is dropped.
 
 ## Deviations
 - T1 commits f7398277, f0c4e324 — deviation: a 24th code `unfiled` (the human alone answers it, as before) for the stop on findings that could not be put in an issue; the codes `dialog`, `refused`, `skip-failed`, `plan-unpublished` and `conclude-refused` are new names for stops that passed no code or shared `publish`; the saved `why` of a blocked stop is now the row's words ("the agent writing the code stopped." and its note), so a retry's feedback line reads that; `STOPS` sits below `BLOCKED`, which its words need — not fixed: none

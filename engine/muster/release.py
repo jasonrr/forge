@@ -252,7 +252,7 @@ def awaited(run_card, repo, number=None):
 def tapped(run_card):
     """Whether muster merged the run's pull request: its newest build request reads merged (states.build_fact). A run
     finished with skipped work keeps its card blocked when completing it after the merge raised
-    (decisions.complete_skipped only logs it), and it still reads merged and is released (#378)."""
+    (decisions.complete_skipped logs it and tells the human with a failing row), and it still reads merged and is released (#378)."""
     from . import states  # lazy: states imports this module's neighbours
 
     reqs = decisions.for_run_card(run_card)

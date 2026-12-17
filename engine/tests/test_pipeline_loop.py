@@ -901,3 +901,10 @@ def test_carried_quotes_at_most_twenty_findings(count, said):
     text = pipeline._carried("Notes", "Rule.", found)
     assert text.count("> ") == 20 and "finding 19" in text and "finding 20" not in text
     assert (said in text) if said else "more are in" not in text
+
+
+def test_carried_quotes_the_most_severe_first():
+    found = [{"severity": "p3" if n < 20 else "p2", "summary": f"finding {n}", "where": "a:1", "scenario": "s"}
+             for n in range(25)]
+    text = pipeline._carried("Notes", "Rule.", found)
+    assert all(f"finding {n}" in text for n in range(20, 25)) and "finding 19" not in text
