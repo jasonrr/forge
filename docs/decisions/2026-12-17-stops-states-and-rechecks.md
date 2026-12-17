@@ -61,3 +61,6 @@ With it, the small items of #265: Verify commands are joined with a newline befo
 ## Open questions
 
 None.
+
+## Deviations
+- T1 commits f7398277, f0c4e324 — deviation: a 21st code `unfiled` (the human alone answers it, as before) for the stop on findings that could not be put in an issue; the saved `why` of a blocked stop is now the row's words ("the agent writing the code stopped." and its note), so a retry's feedback line reads that; `STOPS` sits below `BLOCKED`, which its words need — not fixed: none
