@@ -466,16 +466,24 @@ def before_tracking(rec, merged_at):
 def in_settled_prefix(repo, rec, commit):
     """Prove that this branch already carried the commit through a settled deploy."""
     deploy = rec.get("deploy") or {}
-    anchors = {rec.get("live")}
+    anchors = [rec.get("live")]
     if deploy and deployed_to(rec, deploy) == rec["branch"]:
         settled = ("live", "released", *SETTLED)
         if deploy["state"] in settled:
-            anchors.add(installed(deploy))
+            anchors.append(installed(deploy))
         after = deploy.get("after") or {}
         if after.get("state") in settled:
-            anchors.add(after["sha"])
-    return any(anchor and contains(repo, rec["branch"], anchor) and contains(repo, anchor, commit)
-               for anchor in anchors)
+            anchors.append(after["sha"])
+    unread = None
+    for anchor in dict.fromkeys(anchors):
+        try:
+            if anchor and contains(repo, rec["branch"], anchor) and contains(repo, anchor, commit):
+                return True
+        except (core.CommandError, KeyError, OSError, ValueError) as error:
+            unread = error
+    if unread is not None:
+        raise unread
+    return False
 
 
 def enrolled_carrier(repo, rec, sha, listed, change):

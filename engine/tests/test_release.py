@@ -4687,3 +4687,35 @@ def test_held_release_projects_from_merged_to_live_without_a_move(shipped, monke
     release.save(rec)
     assert states.name_of(card) == "live"
     assert states.held(card)
+
+
+@pytest.mark.parametrize("tip_readable", [True, False])
+def test_unreadable_old_anchor_does_not_hide_verified_settled_history(shipped, monkeypatch, tip_readable):
+    released_nine(shipped, "by-itself")
+    release.settle("o/r", release.load("o/r"), "released")
+    rec = release.load("o/r")
+    tip = rec["deploy"]["sha"]
+    stale = "stale-live-tip"
+    rec["live"] = stale
+    release.save(rec)
+    finished(shipped, "t_1", 7)
+    states.problem("t_1", "differs", "The already-released run appeared late")
+    finished(shipped, "t_3", 11)
+    shipped.merge(11, "A new change")
+    real = release.contains
+    unread = []
+
+    def contains(repo, target, sha):
+        if sha == stale or not tip_readable and target == "production" and sha == tip:
+            unread.append(sha)
+            raise core.CommandError("the settled anchor is unavailable")
+        return real(repo, target, sha)
+
+    monkeypatch.setattr(release, "contains", contains)
+    try:
+        release.releases()
+        assert unread[0] == stale
+        assert deploy()["sha"] == ("c11" if tip_readable else "c9")
+        assert states.held("t_1")
+    finally:
+        states.clear("t_1", "differs")
