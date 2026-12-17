@@ -511,7 +511,7 @@ def reply(args):
     expect = getattr(args, "expect_ask", None)
     changed_ask = "Not sent: the question changed. Load the page again."
     target = reply_to(run, time.time(), presence, session=session)
-    if expect is not None and (not expect or (reply_ask(target) or {}).get("id") != expect):
+    if expect is not None and (reply_ask(target) or {}).get("id", "") != expect:
         return say(changed_ask)
     if target is None:
         return say("Not sent: the agent has a dialog open, or its session has no terminal to type into")
@@ -532,8 +532,10 @@ def reply(args):
             return say("Not sent: the agent's session is gone")
         if expect is not None:
             current = reply_to(runs.load(run["card"]), time.time(), session=session)
-            if (reply_ask(current) or {}).get("id") != expect:
+            if current is None or (reply_ask(current) or {}).get("id", "") != expect:
                 return say(changed_ask)
+            if any(current.get(key) != target.get(key) for key in ("session", "address", "pid", "started")):
+                return say("Not sent: the agent's session changed. Load the page again.")
         if now.get("agent_status") == "working":  # the multiplexer's, not the session file's: a crash leaves no Stop (#463)
             mux.queue(pane, text)
             return say("Sent to the agent. It works now and takes the message when its turn ends.", 0)

@@ -778,7 +778,7 @@ test("an engine refresh stops stale actions on a folder that now holds a replace
   };
   const app = mk(f);
   for (const [path, form] of [
-    ["/reply", { card: run.card, text: "keep working" }],
+    ["/reply", { card: run.card, text: "keep working", expectAsk: "" }],
     ["/approve", { card: run.card, expect: "token", act: "allow" }],
     ["/answer", { id: "rq1", pick: "Merge", confirmed: "old" }],
     ["/doc", { repo, track, tab: "design", branch: "feat/x", file: doc, text: "edit", base: "original" }],

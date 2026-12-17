@@ -456,3 +456,24 @@ def test_nowait_question_reply_is_bound_to_all_questions_and_the_occurrence(card
     assert snap(card)["ask"]["id"] != second["id"]
     assert cli.standalone(["reply", card["card"], "--text=Color? Blue", "--expect-ask", second["id"]]) == 1
     assert not fake.calls
+
+
+@pytest.mark.parametrize("during_lookup", [False, True])
+def test_reply_expecting_no_question_refuses_a_new_ask(card, fake, monkeypatch, during_lookup):
+    waiting(monkeypatch, card, address=ADDRESS)
+    args = ["reply", card["card"], "--text=go on", "--expect-ask="]
+    assert cli.standalone(args) == 0
+    assert fake.calls == [("prompt", "t1", "go on")]
+    fake.calls.clear()
+
+    def ask():
+        hook(monkeypatch, card, "ask", address=ADDRESS, hook_event_name="PostToolUse",
+             tool_name="request_user_input_async", tool_input={"questions": [{"title": "Color?"}]})
+
+    if during_lookup:
+        monkeypatch.setattr(fake, "agent", lambda pane: ask() or {"agent_status": "idle"})
+    else:
+        ask()
+    ret = cli.standalone(args)
+    assert ret == 1 and not fake.calls
+    assert send(card) == 0 and fake.calls == [("prompt", "t1", "go on")]

@@ -93,7 +93,7 @@ def setup(parser):
     p.add_argument("card")
     p.add_argument("--text", required=True)
     binding = p.add_mutually_exclusive_group()
-    binding.add_argument("--expect-ask", help="send only when the run still shows this question")
+    binding.add_argument("--expect-ask", help="send only when the question matches this id (empty means no displayed question)")
     binding.add_argument("--session", help="send only when the session that takes the Reply has this id")
     p = sub.add_parser("interrupt", help="press the stop key of a Full access run's working agent")
     p.add_argument("card")

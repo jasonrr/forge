@@ -177,12 +177,25 @@ export const confirmPage = ({ text, action, fields, label, back, code = false })
   return dialog("Confirm", "Confirm", "", back, `<form method="post" action="${esc(action)}">${hiddens}<div class="pad confirm"><p>${esc(text)}</p>${ask}<div class="line"><span class="grow"></span>${link(back, "Cancel", "btn secondary")}<button class="danger">${esc(label)}</button></div></div></form>`, "", "small");
 };
 
-const replyForm = (card, place, inner, ask = null) => `<form method="post" action="/reply"><input type="hidden" name="card" value="${esc(card)}">${repoField(place)}${ask ? `<input type="hidden" name="expectAsk" value="${esc(ask.id)}">` : ""}${inner}</form>`;
+const replyForm = (card, place, inner, ask = null) => `<form method="post" action="/reply"><input type="hidden" name="card" value="${esc(card)}">${repoField(place)}<input type="hidden" name="expectAsk" value="${esc(ask?.id ?? "")}">${inner}</form>`;
 const replyText = '<input type="text" name="text" placeholder="message to the agent"><button>Send</button>';
 const replyQuestions = (card, place, ask) => {
   const form = (inner) => replyForm(card, place, inner, ask);
-  const blocks = ask.questions.map(({ text, options }) => `<fieldset class="qb"><legend class="q">${esc(text)}</legend>${options.length ? form(options.map((option) => `<button name="text" value="${esc(`${text} ${option}`)}">${esc(option)}</button>`).join("")) : ""}</fieldset>`);
-  return `<div class="ask"><div class="rq">${blocks.join("")}${form(replyText)}</div></div>`;
+  const field = (text, controls) => `<fieldset class="qb"><legend class="q">${esc(text)}</legend>${controls}</fieldset>`;
+  let choices;
+  if (ask.questions.length === 1) {
+    const [{ text, options }] = ask.questions;
+    choices = field(text, options.length ? form(options.map((option) => `<button name="text" value="${esc(`${text} ${option}`)}">${esc(option)}</button>`).join("")) : "");
+  } else {
+    const blocks = ask.questions.map(({ text, options }, i) => {
+      const controls = options.length
+        ? options.map((option, j) => `<label class="opt"><input type="radio" name="q${i}" value="${j}" required><span>${esc(option)}</span></label>`).join("")
+        : `<input type="text" name="q${i}" aria-label="${esc(text)}" required>`;
+      return field(text, controls);
+    }).join("");
+    choices = form(`<div class="qs">${blocks}<div class="line"><button class="primary">Send answers</button></div></div>`);
+  }
+  return `<div class="ask"><div class="rq">${choices}${form(replyText)}</div></div>`;
 };
 
 // Native Home opens this block with the row's Answer button. A page with no script shows it open.

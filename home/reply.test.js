@@ -27,25 +27,25 @@ test("a run that can take a reply shows a form under its row; one that cannot sh
 
 test("POST /reply runs muster reply with the text, redirects, and the next page shows the output", async () => {
   const { f, app } = setup();
-  const r = await app(POST("/reply", "card=f1&text=go on"));
+  const r = await app(POST("/reply", "card=f1&text=go on&expectAsk="));
   assert.equal(r.status, 303);
   assert.equal(r.headers.location, "/");
   const m = musters(f);
   assert.equal(m.length, 1);
-  assert.deepEqual(m[0].args, ["reply", "f1", "--text=go on"]);
+  assert.deepEqual(m[0].args, ["reply", "f1", "--text=go on", "--expect-ask="]);
   assert.ok((await app(rq())).body.includes("Sent."));
 });
 
 test("a failing command shows as a failure", async () => {
   const { app } = setup({}, (cmd) => (cmd === "muster" ? { code: 1, stderr: "no pane" } : {}));
-  await app(POST("/reply", "card=f1&text=hi"));
+  await app(POST("/reply", "card=f1&text=hi&expectAsk="));
   const b = (await app(rq())).body;
   assert.ok(b.includes('class="toast t-stop"') && b.includes('data-sticky="1"') && b.includes("no pane"));
 });
 
 test("an empty text runs nothing", async () => {
   const { f, app } = setup();
-  await app(POST("/reply", "card=f1&text=%20%20"));
+  await app(POST("/reply", "card=f1&text=%20%20&expectAsk="));
   assert.equal(musters(f).length, 0);
   assert.ok((await app(rq())).body.includes("Type a message first."));
 });
@@ -53,7 +53,7 @@ test("an empty text runs nothing", async () => {
 test("an unknown card or reply false runs nothing", async () => {
   for (const [over, card] of [[{}, "nope"], [{ reply: false }, "f1"]]) {
     const { f, app } = setup(over);
-    await app(POST("/reply", `card=${card}&text=hi`));
+    await app(POST("/reply", `card=${card}&text=hi&expectAsk=`));
     assert.equal(f.calls.filter((c) => c.cmd === "muster").length, 0);
   }
 });
@@ -61,8 +61,8 @@ test("an unknown card or reply false runs nothing", async () => {
 test("a text with markup is one argument and shows only escaped", async () => {
   const text = 'a <b>"x"</b> --flag';
   const { f, app } = setup({}, (cmd, args) => (cmd === "muster" ? { code: 0, stdout: "Sent: " + args[2] } : {}));
-  await app(POST("/reply", new URLSearchParams({ card: "f1", text }).toString()));
-  assert.deepEqual(musters(f)[0].args, ["reply", "f1", "--text=" + text]);
+  await app(POST("/reply", new URLSearchParams({ card: "f1", text, expectAsk: "" }).toString()));
+  assert.deepEqual(musters(f)[0].args, ["reply", "f1", "--text=" + text, "--expect-ask="]);
   const b = (await app(rq())).body;
   assert.ok(!b.includes("<b>\"x\"</b>"));
   assert.ok(b.includes("&lt;b&gt;&quot;x&quot;&lt;/b&gt;"));
@@ -72,7 +72,7 @@ test("a text with markup is one argument and shows only escaped", async () => {
 test("a reply keeps its repository, sent or refused", async () => {
   const { app } = setup();
   assert.ok((await app(rq())).body.includes('<input type="hidden" name="card" value="f1"><input type="hidden" name="repo" value="/r/forge">'));
-  assert.equal((await app(POST("/reply", "card=f1&text=go on&repo=/r/forge"))).headers.location, "/?repo=%2Fr%2Fforge");
+  assert.equal((await app(POST("/reply", "card=f1&text=go on&repo=/r/forge&expectAsk="))).headers.location, "/?repo=%2Fr%2Fforge");
   assert.equal((await app(POST("/reply", "card=nope&text=hi&repo=/r/forge"))).headers.location, "/?repo=%2Fr%2Fforge");
 });
 
@@ -113,12 +113,54 @@ test("Home and Track bind every question choice and free text to the shown ask",
   for (const [path, query] of [["/", ""], ["/track", "repo=/r/forge&path=/w/full-x"]]) {
     const { body } = await app(rq({ path, query: new URLSearchParams(query) }));
     assert.ok(body.includes("&lt;Color?&gt;"));
-    assert.ok(body.includes('value="&lt;Color?&gt; Blue &amp; green"'));
-    assert.ok(body.includes('value="Size? Small"'));
-    assert.equal((body.match(/name="expectAsk" value="ask-id"/g) ?? []).length, 3);
+    assert.ok(body.includes('name="q0" value="0" required><span>Blue &amp; green</span>'));
+    assert.ok(body.includes('name="q1" value="0" required><span>Small</span>'));
+    assert.equal((body.match(/name="expectAsk" value="ask-id"/g) ?? []).length, 2);
   }
   for (const token of ["old", ""]) await app(POST("/reply", `card=f1&text=Small&expectAsk=${token}`));
   assert.equal(musters(f).length, 0);
   await app(POST("/reply", "card=f1&text=Size%3F+Small&expectAsk=ask-id"));
   assert.deepEqual(musters(f)[0].args, ["reply", "f1", "--text=Size? Small", "--expect-ask=ask-id"]);
+});
+
+test("a multi-question form sends all choices in one contextual reply", async () => {
+  const { app, f } = setup({ ask: { id: "ask-id", questions: [{ text: "Color?", options: ["Red", "Blue"] }, { text: "Size?", options: ["Small"] }] } });
+  const { body } = await app(rq());
+  assert.ok(/<form method="post" action="\/reply">(?:(?!<\/form>).)*Color\?(?:(?!<\/form>).)*Size\?/s.test(body));
+  await app(POST("/reply", "card=f1&expectAsk=ask-id&q0=1"));
+  await app(POST("/reply", "card=f1&expectAsk=ask-id&q0=1&q1=99"));
+  await app(POST("/reply", "card=f1&expectAsk=ask-id&q0=0&q0=1"));
+  assert.equal(musters(f).length, 0);
+  await app(POST("/reply", "card=f1&expectAsk=ask-id&q0=1&q1=0"));
+  assert.deepEqual(musters(f).map(({ args }) => args), [["reply", "f1", "--text=Color? Blue\nSize? Small", "--expect-ask=ask-id"]]);
+});
+
+test("an ordinary Reply posts an explicit expectation of no question", async () => {
+  const { app, f } = setup();
+  assert.match((await app(rq())).body, /name="expectAsk" value=""/);
+  await app(POST("/reply", "card=f1&text=an old form"));
+  assert.equal(musters(f).length, 0);
+  await app(POST("/reply", "card=f1&text=go on&expectAsk="));
+  assert.deepEqual(musters(f)[0].args, ["reply", "f1", "--text=go on", "--expect-ask="]);
+});
+
+test("a multi-question form supports a question with no choices", async () => {
+  const { app, f } = setup({ ask: { id: "ask-id", questions: [{ text: "Color?", options: ["Blue"] }, { text: "Why?", options: [] }] } });
+  assert.ok((await app(rq())).body.includes('name="q1" aria-label="Why?" required'));
+  await app(POST("/reply", "card=f1&expectAsk=ask-id&q0=0&q1=The+sky"));
+  assert.deepEqual(musters(f)[0].args, ["reply", "f1", "--text=Color? Blue\nWhy? The sky", "--expect-ask=ask-id"]);
+});
+
+test("a question found on refresh blocks a generic Reply", async () => {
+  const { app, f } = setup();
+  await app(rq());
+  f.core.loadMuster = async () => {
+    f.store.get("forge.muster.").files.runs.find(({ card }) => card === "f1").ask = {
+      id: "new-ask", questions: [{ text: "Color?", options: ["Blue"] }],
+    };
+    return true;
+  };
+  await app(POST("/reply", "card=f1&text=go on&expectAsk="));
+  assert.equal(musters(f).length, 0);
+  assert.ok((await app(rq())).body.includes("The question changed."));
 });

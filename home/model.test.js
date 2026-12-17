@@ -1281,6 +1281,7 @@ test("chat: runs reads it, the argv builders take a session", () => {
   assert.deepEqual(interruptArgv(run), { argv: ["interrupt", "t_1"] });
   assert.deepEqual(interruptArgv(run, "s1"), { argv: ["interrupt", "t_1", "--session=s1"] });
   assert.deepEqual(replyArgv(run, " hi "), { argv: ["reply", "t_1", "--text=hi"] });
+  assert.deepEqual(replyArgv(run, "hi", null, ""), { argv: ["reply", "t_1", "--text=hi", "--expect-ask="] });
   assert.deepEqual(replyArgv(run, "hi", "s1"), { argv: ["reply", "t_1", "--text=hi", "--session=s1"] });
 });
 
