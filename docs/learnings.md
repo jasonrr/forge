@@ -1336,3 +1336,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## omp-relay-auto-approve (2026-12-17)
 
 - muster: omp in a terminal never asks (its approval mode is yolo), but `omp --mode acp` asks before each shell command (measured, omp 19.7.1: a `session/request_permission` for `echo`) → a relay omp stopped at every command. The relay now starts it with `--auto-approve` (measured: no request), as a role's omp starts. A new agent kind behind the relay needs its own approval probe: the terminal's behaviour proves nothing about ACP mode.
+- muster: omp's `--auto-approve` forces its approval mode to yolo, so it also overrides a stricter `tools.approvalMode` in the person's own omp config; a `prompt` or `deny` rule for one tool still applies (review of PR #750, omp 19.7.1) → `docs/muster/setup.md` says so. omp in ACP mode turns a default yolo into always-ask, so the relay cannot tell a default from a choice.
