@@ -92,13 +92,14 @@ def test_the_root_cause_question_is_plain(bug):
     [req] = requests(bug)
     text = req["questions"][0]["text"]
     assert len(req["choices"][0]) <= 3 and CAUSE in text
-    assert "What you need to decide: should muster fix this?" in text and "Muster would pick Fix it: " in text
+    assert "should muster fix this, record the evidence in GitHub, or dismiss it?" in text
+    assert "Muster would pick Fix it: " in text
 
 
 def test_a_release_that_can_roll_back_picks_roll_back(deployed):
     asked(deployed)
     [req] = requests(deployed)
-    assert req["choices"] == [["Roll back", "Fix it", "Leave it"]]
+    assert req["choices"] == [["Roll back", "Fix it", "Record it", "Dismiss it"]]
     assert "Muster would pick Roll back: " in req["questions"][0]["text"]
 
 

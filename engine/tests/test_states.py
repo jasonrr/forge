@@ -55,10 +55,8 @@ def test_a_state_that_is_not_an_end_names_who_acts_next():
     assert ends == {"gone", "stopped", "recorded", "dismissed", "not-released"}
 
 
-def test_an_unbuilt_state_has_an_issue_and_no_alternative():
-    unbuilt = [s for s in states.STATES if s["unbuilt"]]
-    assert [(s["name"], s["unbuilt"], s["when"]) for s in unbuilt] == [("recorded", 385, [])]
-    assert all(s["when"] for s in states.STATES if not s["unbuilt"])
+def test_each_state_has_facts():
+    assert all(s["when"] and not s["unbuilt"] for s in states.STATES)
 
 
 def test_moves_join_states():
@@ -543,15 +541,6 @@ def test_flush_sweeps_once_and_survives_a_failing_sweep(home, monkeypatch):
 
     monkeypatch.setattr(states, "sweep", boom)
     assert runs.flush() == 0
-
-
-DIFFERENCES = {385: "pipeline.py"}
-
-
-@pytest.mark.parametrize("issue,name", DIFFERENCES.items())
-def test_each_difference_has_its_comment(issue, name):
-    lines = (Path(__file__).parent.parent / "muster" / name).read_text().splitlines()
-    assert any("muster/states.py" in line and f"issue #{issue}" in line for line in lines)
 
 
 def test_the_steps_point_at_the_table():
