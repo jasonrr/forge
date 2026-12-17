@@ -168,13 +168,14 @@ test("said is a user bubble, queued is a form to remove it, sent moves it, unque
   const s = chatState();
   const u = pieces(s, { kind: "said", q: 1, text: "<b>hi</b> **no**", queued: false }, place)[0].html;
   assert.ok(u.includes("&lt;b&gt;hi") && u.includes("**no**") && !u.includes("<strong>"));
-  const q = pieces(s, { kind: "said", q: 2, text: "later", queued: true }, place)[0];
-  assert.ok(q.html.includes('action="/chat/unqueue"') && q.html.includes('name="q" value="2"') && q.html.includes("later"));
-  const sent = pieces(s, { kind: "sent", q: 2 }, place);
+  const q = pieces(s, { kind: "said", q: "741-2", text: "later", queued: true }, place)[0];
+  assert.ok(q.html.includes('action="/chat/unqueue"') && q.html.includes('name="q" value="741-2"') && q.html.includes("later"));
+  const sent = pieces(s, { kind: "sent", q: "741-2" }, place);
   assert.equal(sent.find((p) => p.id === q.id).html, "");
   assert.ok(sent.some((p) => p.html.includes("later") && !p.html.includes("/chat/unqueue")));
-  pieces(s, { kind: "said", q: 3, text: "x", queued: true }, place);
-  assert.deepEqual(pieces(s, { kind: "unqueued", q: 3 }, place).map((p) => p.html), [""]);
+  pieces(s, { kind: "said", q: "741-3", text: "x", queued: true }, place);
+  assert.deepEqual(pieces(s, { kind: "unqueued", q: "741-3" }, place).map((p) => p.html), [""]);
+  assert.ok(!pieces(s, { kind: "said", q: 2, text: "older relay", queued: true }, place)[0].html.includes("/chat/unqueue"));
 });
 
 test("state draws the status piece, and gone ends every open request", () => {

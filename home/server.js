@@ -8,7 +8,7 @@ import { nodeAdapter, run } from "./adapter.js";
 import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
-import { chatState, pieces } from "./chat-page.js";
+import { chatState, pieces, queueToken } from "./chat-page.js";
 import { esc, link, post, pickMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
 import { archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT, unavailable } from "./model.js";
@@ -73,7 +73,7 @@ export function actOf(lane, row, { here, up, started = () => false, agents = nul
 const CHAT = {
   "/chat/send": (f, id) => (f.get("text")?.trim() ? { args: ["relay", "send", id, `--text=${f.get("text")}`] } : { empty: true }),
   "/chat/stop": (f, id) => ({ args: ["relay", "cancel", id] }),
-  "/chat/unqueue": (f, id) => (/^\d+$/.test(f.get("q") ?? "") ? { args: ["relay", "unqueue", id, "--q", f.get("q")] } : "Bad message number."),
+  "/chat/unqueue": (f, id) => (queueToken(f.get("q")) ? { args: ["relay", "unqueue", id, "--q", f.get("q")] } : "Bad message token."),
   "/chat/answer": (f, id) => {
     const request = f.get("request") ?? "", how = f.get("answer"), pick = ["relay", "answer", id, "--request", request];
     if (!/^\d+-\d+$/.test(request)) return "Bad answer.";

@@ -542,3 +542,14 @@ def test_only_a_relay_owner_can_run_track_from_an_inherited_relay_environment(re
     names[42] = "41 /bin/bash"
     assert cli.standalone(args) == 0
     assert sent == [{"op": "track", "id": "r1", "cwd": repo}]
+
+
+def test_restart_compares_the_track_after_rereading_the_registry(repo, tmp_path, monkeypatch):
+    other = make_repo(tmp_path / "new-track")
+    dead_entry("r1", repo, track=repo, track_version=1)
+    previous = relay.registry("r1")
+    core.lock_path("relay-restart-r1").parent.mkdir(parents=True, exist_ok=True)
+    core.save_json(relay.folder() / "r1.json", {**previous, "track": other})
+    monkeypatch.setattr(serve, "which", lambda _: "/bin/true")
+    monkeypatch.setattr(serve, "launch", lambda *a, **kw: pytest.fail("restarted the wrong track"))
+    assert serve.restart(previous, expected_track=repo) == {"ok": False, "why": relay.TRACK_CHANGED}

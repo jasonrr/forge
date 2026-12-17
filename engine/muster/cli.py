@@ -138,7 +138,7 @@ def setup(parser):
             how.add_argument("--deny", action="store_true")
             how.add_argument("--choice", type=int, help="the number of one answer in the request event's options")
         if name == "unqueue":
-            p.add_argument("--q", type=int, required=True)
+            p.add_argument("--q", metavar="TOKEN", required=True)
     p = sub.add_parser("chat", help="the chat of a Full access run's terminal agent")
     chat = p.add_subparsers(dest="chat_command", required=True)
     p = chat.add_parser("watch", help="print the chat of a Full access run's terminal agent as JSON lines, then follow it")

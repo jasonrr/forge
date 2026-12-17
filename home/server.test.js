@@ -507,7 +507,7 @@ test("the chat routes run the relay command for the relay the server finds, and 
   const cases = [
     ["/chat/send", { text: "hello there" }, ["relay", "send", "ab12cd34", "--text=hello there", "--track", "/w/feat-x"]],
     ["/chat/stop", {}, ["relay", "cancel", "ab12cd34", "--track", "/w/feat-x"]],
-    ["/chat/unqueue", { q: "3" }, ["relay", "unqueue", "ab12cd34", "--q", "3", "--track", "/w/feat-x"]],
+    ["/chat/unqueue", { q: "741-3" }, ["relay", "unqueue", "ab12cd34", "--q", "741-3", "--track", "/w/feat-x"]],
     ["/chat/answer", { request: "1700-2", answer: "allow" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--allow", "--track", "/w/feat-x"]],
     ["/chat/answer", { request: "1700-2", answer: "deny" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--deny", "--track", "/w/feat-x"]],
     ["/chat/answer", { request: "1700-2", answer: "choice", choice: "2" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--choice", "2", "--track", "/w/feat-x"]],
@@ -524,7 +524,7 @@ test("the chat routes run the relay command for the relay the server finds, and 
 });
 
 test("the chat routes refuse a bad value with 400 and run nothing; an empty text says so", async () => {
-  const bad = [["/chat/unqueue", { q: "x" }], ["/chat/unqueue", { q: "-1" }], ["/chat/answer", { request: "1;rm", answer: "allow" }], ["/chat/answer", { request: "1-2", answer: "maybe" }], ["/chat/answer", { request: "1-2", answer: "choice" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "-1" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "1;x" }]];
+  const bad = [["/chat/unqueue", { q: "1" }], ["/chat/unqueue", { q: "x" }], ["/chat/unqueue", { q: "-1" }], ["/chat/answer", { request: "1;rm", answer: "allow" }], ["/chat/answer", { request: "1-2", answer: "maybe" }], ["/chat/answer", { request: "1-2", answer: "choice" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "-1" }], ["/chat/answer", { request: "1-2", answer: "choice", choice: "1;x" }]];
   for (const [path, body] of bad) {
     const { f, app } = chatSetup();
     assert.equal((await app(CHAT(path, body))).status, 400, path + JSON.stringify(body));

@@ -586,3 +586,22 @@ def test_end_checks_ownership_before_recording_early_cancellation(tmp_path):
     assert not r.ending
     assert r.handle({"op": "end", "expected_track": str(tmp_path)})["ok"]
     assert r.ending
+
+
+def test_a_same_track_restart_does_not_reuse_waiting_message_or_permission_ids(tmp_path, monkeypatch):
+    monkeypatch.setattr(relay.time, "time", lambda: 1_000)
+
+    def instance():
+        r = relay.Relay("x", "fake", str(tmp_path), [], None, ())
+        r.state, r.turn = "working", True
+        monkeypatch.setattr(r, "save", lambda: None)
+        assert r.handle({"op": "send", "text": "waiting"})["ok"]
+        r.permission(5, {"toolCall": {"title": "ask"}, "options": [{"kind": "allow_once", "optionId": "a"}]})
+        return r
+
+    old, restarted = instance(), instance()
+    [stale], [current] = old.queue, restarted.queue
+    assert not restarted.handle({"op": "unqueue", "q": stale[0]})["ok"]
+    assert restarted.queue == [current]
+    assert set(old.open).isdisjoint(restarted.open)
+    assert restarted.handle({"op": "unqueue", "q": current[0]})["ok"]

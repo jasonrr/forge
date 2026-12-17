@@ -21,7 +21,8 @@ export const chatState = () => ({ n: 0, msg: null, thought: null, user: null, to
 // An event comes from an agent: any JSON value can be in any field. str and obj take only the type drawing needs; qn only a count.
 const str = (v) => (typeof v === "string" ? v : "");
 const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
-const qn = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
+export const queueToken = (value) => typeof value === "string" && /^\d+-\d+$/.test(value);
+const qn = (v) => (queueToken(v) || (Number.isSafeInteger(v) && v >= 0) ? v : null);
 const HOW = ["allowed", "denied", "elsewhere"];
 // chat: the relay the page was drawn for. The server only compares it with its own find (#603).
 const fields = (place, more = {}) => ({ repo: place.repo, track: place.track, tab: "chat", chat: place.chat, ...more });
@@ -110,7 +111,8 @@ export function pieces(s, event, place) {
       const text = str(ev.text);
       if (ev.queued !== true) return [piece("u-" + q, bubble(q, text))];
       s.queued.set(q, text);
-      return [piece("q-" + q, `<div class="qit" id="q-${q}"><span class="mono">${q}</span><span class="t1">${esc(text)}</span>${post("/chat/unqueue", fields(place, { q }), "Remove", "gh", I.x)}</div>`)];
+      const remove = queueToken(q) ? post("/chat/unqueue", fields(place, { q }), "Remove", "gh", I.x) : "";
+      return [piece("q-" + q, `<div class="qit" id="q-${q}"><span class="mono">${String(q).split("-").at(-1)}</span><span class="t1">${esc(text)}</span>${remove}</div>`)];
     }
     case "sent": {
       if (q === null) return [];

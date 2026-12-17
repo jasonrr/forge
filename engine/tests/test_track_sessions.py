@@ -344,3 +344,13 @@ def test_a_hook_recovers_a_damaged_link_before_reporting(card, monkeypatch, dama
     assert json.loads(path.read_text())["card"] == card["card"]
     assert saved(card)["state"] == "stopped"
     assert not track.sessions(foreign)
+
+
+def test_a_native_hook_without_proof_cannot_clear_a_previous_binding(card, monkeypatch):
+    from muster.multiplexers import herdr_core
+
+    address = {"multiplexer": "herdr-core", "pane": "t9"}
+    hook(monkeypatch, card, "prompt", address=address, native_track=True)
+    hook(monkeypatch, card, "stop", address=address)
+    monkeypatch.setattr(herdr_core, "track_address", lambda _: None)
+    assert not track.session_owns_track(card["card"], saved(card))

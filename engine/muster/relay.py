@@ -12,6 +12,7 @@ import json
 import os
 import queue
 import re
+import secrets
 import select
 import shutil
 import signal
@@ -354,7 +355,7 @@ class Relay:
         self.open = {}  # token -> {"rpc", "allow", "deny", "tool"}
         self.pending = {}  # JSON-RPC id -> callback(message or None)
         self.ids = itertools.count(1)
-        self.epoch = int(time.time())
+        self.epoch = secrets.randbits(96)
         self.requests = self.messages = self.turns = 0
         self.state = self.why = self.session = self.agent_info = None
         self.turn = False
@@ -650,13 +651,14 @@ class Relay:
             threading.Thread(target=self.kill, daemon=True).start()
             return no("its folder is gone")
         self.messages += 1
+        token = f"{self.epoch}-{self.messages}"
         free = self.state == "idle" and not self.queue
-        self.emit("said", q=self.messages, text=text, queued=not free)
+        self.emit("said", q=token, text=text, queued=not free)
         if free:
             self.start_turn(text)
             self.refresh()
             return {"ok": True, "state": "working"}
-        self.queue.append((self.messages, text))
+        self.queue.append((token, text))
         self.next_queued()
         self.refresh()
         self.save()

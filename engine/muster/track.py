@@ -856,8 +856,6 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         saved["address"] = payload.get("address") or saved["address"]
         if payload.get("native_track") is True:
             saved["native_track"] = True
-        elif payload.get("address"):
-            saved.pop("native_track", None)
         if isinstance(payload.get("pid"), int) and not isinstance(payload["pid"], bool):
             changed = saved.get("pid") != payload["pid"]
             replaced = changed and saved.get("pid") is not None
