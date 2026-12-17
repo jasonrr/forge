@@ -18,6 +18,8 @@ Jason approved this design as written on 2026-12-17. No change to production is 
 
 ## Deviations
 
-- T1 commit 3840d6fd — deviation: executing merge errors stay unconfirmed for read-back rather than immediately posting a fresh request, preserving uncertainty after a possible merge — not fixed: none
-- T2 commit 2575b6fd — deviation: use first-parent landed PR history for both initial and later base-branch releases, and git revert -m 1 for ordinary and merge commits; paginated association review fix included in T3 — not fixed: none
-- T3 commit f823ad17 — deviation: exact archived PR projection corrected in follow-up, without recreating active rows — not fixed: none
+- T1 commit 7321613b — deviation: executing merge errors stay unconfirmed for read-back rather than immediately posting a fresh request, preserving uncertainty after a possible merge — not fixed: none
+- T2 commit 824e08ae — deviation: use first-parent landed PR history for both initial and later base-branch releases, and git revert -m 1 for ordinary and merge commits; paginated association review fix included in T3 — not fixed: none
+- T3 commit 723ccd44 — deviation: exact archived PR projection corrected in follow-up, without recreating active rows — not fixed: none
+- review commit 0f77e7e5 — deviation: Jason approved exact PR membership in the existing deploy record after three projection rounds; legacy ambiguous links remain unknown — not fixed: none
+- review commit b862a624 — deviation: recovery uses neutral merge attribution even at the reviewed head, since it made no merge call — not fixed: none

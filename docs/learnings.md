@@ -1435,3 +1435,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A native UI bridge can create an ACP permission distinct from a tool's held hook request; aborting that UI locally need not cancel ACP → relay forge_ask uses the native ACP answer path alone, and Home projects its blocked state for active Full access rows.
 - A global npm pi install can differ from the managed pi on PATH → compare native RPC and ACP startup through the actual executable before duplicating default-model selection.
 - Delivery history retains delivered and failed terminal outcomes → a current-question indicator must distinguish unresolved delivery precedence from completed history.
+
+## release-edges (PR #757, 2026-12-17)
+
+- GitHub compare without a paging query stays capped even with CLI pagination → send per_page and consume every page, including commit-to-PR associations.
+- A deploy’s run ids cannot identify multiple PRs from that run after a manual push → record exact PR commit membership at deployment creation and preserve it through takeover, enrollment and rollback; leave ambiguous legacy links unknown.
+- A release-code preflight and verification read can disagree → verify once and treat unreadable records separately from a wrong code.
+- An added status projection changes both engine and Home contract fixtures → update both contract assertions with the projection.
