@@ -959,3 +959,46 @@ def test_malformed_problems_omit_only_the_affected_run(home):
     assert [r["card"] for r in result["runs"]] == [OLD]
     assert result["complete"] is False
     assert len(result["omitted"]) == 1
+
+
+def test_record_disappearing_after_stat_is_omitted(home, monkeypatch):
+    adhoc_run(OLD)
+    path = runs.run_dir(OLD) / "run.json"
+    original = Path.read_text
+
+    def read_text(self, *args, **kwargs):
+        if self == path:
+            raise FileNotFoundError("disappeared")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    omitted = []
+    assert list(status.records(omitted)) == []
+    assert len(omitted) == 1
+
+
+@pytest.mark.parametrize("record", [{"repo": 123, "launch": {}}, {"repo": "o/r", "role": "coder"},
+                                   {"repo": "o/r", "pipeline": True, "launch": None},
+                                   {"repo": "o/r", "role": "coder", "launch": {}}])
+def test_malformed_ownership_record_is_omitted(home, record):
+    core.save_json(runs.run_dir(OLD) / "run.json", record)
+    omitted = []
+    assert list(status.records(omitted)) == []
+    assert len(omitted) == 1
+
+
+def test_relay_refuses_when_git_link_cannot_be_stated(home, tmp_path, monkeypatch):
+    from muster import events, relay
+
+    monkeypatch.setattr(events, "context", lambda path: None)
+    original = Path.stat
+
+    def stat(self, *args, **kwargs):
+        if self == tmp_path / ".git":
+            raise PermissionError("denied")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    obj = object.__new__(relay.Relay)
+    obj.track = str(tmp_path)
+    assert "could not be read" in obj.branch_refusal()

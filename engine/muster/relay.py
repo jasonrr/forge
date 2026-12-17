@@ -562,7 +562,7 @@ class Relay:
             with core.limited(5):
                 found = events.context(self.track)
             run = runs.load(found[1]["card"]) if found and track.is_ours(found[1]) else None
-            if not run and (Path(self.track) / ".git").is_file():
+            if not run and stat.S_ISREG((Path(self.track) / ".git").stat().st_mode):
                 # A linked worktree can have a missing card link and still have a run.
                 omitted = []
                 run = next((r for _, r, _ in status.records(omitted) if track.is_ours(r) and not r.get("retired")

@@ -28,9 +28,15 @@ def records(omitted=None, all_runs=False):
     for directory in directories:
         file = directory / "run.json"
         try:
-            rec = json.loads(file.read_text())
+            file.stat()
         except (FileNotFoundError, NotADirectoryError):
             continue
+        except OSError as error:
+            if omitted is not None:
+                omitted.append(core.display(f"{file.parent.name}: {error}"))
+            continue
+        try:
+            rec = json.loads(file.read_text())
         except (OSError, ValueError) as error:
             if omitted is not None:
                 omitted.append(core.display(f"{file.parent.name}: {error}"))
@@ -39,7 +45,20 @@ def records(omitted=None, all_runs=False):
             if omitted is not None:
                 omitted.append(core.display(f"{file.parent.name}: invalid run record"))
             continue
-        if rec.get("repo") and (all_runs or track.is_ours(rec) or isinstance(rec.get("launch"), dict)):
+        if not isinstance(rec.get("repo"), str) or not rec["repo"].strip():
+            if omitted is not None:
+                omitted.append(core.display(f"{file.parent.name}: invalid run repository"))
+            continue
+        launch = rec.get("launch")
+        if (not track.is_ours(rec) and (rec.get("role") or rec.get("pipeline"))
+                and (not isinstance(launch, dict) or not isinstance(launch.get("branch"), str) or not launch["branch"].strip())):
+            from . import states
+
+            if not all_runs and not rec.get("closed") and states.standing(file.parent.name) != "gone" and omitted is not None:
+                omitted.append(core.display(f"{file.parent.name}: invalid run launch"))
+            if not all_runs:
+                continue
+        if all_runs or track.is_ours(rec) or isinstance(rec.get("launch"), dict):
             yield file.parent.name, rec, file
 
 
