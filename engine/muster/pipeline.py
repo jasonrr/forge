@@ -2324,6 +2324,10 @@ def stop(run, state, code, detail=""):
         if skip_name:
             options.append({"label": LABELS["skip"], "description": SKIPS[skip_name][1]})
         options.append({"label": LABELS["stop"], "description": lands.stop_says(run, STOP_SAYS)})
+        if run.get("deploy") and state["step"] == "debug":
+            for option in options:
+                if option["label"] in (LABELS["skip"], LABELS["stop"]):
+                    option["description"] = "End the debugger. You can then choose Roll back or leave the release as it is."
         # No core.display: the request keeps the raw text.
         args = {"save_as": "request", "patch": {}, "request": {
             "kind": "question", "held": True, "wait": None, **({"holder": "orchestrator"} if held else {}),

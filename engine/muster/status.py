@@ -271,7 +271,7 @@ def run_problems():
 
 
 def snapshot(now=None):
-    from . import states  # lazy: states imports status
+    from . import release, states  # lazy: states imports status
 
     now = time.time() if now is None else now
     active = [(card, rec, file) for card, rec, file in records() if not over(card, rec)]
@@ -297,6 +297,7 @@ def snapshot(now=None):
                                                else worktree_own(r["card"], r["worktree"]), found)):
                 run["worktree_own"] = own  # the last key, after problems
     return {"api": core.API, "backend": "files", "runs": found,
+            "releases": release.archived({card for card, _, _ in active}),
             "requests": inbox.requests(presences), "reviews": inbox.reviews(), "blocked": inbox.blocked(), "problems": run_problems()}
 
 

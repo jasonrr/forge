@@ -696,7 +696,7 @@ def test_any_exception_in_a_worker_fails_the_request(world, monkeypatch):
     monkeypatch.setattr(decisions, "run_of", boom)
     decisions.execute(rid)
     status, outcome = state(rid)
-    assert status == "failed" and "kaboom" in outcome
+    assert status == "executing" and decisions.load(rid)["unconfirmed"]
 
 
 def feedback_of(rid):
@@ -1682,3 +1682,56 @@ def test_legacy_design_answer_is_recorded_as_an_actionable_failure():
     assert result == "completed"
     assert saved["status"] == "failed" and saved["answer"] == "Approve v2"
     assert "fresh request" in saved["delivery"]["action"]
+
+@pytest.mark.parametrize("error", [OSError, TypeError])
+def test_rule_merge_exception_before_intent_returns_request(world, monkeypatch, error):
+    rid = build(world, {"action": "merge", "by": "rule"})
+    monkeypatch.setattr(decisions, "_execute", lambda *a: (_ for _ in ()).throw(error("broken")))
+    decisions.execute(rid)
+    assert any(r["status"] == "open" for r in decisions.for_run_card("t_1", "build"))
+    assert not world.merge_calls()
+
+
+@pytest.mark.parametrize("error", [OSError, TypeError])
+def test_rule_merge_exception_after_intent_stays_for_readback(world, monkeypatch, error):
+    req = executing(world, "merge")
+    decisions.update(req["id"], answer={"action": "merge", "by": "rule"})
+    monkeypatch.setattr(decisions, "_recover", lambda *a: (_ for _ in ()).throw(error("broken")))
+    decisions.recover(decisions.load(req["id"]))
+    assert decisions.load(req["id"])["unconfirmed"]
+    assert not world.merge_calls()
+
+
+@pytest.mark.parametrize("by", ["rule", "orchestrator"])
+def test_other_head_never_claims_review_or_checks(world, by):
+    rid = build(world, {"action": "merge", "by": by})
+    text = decisions.merged(decisions.load(rid), "unknown", "", "b" * 40)
+    assert "reviewer found nothing" not in text and "checks passed" not in text
+
+
+@pytest.mark.parametrize("error", [OSError, TypeError])
+def test_execute_exception_after_merge_intent_waits_for_readback(world, monkeypatch, error):
+    req = executing(world, "merge")
+    decisions.update(req["id"], answer={"action": "merge", "by": "rule"})
+    monkeypatch.setattr(decisions, "_execute", lambda *a: (_ for _ in ()).throw(error("broken")))
+    decisions.execute(req["id"])
+    assert decisions.load(req["id"])["unconfirmed"]
+    assert not world.merge_calls()
+
+
+def test_recover_rule_exception_before_intent_returns_request(world, monkeypatch):
+    rid = build(world, {"action": "merge", "by": "rule"})
+    req = decisions.transition(rid, ("answered",), "executing")[0]
+    monkeypatch.setattr(decisions, "_recover", lambda *a: (_ for _ in ()).throw(TypeError("broken")))
+    decisions.recover(req)
+    assert any(r["status"] == "open" for r in decisions.for_run_card("t_1", "build"))
+    assert not world.merge_calls()
+
+
+def test_recovery_does_not_claim_it_made_an_external_merge_at_reviewed_head(world):
+    req = executing(world, "merge")
+    decisions.update(req["id"], answer={"action": "merge", "by": "rule"})
+    world.pr.update(state="MERGED", headRefOid=HEAD, mergeCommit={"oid": "c" * 40})
+    decisions.recover(decisions.load(req["id"]))
+    assert state(req["id"])[0] == "done" and world.merge_calls() == []
+    assert "Merged by itself" not in state(req["id"])[1]

@@ -70,3 +70,7 @@ test("a parallel burst of wrong codes lets at most five reach exec", async () =>
   await Promise.all(Array.from({ length: 50 }, () => check("x")));
   assert.ok(n <= 5);
 });
+
+test("exit 4 is an unreadable stored code", async () => {
+  assert.equal(await makeCheck(fake(4).exec)("x"), "unreadable");
+});

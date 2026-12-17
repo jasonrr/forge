@@ -1323,8 +1323,10 @@ def execute(rid, boot=""):
     except Exception as caught:  # noqa: BLE001 - a worker error must end the request, not vanish
         core.log("decisions", f"execute {rid}: {caught!r}")
         req = load(rid)
-        if req["status"] == "executing" and handing(req):
-            back(req, f"Not merged: {caught}. A fresh card follows for your tap", fresh_request(req))
+        if req["status"] == "executing" and (req.get("intent") or {}).get("action") == "merge":
+            unconfirmed(req)
+        elif req["status"] in ("answered", "executing") and req["kind"] == "build" and (req.get("answer") or {}).get("action") == "merge" and (req.get("answer") or {}).get("by") in BY_ITSELF:
+            handed_back(req, caught)
         elif req["kind"] == "feedback":
             if req["status"] == "executing":
                 end_delivery(req, "uncertain", "Delivery could not be confirmed")
@@ -1346,6 +1348,11 @@ def recover(req):
         core.log("decisions", f"recover {req['id']}: {caught!r}")
         if req["kind"] == "feedback":
             end_delivery(req, "uncertain", "Delivery could not be confirmed")
+        elif (req.get("intent") or {}).get("action") == "merge":
+            unconfirmed(req)
+        elif (req["kind"] == "build" and (req.get("answer") or {}).get("action") == "merge"
+              and (req.get("answer") or {}).get("by") in BY_ITSELF):
+            handed_back(req, caught)
         else:
             fail(req["id"], f"interrupted; {caught}")
 
@@ -1761,7 +1768,7 @@ def retap(req):
               "follows: tap it again in a moment", fresh_request(req, (req.get("rule") or {}).get("why")), "stale")
 
 
-def merged(req, kind, text, head):
+def merged(req, kind, text, head, *, recovered=False):
     """The Merge tap's outcome: merged at `head` (GitHub's read-back), and what is known about activation (`activate`'s
     kind and text for that head). A merge proves only the merge, so it never says the change is live, nor that it is
     not; and "as reviewed" only when GitHub merged the reviewed commit."""
@@ -1772,7 +1779,7 @@ def merged(req, kind, text, head):
                         f"when it closes the run. Steps: the pull request's Activation section, {text}"}[kind]
     how = ("as reviewed" if head == req["head"] else "but GitHub did not say which commit merged" if not head else
            "but not the reviewed commit: GitHub reports another head was merged")
-    by = (req.get("answer") or {}).get("by")
+    by = (req.get("answer") or {}).get("by") if not recovered and head and head == req["head"] else None
     lead = {"rule": f"✅ Merged by itself\nThe reviewer found nothing to fix, checks passed, {who()} recommended "
                     "merging and the change stays inside the listed paths. ",
             "orchestrator": "✅ Merged by itself\nThe run's orchestrator chose to merge it, the reviewer found "
@@ -2239,7 +2246,7 @@ def _recover(req):
             pr = None
         if pr and pr.get("state") == "MERGED":  # at whatever head GitHub merged: the handoff and the text follow it
             head = pr.get("headRefOid")
-            settled(req, ("executing",), "done", ended_as("merged", merged(req, *activate(req, head), head)), "merged",
+            settled(req, ("executing",), "done", ended_as("merged", merged(req, *activate(req, head), head, recovered=True)), "merged",
                     merging(req["run_card"]))
             if skipped_pipeline(req["run_card"]):
                 complete_skipped(req)

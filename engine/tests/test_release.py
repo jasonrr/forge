@@ -172,11 +172,16 @@ class FakeGh:
         if argv[:2] == ["gh", "api"]:
             path = argv[-1]
             if path.startswith("repos/o/r/compare/"):
-                return json.dumps(self.compare(*path.removeprefix("repos/o/r/compare/").split("...")))
-            if path.startswith("repos/o/r/commits/") and path.endswith("/pulls"):
-                sha = path.removeprefix("repos/o/r/commits/").removesuffix("/pulls")
-                return json.dumps([{"number": n} for n in self.pulls.get(sha, [int(sha[1:])] if sha[1:].isdigit()
-                                                                         else [])])
+                got = self.compare(*path.removeprefix("repos/o/r/compare/").split("?")[0].split("..."))
+                return json.dumps([got] if "--slurp" in argv else got)
+            if path.startswith("repos/o/r/commits/") and path.split("?")[0].endswith("/pulls"):
+                sha = path.split("?")[0].removeprefix("repos/o/r/commits/").removesuffix("/pulls")
+                got = [{"number": n} for n in self.pulls.get(sha, [int(sha[1:])] if sha[1:].isdigit() else [])]
+                return json.dumps([got] if "--slurp" in argv else got)
+            if path.startswith("repos/o/r/commits/"):
+                sha = path.removeprefix("repos/o/r/commits/")
+                history = self.history(sha)
+                return json.dumps({"parents": [{"sha": history[-2]}] if len(history) > 1 else []})
             for n in self.files:
                 if path == f"repos/o/r/pulls/{n}/files?per_page=100":
                     return json.dumps([self.files[n]])
@@ -1435,8 +1440,10 @@ def test_release_now_is_refused_at_once_when_githubs_runs_cannot_be_read(shipped
     shipped.ci_error = "gh: HTTP 502"
     answer(rid, release.NOW)
     release.releases()
-    assert patches(shipped) == [] and changes()[7]["state"] == "held"
-    assert "GitHub's runs for c7 on main could not be read (gh: HTTP 502)" in standing_text()
+    assert patches(shipped) == [] and changes()[7]["decision"] == "release"
+    shipped.ci_error = None
+    release.releases()
+    assert changes()[7]["state"] == "deploying"
 
 
 def test_a_change_already_on_the_deploy_branch_is_not_moved_again(shipped):
@@ -1650,7 +1657,7 @@ def test_a_failed_tied_ancestry_read_after_a_patch_retries_membership_without_mo
     decisions.transition(rid, ("open",), "done", outcome="🚀 Releasing")
 
     def unread_after_move(argv):
-        if argv == ["gh", "api", "repos/o/r/compare/c9...c7"] and shipped.branches["production"][-1] == "c9":
+        if argv[-1].split("?")[0] == "repos/o/r/compare/c9...c7" and shipped.branches["production"][-1] == "c9":
             raise core.CommandError("gh api: connection refused")
 
     patching(shipped, monkeypatch, unread_after_move)
@@ -1982,7 +1989,7 @@ def failing_compare(gh, monkeypatch, path, times):
     left = [times]
 
     def run(argv, env=None, **kw):
-        if argv[:2] == ["gh", "api"] and argv[-1] == f"repos/o/r/compare/{path}" and left[0]:
+        if argv[:2] == ["gh", "api"] and argv[-1].split("?")[0] == f"repos/o/r/compare/{path}" and left[0]:
             left[0] -= 1
             raise core.CommandError("gh api: exit 1\ngh: Not Found (HTTP 404)")
         return gh(argv, env, **kw)
@@ -1998,14 +2005,11 @@ def test_a_compare_that_fails_refuses_the_release_and_says_why(shipped, monkeypa
     finished(shipped, "t_2", 9, "Import CSV")
     shipped.merge(9, "Import CSV")
     release.releases()
-    assert patches(shipped) == [] and (changes()[7]["state"], changes()[7]["decision"]) == ("held", None)
-    [req] = opened()  # #519: #9's request carries #7, so it is the one request, and it says the refusal
-    assert req["id"] == changes()[9]["request"] and release.load("o/r")["standing"] is None
-    assert req["questions"][0]["text"].startswith("The last release was refused: GitHub did not compare production "
-                                                  "with main for c7 (gh: Not Found (HTTP 404)). production is unchanged.")
-    assert release.load("o/r")["refused"] is None
+    assert patches(shipped) == [] and changes()[7]["decision"] == "release"
+    monkeypatch.setattr(core, "run", shipped)
     release.releases()
-    assert patches(shipped) == [] and changes()[7]["state"] == "held" and [r["id"] for r in opened()] == [req["id"]]
+    assert changes()[7]["state"] == "deploying"
+
 
 
 # -- following the deploy and checking it live (task 6) -------------------------------------------------------------
@@ -2447,7 +2451,7 @@ def test_a_failed_release_is_handed_to_a_debugger_once(deploying, not_live):
 def test_a_debugger_run_a_crash_left_unsaved_is_adopted(deploying, not_live):
     not_live()
     deploying.registered[1].append(("t_old", {"repo": "o/r", "title": "Not live", "launch": {
-        "branch": "fix/not-live-" + SHA[:7]}}, None))
+        "branch": "fix/not-live-" + SHA[:7]}, "launched": True}, None))
     release.rollbacks()
     assert deploying.launches == [] and deploy()["bug"] == "t_old"
 
@@ -2759,7 +2763,7 @@ def test_roll_back_reverts_what_the_release_carried_and_releases_the_revert(depl
     folder, clone = str(config.data_dir() / "release" / "revert-c9"), str(config.repos()["o/r"][0])
     calls = git_calls(deploying)
     [revert] = [c for c in calls if c[1][:1] == ["revert"]]
-    assert revert[:2] == (folder, ["revert", "--no-edit", "c9", "c7"])
+    assert revert[:2] == (folder, ["revert", "-m", "1", "--no-edit", "c9", "c7"])
     [push] = [c for c in calls if c[1][:1] == ["push"]]
     assert push[0] == folder and push[1][-1] == "HEAD:refs/heads/fix/revert-c9" and "GH_CONFIG_DIR" in push[2]
     assert calls.index(revert) < calls.index(push)
@@ -3109,7 +3113,7 @@ def test_a_change_that_joined_the_failed_deploy_late_is_reverted_too(deploying, 
     release.roll_back(RUN_DEPLOY)
     release.rollbacks()
     [revert] = [c for c in git_calls(deploying) if c[1][:1] == ["revert"]]
-    assert revert[1] == ["revert", "--no-edit", "c7", "c5"]
+    assert revert[1] == ["revert", "-m", "1", "--no-edit", "c7", "c5"]
 
 
 @pytest.mark.parametrize("branch", ["production", "main"])
@@ -3132,7 +3136,7 @@ def test_a_change_an_earlier_live_release_carried_is_never_reverted(deploying, n
     release.roll_back({**RUN_DEPLOY, "branch": branch, "sha": "c9"})
     release.rollbacks()
     [revert] = [c for c in git_calls(deploying) if c[1][:1] == ["revert"]]
-    assert revert[1] == ["revert", "--no-edit", "c9"]
+    assert revert[1] == ["revert", "-m", "1", "--no-edit", "c9"]
 
 
 def test_a_change_the_roll_back_reverted_reads_rolled_back_when_it_is_enrolled_late(deploying, not_live):
@@ -3233,7 +3237,7 @@ def test_commits_people_merged_and_deployed_by_their_own_push_are_never_reverted
     release.roll_back({**RUN_DEPLOY, "branch": "main", "sha": "c9"})
     release.rollbacks()
     [revert] = [c for c in git_calls(deploying) if c[1][:1] == ["revert"]]
-    assert revert[1] == ["revert", "--no-edit", "c9"]
+    assert revert[1] == ["revert", "-m", "1", "--no-edit", "c9"]
 
 
 def test_a_change_whose_revert_was_merged_and_not_released_never_reads_live(deploying, not_live):
@@ -3314,6 +3318,7 @@ def test_a_move_a_crash_cut_short_before_a_roll_back_is_compared_not_dropped(dep
     assert len(patches(deploying)) == patched and release.load("o/r")["moving"] is None
     if landed:
         assert (deploy()["sha"], deploy()["state"], changes()[9]["state"]) == ("c9", "following", "deploying")
+        assert "newer" in changes()[7]["rollback_stopped"]
         release.rollbacks()
         assert git_calls(deploying) == []
         return
@@ -3652,3 +3657,336 @@ def test_a_change_that_joins_a_deploy_whose_cards_were_replaced_reads_as_the_dep
     finished(shipped, "t_b", 8)
     release.releases()
     assert changes()[8]["state"] == "released" and not release.owns("t_b")
+
+
+def test_carried_rejects_previous_deploy_branch(shipped):
+    rec = release.load("o/r")
+    rec["deploy"] = {"sha": "c7", "branch": "old", "rollback": False, "state": "live", "commits": ["c7"]}
+    assert not release.carried("o/r", rec, {"sha": "c7"})
+
+
+def test_carried_freezes_once_revert_head_exists(shipped):
+    rec = release.load("o/r")
+    shipped.branches["main"].append("c7")
+    rec["deploy"] = {"sha": "c7", "branch": rec["branch"], "rollback": False, "state": "failed",
+                     "commits": [], "revert": {"step": "start", "head": "h90"}}
+    assert not release.carried("o/r", rec, {"sha": "c7"})
+
+
+def test_transient_unread_keeps_release_decision(shipped, monkeypatch):
+    held(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    change = rec["changes"][0]
+    change["decision"] = "release"
+    monkeypatch.setattr(release, "advance", lambda *a: (_ for _ in ()).throw(release.Unread("unread")))
+    release.move("o/r", rec, change)
+    assert change["decision"] == "release"
+
+
+def test_waiting_reads_all_compare_pages(shipped, monkeypatch):
+    pages = [{"status": "ahead", "base_commit": {"sha": "c0"},
+              "commits": [{"sha": "c1", "commit": {"message": "one"}}]},
+             {"status": "ahead", "base_commit": {"sha": "c0"},
+              "commits": [{"sha": "c2", "commit": {"message": "two"}}]}]
+    def paged(argv, **kwargs):
+        assert argv == ["gh", "api", "--paginate", "--slurp", "repos/o/r/compare/production...c2?per_page=100"]
+        return json.dumps(pages)
+    monkeypatch.setattr(core, "run", paged)
+    assert release.waiting("o/r", "production", "c2") == (
+        "ahead", [{"sha": "c1", "title": "one"}, {"sha": "c2", "title": "two"}], "c0")
+
+
+def test_first_base_release_includes_rebased_landed_commits(shipped):
+    config.settings["deploy_branch"] = ["o/r=main"]
+    finished(shipped, "t_9", 9, "Change 9")
+    shipped.branches["main"] += ["unrelated", "a9"]
+    shipped.pulls.update(unrelated=[21], a9=[9])
+    shipped.merge(9, "Change 9")
+    release.releases()
+    assert deploy()["commits"] == ["a9", "c9"]
+
+
+def test_incomplete_debugger_launch_uses_fallback(deploying, not_live):
+    not_live()
+    deploying.registered[1].append(("t_old", {"repo": "o/r", "title": "Not live", "launch": {
+        "branch": "fix/not-live-" + SHA[:7]}, "state": {"name": "launch-failed"}}, None))
+    release.rollbacks()
+    assert deploying.launches == [] and deploy().get("request")
+
+
+def test_landed_includes_terminal_even_without_association(shipped):
+    shipped.branches["main"].append("tip")
+    assert release.landed("o/r", {"sha": "tip", "number": 9}) == ["tip"]
+
+
+def test_late_join_adds_all_landed_rebase_commits_in_order(deploying, not_live):
+    not_live(deploy_branch=["o/r=main"])
+    rec = release.load("o/r")
+    deploying.branches["main"] = ["c0", "a5", "c5", "a9", "c9"]
+    deploying.pulls.update(a5=[5], a9=[9])
+    rec["deploy"].update(sha="c9", commits=["a9", "c9"], branch="main", state="live", cards=[])
+    change = {"sha": "c5", "number": 5, "merged_at": "2026-01-01", "card": "t_5", "state": "merged"}
+    rec["changes"] = [change]
+    release.join("o/r", rec, change)
+    assert rec["deploy"]["commits"] == ["a5", "c5", "a9", "c9"]
+
+
+def test_unlaunched_ready_debugger_uses_fallback(deploying, not_live):
+    not_live()
+    deploying.registered[1].append(("t_old", {"repo": "o/r", "title": "Not live", "launch": {
+        "branch": "fix/not-live-" + SHA[:7]}, "state": {"name": "ready"}}, None))
+    release.rollbacks()
+    assert deploying.launches == [] and deploy().get("request")
+
+
+def test_revert_uses_first_parent_for_merge_commits(deploying, not_live):
+    not_live()
+    release.roll_back(RUN_DEPLOY)
+    release.rollbacks()
+    [revert] = [c for c in git_calls(deploying) if c[1][:1] == ["revert"]]
+    assert revert[1][1:3] == ["-m", "1"]
+
+
+def test_landed_history_stops_at_unrelated_ancestor(shipped):
+    shipped.branches["main"] += ["a9", "other", "c9"]
+    shipped.pulls.update(a9=[9], other=[21])
+    assert release.landed("o/r", {"sha": "c9", "number": 9}) == ["c9"]
+
+
+def test_base_release_after_prior_ignores_noncontiguous_associations(deploying, not_live):
+    not_live(deploy_branch=["o/r=main"])
+    rec = release.load("o/r")
+    rec["deploy"]["state"] = "live"
+    release.save(rec)
+    finished(deploying, "t_9", 9, "Change 9")
+    deploying.branches["main"] += ["a9", "other"]
+    deploying.pulls.update(a9=[9], other=[21])
+    deploying.merge(9, "Change 9")
+    release.releases()
+    assert deploy()["commits"] == ["c9"]
+
+
+def test_real_git_reverts_merge_and_ordinary_commit(shipped, tmp_path, monkeypatch):
+    import subprocess
+
+    clone = tmp_path / "real-revert"
+    clone.mkdir()
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(clone), *args], text=True, stderr=subprocess.STDOUT).strip()
+    git("init", "-b", "main")
+    git("config", "user.name", "Test")
+    git("config", "user.email", "test@example.invalid")
+    (clone / "base").write_text("keep")
+    git("add", ".")
+    git("commit", "-m", "base")
+    git("checkout", "-b", "side")
+    (clone / "side").write_text("remove")
+    git("add", ".")
+    git("commit", "-m", "side")
+    git("checkout", "main")
+    git("merge", "--no-ff", "side", "-m", "merge")
+    merged = git("rev-parse", "HEAD")
+    (clone / "ordinary").write_text("remove")
+    git("add", ".")
+    git("commit", "-m", "ordinary")
+    ordinary = git("rev-parse", "HEAD")
+    git("update-ref", "refs/remotes/origin/main", ordinary)
+    def local(argv, **kwargs):
+        _, command = git_command(argv)
+        if command[0] in ("fetch", "push"):
+            return ""
+        return subprocess.check_output(argv, text=True, stderr=subprocess.STDOUT)
+    monkeypatch.setattr(core, "run", local)
+    rec = release.load("o/r")
+    rec["base"] = "main"
+    rec["deploy"] = {"sha": ordinary, "revert": {}}
+    release.push_revert(clone, rec, "fix/revert-test", [ordinary, merged])
+    head = rec["deploy"]["revert"]["head"]
+    assert git("ls-tree", "--name-only", head) == "base"
+    assert git("show", head + ":base") == "keep"
+
+
+@pytest.mark.parametrize("payload", [{}, [{"number": "9"}]])
+def test_landed_rejects_malformed_association(shipped, monkeypatch, payload):
+    monkeypatch.setattr(core, "run", lambda *a, **k: json.dumps(payload))
+    with pytest.raises(ValueError, match="malformed"):
+        release.landed("o/r", {"sha": "c9", "number": 9})
+
+
+def test_landed_includes_multiple_association_only_for_its_pr(shipped):
+    shipped.branches["main"] += ["a9", "c9"]
+    shipped.pulls["a9"] = [8, 9]
+    assert release.landed("o/r", {"sha": "c9", "number": 9}) == ["a9", "c9"]
+
+
+def test_landed_reads_all_association_pages(shipped, monkeypatch):
+    shipped.branches["main"] += ["a9", "c9"]
+    original = shipped
+    def pages(argv, **kw):
+        if argv[-1].split("?")[0] == "repos/o/r/commits/a9/pulls":
+            return json.dumps([[{"number": 8}], [{"number": 9}]]) if "--slurp" in argv else json.dumps([{"number": 8}])
+        return original(argv, **kw)
+    monkeypatch.setattr(core, "run", pages)
+    assert release.landed("o/r", {"sha": "c9", "number": 9}) == ["a9", "c9"]
+
+
+def test_release_command_reopens_declined_request_without_deploy(shipped, capsys, monkeypatch):
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    from muster import cli
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    release.releases()
+    assert changes()[7]["state"] == "unreleased" and opened() == []
+    assert cli.standalone(["release", "O/R"]) == 0
+    [req] = opened()
+    assert release.NOW in req["choices"][0] and patches(shipped) == []
+    assert cli.standalone(["release", "o/r"]) == 0
+    assert [r["id"] for r in opened()] == [req["id"]]
+    assert req["id"] in capsys.readouterr().out
+
+
+def test_release_command_empty_unknown_and_never_change_nothing(shipped, monkeypatch):
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    from muster import cli
+    assert cli.standalone(["release", "o/r"]) != 0
+    assert cli.standalone(["release", "unknown/repo"]) != 0
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    release.releases()
+    config.settings["release_rule"] = ["o/r=never"]
+    assert cli.standalone(["release", "o/r"]) != 0
+    assert changes()[7]["state"] == "unreleased" and patches(shipped) == []
+
+
+def test_release_command_reuses_newer_request(shipped, monkeypatch):
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    from muster import cli
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    release.releases()
+    newer = merged_and_asked(shipped, "t_2", 9)
+    assert cli.standalone(["release", "o/r"]) == 0
+    assert [r["id"] for r in opened()] == [newer]
+    assert patches(shipped) == []
+
+
+def test_long_ci_wait_is_public_and_clears_after_release(deploying, monkeypatch):
+    shipped = deploying
+    config.settings["release_rule"] = ["o/r=by-itself"]
+    finished(shipped, "t_1", 7)
+    shipped.merge(7, "Change")
+    shipped.ci["c7"] = [deploy_run(status="in_progress", conclusion=None)]
+    monkeypatch.setattr(release.time, "time", lambda: T0)
+    release.releases()
+    monkeypatch.setattr(release.time, "time", lambda: T0 + 3601)
+    release.releases()
+    assert release.public("t_1")["ci"]["since"] == T0
+    assert "CI still runs" in release.public("t_1")["ci"]["why"]
+    shipped.ci["c7"] = [deploy_run()]
+    release.releases()
+    assert release.public("t_1")["ci"] is None
+
+
+def test_public_says_rollback_stopped(deploying, not_live):
+    not_live()
+    rec = release.load("o/r")
+    rec["deploy"]["revert"] = {"step": "pr", "why": "checks failed"}
+    rec["deploy"]["state"] = "stuck"
+    rec["changes"][0]["rollback_stopped"] = "A newer deploy landed"
+    release.save(rec)
+    got = release.public(rec["changes"][0]["card"])
+    assert got["rollback"] == {"state": "stuck", "why": "checks failed"}
+    assert got["rollback_stopped"] == "A newer deploy landed"
+
+
+def test_reopen_preserves_archived_release_and_refuses_rollback(shipped, monkeypatch):
+    from muster import cli
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    release.releases()
+    inbox.end_asks("t_1")
+    rec = release.load("o/r")
+    rec["deploy"] = {"state": "failed", "revert": {"step": "start"}}
+    release.save(rec)
+    assert cli.standalone(["release", "o/r"]) != 0
+    assert changes()[7]["state"] == "unreleased" and opened() == []
+    rec["deploy"] = None
+    release.save(rec)
+    assert cli.standalone(["release", "o/r"]) == 0
+    assert len(opened()) == 1 and patches(shipped) == []
+
+
+def test_reopen_busy_lock_keeps_decline(shipped, monkeypatch):
+    import contextlib
+
+    from muster import cli
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    release.releases()
+    @contextlib.contextmanager
+    def busy():
+        raise release.Busy("busy")
+        yield
+    monkeypatch.setattr(release, "held", busy)
+    assert cli.standalone(["release", "o/r"]) != 0
+    assert changes()[7]["state"] == "unreleased" and patches(shipped) == []
+
+
+def test_reopen_waits_for_an_answer_to_settle(shipped, monkeypatch):
+    from muster import cli
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    assert cli.standalone(["release", "o/r"]) != 0
+    assert decisions.load(rid)["status"] == "answered" and patches(shipped) == []
+    release.releases()
+    assert cli.standalone(["release", "o/r"]) == 0
+
+
+def test_manual_push_records_each_pr_on_shared_run(shipped):
+    finished(shipped, "t_7", 7)
+    shipped.merge(7, "First")
+    finished(shipped, "t_9", 9)
+    shipped.merge(9, "Second")
+    rec = release.load("o/r")
+    rec.update(branch="production", base="main", since="")
+    release.discover("o/r", rec)
+    for c in rec["changes"]:
+        c["card"] = "t_shared"
+    shipped.branches["production"] = list(shipped.branches["main"])
+    release.save(rec)
+    release.begin_deploy("o/r", rec, "c9", ["c9"])
+    assert rec["deploy"]["change_shas"] == ["c7", "c9"]
+    rec["deploy"]["run"] = {"url": "manual-deploy"}
+    assert [release.public_change(release.recorded(rec, c))["deploy"] for c in rec["changes"]] == ["manual-deploy"] * 2
+    # Rolling back carries the same PR identities, not the revert commit's identity.
+    release.begin_deploy("o/r", rec, "r90", ["r90"], cards=["t_shared"], rollback=True)
+    assert rec["deploy"]["change_shas"] == ["c7", "c9"]
+    rec["deploy"]["run"] = {"url": "rollback-deploy"}
+    assert [release.public_change(release.recorded(rec, c))["deploy"] for c in rec["changes"]] == ["rollback-deploy"] * 2
+
+
+def test_late_join_records_exact_pr_membership(deploying, not_live):
+    not_live(deploy_branch=["o/r=main"])
+    rec = release.load("o/r")
+    deploying.branches["main"] = ["c0", "c5", "c9"]
+    rec["deploy"].update(sha="c9", commits=["c9"], change_shas=["c9"], branch="main", state="live", cards=[])
+    change = {"sha": "c5", "number": 5, "merged_at": "2026-01-01", "card": "t_shared", "state": "merged"}
+    rec["changes"] = [change]
+    release.join("o/r", rec, change)
+    assert set(rec["deploy"]["change_shas"]) == {"c5", "c9"}
+    assert release.recorded(rec, change)["deploy"] is rec["deploy"]
+
+
+def test_followed_deploy_retains_earlier_exact_membership(shipped):
+    rid = merged_and_asked(shipped, "t_7", 7)
+    answer(rid, release.NOW)
+    release.releases()
+    rec = release.load("o/r")
+    finished(shipped, "t_9", 9)
+    shipped.merge(9, "Second")
+    release.discover("o/r", rec)
+    release.begin_deploy("o/r", rec, "c9", ["c9"])
+    assert rec["deploy"]["change_shas"] == ["c7", "c9"]

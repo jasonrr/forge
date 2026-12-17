@@ -217,10 +217,37 @@ def of(run_card):
     for _, rec in every():
         for change in rec["changes"]:
             if change["card"] == run_card:
-                deploy = rec["deploy"] if run_card in ((rec["deploy"] or {}).get("cards") or []) else None
-                return {**change, "repo": rec["repo"], "branch": deployed_to(rec, deploy), "base": rec["base"],
-                        "deploy": deploy}
+                return recorded(rec, change)
     return None
+
+
+def recorded(rec, change):
+    """One change with the deploy and CI facts its release record owns."""
+    deploy = rec["deploy"]
+    if deploy and "change_shas" in deploy:
+        if change["sha"] not in deploy["change_shas"]:
+            deploy = None
+    elif deploy:
+        if change["card"] not in deploy.get("cards", []):
+            deploy = None
+        elif sum(c["card"] == change["card"] for c in rec["changes"]) > 1:
+            # shortcut: ambiguous legacy membership stays unknown; new deploys record exact PR commits.
+            commits = deploy.get("commits", [])
+            if deploy.get("rollback"):
+                commits = next((r["commits"] for r in rec.get("reverts", []) if r["sha"] == deploy["sha"]), [])
+            if change["sha"] not in commits:
+                deploy = None
+    return {**change, "repo": rec["repo"], "branch": deployed_to(rec, deploy), "base": rec["base"],
+            "deploy": deploy, "ci": (rec.get("ci") or {}).get(change["sha"])}
+
+
+def membership(rec, deploy):
+    """Exact PR commits, or only what an older record can prove."""
+    if not deploy:
+        return []
+    if "change_shas" in deploy:
+        return list(deploy["change_shas"])
+    return [c["sha"] for c in rec["changes"] if recorded(rec, c)["deploy"] is deploy]
 
 
 def owns(run_card):
@@ -365,9 +392,10 @@ def discover(repo, rec):
 def waiting(repo, branch, sha):
     """(status, commits, tip) of what moving `branch` to `sha` would carry: commits [{"sha", "title"}], oldest first.
     `tip` is the commit `branch` is at now."""
-    got = json.loads(core.run(["gh", "api", f"repos/{repo}/compare/{branch}...{sha}"], env=decisions.human_gh_env()))
-    return got["status"], [{"sha": c["sha"], "title": adhoc.said((c["commit"]["message"].splitlines() or [""])[0], 120)}
-                           for c in got["commits"]], got["base_commit"]["sha"]
+    pages = json.loads(core.run(["gh", "api", "--paginate", "--slurp", f"repos/{repo}/compare/{branch}...{sha}?per_page=100"],
+                                env=decisions.human_gh_env()))
+    return pages[0]["status"], [{"sha": c["sha"], "title": adhoc.said((c["commit"]["message"].splitlines() or [""])[0], 120)}
+                                for page in pages for c in page["commits"]], pages[0]["base_commit"]["sha"]
 
 
 def named(rec, commits):
@@ -802,6 +830,7 @@ def ci_read(repo, rec):
     shas = {c["sha"] for c in rec["changes"] if c["state"] == "asked" and c["request"]}
     if standing_sha := shown(rec):
         shas.add(standing_sha)
+    shas.update(c["sha"] for c in rec["changes"] if c["state"] == "merged" and c["sha"] in (rec.get("ci") or {}))
     old, now, new = rec.get("ci") or {}, time.time(), {}
     for sha in sorted(shas):
         had = old.get(sha) or {}
@@ -901,6 +930,8 @@ def move(repo, rec, change):
     try:
         commits, tip = advance(repo, rec, change["sha"])
         begin_deploy(repo, rec, change["sha"], commits, tip=tip)
+    except Unread:
+        return
     except NotYet as why:
         if change["decision"] == "release":  # a tap is answered at once
             refuse(repo, rec, change, str(why))
@@ -920,6 +951,9 @@ def wait_for_ci(repo, rec, change, why):
             return
     else:
         change.pop("run_since", None)
+    reading = (rec.setdefault("ci", {}).get(change["sha"]) or {})
+    rec["ci"][change["sha"]] = {"kind": "none" if isinstance(why, NoRun) else "runs", "why": str(why),
+                                 "since": ci_since(reading, now), "at": now}
     rec["moving"] = None
     save(rec)
 
@@ -981,19 +1015,27 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False, tip=None, 
     `cards` (a roll back passes the failed deploy's), no change's state moves. A deploy still being followed is taken
     over: its cards and commits come first, and its commit's deploy runs are still followed (`earlier`).
     `tip` is the commit the branch is at, when that can be past `sha` (see installed)."""
+    prior = rec["deploy"]
+    prior_members = membership(rec, prior)
+    change_shas = prior_members
     target = next((c for c in rec["changes"] if c["sha"] == sha), None)
     if cards is None:
         going = through(repo, rec, target, commits) if going is None else going
         for c in going:
             c.update(state="deploying", decision=None)
         cards = [c["card"] for c in going]
-    prior = rec["deploy"]
+        change_shas = [c["sha"] for c in going]
+    if prior and prior.get("revert") and not rollback:
+        for c in rec["changes"]:
+            if c["sha"] in prior_members:
+                c["rollback_stopped"] = f"Roll back stopped because a newer release at {sha[:7]} already landed."
     if prior and prior.get("request"):  # a failed deploy's fallback: its tap would act on a release that is gone
         stale(prior["request"], f"Out of date\n{rec['branch']} was released again at {sha[:7]}.")
     after = prior and {"sha": installed(prior), "state": prior["state"]}  # where the branch was, and how that ended
     earlier = []
     if prior and prior["state"] in FOLLOWED:
         earlier = [*prior.get("earlier", []), {"sha": installed(prior), "branch": deployed_to(rec, prior)}]
+        change_shas = prior_members + [c for c in change_shas if c not in prior_members]
         cards = prior["cards"] + [c for c in cards if c not in prior["cards"]]
         commits = prior["commits"] + [c for c in commits if c not in prior["commits"]]
         after = prior.get("after")
@@ -1006,6 +1048,7 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False, tip=None, 
         stale(rec["standing"], outcome)
         rec["standing"] = None
     rec["deploy"] = {"sha": sha, "tip": tip or sha, "branch": rec["branch"], "commits": commits, "cards": cards,
+                     "change_shas": list(dict.fromkeys(change_shas)),
                      "moved_at": time.time(), "state": "following", "run": None, "tries": 0, "output": "",
                      "rollback": rollback, "after": after or None, "earlier": earlier}
     rec.update(moving=None, refused=None)  # a release moved the branch: an older refusal is no longer news
@@ -1019,9 +1062,10 @@ def carried(repo, rec, change):
     release carried it, or it merged before a revert the roll back released. A roll back's deploy is judged once it
     ended; a failed deploy whose revert is made is not joined, since the revert does not undo the change."""
     d = rec["deploy"]
-    if not d or not change["sha"] or d["rollback"] and d["state"] in FOLLOWED:
+    if not d or d.get("branch", rec["branch"]) != rec["branch"] or not change["sha"] or d["rollback"] and d["state"] in FOLLOWED:
         return False
-    made = d["state"] == "failed" and (d.get("revert") or {}).get("step") in ("pr", "merged")
+    revert = d.get("revert") or {}
+    made = d["state"] == "failed" and (revert.get("head") or revert.get("step") in ("pr", "merged"))
     if made and change["sha"] not in d["commits"]:
         return False
     return change["sha"] in d["commits"] or contains(repo, d["sha"], change["sha"])
@@ -1049,15 +1093,21 @@ def join(repo, rec, change):
         change.update(as_ended(after["state"]), decision=None)
         save(rec)
         return
+    additions = landed(repo, change) if change["sha"] not in d["commits"] else []
+    commits = list(d["commits"])
+    for sha in additions:
+        if sha not in commits:
+            at = next((i for i, existing in enumerate(commits) if contains(repo, existing, sha)), len(commits))
+            commits.insert(at, sha)
+    change_shas = membership(rec, d)
+    if change["sha"] not in change_shas:
+        change_shas.append(change["sha"])
     peer = next((c for c in rec["changes"] if c["card"] in d["cards"]),
                 {"state": "deploying"} if d["state"] in FOLLOWED else as_ended(d["state"]))
     change.update({k: peer[k] for k in ("state", "live_at") if k in peer}, decision=None)
     d["cards"].append(change["card"])
-    if change["sha"] not in d["commits"]:
-        when = {c["sha"]: c["merged_at"] or "" for c in rec["changes"] if c.get("sha")}
-        at = change["merged_at"] or ""
-        d["commits"].insert(next((i for i, c in enumerate(d["commits"]) if when.get(c, "") > at), len(d["commits"])),
-                            change["sha"])
+    d["commits"] = commits
+    d["change_shas"] = change_shas
     save(rec)
 
 
@@ -1065,6 +1115,11 @@ def undone(rec, change):
     """A change whose commit a released roll back reverted: it reads rolled back once that roll back is live or
     released, rides with its deploy while it is followed, and is never released or asked about."""
     d = rec["deploy"]
+    if d["rollback"] and any(r["sha"] == d["sha"] and change["sha"] in r["commits"] for r in rec.get("reverts", [])):
+        change_shas = membership(rec, d)
+        if change["sha"] not in change_shas:
+            change_shas.append(change["sha"])
+        d["change_shas"] = change_shas
     if d["rollback"] and d["state"] in FOLLOWED:
         d["cards"].append(change["card"])
         change.update(state="not-live", decision=None)
@@ -1184,10 +1239,7 @@ def take(repo, rec):
         # branch gained since that the carried changes made, so a roll back reverts all of a rebase merge and none of
         # what people merged and deployed by their own push
         going = sorted(through(repo, rec, newest, ()), key=order)
-        shas = [c["sha"] for c in going]
-        if rec["deploy"]:
-            status, gained, _ = waiting(repo, rec["deploy"]["sha"], newest["sha"])
-            shas = made_by(repo, rec, going, gained) if status == "ahead" else shas
+        shas = [sha for c in going for sha in landed(repo, c)]
         begin_deploy(repo, rec, newest["sha"], shas, going=going)
         return
     for change in fresh:
@@ -1205,18 +1257,24 @@ def take(repo, rec):
                 ask(repo, rec, change)
 
 
-def made_by(repo, rec, going, gained):
-    """The shas of `gained` (commits, oldest first) that the changes `going` made: each one's merge commit, and the
-    other commits of a rebase merge, which GitHub links to its pull request. Another enrolled change's commit is not
-    read; a commit no enrolled change made is read once, with the human's login."""
-    mine, numbers = {c["sha"] for c in going}, {c["number"] for c in going if c["number"] is not None}
-    known = {c["sha"] for c in rec["changes"] if c.get("sha")}
-
-    def linked(sha):
-        pulls = json.loads(core.run(["gh", "api", f"repos/{repo}/commits/{sha}/pulls"], env=decisions.human_gh_env()))
-        return any(p["number"] in numbers for p in pulls)
-
-    return [c["sha"] for c in gained if c["sha"] in mine or c["sha"] not in known and linked(c["sha"])]
+def landed(repo, change):
+    """The contiguous first-parent commits GitHub associates with this change, oldest first."""
+    sha, found = change["sha"], []
+    while sha:
+        pages = json.loads(core.run(["gh", "api", "--paginate", "--slurp",
+                                     f"repos/{repo}/commits/{sha}/pulls?per_page=100"], env=decisions.human_gh_env()))
+        if not isinstance(pages, list) or any(not isinstance(page, list) for page in pages):
+            raise ValueError("malformed commit pull requests")
+        pulls = [p for page in pages for p in page]
+        if any(not isinstance(p, dict) or type(p.get("number")) is not int for p in pulls):
+            raise ValueError("malformed commit pull requests")
+        if found and change["number"] not in [p["number"] for p in pulls]:
+            break
+        found.append(sha)
+        commit = json.loads(core.run(["gh", "api", f"repos/{repo}/commits/{sha}"], env=decisions.human_gh_env()))
+        parents = commit["parents"]
+        sha = parents[0]["sha"] if len(parents) == 1 else None
+    return list(reversed(found))
 
 
 def judged(req):
@@ -1466,14 +1524,21 @@ def words(change):
 
 def public(card):
     """The run's `release` in `muster status --json`, or None: nothing merged, or nothing will be released."""
-    change = of(card)
+    return public_change(of(card))
+
+
+def public_change(change):
+    """The public fields of this exact PR, including an archived run’s later PRs."""
     if change is None or change["state"] in ("never", "closed"):
         return None
     deploy = change["deploy"] or {}
     run = deploy.get("failed_run") or deploy.get("run")  # the run that did not pass says why it is not live
     return {"branch": change["branch"], "sha": change["sha"],
             "state": "merged" if change["state"] == "asked" else change["state"],
-            "deploy": (run or {}).get("url"), "live_at": change.get("live_at")}
+            "deploy": (run or {}).get("url"), "live_at": change.get("live_at"),
+            "ci": change.get("ci") if change["state"] in ("merged", "asked", "held") else None,
+            "rollback": {"state": deploy["state"], "why": deploy["revert"].get("why")} if deploy.get("revert") else None,
+            "rollback_stopped": change.get("rollback_stopped")}
 
 
 def deploys():
@@ -1572,10 +1637,15 @@ def investigate(repo, rec):
         d["request"] = (asked or ask_failed(repo, rec, d["unfound"], read_log(repo, d), looked=True))["id"]
         save(rec)
         return
-    held = next((card for card, run, _ in status.records() if run["repo"].lower() == repo.lower()
+    held = next(((card, run) for card, run, _ in status.records() if run["repo"].lower() == repo.lower()
                  and run["launch"].get("branch") == branch), None)
+    if held and (not held[1].get("launched") or (held[1].get("state") or {}).get("name") in ("launch-failed", "stopped", "gone")):
+        d["unfound"] = "The debugger could not start or stopped before finding a cause."
+        d["request"] = ask_failed(repo, rec, d["unfound"], read_log(repo, d), looked=True)["id"]
+        save(rec)
+        return
     if held:
-        d["bug"] = held
+        d["bug"] = held[0]
         save(rec)
         return
     log, where = read_log(repo, d), deployed_to(rec)
@@ -1800,7 +1870,7 @@ def push_revert(clone, rec, branch, reverted):
         # The author is the operator's, read from their own config; the commit itself reads only the clone's.
         name = core.run(["git", "-C", str(clone), "config", "user.name"]).strip()
         email = core.run(["git", "-C", str(clone), "config", "user.email"]).strip()
-        core.run(git_in(folder, "-c", f"user.name={name}", "-c", f"user.email={email}", "revert", "--no-edit",
+        core.run(git_in(folder, "-c", f"user.name={name}", "-c", f"user.email={email}", "revert", "-m", "1", "--no-edit",
                         *reverted), env=publish.repo_only_env())
         revert["head"] = core.run(git_in(folder, "rev-parse", "HEAD"), env=publish.repo_only_env()).strip()
         save(rec)
@@ -2004,3 +2074,54 @@ def tick():
         return
     except OSError as caught:
         runs.log(f"release tick: {caught!r}")
+
+
+def archived(active):
+    """Release facts for runs no longer in status, including ones whose run.json is gone."""
+    out = []
+    for repo, rec in every():
+        for change in rec["changes"]:
+            if change["card"] not in active and (shown := public_change(recorded(rec, change))):
+                out.append({"repo": repo, "card": change["card"], "number": change["number"], "pr": change["pr"], **shown})
+    return out
+
+
+def reopen(args):
+    """Ask again after Don't release. This writes a request, never moves a branch."""
+    repo = next((r for r in config.repos() if r.lower() == args.repo.lower()), None)
+    if repo is None or not config.repo_value("deploy_branch", repo) or config.repo_value("release_rule", repo) == "never":
+        print("muster release: repo is unknown or releasing is off")
+        return 1
+    try:
+        with held():
+            rec = load(repo)
+            if busy(rec) or rec.get("moving"):
+                print("muster release: a release or roll back is in progress; try again later")
+                return 1
+            candidates = [c for c in rec["changes"] if c["state"] in ("asked", "held", "unreleased")]
+            if not candidates:
+                print("muster release: no waiting release")
+                return 1
+            rebind(rec, config.repo_value("deploy_branch", repo))
+            newest = max(candidates, key=lambda c: c["merged_at"] or "")
+            if req := carrier(rec, newest["sha"]):
+                if req["status"] != "open":
+                    print("muster release: a release answer is still being settled; flush and try again")
+                    return 1
+                print(req["id"])
+                return 0
+            if any(c.get("decision") for c in candidates):
+                print("muster release: a release answer is still being settled; flush and try again")
+                return 1
+            reopened = {c["sha"] for c in candidates if c["state"] in ("unreleased", "merged")}
+            for c in candidates:
+                if c["state"] in ("unreleased", "merged"):
+                    c.update(state="held", request=None)
+            rec["declined"] = [sha for sha in rec.get("declined", []) if sha not in reopened]
+            save(rec)
+            standing(repo, rec)
+            print(rec["standing"])
+    except Busy as why:
+        print(f"muster release: {why}")
+        return 1
+    return 0

@@ -129,13 +129,14 @@ def test_an_error_in_the_rule_at_the_merge_leaves_a_fresh_card(world, monkeypatc
     assert card["status"] == "open"
 
 
-def test_a_merge_by_the_rule_settled_after_a_crash_still_says_by_itself(world, monkeypatch):
+def test_a_merge_settled_after_a_crash_does_not_assume_who_merged(world, monkeypatch):
     rid = ruled(world)
     decisions.transition(rid, ("answered",), "executing", executing_boot="cli:1")
     world.pr.update(state="MERGED", mergeCommit={"oid": "c" * 40})
     decisions.recover(decisions.load(rid))
     status, outcome = state(rid)
-    assert status == "done" and outcome.startswith("✅ Merged by itself")
+    assert status == "done" and outcome.startswith("✅ Merged\n")
+    assert world.merge_calls() == []
 
 
 # -- what the review found: a card never promises what will not happen, and a merge the rule owned never fails unseen
@@ -360,7 +361,7 @@ def test_a_merge_the_rule_made_that_github_cannot_read_back_waits_and_is_done_wh
     see()
     release.merges()
     status, outcome = state(rid)
-    assert status == "done" and outcome.startswith("✅ Merged by itself") and len(world.merge_calls()) == 1
+    assert status == "done" and outcome.startswith("✅ Merged\n") and len(world.merge_calls()) == 1
     assert fresh_cards(rid) == []
 
 

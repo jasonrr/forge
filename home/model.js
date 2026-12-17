@@ -389,6 +389,7 @@ export function answerArgv(req, input) {
 export const RELEASE_CODE = {
   wrong: "Wrong release code. Nothing ran.",
   unset: "No release code is set. Run muster configure to set one. Nothing ran.",
+  unreadable: "The stored release code cannot be read. Run muster configure to set it again. Nothing ran.",
   locked: "Release and roll back are stopped for 15 minutes after 5 wrong codes. Nothing ran.",
   failed: "Could not check the release code. Nothing ran.",
 }; // the same words for a Release and a roll back: both ask for the code

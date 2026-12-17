@@ -12,6 +12,7 @@ export function makeCheck(exec, now = Date.now) {
     try { r = await exec("muster", ["release-code", "check"], { input: code + "\n", timeout: 10000 }); } catch { return "failed"; } finally { inflight--; }
     if (r.code === 0) { wrong = []; return "ok"; }
     if (r.code === 2) return "unset";
+    if (r.code === 4) return "unreadable";
     if (r.code === 1) { wrong.push(now()); return "wrong"; }
     return "failed";
   };

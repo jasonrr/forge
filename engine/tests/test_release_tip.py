@@ -202,4 +202,4 @@ def test_a_failure_says_the_branch_holds_more_than_the_release(deploying, not_li
     assert create[create.index("--title") + 1] == "Revert the release of c7 (1 change)"
     assert said in create[create.index("--body") + 1]
     [revert] = [c for c in git_calls(deploying) if c[1][:1] == ["revert"]]
-    assert revert[1] == ["revert", "--no-edit", "c7"]
+    assert revert[1] == ["revert", "-m", "1", "--no-edit", "c7"]
