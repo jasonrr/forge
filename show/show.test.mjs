@@ -1365,3 +1365,15 @@ test('serve preserves multibyte rows split across command output chunks', async 
     assert.doesNotMatch(html, /�/)
   } finally { child.kill() }
 })
+
+test('serve counts raw output bytes before decoding invalid stderr', async () => {
+  const dir = tmp(), bin = tmp()
+  writeFileSync(join(bin, 'terminal-browser'), '#!/bin/sh\nexec sleep 30\n'); chmodSync(join(bin, 'terminal-browser'), 0o755)
+  const command = `'${process.execPath}' -e 'process.stderr.write(Buffer.alloc(3*1024*1024,255)); process.stdout.write(JSON.stringify({columns:["x"],rows:[["VALID ROW"]]}))'`
+  writeFileSync(join(dir, 'x.json'), JSON.stringify({ pane: 'p', terminal: 't1', title: 'x', stamp: 1, blocks: [{ type: 'table', command }] }))
+  const child = spawn(process.execPath, [SHOW, 'serve', 'x'], { stdio: 'ignore', env: { ...process.env, FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin } })
+  try {
+    await waitFor(() => existsSync(join(dir, 'x.html')))
+    assert.match(readFileSync(join(dir, 'x.html'), 'utf8'), /"rows":\[\["VALID ROW"\]\]/)
+  } finally { child.kill() }
+})
