@@ -42,4 +42,4 @@ Keep this as fixes to existing functions and protocols. No daemon, dependency, c
 
 - review commit 60c06e9b — deviation: open and serve share the existing owner-proven lock implementation per page for final stamp-check/publication exclusion; lock cleanup warns without masking successful publication or its original failure — not fixed: none.
 
-- review commit 3f229a93 — deviation: asynchronous command streams decode UTF-8 across chunk boundaries while retaining byte-based output caps — not fixed: none.
+- review commits 3f229a93, 5751d56c — deviation: asynchronous commands count raw output bytes and decode complete streams, preserving UTF-8 boundaries without inflating invalid-byte output limits — not fixed: none.
