@@ -25,6 +25,7 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "stop": ("stopping", "stop"),
     "approve": ("track", "approve"),
     "relay": ("relay", "main"),
+    "chat": ("chat", "command"),
     "serve": ("serve", "serve"),
 }
 
@@ -120,6 +121,9 @@ def setup(parser):
             how.add_argument("--choice", type=int, help="the number of one answer in the request event's options")
         if name == "unqueue":
             p.add_argument("--q", type=int, required=True)
+    p = sub.add_parser("chat", help="the chat of a Full access run's terminal agent")
+    chat = p.add_subparsers(dest="chat_command", required=True)
+    chat.add_parser("watch", help="print the chat of a Full access run's terminal agent as JSON lines, then follow it").add_argument("card")
     sub.add_parser("serve", help="the process that starts relays and carries requests to them")
     p = sub.add_parser("open", help="open an analysis workspace muster owns")
     p.add_argument("--cwd", required=True)

@@ -35,6 +35,7 @@ def parse(argv):
         ["plan", "check", "x.md"],
         ["plan", "check", "--json", "x.md"],
         ["status", "--json"],
+        ["chat", "watch", "c1"],
         ["recommend", "t_1", "--pr", "u", "--head", "h", "--choice", "send-back", "--review", "r", "--feedback", "f",
          "--activation", "a"],
     ],
@@ -95,7 +96,7 @@ WIRED = {"tick": "intake.tick", "recover": "intake.recover", "launch": "adhoc.la
          "decisions": "inbox.main", "card": "inbox.card_cmd", "archive": "inbox.archive", "stop": "stopping.stop",
          "activated": "decisions.activated", "plan": "pipeline.check", "release-code": "release_code.check",
          "status": "status.main", "track": "track.track", "reply": "track.reply", "approve": "track.approve",
-         "relay": "relay.main", "serve": "serve.serve"}
+         "relay": "relay.main", "chat": "chat.command", "serve": "serve.serve"}
 
 
 def test_every_subcommand_is_wired_to_its_own_function():

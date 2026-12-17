@@ -5,8 +5,10 @@ Each agent writes its own file format; Web Home draws only the relay's events
 """
 
 import json
+import os
 import pathlib
 import re
+import time
 
 # engine/tests/contract/chat/gate.json holds the proofs; tests/test_chat.py holds these equal to it
 LINES = frozenset({
@@ -34,6 +36,9 @@ _SKIP = ("# AGENTS.md instructions", "<environment_context>", "<system-reminder>
          "<local-command-", "This session is being continued")
 _TITLE_KEYS = ("command", "file_path", "path", "pattern", "description", "query")
 _STOP = {"kind": "turn", "stop": "cancelled"}
+TAIL = 2 * 1024 * 1024  # bytes of a session file the first read looks at
+FIRST = 200  # events the first read keeps
+GONE = {"kind": "state", "state": "gone", "why": "The agent's session has ended."}
 
 
 def ok_id(session_id):
@@ -173,3 +178,138 @@ def events(kind, row):
         return _READERS[kind](row) if kind in _READERS and isinstance(row, dict) else []
     except Exception:
         return []
+
+
+def session_of(card):
+    """The one session of a run that the chat shows and that a Reply and a Stop act on, or None."""
+    from . import track  # lazy: track imports lazily too
+
+    live = [s for s in track.sessions(card) if not s.get("gone") and isinstance(s.get("address"), dict)
+            and isinstance(s["address"].get("multiplexer"), str) and isinstance(s["address"].get("pane"), str)]  # as track.reply_to
+    best = max(live, key=track.seen, default=None)
+    if best is None or best["address"]["multiplexer"] == "relay" or not ok_id(best.get("session")):
+        return None
+    return best
+
+
+def state_of(state):
+    """The run's state as the chat shows it: working, blocked or idle."""
+    return {"working": "working", "quiet": "working", "asking": "blocked"}.get(state, "idle")
+
+
+class _Tail:
+    """What a watch has read of one session file: the byte offset, the bytes after the last newline, the said counter."""
+
+    def __init__(self, kind):
+        self.kind, self.offset, self.rest, self.q, self.first = kind, 0, b"", 0, True
+
+    def read(self, path):
+        """The events of the new complete lines, numbered, with the notice of the first read when it cut."""
+        cut = False
+        try:
+            with open(path, "rb") as f:
+                size = os.fstat(f.fileno()).st_size
+                if self.first and size > TAIL:
+                    f.seek(size - TAIL)
+                    f.readline()  # the cut line is half a line
+                    cut = True
+                elif not self.first and size < self.offset:
+                    self.offset, self.rest = 0, b""  # the file began again
+                if not cut:
+                    f.seek(self.offset)
+                data = f.read()
+                self.offset = f.tell()
+        except OSError:
+            return []
+        lines = (self.rest + data).split(b"\n")
+        self.rest = lines.pop()
+        found = []
+        for line in lines:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            found += events(self.kind, row)
+        notice = []
+        if self.first and (cut or len(found) > FIRST):
+            # ponytail: the tail of the file only; an index of the file if a person needs older messages in Home
+            found, notice = found[-FIRST:], [{"kind": "notice", "text": "Earlier messages are in the terminal."}]
+        self.first = False
+        for e in found:
+            if e["kind"] == "said":
+                self.q += 1
+                e["q"] = self.q
+        return notice + found
+
+
+def _state(card):
+    from . import runs, track
+
+    try:
+        run = runs.load(card)
+        return state_of(track.answer(run, time.time(), track.worktree_presence(run))["state"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def watch(card, emit, sleep=time.sleep, rounds=None, home=None):
+    """Emit the chat of the run's terminal session, then follow its file until the session ends. Returns 0."""
+    from . import runs, track
+
+    count = 0
+
+    def out(event):
+        nonlocal count
+        count += 1
+        emit({"n": count, "at": time.time(), **event})
+
+    try:
+        run = runs.load(card)
+    except (OSError, ValueError):
+        run = None
+    if not isinstance(run, dict) or not track.is_ours(run):
+        out({"kind": "notice", "text": "This is not a Full access run."})
+        return 0
+    session = session_of(card)
+    if session is None:
+        out(dict(GONE))
+        return 0
+    sid, tail = session["session"], _Tail(session.get("agent"))
+    path = find(tail.kind, sid, home)
+    if path is None:
+        out({"kind": "notice", "text": "No session file was found for this agent. The chat shows nothing, and Send and Stop still work."})
+    else:
+        for e in tail.read(path):
+            out(e)
+    last = _state(card)
+    if last:
+        out({"kind": "state", "state": last, "why": None})
+    done = 0
+    while rounds is None or done < rounds:
+        done += 1
+        sleep(1)
+        session = session_of(card)
+        if session is None or session.get("session") != sid:
+            out(dict(GONE))
+            return 0
+        now = _state(card)
+        if now and now != last:
+            last = now
+            out({"kind": "state", "state": now, "why": None})
+        path = path or find(tail.kind, sid, home)
+        for e in tail.read(path) if path else []:
+            out(e)
+    return 0
+
+
+def watch_command(args):
+    from .relay import redacted
+
+    try:
+        return watch(args.card, lambda e: print(json.dumps(redacted(e)), flush=True))
+    except (BrokenPipeError, KeyboardInterrupt):
+        return 0
+
+
+def command(args):
+    return watch_command(args)
