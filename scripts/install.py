@@ -941,7 +941,7 @@ PARTS += [
 
 
 def last_check(m, out):
-    """Run muster tick --dry-run; false only when it does not run (exit 2: no or bad settings)."""
+    """Run muster tick --dry-run; false only when it does not run (exit 2: busy, no settings, or bad settings)."""
     code, text = m.run(["muster", "tick", "--dry-run"], timeout=180)
     if code == 0:
         out("Check: muster tick --dry-run ... ok")

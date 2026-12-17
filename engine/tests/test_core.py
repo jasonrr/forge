@@ -193,13 +193,15 @@ def test_gate_skips_missing_clone(tmp_path, monkeypatch, capsys):
     assert f"{skipped}: skipped, clone {clone} has no .git" in capsys.readouterr().out
 
 
-def test_a_held_lock_means_another_tick_is_running_and_this_one_does_nothing(tmp_path, monkeypatch):
+def test_a_held_lock_means_another_tick_is_running_and_this_one_does_nothing(tmp_path, monkeypatch, capsys):
     calls = []
     monkeypatch.setattr(core, "run", fake_world(tmp_path, calls)[0])
     core.lock_path("tick").parent.mkdir(parents=True, exist_ok=True)
     with open(core.lock_path("tick"), "w") as held:
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         assert tick() == 0
+        assert tick(dry_run=True) == 2
+        assert "busy; settings were not checked" in capsys.readouterr().err
     assert calls == []
 
 

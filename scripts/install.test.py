@@ -761,7 +761,9 @@ def settings_machine(code, text):
 def muster_settings_check():
     a = {"starts": "herdr", "agents": ["claude"]}
     both = 'multiplexer = "herdr"\nagent_kind = "claude"\n'
-    assert find("muster-settings").check(settings_machine(2, both), a)[0] == "missing"
+    busy = "tick is busy; settings were not checked"
+    m = Fake(runs={("muster", "tick", "--dry-run"): (2, busy)}, files={"/h/.muster/config.toml": both})
+    assert find("muster-settings").check(m, a)[0] == "missing"
     assert find("muster-settings").check(settings_machine(127, both), a)[0] == "missing"
     core = dict(a, starts="herdr-core")
     assert find("muster-settings").check(settings_machine(0, both), core)[0] == "missing"
@@ -835,6 +837,10 @@ def timers_act_writes_three():
 
 @test
 def last_check_codes():
+    busy = "tick is busy; settings were not checked"
+    m = Fake(runs={("muster", "tick", "--dry-run"): (2, busy)})
+    result, out = printed(lambda: install.last_check(m, print))
+    assert result is False and busy in out
     for code, want in ((0, True), (1, True), (2, False)):
         m = Fake(runs={("muster", "tick", "--dry-run"): (code, "x: gh failed")})
         result, out = printed(lambda: install.last_check(m, print))
