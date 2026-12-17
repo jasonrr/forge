@@ -45,8 +45,12 @@ def apply(text, values):
             for i, item in enumerate(value[:len(array)]):
                 if array[i] != item:
                     array[i] = item
+            groups = [group for group in array._value if group.value is not None]
+            comments = [group.comment.trivia.comment[1:].lstrip() for group in groups[len(value):] if group.comment]
             while len(array) > len(value):
                 array.pop()
+            for comment in comments:
+                array.add_line(comment=comment)
             for item in value[len(array):]:
                 array.append(item)
         else:

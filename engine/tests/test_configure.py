@@ -203,3 +203,11 @@ def test_malformed_question_default_is_refused(home, capsys):
     (home / 'config.toml').write_text('repos = [5]\n')
     assert configure.main(None, Script()) == 2
     assert 'repos' in capsys.readouterr().err
+
+
+def test_removed_array_entries_keep_comments():
+    text = 'repos = [\n  "o/a", # first\n  "o/b", # second\n]\n'
+    for values in (['o/a'], []):
+        out = configure.apply(text, {'repos': values})
+        assert '# first' in out and '# second' in out
+        assert tomllib.loads(out)['repos'] == values
