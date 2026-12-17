@@ -485,7 +485,8 @@ class Relay:
 
     def end(self):
         self.ending = True
-        threading.Thread(target=self.kill, daemon=True).start()
+        if self.proc is not None:
+            threading.Thread(target=self.kill, daemon=True).start()
 
     # clients
     def handle(self, request):
@@ -609,6 +610,10 @@ class Relay:
                                          env=env, start_new_session=True, text=True, encoding="utf-8", errors="replace")
         except OSError as error:
             self.finish(f"the agent could not start ({error})")
+            return False
+        if self.ending:  # End can arrive while Popen is still creating the child.
+            self.kill()
+            self.finish("ended")
             return False
         threading.Thread(target=self.read_loop, daemon=True).start()
         threading.Thread(target=self.write_loop, daemon=True).start()

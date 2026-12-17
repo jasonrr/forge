@@ -1384,3 +1384,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A helper retry can exceed an age-only lock expiry → reclaim only a proven-dead owner, so a delayed live request remains serialized.
 - Writing lock ownership after mkdir leaves a hard-kill gap → populate a private candidate first and rename it atomically; reclaim a dead owner's exact PID-named file before rmdir, never recursively remove a contested lock path.
 - A stamp check before a page write is not exclusion across processes → open and serve must share a publication lock around validation and final writes, with commands outside it.
+
+## test-flakes (PR #766, 2026-12-17)
+
+- A stale relay record already saying idle can satisfy a restart test's readiness check before the new child exists → use a distinct stale state; End during Popen must also be remembered and reap the child once it exists, rather than crashing a kill thread on None.pid.
+- Awaiting a Promise from a deliberately unreferenced child leaves Node's event loop empty → a real sender.hold test needs its own live handle, cleaned in finally, and a test deadline. Node 22.23.0 cancelled the test and its successors before this change.
