@@ -137,8 +137,9 @@ def worktree_presence(run):
             if top != canonical or tree_common != common or git_dir == common:
                 return "unavailable"
             backlink = os.fsdecode((git_dir / "gitdir").read_bytes().removesuffix(b"\n"))
-            if ((git_dir / backlink).resolve() != (canonical / ".git").resolve()
-                    or git(tree, "branch", "--show-current") != branch):
+            # The branch is not compared: the card and nonce name this worktree, and one on a detached HEAD or another
+            # branch (a finished track) is still on disk.
+            if (git_dir / backlink).resolve() != (canonical / ".git").resolve():
                 return "unavailable"
             link = json.loads((git_dir / core.CARD_FILE).read_text())
             if link.get("card") == card and (git_dir / "muster-card.nonce").read_text().strip() == nonce:

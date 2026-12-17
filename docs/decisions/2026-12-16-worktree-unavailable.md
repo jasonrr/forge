@@ -6,7 +6,7 @@ track.sweep and adhoc.launch_run interpret a missing directory as permanent remo
 
 ## Chosen approach
 
-Approved by the human in this conversation. Use Git's native worktree registration as removal evidence, through the existing multiplexers.git_worktrees helper. A missing directory that remains registered is unavailable, not ended. Unreadable evidence keeps the run. Resume the same run when the original directory returns and its recorded identity (including nonce/branch) is validated. Reusing the path for a different worktree must not resume the old run.
+Approved by the human in this conversation. Use Git's native worktree registration as removal evidence, through the existing multiplexers.git_worktrees helper. A missing directory that remains registered is unavailable, not ended. Unreadable evidence keeps the run. Resume the same run when the original directory returns and its recorded identity (including nonce/branch) is validated. Reusing the path for a different worktree must not resume the old run. (Changed 2026-12-16: the branch is not part of the identity. A worktree on a detached `HEAD` or another branch is still the run's worktree, by its Git link and nonce; a run whose agent ran `git checkout origin/main` read as unavailable.)
 
 Only confirmed unregistration permits automatic retirement, with the existing unsettled-release checks preserved. Apply the rule to sweep and launch-time branch ownership, not just display. Explicit Archive remains available. Block actions requiring the unavailable worktree; do not end questions or delivery records merely because a directory is inaccessible. Already pending releases retain their existing rules.
 
