@@ -177,7 +177,7 @@ def hook(args):
     held = event == "permission" and not payload.get("agent_id")  # a subagent's dialog shows only after the hook returns
     ended, still = [], False
     try:
-        if event in ("prompt", "stop", "session-end"):  # a pane event can end a held dialog
+        if event in ("prompt", "stop", "session-end") and payload.get("hook_event_name") != "SubagentActivity":
             at = payload.get("at")
             ended = bridge.settle(link["card"], payload, session=session,
                                   before=at if event == "session-end" and type(at) in (int, float) else None)
@@ -193,7 +193,8 @@ def hook(args):
 
 
 # A shut-in pi or omp role's events (pi_events.ts, MUSTER_EVENTS): the hook names each file may carry, per event.
-WALLED = {"prompt": ("UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Heartbeat"), "stop": ("Stop",), "session-end": ("SessionEnd",)}
+WALLED = {"prompt": ("UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "Heartbeat", "SubagentActivity"),
+          "stop": ("Stop",), "session-end": ("SessionEnd",)}
 EVENT_FILE = re.compile(r"[0-9]{21}-(prompt|stop|session-end)")
 MAX_EVENT_BYTES = 256 * 1024
 MAX_EVENTS = 200  # per pass: a flood waits for the next flush, it never holds this one

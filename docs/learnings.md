@@ -1288,3 +1288,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## pipeline-stuck-work (PR #723, 2026-12-16)
 
 - Session-bound hook evidence can be absent after a new prompt → readiness clocks must also reset against the recorded prompt timestamp, including the orchestrator; missing identity is a fallback, never permission to reuse an old idle clock.
+## pi-subagent-status (PR #722, 2026-12-16)
+
+- Pi's brand-new startup already contains model_change and thinking_level_change entries → getEntryCount is not evidence of recovered conversation history; probe the native startup before using it to select a conservative restored-session status.
+- Pi subagent result delivery and native process-terminal proof are separate observations → a completion notification must not erase a pending or unknown exit observation; retain the veto until matching observed proof arrives, even when the native fleet count is zero.

@@ -86,6 +86,215 @@ function quiet(): void {
   ticking = null;
 }
 
+// Keep this pi-subagents adapter in sync with the other standalone extension.
+function childLifecycle(
+  pi: any,
+  sessionId: (ctx: any) => unknown,
+  activity: (ctx: any) => void,
+) {
+  const rpc = "subagents:rpc:v1:";
+  const events = pi.events;
+  const unsubscribers: (() => void)[] = [];
+  const earlyReady = new Set<string>();
+  let sequence = 0;
+  let session: {
+    id: string;
+    ctx: any;
+    known: boolean;
+    restored: boolean;
+    stop?: () => void;
+    stopped: boolean;
+    snapshot?: string;
+    uncertain: boolean;
+    runs: Set<string>; // Ownership for terminal proof, independent of the provider’s active count.
+    proofs: Map<string, Map<string, string>>;
+  } | undefined;
+  let queued = false;
+  let cancel: (() => void) | undefined;
+  let closed = false;
+
+  const hasProvider = () => {
+    try { return pi.getAllTools?.().some((tool: any) => tool.name === "subagent") === true; } catch { return true; }
+  };
+  const current = (ctx: any, restored = false) => {
+    const id = sessionId(ctx);
+    if (closed || typeof id !== "string" || !id) return;
+    if (session?.id !== id) {
+      cancel?.();
+      session = {
+        id, ctx, known: earlyReady.has(id), restored, stopped: false, uncertain: false,
+        runs: new Set(), proofs: new Map(),
+      };
+      earlyReady.clear();
+    } else {
+      session.ctx = ctx;
+      session.restored ||= restored;
+    }
+    return session;
+  };
+  const safely = (run: () => void) => { try { run(); } catch {} };
+  const on = (name: string, handle: (value: any) => void) => {
+    try { return events?.on(name, (value: any) => safely(() => handle(value))); } catch { return undefined; }
+  };
+  const rows = (items: any): any[] => Array.isArray(items) ? items : [];
+  const tokens = (t: any) => [t?.input, t?.output, t?.total, t?.window, t?.windowPeak];
+  const facts = (row: any): unknown => [
+    row?.id, row?.state, row?.startedAt, row?.updatedAt, row?.progressUpdatedAt, row?.activity?.state,
+    row?.activity?.lastActivityAt, row?.activity?.turnCount, row?.activity?.toolCount,
+    rows(row?.children).map(facts).map((child) => JSON.stringify(child)).sort(),
+  ];
+  const reconcile = () => {
+    cancel?.();
+    if (queued || closed) return;
+    queued = true;
+    // pi's event bus dispatches synchronously. Let the provider's other listeners finish updating its state.
+    queueMicrotask(() => safely(() => {
+      queued = false;
+      const owner = session;
+      if (!owner || sessionId(owner.ctx) !== owner.id || !(owner.known ||= hasProvider())) return;
+      const requestId = `forge-${process.pid}-${++sequence}-${Math.random().toString(36).slice(2)}`;
+      let off: (() => void) | undefined;
+      let timer: ReturnType<typeof setTimeout>;
+      let finished = false;
+      const dispose = () => {
+        finished = true;
+        clearTimeout(timer);
+        if (off) safely(off);
+        cancel = undefined;
+      };
+      const finish = (reply?: any) => {
+        if (finished) return;
+        // Invalidate even a synchronous reply if a newer hint arrives in the same dispatch.
+        queueMicrotask(() => safely(() => {
+          if (finished) return;
+          dispose();
+          if (owner !== session || sessionId(owner.ctx) !== owner.id) return;
+          const data = reply?.data;
+          const fleet = data?.fleet;
+          const count = fleet?.totalActive;
+          const snapshot = data?.asyncSnapshot;
+          const valid = reply?.version === 1 && reply.requestId === requestId && reply.method === "status"
+            && reply.success === true && fleet?.version === 1 && Number.isSafeInteger(count) && count >= 0
+            && Array.isArray(fleet.entries) && snapshot?.kind === "pi-subagents.async-status-snapshot"
+            && snapshot.version === 1 && Array.isArray(snapshot.runs);
+          let changed = false;
+          if (valid) {
+            const runs = snapshot.runs as any[];
+            for (const run of runs) {
+              if (typeof run?.id === "string") owner.runs.add(run.id);
+            }
+            const entries = rows(fleet.entries).map((row) => JSON.stringify([row?.key, row?.startedAt, tokens(row?.tokens)])).sort();
+            const fingerprint = JSON.stringify([count, entries, runs.map(facts).map((row) => JSON.stringify(row)).sort()]);
+            changed = owner.snapshot !== fingerprint;
+            owner.snapshot = fingerprint;
+          }
+          const veto = Array.from(owner.proofs.values()).some((proofs) =>
+            Array.from(proofs.values()).some((state) => state === "unknown" || state === "pending"));
+          // shortcut: restored status omits process proofs and may omit failed runs, upgrade when native discovery exposes them.
+          const uncertain = !valid || owner.restored || veto;
+          if ((valid && count > 0) || uncertain) {
+            owner.stopped = false;
+            if ((valid && count > 0 && changed) || (uncertain && !owner.uncertain)) activity(owner.ctx);
+          } else if (owner.stop && !owner.stopped) {
+            owner.stopped = true;
+            owner.stop();
+          }
+          owner.uncertain = uncertain;
+        }));
+      };
+      cancel = dispose;
+      off = on(rpc + "reply:" + requestId, finish);
+      timer = setTimeout(finish, 1000);
+      timer.unref?.();
+      try { events?.emit(rpc + "request", { version: 1, requestId, method: "status", params: {} }); } catch { finish(); }
+    }));
+  };
+
+  const subscribe = () => {
+    const listen = (name: string, handle: (value: any) => void) => {
+      const off = on(name, handle);
+      if (typeof off === "function") unsubscribers.push(off);
+    };
+    listen(rpc + "ready", (e) => {
+      const id = e?.session?.sessionId;
+      if (typeof id !== "string") return;
+      if (!session) earlyReady.add(id);
+      else if (id === session.id) {
+        session.known = true;
+        reconcile();
+      }
+    });
+    listen("subagent:jobs-changed", (e) => {
+      if (session && (e?.sessionId === undefined || e.sessionId === session.id)) reconcile();
+    });
+    const lifecycle = (id: unknown, e: any) => {
+      if (!session || typeof id !== "string" || !id) return;
+      if (e.sessionId !== undefined ? e.sessionId !== session.id
+        : e.parentWorkflowRunId && !session.runs.has(e.parentWorkflowRunId) && !session.runs.has(id)) return;
+      session.known = true;
+      // Ownerless foreground hints trigger a read. Only known runs can supply process proof.
+      if (e.sessionId === session.id || session.runs.has(e.parentWorkflowRunId) || session.runs.has(id)) {
+        session.runs.add(id);
+      }
+      reconcile();
+    };
+    listen("subagent:async-started", (e) => { if (e) lifecycle(e.id, e); });
+    listen("subagent:async-complete", (e) => {
+      if (e) lifecycle(e.runId ?? e.id, e);
+    });
+    listen("task:subagent:lifecycle", (e) => {
+      if (["started", "completed", "failed", "aborted"].includes(e?.status)) lifecycle(e.id, e);
+    });
+    listen("subagent:process-terminal", (e) => {
+      const run = e?.runId;
+      if (!session?.runs.has(run)
+        || (e.sessionId !== undefined && e.sessionId !== session.id)
+        || !["pending", "unknown", "observed"].includes(e.state)) return;
+      let proofs = session.proofs.get(run);
+      if (!proofs) session.proofs.set(run, proofs = new Map());
+      const key = JSON.stringify([e.runnerProcessInstanceId, e.childIndex]);
+      const before = proofs.get(key);
+      if (before === e.state || before === "observed") return;
+      proofs.set(key, e.state);
+      reconcile();
+    });
+  };
+  subscribe();
+  return {
+    start(e: any, ctx: any) {
+      if (closed) {
+        closed = false;
+        subscribe();
+      }
+      const restored = e.reason === "reload" || e.reason === "resume"
+        || (e.reason === "startup" && ctx?.sessionManager?.getEntries?.().some(
+          (entry: any) => ["message", "compaction", "branch_summary"].includes(entry.type),
+        ) === true);
+      if (current(ctx, restored)) reconcile();
+    },
+    resume(ctx: any) {
+      const owner = current(ctx);
+      if (!owner) return;
+      owner.stop = undefined;
+      owner.stopped = false;
+    },
+    settle(ctx: any, stop: () => void) {
+      const owner = current(ctx);
+      if (!owner || !(owner.known ||= hasProvider())) return false;
+      owner.stop = stop;
+      reconcile();
+      return true;
+    },
+    shutdown() {
+      closed = true;
+      cancel?.();
+      session = undefined;
+      earlyReady.clear();
+      for (const off of unsubscribers.splice(0)) safely(off);
+    },
+  };
+}
+
 export default function (pi: any) {
   try {
     // Each registration on its own: an event name this pi or omp does not know costs only that event.
@@ -100,9 +309,17 @@ export default function (pi: any) {
         });
       } catch {}
     };
+    const children = OMP ? undefined : childLifecycle(pi, sessionId, (ctx) => {
+      void hook("prompt", { hook_event_name: "SubagentActivity", at: Date.now() / 1000 }, ctx);
+    });
+    if (children) {
+      on("session_start", async (e, ctx) => { children.start(e, ctx); });
+      on("agent_start", async (_e, ctx) => { children.resume(ctx); });
+    }
     // omp does not fire "input" in print mode; its "before_agent_start" carries the prompt in both modes.
     let promptSession: unknown;
     on(OMP ? "before_agent_start" : "input", (e, ctx) => {
+      children?.resume(ctx);
       promptSession = sessionId(ctx);
       return hook("prompt", { hook_event_name: "UserPromptSubmit", prompt: OMP ? e.prompt : e.text, session_id: promptSession }, ctx);
     });
@@ -126,7 +343,8 @@ export default function (pi: any) {
     // pi's idle signal is "agent_settled" ("agent_end" can be followed by a retry); omp's turn end is "session_stop".
     on(OMP ? "session_stop" : "agent_settled", (e, ctx) => {
       quiet(); // a tool that ended with no result (an abort) must not beat through the idle time
-      return hook("stop", { hook_event_name: "Stop", last_assistant_message: e.last_assistant_message }, ctx);
+      const stop = () => hook("stop", { hook_event_name: "Stop", last_assistant_message: e.last_assistant_message }, ctx);
+      return children?.settle(ctx, stop) ? Promise.resolve() : stop();
     });
     // An omp switch runs in the new session's context, after the old session's last prompt.
     const end = (reason: string, ctx: any, session_id = sessionId(ctx)) =>
@@ -142,6 +360,7 @@ export default function (pi: any) {
       on("session_branch", switched);
     }
     on("session_shutdown", (e, ctx) => {
+      children?.shutdown();
       quiet();
       return !OMP && e.reason === "reload" ? Promise.resolve() : end(OMP || e.reason === "quit" ? "quit" : "clear", ctx);
     });

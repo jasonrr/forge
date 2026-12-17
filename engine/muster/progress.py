@@ -75,7 +75,7 @@ def launched(run_card, directory, sha, again=False):
 
 
 HOOKED = {("prompt", "UserPromptSubmit"): "prompt", ("prompt", "PostToolUse"): "tool",
-          ("prompt", "PostToolUseFailure"): "tool", ("prompt", "Heartbeat"): "beat"}
+          ("prompt", "PostToolUseFailure"): "tool", ("prompt", "SubagentActivity"): "tool", ("prompt", "Heartbeat"): "beat"}
 
 
 def hooked(run_card, event, payload):
