@@ -79,6 +79,7 @@ ROOT_CHOICES = ("fix", "leave", "roll-back")  # the choices of a Root cause ques
 ROOT_OUTCOMES = {"fix": "Fixing it", "leave": "Left as it is", "note": "Fixing it, with your note",
                  "rollback": "Rolling back", "unrolled": "Not rolled back\nThat release is no longer one that can be "
                                                          "rolled back. You are asked again: fix it or leave it."}
+DEBUG_OUTPUTS = ("root-cause.md", "repro.sh")
 ROOT_SHOWN = 1500  # characters of the root cause muster keeps and the request shows whole, as decisions.FEEDBACK_MAX
 ROOT_CUT = "\n\n(Cut here: the debugger wrote more, which no one was shown.)"
 FINDINGS_MAX = 64 * 1024  # bytes of a findings file muster will read
@@ -924,7 +925,7 @@ def begin(run, state):
     if state["sessions"]:
         return
     if step == "debug":
-        for name in ("root-cause.md", "repro.sh"):  # a retry is judged by its own files
+        for name in DEBUG_OUTPUTS:  # a retry is judged by its own files
             (directory / "scratch" / name).unlink(missing_ok=True)
         text = (directory / "caller-brief.md").read_text()  # the bug report, fixed at launch
         start_session(run, state, "debugger", "opus",

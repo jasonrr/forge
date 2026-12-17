@@ -1,6 +1,7 @@
 """Human decisions about a working pipeline session with no recent native evidence."""
 
 import time
+from pathlib import Path
 
 from . import adhoc, core, decisions, events, launcher, multiplexers, pi, pipeline, runs, states, stopping
 
@@ -170,7 +171,14 @@ def restart_session(card, args):
         state["quiet_restart"] = "obsolete"
         pipeline.save(card, state)
         return
-    pi.forget(runs.run_dir(card), old["settings"])
+    directory = runs.run_dir(card)
+    # Clear the old turn's output before saving the replacement that can write it again.
+    if old.get("out"):
+        Path(old["out"]).unlink(missing_ok=True)
+    if old.get("role") == "debugger":
+        for name in pipeline.DEBUG_OUTPUTS:
+            (directory / "scratch" / name).unlink(missing_ok=True)
+    pi.forget(directory, old["settings"])
     state["sessions"][index] = new
     state.update(seq=restart["seq"], quiet_restart=restart["request"])
     pipeline.save(card, state)

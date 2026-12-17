@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 from muster import adhoc, cli, config, core, decisions, events, launcher, multiplexers, pipeline, runs, states, stopping
+from tests.test_pipeline_branch import br, built, write  # noqa: F401 - br is a fixture
+from tests.test_pipeline_bug import bug, env, report, scratch  # noqa: F401 - bug and env are fixtures
 from tests.test_pipeline_loop import PLAN, advance, agents, fakes, pipe, requests, run, state  # noqa: F401
 from tests.test_role_runs import srt  # noqa: F401
 from tests.test_runs import board, clone  # noqa: F401
@@ -376,3 +378,75 @@ def test_next_quiet_reviewer_is_selected_without_extending_its_clock(quiet):
     advance(pipe)
     latest = next(r for r in requests(pipe) if r["status"] == "open")
     assert latest["quiet_target"]["pane"] == sibling["pane"]
+
+
+def choose_restart(p, monkeypatch):
+    agents(p, "working")
+    rec = state(p)["sessions"][0]
+    directory = runs.run_dir(p["card"])
+    if launcher.first_prompt_session(directory, rec) is None:
+        launcher.append_receipt(directory, {"sha256": rec["sha256"]}, {"session_id": rec["pane"]}, rec["prompt"]["at"])
+    now = [rec["prompt"]["at"] + 899]
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    req = ask_now(p, now)
+    assert req["quiet_target"]["pane"] == rec["pane"]
+    assert answer(req, "Restart") == 0
+    return rec, req
+
+
+@pytest.mark.parametrize("crash", [None, "before-reservation", "after-send"])
+def test_restart_refreshes_only_the_selected_reviewers_output(br, monkeypatch, crash):
+    built(br)
+    old, req = choose_restart(br, monkeypatch)
+    _, sibling = state(br)["sessions"]
+    write(old, "p1")
+    write(sibling)
+    result = Path(old["out"])
+    other_result = Path(sibling["out"])
+    other_text = other_result.read_text()
+    dirty = Path(old["path"]) / "dirty.txt"
+    dirty.write_text("edits in progress")
+    world = br["world"]
+
+    if crash == "before-reservation":
+        save = pipeline.save
+
+        def interrupt(card, steps):
+            if steps.get("quiet_restart"):
+                raise KeyboardInterrupt
+            save(card, steps)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(pipeline, "save", interrupt)
+            with pytest.raises(KeyboardInterrupt):
+                advance(br)
+        assert not result.exists()
+    elif crash == "after-send":
+        def replacement_output(text):
+            assert not result.exists()
+            write(old)
+
+        world.on_submit = replacement_output
+        world.crash_after = lambda argv: argv[:3] == ["herdr", "agent", "prompt"]
+        with pytest.raises(KeyboardInterrupt):
+            advance(br)
+    advance(br)
+    assert decisions.load(req["id"])["status"] == "done"
+    current, untouched = state(br)["sessions"]
+    assert current["out"] == old["out"] and current["tab"] == old["tab"]
+    assert untouched == sibling and other_result.read_text() == other_text
+    assert dirty.read_text() == "edits in progress"
+    if crash == "after-send":
+        assert json.loads(result.read_text()) == {"findings": []}
+    else:
+        assert not result.exists()
+
+
+def test_restart_clears_an_old_debugger_report(bug, monkeypatch):
+    _, req = choose_restart(bug, monkeypatch)
+    report(bug)
+    advance(bug)
+    assert decisions.load(req["id"])["status"] == "done"
+    assert not (scratch(bug) / "root-cause.md").exists()
+    assert not (scratch(bug) / "repro.sh").exists()
