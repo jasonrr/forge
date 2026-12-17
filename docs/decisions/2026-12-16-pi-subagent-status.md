@@ -19,3 +19,7 @@ No dependency, persistent store, model request, new Home UI, cross-layer import,
 ## Open questions
 
 None requiring renewed design approval. Native reload reconciliation and uncertainty behavior must be proved in the plan and tests before implementation is complete. Any necessary persistent-store addition requires a new explicit tradeoff approval.
+
+## Deviations
+
+- T1 commit 2e810495, tests 2fdea5fd — deviation: none — not fixed: none.
