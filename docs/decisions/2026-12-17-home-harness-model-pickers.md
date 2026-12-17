@@ -60,3 +60,6 @@ The open ▾ menu in the Done lane draws under the next rows' text today (seen 2
 ## Open questions
 
 - Whether a relay that is loaded again (`--load`) keeps its model or needs it set again: the adapter probe answers it.
+
+## Deviations
+- T1 commit 8b39e3ba — deviation: reference.md run row also got [--load <session>], which it was missing; a test Namespace got model=None — not fixed: none
