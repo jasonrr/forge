@@ -537,8 +537,8 @@ def keep(run, state, found):
         runs.log(f"{run['card']} pipeline: findings not kept: {error}")
 
 
-# What blocks, by the kind of review. The one place a severity decides anything: tests/test_blocks.py fails on a
-# severity compared anywhere else. first: a plan's or a task's first review. recheck: a review after a fix round (and
+# What blocks, by the kind of review. The one place a severity decides what blocks: tests/test_blocks.py fails on a
+# severity compared anywhere else (CAPPED and read_findings only rank a finding). first: a plan's or a task's first review. recheck: a review after a fix round (and
 # the earlier findings that are not fixed: blocking). branch: the branch review. branch-recheck: the review after the
 # branch fix, which only reports. limit: what stops a task at its round limit, where the rest is filed. clean: what
 # keeps the reviewer's verdict from being clean (the merge rule reads it).
