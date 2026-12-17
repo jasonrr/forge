@@ -600,7 +600,9 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         ask = saved["ask"]
         post = payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure")
         if event == "prompt":
-            if saved["state"] == "asking" and held and post:
+            if saved["state"] == "asking" and payload.get("hook_event_name") == "SubagentActivity":
+                pass  # activity cannot answer a question
+            elif saved["state"] == "asking" and held and post:
                 pass  # a tool ended while the held dialog stays open: bridge.settle ends it only on its own tool (#457 #467)
             elif (saved["state"] == "asking" and post and ask and ask.get("tool") and not ask.get("held") and not closed
                     and ask.get("sha") != fingerprint(payload.get("tool_name"), payload.get("tool_input"))):

@@ -1277,7 +1277,7 @@ def handle(card, event, stream):
         if claude.asked_by_shell(event, payload) and not core.adapter(core.kind_of(runs.load(card).get("launch"))).DIALOG:
             return 0  # the agent's own ask command finished: no answer, its wait stays open
         progress.hooked(card, event, payload)  # the status message's evidence; never raises
-        if payload.get("hook_event_name") == "Heartbeat":
+        if payload.get("hook_event_name") in ("Heartbeat", "SubagentActivity"):
             return 0  # evidence only (progress.hooked)
         if event == "permission":  # before the outbox: it waits, and prints only a decision
             core.prepare_env()

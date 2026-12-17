@@ -332,7 +332,7 @@ def test_a_run_that_waits_already_only_loses_the_file(board):
 
 
 def test_filed_prompt_binds_the_role_until_a_session_reset(board):
-    from muster import launcher
+    from muster import launcher, progress
 
     card = "t_abc123"
     directory = runs.run_dir(card)
@@ -346,8 +346,12 @@ def test_filed_prompt_binds_the_role_until_a_session_reset(board):
         (folder / f"{name}{index:06d}-{event}").write_text(json.dumps({"session_id": "native", **payload}))
         events.drain(directory)
 
+    progress.launched(card, directory, "sha")
     file(0, "prompt", hook_event_name="Heartbeat", prompt="brief")
     assert launcher.first_prompt_session(directory, launch) is None
+    file(9, "prompt", hook_event_name="SubagentActivity", prompt="brief")
+    assert launcher.first_prompt_session(directory, launch) is None
+    assert "tool" in progress.mtimes(card)
     file(1, "prompt", hook_event_name="UserPromptSubmit", prompt="brief")
     assert launcher.first_prompt_session(directory, launch) == "native"
     file(2, "session-end", hook_event_name="SessionEnd", reason="clear", orchestrator=True)
