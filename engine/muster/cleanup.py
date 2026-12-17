@@ -1067,24 +1067,29 @@ def resolve(dry):
             if dry:
                 say(f"{run_card}: would resolve: PR #{newest['number']} merged; would record it (no topic)")
                 continue
-            try:  # before its requests end: a merge outside the Merge button gets the same handoff, read from them
-                kind = decisions.handoff(run_card, link["repo"], newest["number"], newest["head"]["sha"])
-            except Exception as error:  # noqa: BLE001 - unresolved, retried next pass
-                say(f"{run_card}: not resolved yet, activation handoff failed: {error}")
-                trace(error)
-                failed = True
-                continue
-            for req in decisions.for_run_card(run_card):
-                if req["kind"] in ("build", "feedback", "design") and req["status"] == "open":
-                    decisions.transition(req["id"], ("open",), "stale",
-                                         outcome=f"The work is resolved: PR #{newest['number']} merged")
-            states.end_due(run_card)
-            if release.owns(run_card) or release.awaited(run_card, link["repo"]):
-                say(f"{run_card}: PR #{newest['number']} merged; recorded once its release is settled")
-                continue
-            progress.mark_resolved(run_card, clock())
-            say(f"{run_card}: work resolved, PR #{newest['number']} merged; activation {kind}; no topic to close, "
-                f"its worktree is cleaned up separately")
+            with decisions.run_lock(run_card):
+                if states.held(run_card):
+                    continue
+                try:  # before its requests end: a merge outside the Merge button gets the same handoff, read from them
+                    kind = decisions.handoff(run_card, link["repo"], newest["number"], newest["head"]["sha"])
+                except Exception as error:  # noqa: BLE001 - unresolved, retried next pass
+                    say(f"{run_card}: not resolved yet, activation handoff failed: {error}")
+                    trace(error)
+                    failed = True
+                    continue
+                for req in decisions.for_run_card(run_card):
+                    if req["kind"] in ("build", "feedback", "design") and req["status"] == "open":
+                        decisions.transition(req["id"], ("open",), "stale",
+                                             outcome=f"The work is resolved: PR #{newest['number']} merged")
+                states.end_due(run_card)
+                if release.owns(run_card) or release.awaited(run_card, link["repo"]):
+                    say(f"{run_card}: PR #{newest['number']} merged; recorded once its release is settled")
+                    continue
+                progress.mark_resolved(run_card, clock())
+                say(f"{run_card}: work resolved, PR #{newest['number']} merged; activation {kind}; no topic to close, "
+                    f"its worktree is cleaned up separately")
+        except launcher.LaunchFailure:
+            continue
         except NotReady as why:
             say(f"{run_card}: not resolved yet, {why}")
         except FAILURES as error:

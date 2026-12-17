@@ -119,10 +119,34 @@ def create(kind, run_card, rid=None, **fields):
     return req
 
 
+def with_current_choices(req):
+    """Carry an open end question forward while keeping answers and typed notes as saved."""
+    if not isinstance(req, dict) or req.get("status") != "open":
+        return req
+    target = req.get("release")
+    if ask_of(req) != "root-cause" and not (isinstance(target, dict) and target.get("ask") == "not-live"):
+        return req
+    choices, questions = req.get("choices"), req.get("questions")
+    if (not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], list)
+            or "Leave it" not in choices[0] or not isinstance(questions, list) or len(questions) != 1
+            or not isinstance(questions[0], dict)):
+        return req
+    first = questions[0]
+    previous = first.get("options")
+    if (not isinstance(previous, list) or not all(isinstance(o, dict) and isinstance(o.get("label"), str)
+                                                 for o in previous)
+            or [o["label"] for o in previous] != choices[0]):
+        return req
+    options = [o for o in previous if o["label"] != "Leave it"]
+    options += [{"label": "Record it", "description": "Publish the evidence in GitHub and end the run."},
+                {"label": "Dismiss it", "description": "End the run without publishing the evidence."}]
+    return {**req, "questions": [{**first, "options": options}], "choices": [[o["label"] for o in options]]}
+
+
 def load(rid):
     """The request, from decisions/ or else decisions/archive/; FileNotFoundError if neither."""
     try:
-        return json.loads((root() / f"{rid}.json").read_text())
+        return with_current_choices(json.loads((root() / f"{rid}.json").read_text()))
     except FileNotFoundError:
         return json.loads((root() / "archive" / f"{rid}.json").read_text())
 
@@ -261,7 +285,7 @@ def read_all(archive, waits=False, stops=False):
             continue
         kind = req.get("kind") if isinstance(req, dict) else None
         if (waits or kind != WAIT) and (stops or kind != "stop"):
-            out.append(req)
+            out.append(with_current_choices(req))
     return out
 
 

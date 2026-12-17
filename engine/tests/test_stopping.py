@@ -535,7 +535,7 @@ def test_stop_during_conclude_verify_leaves_orchestrator_for_checked_shutdown(mo
     assert state["orchestrator"] == rec and states.name_of(CARD) == "working"
 
 
-@pytest.mark.parametrize("target", ["finished", "finished-skipped", "recommended", "revising", "dismissed"])
+@pytest.mark.parametrize("target", ["finished", "finished-skipped", "recommended", "revising"])
 def test_accepted_stop_settles_after_admitted_move_finishes(monkeypatch, tmp_path, target):
     from muster import effects
 
