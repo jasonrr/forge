@@ -11,4 +11,4 @@ Phase 3 of the forge and muster merge shares files between `skills/<name>/` and 
 | pi 1.7.0 | not checked |
 | omp 19.3.0 | not checked |
 
-To move to links later: run the probe in the phase 3 plan's task 1, change line 1 to `Decision: link`, and replace each copy with a link. The test passes either way.
+Keep the copies even when a harness can read symlinks. omp 19.7.1 rewrites tracked links to absolute paths in its temporary install directory, then removes that directory. `hooks/standards.test.sh` requires regular files so the installed copies stay readable and `forge update` can still refuse a dirty cache.
