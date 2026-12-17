@@ -564,8 +564,11 @@ class Relay:
             run = runs.load(found[1]["card"]) if found and track.is_ours(found[1]) else None
             if not run and (Path(self.track) / ".git").is_file():
                 # A linked worktree can have a missing card link and still have a run.
-                run = next((r for _, r, _ in status.records() if track.is_ours(r) and not r.get("retired")
+                omitted = []
+                run = next((r for _, r, _ in status.records(omitted) if track.is_ours(r) and not r.get("retired")
                             and r.get("worktree") == self.track), None)
+                if not run and omitted:
+                    return "The bound worktree's run could not be read"
         except (OSError, ValueError, KeyError, TypeError):
             return "The bound worktree's run could not be read"
         if run and track.is_ours(run) and not run.get("retired"):

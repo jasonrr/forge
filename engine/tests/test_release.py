@@ -449,7 +449,7 @@ def shipped(gh, monkeypatch):
     """A repo that deploys from production, its finished runs registered by `finished`."""
     config.settings.update(deploy_branch=["o/r=production"])
     cards, records = [], []
-    monkeypatch.setattr(status, "records", lambda: iter(list(records)))
+    monkeypatch.setattr(status, "records", lambda *args, **kwargs: iter(list(records)))
     monkeypatch.setattr(launcher, "base_of", lambda clone, configured=None: ("main", None))
     gh.registered = (cards, records)
     return gh

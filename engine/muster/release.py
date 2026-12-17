@@ -1833,9 +1833,12 @@ def investigate(repo, rec):
     asked = found(newest["card"], "not-live", sha) if newest else None
     unfound = d.get("unfound")
     debugger = None
+    omitted = []
     if not asked and not unfound:
-        debugger = next(((card, run) for card, run, _ in status.records() if run["repo"].lower() == repo.lower()
-                         and run["launch"].get("branch") == branch), None)
+        debugger = next(((card, run) for card, run, _ in status.records(omitted) if run["repo"].lower() == repo.lower()
+                         and not track.is_ours(run) and run["launch"].get("branch") == branch), None)
+        if debugger is None and omitted:
+            raise core.LaunchError("The run list could not be read completely")
     stopped_debugger = debugger and (not debugger[1].get("launched") or (debugger[1].get("state") or {}).get("name")
                                     in ("launch-failed", "stopped", "gone"))
     if stopped_debugger:

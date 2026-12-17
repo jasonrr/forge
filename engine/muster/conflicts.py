@@ -82,8 +82,13 @@ def start(run, pr, name):
     if not core.run([*git, "rev-list", "-n1", theirs, "--not", head]).strip():  # or each landing could start another
         return f"GitHub reports a conflict, but the branch already holds all of {run['base']}"
     if core.run([*git, "branch", "--list", name]).strip():  # an earlier try's copy that could not be removed
-        for card, old, _ in status.records():
-            if old.get("branch") == name:
+        omitted = []
+        records = list(status.records(omitted))
+        if omitted:
+            return "The run list could not be read completely"
+        for card, old, _ in records:
+            if (old.get("branch") == name and str(old.get("repo", "")).lower() == run["repo"].lower()
+                    and old.get("clone") == run["clone"]):
                 remove(old, pipeline.load(card))
     commit, said = marked(git, head, theirs)
     core.run([*git, "branch", "-f", "--no-track", name, commit])  # refused while a copy still has it

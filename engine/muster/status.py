@@ -14,7 +14,7 @@ OWN_WAIT = 5  # seconds the git call of worktree_own may take: Home polls status
 OWN_WORKERS = 16  # worktree_own calls at once: git calls on many runs wait together, so a hung mount costs one OWN_WAIT in all
 
 
-def records(omitted=None):
+def records(omitted=None, all_runs=False):
     """(card, record, file) of every run: runs/<card>/run.json. An unreadable record is skipped: one bad file must not hide
     every other run."""
     try:
@@ -27,15 +27,15 @@ def records(omitted=None):
         return
     for directory in directories:
         file = directory / "run.json"
-        if not file.exists():
-            continue
         try:
             rec = json.loads(file.read_text())
+        except (FileNotFoundError, NotADirectoryError):
+            continue
         except (OSError, ValueError) as error:
             if omitted is not None:
                 omitted.append(core.display(f"{file.parent.name}: {error}"))
             continue
-        if isinstance(rec, dict) and rec.get("repo") and (track.is_ours(rec) or isinstance(rec.get("launch"), dict)):
+        if isinstance(rec, dict) and rec.get("repo") and (all_runs or track.is_ours(rec) or isinstance(rec.get("launch"), dict)):
             yield file.parent.name, rec, file
 
 

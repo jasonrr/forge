@@ -890,3 +890,54 @@ def test_status_reports_presence_projection_failure(home, monkeypatch):
     assert [r["card"] for r in result["runs"]] == [OLD]
     assert result["complete"] is False
     assert len(result["omitted"]) == 1
+
+
+def test_ownership_readers_refuse_incomplete_absence(home):
+    bad = runs.run_dir(BLOCKED) / "run.json"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("{")
+    with pytest.raises(core.LaunchError, match="run.*read"):
+        adhoc.branch_holder("jasonrr/forge", "fix/missing")
+    with pytest.raises(core.LaunchError, match="run.*read"):
+        track.own_run("jasonrr/forge", "/tmp/missing", "nonce")
+    full_access_run(FULL)
+    assert adhoc.branch_holder("jasonrr/forge", "feat/full") == FULL
+    assert track.own_run("jasonrr/forge", "/tmp", "original")[0] == FULL
+
+
+def test_release_investigation_refuses_incomplete_scan_and_ignores_full_access(home, monkeypatch):
+    rec = {"deploy": {"sha": "abcdef123456"}}
+    monkeypatch.setattr(release, "cards_of", lambda rec: ([], None))
+    bad = runs.run_dir(BLOCKED) / "run.json"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("{")
+    full_access_run(FULL, branch="fix/not-live-abcdef1")
+    with pytest.raises(core.LaunchError, match="run.*read"):
+        release.investigate("jasonrr/forge", rec)
+
+
+def test_relay_refuses_incomplete_scan_for_missing_link(home, tmp_path, monkeypatch):
+    from muster import events, relay
+
+    (tmp_path / ".git").write_text("gitdir: elsewhere")
+    monkeypatch.setattr(events, "context", lambda path: None)
+    bad = runs.run_dir(BLOCKED) / "run.json"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("{")
+    obj = object.__new__(relay.Relay)
+    obj.track = str(tmp_path)
+    assert "could not be read" in obj.branch_refusal()
+
+
+def test_status_reports_run_file_permission_error(home, monkeypatch):
+    adhoc_run(OLD)
+    path = runs.run_dir(OLD) / "run.json"
+    original = Path.read_text
+    monkeypatch.setattr(Path, "exists", lambda self: False if self == path else True)
+    def read_text(self, *args, **kwargs):
+        if self == path:
+            raise PermissionError("denied")
+        return original(self, *args, **kwargs)
+    monkeypatch.setattr(Path, "read_text", read_text)
+    result = status.snapshot()
+    assert result["complete"] is False
