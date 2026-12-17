@@ -234,6 +234,23 @@ def test_an_open_request_wins_over_the_session_file(card, fake, monkeypatch, kin
     assert send(card) == 1 and fake.calls == []
 
 
+def test_a_request_of_another_session_does_not_stop_a_chats_reply(card, fake, monkeypatch):
+    def chat_takes():
+        return track.reply_to(runs.load(card["card"]), time.time(), session="s1") is not None
+
+    waiting(monkeypatch, card, address=ADDRESS)
+    decisions.create("permission", card["card"], questions=[], choices=[], session="s2")
+    assert target(card) is None and chat_takes()  # the run has a dialog open, but it is not this chat's
+    decisions.create("permission", card["card"], questions=[], choices=[], session="s1")
+    assert not chat_takes()
+
+
+def test_a_request_no_session_owns_stops_a_chats_reply(card, fake, monkeypatch):
+    waiting(monkeypatch, card, address=ADDRESS)
+    decisions.create("question", card["card"], questions=[], choices=[])
+    assert track.reply_to(runs.load(card["card"]), time.time(), session="s1") is None
+
+
 def test_a_release_request_does_not_stop_a_reply(card, fake, monkeypatch):
     """The run's first pull request merged and its Release request is open; the agent goes on in the same worktree."""
     waiting(monkeypatch, card, address=ADDRESS)

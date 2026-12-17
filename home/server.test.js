@@ -863,6 +863,11 @@ test("a terminal chat: the engine's chat state decides Send, so a nowait ask lea
   const a = termSetup({ chat: { ...TCHAT, reply: false } }); // the run takes a Reply (another session), this chat's session does not
   await a.f.core.loadMuster(null, { changed() {} }, true);
   assert.ok((await TRACK(a.app)).body.includes("A message cannot be sent to this agent now."));
+  assert.deepEqual(JSON.parse((await a.app(TPOST("/chat/send", { text: "go" }))).body), { ok: false, said: "A reply cannot be sent to that run now." });
+  const b = termSetup({ chat: { ...TCHAT, reply: true } }); // and the other way: another session's dialog does not stop this chat's Send
+  b.f.store.get("forge.muster.").files.runs.at(-1).reply = false;
+  await b.f.core.loadMuster(null, { changed() {} }, true);
+  assert.deepEqual(JSON.parse((await b.app(TPOST("/chat/send", { text: "go" }))).body), { ok: true });
 });
 
 test("a terminal chat: a send that is still on its way is not sent again (#743)", async () => {

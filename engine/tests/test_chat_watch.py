@@ -42,10 +42,10 @@ def test_session_of(card, monkeypatch):  # noqa: F811
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="c", address=ADDRESS, agent="codex")
     assert chat.session_of(card["card"])["session"] == "a"  # #741: a's process runs, so c in its pane is its child
     hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", session_id="a", address=ADDRESS)
-    assert chat.session_of(card["card"])["session"] == "c"  # a ended and its process runs on (/clear): the next one
+    assert chat.session_of(card["card"])["session"] == "c"  # a ended: the next one in its pane
     path = track.session_dir(card["card"]) / "c.json"
     path.write_text(json.dumps({**json.loads(path.read_text()), "gone": True}))
-    assert chat.session_of(card["card"]) is None  # only b (relay) is left
+    assert chat.session_of(card["card"]) is None  # a ended, c is gone, b is a relay
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="../x", address=ADDRESS, agent="claude")
     assert chat.session_of(card["card"]) is None  # an id that is no file name
 
@@ -74,6 +74,26 @@ def test_a_second_agent_in_another_pane_never_takes_the_chat(card, monkeypatch):
     path = track.session_dir(card["card"]) / "a.json"
     path.write_text(json.dumps({**json.loads(path.read_text()), "gone": True}))
     assert chat.session_of(card["card"])["session"] == "b"
+
+
+def test_an_ended_session_has_no_chat(card, monkeypatch):  # noqa: F811
+    waiting(monkeypatch, card, session="a", address=ADDRESS, agent="codex")
+    hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", session_id="a", address=ADDRESS)
+    assert chat.session_of(card["card"]) is None  # the next agent in its pane has not reported: nothing to type into
+    waiting(monkeypatch, card, session="b", address=OTHER, agent="codex")
+    assert chat.session_of(card["card"])["session"] == "b"  # and it does not hold the chat over a live agent
+    waiting(monkeypatch, card, session="kid", address=OTHER, agent="codex")
+    hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", session_id="kid", address=OTHER)
+    assert chat.session_of(card["card"])["session"] == "b"  # an ended child, seen last, does not take it either
+
+
+def test_a_cleared_session_keeps_its_pane(card, monkeypatch):  # noqa: F811
+    waiting(monkeypatch, card, session="a", address=ADDRESS, agent="claude", pid=os.getpid())
+    waiting(monkeypatch, card, session="b", address=OTHER, agent="claude", pid=os.getpid())
+    hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", session_id="a", address=ADDRESS)  # /clear: the process runs on
+    assert chat.session_of(card["card"]) is None  # not b: the chat stays with the first pane
+    waiting(monkeypatch, card, session="a2", address=ADDRESS, agent="claude", pid=os.getpid())
+    assert chat.session_of(card["card"])["session"] == "a2"
 
 
 def test_a_resumed_session_is_not_older_than_the_one_that_started_meanwhile(card, monkeypatch):  # noqa: F811

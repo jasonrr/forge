@@ -262,11 +262,14 @@ def reply_to(run, now, presence=None, states=REPLY, session=None):
     presence = presence or worktree_presence(run)
     if presence != "available" or run.get("retired"):
         return None
+    mine = (None, "", "unknown", session_name({"session_id": session}))  # a chat's session: its own dialogs, and one no session owns
     if any(r.get("run_card") == run["card"] and r.get("kind") in ("question", "permission") and not r.get("release")
+           and (session is None or r.get("session") in mine)
            for r in decisions.open_requests(orchestrated=True)):  # a Release request is no dialog of the agent
         return None  # a held dialog is open, whatever a parallel tool's event made the session file say
     state = answer(run, now, presence, session)["state"]
-    live = [s for s in sessions(run["card"]) if not s.get("gone") and (session is None or s.get("session") == session)]
+    live = [s for s in sessions(run["card"]) if not s.get("gone")
+            and (session is None or s.get("session") == session and not s.get("ended"))]  # an ended session has no chat (/clear)
     if state == "asking":
         asking = next((s for s in live if s.get("state") == "asking"), None)  # the session answer() names
         found = [asking] if asking and (asking.get("ask") or {}).get("nowait") else []

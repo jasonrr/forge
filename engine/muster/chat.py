@@ -192,14 +192,18 @@ def session_of(card):
     A chat is of one agent in one terminal, so the pick is by pane. The pane is the one whose session was seen
     first: a second agent in another pane never takes the chat. In that pane, a later session is either a child
     (`claude -p`, `codex exec`: its parent still runs) or the next agent (the one before it exited). Only a
-    process tells the two apart, so the oldest session whose process still runs keeps the chat, and with none
-    the session seen last has it. A session that ended while its process runs on (Claude's /clear) has no chat.
+    process tells the two apart, so the oldest session whose process runs keeps the chat, and with no such proof
+    (Codex reports no pid) the session seen last has it. A session that ended has no chat. One that ended while
+    its process runs on (Claude's /clear) still keeps its pane, so the chat does not move to another pane before
+    the next session there reports. A session whose process exited counts for nothing, as one that is gone.
     Sessions an older engine wrote have no `first`: they come first, the one seen last before the others."""
     from . import track  # lazy: track imports lazily too
 
-    def runs(s):  # proof that the session's own process is still there; Codex reports no pid, so it never has one
+    def runs(s):  # True: its process runs. False: it exited. None: it reported no pid, so nobody knows
         pid = s.get("pid")
-        return isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 and track.alive(pid, s.get("started"))
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+            return None
+        return track.alive(pid, s.get("started"))
 
     def place(s):
         return s["address"]["multiplexer"], s["address"]["pane"]
@@ -212,13 +216,13 @@ def session_of(card):
     live = [(s, runs(s)) for s in track.sessions(card) if not s.get("gone") and ok_id(s.get("session"))
             and isinstance(s.get("address"), dict) and isinstance(s["address"].get("pane"), str)  # as track.reply_to
             and isinstance(s["address"].get("multiplexer"), str) and s["address"]["multiplexer"] != "relay"]
-    live = [(s, up) for s, up in live if not (s.get("ended") and up)]
-    if not live:
+    holds = [(s, up) for s, up in live if up is not False and (up or not s.get("ended"))]
+    if not holds:
         return None
-    here = place(min((s for s, _ in live), key=order))
-    mine = [(s, up) for s, up in live if place(s) == here]
-    held = [s for s, up in mine if up and not s.get("ended")]
-    return min(held, key=order) if held else max((s for s, _ in mine), key=track.seen)
+    here = place(min((s for s, _ in holds), key=order))
+    mine = [(s, up) for s, up in holds if place(s) == here and not s.get("ended")]
+    proven = [s for s, up in mine if up]
+    return min(proven, key=order) if proven else max((s for s, _ in mine), key=track.seen, default=None)
 
 
 def state_of(run, now, presence=None, session=None):
