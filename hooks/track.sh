@@ -21,24 +21,67 @@ payload="$(jq -c --arg ppid "$PPID" --arg hc "${HC_TERMINAL_ID:-}" --arg he "${H
 [ -n "$payload" ] || exit 0
 held=0  # Codex hides its own prompt while a hook waits, so its hook only reports
 [ "$event" = PermissionRequest ] && [ "$(jq -r '.agent' <<<"$payload")" != codex ] && held=1
+foreground_reporter() {
+  local current="$PPID" wanted="$1" parent command depth
+  # Codex hooks may run through a shell wrapper. A nested agent is never a wrapper.
+  for depth in 1 2 3 4; do
+    [ "$current" = "$wanted" ] && return 0
+    read -r parent command <<<"$(ps -o ppid= -o comm= -p "$current")"
+    case "${command##*/}" in sh|bash|zsh|dash|fish) current="$parent" ;; *) return 1 ;; esac
+    [ -n "$current" ] && [ "$current" -gt 1 ] || return 1
+  done
+  [ "$current" = "$wanted" ]
+}
 report() {
-  local cwd gd common no to pid
+  local cwd gd common no to pid info proof started reporter
   cwd="$(jq -r '.cwd // empty' <<<"$payload")"; [ -n "$cwd" ] || cwd="$PWD"
-  gd="$(git -C "$cwd" rev-parse --absolute-git-dir 2>/dev/null)" || return 0
-  common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
-  if [ "$gd" = "$common" ] && [ -n "${HC_TERMINAL_ID:-}" ] && [ -z "${MUSTER_RELAY:-}" ] && [ "$(jq -r '.agent' <<<"$payload")" != claude ]; then
-    # A session that moved into a worktree with cd (pi, omp, Codex) keeps its first folder; its terminal's forge.track label names
-    # the worktree (multiplexers/herdr-app.md, Track). It counts only for a linked worktree of this repository. Not for Claude:
-    # its events carry the folder it is in, so one from the main checkout is in the main checkout, whatever an old label says.
-    no="${TMPDIR:-/tmp}/forge-no-track-$(printf %s "$gd" | cksum | cut -d' ' -f1)"  # no opt-in, no call to the multiplexer
-    [ -z "$(find "$no" -mmin -10 2>/dev/null)" ] || return 0
-    (cd "$cwd" && bash "$here/dev-loop.sh" 2>/dev/null) | grep -q '^routing: on$' || { : > "$no"; return 0; }
-    # ponytail: one dev-loop.sh run and one hc call for each event in a main checkout; cache by terminal if that is ever slow
-    to="$(perl -e 'alarm 2; exec @ARGV' hc get "$HC_TERMINAL_ID" --json 2>/dev/null | jq -r '.labels["forge.track"] // empty' 2>/dev/null)"  # 2 s: a held PermissionRequest waits here
-    [ -n "$to" ] && [ "$(git -C "$to" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$common" ] || return 0
-    cwd="$to"; gd="$(git -C "$cwd" rev-parse --absolute-git-dir 2>/dev/null)" || return 0
+  if [ -n "${MUSTER_RELAY:-}" ]; then
+    cwd="$(muster relay route <<<"$payload")" && [ -n "$cwd" ] || return 0
     payload="$(jq -c --arg cwd "$cwd" '.cwd = $cwd' <<<"$payload")"
   fi
+  gd="$(git -C "$cwd" rev-parse --absolute-git-dir 2>/dev/null)"
+  common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+  if [ -n "${HC_TERMINAL_ID:-}" ] && [ -z "${MUSTER_RELAY:-}" ]; then
+    if [ -n "$gd" ] && [ "$gd" = "$common" ]; then
+      no="${TMPDIR:-/tmp}/forge-no-track-$(printf %s "$gd" | cksum | cut -d' ' -f1)"
+      [ -z "$(find "$no" -mmin -10 2>/dev/null)" ] || return 0
+      (cd "$cwd" && bash "$here/dev-loop.sh" 2>/dev/null) | grep -q '^routing: on$' || { : > "$no"; return 0; }
+    fi
+    [ -z "$(jq -r '.agent_id // empty' <<<"$payload")" ] || return 0
+    info="$(perl -e 'alarm 2; exec @ARGV' hc get "$HC_TERMINAL_ID" --json 2>/dev/null)"  # a held PermissionRequest waits here
+    pid="$(jq -r '.foreground.pid | select(type == "number" and . > 1 and . == floor)' <<<"$info")"
+    reporter="$(jq -r '.pid // empty' <<<"$payload")"
+    if [ -n "$pid" ]; then
+      if [ -z "$reporter" ]; then
+        foreground_reporter "$pid" || return 0
+        payload="$(jq -c --argjson pid "$pid" '.pid = $pid' <<<"$payload")"
+      elif [ "$pid" != "$reporter" ]; then
+        return 0
+      fi
+    fi
+    proof="$(jq -c --argjson pid "${pid:-null}" '
+      .labels["forge.track"] as $path
+      | (.labels["forge.track-owner"] | fromjson?) as $owner
+      | select($pid != null and $owner.pid == $pid and $owner.path == $path and ($path | type == "string" and length > 0))
+      | $owner' <<<"$info")"
+    to=""
+    if [ -n "$proof" ]; then
+      started="$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$pid" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+      to="$(jq -r --arg started "$started" 'select($started != "" and .started == $started) | .path' <<<"$proof")"
+    fi
+    if [ -n "$to" ]; then
+      payload="$(jq -c '.native_track = true' <<<"$payload")"
+    else
+      to="$(jq -r '.cwd | strings' <<<"$info")"
+    fi
+    if [ -n "$to" ] && [ "$to" != "$cwd" ]; then
+      cwd="$to"
+      gd="$(git -C "$cwd" rev-parse --absolute-git-dir 2>/dev/null)" || return 0
+      common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
+      payload="$(jq -c --arg cwd "$cwd" '.cwd = $cwd' <<<"$payload")"
+    fi
+  fi
+  [ -n "$gd" ] && [ -n "$common" ] || return 0
   [ "$gd" != "$common" ] || return 0
   no="${TMPDIR:-/tmp}/forge-no-track-$(printf %s "$gd" | cksum | cut -d' ' -f1)"  # outside the repository: no opt-in, no write there
   if [ ! -f "$gd/muster-card.json" ]; then

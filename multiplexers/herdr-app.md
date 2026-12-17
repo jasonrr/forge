@@ -59,4 +59,27 @@ In the Herdr desktop app (`$HC_TERMINAL_ID` set — this wins over `HERDR_ENV`),
 
 ## Track
 
-A session that moves into a worktree keeps its terminal's first folder for Herdr (checked 2026-12-06: after the move, `hc get` still gives the main checkout as `cwd`). So put the worktree's path on the terminal as a label: `hc label "$HC_TERMINAL_ID" forge.track="<worktree path>"` (`key=value`, checked against `hc label --help`; it works with no window too). Both Homes read this label and show the session on that worktree's track, and `hooks/track.sh` reads it (`hc get "$HC_TERMINAL_ID" --json`, checked against `hc get --help` 2026-12-16) so the session's events reach the engine for that worktree. A label that names no linked worktree counts for nothing. A label that names a worktree the session has left is wrong, so when the session moves back to the main checkout, clear it: `hc label "$HC_TERMINAL_ID" forge.track=` (`key=` removes a label).
+Herdr keeps the terminal's first folder. After moving this session into a worktree, bind its canonical path to the current foreground process. Set both labels together.
+
+```bash
+forge_track_owner() {
+  local current="$1" foreground="$2" parent command
+  for depth in 1 2 3 4; do
+    [ "$current" = "$foreground" ] && return 0
+    read -r parent command <<<"$(ps -o ppid= -o comm= -p "$current")"
+    case "${command##*/}" in sh|bash|zsh|dash|fish) current="$parent" ;; *) return 1 ;; esac
+    [ -n "$current" ] && [ "$current" -gt 1 ] || return 1
+  done
+  [ "$current" = "$foreground" ]
+}
+path=$(git rev-parse --show-toplevel) &&
+path=$(cd "$path" && pwd -P) &&
+pid=$(hc get "$HC_TERMINAL_ID" --json | jq -er '.foreground.pid | select(type == "number" and . > 1 and . == floor)') &&
+forge_track_owner "$$" "$pid" &&
+started=$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$pid" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//') &&
+[ -n "$started" ] &&
+owner=$(jq -cn --arg path "$path" --argjson pid "$pid" --arg started "$started" '$ARGS.named') &&
+hc label "$HC_TERMINAL_ID" "forge.track=$path" "forge.track-owner=$owner"
+```
+
+When you explicitly return to the main checkout, verify the same foreground ancestry, then clear both labels with `hc label "$HC_TERMINAL_ID" forge.track= forge.track-owner=`. Home and the hook require the path, PID and process start time to agree. An old label without owner proof needs an explicit bind again. A shell visit does not clear a binding.

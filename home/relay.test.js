@@ -18,8 +18,11 @@ test("look: agents from live relays, every relay kept", async () => {
   const want = { working: "working", blocked: "blocked", idle: "idle", starting: "idle" };
   for (const a of r.agents) {
     const x = all.find((y) => y.id === a.address);
-    assert.deepEqual(a, { address: x.id, status: want[x.state], key: x.kind, cwd: x.cwd, mux: "relay" });
+    assert.deepEqual(a, { address: x.id, status: want[x.state], key: x.kind, cwd: x.cwd, mux: "relay", track: x.track });
   }
+  const unknown = await relayMux(fx(() => ({ stdout: JSON.stringify({ relays: [{ ...all[1], track: null }] }) })).exec).look();
+  assert.deepEqual(unknown.agents, []);
+  assert.equal(unknown.relays.length, 1);
   const moved = await relayMux(fx(() => ({ stdout: JSON.stringify({ relays: [{ ...all[1], track: "/w/next" }] }) })).exec).look();
   assert.equal(moved.agents[0].track, "/w/next"); // the worktree the agent moved into, as a terminal's forge.track label
   assert.ok(all.some((x) => x.state === "gone"));

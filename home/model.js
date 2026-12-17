@@ -647,9 +647,6 @@ export const pausable = (it) => !!it?.path && !it.merged && !unavailable(it.run)
 
 const under = (cwd, path) => cwd === path || cwd.startsWith(path.endsWith("/") ? path : path + "/");
 
-// A terminal's forge.track label (docs/decisions/2026-12-06-worktree-from-the-start.md): the worktree a session moved into while Herdr still
-// reports its first folder. It counts only when it names a linked worktree of this repository; a label left on a removed worktree counts for nothing.
-export const labelTrack = (worktrees, track) => (track && (worktrees ?? []).some((w) => !w.main && w.path === track) ? track : null);
 // The forge.open mark (docs/decisions/2026-12-16-web-home-agent-link.md): web Home's tap on "Open agent" writes a new value of this label on the agent's terminal, and Home in each
 // Herdr window shows the agent of a value it has not seen. seen: terminal address -> the last value (null: no label), from the look before. A terminal's first sight only
 // remembers, so an old mark never moves a window that just opened (and a tap in the second before a first sight is lost: the person taps again). go: the addresses with a new value, lowest value first (the value is the tap's time), so the last is the newest tap.
@@ -684,7 +681,7 @@ export function tracks(input) {
       path: w.path, branch: w.branch ?? "(detached)", slug: w.branch ? w.branch.replace(/^[^/]+\//, "") : w.path.split("/").filter(Boolean).pop(),
       design: d.design ?? null, plan: d.plan ?? null, pr,
       run, ...(worktreeUnavailable ? { worktreeUnavailable } : {}),
-      agents: worktreeUnavailable ? [] : (input.agents ?? []).filter((a) => { const f = labelTrack(input.worktrees, a.track) ?? a.cwd; return f && under(f, w.path); }),
+      agents: worktreeUnavailable ? [] : (input.agents ?? []).filter((a) => a.track ? a.track === w.path : a.cwd && under(a.cwd, w.path)),
       closes: closed(`${pr?.body ?? ""}\n${d.designText ?? ""}`),
       issues: linked(`${pr?.body ?? ""}\n${(d.designText ?? "").split("\n").filter((l) => /\b(issue|closes|fixes|resolves|from|deferred)\b/i.test(l)).join("\n")}`), // design prose mentions many #n; only issue-talking lines count
       at,

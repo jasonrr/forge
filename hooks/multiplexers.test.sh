@@ -3,13 +3,13 @@
 # listed in SKILLS carry the pointer sentence; they and the skills in CLEAN carry none of those commands. Run from anywhere.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ADAPTERS=(herdr-app herdr orca)
+ADAPTERS=(herdr-app herdr orca relay)
 SKILLS=(plan start pause review-branch brainstorm debug)
 CLEAN=(build update)
 HEADINGS=("## Detect" "## Open work" "## Return address" "## Close" "## One check")
 SUBS=("### Checkout" "### Agent" "### A space you opened" "### The space you are in")
 POINTER='**Multiplexer.** Read `multiplexers/README.md` in this plugin (`../../multiplexers/README.md` relative to the directory this SKILL.md is in) and do its Detect: it names the multiplexer this session is in, or none, and that multiplexer'"'"'s file.'
-FORBIDDEN='(^|[^A-Za-z0-9_/.-])(hc|herdr|herdr-app|orca) (ls|get|run|send|wait|read|kill|rm|do|status|agent|pane|tab|worktree|workspace|terminal|orchestration|repo) |`(hc|herdr|herdr-app|orca) |HC_TERMINAL_ID|HERDR_ENV|HERDR_PANE_ID|ORCA_TERMINAL_HANDLE'
+FORBIDDEN='(^|[^A-Za-z0-9_/.-])(hc|herdr|herdr-app|orca) (ls|get|run|send|wait|read|kill|rm|do|status|agent|pane|tab|worktree|workspace|terminal|orchestration|repo) |`(hc|herdr|herdr-app|orca) |muster relay track|MUSTER_RELAY|HC_TERMINAL_ID|HERDR_ENV|HERDR_PANE_ID|ORCA_TERMINAL_HANDLE'
 fail() { echo "multiplexers.test.sh: $*" >&2; exit 1; }
 [ -f multiplexers/README.md ] || fail "missing multiplexers/README.md"
 last=0
@@ -51,7 +51,8 @@ for name in "${ADAPTERS[@]}"; do
 done
 [ "$(grep -cxF -- "## Track" multiplexers/herdr-app.md || true)" = 1 ] || fail "multiplexers/herdr-app.md lacks '## Track'"
 grep -qF -- 'forge.track=' multiplexers/herdr-app.md || fail "multiplexers/herdr-app.md: Track does not set the forge.track label"
-grep -qF -- 'forge.track=`' multiplexers/herdr-app.md || fail "multiplexers/herdr-app.md: Track does not say how to clear the label"
+grep -qF -- 'forge.track= forge.track-owner=`' multiplexers/herdr-app.md || fail "multiplexers/herdr-app.md: Track does not say how to clear the label"
+grep -qF -- 'muster relay track "$MUSTER_RELAY" --cwd ' multiplexers/relay.md || fail "multiplexers/relay.md lacks the relay binding operation"
 for name in "${ADAPTERS[@]}"; do
   [ "$(grep -cF -- "From a skill that is already in the track's worktree:" "multiplexers/$name.md" || true)" = 1 ] || fail "multiplexers/$name.md: Checkout needs one paragraph for a worktree that exists"
 done

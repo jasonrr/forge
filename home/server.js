@@ -161,7 +161,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const termOf = (row) => { const run = row.run, c = run?.chat; return !c || row.item.worktreeUnavailable || unavailable(run) ? null : { id: c.id, state: c.state, why: null, kind: c.agent, cwd: row.item.path, term: true, card: run.card, lines: c.lines, interrupt: c.interrupt, reply: c.reply ?? run.reply }; };
   // The relay in a track's worktree: the server's own find, never a form's id. The newest when there are several. track: the worktree the engine says its agent moved into; cwd is only where it started.
   const relayOf = (row) => row.item.worktreeUnavailable || unavailable(row.run) ? null
-    : A.relays().filter((r) => (r.track || r.cwd) === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
+    : A.relays().filter((r) => (Object.hasOwn(r, "track") ? r.track : r.cwd) === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
   // The Track page of a found row. edit: true draws the form with the file as read; { text, base } draws it with those; live: false for a page whose address no GET serves.
   const chatOf = (row) => { const r = relayOf(row); return r && r.state !== "gone" ? r : termOf(row) ?? r; }; // a live relay wins when a track has both; an ended one does not hide the terminal chat
   const trackView = async (here, found, tab, { quiet, framed, edit = null, live = true }) => {
@@ -319,16 +319,17 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         onClose(() => { cleanup(); streams.set(relay.id, streams.get(relay.id) - 1); }); // first: a start that fails still gives back its place
         streams.set(relay.id, (streams.get(relay.id) ?? 0) + 1); // counted here, after the handler: a reader that left while Home looked never runs its handlers
         if (closed()) return; // the server runs the handlers at once
-        child = A.stream("muster", relay.term ? ["chat", "watch", relay.card, `--session=${relay.id}`] : ["relay", "watch", relay.id]);
+        child = A.stream("muster", relay.term ? ["chat", "watch", relay.card, `--session=${relay.id}`] : ["relay", "watch", relay.id, "--track", at.track]);
         const current = () => { const row = trackOf(hereOf(query), query.get("path")); return row && chatOf(row.row); };
         const owned = () => { const now = current(); return now?.id === relay.id && !!now.term === !!relay.term; };
-        const check = () => {
-          if (ended) return false;
-          if (owned()) return true;
-          cleanup();
-          write('event: gone\ndata: {"changed":true}\n\n', true);
+        const changed = () => {
+          if (!ended) {
+            cleanup();
+            write('event: gone\ndata: {"changed":true}\n\n', true);
+          }
           return false;
         };
+        const check = () => !ended && (owned() || changed());
         const refresh = async () => {
           await A.look().catch(() => null);
           if (relay.term) await refreshEngine();
@@ -347,6 +348,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         };
         child.onLine((line) => {
           let ev; try { ev = JSON.parse(line); } catch { return; }
+          if (ev.changed === true || (ev.kind === "track" && !ev.replay && ev.track !== at.track)) return changed();
           pieces(state, ev, at).forEach(push);
         });
         // The watch ends when the relay ends, and also when muster serve stops. Only a relay that is gone says gone: else the browser connects again by itself.
@@ -394,7 +396,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (typeof a === "string") return answer(a, 400);
       if (a.empty) return answer("Not sent: the message is empty");
       if (a.ask && form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: a.ask, action: path, fields: { repo: form.get("repo") ?? "", ...place, tab: "chat", chat: relay.id, confirmed: "1" }, label: "End session", back: back.headers.location }) };
-      const r = await A.exec("muster", a.args);
+      const args = ["/chat/send", "/chat/stop", "/chat/answer"].includes(path)
+        ? [...a.args, "--track", current.row.item.path] : a.args;
+      const r = await A.exec("muster", args);
       return answer(r.code === 0 ? "" : ((r.stdout || r.stderr || "").split("\n").find((l) => l.trim()) ?? "The relay refused."));
       } finally { if (send) sending.delete(relay.id); }
     }

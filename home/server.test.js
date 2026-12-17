@@ -422,7 +422,7 @@ test("GET /chat/events streams one piece event for each piece, and starts the wa
   const { st, app } = chatSetup({ lines: [said(1, "hi <b>"), ev({ kind: "state", state: "working", why: null })] });
   const c = await open(app);
   await wait(30);
-  assert.deepEqual([st.made[0].cmd, st.made[0].args], ["muster", ["relay", "watch", "ab12cd34"]]);
+  assert.deepEqual([st.made[0].cmd, st.made[0].args], ["muster", ["relay", "watch", "ab12cd34", "--track", "/w/feat-x"]]);
   const got = dataOf(c.texts());
   assert.deepEqual(got.map((p) => p.id), ["u-1", "status"]);
   assert.ok(got[0].html.includes("hi &lt;b&gt;") && !got[0].html.includes("<b>"));
@@ -505,12 +505,12 @@ const LOCATION = "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat";
 
 test("the chat routes run the relay command for the relay the server finds, and go back to the Chat tab", async () => {
   const cases = [
-    ["/chat/send", { text: "hello there" }, ["relay", "send", "ab12cd34", "--text=hello there"]],
-    ["/chat/stop", {}, ["relay", "cancel", "ab12cd34"]],
+    ["/chat/send", { text: "hello there" }, ["relay", "send", "ab12cd34", "--text=hello there", "--track", "/w/feat-x"]],
+    ["/chat/stop", {}, ["relay", "cancel", "ab12cd34", "--track", "/w/feat-x"]],
     ["/chat/unqueue", { q: "3" }, ["relay", "unqueue", "ab12cd34", "--q", "3"]],
-    ["/chat/answer", { request: "1700-2", answer: "allow" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--allow"]],
-    ["/chat/answer", { request: "1700-2", answer: "deny" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--deny"]],
-    ["/chat/answer", { request: "1700-2", answer: "choice", choice: "2" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--choice", "2"]],
+    ["/chat/answer", { request: "1700-2", answer: "allow" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--allow", "--track", "/w/feat-x"]],
+    ["/chat/answer", { request: "1700-2", answer: "deny" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--deny", "--track", "/w/feat-x"]],
+    ["/chat/answer", { request: "1700-2", answer: "choice", choice: "2" }, ["relay", "answer", "ab12cd34", "--request", "1700-2", "--choice", "2", "--track", "/w/feat-x"]],
     ["/chat/restart", {}, ["relay", "restart", "ab12cd34"]],
     ["/chat/end", { confirmed: "1" }, ["relay", "end", "ab12cd34"]],
   ];
@@ -950,4 +950,21 @@ test("an idle terminal stream discovers a replacement session without a page str
   assert.deepEqual(e.out.at(-1), ['event: gone\ndata: {"changed":true}\n\n', true]);
   assert.equal(s.st.made[0].stopped, true);
   e.close();
+});
+
+
+test("relay watch ignores historical moves and closes immediately on a new ownership change", async () => {
+  const { st, app } = chatSetup({ lines: [
+    ev({ kind: "track", track: "/w/old", replay: true }),
+    said(1, "original"),
+    ev({ kind: "track", track: "/w/new" }),
+    said(2, "private on new track"),
+  ] });
+  const c = await open(app);
+  await wait(30);
+  assert.equal(dataOf(c.texts()).length, 1);
+  assert.ok(c.texts().includes("original") && !c.texts().includes("private"));
+  assert.deepEqual(c.out.at(-1), ['event: gone\ndata: {"changed":true}\n\n', true]);
+  assert.equal(st.made[0].stopped, true);
+  c.close();
 });

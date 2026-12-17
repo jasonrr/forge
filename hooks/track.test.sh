@@ -11,7 +11,12 @@ wt() { git -C "$main" worktree add -q -b "$1" "$t/$1"; }
 log="$t/log"
 cat > "$t/bin/muster" <<'EOF'
 #!/usr/bin/env bash
-{ printf '%s\n' "$*"; if [ "$1" = hook ]; then cat; echo; fi; } >> "$MLOG"
+{ [ "$1 $2" = "relay route" ] || printf '%s\n' "$*"; if [ "$1" = hook ]; then cat; echo; fi; } >> "$MLOG"
+if [ "$1 $2" = "relay route" ]; then
+  cat >/dev/null
+  [ -n "${RELAY_TRACK:-}" ] || exit 1
+  printf '%s\n' "$RELAY_TRACK"
+fi
 if [ "$1" = track ]; then
   echo t_1
   if [ -z "${NOLINK:-}" ]; then
@@ -84,8 +89,8 @@ addr() { fire Stop "{\"cwd\":\"$w\"}"; sed -n 2p "$log" | jq -c '.address // "no
 [ "$(HC_TERMINAL_ID=t9 HERDR_ENV=1 HERDR_PANE_ID=p1 addr)" = '{"multiplexer":"herdr-core","pane":"t9"}' ] || bad "herdr-core address"
 [ "$(HERDR_ENV=1 HERDR_PANE_ID=p1 ORCA_TERMINAL_HANDLE=h addr)" = '{"multiplexer":"herdr","pane":"p1"}' ] || bad "herdr address"
 [ "$(ORCA_TERMINAL_HANDLE=h addr)" = '{"multiplexer":"orca","pane":"h"}' ] || bad "orca address"
-[ "$(MUSTER_RELAY=r7 addr)" = '{"multiplexer":"relay","pane":"r7"}' ] || bad "relay address"
-[ "$(MUSTER_RELAY=r7 HC_TERMINAL_ID=t9 addr)" = '{"multiplexer":"relay","pane":"r7"}' ] || bad "relay address wins over a terminal's"
+[ "$(MUSTER_RELAY=r7 RELAY_TRACK="$w" addr)" = '{"multiplexer":"relay","pane":"r7"}' ] || bad "relay address"
+[ "$(MUSTER_RELAY=r7 RELAY_TRACK="$w" HC_TERMINAL_ID=t9 addr)" = '{"multiplexer":"relay","pane":"r7"}' ] || bad "relay address wins over a terminal's"
 [ "$(addr)" = '"none"' ] || bad "no address"
 # a card with no kind: someone else's run
 wt feat-b; gb="$(git -C "$t/feat-b" rev-parse --absolute-git-dir)"; echo '{"card":"t_x","issue":7}' > "$gb/muster-card.json"
@@ -99,14 +104,40 @@ ls "$t"/forge-no-track-* >/dev/null 2>&1 || bad "marker missing outside the repo
 : > "$log"; printf '{"cwd":"%s"}' "$t/feat-c" | bash "$here/track.sh" Stop; sleep 1; [ ! -s "$log" ] || bad "second event reached muster"
 # a session that moved into a worktree with cd (pi, omp, Codex) keeps its first folder: its terminal's forge.track label names the worktree
 wt feat-m; printf '#!/usr/bin/env bash\n[ "$1" = get ] && printf %%s "$HCGET"\n' > "$t/bin/hc"; chmod +x "$t/bin/hc"
-moved="{\"labels\":{\"forge.track\":\"$t/feat-m\"}}"
-HCGET="$moved" HC_TERMINAL_ID=t9 fire Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}"
+owner_pid=$$
+owner_start="$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$owner_pid" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+owner="$(jq -cn --arg path "$t/feat-m" --argjson pid "$owner_pid" --arg started "$owner_start" '$ARGS.named')"
+moved="$(jq -cn --arg path "$t/feat-m" --arg owner "$owner" --argjson pid "$owner_pid"   '{labels: {"forge.track": $path, "forge.track-owner": $owner}, foreground: {pid: $pid}}')"
+HCGET="$moved" HC_TERMINAL_ID=t9 fire Stop "{\"cwd\":\"$main\",\"agent\":\"omp\",\"pid\":$owner_pid}"
 [ "$(sed -n 1p "$log")" = "track --cwd $t/feat-m" ] && [ "$(sed -n 2p "$log")" = "hook stop" ] || bad "moved session: $(cat "$log")"
 sed -n 3p "$log" | jq -e '.cwd=="'"$t/feat-m"'" and .agent=="omp" and .address.pane=="t9"' >/dev/null || bad "moved session payload: $(sed -n 3p "$log")"
+HCGET="$moved" HC_TERMINAL_ID=t9 fire Stop "{\"cwd\":\"$w\",\"agent\":\"omp\",\"pid\":$owner_pid}"
+sed -n 2p "$log" | jq -e '.cwd=="'"$t/feat-m"'"' >/dev/null || bad "a visit changed the bound track"
+real_ps="$(command -v ps)"
+cat > "$t/bin/ps" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1 $2" = "-o ppid=" ]; then
+  printf '%s %s\n' "$OWNER_PID" "${HOOK_PARENT:-/bin/bash}"
+else
+  exec "$REAL_PS" "$@"
+fi
+EOF
+chmod +x "$t/bin/ps"; export OWNER_PID="$owner_pid" REAL_PS="$real_ps"
+HCGET="$moved" HC_TERMINAL_ID=t9 fire Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",\"turn_id\":\"owner\"}"
+sed -n 2p "$log" | jq -e --argjson pid "$owner_pid" '.pid == $pid' >/dev/null || bad "Codex shell wrapper did not prove its owner"
+HCGET="$moved" HC_TERMINAL_ID=t9 HOOK_PARENT=codex none Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",\"turn_id\":\"nested\"}" "unproven Codex hook"
+rm "$t/bin/ps"
+HCGET="$moved" HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$w\",\"agent\":\"omp\",\"pid\":$owner_pid,\"agent_id\":\"child\"}" "child hook under a native binding"
+HCGET="$(jq -c '.foreground.pid += 1' <<<"$moved")" HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}" "replacement process"
+HCGET="$(jq -c '.labels["forge.track-owner"] = "bad JSON"' <<<"$moved")" HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}" "unreadable proof"
 HCGET='{"labels":{}}' HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}" "main checkout, no label"
-HCGET="$moved" HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$main\"}" "a Claude event from the main checkout, old label"
 HCGET="$moved" none Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}" "label with no terminal"
-HCGET="$moved" HC_TERMINAL_ID=t9 MUSTER_RELAY=r7 none Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}" "label under a relay"
+HCGET="$moved" HC_TERMINAL_ID=t9 MUSTER_RELAY=r7 none Stop "{\"cwd\":\"$main\",\"agent\":\"omp\"}" "relay without owner"
+MUSTER_RELAY=r7 none Stop "{\"cwd\":\"$w\",\"agent\":\"omp\"}" "inherited relay without owner"
+wt feat-visit
+MUSTER_RELAY=r7 RELAY_TRACK="$w" fire Stop "{\"cwd\":\"$t/feat-visit\"}"
+[ "$(sed -n 1p "$log")" = "hook stop" ] || bad "a relay visit tried to create a run: $(cat "$log")"
+sed -n 2p "$log" | jq -e '.cwd=="'"$w"'"' >/dev/null || bad "a visit changed the relay hook cwd"
 # main checkout, routing off, MUSTER_PANE
 none UserPromptSubmit "{\"cwd\":\"$main\"}" "main checkout"
 mkdir -p "$t/off/.claude"; git -C "$t/off" init -q -b main; printf 'routing: off\n' > "$t/off/.claude/dev-loop.md"; $g -C "$t/off" add -f .claude; $g -C "$t/off" commit -qm a
