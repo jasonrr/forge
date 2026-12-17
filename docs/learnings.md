@@ -1373,3 +1373,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## install-old-code (PR #758, 2026-12-17)
 
 - A live page's busy-input hold also delays a server-code warning inside its ordinary swap, and the narrow Track rail hides children outside its state block → update the warning marker before the hold and keep that marker visible in the narrow rail.
+
+## skill-doc-text (PR #759, 2026-12-17)
+
+- The engine and GitHub prove different reasons a worktree track is finished → a successful read from one cannot replace a failed read from the other; require every applicable reader, and distinguish an absent optional engine from a configured engine that failed.
+- A successful status command can omit unreadable run records or failed rows → consumers must not assume its run list proves completeness; the unchanged engine boundary is tracked in #763.

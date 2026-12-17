@@ -410,7 +410,7 @@ export const canStartRun = ({ muster, kind }) => !!muster && ROLE_KINDS.has(kind
 // Full access and Sandboxed are the skills' answers too (docs/decisions/2026-12-01-full-access-sandboxed.md); build-with: keeps its values.
 export const WHERE = "Where does it work?";
 export const WAYS = [["full-access", "Full access", "It has your tools and your logins. It works in a tab here. If you stop, it stops."],
-  ["sandboxed", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave, and messages you."]];
+  ["sandboxed", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask."]];
 export const MODE_Q = "How much may it decide without you?";
 export const MODES = [["ask", "Ask", "It asks you each question."],
   ["auto", "Auto", "It takes the usual answer for small questions. The design and the merge stay yours."],

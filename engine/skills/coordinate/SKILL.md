@@ -24,7 +24,7 @@ The human approves the design in this conversation, in their own words. Your own
 > Where does it work?
 >
 > - **Full access.** It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.
-> - **Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave, and messages you when it has a question and when the work is ready to look at. Each step is tested and checked by a second agent before the next one starts.
+> - **Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask. Each step is tested and checked by a second agent before the next one starts.
 
 Offer "Full access" only when you are a session that can build in that checkout with forge's skills. Then the next step is forge's plan skill. An agent that is not such a session does not build: say the design is ready and offer "Sandboxed" alone.
 
@@ -57,13 +57,13 @@ Options on any of these: `--base <branch>` (default: the repository's base). `--
 
 A brief alone is never started: every `--brief` above carries `--role`. A request that fits none of the four is a design conversation first.
 
-Each of these agents is shut in by the operating system: no network, no GitHub login, and no way to ask the human a question in words. One that is stuck writes why in `BLOCKED.md` and stops. In a run started with `--mode auto` or `yolo`, the run's own orchestrator answers that question first, and the human is asked only when it hands it up. In a design or plan run the human is then asked once to retry, skip or stop, and a typed reply is a retry with that note. In a single job the human is paged after ten idle minutes. A launch fails before any run is registered when `srt` is not on PATH, and the error says so.
+Each of these agents is shut in by the operating system: no network, no GitHub login, and no way to ask the human a question in words. One that is stuck writes why in `BLOCKED.md` and stops. In a run started with `--mode auto` or `yolo`, the run's own orchestrator answers that question first, and the human is asked only when it hands it up. In a design or plan run the human is then asked once to retry, skip or stop, and a typed reply is a retry with that note. In a single job a question appears in Home after ten idle minutes. A launch fails before any run is registered when `srt` is not on PATH, and the error says so.
 
-Exit 0 prints the run as JSON. Tell the human the run started, on which branch, and that the run shows in Home when it has a question or the work is ready to look at. Do not add "call back when done" or any other callback line to a brief: the run reports itself.
+Exit 0 prints the run as JSON. Tell the human the run started, on which branch, and that the run shows in Home when it has a question or the work is ready to look at. Do not add "call back when done" or any other callback line to a brief: its state and requests appear in Home.
 
 Exit 1 prints why on stderr. If it names a failed step, the run is blocked. Tell the human the step and the details (nothing tells them but you, so your message is their notice). The retry is theirs: `muster recover <card>`. Never run it, and never launch the same work again on a new branch to get around it. If it says "already has run", pick a new branch name.
 
-Never open a coding pane by hand (`herdr worktree create`, `herdr agent start`, or their Orca equivalents `orca worktree create`, `orca terminal create`, or `hc run`, `herdr-app do space.new`): that run has no record, so nobody hears when it ends.
+Never open a coding pane by hand (`herdr worktree create`, `herdr agent start`, or their Orca equivalents `orca worktree create`, `orca terminal create`, or `hc run`, `herdr-app do space.new`): that run has no record, so Home cannot follow it.
 
 ## Issues and bugs
 
@@ -153,7 +153,7 @@ On a herdr run (`multiplexer` absent or `herdr` in the row):
    ```
 
 3. A result of type `agent_prompted` means herdr submitted it, nothing more: not that the agent read,
-   acknowledged, implemented or finished it. Tell the human that. Do not read or mirror the pane to confirm; the run reports itself.
+   acknowledged, implemented or finished it. Tell the human that. Do not read or mirror the pane to confirm; its state and requests appear in Home.
 4. Any other result is the blocker: report it as herdr gave it (`agent_blocked` means the agent is waiting on a
    question; the human answers that question's own message). Never interrupt, restart, send keys or launch a
    duplicate run to force delivery.

@@ -46,3 +46,7 @@ def test_another_commit_is_covered_by_any_request_that_carries_it():
 ])
 def test_what_followed_a_send_back(times, state):
     assert sendback.state(times) == state
+
+
+def test_delivery_words_name_the_agent():
+    assert 'reached the agent' in sendback.DELIVERED

@@ -2,7 +2,7 @@
 worked out from records the caller has read: the run's requests, newest first (decisions.for_run_card), or the times of
 its evidence (progress.mtimes). Nothing here reads, stores or acts."""
 
-DELIVERED = "↩️ Sent back\nYour feedback reached the builder; revisions are pending."  # the prompt hook saw it (launcher.seen)
+DELIVERED = "↩️ Sent back\nYour feedback reached the agent; revisions are pending."  # the prompt hook saw it (launcher.seen)
 
 
 def arrived(req):

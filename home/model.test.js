@@ -842,7 +842,7 @@ test("Start: the two questions, the answer picked first, the line under Sandboxe
     ["yolo", "Yolo", "It also merges when the tests and the review pass."]]);
   assert.equal(WHERE, "Where does it work?");
   assert.deepEqual(WAYS, [["full-access", "Full access", "It has your tools and your logins. It works in a tab here. If you stop, it stops."],
-    ["sandboxed", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave, and messages you."]]);
+    ["sandboxed", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask."]]);
   assert.equal(wayOf(null, buildWith("build-with: sandboxed\n")), "sandboxed"); assert.equal(wayOf(null, buildWith("build-with: full-access\n")), "full-access");
   assert.equal(wayOf(null, null), "full-access"); assert.equal(wayOf("full-access", "sandboxed"), "full-access");
   assert.equal(modeFor(null, null), "ask"); assert.equal(modeFor(null, "auto"), "auto"); assert.equal(modeFor("ask", "yolo"), "ask");

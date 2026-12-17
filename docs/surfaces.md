@@ -44,8 +44,7 @@ A surface is anything a human uses to start, watch and decide. All surfaces use 
 
 A labelled feature issue opens a "design needed" record. It is listed under `reviews`. The coordinator writes the design with the human and starts a run for it with `--design` and `--issue`. A labelled issue that no Sandboxed run can take (the configured agent kind cannot be shut in on the multiplexer) starts nothing and gets a "start needed" row: kind `start-needed` under `reviews`, fields `run_card`, `card`, `repo`, `issue`, `title` and `reason`. Home and web Home show it with the button "Start it with Full access". The row goes when the label is removed, the issue closes, or a Sandboxed run takes the issue; Home hides it while a pull request that closes the issue is open.
 
-No push channel is added, and no folder watch. A surface polls `status`. Cut test for a daemon, a watch or
-muster wait: nothing breaks at a one-minute poll, and OpenMausBot has its own schedules (point 6).
+A surface reads the engine through `status`. Web Home follows multiplexer events and watches track documents and HEAD to refresh its pages; it also polls the engine as described below. OpenMausBot uses its own schedules.
 
 Field detail: [`docs/muster/reference.md`](muster/reference.md#decisions). This page does not restate it differently.
 
@@ -73,8 +72,7 @@ The skills and Home's Start work window ask one question, "Where does it work?",
 It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.
 
 **Sandboxed.**
-It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on
-when you leave, and messages you when it has a question and when the work is ready to look at. Each step is
+It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask. Each step is
 tested and checked by a second agent before the next one starts.
 
 A surface that cannot start a sandboxed run does not draw that answer, and a surface that can only start a sandboxed run does not ask. Labels, options, cards and chat text say "Full access", "Sandboxed", "sandboxed run", "shut in", "locked in", "by itself", "Release now", "Don't release" and "live", and never name the engine. Command lines, code and this page may name it.
@@ -89,7 +87,7 @@ For a surface that is itself an agent. It is forge's skills, with `coordinate`, 
 
 ### Panel
 
-For a GUI. It reads `status --json` and calls the CLI. It polls on its own refresh and reads nothing but the CLI. It lives in `herdr/mods/forge/`. Members: Herdr Home.
+For a GUI. It reads `status --json` and calls the CLI. It polls on its own refresh and reads nothing but the CLI. It lives in `home/`. Member: Web Home.
 
 ## Checklist for a new surface
 
@@ -114,16 +112,22 @@ A new surface's tests cover every row, or its page in this file says why a row d
 | OpenMausBot bot | Skill rule: answer only when the line that asks carries the label `their own request` from the operator, in a one-to-one chat. Never in a room or channel, never in a scheduled, check-back, webhook, app-event or Bot API turn, never on another bot's word. In those turns the bot reports the request and stops. The pack is not installed for a bot that anyone but the operator can write to. | A teammate, another bot or a webhook merging |
 | A muster pane | `MUSTER_PANE` refusal (exists) | An agent answering its own request |
 | An agent in a relay | `MUSTER_RELAY` refusal of a permission request only (`core.agent_calling`); other kinds stay open, so Release now works. An agent that unsets the variable, or calls web Home, gets past it | An agent approving its own tool call by mistake |
-| Herdr Home | None added: a click is the operator at their own machine | n/a |
+| Web Home | Loopback listeners, a local Host check, tailnet identity allow list, POST Origin checks, confirmation digests and a release code for Release now and Roll back; details below | Other devices, cross-origin pages, stale answers and unintended deploy changes |
 | The run's orchestrator | Only in a run started with `--mode auto` or `yolo`, only the questions its mode's table names (`engine/muster/orchestrator.py`), checked by muster before the answer stands; never Roll back, Release or Not live | A model's answer standing in for yours beyond what you chose |
 
 Shared OpenMausBot servers: not checked on mbp-dev yet (2026-11-30). The rule holds either way: when anyone but the operator can write to a bot, do not install the pack for that bot; use Home or the CLI to answer. Without --into the pack reaches every bot on the machine that reads ~/.claude/skills, so on such a server install it with --into for each operator-only bot.
 
 ## Members
 
-### Herdr Home
+### Web Home
 
-The panel in `herdr/mods/forge/`. It reads `muster status --json`, refuses another API number, and runs `muster`.
+The panel is served by `home/server.js`, with commands in `home/adapter.js`, `home/actions.js` and the loader core. It reads `muster status --json`, refuses another API number, and runs `muster` for engine actions. The native Herdr panel is retired; the Herdr mods show pages and open agent terminals.
+
+Both listeners bind to loopback (`127.0.0.1`). The local port checks its own Host. The tailnet port is the local port plus one: only that port is exposed through `tailscale serve`, and every request requires a `Tailscale-User-Login` in the allow list. Every POST checks Origin against that port's own addresses. Responses forbid framing from other origins and scripts from elsewhere. These boundaries also apply to reads and actions on the Track page.
+
+Home follows `GET /events` for changes and fetches the page again, replacing its main content. The engine is read every five seconds while a page is open; GitHub data retains its sixty-second cache. Without a stream, pages reload each minute. A field with text or focus holds a swap and shows New data; Start and confirmation pages do not reload, and Backlog refreshes through search, filter or manual reload. The Refresh button forces a fresh read through `POST /refresh`.
+
+An answer posts an id and label; the server finds the request again in its own rows. An action requiring confirmation carries a digest of the request shown, and the loader reads the engine again before comparing it. A changed request runs nothing. Release now and Roll back additionally require the release code, checked through `muster release-code check`; five wrong codes block these actions for fifteen minutes. They answer the engine's request and never move a branch in Home itself. Release now requires passed CI in the engine before production moves. The complete controls and accepted limits are in [home/AGENTS.md](../home/AGENTS.md); this contract changes none of them.
 
 ### Skill pack in a session
 

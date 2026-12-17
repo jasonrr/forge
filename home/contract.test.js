@@ -141,7 +141,7 @@ test("run start: the four skills hold one identical Starting a run section, in t
   for (const words of [
     "Where does it work?",
     "**Full access.** It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.",
-    "**Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave, and messages you when it has a question and when the work is ready to look at. Each step is tested and checked by a second agent before the next one starts.",
+    "**Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask. Each step is tested and checked by a second agent before the next one starts.",
     "muster status --json", "the answer the `build-with` setting names", "../../hooks/dev-loop.sh", "--mode <mode>",
     "**Check.** Run `muster status --json >/dev/null 2>&1`",
     // mode: the mode and the flags /forge:start passes on
@@ -305,7 +305,7 @@ test("worktree from the start: debug makes the track's worktree before its first
     "before the first change you mean to keep",
     "**`HERE` ≠ `ROOT`:** you are in the track's worktree. First check that its track is not finished",
     "select(.worktree == $w and .worktree_own == true and .branch != $b)", // a worktree whose run is on another branch is not this work's
-    "When it prints nothing, work in place",
+    "Only when every applicable reader succeeds and none reports a finished track, work in place",
     'git -C "$ROOT" worktree add --no-track -b fix/<slug> "$WT" origin/main',
     "call it with `path` set to the value of `$WT`, never with `name`",
     "open no space and start no agent",
@@ -315,4 +315,46 @@ test("worktree from the start: debug makes the track's worktree before its first
     "If they say to go no further, the worktree has nothing in it",
   ]) assert.ok(section.includes(phrase), phrase);
   assert.doesNotMatch(text, /on a branch that is not the default branch/); // the fix is always on fix/<slug> now
+});
+
+test("skill text fixes: model requirements follow the harness and provider mappings are explicit", () => {
+  for (const name of ["build", "review-branch"]) {
+    assert.ok(skill(name).includes("In Claude Code's Agent tool"), name);
+    assert.ok(skill(name).includes("When the line or the name is missing, pass no model"), name);
+  }
+  assert.ok(skill("setup").includes("For pi and omp, require `provider/model`"));
+  assert.ok(skill("setup").includes("ask again before writing"));
+});
+
+test("a blank finished-track check needs every applicable reader", () => {
+  for (const name of ["brainstorm", "plan", "debug", "start"]) {
+    assert.ok(skill(name).includes("If either applicable reader fails, stop"), name);
+    assert.ok(skill(name).includes("without suppressing stderr"), name);
+  }
+});
+
+test("the surface contract defines activation and describes Web Home's boundaries", () => {
+  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  assert.ok(read("GLOSSARY.md").includes("**Activation**:"));
+  const text = read("docs/surfaces.md");
+  for (const words of ["### Web Home", "Tailscale-User-Login", "Origin", "release code", "GET /events"]) assert.ok(text.includes(words), words);
+  assert.ok(!text.includes("herdr/mods/forge/"));
+  assert.ok(!text.includes("| Herdr Home | None added"));
+});
+
+test("an open brainstorm question lets the person type an answer", () => {
+  assert.ok(skill("brainstorm").includes("For an open question, offer your recommended answer and let the person type their own answer."));
+});
+
+test("Sandboxed questions and finished work appear in Home; coordinators check when asked", () => {
+  const words = "It carries on when you leave. Its questions and finished work appear in Home; a coordinator can check and report them when you ask.";
+  const paths = ["brainstorm", "plan", "start", "debug", "coordinate"].map((name) => `skills/${name}/SKILL.md`);
+  paths.push("engine/skills/coordinate/SKILL.md", "home/model.js", "home/server.js", "docs/surfaces.md", "README.md");
+  for (const path of paths) {
+    const text = readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+    assert.ok(text.includes(words), path);
+    assert.ok(!text.includes("messages you"), path);
+  }
+  assert.ok(skill("coordinate").includes("Nothing wakes you."));
+  assert.doesNotMatch(skill("coordinate"), /the human is paged|the run reports itself|nobody hears when it ends/);
 });
