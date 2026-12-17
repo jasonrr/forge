@@ -673,10 +673,10 @@ function askHelper(key, theme, floats) {
     const id = process.pid + '-' + Date.now()
     put(path('request.json'), JSON.stringify({ id, key, theme, floats }))
     for (let attempt = 0; attempt < 2; attempt++) {
-    try { sh(['herdr-app', 'do', 'mod.open', '--name', 'forge-show'], { timeout: 3000 }) } catch { return false }
-    for (const end = Date.now() + (Number(process.env.FORGE_SHOW_ACK_MS) || 3000); Date.now() < end; sleep(100)) {
-      try { if (read(path('ack.json')).id === id) return true } catch { /* not written yet */ }
-    }
+      try { sh(['herdr-app', 'do', 'mod.open', '--name', 'forge-show'], { timeout: 3000 }) } catch { return false }
+      for (const end = Date.now() + (Number(process.env.FORGE_SHOW_ACK_MS) || 3000); Date.now() < end; sleep(100)) {
+        try { if (read(path('ack.json')).id === id) return true } catch { /* not written yet */ }
+      }
     }
     return false
   } finally { try { rmSync(join(lock, 'owner-' + process.pid)); rmdirSync(lock) } catch { /* another process cleared it as stale */ } }

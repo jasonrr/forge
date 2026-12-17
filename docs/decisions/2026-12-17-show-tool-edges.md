@@ -37,3 +37,5 @@ Keep this as fixes to existing functions and protocols. No daemon, dependency, c
 - T2 commit 1b2535b8 — deviation: stale-picture removal and enumeration also warn after successful publication, preventing the same false failure beyond staging cleanup — not fixed: none.
 
 - T3 commit 5f93c1a6 — deviation: helper lock ownership uses exact PID-named file removal to prevent competing stale reclamation; page publication waits accept newer pages while superseded logs exit without executing the wrong block — not fixed: none.
+
+- review commit 3d9d8746 — deviation: helper lock ownership is published atomically in a populated directory, eliminating the hard-kill ownerless-lock gap; question-only success includes retained-backup warnings — not fixed: none.
