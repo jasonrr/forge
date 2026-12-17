@@ -153,7 +153,9 @@ class FakeGh:
         if argv[:3] == ["gh", "run", "view"]:
             assert argv == ["gh", "run", "view", "55", "-R", "o/r", "--log-failed"], argv
             return self.log
-        if argv[:3] == ["gh", "pr", "view"] and argv[3] in self.prs:
+        if argv[:3] == ["gh", "pr", "view"]:
+            if argv[3] not in self.prs:
+                raise core.CommandError("gh pr view: pull request unavailable")
             fields = argv[argv.index("--json") + 1].split(",")
             return json.dumps({k: v for k, v in self.prs[argv[3]].items() if k in fields})
         if argv[:3] == ["gh", "pr", "list"]:
@@ -2373,7 +2375,8 @@ def test_a_repo_with_no_live_check_and_no_deploy_run_is_released_with_no_run(dep
     later(deploying, 6)
     release.deploys()
     assert deploy()["state"] == "released" and changes()[7]["state"] == "released"
-    assert deploy()["run"] is None and release.words(release.of("t_7"))[1].endswith(" · not checked live")
+    assert deploy()["run"] is None
+    assert release.words(release.of("t_7")) == ("merged:c7", "✅ PR #7 released to production · not checked live", True)
 
 
 def test_a_later_released_release_makes_an_earlier_not_live_change_released(deploying, released):
@@ -3990,3 +3993,469 @@ def test_followed_deploy_retains_earlier_exact_membership(shipped):
     release.discover("o/r", rec)
     release.begin_deploy("o/r", rec, "c9", ["c9"])
     assert rec["deploy"]["change_shas"] == ["c7", "c9"]
+def test_confirmed_difference_blocks_merge_rule(ready):
+    states.problem(RUN["card"], "differs", "Confirmed mismatch")
+    assert release.merge_rule(RUN, URL, HEAD)[0] != "merge"
+
+
+@pytest.mark.parametrize("enrolled", [True, False])
+def test_younger_release_waits_for_held_commit(shipped, enrolled):
+    release.releases()
+    if enrolled:
+        old = merged_and_asked(shipped, "t_1", 7)
+        answer(old, release.NOW)
+    else:
+        finished(shipped, "t_1", 7)
+        states.write_state("t_1", name="working")
+        shipped.merge(7, "Held change")
+    finished(shipped, "t_2", 8)
+    shipped.merge(8, "Younger")
+    rec = release.load("o/r")
+    release.discover("o/r", rec)
+    release.ask("o/r", rec, rec["changes"][-1])
+    young = rec["changes"][-1]["request"]
+    answer(young, release.NOW)
+    states.problem("t_1", "differs", "Confirmed mismatch")
+    release.releases()
+    assert not patches(shipped)
+    assert decisions.load(young)["status"] == "answered"
+    if enrolled:
+        assert decisions.load(old)["status"] == "answered"
+    states.clear("t_1", "differs")
+    release.releases()
+    assert patches(shipped)
+
+
+@pytest.mark.parametrize("patched", [False, True])
+def test_held_release_keeps_a_cut_off_branch_move(shipped, patched):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.NOW)
+    rec = release.load("o/r")
+    release.settle_asked("o/r", rec, rec["changes"][0])
+    rec["moving"] = {"sha": "c7", "commits": ["c7"]}
+    release.save(rec)
+    if patched:
+        shipped.branches["production"].append("c7")
+    states.problem("t_1", "differs", "Confirmed mismatch")
+    release.releases()
+    after = release.load("o/r")
+    assert after["moving"] == rec["moving"]
+    assert after["deploy"] is None
+    assert not patches(shipped)
+    states.clear("t_1", "differs")
+    release.releases()
+    assert release.load("o/r")["deploy"]["sha"] == "c7"
+    assert len(patches(shipped)) == (0 if patched else 1)
+
+
+def test_held_deploy_waits_and_an_older_unrelated_target_can_release(shipped):
+    old = merged_and_asked(shipped, "t_1", 7)
+    young = merged_and_asked(shipped, "t_2", 8)
+    states.problem("t_2", "differs", "Confirmed mismatch")
+    # Roll-up superseded the old request. Move its earlier commit under the by-itself rule.
+    assert decisions.load(old)["status"] == "stale"
+    config.settings.update(release_rule=["o/r=by-itself"])
+    rec = release.load("o/r")
+    release.move("o/r", rec, rec["changes"][0])
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
+    assert decisions.load(young)["status"] == "open"
+    states.problem("t_1", "differs", "Confirmed mismatch")
+    before = release.load("o/r")["deploy"]
+    release.deploys()
+    release.rollbacks()
+    assert release.load("o/r")["deploy"] == before
+
+
+def test_release_pass_uses_older_approval_while_younger_approval_is_held(shipped):
+    old = merged_and_asked(shipped, "t_1", 7)
+    answer(old, release.NOW)
+    finished(shipped, "t_2", 8)
+    shipped.merge(8, "Younger")
+    rec = release.load("o/r")
+    release.discover("o/r", rec)
+    release.ask("o/r", rec, rec["changes"][1])
+    answer(rec["changes"][1]["request"], release.NOW)
+    for change in rec["changes"]:
+        release.settle_asked("o/r", rec, change)
+    states.problem("t_2", "differs", "Confirmed mismatch")
+    release.releases()
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
+    assert changes()[8]["decision"] == "release"
+
+
+def test_release_pass_can_move_an_earlier_safe_target_by_itself(shipped):
+    config.settings.update(release_rule=["o/r=by-itself"])
+    for n in (7, 8, 9):
+        finished(shipped, f"t_{n}", n)
+        shipped.merge(n, f"Change {n}")
+    states.problem("t_8", "differs", "Confirmed mismatch")
+    release.releases()
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
+    assert changes()[9]["state"] == "merged"
+
+
+@pytest.mark.parametrize("rolling_back", [False, True])
+def test_replay_keeps_journal_when_installed_tip_carries_a_held_commit(shipped, rolling_back):
+    first = merged_and_asked(shipped, "t_6", 6)
+    answer(first, release.NOW)
+    release.releases()
+    old = merged_and_asked(shipped, "t_7", 7)
+    answer(old, release.NOW)
+    rec = release.load("o/r")
+    release.settle_asked("o/r", rec, rec["changes"][1])
+    rec["moving"] = {"sha": "c7", "commits": ["c7"]}
+    if rolling_back:
+        rec["deploy"].update(state="failed", revert={"step": "start"})
+    release.save(rec)
+    finished(shipped, "t_8", 8)
+    shipped.merge(8, "Held change")
+    shipped.branches["production"].extend(["c7", "c8"])
+    states.problem("t_8", "differs", "Confirmed mismatch")
+    release.releases()
+    after = release.load("o/r")
+    assert after["moving"] == rec["moving"]
+    assert after["deploy"] == rec["deploy"]
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c6")]
+
+
+def test_release_pass_does_not_ask_to_release_a_held_carrier(shipped):
+    old = merged_and_asked(shipped, "t_1", 7)
+    states.problem("t_1", "differs", "Confirmed mismatch")
+    finished(shipped, "t_2", 8)
+    shipped.merge(8, "Younger")
+    release.releases()
+    assert [req["id"] for req in opened()] == [old]
+    assert changes()[8]["state"] == "merged"
+
+
+def test_branch_move_rechecks_hold_after_ci_read(shipped, monkeypatch):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.NOW)
+    tested = release.tested
+
+    def confirmed(repo, base, sha):
+        tested(repo, base, sha)
+        states.problem("t_1", "differs", "Confirmed while reading CI")
+
+    monkeypatch.setattr(release, "tested", confirmed)
+    release.releases()
+    assert not patches(shipped)
+    assert release.load("o/r")["moving"] is None
+
+
+@pytest.mark.parametrize("passes_check", [False, True])
+def test_successful_deploy_waits_to_settle_held_older_change(shipped, monkeypatch, passes_check):
+    previous = {"card": "t_a", "state": "not-live", "merged_at": "2026-12-16", "sha": "c6"}
+    newest = {"card": "t_b", "state": "deploying", "merged_at": "2026-12-17", "sha": "c7"}
+    rec = release.load("o/r")
+    rec.update(branch="production", base="main", changes=[previous, newest],
+               deploy={"state": "checking", "cards": ["t_b"], "commits": ["c7"], "sha": "c7", "rollback": False})
+    release.save(rec)
+    if passes_check:
+        monkeypatch.setitem(config.settings, "live_check", ["o/r=true"])
+        monkeypatch.setattr(core, "run", lambda argv, **kw: "")
+    states.problem("t_a", "differs", "Confirmed after the newer deploy started")
+    release.deploys()
+    held = release.load("o/r")
+    assert held["deploy"]["state"] == "checking"
+    assert held["changes"] == [previous, newest]
+
+    states.clear("t_a", "differs")
+    release.deploys()
+    settled = release.load("o/r")
+    expected = "live" if passes_check else "released"
+    assert settled["deploy"]["state"] == expected
+    assert [change["state"] for change in settled["changes"]] == [expected, expected]
+
+
+@pytest.mark.parametrize("unfound", [False, True])
+def test_hold_during_failed_deploy_log_read_defers_investigation(deploying, not_live, monkeypatch, unfound):
+    not_live()
+    if unfound:
+        release.unfound(RUN_DEPLOY, "the debugger found no cause")
+    real = release.read_log
+
+    def read_log(repo, rec):
+        result = real(repo, rec)
+        states.problem("t_7", "differs", "Confirmed while reading the failed deploy log")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(release, "read_log", read_log)
+        release.rollbacks()
+    assert states.held("t_7")
+    assert not deploying.launches and not opened()
+    assert not deploy().get("bug") and not deploy().get("request")
+
+    states.clear("t_7", "differs")
+    release.rollbacks()
+    if unfound:
+        assert deploy()["request"] == opened()[0]["id"]
+    else:
+        assert deploy()["bug"] == "t_bug" and len(deploying.launches) == 1
+
+
+@pytest.mark.parametrize("checkpoint", ["fetch", "push", "pr-view", "merge-compare"])
+def test_hold_during_rollback_read_defers_next_write(deploying, not_live, monkeypatch, checkpoint):
+    merging = checkpoint in ("pr-view", "merge-compare")
+    if merging:
+        reverting(deploying, not_live)
+    else:
+        not_live()
+        assert release.roll_back(RUN_DEPLOY)
+    real = core.run
+
+    def command(argv, **kw):
+        result = real(argv, **kw)
+        if ((checkpoint in ("fetch", "push") and argv[0] == "git" and checkpoint in argv)
+                or checkpoint == "pr-view" and argv[:4] == ["gh", "pr", "view", REVERT_URL]
+                or checkpoint == "merge-compare" and argv[:2] == ["gh", "api"]
+                    and argv[-1].split("?")[0] == "repos/o/r/compare/production...main"):
+            states.problem("t_7", "differs", f"Confirmed during rollback {checkpoint}")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "run", command)
+        release.rollbacks()
+    assert states.held("t_7")
+    if merging:
+        assert len(merge_calls(deploying)) == 0
+    else:
+        assert not [argv for argv in gh_calls(deploying) if argv[:3] == ["gh", "pr", "create"]]
+        pushes = [args for _, args, _ in git_calls(deploying) if args[0] == "push"]
+        assert len(pushes) == (1 if checkpoint == "push" else 0)
+
+    states.clear("t_7", "differs")
+    release.rollbacks()
+    if merging:
+        assert len(merge_calls(deploying)) == 1
+    else:
+        assert deploy()["revert"]["step"] == "pr"
+
+
+@pytest.mark.parametrize("checkpoint", ["carried", "earlier-deploy"])
+def test_hold_during_ancestry_read_defers_joining_existing_deploy(shipped, monkeypatch, checkpoint):
+    released_nine(shipped, "by-itself")
+    finished(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    rec["deploy"]["commits"] = ["c9"]  # before #7 was enrolled, only ancestry can show that it was carried
+    if checkpoint == "earlier-deploy":
+        rec["deploy"]["after"] = {"sha": "c0", "state": "released"}
+    release.save(rec)
+    real = core.run
+    head = "c9" if checkpoint == "carried" else "c0"
+
+    def command(argv, **kw):
+        result = real(argv, **kw)
+        if argv[:2] == ["gh", "api"] and argv[-1].split("?")[0] == f"repos/o/r/compare/{head}...c7":
+            states.problem("t_1", "differs", "Confirmed while checking the late change's ancestry")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "run", command)
+        release.releases()
+    assert states.held("t_1")
+    assert changes()[7]["state"] == "merged"
+    assert "t_1" not in deploy()["cards"]
+
+    states.clear("t_1", "differs")
+    release.releases()
+    assert changes()[7]["state"] == "deploying"
+    assert "t_1" in deploy()["cards"]
+
+
+def test_hold_during_release_question_read_keeps_one_request(shipped, monkeypatch):
+    old = merged_and_asked(shipped, "t_7", 7)
+    finished(shipped, "t_8", 8)
+    shipped.merge(8, "Change 8")
+    real = core.run
+
+    def command(argv, **kw):
+        result = real(argv, **kw)
+        if argv[:2] == ["gh", "api"] and argv[-1].split("?")[0] == "repos/o/r/compare/production...c8":
+            states.problem("t_7", "differs", "Confirmed while reading what the new request would carry")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "run", command)
+        release.releases()
+    assert states.held("t_7")
+    assert [req["id"] for req in opened()] == [old]
+    assert changes()[8]["state"] == "merged"
+
+    states.clear("t_7", "differs")
+    release.releases()
+    assert [req["run_card"] for req in opened()] == ["t_8"]
+
+
+@pytest.mark.parametrize("confirmed_hold", [False, True])
+def test_flush_replays_saved_release_before_confirming_a_mismatch(shipped, monkeypatch, confirmed_hold):
+    released_nine(shipped, "by-itself")
+    rec = release.load("o/r")
+    card = rec["deploy"]["cards"][0]
+    states.write_state(card, since=time.time() - states.SETTLE - 10)
+    rec["deploy"]["state"] = "live"
+    rec["changes"][0].update(state="live", live_at=time.time())
+    core.save_json(release.path("o/r"), rec)  # process exited before its follow_states could run
+    if confirmed_hold:
+        states.problem(card, "differs", "Already confirmed before release replay")
+
+    def notify(cid, run, name, problem, facts, age):
+        if problem == "differs":
+            states.problem(cid, problem, "Confirmed by the first check after restart")
+
+    monkeypatch.setattr(states, "notify", notify)
+    monkeypatch.setattr(release, "PASSES", [])
+    assert runs.flush() == 0
+    assert states.name_of(card) == ("releasing" if confirmed_hold else "live")
+    assert states.held(card) == confirmed_hold
+
+
+def test_hold_during_standing_request_read_keeps_the_original_request(shipped, monkeypatch):
+    held(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    old = rec["standing"]
+    saved = decisions.load(old)
+    finished(shipped, "t_2", 9)
+    shipped.merge(9, "Change 9")
+    release.discover("o/r", rec)
+    rec["changes"][1].update(state="held", merged_at=rec["changes"][0]["merged_at"])
+    rec["changes"].reverse()
+    release.save(rec)
+    real = core.run
+
+    def command(argv, **kwargs):
+        result = real(argv, **kwargs)
+        if argv[:2] == ["gh", "api"] and argv[-1].split("?")[0] == "repos/o/r/compare/production...c9":
+            states.problem("t_1", "differs", "Confirmed while reading what a new standing request would carry")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "run", command)
+        release.standing("o/r", rec)
+    assert states.held("t_1")
+    assert decisions.load(old) == saved
+    assert [req["id"] for req in opened()] == [old]
+    assert release.load("o/r")["standing"] == old
+
+    states.clear("t_1", "differs")
+    release.standing("o/r", rec)
+    assert decisions.load(old)["status"] == "stale"
+    [replacement] = opened()
+    assert replacement["release"]["sha"] == "c9"
+    assert release.load("o/r")["standing"] == replacement["id"]
+
+
+def test_release_replay_leaves_pending_archive_effects_to_the_state_kernel(shipped, monkeypatch):
+    released_nine(shipped, "by-itself")
+    rec = release.load("o/r")
+    card = rec["deploy"]["cards"][0]
+    state = states.stored(card)
+    pending = {"to": "gone", "args": {}, "n": state["count"] + 1, "effects": ["close_sessions"],
+               "done": [], "tries": 0, "error": None}
+    states.write_state(card, next=pending)
+    rec["deploy"]["state"] = "live"
+    rec["changes"][0].update(state="live", live_at=time.time())
+    core.save_json(release.path("o/r"), rec)
+    closed = []
+    monkeypatch.setitem(states.EFFECTS, "close_sessions", ("checked", lambda cid, *_: closed.append(cid)))
+
+    release.replay_saved_states()
+    assert closed == []
+    assert states.stored(card)["next"] == pending
+
+    assert states.finish(card)
+    release.replay_saved_states()
+    assert closed == [card] and states.name_of(card) == "gone"
+
+
+def test_hold_during_late_join_commit_lookup_preserves_deploy_membership(shipped, monkeypatch):
+    released_nine(shipped, "by-itself")
+    finished(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    rec["deploy"]["commits"] = ["c9"]
+    release.save(rec)
+    real = core.run
+
+    def command(argv, **kwargs):
+        result = real(argv, **kwargs)
+        if argv[:2] == ["gh", "api"] and argv[-1].split("?")[0] == "repos/o/r/commits/c7/pulls":
+            states.problem("t_1", "differs", "Confirmed while reading the late change's GitHub membership")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "run", command)
+        release.releases()
+    assert states.held("t_1")
+    assert changes()[7]["state"] == "merged"
+    assert deploy() == rec["deploy"]
+
+    states.clear("t_1", "differs")
+    release.releases()
+    assert changes()[7]["state"] == "deploying"
+    assert "t_1" in deploy()["cards"] and "c7" in deploy()["change_shas"]
+
+
+@pytest.mark.parametrize("during_compare", [False, True])
+def test_release_command_refuses_held_declined_change(shipped, monkeypatch, capsys, during_compare):
+    from muster import cli
+
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    release.releases()
+    rec = release.load("o/r")
+    old = decisions.load(rid)
+    real = core.run
+
+    def command(argv, **kwargs):
+        result = real(argv, **kwargs)
+        if argv[:2] == ["gh", "api"] and argv[-1].split("?")[0] == "repos/o/r/compare/production...c7":
+            states.problem("t_1", "differs", "Confirmed while reading the reopened request")
+        return result
+
+    with monkeypatch.context() as patch:
+        if during_compare:
+            patch.setattr(core, "run", command)
+        else:
+            states.problem("t_1", "differs", "Already confirmed before reopening")
+        assert cli.standalone(["release", "o/r"]) == 1
+    assert states.held("t_1")
+    assert "confirmed state mismatch" in capsys.readouterr().out
+    assert release.load("o/r") == rec
+    assert decisions.load(rid) == old
+    assert not opened()
+
+    states.clear("t_1", "differs")
+    assert cli.standalone(["release", "o/r"]) == 0
+    assert [req["id"] for req in opened()] == [release.load("o/r")["standing"]]
+
+
+def test_release_command_recovers_a_request_created_before_its_pointer(shipped, monkeypatch):
+    from muster import cli
+
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    release.releases()
+    assert changes()[7]["state"] == "unreleased"
+    question = release.question
+
+    def interrupted(*args, **kwargs):
+        question(*args, **kwargs)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(release, "question", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            cli.standalone(["release", "o/r"])
+    [req] = opened()
+    assert req["release"]["ask"] == "waiting"
+    assert not release.load("o/r")["standing"]
+    answer(req["id"], release.NOW)
+    release.releases()
+    release.releases()
+    assert decisions.load(req["id"])["status"] == "done"
+    assert deploy()["sha"] == "c7"
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
+    assert not opened()

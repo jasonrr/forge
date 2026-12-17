@@ -11,6 +11,7 @@ import pytest
 
 import muster.states as states
 from tests import test_state_walk
+from tests.test_conflicts import w  # noqa: F401
 from tests.test_crash_walk import Died, again, one
 from tests.test_orchestrator_build import yb  # noqa: F401 - fixtures the walks use, and the fixtures they use
 from tests.test_pipeline_branch import br  # noqa: F401

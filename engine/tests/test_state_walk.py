@@ -14,6 +14,7 @@ import argparse
 import json
 import shutil
 import time
+from pathlib import Path
 
 import pytest
 
@@ -24,6 +25,8 @@ import muster.pipeline as pipeline
 import muster.runs as runs
 import muster.sendback as sendback
 import muster.states as states
+from tests import test_conflicts as conflict_walk
+from tests.test_conflicts import w  # noqa: F401 - w is a fixture
 from tests.test_orchestrator_build import asked, builds, yb  # noqa: F401 - yb is a fixture
 from tests.test_orchestrator_hold import answers
 from tests.test_pipeline_branch import br, to_conclude  # noqa: F401 - br is a fixture
@@ -55,12 +58,11 @@ DIFFERS_TEST = {}  # (a, b) -> the name of that walk
 NOT_WALKED = {
     ("asking", "recorded"): "the answer Record it does not exist yet, issue #385",
     ("recorded", "gone"): "no run reaches recorded yet, issue #385",
-    ("working", "gone"): "a conflict run only: the state check skips kinds C and D, issue #387",
 }
 
 
 def walks(a, b):
-    """Record that the test walks the move a -> b and ends where the table says."""
+    """Register a walk with only fixture arguments so test_move_crash_walk can call it directly."""
     def mark(fn):
         WALKED.setdefault((a, b), fn.__name__)
         return fn
@@ -108,8 +110,7 @@ def says(cid, name, row_actor, facts):
     key, text, _ = progress.state(cid, time.time(), waits, False, got=got)
     assert isinstance(text, str) and text, (name, key)
     assert "no question open" not in text, (name, text)
-    if key.split(":", 1)[0] not in ("archived", "finished"):  # the two final keys of a chat message that ended
-        assert key.split(":", 1)[0] == name, (name, key, text)
+    assert key.split(":", 1)[0] == name, (name, key, text)
     if actor == "human" and name in ("asking", "launch-failed", "finished-skipped", "recommended"):
         assert "Your decision" in text, (name, text)
     if actor != "human":
@@ -154,6 +155,95 @@ def test_every_move_is_walked():
         [mark] = [m for m in globals()[DIFFERS_TEST[pair]].pytestmark if m.name == "xfail"]
         assert f"issue #{issue}" in mark.kwargs["reason"] and mark.kwargs["strict"] is True, pair
         assert mark.kwargs["raises"] is AssertionError, pair
+
+
+@walks("working", "gone")
+def test_conflict_working_to_gone(w):
+    conflict_walk.look()
+    [run] = conflict_walk.made()
+    assert state_of(run["card"]) == "working" and pipeline.load(run["card"])["step"] == "coder"
+    conflict_walk.resolve(run)
+    assert conflict_walk.reviewed(w, run)["step"] == "land"
+    assert state_of(run["card"]) == "working"
+    conflict_walk.flushed(w, run)
+    assert conflict_walk.tip(w) != w["head"] and conflict_walk.landed(w, run)
+    assert state_of(run["card"]) == "gone"
+    runs.flush()
+    assert conflict_walk.landed(w, run)
+
+
+@pytest.fixture(params=["C", "D"])
+def launch_auxiliary(request, monkeypatch):
+    """Start through conflict discovery or the deploy debugger's launch path."""
+    world = request.getfixturevalue("w" if request.param == "C" else "env")
+
+    def launch():
+        if request.param == "C":
+            conflict_walk.look()
+            [child] = conflict_walk.made()
+            return child
+        try:
+            return adhoc.launch_run(world["clone"]["path"], "fix/not-live-ccccccc", "Not live", None,
+                                    bug="The deploy failed.", deploy=RUN_DEPLOY)
+        except core.LaunchError:
+            [child] = [runs.load(path.parent.name) for path in runs.runs_dir().glob("*/run.json")]
+            return child
+
+    def begin(effect):
+        with monkeypatch.context() as m:
+            m.setattr(pipeline, "begin", effect)
+            child = launch()
+        assert states.facts(states.read(child["card"]))["kind"] == request.param
+        return {"card": child["card"]}
+    return begin, world["world"]
+
+
+def test_auxiliary_launch_recovery(launch_auxiliary, monkeypatch):
+    launch, _ = launch_auxiliary
+    p = launch(lambda *args: None)
+    assert state_of(p["card"]) == "launching"
+    with monkeypatch.context() as m:
+        m.setattr(pipeline, "begin", refuse)
+        assert adhoc.recover(p["card"]) == 1
+    assert state_of(p["card"]) == "launch-failed"
+    assert states.blocked(p["card"])["kind"] == "capability"
+    assert adhoc.recover(p["card"]) == 0
+    assert state_of(p["card"]) == "working"
+    assert run(p)["launched"] and states.blocked(p["card"]) is None
+
+
+@pytest.mark.parametrize("source", ["launching", "launch-failed", "working"])
+def test_stop_auxiliary_run(launch_auxiliary, source):
+    launch, world = launch_auxiliary
+    if source == "launch-failed":
+        world.prompt = "lost"  # retain a recorded session, as required for Stop of a failed launch
+    begin = (lambda *args: None) if source == "launching" else pipeline.begin
+    p = launch(begin)
+    world.prompt = None
+    stop_walk(p, source)
+    from muster import inbox
+
+    assert inbox.archive(argparse.Namespace(card=p["card"])) == 0
+    assert state_of(p["card"]) == "gone"
+
+
+@pytest.mark.parametrize("choice, target", [("Retry", "working"), ("Stop the pipeline", "stopped")])
+def test_answer_auxiliary_block(launch_auxiliary, choice, target):
+    launch, world = launch_auxiliary
+    p = launch(pipeline.begin)
+    card = p["card"]
+    assert state_of(card) == "working"
+    (Path(run(p)["worktree"]) / "BLOCKED.md").write_text("Need: help\n")
+    if states.facts(states.read(card))["kind"] == "C":
+        conflict_walk.flushed({"world": world}, run(p))
+    else:
+        settle({**p, "world": world})
+    assert state_of(card) == "asking"
+    rid = answer(p, choice)
+    advance(p)
+    assert state_of(card) == target
+    assert decisions.load(rid)["status"] == "done"
+    assert decisions.wait(card) is None and not state(p)["request"]
 
 
 # -- launch ------------------------------------------------------------------------------------------------------
@@ -234,6 +324,15 @@ def test_working_to_working(br, monkeypatch):
 
 @walks("asking", "asking")
 def test_asking_to_asking_reserves_one_restart(pipe, monkeypatch):
+    quiet_restart(pipe, monkeypatch)
+
+
+def test_auxiliary_restart_reserves_one_replacement(launch_auxiliary, monkeypatch):
+    launch, world = launch_auxiliary
+    quiet_restart({**launch(pipeline.begin), "world": world}, monkeypatch)
+
+
+def quiet_restart(pipe, monkeypatch):
     from muster import pipeline_quiet
     from tests.test_pipeline_loop import agents
 
@@ -247,15 +346,20 @@ def test_asking_to_asking_reserves_one_restart(pipe, monkeypatch):
     [req] = requests(pipe)
     decisions.answer_part(req["id"], 0, ("Restart", [1]), 1, lambda parts: decisions.compose(req, parts))
 
+    reserved = []
+
     def after_reservation(*args):
         assert state_of(pipe["card"]) == "asking"
         assert states.stored(pipe["card"])["next"] is None
         new = state(pipe)["sessions"][0]
         assert new["pane"] is None and new["brief"] == rec["brief"]
         assert new["settings"] != rec["settings"]
+        assert rec["pane"] not in pipe["world"].agents
+        reserved.append(new["settings"])
 
     monkeypatch.setattr(pipeline, "ensure_sessions", after_reservation)
     advance(pipe)
+    assert len(reserved) == 1
 
 
 @walks("working", "asking")
@@ -322,7 +426,7 @@ def test_deciding_merge_to_stopped(br, monkeypatch):
 
     with launcher.launch_lock(runs.run_dir(br["card"])):
         states.write_state(br["card"], name="deciding-merge")
-        pipeline.save(br["card"], {**state(br), "step": "build", "pr": PR})
+        pipeline.save(br["card"], {**state(br), "step": "deciding-merge", "pr": PR})
     draft_pr(br, monkeypatch)
     stop_walk(br, "deciding-merge")
 
@@ -396,7 +500,7 @@ def test_working_to_deciding_merge(yb):
     assert state_of(yb["card"]) == "working"
     yb["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None, None))
     settle(yb)
-    assert state_of(yb["card"]) == "deciding-merge" and state(yb)["step"] == "build"
+    assert state_of(yb["card"]) == "deciding-merge" and state(yb)["step"] == "deciding-merge"
 
 
 @walks("deciding-merge", "finished")
@@ -414,7 +518,7 @@ def test_asking_to_dismissed(bug):
     assert state_of(bug["card"]) == "asking"
     answer(bug, "Leave it")
     advance(bug)
-    assert state_of(bug["card"]) == "dismissed" and state(bug)["step"] == "left"
+    assert state_of(bug["card"]) == "dismissed" and state(bug)["step"] is None
     assert states.blocked(bug["card"]) is None
 
 
@@ -1205,14 +1309,14 @@ def test_releasing_to_live(rship, tmp_path):
 def test_releasing_to_not_live(rship, tmp_path):
     releasing_run(rship, tmp_path)
     assert state_of(rship["card"]) == "releasing"
-    rship["gh"].runs["c1"] = [deploy_run("failure")]
+    rship["gh"].runs["c1"] = [{**deploy_run("failure"), "databaseId": 55}]
     release.deploys()
     assert state_of(rship["card"]) == "not-live"
 
 
 def not_live_run(p, tmp_path, monkeypatch):
     releasing_run(p, tmp_path)
-    p["gh"].runs["c1"] = [deploy_run("failure")]
+    p["gh"].runs["c1"] = [{**deploy_run("failure"), "databaseId": 55}]
     release.deploys()
     assert state_of(p["card"]) == "not-live"
 
@@ -1434,11 +1538,26 @@ def test_not_released_to_gone(rship, tmp_path, monkeypatch):
 
 
 @walks("not-live", "gone")
-def test_not_live_to_gone(not_live, monkeypatch):
+def test_not_live_to_gone_after_fallback_leave_it(not_live, monkeypatch):
     gh, sweep = cleaner(not_live, monkeypatch, "merged")
-    assert kept(sweep) == {"not-live"}  # its release is not settled: no Leave it answer yet
-    release.ended(RUN_DEPLOY, "left")  # the answer Leave it: the code's Dismiss it (issue #385)
-    assert sweep() == "gone"  # the worktree went in the quiet time above; settle retires the run now
+    with monkeypatch.context() as m:
+        m.setattr(adhoc, "launch_run", lambda *args, **kwargs: refuse(None, None))
+        release.rollbacks()
+    rec = release.load("o/r")
+    rid = rec["deploy"].pop("request")
+    release.save(rec)  # a crash after writing the question, before saving its id
+    assert kept(sweep) == {"not-live"}
+    request = decisions.load(rid)
+    label = request["choices"][0][-1]
+    assert label == release.LEAVE
+    _, accepted = decisions.transition(rid, ("open",), "answered", answer={request["questions"][0]["text"]: label})
+    assert accepted
+    release.rollbacks()
+    release.rollbacks()
+    assert decisions.load(rid)["outcome"] == "Left as it is"
+    assert release.load("o/r")["deploy"]["state"] == "left"
+    assert state_of(not_live["card"]) == "not-live"
+    assert sweep() == "gone"
     assert runs.load(not_live["card"])["retired"]["archived"] is True
 
 
@@ -1502,11 +1621,94 @@ def test_a_finished_skipped_run_merged_by_a_tap_gets_its_release_when_it_was_not
     assert kept(sweep) == {"merged"}  # its Release question is open: the release is not settled
 
 
-def test_not_live_to_gone_after_leave_it(not_live, monkeypatch):
+def test_not_live_to_gone_after_debugger_leave_it(not_live, monkeypatch):
+    from muster import publish
+
+    monkeypatch.setattr(publish, "can_push", lambda repo: True)
+    release.rollbacks()
+    card = release.load("o/r")["deploy"]["bug"]
+    p = {**not_live, "card": card}
+    assert state_of(card) == "working"
+    root_asked(p)
+    assert state_of(card) == "asking"
+    rid = answer(p, "Leave it")
+    advance(p)
+    advance(p)
+    assert decisions.load(rid)["status"] == "done"
+    assert decisions.load(rid)["outcome"] == "Left as it is"
+    assert state_of(card) == "dismissed" and state(p)["step"] is None
+    assert release.load("o/r")["deploy"]["state"] == "left"
     gh, sweep = cleaner(not_live, monkeypatch, "merged")
-    release.ended(RUN_DEPLOY, "left")  # the answer Leave it: the code's Dismiss it (issue #385)
-    assert state_of(not_live["card"]) == "not-live"  # Leave it alone moves nothing
+    assert state_of(not_live["card"]) == "not-live"
     quiet_then_gone(not_live, sweep)
+    release.releases()  # discover the ended debugger has no pull request to release
+    assert not release.awaited(card, run(p)["repo"])
+    gh, sweep = cleaner(p, monkeypatch, None)
+    assert kept(sweep) == {"dismissed"}
+    r = run(p)
+    core.run(herdr.remove_argv(r["workspace"], r["worktree"], False))
+    assert sweep() == "gone" and runs.load(card)["retired"]["archived"]
+
+
+@pytest.mark.parametrize("skip", [False, True])
+def test_fixed_deploy_debugger_can_build(env, monkeypatch, skip):
+    from muster import publish
+    from tests.test_orchestrator_build import GREEN
+    from tests.test_pipeline_design import reviewed
+
+    mode = "ask" if skip else "yolo"
+    env["card"] = adhoc.launch_run(env["clone"]["path"], "fix/not-live-ccccccc", "Not live", None,
+                                  bug="The deploy failed.", deploy={**RUN_DEPLOY, "sha": "c" * 40}, mode=mode)["card"]
+    card = env["card"]
+    root_asked(env)
+    answer(env, "Fix it")
+    advance(env)
+    assert state_of(card) == "working" and state(env)["step"] == "plan"
+    (Path(run(env)["worktree"]) / "docs" / "plans" / state(env)["bug"]).write_text(PLAN)
+    settle(env)
+    reviewed(env, (), ())
+    assert state(env)["step"] == "coder"
+    monkeypatch.setattr(pipeline, "committed", lambda run_, path: (Path(run_["worktree"]) / path).read_text())
+    monkeypatch.setattr(pipeline, "review_lenses", lambda run: "## Lenses\n- correctness: attack\n- invariants: rules")
+    if skip:
+        env["fail"] = "E assert 1 == 2"
+        for _ in range(4):
+            settle(env)
+        assert state_of(card) == "asking"
+        answer(env, "Skip")
+        advance(env)
+        env["fail"] = None
+        to_review_skipped(env)
+        advance(env)
+        assert state_of(card) == "finished-skipped"
+        return
+
+    def verified(run):
+        return {"url": PR, "state": "OPEN", "headRefOid": "h1"}, None, None
+
+    monkeypatch.setattr(publish, "ready", lambda run: None)
+    monkeypatch.setattr(adhoc, "verified", verified)
+    monkeypatch.setattr(pipeline, "reviewed_only", lambda *args: True)
+    github = {"state": "OPEN", "mergeStateStatus": "CLEAN", "statusCheckRollup": GREEN}
+    monkeypatch.setattr(decisions, "view", lambda *args, **kwargs: github)
+    to_conclude(env)
+    settle(env)
+    assert state_of(card) == "deciding-merge"
+    advance(env)
+    answers(env, 1, choice="merge", reason="small and tested")
+    monkeypatch.setattr(release, "merge_rule", lambda *args, **kwargs: ("merge", None))
+    executed = []
+
+    def execute(rid, boot=""):
+        executed.append((states.stored(card)["next"]["to"], states.facts(states.read(card))))
+        github["state"] = "MERGED"
+        decisions.transition(rid, ("answered",), "done", **decisions.ended_as("merged", "Merged"))
+
+    monkeypatch.setattr(decisions, "execute", execute)
+    advance(env)
+    [(target, facts)] = executed
+    assert target == "merging" and states.fits(target, facts), (target, facts)
+    assert state_of(card) == "merged"
 
 
 # -- each limit, read at its age ------------------------------------------------------------------------------------

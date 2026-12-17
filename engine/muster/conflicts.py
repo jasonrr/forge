@@ -175,6 +175,18 @@ def over(run, state):
 def land(run, state):
     """The reviewed tree becomes one merge commit on the pull request. Safe to repeat: its id is saved before the push,
     and git calls a push of what is already there up to date."""
+    parent = run["lands"]["card"]
+    try:
+        with decisions.run_lock(parent):
+            if states.held(parent) or not land_parent(run, state):
+                return
+    except core.LaunchError as error:
+        runs.log(f"{run['card']} conflicts: parent is busy: {error}")
+        return
+    end(run, state, landed=True)
+
+
+def land_parent(run, state):
     lands, finished = run["lands"], runs.load(run["lands"]["card"])
     if (why := unrest(finished, lands["head"], *filter(None, [state.get("merge")]))) is not None:
         if not why or not state["idle_since"]:
@@ -195,6 +207,8 @@ def land(run, state):
                     [*git, *publish.author(run), "commit-tree", f"{reviewed}^{{tree}}", "-p", lands["head"], "-p",
                      lands["base"], "-m", f"Merge {run['base']} into {lands['branch']}"], env=publish.repo_only_env()).strip()
                 pipeline.save(run["card"], state)
+            if states.held(lands["card"]):
+                return
             core.run([*git, *publish.HELPER, "push", f"--force-with-lease={ref}:{lands['head']}", "origin",
                       f"{state['merge']}:{ref}"], env={**publish.bot_env(), "LC_ALL": "C"})
         except core.CommandError as error:
@@ -209,7 +223,7 @@ def land(run, state):
     except core.LaunchError as error:  # the finished run's lock is busy: the next flush lands again, an up-to-date push
         runs.log(f"{run['card']} conflicts: no review due yet: {error}")
         return
-    end(run, state, landed=True)
+    return True
 
 
 def end(run, state, landed=False):
@@ -217,7 +231,7 @@ def end(run, state, landed=False):
     run. cleanup removes what remove could not."""
     asks = [[r["id"], list(decisions.PENDING), "stale", {"outcome": GONE}]
             for r in decisions.for_run_card(run["card"], "question") if r["status"] in decisions.PENDING]
-    pipeline.answered(run, state, "gone", {"end": asks, "status": "archived", "patch": {"step": "finished"}},
+    pipeline.answered(run, state, "gone", {"end": asks, "status": "archived", "patch": {"step": None}},
                       ["close_sessions", "end_request", "set_blocked"])
     remove(run, None if landed else state)
 

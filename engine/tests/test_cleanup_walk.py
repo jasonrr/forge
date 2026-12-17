@@ -33,7 +33,7 @@ CASES = [*WALK, *FACT_CASES]
 
 def at_build(card):
     """A pipeline whose step is build, so states.standing reads merging as active."""
-    steps.save(card, {"step": "build", "pr": "u", "tasks": []})
+    steps.save(card, {"step": "deciding-merge", "pr": "u", "tasks": []})
 
 
 def put(world, case):

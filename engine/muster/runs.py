@@ -50,21 +50,64 @@ def ended(run_card, standing):
     """Whether the run's work ended, from states.standing: it reads ended, or blocked with its pipeline stopped or
     finished with skipped work (states.py: stopped, finished-skipped)."""
     if standing == "blocked":
+        from . import decisions
+
         try:
-            return step(load(run_card)) in ("stopped", "finished")
+            run = carry_steps(run_card, preview_if_busy=True)
+            state = run.get("state")
+            name = state.get("name") if isinstance(state, dict) else None
+            steps = run.get("pipeline_state")
+            if name in ("stopped", "finished-skipped"):
+                return True
+            if not isinstance(steps, dict):
+                return False
+            step = steps.get("step")
+            return step == "stopped" or step is None and (name == "finished" or bool(decisions.skipped_pipeline(run_card)))
         except (OSError, ValueError):
             return False
     return standing == "ended"
 
 
-def step(run):
-    """The step of a run's steps record; None when it has none, or one that is no record."""
-    state = run.get("pipeline_state")
-    return state.get("step") if isinstance(state, dict) else None
-
-
 def load(card):
     return json.loads((run_dir(card) / "run.json").read_text())
+
+
+OLD_STEPS = {"build": "deciding-merge", "finished": None, "left": None}
+
+
+def _step_records(run):
+    """The saved pipeline record and the step patch of any pending move."""
+    state = run.get("state")
+    pending = state.get("next") if isinstance(state, dict) else None
+    patch = ((pending or {}).get("args") or {}).get("patch")
+    return [record for record in (run.get("pipeline_state"), patch) if isinstance(record, dict)]
+
+
+def _rename_steps(run):
+    changed = False
+    for record in _step_records(run):
+        step = record.get("step")
+        if isinstance(step, str) and step in OLD_STEPS:
+            record["step"] = OLD_STEPS[step]
+            changed = True
+    return changed
+
+
+def carry_steps(card, *, preview_if_busy=False):
+    """Carry old step names together, before a reader uses either step or replays a move."""
+    run = load(card)
+    if not _rename_steps(run):
+        return run
+    try:
+        with launcher.launch_lock(run_dir(card)):
+            current = load(card)
+            if _rename_steps(current):
+                core.save_json(run_dir(card) / "run.json", current)
+            return current
+    except launcher.LaunchFailure:
+        if not preview_if_busy:
+            raise
+        return run
 
 
 OWNED = ("pipeline_state", "state", "problems", "tries")  # pipeline.save writes the first, muster.states the others
@@ -338,6 +381,8 @@ def flush(args=None):
                 if stopping.pending(card):
                     stopping.advance(card)
                     continue
+                if states.held(card):
+                    continue
                 if states.name_of(card) is None:  # no stored state: a run from before stored states, or one nobody could name
                     if states.standing(card) == "gone":  # archived with no stored state: its queued events are dropped
                         drain(card)
@@ -393,8 +438,14 @@ def flush(args=None):
                 log(f"{card} flush: {error}")
         except Exception as error:  # noqa: BLE001 - one run never stops another or housekeeping
             log(f"{card} flush: {error}")
+    from . import release  # lazy: release imports runs
+
     try:
-        states.sweep()
+        with release.held():
+            release.replay_saved_states()
+            states.sweep()
+    except release.Busy:
+        pass  # a release tick may still be applying its saved state effects
     except Exception as error:  # noqa: BLE001 - the state check never stops a flush
         log(f"state check: {error}")
     try:
@@ -403,8 +454,6 @@ def flush(args=None):
         track.sweep()
     except Exception as error:  # noqa: BLE001 - the Full access sweep never stops a flush
         log(f"track sweep: {error}")
-    from . import release  # lazy: release imports runs
-
     release.tick()  # never raises; in a repo with no rule set it reads local files only
     from . import inbox  # lazy: only this needs it
 

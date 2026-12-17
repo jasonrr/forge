@@ -23,6 +23,7 @@ PERMISSION_DEADLINE, a subagent's prompt is not held (events.hook), and a prompt
 session's requests.
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -31,7 +32,7 @@ import signal
 import time
 from pathlib import Path
 
-from . import claude, core, decisions, stopping
+from . import claude, core, decisions, launcher, states, stopping
 
 POLL = 1  # s between looks at the request
 ALIVE_EVERY = 5  # s between `alive` writes
@@ -312,7 +313,15 @@ def deliver(req, tool_input):
     else:
         outcome = "Allowed once · sent to the builder. Muster can't confirm the command ran."
     card = req["run_card"]
-    with stopping.locked(card):
+    with contextlib.ExitStack() as stack:
+        if (req.get("run") or {}).get("kind") != "full-access" and states.stored(card) is not None:
+            try:
+                stack.enter_context(decisions.run_lock(card))
+            except launcher.LaunchFailure:
+                return "deferred"
+            if states.held(card):
+                return "deferred"
+        stack.enter_context(stopping.locked(card))
         if stopping.cancelled(card):
             decisions.transition(req["id"], ("answered",), "stale", outcome="Not sent: Stop requested")
             return

@@ -2381,11 +2381,11 @@ def merge_seen(run_card="t_1"):
     return progress.state(run_card, BASE, [], False)
 
 
-def test_a_merged_done_run_reads_finished(world):
+def test_a_merged_done_run_reads_merged(world):
     resolvable(world)
     assert cleanup.resolve(False) is False
     key, text, final = merge_seen()
-    assert key == "finished" and final is True and "merged" in text  # the words after "merged" follow the activation
+    assert key == "merged" and final is True and "merged" in text  # the words after "merged" follow the activation
     assert progress.resolved_at("t_1") == BASE
 
 
@@ -2673,3 +2673,56 @@ def test_herdr_quiet_refuses_unavailable_cwd_evidence(world, monkeypatch):
     monkeypatch.setattr(orca, "cwd_pids", fail)
     with pytest.raises(cleanup.NotReady, match="cannot inspect"):
         herdr.quiet(world.workspace, world.path)
+
+def test_cleanup_keeps_requests_when_the_run_is_held(world):
+    resolvable(world)
+    rid = decisions.create("build", "t_1")["id"]
+    states.problem("t_1", "differs", "Confirmed mismatch")
+    assert cleanup.resolve(False) is False
+    assert progress.resolved_at("t_1") is None
+    assert decisions.load(rid)["status"] == "open"
+
+
+def test_cleanup_keeps_vanished_run_when_it_is_held(world):
+    card = vanished(world)
+    states.problem(card, "differs", "Confirmed mismatch")
+    assert cleanup.settle(False) is False
+    assert not runs.load(card).get("retired")
+
+
+def test_cleanup_answer_rechecks_hold_under_the_archive_lock(world, monkeypatch):
+    launched(world, "finished")
+    unfinished(world)
+    window(world)
+    [req] = cleanup_requests()
+    lock = cleanup.run_card_lock
+
+    @contextlib.contextmanager
+    def confirmed(card):
+        states.problem(card, "differs", "Confirmed just before taking the archive lock")
+        with lock(card):
+            yield
+
+    monkeypatch.setattr(cleanup, "run_card_lock", confirmed)
+    assert tap(req["id"], "Back up and remove")["status"] == "answered"
+    assert states.name_of("t_1") == "finished"
+
+
+def test_cleanup_hold_confirmed_by_check_preserves_warning(world):
+    launched(world, "finished")
+    signature = "old-warning"
+    rid = cleanup.request_id(signature)
+    decisions.create("cleanup", "t_1", rid)
+    old = {"workspace": {"fingerprint": "previous", "since": 1, "seen": 1}}
+    warned = {"workspace": {"sig": signature, "request": rid}}
+    new = {}
+
+    def check(_):
+        states.problem("t_1", "differs", "Confirmed while reading the workspace")
+        return "changed", None, None
+
+    target = {"name": "workspace", "key": "workspace", "check": check, "run_card": "t_1"}
+    assert not cleanup.step(target, (old, new, warned), False)
+    assert decisions.load(rid)["status"] == "open"
+    assert warned["workspace"]["request"] == rid
+    assert new == old

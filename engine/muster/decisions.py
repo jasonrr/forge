@@ -306,9 +306,9 @@ def skipped_pipeline(run_card):
         if not runs.load(run_card).get("pipeline"):
             return None
         state = pipeline.load(run_card)
+        return (pipeline.skipped(state) or None) if state.get("step") is None else None
     except (OSError, ValueError, KeyError):
         return None
-    return (pipeline.skipped(state) or None) if state.get("step") == "finished" else None
 
 
 def last_step_only(run_card):
@@ -1278,12 +1278,12 @@ def settled(req, froms, end, fields, to, when, args=None, names=(), wait=SETTLE_
 
 
 def piped(card):
-    """True while the run's pipeline is at its build step: pipeline.build_finish makes the run's move out of merging, so a
+    """True while the run's pipeline is at its deciding-merge step: pipeline.build_finish makes the run's move out of merging, so a
     merge's request ends with no move of its own."""
     from . import pipeline  # pipeline imports decisions
 
     try:
-        return pipeline.exists(card) and pipeline.load(card).get("step") == "build"
+        return pipeline.exists(card) and pipeline.load(card).get("step") == "deciding-merge"
     except (OSError, ValueError, KeyError):
         return False
 
@@ -1341,7 +1341,9 @@ def recover(req):
     if req["kind"] == "stop":
         return
     try:
-        _recover(req)
+        with run_lock(req["run_card"]):
+            if not states.held(req["run_card"]):
+                _recover(req)
     except launcher.LaunchFailure as caught:  # the run's lock stayed busy: the next pass recovers it
         core.log("decisions", f"recover {req['id']}: {caught}")
     except Exception as caught:  # noqa: BLE001
@@ -1385,7 +1387,7 @@ def _execute(rid, boot):
     req = load(rid)
     from . import stopping
 
-    if req["status"] != "answered" or req["kind"] == "stop":
+    if req["status"] != "answered" or req["kind"] == "stop" or states.held(req["run_card"]):
         return
     answer = req.get("answer") or {}
     action, text = answer.get("action"), answer.get("text")
@@ -1491,13 +1493,13 @@ def not_merged(req, why):
 
 def handing(req):
     """True when a merge that did not happen goes back to the human as a fresh card: its run stands stored at merging
-    and the pipeline's build step does not own the move."""
+    and the pipeline's deciding-merge step does not own the move."""
     return (req.get("intent") or {}).get("action") == "merge" and merging(req["run_card"]) == ("merging",) and (
         states.stored(req["run_card"]) or {}).get("name") == "merging"
 
 
 def merging(card):
-    """The stored states a merge's end moves from: none while the pipeline's build step owns its moves (piped)."""
+    """The stored states a merge's end moves from: none while the pipeline's deciding-merge step owns its moves (piped)."""
     return () if piped(card) else ("merging",)
 
 
@@ -1510,6 +1512,8 @@ def _merge(req, boot):
             stack.enter_context(run_lock(card, TAP_WAIT))
         except launcher.LaunchFailure:
             stopping.check(card)
+            if states.held(card):
+                return
             if fail(req["id"], BUSY_TAP)[1]:
                 fresh(req)
             return
@@ -1520,6 +1524,8 @@ def _merge_locked(req, boot):
     from . import stopping
 
     stopping.check(req["run_card"])
+    if states.held(req["run_card"]):
+        return
     rid, head = req["id"], req["head"]
     if not tapped(req, "executing", {"executing_boot": boot, "intent": {"action": "merge", "head": head}}, "merging",
                   () if piped(req["run_card"]) else ("recommended",)):
@@ -2046,7 +2052,8 @@ def settle_delivery(req):
 def reconcile(req):
     """Read archived uncertain feedback without making another dispatch."""
     return (req.get("kind") == "feedback" and req.get("status") == "failed"
-            and (req.get("delivery") or {}).get("phase") == "uncertain" and settle_delivery(req))
+            and (req.get("delivery") or {}).get("phase") == "uncertain"
+            and not states.held(req["run_card"]) and settle_delivery(req))
 
 
 def delivered(req, froms):

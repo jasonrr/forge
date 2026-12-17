@@ -100,6 +100,14 @@ test("status: Home preserves every question on the run's optional ask", () => {
   const ask = JSON.parse(fixture("status", "nowait-ask.json"));
   status.runs.at(-1).ask = ask;
   assert.deepEqual(runs(status, "files").runs.at(-1).ask, ask);
+
+});
+
+test("status: Home normalizes resolved merges from older engines and preserves a ready pull request", () => {
+  for (const { name, status, state, runState } of JSON.parse(fixture("status", "merge-cases.json"))) {
+    const parsed = runs({ api: 3, runs: [{ card: "t_merge", branch: "feat/x", ...status }] }, "files").runs[0];
+    assert.deepEqual([parsed.state, parsed.runState, parsed.text], [state, runState, status.text], name);
+  }
 });
 
 test("deviations: the pipeline's bullets have the shape the build and review skills write", () => {

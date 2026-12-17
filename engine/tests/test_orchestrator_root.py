@@ -52,7 +52,7 @@ def test_leave_it_ends_the_run_and_closes_the_orchestrator(yolo):
     answers(yolo, 1, choice="Leave it")
     pane = orch(yolo)["pane"]
     advance(yolo)
-    assert state(yolo)["step"] == "left"
+    assert state(yolo)["step"] is None
     assert pane in closed(yolo)
 
 

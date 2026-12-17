@@ -655,13 +655,20 @@ def answered(rid):
     from . import inbox  # lazy: only this needs it
 
     req = decisions.load(rid)
-    if req.get("kind") != "cleanup" or req.get("status") != "answered":
+    if req.get("kind") != "cleanup" or req.get("status") != "answered" or states.held(req["run_card"]):
         return req
     if (req.get("answer") or {}).get("action") != "remove":
         return decisions.transition(rid, ("answered",), "done", outcome=KEPT)[0]
-    if states.holds_worktree(req["run_card"]):
-        return decisions.transition(rid, ("answered",), "stale", outcome=LIVE)[0]
-    why = inbox.end_run(req["run_card"])
+    card = req["run_card"]
+    try:
+        with run_card_lock(card):
+            if states.held(card):
+                return req
+            if states.holds_worktree(card):
+                return decisions.transition(rid, ("answered",), "stale", outcome=LIVE)[0]
+            why = inbox.end_run(card)
+    except launcher.LaunchFailure:
+        why = f"{card}: a launch, a recover or a flush holds the run; try again"
     if why:
         return decisions.transition(rid, ("answered",), "answered",  # another caller may have ended it meanwhile
                                     outcome=f"Not removed yet: {why}. The next cleanup pass tries again.")[0]
@@ -708,82 +715,94 @@ def step(target, state, dry):
     """One target, one run. Records its fingerprint only while every check passes. True on a failed command."""
     name, key, check = target["name"], target["key"], target["check"]
     old, new, warned = state
-    now = clock()
-    alive = states.holds_worktree(target.get("run_card"))
-    held = warned.get(key, {})
-    if alive and held and not held.get("overdue") and not kept(held) and not dry:
-        forget(name, key, warned)  # before the check: a busy pane ends that early
-    try:
-        fingerprint, warning, gate = check(now)
-    except NotReady as why:
-        (logged if key in old else say)(f"{name}: kept, {why}" + ("; quiet clock dropped" if key in old else ""))
-        return False
-    except FAILURES as error:
-        (logged if key in old else say)(f"{name}: kept, check failed: {error}"
-                                        + ("; quiet clock dropped" if key in old else ""))
-        trace(error)
-        return True
-    held = warned.get(key, {})
-    stays = bool(held and warning) and kept(held)  # answered Keep it: no new request while a warning applies
-    if held and not stays and (warning[1] != held["sig"] if warning else not (gate and held.get("overdue"))) and not dry:
-        forget(name, key, warned)  # an "overdue" entry of an older muster stays while its gate still keeps the worktree
-    was = old.get(key) if isinstance(old.get(key), dict) else {}
-    since, last = was.get("since"), was.get("seen")
-    watched = (was.get("fingerprint") == fingerprint
-               and all(isinstance(t, (int, float)) for t in (since, last))
-               and since <= last <= now <= last + MAX_GAP)
-    evidence = getattr(fingerprint, "evidence", None)
-    if not watched:
-        new[key] = {"fingerprint": fingerprint, "since": now, "seen": now, "evidence": evidence}
-        if not was:
-            say(f"{name}: kept, quiet clock starts now")
-        elif was.get("fingerprint") != fingerprint and evidence:
-            logged(f"{name}: kept, quiet clock restarts: {moved(was.get('evidence'), evidence)}")
-        else:
-            logged(f"{name}: kept, quiet clock restarts: last seen {since=} {last=}, now {now}")
-        return False
-    new[key] = {"fingerprint": fingerprint, "since": since, "seen": now, "evidence": evidence}
-    if now - since < IDLE:
-        say(f"{name}: kept, quiet {int(now - since) // 60} of {IDLE // 60} min")
-        return False
-    if warning:
-        reason, signature, preservable = warning
-        if stays:
+    run_card = target.get("run_card")
+    with contextlib.ExitStack() as stack:
+        if run_card:
+            try:
+                stack.enter_context(run_card_lock(run_card))
+            except launcher.LaunchFailure:
+                if key in old:
+                    new[key] = old[key]
+                say(f"{name}: kept, a launch or recover holds the run")
+                return False
+        if states.held(run_card):
+            if key in old:
+                new[key] = old[key]
             return False
-        if alive:  # it keeps the worktree and asks no one
-            say(f"{name}: kept, {reason}; its run is live")
-            return False
-        if sent(warned, key, signature):
-            return given(warned, key, dry, lambda: ask(target["link"], reason, signature, target.get("run_card"),
-                                                       preservable))
-        if dry:
-            say(f"{name}: would warn the human: {reason}")
-            return False
+        now = clock()
+        alive = states.holds_worktree(target.get("run_card"))
+        held = warned.get(key, {})
         try:
-            begin(warned, key, {"sig": signature})
-            rid = ask(target["link"], reason, signature, target.get("run_card"), preservable)
+            try:
+                fingerprint, warning, gate = check(now)
+            finally:
+                if not states.held(run_card) and alive and held and not held.get("overdue") and not kept(held) and not dry:
+                    forget(name, key, warned)  # a busy pane ends that warning even when its check fails
+        except NotReady as why:
+            (logged if key in old else say)(f"{name}: kept, {why}" + ("; quiet clock dropped" if key in old else ""))
+            return False
         except FAILURES as error:
-            say(f"{name}: kept, {reason}; warning failed: {error}")
+            (logged if key in old else say)(f"{name}: kept, check failed: {error}"
+                                            + ("; quiet clock dropped" if key in old else ""))
             trace(error)
             return True
-        warned[key] = {"sig": signature, "request": rid}
-        say(f"{name}: kept, {reason}; human asked in request {rid}")
-        return False
-    run_card = target.get("run_card")
-    if gate:
-        say(f"{name}: kept, {gate}")
-        return False
-    try:
-        with run_card_lock(run_card) if run_card else contextlib.nullcontext():
-            # Read again under the lock: a merged pull request alone never removes the workspace of a run that still
-            # holds it (#558; states.holds_worktree is the one rule).
-            if states.holds_worktree(run_card):
-                say(f"{name}: kept, its run is live")
+        if states.held(run_card):
+            if key in old:
+                new[key] = old[key]
+            return False
+        held = warned.get(key, {})
+        stays = bool(held and warning) and kept(held)  # answered Keep it: no new request while a warning applies
+        if held and not stays and (warning[1] != held["sig"] if warning else not (gate and held.get("overdue"))) and not dry:
+            forget(name, key, warned)  # an "overdue" entry of an older muster stays while its gate still keeps the worktree
+        was = old.get(key) if isinstance(old.get(key), dict) else {}
+        since, last = was.get("since"), was.get("seen")
+        watched = (was.get("fingerprint") == fingerprint
+                   and all(isinstance(t, (int, float)) for t in (since, last))
+                   and since <= last <= now <= last + MAX_GAP)
+        evidence = getattr(fingerprint, "evidence", None)
+        if not watched:
+            new[key] = {"fingerprint": fingerprint, "since": now, "seen": now, "evidence": evidence}
+            if not was:
+                say(f"{name}: kept, quiet clock starts now")
+            elif was.get("fingerprint") != fingerprint and evidence:
+                logged(f"{name}: kept, quiet clock restarts: {moved(was.get('evidence'), evidence)}")
+            else:
+                logged(f"{name}: kept, quiet clock restarts: last seen {since=} {last=}, now {now}")
+            return False
+        new[key] = {"fingerprint": fingerprint, "since": since, "seen": now, "evidence": evidence}
+        if now - since < IDLE:
+            say(f"{name}: kept, quiet {int(now - since) // 60} of {IDLE // 60} min")
+            return False
+        if warning:
+            reason, signature, preservable = warning
+            if stays:
                 return False
-            return remove(target, fingerprint, (now, since), new, dry)
-    except launcher.LaunchFailure:
-        say(f"{name}: kept, a launch or recover holds the run")
-        return False
+            if alive:  # it keeps the worktree and asks no one
+                say(f"{name}: kept, {reason}; its run is live")
+                return False
+            if sent(warned, key, signature):
+                return given(warned, key, dry, lambda: ask(target["link"], reason, signature, target.get("run_card"),
+                                                           preservable))
+            if dry:
+                say(f"{name}: would warn the human: {reason}")
+                return False
+            try:
+                begin(warned, key, {"sig": signature})
+                rid = ask(target["link"], reason, signature, target.get("run_card"), preservable)
+            except FAILURES as error:
+                say(f"{name}: kept, {reason}; warning failed: {error}")
+                trace(error)
+                return True
+            warned[key] = {"sig": signature, "request": rid}
+            say(f"{name}: kept, {reason}; human asked in request {rid}")
+            return False
+        if gate:
+            say(f"{name}: kept, {gate}")
+            return False
+        if states.held(run_card) or states.holds_worktree(run_card):
+            say(f"{name}: kept, its run is live")
+            return False
+        return remove(target, fingerprint, (now, since), new, dry)
 
 
 def end_warning(held, why):
@@ -823,6 +842,10 @@ def forget_gone(warned, found):
     visited, failed = {target["key"] for target in found}, False
     for key in [k for k in warned if k not in visited and gone(k)]:
         try:
+            with contextlib.suppress(FileNotFoundError):
+                req = decisions.load(request_id(warned[key]["sig"]))
+                if states.held(req["run_card"]):
+                    continue
             end_warning(warned[key], GONE)
         except FAILURES as error:
             say(f"{key}: worktree gone; ending its request failed, the next pass tries again: {error}")
@@ -980,7 +1003,7 @@ def settle(dry):
     recorded = {f.parent.name for f in runs.runs_dir().glob("*/run.json") if not ours_file(f)}  # track.end retires a Full access run
     for run_card in sorted(recorded):
         try:
-            if retirement_complete(run_card) or stopping.cancelled(run_card):
+            if retirement_complete(run_card) or stopping.cancelled(run_card) or states.held(run_card):
                 continue
             standing = states.standing(run_card)
             if standing == "gone" and not dry:
@@ -999,6 +1022,8 @@ def settle(dry):
                 say(f"{run_card}: would retire the run: worktree {link['worktree']} already gone")
                 continue
             with run_card_lock(run_card):
+                if states.held(run_card):
+                    continue
                 vanished(run_card, link)
                 retired(run_card, "worktree gone")
             say(f"{run_card}: retired the run: worktree {link['worktree']} already gone")
@@ -1025,7 +1050,7 @@ def resolve(dry):
     recorded = {f.parent.name for f in runs.runs_dir().glob("*/run.json") if not ours_file(f)}  # as settle(): track.end ends a Full access run
     for run_card in sorted(recorded):
         try:
-            if progress.resolved_at(run_card) or retirement_complete(run_card):
+            if progress.resolved_at(run_card) or retirement_complete(run_card) or states.held(run_card):
                 continue  # recorded already, or retired: nothing left to resolve
             if states.standing(run_card) != "ended":
                 # Active, blocked, gone, or no Sandboxed run with a stored state. A revising run stands ended: its
@@ -1052,24 +1077,29 @@ def resolve(dry):
             if dry:
                 say(f"{run_card}: would resolve: PR #{newest['number']} merged; would record it (no topic)")
                 continue
-            try:  # before its requests end: a merge outside the Merge button gets the same handoff, read from them
-                kind = decisions.handoff(run_card, link["repo"], newest["number"], newest["head"]["sha"])
-            except Exception as error:  # noqa: BLE001 - unresolved, retried next pass
-                say(f"{run_card}: not resolved yet, activation handoff failed: {error}")
-                trace(error)
-                failed = True
-                continue
-            for req in decisions.for_run_card(run_card):
-                if req["kind"] in ("build", "feedback", "design") and req["status"] == "open":
-                    decisions.transition(req["id"], ("open",), "stale",
-                                         outcome=f"The work is resolved: PR #{newest['number']} merged")
-            states.end_due(run_card)
-            if release.owns(run_card) or release.awaited(run_card, link["repo"]):
-                say(f"{run_card}: PR #{newest['number']} merged; recorded once its release is settled")
-                continue
-            progress.mark_resolved(run_card, clock())
-            say(f"{run_card}: work resolved, PR #{newest['number']} merged; activation {kind}; no topic to close, "
-                f"its worktree is cleaned up separately")
+            with decisions.run_lock(run_card):
+                if states.held(run_card):
+                    continue
+                try:  # before its requests end: a merge outside the Merge button gets the same handoff, read from them
+                    kind = decisions.handoff(run_card, link["repo"], newest["number"], newest["head"]["sha"])
+                except Exception as error:  # noqa: BLE001 - unresolved, retried next pass
+                    say(f"{run_card}: not resolved yet, activation handoff failed: {error}")
+                    trace(error)
+                    failed = True
+                    continue
+                for req in decisions.for_run_card(run_card):
+                    if req["kind"] in ("build", "feedback", "design") and req["status"] == "open":
+                        decisions.transition(req["id"], ("open",), "stale",
+                                             outcome=f"The work is resolved: PR #{newest['number']} merged")
+                states.end_due(run_card)
+                if release.owns(run_card) or release.awaited(run_card, link["repo"]):
+                    say(f"{run_card}: PR #{newest['number']} merged; recorded once its release is settled")
+                    continue
+                progress.mark_resolved(run_card, clock())
+                say(f"{run_card}: work resolved, PR #{newest['number']} merged; activation {kind}; no topic to close, "
+                    f"its worktree is cleaned up separately")
+        except launcher.LaunchFailure:
+            continue
         except NotReady as why:
             say(f"{run_card}: not resolved yet, {why}")
         except FAILURES as error:

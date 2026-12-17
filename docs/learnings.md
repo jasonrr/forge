@@ -1442,3 +1442,24 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A deploy’s run ids cannot identify multiple PRs from that run after a manual push → record exact PR commit membership at deployment creation and preserve it through takeover, enrollment and rollback; leave ambiguous legacy links unknown.
 - A release-code preflight and verification read can disagree → verify once and treat unreadable records separately from a wrong code.
 - An added status projection changes both engine and Home contract fixtures → update both contract assertions with the projection.
+## state-names (PR #761, 2026-12-17)
+## muster: state names (PR #761, 2026-12-17)
+
+- A first-read carry that requires a free launch lock → a status read can hide an active run or fail; preview the renamed values while busy and persist before replay under the lock.
+- A blocked run can advance to recommended or merged after work ends → cleanup must retain the stopped step or durable skipped facts, rather than check only the original terminal state.
+- Progress keys can come from release.words before the resolved branch → trace every producer, including a release with no live check, when renaming an outward key.
+- Shared pytest numbered-directory cleanup can dominate test teardown → use a private basetemp when several agents run large suites.
+- Removing a kind exemption → exercise its continuation after Fix it too; debugger identity survives into the ordinary build and merge rows.
+- A registered crash walk covers one path for its state pair. Use direct tests for other kinds and for both Leave it answer routes.
+- Guarding only the selected release → a held younger target starves a safe older approval; filter candidates before selection and before ask-me request creation.
+- A release read-back can be newer than the requested commit → check the installed tip against held changes before completing the existing journal.
+- An automatic child or native hook can mutate its parent outside the usual flush path → trace parent effects and delivery commit points as well as the run step.
+- A release carrier can be merged but not enrolled yet → include its existing run lock in the final release check.
+- Parameterized walk arguments look like fixture names to the generic crash harness → register fixture-only entry points and keep the parameter variants as ordinary tests.
+- Publishing saved issue evidence needs its own approval because the experiment exposed credentials in some shell forms. The state and hold fixes ship with the existing Leave it behavior, and #385 stays open for a separate design.
+
+- A hold can be confirmed during a GitHub or workspace read → guard the actual write under the existing run locks, including every request producer and late-enrollment lookup.
+- A saved release result can be ahead of its stored run state after a crash → replay its local state projection before the initial check, without finishing another pending journal or bypassing an existing confirmed hold.
+- Comparing argv positions in race probes → pagination can silently stop the injection; match the endpoint and assert the injected event happened.
+
+- Moving a request before its durable intent to preserve a mid-read hold → creates an orphan on crash; save the existing intent after the final hold check and before making the request visible.

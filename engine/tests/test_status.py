@@ -401,6 +401,24 @@ def test_a_covered_working_run_nothing_flushed_for_is_called_unchecked(home):
     assert run["run_state"] == "working" and "nothing has run `muster flush` for 12 min" in run["text"]
 
 
+@pytest.mark.parametrize("name", ["deciding-merge", "merging"])
+def test_status_can_read_a_legacy_step_while_the_run_is_locked(home, monkeypatch, name):
+    cid = working_run()
+    stored.put(cid, name)
+    steps.save(cid, {**pipeline.load(cid), "step": "build"})
+
+    def busy(*args, **kwargs):
+        raise launcher.LaunchFailure("busy", "another launch or recover of this card is running")
+
+    with monkeypatch.context() as locked:
+        locked.setattr(launcher, "launch_lock", busy)
+        assert one(cid)["run_state"] == name
+        assert pipeline.load(cid)["step"] == "deciding-merge"
+        assert runs.load(cid)["pipeline_state"]["step"] == "build"
+    assert pipeline.load(cid)["step"] == "deciding-merge"
+    assert runs.load(cid)["pipeline_state"]["step"] == "deciding-merge"
+
+
 def test_a_working_run_has_a_state_and_no_problem(home):
     run = one(working_run())
     assert run["run_state"] == "working" and run["problem"] is None
@@ -442,7 +460,7 @@ def test_a_told_stuck_session_run_shows_no_problem_but_a_finished_one_does(home,
     assert states.told(cid)
     assert status.snapshot(now)["runs"][0]["problem"] is None
     stored.put(cid, "finished")
-    steps.save(cid, {"step": "finished", "pr": "u", "tasks": []})
+    steps.save(cid, {"step": None, "pr": "u", "tasks": []})
     d = progress.activity(cid)
     d.mkdir(parents=True, exist_ok=True)
     (d / "review").write_text("")
@@ -593,7 +611,7 @@ def merged_run(name, change_state=None, deploy=None):
     repo, url = "jasonrr/forge", "https://github.com/jasonrr/forge/pull/70"
     adhoc_run(PIPE, pipeline=True, role="coder", launched=True, worktree="/w/gone",
               state={"name": name, "since": time.time(), "count": 1, "next": None})
-    steps.save(PIPE, {"step": "finished", "pr": url, "tasks": []})
+    steps.save(PIPE, {"step": None, "pr": url, "tasks": []})
     progress.launched(PIPE, runs.run_dir(PIPE), "x")
     progress.touch(PIPE, "review", url)
     progress.touch(PIPE, "activation", "steps t_act1")
@@ -632,7 +650,7 @@ def test_a_merged_run_with_no_release_still_points_at_its_activation_row_after_c
     assert one(PIPE)["release"] is None
     progress.mark_resolved(PIPE, time.time())
     run = one(PIPE)
-    assert (run["run_state"], run["state"]) == ("merged", "finished")
+    assert (run["run_state"], run["state"]) == ("merged", "merged")
     assert run["text"] == "✅ PR #70 merged · activation not verified at merge; current state in its activation row"
 
 

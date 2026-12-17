@@ -83,14 +83,14 @@ const RUN_FLIGHT = new Set(["working", "quiet", "launched", "received", "review"
 // A run the engine's state table covers says itself who must act (status key actor): nothing else decides for it.
 export const covered = (r) => !!r && typeof r.runState === "string" && r.runState !== "";
 const ACTS = new Set(["engine", "session", "agent", "coordinator", "nobody"]); // someone other than the human is at work; "nobody": in progress, and no one acts now (a Full access run that is idle or quiet)
-const RUN_SETTLED = new Set(["finished", "live", "rolled-back", "held", "unreleased"]); // nothing is going on and nothing is asked: the Done row says it
+const RUN_SETTLED = new Set(["merged", "live", "rolled-back", "held", "unreleased"]); // nothing is going on and nothing is asked: the Done row says it
 export const MERGED_RUN = new Set(["merged", "not-released", "releasing", "live", "not-live"]); // run states that say the run's pull request merged (states.py)
 // The word a Done row adds for a release (merge design, point 11). null: say nothing.
 export const releaseWord = (state) => ({ held: "held for later", deploying: "deploying", live: "live", released: "released", "not-live": "not live", "rolled-back": "rolled back", merged: "waiting for release", unreleased: "not released" })[state] ?? null;
 // Whether a run owns its worktree now (an agent is or may be at work, or the human must decide): Home then offers no next step, no pause, no second agent there.
-export const runLive = (r) => covered(r) ? r.actor === "human" || ACTS.has(r.actor) : !!r && (RUN_FLIGHT.has(r.state) || r.state === "waiting" || !!r.blocked); // engine states that mean work is going on. `waiting` needs the human. turn, ended, reviewed, finished decide nothing here
+export const runLive = (r) => covered(r) ? r.actor === "human" || ACTS.has(r.actor) : !!r && (RUN_FLIGHT.has(r.state) || r.state === "waiting" || !!r.blocked); // engine states that mean work is going on. `waiting` needs the human. turn, ended, reviewed, merged decide nothing here
 // runLive, except that a merged run is history unless its release is still deploying: the engine keeps that worktree, so no "Remove worktree" there.
-const over = (r, pr = null, head = 0) => !r.stop && (covered(r) ? !runLive(r) && !pr && head > 0 && head > r.at : r.state === "finished"); // a run that ended claims no track: an old-builder run that finished; a covered run nobody acts on claims no track only when the track has no pull request and the worktree's HEAD is newer than the run's last activity: a later track that reused the branch name. ponytail: commit time, like stale() above; HEAD unknown keeps the run
+const over = (r, pr = null, head = 0) => !r.stop && (covered(r) ? !runLive(r) && !pr && head > 0 && head > r.at : r.state === "merged"); // an uncovered merged run claims no track; a covered run nobody acts on claims no track only when the track has no pull request and the worktree's HEAD is newer than the run's last activity: a later track that reused the branch name. ponytail: commit time, like stale() above; HEAD unknown keeps the run
 // A run with a run state claims a worktree only when the engine says that worktree's git dir names its card (status key worktree_own, #504):
 // a new worktree on a reused branch name is not the old run's, whatever the commit times say. null (an engine that prints no worktree_own) and a run with no run state keep the rules below.
 const claims = (r) => !covered(r) || r.worktreeOwn !== false;
@@ -259,6 +259,11 @@ export function runs(status, backend) {
   const askOf = (ask) => str(ask?.id) && Array.isArray(ask.questions) && ask.questions.length
     && ask.questions.every((q) => str(q?.text) && Array.isArray(q.options) && q.options.every((o) => typeof o === "string"))
     ? { ask: { id: ask.id, questions: ask.questions.map(({ text, options }) => ({ text, options })) } } : null;
+
+  const statusState = (r) => {
+    const state = String(r.state ?? "").split(":")[0];
+    return state === "finished" && !str(r.run_state) ? "merged" : state;
+  };
   const why = new Map(list(status.blocked).filter((b) => b && str(b.card)).map((b) => [b.card, str(b.reason) ?? "blocked"])); // card -> why its launch or setup failed
   const rs = list(status.runs).filter((r) => r && str(r.card) && (str(r.branch) || r.kind === "full-access" && r.worktree_presence === "unavailable")).map((r) => ({
     backend, card: r.card, repo: str(r.repo), clone: str(r.clone), branch: str(r.branch), worktree: str(r.worktree), agent: str(r.agent),
@@ -272,7 +277,7 @@ export function runs(status, backend) {
       .map((d) => ({ id: d.id, phase: d.phase, reason: str(d.reason) ?? "", action: str(d.action) ?? "" })) } : {}),
     chat: r.chat && typeof r.chat === "object" && str(r.chat.id) && str(r.chat.agent) ? { id: r.chat.id, agent: r.chat.agent, lines: r.chat.lines === true, interrupt: r.chat.interrupt === true, state: ["working", "blocked"].includes(r.chat.state) ? r.chat.state : "idle", reply: typeof r.chat.reply === "boolean" ? r.chat.reply : null } : null, // state: the engine's own word (chat.state_of); Home never works it out from the run's state (#740)
     approve: r.approve && typeof r.approve === "object" && typeof r.approve.text === "string" && typeof r.approve.id === "string" && r.approve.id ? { text: r.approve.text, id: r.approve.id } : null,
-    worktreeOwn: typeof r.worktree_own === "boolean" ? r.worktree_own : null, state: String(r.state ?? "").split(":")[0], text: str(r.text) ?? "", step: str(r.step), runState: str(r.run_state), actor: str(r.actor), why: str(r.why),
+    worktreeOwn: typeof r.worktree_own === "boolean" ? r.worktree_own : null, state: statusState(r), text: str(r.text) ?? "", step: str(r.step), runState: str(r.run_state), actor: str(r.actor), why: str(r.why),
     ...(["available", "unavailable", "removed"].includes(r.worktree_presence) ? { worktreePresence: r.worktree_presence } : {}),
     tasks: r.tasks?.total > 0 ? { done: Number(r.tasks.done) || 0, total: Number(r.tasks.total) } : null,
     pr: str(r.pr), title: str(r.title), at: Number(r.updated_at) || 0, blocked: why.get(r.card) ?? null,

@@ -170,7 +170,7 @@ def concluding(br):
 
 
 def test_conclude_dies_between_the_run_card_and_the_step(concluding, monkeypatch):
-    die_once(monkeypatch, pipeline, "save", lambda card, st: st["step"] == "finished")
+    die_once(monkeypatch, pipeline, "save", lambda card, st: st["step"] is None)
     crash(pipeline.advance, runs.load(concluding["card"]))
     held(concluding)
 
@@ -201,7 +201,7 @@ def handed_to_human(yb):
 
 
 def test_build_finish_dies_between_the_run_card_and_the_step(left_to_coordinator, monkeypatch):
-    die_once(monkeypatch, pipeline, "save", lambda card, st: st["step"] == "finished")
+    die_once(monkeypatch, pipeline, "save", lambda card, st: st["step"] is None)
     crash(pipeline.advance, runs.load(left_to_coordinator["card"]))
     held(left_to_coordinator)
 
@@ -285,7 +285,7 @@ def test_send_back_dies_between_the_delivered_request_and_the_revision_activity(
 @pytest.fixture
 def fallback(rship, tmp_path):
     """Not live, as test_state_walk.not_live_run makes it, with deploy run 55 (the one whose log FakeGh prints). The
-    debugger found no cause: the fallback request (Roll back or Leave it) is open on the run's card."""
+    debugger found no cause: the fallback request is open on the run's card."""
     releasing_run(rship, tmp_path)
     rship["gh"].runs["c1"] = [{**deploy_run("failure"), "databaseId": 55}]
     release.deploys()

@@ -22,7 +22,7 @@ def state_problems(monkeypatch):
     yield told
 WORKING = {"kind": "P", "launched": "yes", "step": "work", "ask": "no", "build": "none",
            "revising": "no", "change": "none", "review": "none"}
-FINISHED = {**WORKING, "step": "finished", "review": "due"}
+FINISHED = {**WORKING, "step": "none", "review": "due"}
 
 
 def mixes():
@@ -35,7 +35,7 @@ def matches(alt, mix):
 
 
 def test_every_pipeline_step_is_in_the_table():
-    assert set(pipeline.STEPS) | {"finished", "stopped", "left"} == set(states.STEP)
+    assert set(pipeline.STEPS) | {None, "stopped"} == set(states.STEP)
 
 
 def test_every_request_status_is_read():
@@ -72,7 +72,7 @@ def test_moves_join_states():
             assert s["name"] in froms, s["name"]
 
 
-@pytest.mark.parametrize("step", ["finished", "conclude"])
+@pytest.mark.parametrize("step", ["none", "conclude"])
 def test_mixes_that_do_not_fit_working(step):
     assert not states.fits("working", {**WORKING, "step": step})
 
@@ -88,7 +88,7 @@ def test_stuck():
     revising = {**FINISHED, "revising": "yes"}
     assert states.placed("revising", revising, 900)[1] == "stuck"
     assert states.placed("asking", {**revising, "ask": "human"}, 10**6) == ("human", None)  # a revision that ended blocked
-    deciding = {**WORKING, "step": "build"}
+    deciding = {**WORKING, "step": "deciding-merge"}
     assert states.placed("deciding-merge", deciding, 600)[1] == "stuck"
     waiting = {**deciding, "build": "waiting"}
     assert states.placed("deciding-merge", waiting, 600)[1] is None
@@ -250,7 +250,7 @@ def test_an_executing_merge_shows_while_the_run_s_own_agent_merges(home):
     """pipeline.build_merge saves merging, waits for GitHub's checks (deciding-merge), then moves to merging with the
     merge request answered by the orchestrator: from then until build_done the merge is under way, as the stored state."""
     cid = piped()
-    steps.save(cid, {**pipeline.load(cid), "step": "build", "merging": {"choice": "merge"}})
+    steps.save(cid, {**pipeline.load(cid), "step": "deciding-merge", "merging": {"choice": "merge"}})
     assert facts_of(cid)["build"] == "waiting"
     assert states.fits("deciding-merge", facts_of(cid))
     request(cid, "answered", created=1, answer={"action": "merge", "by": "orchestrator"})
@@ -454,7 +454,7 @@ def test_confirm_false_reads_no_multiplexer(home, monkeypatch):
 def test_a_finished_run_is_stuck_for_the_coordinator_without_a_live_check(home, state_problems, monkeypatch):
     cid = piped()
     stored.put(cid, "finished")
-    steps.save(cid, {"step": "finished", "pr": "u", "tasks": []})
+    steps.save(cid, {"step": None, "pr": "u", "tasks": []})
     d = progress.activity(cid)
     d.mkdir(parents=True, exist_ok=True)
     (d / "review").write_text("")
@@ -463,13 +463,13 @@ def test_a_finished_run_is_stuck_for_the_coordinator_without_a_live_check(home, 
     assert [(c, s, p) for c, s, p, _ in state_problems] == [(cid, "finished", "stuck")]
 
 
-def test_full_access_and_conflict_runs_are_not_checked(home, state_problems):
+def test_full_access_runs_are_not_checked_but_conflict_runs_are(home, state_problems):
     full, lands = mixed("t_f0000001"), mixed("t_1a000001")
     path = runs.run_dir(full) / "run.json"
     core.save_json(path, {k: v for k, v in json.loads(path.read_text()).items() if k not in ("pipeline", "role")})
     set_run(lands, lands="x")
     states.sweep(max(changed(full), changed(lands)) + 1000)
-    assert state_problems == []
+    assert [(card, name, problem) for card, name, problem, _ in state_problems] == [(lands, "recommended", "differs")]
 
 
 def test_a_retired_run_is_not_read(home, monkeypatch):
@@ -545,16 +545,6 @@ def test_flush_sweeps_once_and_survives_a_failing_sweep(home, monkeypatch):
     assert runs.flush() == 0
 
 
-DIFFERENCES = {375: "pipeline.py", 376: "progress.py",
-               385: "pipeline.py"}
-
-
-@pytest.mark.parametrize("issue,name", DIFFERENCES.items())
-def test_each_difference_has_its_comment(issue, name):
-    lines = (Path(__file__).parent.parent / "muster" / name).read_text().splitlines()
-    assert any("muster/states.py" in line and f"issue #{issue}" in line for line in lines)
-
-
 def test_the_steps_point_at_the_table():
     lines = (Path(__file__).parent.parent / "muster" / "pipeline.py").read_text().splitlines()[:60]
     assert any(line.lstrip().startswith("#") and "muster/states.py" in line for line in lines)
@@ -592,3 +582,246 @@ def test_every_row_and_refined_actor_has_a_sentence():
     assert states.why(None, None) is None
     names = {s["name"] for s in states.STATES}
     assert all(name in names for name, _ in states.WHY)
+
+
+@pytest.mark.parametrize("old, new, name", [
+    ("build", "deciding-merge", "deciding-merge"),
+    ("finished", None, "finished-skipped"),
+    ("left", None, "dismissed"),
+])
+def test_load_carries_the_saved_step(home, old, new, name):
+    cid = piped()
+    stored.put(cid, name)
+    steps.save(cid, {**pipeline.load(cid), "step": old, "last_skipped": old == "finished"})
+    before = runs.load(cid)
+    assert pipeline.load(cid)["step"] == new
+    before["pipeline_state"]["step"] = new
+    assert runs.load(cid) == before
+
+
+@pytest.mark.parametrize("entry", ["settle", "advance"])
+def test_old_step_is_carried_before_move_replay(home, monkeypatch, entry):
+    cid = piped()
+    steps.save(cid, {**pipeline.load(cid), "step": "build"})
+    pending = {"to": "finished", "args": {"patch": {"step": "finished"}}, "n": 4,
+               "effects": ["set_blocked", "save_step"], "done": ["set_blocked"], "tries": 0, "error": None}
+    states.write_state(cid, name="deciding-merge", count=3, next=pending)
+    checked = []
+    _, save = states.effects.EFFECTS["save_step"]
+
+    def inspect(card, args, n):
+        assert runs.load(card)["pipeline_state"]["step"] == "deciding-merge"
+        assert states.stored(card)["next"] == {**pending, "args": {"patch": {"step": None}}}
+        assert n == 4
+        checked.append(card)
+        save(card, args, n)
+
+    monkeypatch.setitem(states.effects.EFFECTS, "set_blocked", ("checked", lambda *a: pytest.fail("done effect repeated")))
+    monkeypatch.setitem(states.effects.EFFECTS, "save_step", ("checked", inspect))
+    if entry == "settle":
+        states.settle(cid)
+    else:
+        pipeline.advance(runs.load(cid))
+    assert checked == [cid]
+    assert states.stored(cid)["name"] == "finished"
+    assert states.stored(cid)["count"] == 4 and states.stored(cid)["next"] is None
+    assert runs.load(cid)["pipeline_state"]["step"] is None
+    # A stale answer in the saved record cannot restart a pipeline whose work ended.
+    steps.save(cid, {**pipeline.load(cid), "decision": "Retry"})
+    monkeypatch.setattr(pipeline, "act", lambda *a: pytest.fail("ended step restarted"))
+    pipeline.advance(runs.load(cid))
+    assert runs.load(cid)["pipeline_state"]["step"] is None
+
+@pytest.mark.parametrize("name, step", [("recommended", None), ("merged", None), ("merged", "stopped")])
+def test_a_blocked_pipeline_still_ended_after_its_pull_request_advanced(home, name, step):
+    cid = piped()
+    stored.put(cid, name)
+    stored.block(cid, "needs_input", "work ended with a block")
+    steps.save(cid, {**pipeline.load(cid), "step": step, "last_skipped": step is None, "branch_skipped": False})
+    assert states.standing(cid) == "blocked"
+    assert runs.ended(cid, "blocked")
+
+
+@pytest.fixture(params=["C", "D"])
+def auxiliary_run(home, request):
+    card = "t_a0a0a0a0"
+    adhoc_run(card, pipeline=True, launched=True, **{"lands" if request.param == "C" else "deploy": {"head": "h"}})
+    steps.save(card, {"step": "coder"})
+    stored.put(card, "working")
+    return card, request.param
+
+
+@pytest.mark.parametrize(("name", "step", "launched", "question"), [
+    ("launching", None, False, False),
+    ("launching", "coder", False, False),
+    ("launch-failed", None, False, False),
+    ("launch-failed", "coder", False, False),
+    ("working", "coder", True, False),
+    ("asking", "coder", True, True),
+    ("stopped", "stopped", True, False),
+    ("gone", None, True, False),
+])
+def test_conflict_and_debugger_rows(auxiliary_run, name, step, launched, question):
+    card, kind = auxiliary_run
+    set_run(card, launched=launched)
+    stored.put(card, name)
+    steps.save(card, {"step": step, **({"request": ask(card)["id"]} if question else {})})
+    found = states.check(card, changed(card), confirm=False)
+    assert found[0] == name and found[2] is None and found[3]["kind"] == kind
+    assert states.fits(name, found[3])
+    if name == "gone":  # cleanup can leave any mix of earlier facts
+        return
+    if name == "launching":
+        set_run(card, launched=True)
+    else:
+        steps.save(card, {"step": "coder" if name == "stopped" else "stopped"})
+    invalid = states.check(card, states.stored(card)["since"] + states.SETTLE + 1, confirm=False)
+    assert not states.fits(name, invalid[3])
+    if name != "stopped":  # placed() does not compare an end state's facts
+        assert invalid[2] == "differs"
+
+
+def test_dismissed_debugger_has_no_work_step(home):
+    name = "dismissed"
+    card = piped()
+    set_run(card, deploy={"repo": "o/r", "branch": "production", "sha": "h"})
+    steps.save(card, {"step": None})
+    stored.put(card, name)
+    got = states.check(card, changed(card), confirm=False)
+    assert got[:3] == (name, None, None)
+    assert got[3]["kind"] == "D" and states.fits(name, got[3])
+    steps.save(card, {"step": "debug"})
+    assert not states.fits(name, facts_of(card))
+
+
+@pytest.mark.parametrize(("name", "step", "pending"), [
+    ("deciding-merge", "deciding-merge", None),
+    ("merging", "deciding-merge", "answered"),
+    ("finished-skipped", None, None),
+])
+def test_a_debugger_fix_uses_pipeline_rows(home, name, step, pending):
+    card = piped()
+    set_run(card, deploy={"repo": "o/r", "branch": "production", "sha": "h"})
+    steps.save(card, {"step": step, **({"merging": {"choice": "merge"}} if pending else {})})
+    if pending:
+        request(card, pending, answer={"action": "merge", "by": "orchestrator"})
+    stored.put(card, name)
+    now = states.stored(card)["since"] + states.SETTLE + 1
+    assert states.check(card, now, confirm=False)[2] is None
+    steps.save(card, {"step": "stopped"})
+    assert states.check(card, now, confirm=False)[2] == "differs"
+
+
+def test_auxiliary_run_carries_an_old_archive_once(auxiliary_run):
+    card, _ = auxiliary_run
+    set_run(card, carried=False)
+    stored.old_card(card, status="archived")
+    states.carry(card)
+    gone = states.stored(card)
+    assert gone["name"] == "gone" and runs.load(card)["carried"]
+    states.carry(card)
+    assert states.stored(card) == gone
+
+
+def test_conflict_and_debugger_mismatches_are_checked(auxiliary_run):
+    card, kind = auxiliary_run
+    now = states.stored(card)["since"] + states.SETTLE + 1
+    assert states.check(card, now, confirm=False)[2:4] == (None, {**WORKING, "kind": kind})
+    steps.save(card, {"step": None})
+    assert states.check(card, now, confirm=False)[2] == "differs"
+
+
+def test_conflict_and_debugger_can_go_quiet(auxiliary_run):
+    card, _ = auxiliary_run
+    activity = progress.activity(card)
+    activity.mkdir(parents=True)
+    tool = activity / "tool"
+    tool.touch()
+    last = tool.stat().st_mtime
+    now = last + progress.QUIET + 1
+    assert states.quiet(card, states.check(card, now, confirm=False), now) == last
+
+
+@pytest.mark.parametrize("name", ["finished", "gone"])
+def test_progress_keeps_the_stored_state_after_cleanup_saw_a_merge(home, name):
+    card = piped()
+    progress.mark_resolved(card, 1)
+    got = (name, states.placed(name, FINISHED)[0], None, FINISHED, 0)
+    assert progress.state(card, 2, [], False, got=got)[0].split(":")[0] == name
+
+
+@pytest.mark.parametrize("entry", ["settle", "advance", "flush"])
+def test_confirmed_difference_preserves_pending_move(home, monkeypatch, entry):
+    card = piped()
+    pending = {"to": "finished", "args": {}, "n": 4, "effects": ["close_sessions"], "done": [], "tries": 0, "error": None}
+    states.write_state(card, name="deciding-merge", count=3, next=pending)
+    states.problem(card, "differs", "Confirmed mismatch")
+    effects = []
+    monkeypatch.setitem(states.effects.EFFECTS, "close_sessions", ("checked", lambda *a: effects.append(a)))
+    if entry == "settle":
+        states.settle(card)
+    elif entry == "advance":
+        pipeline.advance(runs.load(card))
+    else:
+        runs.flush()
+    assert not effects
+    assert states.stored(card)["next"] == pending
+    assert differences(card)
+    if entry == "flush":
+        # Once corrected, one flush clears the hold and the next replays the move.
+        states.write_state(card, name="working")
+        runs.flush()
+        assert not differences(card) and states.stored(card)["next"] == pending
+        assert not effects
+        runs.flush()
+        assert [effect[0] for effect in effects] == [card]
+        assert states.stored(card)["next"] is None
+
+
+def test_confirmed_difference_holds_launch_repair_until_sweep(home):
+    card = piped()
+    states.write_state(card, name="launching")
+    states.problem(card, "differs", "Confirmed mismatch")
+    states.settle(card)
+    assert states.name_of(card) == "launching"
+    states.write_state(card, name="working")
+    states.sweep()
+    assert not differences(card)
+
+
+def test_held_pipeline_keeps_its_answer_and_sessions_until_recovered(home, monkeypatch):
+    from muster import adhoc
+
+    card = piped()
+    req = ask(card)["id"]
+    decisions.transition(req, ("open",), "answered", answer={"q": "Retry"})
+    steps.save(card, {**pipeline.load(card), "decision": {"action": "retry"}, "request": req})
+    states.write_state(card, name="launching")
+    states.problem(card, "differs", "Confirmed mismatch")
+    acted = []
+    monkeypatch.setattr(pipeline, "act", lambda run, state: acted.append(state["decision"]))
+    monkeypatch.setattr(pipeline, "close_sessions", lambda *a: pytest.fail("closed held sessions"))
+    monkeypatch.setattr(pipeline, "close_orchestrator", lambda *a: pytest.fail("closed held orchestrator"))
+    pipeline.advance(runs.load(card))
+    assert not acted
+    assert decisions.load(req)["status"] == "answered"
+    assert adhoc.recover(card, state="asking") == 0
+    assert not differences(card)
+    pipeline.advance(runs.load(card))
+    assert acted == [{"action": "retry"}]
+
+
+def test_explicit_archive_ends_a_confirmed_hold(home, monkeypatch):
+    from muster import inbox
+
+    card = piped()
+    req = ask(card)["id"]
+    states.problem(card, "differs", "Confirmed mismatch")
+    closed = []
+    monkeypatch.setattr(pipeline, "close_orchestrator", lambda *a: closed.append("orchestrator"))
+    monkeypatch.setitem(states.effects.EFFECTS, "close_sessions", ("checked", lambda *a: closed.append("sessions")))
+    assert inbox.end_run(card) is None
+    assert states.name_of(card) == "gone"
+    assert not states.held(card)
+    assert closed == ["orchestrator", "sessions"]
+    assert decisions.load(req)["status"] == "stale"

@@ -32,7 +32,7 @@ The one change of a Sandboxed run's stored state from one row of the move table 
 One write a move makes outside the stored state, such as a request or the run's block; each is checked (safe to run twice) or once.
 
 **Run problem**:
-A row under `problems` in `muster status --json` that tells the human a run needs them: a refused or failing move, a lost effect, a stored state that differs from its records.
+A row under `problems` in `muster status --json` that tells the human a run needs them: a refused or failing move, a lost effect, a stored state that differs from its records. An open `differs` row holds automatic moves and leaves the run's sessions and requests open. A corrected state, a check that finds the records fit again, or Archive ends the hold.
 _Avoid_: notice card
 
 **Standing**:
@@ -60,6 +60,8 @@ Where a run is, stored in run.json and changed only by a move; its records are t
 - live: the release reached the installs.
 - not-live: the deploy or the live check failed.
 - gone: the run ended for good: a person archived it, or cleanup did.
+
+The pipeline writes a null step when its work ends. A stopped pipeline keeps the step `stopped`.
 
 **Ledger**:
 The checklist in a draft pull request that records which tasks of a build are done.

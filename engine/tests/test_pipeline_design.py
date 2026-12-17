@@ -601,7 +601,7 @@ def test_skip_at_the_plan_review_commits_the_plan_and_runs_the_tasks_to_a_draft(
     assert state(dz)["step"] == "branch-review"
     reviewed(dz, (), (), ())
     advance(dz)
-    assert states.blocked(dz["card"])["kind"] == "needs_input" and state(dz)["step"] == "finished"
+    assert states.blocked(dz["card"])["kind"] == "needs_input" and state(dz)["step"] is None
     assert "with the plan review skipped, so the pull request stays a draft" in states.blocked(dz["card"])["text"]
 
 

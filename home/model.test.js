@@ -788,7 +788,7 @@ test("no engine: tracks, homeGroups and homeRow give the same result with runs a
 test("homeGroups and homeRow with runs: a run no track shows is a row of its own, an older run on a shown branch is not; its draft is hidden", () => {
   const repos = [{ root: "/r", on: null, nwo: "me/r", tracks: tracks(input({ root: "/r", nwo: "me/r", runs: [RUN] })), drafts: [{ slug: "ring", design: "docs/decisions/2026-11-01-ring.md", plan: null }] }];
   const stray = { ...RUN, card: "t_9", repo: "me/far", clone: "/far", branch: "fix/far", state: "waiting", text: "Your decision: question", tasks: null, step: null, title: "Far" };
-  const g = homeGroups({ repos, muster: { "": { runs: [{ ...RUN, card: "t_0", at: 1 }, RUN, stray, { ...stray, card: "t_7", at: 1 }, { ...stray, card: "t_8", branch: "fix/gone", state: "finished" }], requests: [{ ...ASK, run_card: "t_9" }] } } });
+  const g = homeGroups({ repos, muster: { "": { runs: [{ ...RUN, card: "t_0", at: 1 }, RUN, stray, { ...stray, card: "t_7", at: 1 }, { ...stray, card: "t_8", branch: "fix/gone", state: "merged" }], requests: [{ ...ASK, run_card: "t_9" }] } } });
   const needs = g.find((x) => x.key === "needs").items, flight = g.find((x) => x.key === "flight").items;
   assert.deepEqual(needs.map((i) => [i.path, i.run.card, i.repo, i.root]), [[null, "t_9", "far", null]]);
   assert.deepEqual(flight.filter((i) => i.run || i.draft).map((i) => i.run?.card), ["t_1"]); assert.equal(flight[0].run.card, "t_1");
@@ -812,9 +812,9 @@ test("homeGroups: a stray run whose PR is merged is not a row, and the PR shows 
   assert.deepEqual(g.find((x) => x.key === "done").items.map((i) => i.pr.url), [pr]);
   assert.deepEqual(lanes([]).flatMap((x) => x.items).filter((i) => i.run).map((i) => i.run.card).sort(), ["t_8", "t_9"]); // no merged data: kept
 });
-test("tracks: a finished run, or a run of another PR, does not claim a new track on a reused branch name", () => {
+test("tracks: a merged run, or a run of another PR, does not claim a new track on a reused branch name", () => {
   const tr = (over) => tracks(input({ root: "/r", nwo: "me/r", ...over })).find((t) => t.branch === "feat/ring");
-  assert.equal(tr({ runs: [{ ...RUN, state: "finished", pr: "u/1" }] }).run, null);
+  assert.equal(tr({ runs: [{ ...RUN, state: "merged", pr: "u/1" }] }).run, null);
   assert.equal(tr({ runs: [{ ...RUN, pr: "u/1" }] }).run, null); // the track's own PR is another url
   assert.equal(tr({ runs: [{ ...RUN, pr: input().prs[0].url }] }).run.card, "t_1");
   assert.equal(tr({ runs: [{ ...RUN, pr: "u/1" }], prs: [] }).run.card, "t_1"); // no PR on the track: nothing to compare
@@ -1052,9 +1052,9 @@ const mergedHome = ({ worktree = false, run = {}, requests = [] }) => {
     muster: { "": { runs: [{ ...RUN, card: "t_5", branch: "feat/fast", pr: url, ...run }], requests } } });
   return groups.flatMap((g) => g.items.map((it) => [g.key, homeRow(g.key, it, 1e12)]));
 };
-test("release: a Done row keeps its word whether the worktree is there or gone, and when the engine calls the run finished", () => {
+test("release: a Done row keeps its word whether the worktree is there or gone, and when the engine calls the run merged", () => {
   for (const worktree of [false, true]) {
-    for (const [state, release] of [["live", "live"], ["held", "held"], ["rolled-back", "rolled-back"], ["finished", "released"], ["finished", "unreleased"]]) {
+    for (const [state, release] of [["live", "live"], ["held", "held"], ["rolled-back", "rolled-back"], ["merged", "released"], ["merged", "unreleased"]]) {
       const rows = mergedHome({ worktree, run: { state, release: { branch: "production", state: release, deploy: null } } });
       assert.deepEqual(rows.map(([lane, r]) => [lane, r.meta]), [["done", `r · merged 1h · ${releaseWord(release)}`]], `${release}, worktree ${worktree}`);
     }
@@ -1755,3 +1755,23 @@ test('relay question presentation follows activity and run lifecycle', () => {
   const merged = { prs: [{ ...OPEN, state: 'MERGED' }] };
   assert.equal(row('blocked', FA, merged).row.meta, row('idle', FA, merged).row.meta);
 });
+for (const [state, runState] of [["finished", undefined], ["finished", null], ["merged", undefined], ["finished", "finished"]]) {
+  test(`status ${state} with stored state ${runState}: Home places the run and its track`, () => {
+    const isCovered = runState === "finished";
+    const pr = isCovered ? OPEN : { ...OPEN, state: "MERGED", mergedAt: new Date(1e12).toISOString() };
+    const st = runs({ api: 3, runs: [{
+      card: RUN.card, branch: RUN.branch, clone: RUN.clone, repo: RUN.repo, state, run_state: runState,
+      actor: isCovered ? "coordinator" : null, pr: pr.url, updated_at: 1e9,
+    }] }, "files");
+    const ts = tracks(input({ root: RUN.clone, nwo: RUN.repo, prs: [pr], runs: st.runs, now: 1e12 }));
+    const t = ts.find((row) => row.branch === RUN.branch);
+    assert.equal(t.run?.card ?? null, isCovered ? RUN.card : null);
+    assert.equal(ownsTree(st.runs[0], !isCovered), isCovered);
+    const g = homeGroups({ repos: [{ root: RUN.clone, nwo: RUN.repo, tracks: ts }], muster: { "": st }, now: 1e12 });
+    assert.equal(g.find((lane) => lane.key === "done").items.length, isCovered ? 0 : 1);
+    assert.equal(st.runs[0].state, isCovered ? "finished" : "merged");
+    assert.equal(st.runs[0].runState, runState ?? null);
+    const withoutPr = homeGroups({ muster: { "": st }, now: 1e12 });
+    assert.equal(withoutPr.find((lane) => lane.key === "flight").items.length, isCovered ? 1 : 0);
+  });
+}
