@@ -63,3 +63,4 @@ The open ▾ menu in the Done lane draws under the next rows' text today (seen 2
 
 ## Deviations
 - T1 commit 8b39e3ba — deviation: reference.md run row also got [--load <session>], which it was missing; a test Namespace got model=None — not fixed: none
+- T2 commit bdf0417e — deviation: the claude load case sends one turn before ending the first relay (Claude saves no session without a turn); open question answered: a loaded session gets the model set again by the relay, and that passed live — not fixed: none
