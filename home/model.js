@@ -118,8 +118,8 @@ export function runLine(t) {
     ask || r.blocked ? null : r.step ?? r.role, r.text, rec ? `reviewed: ${rec}` : null].filter(Boolean);
 }
 function group(t) {
-  if (t.requests?.length && t.run?.deliveries?.length) return "needs";
-  if (t.run?.deliveries?.some((d) => d.phase === "uncertain")) return "needs";
+  if (t.run?.deliveries?.length && (t.requests?.length || t.run.approve || t.run.blocked
+    || t.run.stop?.phase === "failed" || t.run.deliveries.some((d) => d.phase === "uncertain"))) return "needs";
   if (t.run?.deliveries?.some((d) => d.phase === "waiting" || d.phase === "sending")) return "flight";
   if (covered(t.run)) return t.run.actor === "human" ? "needs" : ACTS.has(t.run.actor) ? "flight" : "done"; // null or cleanup: an end state, or live and waiting only for cleanup
   const st = t.agents.map((a) => a.status), merged = t.pr?.state === "MERGED";
@@ -498,6 +498,7 @@ function headline(t, tone) {
     const qs = t.requests ?? [];
     if (qs.some(releaseAsk)) return "Release it";
     if (qs.length) return qs.length > 1 ? `Answer ${qs.length} requests` : "Answer the request";
+    if (t.run?.deliveries?.some((d) => d.phase === "uncertain")) return "Answer delivery unconfirmed";
     if (lead(t)?.status === "blocked") return "The agent asked you something";
     if (t.pr?.state === "OPEN" && !t.pr.isDraft) return "Review PR #" + t.pr.number;
     return "Your move";
