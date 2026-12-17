@@ -692,30 +692,46 @@ def test_stop_eligibility_reflects_partial_launch_ownership(home):
 def test_phase_follows_the_terminal_or_relay_owner(home, tmp_path):
     from muster import relay
 
-    recorded_worktree(tmp_path, FULL)
+    _, worktree, _ = recorded_worktree(tmp_path, FULL)
     link = {"card": FULL}
     terminal = {"multiplexer": "herdr-core", "pane": "t1"}
     relayed = {"multiplexer": "relay", "pane": "ab12cd34"}
+    pid = os.getpid()
+    started = track.start_time(pid)
+    registry = relay.folder() / "ab12cd34.json"
+
+    def bind(path, session):
+        core.save_json(registry, {"id": "ab12cd34", "session": "r1", "pid": pid, "started": started,
+                                  "track": str(path), "track_version": 1, "state": "idle",
+                                  "hook_owner": {"session": session, "pid": pid, "started": started}})
 
     def enter(session, address, skill, run=link):
-        track.hooked(run, "prompt", {"session_id": session, "agent": "claude", "pid": os.getpid(),
-                                      "address": address, "hook_event_name": "UserPromptSubmit",
-                                      "prompt": "/forge:" + skill})
+        track.hooked(run, "prompt", {"session_id": session, "agent": "claude", "pid": pid,
+                                     "address": address, "hook_event_name": "UserPromptSubmit",
+                                     "prompt": "/forge:" + skill})
 
     enter("s1", terminal, "plan")
     enter("child", terminal, "build")
     assert one(FULL)["phase"] == "plan"
-    core.save_json(relay.folder() / "ab12cd34.json", {"id": "ab12cd34", "session": "r1", "pid": os.getpid()})
+
+    bind(worktree, "r1")
     enter("r1", relayed, "brainstorm")
     enter("relay-child", relayed, "debug")
     assert one(FULL)["phase"] == "brainstorm"
     track.hooked(link, "session-end", {"session_id": "r1", "address": relayed})
     assert "phase" not in one(FULL)
+
+    bind(worktree, "r2")
+    enter("r2", relayed, "debug")
+    assert one(FULL)["phase"] == "debug"  # the hook owner reset while the ACP id stayed r1
+
     other = "t_moved"
-    recorded_worktree(tmp_path / "other", other)
-    enter("r1", relayed, "debug", {"card": other})
+    _, destination, _ = recorded_worktree(tmp_path / "other", other)
+    enter("r2", relayed, "build", {"card": other})
+    assert "phase" not in one(other)
+    bind(destination, "r2")
     assert one(FULL)["phase"] == "plan"
-    assert one(other)["phase"] == "debug"
+    assert one(other)["phase"] == "build"
 
 
 def test_phase_stays_unknown_when_terminal_cannot_distinguish_sessions(home, tmp_path):

@@ -64,11 +64,14 @@ def phase_of(worktree, sessions, terminal):
         if not isinstance(address, dict) or address.get("multiplexer") != "relay" or not s.get("session"):
             continue
         entry = relay.registry(address.get("pane"))
-        if entry and entry.get("id") == address.get("pane") and entry.get("session") == s["session"]:
+        if not entry or entry.get("id") != address.get("pane") or entry.get("track_version") != 1:
+            continue
+        proof = entry.get("hook_owner")
+        if (isinstance(proof, dict) and proof.get("session") == s["session"]
+                and proof.get("pid") == s.get("pid") and proof.get("started") and proof["started"] == s.get("started")
+                and relay.binding(entry) == worktree):
             candidates.append((entry, s))
-    where = relay.tracks([entry for entry, _ in candidates])
-    here = [(entry, s) for entry, s in candidates if where.get(entry["id"]) == worktree]
-    relay_owner = max(here, key=lambda pair: pair[0].get("at") or 0, default=None)
+    relay_owner = max(candidates, key=lambda pair: pair[0].get("at") or 0, default=None)
     owner = terminal
     if relay_owner:
         entry, s = relay_owner
