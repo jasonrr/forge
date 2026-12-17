@@ -495,6 +495,46 @@ test('pi: known process proof blocks zero, and only matching terminal evidence c
   } finally { s.restore() }
 })
 
+for (const completion of ['async', 'failed', 'aborted']) {
+  test(`pi: ${completion} completion preserves pending proof and accepts late proof`, async () => {
+    const native = provider()
+    const s = setup({ omp: false, api: native })
+    const emit = (name, value) => native.events.emit(name, value)
+    const proof = (state, childIndex = 0) => emit('subagent:process-terminal', {
+      runId: 'child', runnerProcessInstanceId: 'instance', childIndex, state,
+    })
+    const complete = () => completion === 'async'
+      ? emit('subagent:async-complete', { runId: 'child', sessionId: 's1', state: 'complete' })
+      : emit('task:subagent:lifecycle', { id: 'child', sessionId: 's1', status: completion })
+    try {
+      await s.handlers.session_start({ reason: 'new' }, ctx())
+      emit('subagent:async-started', { id: 'child', sessionId: 's1' })
+      proof('pending')
+      proof('unknown', 1)
+      await s.handlers.agent_settled({}, ctx())
+      await flush()
+      complete()
+      await flush()
+      assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity'])
+      proof('observed')
+      await flush()
+      assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity'])
+      proof('observed', 1)
+      await flush()
+      proof('pending')
+      proof('unknown', 1)
+      await flush()
+      assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity', 'Stop'])
+      proof('unknown', 2)
+      await flush()
+      assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity', 'Stop', 'SubagentActivity'])
+      proof('observed', 2)
+      await flush()
+      assert.deepEqual(s.sent.map(([name]) => name), ['SubagentActivity', 'Stop', 'SubagentActivity', 'Stop'])
+    } finally { s.restore() }
+  })
+}
+
 test('pi: reload restores activity, deduplicates snapshots, and preserves lost proof uncertainty', async () => {
   const native = provider()
   const s = setup({ omp: false, api: native })
