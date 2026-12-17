@@ -165,6 +165,13 @@ def one(cid):
     return next(r for r in status.snapshot()["runs"] if r["card"] == cid)
 
 
+def test_a_full_access_run_with_missing_launch_identity_stays_in_status(home):
+    core.save_json(runs.run_dir(FULL) / "run.json", {"card": FULL, "repo": "o/r", "kind": "full-access", "branch": "feat/x"})
+    row = one(FULL)
+    assert row["branch"] == "feat/x" and row["worktree_presence"] == "unavailable"
+    assert row["worktree_own"] is False and row["reply"] is False
+
+
 def files_world(monkeypatch):
     """Exactly what contract/status/files.json shows."""
     config.load_file()

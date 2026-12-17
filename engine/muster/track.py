@@ -118,13 +118,14 @@ def worktree_presence(run):
                     except FileNotFoundError:
                         return "removed"
                 return "unavailable"
-            common = Path(git(clone, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
-            top, git_dir, tree_common = git(tree, "rev-parse", "--path-format=absolute", "--show-toplevel",
-                                             "--absolute-git-dir", "--git-common-dir").splitlines()
-            git_dir = Path(git_dir).resolve()
-            if Path(top).resolve() != canonical or Path(tree_common).resolve() != common or git_dir == common:
+            common = git_path(clone, "--git-common-dir").resolve()
+            top = git_path(tree, "--show-toplevel").resolve()
+            git_dir = git_path(tree, "--absolute-git-dir").resolve()
+            tree_common = git_path(tree, "--git-common-dir").resolve()
+            if top != canonical or tree_common != common or git_dir == common:
                 return "unavailable"
-            if (Path((git_dir / "gitdir").read_text().rstrip("\n")).resolve() != (canonical / ".git").resolve()
+            backlink = os.fsdecode((git_dir / "gitdir").read_bytes().removesuffix(b"\n"))
+            if ((git_dir / backlink).resolve() != (canonical / ".git").resolve()
                     or git(tree, "branch", "--show-current") != branch):
                 return "unavailable"
             link = json.loads((git_dir / core.CARD_FILE).read_text())
@@ -628,14 +629,22 @@ def git(cwd, *args):
     return core.run(["git", "-C", str(cwd), *args]).strip()
 
 
+def git_path(cwd, flag):
+    path = Path(core.run(["git", "-C", str(cwd), "rev-parse", "--path-format=absolute", flag],
+                         keep_newlines=True).removesuffix("\n"))
+    if not path.is_absolute():
+        raise ValueError("Git did not return an absolute path")
+    return path
+
+
 def make(cwd):
     """The id of the record for the linked worktree at cwd, made when there is none; None when this is no place for one."""
     from . import adhoc  # lazy: adhoc imports runs at the top of the module
 
     try:
-        top = git(cwd, "rev-parse", "--show-toplevel")
-        git_dir = Path(git(cwd, "rev-parse", "--absolute-git-dir"))
-        common = Path(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+        top = str(git_path(cwd, "--show-toplevel"))
+        git_dir = git_path(cwd, "--absolute-git-dir")
+        common = git_path(cwd, "--git-common-dir")
         if git_dir == common:  # the main checkout
             return None
         link = git_dir / core.CARD_FILE
@@ -654,7 +663,7 @@ def make(cwd):
         branch = git(cwd, "branch", "--show-current")
         clone = common.parent
         origin = git(clone, "remote", "get-url", "origin")
-    except core.CommandError:
+    except (core.CommandError, ValueError):
         return None
     match = adhoc.ORIGIN.search(origin)
     if not branch or not match:

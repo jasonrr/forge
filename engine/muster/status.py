@@ -22,7 +22,7 @@ def records():
             rec = json.loads(file.read_text())
         except (OSError, ValueError):
             continue
-        if isinstance(rec, dict) and rec.get("repo") and isinstance(rec.get("launch"), dict):
+        if isinstance(rec, dict) and rec.get("repo") and (track.is_ours(rec) or isinstance(rec.get("launch"), dict)):
             yield file.parent.name, rec, file
 
 
@@ -47,7 +47,8 @@ def ours(card, rec, file, now, presence=None):
     from . import release  # lazy, as in entry
 
     presence = presence or track.worktree_presence(rec)
-    a, launch, pr = track.answer(rec, now, presence), rec["launch"], track.pr_of(card)
+    launch = rec["launch"] if isinstance(rec.get("launch"), dict) else {}
+    a, pr = track.answer(rec, now, presence), track.pr_of(card)
     sessions = track.sessions(card)
     last = track.newest(rec, sessions)
     change = track.change_of(rec, pr)
@@ -65,8 +66,8 @@ def ours(card, rec, file, now, presence=None):
                 reason = core.display(outcome.get("reason") or "")
                 actor = "engine" if outcome["phase"] in ("waiting", "sending") else "nobody"
                 a = {**a, "text": reason, "why": reason, "actor": actor}
-    return {"card": card, "repo": rec["repo"], "clone": launch.get("clone"), "branch": launch.get("branch"),
-            "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"), "pane": None,
+    return {"card": card, "repo": rec["repo"], "clone": rec.get("clone") or launch.get("clone"), "branch": rec.get("branch") or launch.get("branch"),
+            "base": rec.get("base") or launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"), "pane": None,
             "multiplexer": None, "agent": last.get("agent"), "locked_in": False, "role": None, "state": a["state"],
             "text": a["text"], "step": None, "tasks": {"done": pr.get("done"), "total": pr["total"]} if (pr.get("total") or 0) > 0 else None,
             "pr": (change or {}).get("pr") or pr.get("url"), "title": rec.get("title") or "",
@@ -80,9 +81,9 @@ def ours(card, rec, file, now, presence=None):
 def entry(card, rec, file, now, waits, requests, presence=None):
     from . import pipeline, release, stopping  # lazy: pipeline imports adhoc
 
-    launch, step, tasks, pr = rec["launch"], None, None, None
     if track.is_ours(rec):
         return ours(card, rec, file, now, presence)
+    launch, step, tasks, pr = rec["launch"], None, None, None
     if rec.get("pipeline"):
         state = pipeline.load(card)
         step, pr = state["step"], state.get("pr")

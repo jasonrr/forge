@@ -1,5 +1,6 @@
 """track: muster track makes the record of a Full access run for a linked worktree."""
 import json
+import os
 import subprocess
 import time
 
@@ -160,11 +161,22 @@ def test_sweep_retains_a_registered_worktree_until_it_returns_or_is_removed(boar
 
 
 def test_a_carriage_return_in_a_registered_path_cannot_prove_removal(board, tree):
-    card = track.make(tree["wt"])
     path = tree["wt"].with_name("work\rtree")
     sh("git", "-C", str(tree["main"]), "worktree", "move", str(tree["wt"]), str(path))
-    path.rename(path.with_name("offline"))
-    assert track.worktree_presence({**runs.load(card), "worktree": str(path)}) == "unavailable"
+    card = track.make(path)
+    run = runs.load(card)
+    offline = path.with_name("offline")
+    path.rename(offline)
+    assert track.worktree_presence(run) == "unavailable"
+    offline.rename(path)
+    assert track.worktree_presence(run) == "available"
+
+
+def test_a_relative_gitdir_link_matches_the_original_worktree(board, tree):
+    card = track.make(tree["wt"])
+    admin = tree["main"] / ".git" / "worktrees" / tree["wt"].name
+    (admin / "gitdir").write_text(os.path.relpath(tree["wt"] / ".git", admin) + "\n")
+    assert track.worktree_presence(runs.load(card)) == "available"
 
 
 @pytest.mark.parametrize("output", ["", "worktree /c\0\0", "worktree /c\0branch refs/heads/main\0"])

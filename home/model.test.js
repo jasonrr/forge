@@ -1583,3 +1583,11 @@ test("a Full access run with a missing worktree keeps its card, even alongside a
   assert.equal(restored.row.reply, held.card);
   assert.equal(archivable(restored.it.run), false);
 });
+
+test("Home keeps an unavailable Full access run even when its identity fields are missing", () => {
+  const status = { api: 3, runs: [{ kind: "full-access", card: "t_held", repo: "o/r", worktree_presence: "unavailable" }] };
+  const muster = { "": runs(status, "files") };
+  const { items } = homeGroups({ muster }).find((lane) => lane.key === "needs");
+  assert.deepEqual(items.map((it) => it.run.card), ["t_held"]);
+  assert.match(homeRow("needs", items[0]).meta, /Worktree unavailable/);
+});

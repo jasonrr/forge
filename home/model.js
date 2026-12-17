@@ -114,7 +114,7 @@ export function runFor(list, { root, nwo }, branch) {
 export function runLine(t) {
   const r0 = t.run, p0 = t.progress?.total ? t.progress : r0.tasks;
   if (r0.stop) return [r0.text || r0.why].filter(Boolean);
-  if (covered(r0) && r0.kind === "full-access") {
+  if (r0.kind === "full-access" && (covered(r0) || unavailable(r0))) {
     const text = r0.text || r0.why;
     return ["full access", text, unavailable(r0) && (r0.runState !== "unavailable" || !text) ? WORKTREE_UNAVAILABLE : null].filter(Boolean);
   }
@@ -228,8 +228,8 @@ export function runs(status, backend) {
   if (status.api !== MUSTER_API) return { ok: false, error: `it speaks surface API ${status.api ?? "?"} and this Forge reads ${MUSTER_API}: update forge` };
   const str = (v) => (typeof v === "string" && v ? v : null), list = (v) => (Array.isArray(v) ? v : []);
   const why = new Map(list(status.blocked).filter((b) => b && str(b.card)).map((b) => [b.card, str(b.reason) ?? "blocked"])); // card -> why its launch or setup failed
-  const rs = list(status.runs).filter((r) => r && str(r.card) && str(r.branch)).map((r) => ({
-    backend, card: r.card, repo: str(r.repo), clone: str(r.clone), branch: r.branch, worktree: str(r.worktree), agent: str(r.agent),
+  const rs = list(status.runs).filter((r) => r && str(r.card) && (str(r.branch) || r.kind === "full-access" && r.worktree_presence === "unavailable")).map((r) => ({
+    backend, card: r.card, repo: str(r.repo), clone: str(r.clone), branch: str(r.branch), worktree: str(r.worktree), agent: str(r.agent),
     lockedIn: r.locked_in === true, role: str(r.role),
     kind: str(r.kind), reply: r.reply === true,
     canStop: r.can_stop === true,
@@ -762,8 +762,9 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
     }
     const here = repos.filter((r) => (r.on ?? "") === m), at = here.find((r) => r.root === run.clone) ?? here.find((r) => sameRepo(r.nwo, run.repo)); // the clone that made the run first
     const shipped = covered(run) && MERGED_RUN.has(run.runState) && run.pr; // the engine says its pull request merged
-    const t = { path: unavailable(run) && at ? run.worktree : null, branch: run.branch, slug: run.branch.replace(/^[^/]+\//, ""), design: null, plan: null,
-      pr: shipped ? { url: run.pr, number: Number(prNumber(run.pr)) || null, title: run.title ?? humanize(run.branch.replace(/^[^/]+\//, "")), state: "MERGED" } : null,
+    const slug = run.branch?.replace(/^[^/]+\//, "") ?? run.worktree?.split("/").pop() ?? run.card;
+    const t = { path: unavailable(run) && at ? run.worktree : null, branch: run.branch, slug, design: null, plan: null,
+      pr: shipped ? { url: run.pr, number: Number(prNumber(run.pr)) || null, title: run.title ?? humanize(slug), state: "MERGED" } : null,
       agents: [], issues: [], at: run.at, ahead: null, merged: !!shipped, release: run.release?.state ?? null,
       run, requests: asks(st.requests, run), progress: { done: 0, total: 0 }, repo: (run.repo ?? at?.root ?? "").split("/").pop(), root: at?.root ?? null, on: m || null };
     t.group = group(t);
