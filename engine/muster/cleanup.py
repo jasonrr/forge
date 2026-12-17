@@ -655,13 +655,20 @@ def answered(rid):
     from . import inbox  # lazy: only this needs it
 
     req = decisions.load(rid)
-    if req.get("kind") != "cleanup" or req.get("status") != "answered":
+    if req.get("kind") != "cleanup" or req.get("status") != "answered" or states.held(req["run_card"]):
         return req
     if (req.get("answer") or {}).get("action") != "remove":
         return decisions.transition(rid, ("answered",), "done", outcome=KEPT)[0]
-    if states.holds_worktree(req["run_card"]):
-        return decisions.transition(rid, ("answered",), "stale", outcome=LIVE)[0]
-    why = inbox.end_run(req["run_card"])
+    card = req["run_card"]
+    try:
+        with run_card_lock(card):
+            if states.held(card):
+                return req
+            if states.holds_worktree(card):
+                return decisions.transition(rid, ("answered",), "stale", outcome=LIVE)[0]
+            why = inbox.end_run(card)
+    except launcher.LaunchFailure:
+        why = f"{card}: a launch, a recover or a flush holds the run; try again"
     if why:
         return decisions.transition(rid, ("answered",), "answered",  # another caller may have ended it meanwhile
                                     outcome=f"Not removed yet: {why}. The next cleanup pass tries again.")[0]
@@ -708,6 +715,9 @@ def step(target, state, dry):
     """One target, one run. Records its fingerprint only while every check passes. True on a failed command."""
     name, key, check = target["name"], target["key"], target["check"]
     old, new, warned = state
+    run_card = target.get("run_card")
+    if states.held(run_card):
+        return False
     now = clock()
     alive = states.holds_worktree(target.get("run_card"))
     held = warned.get(key, {})
@@ -769,7 +779,6 @@ def step(target, state, dry):
         warned[key] = {"sig": signature, "request": rid}
         say(f"{name}: kept, {reason}; human asked in request {rid}")
         return False
-    run_card = target.get("run_card")
     if gate:
         say(f"{name}: kept, {gate}")
         return False
@@ -777,7 +786,7 @@ def step(target, state, dry):
         with run_card_lock(run_card) if run_card else contextlib.nullcontext():
             # Read again under the lock: a merged pull request alone never removes the workspace of a run that still
             # holds it (#558; states.holds_worktree is the one rule).
-            if states.holds_worktree(run_card):
+            if states.held(run_card) or states.holds_worktree(run_card):
                 say(f"{name}: kept, its run is live")
                 return False
             return remove(target, fingerprint, (now, since), new, dry)
@@ -823,6 +832,10 @@ def forget_gone(warned, found):
     visited, failed = {target["key"] for target in found}, False
     for key in [k for k in warned if k not in visited and gone(k)]:
         try:
+            with contextlib.suppress(FileNotFoundError):
+                req = decisions.load(request_id(warned[key]["sig"]))
+                if states.held(req["run_card"]):
+                    continue
             end_warning(warned[key], GONE)
         except FAILURES as error:
             say(f"{key}: worktree gone; ending its request failed, the next pass tries again: {error}")
@@ -980,7 +993,7 @@ def settle(dry):
     recorded = {f.parent.name for f in runs.runs_dir().glob("*/run.json") if not ours_file(f)}  # track.end retires a Full access run
     for run_card in sorted(recorded):
         try:
-            if retirement_complete(run_card) or stopping.cancelled(run_card):
+            if retirement_complete(run_card) or stopping.cancelled(run_card) or states.held(run_card):
                 continue
             standing = states.standing(run_card)
             if standing == "gone" and not dry:
@@ -999,6 +1012,8 @@ def settle(dry):
                 say(f"{run_card}: would retire the run: worktree {link['worktree']} already gone")
                 continue
             with run_card_lock(run_card):
+                if states.held(run_card):
+                    continue
                 vanished(run_card, link)
                 retired(run_card, "worktree gone")
             say(f"{run_card}: retired the run: worktree {link['worktree']} already gone")
@@ -1025,7 +1040,7 @@ def resolve(dry):
     recorded = {f.parent.name for f in runs.runs_dir().glob("*/run.json") if not ours_file(f)}  # as settle(): track.end ends a Full access run
     for run_card in sorted(recorded):
         try:
-            if progress.resolved_at(run_card) or retirement_complete(run_card):
+            if progress.resolved_at(run_card) or retirement_complete(run_card) or states.held(run_card):
                 continue  # recorded already, or retired: nothing left to resolve
             if states.standing(run_card) != "ended":
                 # Active, blocked, gone, or no Sandboxed run with a stored state. A revising run stands ended: its

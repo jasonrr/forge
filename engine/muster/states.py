@@ -599,7 +599,8 @@ def check(card, now, requests=None, confirm=True):
                 problem = "open-agent"
     elif problem == "differs":
         # told only when it lasts: a move's writes land one by one, and a hook's event that waits is ahead of the state
-        if now - (whole.get("since") or 0) < SETTLE or whole.get("next") is not None or runs.pending(card):
+        if not held(card) and (now - (whole.get("since") or 0) < SETTLE
+                               or whole.get("next") is not None or runs.pending(card)):
             problem = None
     elif problem == "stuck" and actor == "session":
         if confirm and key(card, state, problem) not in told(card) and live(rec["run"], rec["pipeline"], True):
@@ -866,6 +867,17 @@ def record(card):
     return got if isinstance(got, dict) else {}
 
 
+def held(card):
+    """A confirmed record mismatch holds automatic work until it clears or the run is archived."""
+    if not card:
+        return False
+    rec = record(card)
+    state = rec.get("state")
+    return (not (isinstance(state, dict) and state.get("name") == "gone")
+            and not (rec.get("retired") or {}).get("archived")
+            and any(isinstance(p, dict) and p.get("kind") == "differs" for p in rec.get("problems") or ()))
+
+
 def save_record(card, key, value):
     """Write one of muster.states' keys where record() read it. problems.json is removed once it holds nothing."""
     from . import core, runs  # lazy: see told_path
@@ -1028,6 +1040,8 @@ def settle(card):
     the two saves)."""
     from . import launcher, runs  # lazy: see told_path
 
+    if held(card):
+        return
     try:
         run = runs.carry_steps(card)
         state = run.get("state")

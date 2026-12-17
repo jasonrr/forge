@@ -32,7 +32,7 @@ The one change of a Sandboxed run's stored state from one row of the move table 
 One write a move makes outside the stored state, such as a request or the run's block; each is checked (safe to run twice) or once.
 
 **Run problem**:
-A row under `problems` in `muster status --json` that tells the human a run needs them: a refused or failing move, a lost effect, a stored state that differs from its records.
+A row under `problems` in `muster status --json` that tells the human a run needs them: a refused or failing move, a lost effect, a stored state that differs from its records. An open `differs` row holds automatic moves and leaves the run's sessions and requests open. A corrected state, a check that finds the records fit again, or Archive ends the hold.
 _Avoid_: notice card
 
 **Standing**:
@@ -46,8 +46,8 @@ Where a run is, stored in run.json and changed only by a move; its records are t
 - working: a role works on a step, or the engine is between two steps.
 - asking: the run waits for the answer to a question it asked, or its role ended blocked.
 - stopped: a person stopped the run; its sessions are closed and its work is kept.
-- recorded: a debug run ended with its root cause written on an issue and nothing built.
-- dismissed: a debug run ended with nothing built and nothing recorded.
+- recorded: Record it ended the run after its root cause or failed release evidence was published in an issue.
+- dismissed: Dismiss it ended the run without publishing the root cause or failed release evidence.
 - deciding-merge: at mode yolo the work is clean and the run's own agent decides whether to merge.
 - finished: the pull request is ready and no recommendation is open.
 - finished-skipped: the run ended with a task or a review skipped, or with its last step not finished. Its block text says how the pull request stands.
@@ -60,6 +60,8 @@ Where a run is, stored in run.json and changed only by a move; its records are t
 - live: the release reached the installs.
 - not-live: the deploy or the live check failed.
 - gone: the run ended for good: a person archived it, or cleanup did.
+
+The pipeline writes a null step when its work ends. A stopped pipeline keeps the step `stopped`.
 
 **Ledger**:
 The checklist in a draft pull request that records which tasks of a build are done.

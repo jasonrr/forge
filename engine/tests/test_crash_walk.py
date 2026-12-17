@@ -23,7 +23,7 @@ fault.
 | _recover: request failed, then the fresh card          | holds  |       |
 | _merge: merged on GitHub, then request done            | holds  |       |
 | send-back: request done, then the revision activity    | holds  |       |
-| settle_failed: deploy left, then request done          | holds  |       |
+| settle_failed: deploy dismissed, then request done          | holds  |       |
 | settle_failed: new question, then the release record   | holds  |       |
 | cleanup step: the warning saved, then its request      | holds  |       |
 | launch_run: the id drawn, then run.json                | holds  |       |
@@ -285,7 +285,7 @@ def test_send_back_dies_between_the_delivered_request_and_the_revision_activity(
 @pytest.fixture
 def fallback(rship, tmp_path):
     """Not live, as test_state_walk.not_live_run makes it, with deploy run 55 (the one whose log FakeGh prints). The
-    debugger found no cause: the fallback request (Roll back or Leave it) is open on the run's card."""
+    debugger found no cause: the fallback request is open on the run's card."""
     releasing_run(rship, tmp_path)
     rship["gh"].runs["c1"] = [{**deploy_run("failure"), "databaseId": 55}]
     release.deploys()
@@ -300,9 +300,9 @@ def fallback(rship, tmp_path):
     return rship
 
 
-def test_settle_failed_dies_between_the_left_deploy_and_the_done_request(fallback, monkeypatch):
-    decisions.transition(fallback["rid"], ("open",), "answered", answer={"q": release.LEAVE})
-    die_once(monkeypatch, release, "end")
+def test_settle_failed_dies_between_the_dismissed_deploy_and_the_done_request(fallback, monkeypatch):
+    decisions.transition(fallback["rid"], ("open",), "answered", answer={"q": release.DISMISS})
+    die_once(monkeypatch, decisions, "transition", lambda rid, old, end, **fields: rid == fallback["rid"] and end == "done")
     crash(release.rollbacks)
     held(fallback)
 

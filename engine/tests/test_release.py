@@ -4168,3 +4168,190 @@ def test_followed_deploy_retains_earlier_exact_membership(shipped):
     release.discover("o/r", rec)
     release.begin_deploy("o/r", rec, "c9", ["c9"])
     assert rec["deploy"]["change_shas"] == ["c7", "c9"]
+def test_confirmed_difference_blocks_merge_rule(ready):
+    states.problem(RUN["card"], "differs", "Confirmed mismatch")
+    assert release.merge_rule(RUN, URL, HEAD)[0] != "merge"
+
+
+@pytest.mark.parametrize("enrolled", [True, False])
+def test_younger_release_waits_for_held_commit(shipped, enrolled):
+    release.releases()
+    if enrolled:
+        old = merged_and_asked(shipped, "t_1", 7)
+        answer(old, release.NOW)
+    else:
+        finished(shipped, "t_1", 7)
+        states.write_state("t_1", name="working")
+        shipped.merge(7, "Held change")
+    finished(shipped, "t_2", 8)
+    shipped.merge(8, "Younger")
+    rec = release.load("o/r")
+    release.discover("o/r", rec)
+    release.ask("o/r", rec, rec["changes"][-1])
+    young = rec["changes"][-1]["request"]
+    answer(young, release.NOW)
+    states.problem("t_1", "differs", "Confirmed mismatch")
+    release.releases()
+    assert not patches(shipped)
+    assert decisions.load(young)["status"] == "answered"
+    if enrolled:
+        assert decisions.load(old)["status"] == "answered"
+    states.clear("t_1", "differs")
+    release.releases()
+    assert patches(shipped)
+
+
+@pytest.mark.parametrize("patched", [False, True])
+def test_held_release_keeps_a_cut_off_branch_move(shipped, patched):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.NOW)
+    rec = release.load("o/r")
+    release.settle_asked("o/r", rec, rec["changes"][0])
+    rec["moving"] = {"sha": "c7", "commits": ["c7"]}
+    release.save(rec)
+    if patched:
+        shipped.branches["production"].append("c7")
+    states.problem("t_1", "differs", "Confirmed mismatch")
+    release.releases()
+    after = release.load("o/r")
+    assert after["moving"] == rec["moving"]
+    assert after["deploy"] is None
+    assert not patches(shipped)
+    states.clear("t_1", "differs")
+    release.releases()
+    assert release.load("o/r")["deploy"]["sha"] == "c7"
+    assert len(patches(shipped)) == (0 if patched else 1)
+
+
+def test_held_deploy_waits_and_an_older_unrelated_target_can_release(shipped):
+    old = merged_and_asked(shipped, "t_1", 7)
+    young = merged_and_asked(shipped, "t_2", 8)
+    states.problem("t_2", "differs", "Confirmed mismatch")
+    # Roll-up superseded the old request. Move its earlier commit under the by-itself rule.
+    assert decisions.load(old)["status"] == "stale"
+    config.settings.update(release_rule=["o/r=by-itself"])
+    rec = release.load("o/r")
+    release.move("o/r", rec, rec["changes"][0])
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
+    assert decisions.load(young)["status"] == "open"
+    states.problem("t_1", "differs", "Confirmed mismatch")
+    before = release.load("o/r")["deploy"]
+    release.deploys()
+    release.rollbacks()
+    assert release.load("o/r")["deploy"] == before
+
+
+def test_release_pass_uses_older_approval_while_younger_approval_is_held(shipped):
+    old = merged_and_asked(shipped, "t_1", 7)
+    answer(old, release.NOW)
+    finished(shipped, "t_2", 8)
+    shipped.merge(8, "Younger")
+    rec = release.load("o/r")
+    release.discover("o/r", rec)
+    release.ask("o/r", rec, rec["changes"][1])
+    answer(rec["changes"][1]["request"], release.NOW)
+    for change in rec["changes"]:
+        release.settle_asked("o/r", rec, change)
+    states.problem("t_2", "differs", "Confirmed mismatch")
+    release.releases()
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
+    assert changes()[8]["decision"] == "release"
+
+
+def test_release_pass_can_move_an_earlier_safe_target_by_itself(shipped):
+    config.settings.update(release_rule=["o/r=by-itself"])
+    for n in (7, 8, 9):
+        finished(shipped, f"t_{n}", n)
+        shipped.merge(n, f"Change {n}")
+    states.problem("t_8", "differs", "Confirmed mismatch")
+    release.releases()
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
+    assert changes()[9]["state"] == "merged"
+
+
+@pytest.mark.parametrize("rolling_back", [False, True])
+def test_replay_keeps_journal_when_installed_tip_carries_a_held_commit(shipped, rolling_back):
+    first = merged_and_asked(shipped, "t_6", 6)
+    answer(first, release.NOW)
+    release.releases()
+    old = merged_and_asked(shipped, "t_7", 7)
+    answer(old, release.NOW)
+    rec = release.load("o/r")
+    release.settle_asked("o/r", rec, rec["changes"][1])
+    rec["moving"] = {"sha": "c7", "commits": ["c7"]}
+    if rolling_back:
+        rec["deploy"].update(state="failed", revert={"step": "start"})
+    release.save(rec)
+    finished(shipped, "t_8", 8)
+    shipped.merge(8, "Held change")
+    shipped.branches["production"].extend(["c7", "c8"])
+    states.problem("t_8", "differs", "Confirmed mismatch")
+    release.releases()
+    after = release.load("o/r")
+    assert after["moving"] == rec["moving"]
+    assert after["deploy"] == rec["deploy"]
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c6")]
+
+
+def test_release_pass_does_not_ask_to_release_a_held_carrier(shipped):
+    old = merged_and_asked(shipped, "t_1", 7)
+    states.problem("t_1", "differs", "Confirmed mismatch")
+    finished(shipped, "t_2", 8)
+    shipped.merge(8, "Younger")
+    release.releases()
+    assert [req["id"] for req in opened()] == [old]
+    assert changes()[8]["state"] == "merged"
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+def test_fallback_rechecks_hold_before_replaying_publication(deploying, not_live, monkeypatch, replaced):
+    import contextlib
+
+    from muster import publish
+
+    req = fallback(deploying, not_live)
+    card, rid = req["run_card"], req["id"]
+    answer(rid, "Record it")
+    published = []
+
+    def open_issue(*args):
+        published.append(args)
+        if len(published) == 1:
+            raise core.CommandError("publication interrupted")
+        return "https://github.com/o/r/issues/99", False
+
+    monkeypatch.setattr(publish, "open_issue", open_issue)
+    release.settle_failed("o/r", release.load("o/r"))
+    pending = states.stored(card)["next"]
+    assert pending["to"] == "recorded"
+    lock = decisions.run_lock
+
+    @contextlib.contextmanager
+    def confirmed(run_card):
+        states.problem(run_card, "differs", "Confirmed just before taking the fallback lock")
+        with lock(run_card):
+            yield
+
+    monkeypatch.setattr(decisions, "run_lock", confirmed)
+    if replaced:
+        release.replay_failed_requests(set())
+    else:
+        release.settle_failed("o/r", release.load("o/r"))
+    assert states.stored(card)["next"] == pending
+    assert decisions.load(rid)["status"] == "answered"
+    assert len(published) == 1
+
+
+def test_branch_move_rechecks_hold_after_ci_read(shipped, monkeypatch):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.NOW)
+    tested = release.tested
+
+    def confirmed(repo, base, sha):
+        tested(repo, base, sha)
+        states.problem("t_1", "differs", "Confirmed while reading CI")
+
+    monkeypatch.setattr(release, "tested", confirmed)
+    release.releases()
+    assert not patches(shipped)
+    assert release.load("o/r")["moving"] is None
