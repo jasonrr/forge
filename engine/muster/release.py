@@ -223,15 +223,31 @@ def of(run_card):
 
 def recorded(rec, change):
     """One change with the deploy and CI facts its release record owns."""
-    deploy = rec["deploy"] if change["card"] in ((rec["deploy"] or {}).get("cards") or []) else None
-    if deploy and sum(c["card"] == change["card"] for c in rec["changes"]) > 1:
-        commits = deploy.get("commits", [])
-        if deploy.get("rollback"):
-            commits = next((r["commits"] for r in rec.get("reverts", []) if r["sha"] == deploy["sha"]), [])
-        if change["sha"] not in commits:
+    deploy = rec["deploy"]
+    if deploy and "change_shas" in deploy:
+        if change["sha"] not in deploy["change_shas"]:
             deploy = None
+    elif deploy:
+        if change["card"] not in deploy.get("cards", []):
+            deploy = None
+        elif sum(c["card"] == change["card"] for c in rec["changes"]) > 1:
+            # shortcut: ambiguous legacy membership stays unknown; new deploys record exact PR commits.
+            commits = deploy.get("commits", [])
+            if deploy.get("rollback"):
+                commits = next((r["commits"] for r in rec.get("reverts", []) if r["sha"] == deploy["sha"]), [])
+            if change["sha"] not in commits:
+                deploy = None
     return {**change, "repo": rec["repo"], "branch": deployed_to(rec, deploy), "base": rec["base"],
             "deploy": deploy, "ci": (rec.get("ci") or {}).get(change["sha"])}
+
+
+def membership(rec, deploy):
+    """Exact PR commits, or only what an older record can prove."""
+    if not deploy:
+        return []
+    if "change_shas" in deploy:
+        return list(deploy["change_shas"])
+    return [c["sha"] for c in rec["changes"] if recorded(rec, c)["deploy"] is deploy]
 
 
 def owns(run_card):
@@ -999,16 +1015,19 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False, tip=None, 
     `cards` (a roll back passes the failed deploy's), no change's state moves. A deploy still being followed is taken
     over: its cards and commits come first, and its commit's deploy runs are still followed (`earlier`).
     `tip` is the commit the branch is at, when that can be past `sha` (see installed)."""
+    prior = rec["deploy"]
+    prior_members = membership(rec, prior)
+    change_shas = prior_members
     target = next((c for c in rec["changes"] if c["sha"] == sha), None)
     if cards is None:
         going = through(repo, rec, target, commits) if going is None else going
         for c in going:
             c.update(state="deploying", decision=None)
         cards = [c["card"] for c in going]
-    prior = rec["deploy"]
+        change_shas = [c["sha"] for c in going]
     if prior and prior.get("revert") and not rollback:
         for c in rec["changes"]:
-            if c["card"] in prior["cards"]:
+            if c["sha"] in prior_members:
                 c["rollback_stopped"] = f"Roll back stopped because a newer release at {sha[:7]} already landed."
     if prior and prior.get("request"):  # a failed deploy's fallback: its tap would act on a release that is gone
         stale(prior["request"], f"Out of date\n{rec['branch']} was released again at {sha[:7]}.")
@@ -1016,6 +1035,7 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False, tip=None, 
     earlier = []
     if prior and prior["state"] in FOLLOWED:
         earlier = [*prior.get("earlier", []), {"sha": installed(prior), "branch": deployed_to(rec, prior)}]
+        change_shas = prior_members + [c for c in change_shas if c not in prior_members]
         cards = prior["cards"] + [c for c in cards if c not in prior["cards"]]
         commits = prior["commits"] + [c for c in commits if c not in prior["commits"]]
         after = prior.get("after")
@@ -1028,6 +1048,7 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False, tip=None, 
         stale(rec["standing"], outcome)
         rec["standing"] = None
     rec["deploy"] = {"sha": sha, "tip": tip or sha, "branch": rec["branch"], "commits": commits, "cards": cards,
+                     "change_shas": list(dict.fromkeys(change_shas)),
                      "moved_at": time.time(), "state": "following", "run": None, "tries": 0, "output": "",
                      "rollback": rollback, "after": after or None, "earlier": earlier}
     rec.update(moving=None, refused=None)  # a release moved the branch: an older refusal is no longer news
@@ -1078,11 +1099,15 @@ def join(repo, rec, change):
         if sha not in commits:
             at = next((i for i, existing in enumerate(commits) if contains(repo, existing, sha)), len(commits))
             commits.insert(at, sha)
+    change_shas = membership(rec, d)
+    if change["sha"] not in change_shas:
+        change_shas.append(change["sha"])
     peer = next((c for c in rec["changes"] if c["card"] in d["cards"]),
                 {"state": "deploying"} if d["state"] in FOLLOWED else as_ended(d["state"]))
     change.update({k: peer[k] for k in ("state", "live_at") if k in peer}, decision=None)
     d["cards"].append(change["card"])
     d["commits"] = commits
+    d["change_shas"] = change_shas
     save(rec)
 
 
@@ -1090,6 +1115,11 @@ def undone(rec, change):
     """A change whose commit a released roll back reverted: it reads rolled back once that roll back is live or
     released, rides with its deploy while it is followed, and is never released or asked about."""
     d = rec["deploy"]
+    if d["rollback"] and any(r["sha"] == d["sha"] and change["sha"] in r["commits"] for r in rec.get("reverts", [])):
+        change_shas = membership(rec, d)
+        if change["sha"] not in change_shas:
+            change_shas.append(change["sha"])
+        d["change_shas"] = change_shas
     if d["rollback"] and d["state"] in FOLLOWED:
         d["cards"].append(change["card"])
         change.update(state="not-live", decision=None)

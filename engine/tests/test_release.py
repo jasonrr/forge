@@ -3943,3 +3943,50 @@ def test_reopen_waits_for_an_answer_to_settle(shipped, monkeypatch):
     assert decisions.load(rid)["status"] == "answered" and patches(shipped) == []
     release.releases()
     assert cli.standalone(["release", "o/r"]) == 0
+
+
+def test_manual_push_records_each_pr_on_shared_run(shipped):
+    finished(shipped, "t_7", 7)
+    shipped.merge(7, "First")
+    finished(shipped, "t_9", 9)
+    shipped.merge(9, "Second")
+    rec = release.load("o/r")
+    rec.update(branch="production", base="main", since="")
+    release.discover("o/r", rec)
+    for c in rec["changes"]:
+        c["card"] = "t_shared"
+    shipped.branches["production"] = list(shipped.branches["main"])
+    release.save(rec)
+    release.begin_deploy("o/r", rec, "c9", ["c9"])
+    assert rec["deploy"]["change_shas"] == ["c7", "c9"]
+    rec["deploy"]["run"] = {"url": "manual-deploy"}
+    assert [release.public_change(release.recorded(rec, c))["deploy"] for c in rec["changes"]] == ["manual-deploy"] * 2
+    # Rolling back carries the same PR identities, not the revert commit's identity.
+    release.begin_deploy("o/r", rec, "r90", ["r90"], cards=["t_shared"], rollback=True)
+    assert rec["deploy"]["change_shas"] == ["c7", "c9"]
+    rec["deploy"]["run"] = {"url": "rollback-deploy"}
+    assert [release.public_change(release.recorded(rec, c))["deploy"] for c in rec["changes"]] == ["rollback-deploy"] * 2
+
+
+def test_late_join_records_exact_pr_membership(deploying, not_live):
+    not_live(deploy_branch=["o/r=main"])
+    rec = release.load("o/r")
+    deploying.branches["main"] = ["c0", "c5", "c9"]
+    rec["deploy"].update(sha="c9", commits=["c9"], change_shas=["c9"], branch="main", state="live", cards=[])
+    change = {"sha": "c5", "number": 5, "merged_at": "2026-01-01", "card": "t_shared", "state": "merged"}
+    rec["changes"] = [change]
+    release.join("o/r", rec, change)
+    assert set(rec["deploy"]["change_shas"]) == {"c5", "c9"}
+    assert release.recorded(rec, change)["deploy"] is rec["deploy"]
+
+
+def test_followed_deploy_retains_earlier_exact_membership(shipped):
+    rid = merged_and_asked(shipped, "t_7", 7)
+    answer(rid, release.NOW)
+    release.releases()
+    rec = release.load("o/r")
+    finished(shipped, "t_9", 9)
+    shipped.merge(9, "Second")
+    release.discover("o/r", rec)
+    release.begin_deploy("o/r", rec, "c9", ["c9"])
+    assert rec["deploy"]["change_shas"] == ["c7", "c9"]

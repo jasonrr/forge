@@ -789,3 +789,11 @@ def test_manual_push_carried_change_keeps_deploy_facts(home):
         "cards": ["t7", "t9"], "sha": "c9", "commits": ["c9"], "rollback": False},
         "changes": [{"card": "t7", "sha": "c7"}, {"card": "t9", "sha": "c9"}]}
     assert release.recorded(rec, rec["changes"][0])["deploy"] is rec["deploy"]
+
+
+def test_exact_membership_excludes_older_pr_even_for_rollback(home):
+    rec = {"repo": "o/r", "branch": "production", "base": "main", "deploy": {
+        "cards": ["same"], "sha": "r90", "commits": ["r90"], "rollback": True, "change_shas": ["c9"]},
+        "changes": [{"card": "same", "sha": "c7"}, {"card": "same", "sha": "c9"}]}
+    assert release.recorded(rec, rec["changes"][0])["deploy"] is None
+    assert release.recorded(rec, rec["changes"][1])["deploy"] is rec["deploy"]
