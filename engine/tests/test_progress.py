@@ -189,7 +189,7 @@ def released_change(state, deploy=None, branch="production", **fields):
      "following the deploy"),
     (released_change("live", "live", live_at=NOW - 60), "live", "✅ Live · PR #7 on production · checked ", True,
      hm(NOW - 60)),
-    (released_change("released", "released"), "finished", "✅ PR #7 released to production · not checked live", True,
+    (released_change("released", "released"), "merged", "✅ PR #7 released to production · not checked live", True,
      ""),
     (released_change("not-live", "failed"), "not-live", "⚠️ Not live · PR #7 on production", False, ""),
     (released_change("not-live", "left"), "not-live", "⚠️ Not live · PR #7 on production", True, ""),
