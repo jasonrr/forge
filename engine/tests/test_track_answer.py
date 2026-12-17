@@ -396,3 +396,28 @@ def test_a_held_proposal_is_checked_after_admission(card, tree, monkeypatch, cap
     [request] = decisions.for_run_card(card["card"])
     assert request["delivery"]["phase"] == "failed"
     assert "hookSpecificOutput" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("change", ["move", "branch"])
+def test_a_held_approval_cannot_follow_a_relay_to_another_track_or_branch(card, monkeypatch, capsys, change):
+    from muster import relay, track
+
+    binding = [card["cwd"]]
+    monkeypatch.setenv("MUSTER_RELAY", "r1")
+    monkeypatch.setattr(relay, "hook_track", lambda *_: binding[0])
+    monkeypatch.setattr(relay, "registry", lambda _: {"track": binding[0], "track_version": 1, "state": "idle"})
+
+    def moved_then_allowed(req):
+        if change == "move":
+            binding[0] = "/different-track"
+        else:
+            track.git(card["cwd"], "checkout", "-qb", "other")
+        decisions.transition(req["id"], ("open",), "answered", answer={"decision": "allow"})
+
+    thread = when_open(moved_then_allowed)
+    hook(monkeypatch, card, "permission", **BASH)
+    thread.join(5)
+    [req] = decisions.for_run_card(card["card"], "permission")
+    assert not printed(capsys)
+    assert req["status"] == "failed" and req["delivery"]["phase"] == "failed"
+    assert ("changed tracks" if change == "move" else "branch other") in req["outcome"]

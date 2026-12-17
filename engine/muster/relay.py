@@ -20,8 +20,10 @@ import socketserver
 import stat
 import struct
 import subprocess
+import sys
 import threading
 import time
+from functools import lru_cache
 from pathlib import Path
 
 from . import config, core, redact, track
@@ -83,46 +85,77 @@ def registry(id):
     return data if isinstance(data, dict) else None
 
 
-def tracks(entries):
-    """Relay id -> the worktree of the Full access run where the relay's own session reported last. An agent that
-    moves into another worktree keeps its relay's start folder (cwd), so the folder alone names the wrong track.
-    Only the session the relay holds counts: a child agent it starts (claude -p, codex exec) reports with the same
-    MUSTER_RELAY and a session id of its own, and must not move its parent's chat. A session that ended still
-    counts, so an ended relay keeps its row and its Restart. A worktree that is gone names no track."""
-    from . import status  # lazy: status reads every run
+def worktree(cwd):
+    if not isinstance(cwd, str) or not os.path.isabs(cwd) or not os.path.isdir(cwd):
+        return None
+    try:
+        top = core.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], timeout=10).strip()
+        return str(Path(top).resolve(strict=True)) if top else None
+    except (core.CommandError, OSError, RuntimeError):
+        return None
 
-    own = {e["id"]: e["session"] for e in entries if isinstance(e.get("id"), str) and isinstance(e.get("session"), str)}
-    found = {}
-    for card, rec, _ in status.records() if own else ():
-        launch = rec["launch"] if isinstance(rec.get("launch"), dict) else {}
-        path = rec.get("worktree") or launch.get("path")
-        if not isinstance(path, str) or not path or not track.is_ours(rec) or status.over(card, rec):
+
+@lru_cache(maxsize=None)
+def legacy_track(cwd, pid, started):
+    """Read-only migration of an old writer's registry entry, once per identity in this reader."""
+    if not os.path.isabs(cwd):
+        return None
+    path = Path(cwd)
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    return worktree(str(path))
+
+
+def binding(entry):
+    if entry.get("track_version") == 1:
+        path = entry.get("track")
+        return path if isinstance(path, str) and os.path.isabs(path) else None
+    cwd = entry.get("cwd")
+    pid, started = entry.get("pid"), entry.get("started")
+    if not isinstance(cwd, str):
+        return None
+    return legacy_track(cwd, pid if isinstance(pid, int) else None, started if isinstance(started, str) else None)
+
+
+def hook_track(id, payload, *, retry=False):
+    pid = payload.get("pid")
+    if not ID.fullmatch(id) or payload.get("agent_id") or type(pid) is not int or pid <= 1:
+        return None
+    started = track.start_time(pid)
+    if not started:
+        return None
+    request = {"op": "route", "pid": pid, "started": started, "session_id": payload.get("session_id"), "at": payload.get("at")}
+    for attempt in range(11 if retry else 1):
+        if attempt:
+            time.sleep(0.1)
+        try:
+            answer = ask(sockets() / (id + ".sock"), request, timeout=2)
+        except NoSocket:
             continue
-        for s in track.sessions(card):
-            address = s.get("address") if isinstance(s, dict) else None
-            if not isinstance(address, dict) or address.get("multiplexer") != "relay":
-                continue
-            id, at = address.get("pane"), s.get("at")
-            if not isinstance(id, str) or own.get(id) != s.get("session") or not isinstance(at, (int, float)):
-                continue
-            if at >= found.get(id, (0, None))[0] and Path(path).is_dir():
-                found[id] = (at, path)
-    return {id: path for id, (_, path) in found.items()}
+        except (core.CommandError, OSError):
+            return None
+        if not answer.get("starting"):
+            return answer.get("track") if answer.get("ok") else None
+    return None
 
 
 def listing():
     out = []
+    legacy_deadline = time.monotonic() + 2
     for file in sorted(folder().glob("*.json")):
         entry = registry(file.stem)
         if entry is None:
             continue
         if not track.alive(entry.get("pid"), entry.get("started")):
             entry["state"] = "gone"
+        if entry.get("track_version") == 1:
+            entry["track"] = binding(entry)
+        elif (remaining := legacy_deadline - time.monotonic()) > 0:
+            with core.limited(remaining):
+                entry["track"] = binding(entry)
+        else:
+            entry["track"] = None
         out.append(entry)
-    where = tracks(out)
-    for entry in out:
-        if isinstance(entry.get("id"), str) and entry["id"] in where:
-            entry["track"] = where[entry["id"]]  # the worktree its agent works in now; cwd stays the start folder
     return out
 
 
@@ -170,6 +203,10 @@ def call(request, timeout=10):
     """One request to the server, which is started first when it is not up."""
     from . import serve
 
+    op = request.get("op")
+    if op in ("track", "send", "answer", "cancel") and (entry := registry(request.get("id"))):
+        if entry.get("track_version") != 1 and entry.get("state") != "gone":
+            return no("Restart this relay to enable explicit track ownership")
     path = sockets() / "serve.sock"
     try:
         return ask(path, request, timeout)
@@ -285,7 +322,7 @@ class Handler(socketserver.StreamRequestHandler):
         except (OSError, ValueError):
             return self.reply(no("not a request line"))
         if request.get("op") == "watch":
-            return relay.watch(self.connection)
+            return relay.watch(self.connection, request.get("expected_track"))
         answer = relay.handle(request)
         self.reply(answer)
         if request.get("op") == "end" and answer["ok"]:
@@ -300,9 +337,13 @@ class Handler(socketserver.StreamRequestHandler):
 
 
 class Relay:
-    def __init__(self, id, kind, cwd, argv, load, strip, model=None):
+    def __init__(self, id, kind, cwd, argv, load, strip, model=None, bound_track=None):
         self.id, self.kind, self.cwd, self.argv, self.load, self.strip = id, kind, cwd, argv, load, strip
         self.model = model
+        self.track = bound_track or worktree(cwd)
+        self.owner = None
+        self.owner_at = 0
+        self.report_session = load
         self.lock = threading.Lock()  # every field below but proc and pending
         self.out = queue.Queue()  # lines for the adapter's stdin; only the writer thread writes them
         # ponytail: the whole session in memory; drop the oldest updates once a session is too big to replay
@@ -334,7 +375,8 @@ class Relay:
             "id": self.id, "pid": os.getpid(), "started": self.started, "kind": self.kind, "cwd": self.cwd,
             "session": self.session or self.load, "state": self.state, "why": self.why, "seq": len(self.events),
             "turns": self.turns, "queued": len(self.queue), "agent_info": self.agent_info, "at": time.time(),
-            "agent_pgid": self.proc.pid if self.proc else None, "model": self.model})
+            "agent_pgid": self.proc.pid if self.proc else None, "model": self.model,
+            "track": self.track, "track_version": 1, "hook_owner": self.owner})
 
     def refresh(self):
         if self.state == "gone":
@@ -466,7 +508,7 @@ class Relay:
             self.refresh()
 
     def next_queued(self):  # lock held
-        if self.queue and self.session and not self.turn and self.state != "gone":
+        if self.queue and self.session and not self.turn and self.state != "gone" and not self.branch_refusal():
             q, text = self.queue.pop(0)
             self.emit("sent", q=q)
             self.start_turn(text)
@@ -488,6 +530,52 @@ class Relay:
         if self.proc is not None:
             threading.Thread(target=self.kill, daemon=True).start()
 
+    def branch_refusal(self):
+        if not self.track:
+            return None
+        from . import events, runs, status
+
+        try:
+            with core.limited(5):
+                found = events.context(self.track)
+            run = runs.load(found[1]["card"]) if found and track.is_ours(found[1]) else None
+            if not run and (Path(self.track) / ".git").is_file():
+                # A linked worktree can have a missing card link and still have a run.
+                run = next((r for _, r, _ in status.records() if track.is_ours(r) and not r.get("retired")
+                            and r.get("worktree") == self.track), None)
+        except (OSError, ValueError, KeyError, TypeError):
+            return "The bound worktree's run could not be read"
+        if run and track.is_ours(run) and not run.get("retired"):
+            return track.branch_refusal(run)
+        return None
+
+    def route(self, request):
+        pid, started = request.get("pid"), request.get("started")
+        session = request.get("session_id")
+        if request.get("agent_id") or not isinstance(session, str) or not session or type(pid) is not int or pid <= 1:
+            return no("the hook does not own this relay")
+        if not isinstance(started, str) or not started or track.start_time(pid) != started:
+            return no("the hook's process start could not be verified")
+        if self.owner is None:
+            if not self.report_session:
+                return {**no("the relay is starting"), "starting": True}
+            if session != self.report_session:
+                return no("the hook does not own this relay")
+        elif (self.owner["pid"], self.owner["started"]) != (pid, started):
+            return no("the hook does not own this relay")
+        at = request.get("at")
+        at = at if isinstance(at, (float, int)) and 0 < at <= time.time() + 1 else self.owner_at
+        if self.owner is None or at > self.owner_at and session != self.owner["session"]:
+            previous = self.owner
+            self.owner = {"pid": pid, "started": started, "session": session}
+            try:
+                self.save()
+            except OSError as error:
+                self.owner = previous
+                return no(f"the hook owner could not be saved: {error}")
+        self.owner_at = max(self.owner_at, at)
+        return {"ok": True, "track": self.track}
+
     # clients
     def handle(self, request):
         op = request.get("op")
@@ -499,6 +587,32 @@ class Relay:
                 return {"ok": True}
             if self.state == "gone":
                 return no("the agent has ended")
+            if op == "route":
+                return self.route(request)
+            if op == "track":
+                destination = request.get("track")
+                if not isinstance(destination, str) or not os.path.isabs(destination):
+                    return no("the track must be an absolute path")
+                if destination == self.track:
+                    return {"ok": True}
+                previous, waiting = self.track, self.queue
+                self.track, self.queue = destination, []
+                try:
+                    self.save()
+                except OSError as error:
+                    self.track, self.queue = previous, waiting
+                    return no(f"the track could not be saved: {error}")
+                self.emit("track", track=self.track)
+                for q, _ in waiting:
+                    self.emit("unqueued", q=q)
+                if waiting:
+                    self.emit("notice", text="Queued messages were withdrawn because the relay changed tracks.")
+                return {"ok": True}
+            if op in ("send", "cancel", "answer"):
+                if "expected_track" in request and request["expected_track"] != self.track:
+                    return no("This relay changed tracks. Load the track again.")
+                if why := self.branch_refusal():
+                    return no(why)
             if op == "send":
                 return self.op_send(request.get("text"))
             if op == "cancel":
@@ -526,7 +640,7 @@ class Relay:
         text = clean(text) if isinstance(text, str) else ""
         if not text.strip():
             return no("a message needs some text")
-        if not os.path.isdir(self.cwd):
+        if not os.path.isdir(self.track or self.cwd):
             self.gone_why = "its folder is gone"
             threading.Thread(target=self.kill, daemon=True).start()
             return no("its folder is gone")
@@ -538,6 +652,8 @@ class Relay:
             self.refresh()
             return {"ok": True, "state": "working"}
         self.queue.append((self.messages, text))
+        self.next_queued()
+        self.refresh()
         self.save()
         return {"ok": True, "state": "queued"}
 
@@ -576,11 +692,14 @@ class Relay:
         self.refresh()
         return {"ok": True}
 
-    def watch(self, conn):
+    def watch(self, conn, expected_track=None):
         mine = queue.Queue()
         with self.lock:
+            if expected_track is not None and expected_track != self.track:
+                conn.sendall((json.dumps({"kind": "track", "track": self.track}) + "\n").encode())
+                return
             for event in self.events:
-                mine.put(event)
+                mine.put({**event, "replay": True} if event["kind"] == "track" else event)
             self.watchers.append(mine)
         try:
             while True:
@@ -647,6 +766,8 @@ class Relay:
                 return
             if "error" in reply or not session:
                 raise RuntimeError(f"the agent gave no session: {(reply.get('error') or {}).get('message')}")
+            with self.lock:
+                self.report_session = session
             if self.kind in MODE:
                 mode = self.call_wait("session/set_mode", {"sessionId": session, "modeId": MODE[self.kind]}, deadline)
                 if mode and "error" in mode:
@@ -686,7 +807,7 @@ def adapter_argv(kind, model=None):
     return list(ADAPTERS[kind])
 
 
-def serve_one(id, kind, cwd, argv, load=None, strip=(), model=None):
+def serve_one(id, kind, cwd, argv, load=None, strip=(), model=None, bound_track=None):
     """Run one relay in the calling thread until it ends: 0 after `end`, 1 when the adapter died or never started."""
     lock = os.open(folder() / (id + ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
     try:
@@ -700,7 +821,7 @@ def serve_one(id, kind, cwd, argv, load=None, strip=(), model=None):
         path.unlink(missing_ok=True)  # the lock is held: no live process owns it
         server = Server(str(path), Handler)
         path.chmod(0o600)
-        relay = server.relay = Relay(id, kind, str(cwd), argv, load, strip, model)
+        relay = server.relay = Relay(id, kind, str(cwd), argv, load, strip, model, bound_track)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         core.log_path("relay-" + id).parent.mkdir(parents=True, exist_ok=True)
         with open(core.log_path("relay-" + id), "ab") as log:
@@ -735,10 +856,11 @@ def run(args):
         core.save_json(folder() / (args.id + ".json"), {
             "id": args.id, "pid": os.getpid(), "started": track.start_time(os.getpid()), "kind": args.kind, "cwd": args.cwd,
             "session": None, "state": "gone", "why": why, "seq": 0, "turns": 0, "queued": 0, "agent_info": None,
-            "at": time.time(), "agent_pgid": None, "model": args.model})
+            "at": time.time(), "agent_pgid": None, "model": args.model,
+            "track": args.track or worktree(args.cwd), "track_version": 1})
         print(f"muster relay: {why}")
         return 1
-    return serve_one(args.id, args.kind, args.cwd, argv, args.load, STRIP.get(args.kind, ()), model=args.model)
+    return serve_one(args.id, args.kind, args.cwd, argv, args.load, STRIP.get(args.kind, ()), model=args.model, bound_track=args.track)
 
 
 def redacted(value):
@@ -753,7 +875,10 @@ def redacted(value):
 
 def watch_command(args):
     call({"op": "ping"})
-    for event in watch(sockets() / "serve.sock", {"op": "watch", "id": args.id}):
+    request = {"op": "watch", "id": args.id}
+    if args.track is not None:
+        request["expected_track"] = str(Path(args.track).resolve())
+    for event in watch(sockets() / "serve.sock", request):
         if event.get("ok") is False:
             print(event.get("why"))
             return 1
@@ -768,6 +893,35 @@ def person_only(args):
     return None
 
 
+def move_caller(id):
+    """An operator outside an agent can move any relay. An in-session Track step belongs to that relay's owner."""
+    from .multiplexers import SHELLS, program
+
+    inherited = os.environ.get("MUSTER_RELAY")
+    if os.environ.get("MUSTER_PANE") or inherited and inherited != id:
+        return False
+    if not inherited:
+        return True
+    entry = registry(id) or {}
+    owner = entry.get("hook_owner")
+    if not isinstance(owner, dict) or type(owner.get("pid")) is not int or not owner.get("started"):
+        return False
+    current = os.getppid()
+    for _ in range(5):
+        if current == owner["pid"]:
+            return track.start_time(current) == owner["started"]
+        if current <= 1:
+            break
+        try:
+            parent, command = core.run(["ps", "-o", "ppid=", "-o", "comm=", "-p", str(current)], timeout=2).split(maxsplit=1)
+            if program(command) not in SHELLS | {"dash"}:
+                break
+            current = int(parent)
+        except (OSError, ValueError, core.CommandError):
+            break
+    return False
+
+
 def verb(args):
     """Every verb that sends one request to the server: print the answer's why on a refusal."""
     command = args.relay_command
@@ -776,9 +930,16 @@ def verb(args):
         if person_only(args):
             return 1
     if command == "start":
-        request.update(kind=args.kind, cwd=str(Path(args.cwd).expanduser().resolve()), model=args.model)
+        request.update(kind=args.kind, cwd=str(Path(args.cwd).expanduser().resolve()), model=args.model, track_version=1)
     else:
         request["id"] = args.id
+    if command == "track":
+        if not move_caller(args.id):
+            print("The calling agent does not own this relay")
+            return 1
+        request["cwd"] = str(Path(args.cwd).expanduser().absolute())
+    if command in ("send", "answer", "cancel") and args.track is not None:
+        request["expected_track"] = str(Path(args.track).resolve())
     if command == "send":
         request["text"] = clean(args.text)
         if not request["text"].strip():
@@ -803,7 +964,11 @@ def verb(args):
 
 
 def list_command(args):
-    print(json.dumps({"relays": redacted(listing())}))
+    entries = listing()
+    for entry in entries:
+        entry.pop("track_version", None)
+        entry.pop("hook_owner", None)
+    print(json.dumps({"relays": redacted(entries)}))
     return 0
 
 
@@ -811,4 +976,15 @@ def main(args):
     command = args.relay_command
     if command == "run":
         return run(args)
+    if command == "route":
+        try:
+            payload = json.load(sys.stdin)
+        except ValueError:
+            return 1
+        id = os.environ.get("MUSTER_RELAY")
+        path = hook_track(id, payload, retry=True) if id and isinstance(payload, dict) else None
+        if not path:
+            return 1
+        print(path)
+        return 0
     return {"list": list_command, "watch": watch_command}.get(command, verb)(args)

@@ -162,8 +162,20 @@ def hook(args):
     event = args.event
     payload = claude.payload(event, sys.stdin.read())
     core.prepare_env()
+    cwd = payload.get("cwd") or os.getcwd()
+    address = payload.get("address")
+    id = os.environ.get("MUSTER_RELAY")
+    if id:
+        from . import relay
+
+        cwd = relay.hook_track(id, payload)
+        if not cwd:
+            return 0
+        payload["address"] = {"multiplexer": "relay", "pane": id}
+    elif isinstance(address, dict) and address.get("multiplexer") == "relay":
+        return 0
     try:
-        found = context(payload.get("cwd") or os.getcwd())
+        found = context(cwd)
     except (OSError, ValueError) as caught:  # an unreadable links file or no git: a hook never fails the agent
         log(f"{event}: {' '.join(str(caught).split())}")
         return 0

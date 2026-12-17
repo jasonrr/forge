@@ -94,8 +94,10 @@ def reap():
         children[:] = [p for p in children if p.poll() is None]
 
 
-def launch(id, kind, cwd, load=None, model=None, settle=False):
+def launch(id, kind, cwd, load=None, model=None, settle=False, bound_track=None):
     argv = [*core.muster_cmd(), "relay", "run", "--id", id, "--kind", kind, "--cwd", cwd]
+    if bound_track:
+        argv += ["--track", bound_track]
     if load:
         argv += ["--load", load]
     if model:
@@ -118,36 +120,37 @@ def check_folder(kind, cwd):
         return f"{command} is not installed" + (f": npm i -g {PACKAGES.get(command, command)}@{pin}" if pin else "")
     if not isinstance(cwd, str) or not os.path.isabs(cwd) or not os.path.isdir(cwd):
         return "the folder must be an absolute path of a folder that exists"
-    try:
-        inside = core.run(["git", "-C", cwd, "rev-parse", "--is-inside-work-tree"], timeout=10).strip()
-    except (core.CommandError, OSError):
-        inside = ""
-    if inside != "true":  # "false" inside .git: no toplevel there, so the busy check could not see the worktree
-        return "the folder is not inside a git work tree"
     return None
-
-
-def worktree(cwd):
-    """The top of the git work tree the folder is in: one relay for each worktree, whatever subfolder it starts in.
-    The folder itself when git cannot say (a relay whose folder is gone)."""
-    try:
-        return core.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], timeout=10).strip() or cwd
-    except (core.CommandError, OSError):
-        return cwd
 
 
 def folder_lock(cwd):
-    return locked("relay-folder-" + hashlib.sha1(worktree(cwd).encode()).hexdigest()[:16],
-                  "a relay is being started in this folder")
+    return locked("relay-folder-" + hashlib.sha1(cwd.encode()).hexdigest()[:16],
+                  "a relay is being started or moved into this folder")
 
 
 def folder_busy(cwd, own=None):
-    top = worktree(cwd)
     for entry in relay.listing():
-        if (entry.get("state") != "gone" and entry.get("id") != own and isinstance(entry.get("cwd"), str)
-                and worktree(entry["cwd"]) == top):
+        if entry.get("state") == "gone" or entry.get("id") == own:
+            continue
+        if not entry.get("track"):
+            return f"relay {entry['id']} has an unknown track. End it or restart it from a Git checkout"
+        if entry["track"] == cwd:
             return f"a relay already runs in this folder: {entry['id']}"
     return None
+
+
+def move(id, cwd):
+    top = relay.worktree(cwd)
+    if not top:
+        return no("the track folder must exist inside a git work tree")
+    lock, refused = folder_lock(top)
+    if refused:
+        return refused
+    try:
+        why = folder_busy(top, id)
+        return no(why) if why else relay.ask(sock(id), {"op": "track", "track": top})
+    finally:
+        os.close(lock)
 
 
 def locked(name, busy):
@@ -161,24 +164,27 @@ def locked(name, busy):
     return lock, None
 
 
-START_KEYS = {"op", "kind", "cwd", "model"}
+START_KEYS = {"op", "kind", "cwd", "model", "track_version"}
 
 
 def start(request):
-    if set(request) - START_KEYS:  # a newer client: what this code does not know it would drop without a word
+    if set(request) - START_KEYS or request.get("track_version", 1) != 1:  # a newer client: what this code does not know it would drop without a word
         return no(relay.OLD_SERVER_SAYS)
     kind, cwd = request.get("kind"), request.get("cwd")
     why = check_folder(kind, cwd)
     if why:
         return no(why)
-    lock, refused = folder_lock(cwd)
+    top = relay.worktree(cwd)
+    if not top:
+        return no("the folder is not inside a git work tree")
+    lock, refused = folder_lock(top)
     if refused:
         return refused
     try:  # held across the check and the launch: a double tap never puts two agents in one worktree
-        why = folder_busy(cwd)
+        why = folder_busy(top)
         if why:
             return no(why)
-        answer = launch(secrets.token_hex(4), kind, cwd, model=request.get("model"), settle=bool(request.get("model")))
+        answer = launch(secrets.token_hex(4), kind, cwd, model=request.get("model"), settle=bool(request.get("model")), bound_track=top)
         return {**answer, "model": request.get("model")} if answer.get("ok") else answer  # the client checks that its model got here
     finally:
         os.close(lock)
@@ -210,11 +216,14 @@ def restart(entry):
         why = check_folder(entry.get("kind"), entry.get("cwd"))
         if why:
             return no(why)
-        folder, refused = folder_lock(entry["cwd"])
+        top = relay.binding(entry)
+        if not top or not os.path.isdir(top):
+            return no("the relay's bound track folder is unavailable")
+        folder, refused = folder_lock(top)
         if refused:
             return refused
         try:
-            why = folder_busy(entry["cwd"], entry["id"])
+            why = folder_busy(top, entry["id"])
             if why:
                 return no(why)
             if ours(entry.get("agent_pgid"), entry.get("at")):
@@ -222,7 +231,7 @@ def restart(entry):
                     os.killpg(entry["agent_pgid"], signal.SIGTERM)
                 except (ProcessLookupError, PermissionError):
                     pass
-            return launch(entry["id"], entry["kind"], entry["cwd"], entry.get("session"), model=entry.get("model"))
+            return launch(entry["id"], entry["kind"], entry["cwd"], entry.get("session"), model=entry.get("model"), bound_track=top)
         finally:
             os.close(folder)
     finally:
@@ -287,6 +296,8 @@ class Handler(socketserver.StreamRequestHandler):
             return self.reply(start(request))
         if not isinstance(id, str) or not ID.fullmatch(id) or (entry := relay.registry(id)) is None:
             return self.reply(no("no such relay"))
+        if op in ("track", "send", "answer", "cancel") and entry.get("track_version") != 1 and entry.get("state") != "gone":
+            return self.reply(no("Restart this relay to enable explicit track ownership"))
         if op == "watch":
             return pipe(self.connection, id, request)
         if op == "restart":
@@ -294,7 +305,7 @@ class Handler(socketserver.StreamRequestHandler):
         if op == "end":
             return self.reply(end(entry))
         try:
-            self.reply(relay.ask(sock(id), request))
+            self.reply(move(id, request.get("cwd")) if op == "track" else relay.ask(sock(id), request))
         except core.CommandError as error:
             self.reply(no(str(error)))
 

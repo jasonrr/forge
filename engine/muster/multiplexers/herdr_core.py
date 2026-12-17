@@ -95,6 +95,29 @@ def get(target):
     return t if t.get("state") == "live" else None
 
 
+
+def track_address(pane):
+    """The native binding of the live foreground owner, when both labels agree."""
+    from .. import track
+
+    terminal = get(pane)
+    if not terminal:
+        return None
+    keys = labels(terminal)
+    path, raw = keys.get("forge.track"), keys.get("forge.track-owner")
+    pid = (terminal.get("foreground") or {}).get("pid")
+    if not isinstance(path, str) or not path or type(pid) is not int or pid <= 1 or not isinstance(raw, str):
+        return None
+    try:
+        proof = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(proof, dict) or proof.get("path") != path or proof.get("pid") != pid:
+        return None
+    started = track.start_time(pid)
+    return path if started and started == proof.get("started") else None
+
+
 def up():
     """True when a Herdr window answers `herdr-app status` (exit 0 and JSON with no error)."""
     try:

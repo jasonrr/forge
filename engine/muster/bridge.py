@@ -220,6 +220,10 @@ def poll(rid, tool_input):
         elif req["status"] != "open":
             return
         if last_alive is None or time.monotonic() - last_alive >= ALIVE_EVERY:
+            if why := held_refusal(req):
+                if decisions.end_delivery(req, "failed", why):
+                    return
+                continue
             decisions.update(rid, alive=time.time())
             last_alive = time.monotonic()
         time.sleep(POLL)
@@ -242,6 +246,25 @@ def decision(req, tool_input):
     return None
 
 
+def held_refusal(req):
+    if (req.get("run") or {}).get("kind") != "full-access":
+        return None
+    from . import runs, track
+
+    card = req["run_card"]
+    name = track.session_name({"session_id": req.get("session")})
+    try:
+        session = json.loads((track.session_dir(card) / f"{name}.json").read_text())
+    except (OSError, ValueError):
+        session = None
+    if session and isinstance(session.get("address"), dict) and not track.session_owns_track(card, session):
+        return "The agent changed tracks. Nothing was sent through the original hook."
+    run = runs.load(card)
+    if Path(run["worktree"]).is_dir() and (why := track.branch_refusal(run)) and track.record_presence(card) == "available":
+        return why
+    return None
+
+
 def invalid_hook(req, tool_input, *, check_proposal=True):
     if TERMINATED:
         return "The original hook was interrupted before output."
@@ -249,6 +272,8 @@ def invalid_hook(req, tool_input, *, check_proposal=True):
         return "The original tool input could not be verified."
     if req["kind"] == "question" and req.get("session") in (None, "", "unknown"):
         return "The original question session could not be verified."
+    if why := held_refusal(req):
+        return why
     if not decisions.design_bound(req):
         return None
     revision = req["delivery"]["revision"]

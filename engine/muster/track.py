@@ -36,10 +36,33 @@ def sessions(card):
     return found
 
 
+def session_owns_track(card, session):
+    address = session["address"]
+    mux = address.get("multiplexer")
+    try:
+        if mux == "relay":
+            from . import relay
+
+            entry = relay.registry(address.get("pane"))
+            bound = relay.binding(entry) if entry and entry.get("track_version") == 1 and entry.get("state") != "gone" else None
+        elif mux == "herdr-core":
+            from . import multiplexers
+
+            lookup = getattr(multiplexers.get(mux), "track_address", None)
+            bound = lookup(address["pane"]) if lookup else None
+            if bound is None:
+                return not session.get("native_track")
+        else:
+            return True
+        return bool(bound and bound == str(Path(runs.load(card)["worktree"]).resolve()))
+    except (OSError, RuntimeError, ValueError, KeyError, core.CommandError):
+        return False
+
+
 def delivery_sessions(card):
     """Sessions that have reported a provider ID and still own a transport address."""
     return [s for s in sessions(card) if s.get("session") and not s.get("gone") and not s.get("ended")
-            and isinstance(s.get("address"), dict)]
+            and isinstance(s.get("address"), dict) and session_owns_track(card, s)]
 
 
 QUIET = 900
@@ -295,7 +318,7 @@ def reply_to(run, now, presence=None, states=REPLY, session=None):
     else:
         found = []
     typed = [s for s in found if isinstance(s.get("address"), dict) and isinstance(s["address"].get("multiplexer"), str)
-             and isinstance(s["address"].get("pane"), str)]
+             and isinstance(s["address"].get("pane"), str) and session_owns_track(run["card"], s)]
     return max(typed, key=seen, default=None) if typed and not branch_refusal(run) else None
 
 
@@ -336,7 +359,8 @@ def approve_of(run, now, presence=None):
         mux = multiplexers.get(address["multiplexer"])
     except Exception:  # noqa: BLE001 - a multiplexer name this engine does not know
         return None
-    return asking if callable(getattr(mux, "press", None)) and callable(getattr(mux, "screen", None)) else None
+    return asking if (callable(getattr(mux, "press", None)) and callable(getattr(mux, "screen", None))
+                      and session_owns_track(run["card"], asking)) else None
 
 
 def one_line(text):
@@ -481,6 +505,8 @@ def approve(args):
         # interrupt the turn (#699). Codex 0.178 takes n as its "No" (seen live; test_approve_live.py holds it).
         if why := branch_refusal(run):
             return say(f"Not sent. {why}")
+        if not session_owns_track(run["card"], target):
+            return say("Not sent: the terminal changed tracks")
         mux.press(pane, "y" if args.allow else "n")
     except Exception as error:  # noqa: BLE001 - core.CommandError, or a multiplexer name this engine does not know
         core.log("track", f"{args.card} approve: {' '.join(str(error).split())}")
@@ -496,6 +522,8 @@ def approve(args):
                 break
             if why := branch_refusal(run):
                 return say(f"Denied. The reason was not sent. {why}")
+            if not session_owns_track(run["card"], target):
+                return say("Denied. The reason was not sent because the terminal changed tracks")
             mux.prompt(pane, reason)
             return say("Denied. The reason was sent to the agent.", 0)
         except multiplexers.Blocked:
@@ -568,10 +596,13 @@ def reply(args):
                 return say("Not sent: the agent's session changed. Load the page again.")
         if why := branch_refusal(run):
             return say(f"Not sent. {why}")
+        if not session_owns_track(run["card"], target):
+            return say("Not sent: the agent changed tracks")
+        binding = {"expected_track": run["worktree"]} if target["address"]["multiplexer"] == "relay" else {}
         if now.get("agent_status") == "working":  # the multiplexer's, not the session file's: a crash leaves no Stop (#463)
-            mux.queue(pane, text)
+            mux.queue(pane, text, **binding)
             return say("Sent to the agent. It works now and takes the message when its turn ends.", 0)
-        mux.prompt(pane, text)
+        mux.prompt(pane, text, **binding)
         return say("Sent to the agent.", 0)
     except multiplexers.Blocked:
         return say("Not sent: a dialog is open in the agent's terminal")
@@ -656,6 +687,8 @@ def interrupt(args):
             return say("Not stopped: the agent is not working")
         if why := branch_refusal(run):
             return say(f"Not stopped. {why}")
+        if not session_owns_track(run["card"], target):
+            return say("Not stopped: the terminal changed tracks")
         mux.interrupt(pane)
         return say("Stopped.", 0)
     except multiplexers.Blocked:
@@ -821,6 +854,10 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         if moved:
             saved["first"] = at  # in another terminal now: a session that was resumed there starts again, as one that had ended
         saved["address"] = payload.get("address") or saved["address"]
+        if payload.get("native_track") is True:
+            saved["native_track"] = True
+        elif payload.get("address"):
+            saved.pop("native_track", None)
         if isinstance(payload.get("pid"), int) and not isinstance(payload["pid"], bool):
             changed = saved.get("pid") != payload["pid"]
             replaced = changed and saved.get("pid") is not None
@@ -1128,7 +1165,8 @@ def gone(card, path, now):
         if not stopped and now - (saved.get("at") or 0) < QUIET:
             return
         try:
-            there = multiplexers.get(address["multiplexer"]).agent(address["pane"]) is not None
+            there = (session_owns_track(card, saved)
+                     and multiplexers.get(address["multiplexer"]).agent(address["pane"]) is not None)
         except Exception as error:  # noqa: BLE001 - an adapter that cannot tell (orca) is "no change"
             runs.log(f"{card} session check: {error}")
             return

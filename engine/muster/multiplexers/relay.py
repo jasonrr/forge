@@ -4,6 +4,8 @@ No terminal, so no role run and no analysis workspace. A relay is started by `mu
 launcher. A target is a relay id; the registry files answer liveness, the server carries a send.
 """
 
+from pathlib import Path
+
 from .. import core
 from .. import relay as process
 from . import NotReady, herdr_core, process_identity
@@ -28,22 +30,22 @@ def live(id):
 
 def pane(pane):
     reg = live(pane)
-    return {"pane_id": reg["id"], "workspace_id": reg["cwd"]} if reg else None
+    return {"pane_id": reg["id"], "workspace_id": process.binding(reg)} if reg else None
 
 
 def panes(workspace):
-    return [{"pane_id": r["id"], "workspace_id": r["cwd"], "terminal_id": r["id"], "agent": r.get("kind")}
-            for r in process.listing() if r.get("cwd") == workspace and live(r["id"])]
+    return [{"pane_id": r["id"], "workspace_id": r["track"], "terminal_id": r["id"], "agent": r.get("kind")}
+            for r in process.listing() if r.get("track") == workspace and live(r["id"])]
 
 
 def agent(target):
     reg = live(target)
     if not reg:
         return None
-    state = reg.get("state")
-    return {"agent": reg.get("kind"), "name": reg["id"], "cwd": reg["cwd"], "foreground_cwd": None,
+    state, binding = reg.get("state"), process.binding(reg)
+    return {"agent": reg.get("kind"), "name": reg["id"], "cwd": binding, "foreground_cwd": None,
             "agent_status": "relay-starting" if state == "starting" else state, "state_change_seq": reg.get("seq"),
-            "completion_seq": reg.get("turns"), "pane_id": reg["id"], "workspace_id": reg["cwd"]}
+            "completion_seq": reg.get("turns"), "pane_id": reg["id"], "workspace_id": binding}
 
 
 def session(rec, *, recheck=False):
@@ -57,7 +59,7 @@ def session(rec, *, recheck=False):
         except FileNotFoundError:
             return False, None
         return None, None
-    if reg.get("state") == "gone":
+    if reg.get("state") == "gone" or (rec.get("path") and process.binding(reg) != str(Path(rec["path"]).resolve())):
         return False, None
     proof = process_identity(NAME, address, reg.get("pid"))
     if proof is None:
@@ -66,16 +68,20 @@ def session(rec, *, recheck=False):
         return False, None
     if not reg.get("started"):
         return None, None
-    return True, {**proof, "session": reg.get("session")}
+    owner = reg.get("hook_owner") or {}
+    return True, {**proof, "session": owner.get("session") or reg.get("session")}
 
 
-def prompt(pane, text):
-    queue(pane, text)
+def prompt(pane, text, *, expected_track=None):
+    queue(pane, text, expected_track=expected_track)
     return "working"
 
 
-def queue(pane, text):
-    answer = process.call({"op": "send", "id": pane, "text": text})
+def queue(pane, text, *, expected_track=None):
+    request = {"op": "send", "id": pane, "text": text}
+    if expected_track:
+        request["expected_track"] = str(Path(expected_track).resolve())
+    answer = process.call(request)
     if not answer.get("ok"):
         raise core.CommandError(answer.get("why") or "the relay refused the message")
 

@@ -32,6 +32,8 @@ def tree(board, tmp_path, monkeypatch):  # noqa: F811
             return REAL_RUN(argv, env=env, **kw)
         if argv[:1] == ["git"]:
             return "git@github.com:o/r.git\n"
+        if argv[:2] == ["hc", "get"]:
+            return '{"state":"live","labels":{}}'
         return fake(argv, env=env)
 
     monkeypatch.setattr(core, "run", run)

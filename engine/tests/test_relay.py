@@ -557,3 +557,24 @@ def test_end_during_process_creation_stops_the_child(start, monkeypatch):
         assert run.result == [0]
     finally:
         run.end()
+
+
+def test_binding_save_error_changes_nothing_and_queued_message_does_not_follow_a_move(tmp_path, monkeypatch):
+    a, b = str(tmp_path / "a"), str(tmp_path / "b")
+    r = relay.Relay("x", "fake", a, [], None, (), bound_track=a)
+    r.session, r.state, r.turn = "held", "working", True
+    r.queue.append((1, "old track message"))
+
+    def cannot_save():
+        raise OSError("disk unavailable")
+
+    monkeypatch.setattr(r, "save", cannot_save)
+    assert not r.handle({"op": "track", "track": b})["ok"]
+    assert r.track == a and r.queue == [(1, "old track message")] and not r.events
+    monkeypatch.setattr(r, "save", lambda: None)
+    assert r.handle({"op": "track", "track": b})["ok"]
+    assert r.track == b and not r.queue
+    assert r.handle({"op": "track", "track": a})["ok"]
+    r.turn_ended({"result": {}})
+    assert r.out.empty()
+    assert {event["kind"] for event in r.events} >= {"track", "unqueued"}
