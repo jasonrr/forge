@@ -95,3 +95,5 @@ None.
 - PR 2, T2 commits d96645dd, d0a531cb — deviation: updated the status assertion and public surfaces manual too; review found release.words also emitted finished for an unchecked release, now merged. Used the capable coding model after repeated incomplete lower-cost workers — not fixed: none
 
 - PR 2, T3 commit e47316d0 — deviation: necessary CLI/question/carry callers and release terminal outcomes updated too; persisted pre-upgrade orchestrator Leave it answers are handed back to the human. Large saved reproduction evidence is published in bounded, ordered, replay-safe comments instead of exceeding GitHub limits — not fixed: none
+
+- PR 2, T4 commit a065630b — deviation: fallback answers move not-live to recorded/dismissed (including role runs), with checked release/request settlement. Admitted Full access snapshots replay independently of the current deploy pointer; adoption matches repo/branch/commit, and superseded unanswered requests use the exact no-answer outcome even across archive/answer races. Necessary malformed-request isolation and old fixture branch addresses fixed too — not fixed: none
