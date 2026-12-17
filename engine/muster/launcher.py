@@ -306,9 +306,6 @@ def take_worktree(rec, save, known):
         note(rec, f"branch {branch} is already checked out at {other['path']}")
         rec["path"], here = other["path"], other
     if here is None:
-        if (rec.get("prompt") or {}).get("state") in DELIVERED:
-            raise LaunchFailure("refused", f"the worktree {rec['path']} is gone after the brief was delivered; "
-                                           f"start a new run")
         if Path(rec["path"]).exists():
             raise LaunchFailure("refused", f"{rec['path']} exists but is not a worktree of {clone}; move it away")
         core.run(["git", "-C", clone, "fetch", "origin", base])
@@ -384,9 +381,6 @@ def take_pane(rec, save, env):
         pane = multiplexer.pane(rec["pane"])
         if pane and pane.get("workspace_id") == rec["workspace"]:
             return
-        if (rec.get("prompt") or {}).get("state") in DELIVERED:
-            raise LaunchFailure("refused", f"pane {rec['pane']} is gone after the brief was delivered: that session "
-                                           f"ended. Start a new run")
         note(rec, f"recorded pane {rec['pane']} is gone; opening a new tab")
         rec["pane"] = None
     agent = multiplexer.agent(rec["name"])
