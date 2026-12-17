@@ -33,3 +33,5 @@ Keep this as fixes to existing functions and protocols. No daemon, dependency, c
 ## Deviations
 
 - T1 commits 6ba1c3b2, e96b52c0 — deviation: owned subprocess groups are cancelled and reaped on mirror shutdown; high precision stat avoids same-size rapid-overwrite cache misses — not fixed: none.
+
+- T2 commit 1b2535b8 — deviation: stale-picture removal and enumeration also warn after successful publication, preventing the same false failure beyond staging cleanup — not fixed: none.
