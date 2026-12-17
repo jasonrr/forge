@@ -303,7 +303,9 @@ test("worktree from the start: debug makes the track's worktree before its first
   for (const phrase of [
     "Find the cause where you are",
     "before the first change you mean to keep",
-    "**`HERE` ≠ `ROOT`:** you are in the track's worktree. Work in place",
+    "**`HERE` ≠ `ROOT`:** you are in the track's worktree. First check that its track is not finished",
+    "select(.worktree == $w and .worktree_own == true and .branch != $b)", // a worktree whose run is on another branch is not this work's
+    "When it prints nothing, work in place",
     'git -C "$ROOT" worktree add --no-track -b fix/<slug> "$WT" origin/main',
     "call it with `path` set to the value of `$WT`, never with `name`",
     "open no space and start no agent",
