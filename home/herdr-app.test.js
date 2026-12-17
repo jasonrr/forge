@@ -101,3 +101,11 @@ test("events: hc events --json when the app is up, nothing when herdr-app status
   assert.equal(await herdrApp(fx(base({ "herdr-app status": new Error("ENOENT") })).exec).events(stream), null);
   assert.equal(made.length, 1);
 });
+
+test("look retains valid native activity timestamps", async () => {
+  for (const value of [123456, null, "bad", -1]) {
+    const hc = JSON.parse(HC); hc.terminals[0].status_ms = value;
+    const r = await herdrApp(fx(base({ "hc ls": { stdout: JSON.stringify(hc) } })).exec).look();
+    assert.equal(r.agents[0].status_ms, value === 123456 ? value : undefined);
+  }
+});

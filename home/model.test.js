@@ -1643,3 +1643,19 @@ test("termControls: Send and Stop for every state, with and without Stop for the
   for (const [state, interrupt, send, stop] of rows) assert.deepEqual([termControls(state, { interrupt }).send, termControls(state, { interrupt }).stop], [send, stop], state + " " + interrupt);
   assert.ok(termControls("working", { interrupt: true }).hint && !termControls("idle", { interrupt: true }).hint);
 });
+
+test("Last change includes working agent activity on Home and Track", () => {
+  const now = 1e12, old = now / 1000 - 7200;
+  const check = (agents, run, expected) => {
+    const item = T5({ at: old, agents, run });
+    assert.equal(trackState(item, { now }).since, expected);
+    const facts = rowCard({ key: "flight" }, { title: "x", item }, { now }).facts;
+    assert.equal(facts.find((f) => f.text.startsWith("Last change"))?.text ?? null, expected);
+  };
+  check([{ status: "working", status_ms: now - 600000 }], null, "Last change 10m ago");
+  check([{ status: "working", status_ms: now - 10800000 }], null, "Last change 2h ago");
+  check([{ status: "working" }], null, null);
+  check([{ status: "working", status_ms: "bad" }], null, null);
+  check([{ status: "idle" }], null, "Last change 2h ago");
+  check([{ status: "working" }], { at: now / 1000 - 600 }, "Last change 10m ago");
+});

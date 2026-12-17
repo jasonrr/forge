@@ -561,7 +561,14 @@ function headline(t, tone) {
   const step = t.path ? nextStep(t) : null;
   return step ? "Next: " + step.label : "Nobody is working";
 }
-const sinceOf = (t, now) => { const d = age(Math.max(t.run?.at ?? 0, t.at ?? 0), now); return d == null ? null : d === "now" ? "Last change just now" : `Last change ${d} ago`; };
+const sinceOf = (t, now) => {
+  const working = (t.agents ?? []).filter((a) => a.status === "working");
+  const activity = working.map((a) => a.status_ms).filter((n) => typeof n === "number" && Number.isFinite(n) && n > 0).map((n) => n / 1000);
+  if (!t.run && working.length && !activity.length) return null;
+  const times = [t.run?.at, t.at, ...activity].filter((n) => typeof n === "number" && Number.isFinite(n) && n > 0);
+  const d = age(Math.max(0, ...times), now);
+  return d == null ? null : d === "now" ? "Last change just now" : `Last change ${d} ago`;
+};
 const AGENT_TONE = { blocked: "you", working: "work", done: "done" };
 const REVIEW = { APPROVED: "Approved", CHANGES_REQUESTED: "Changes asked", REVIEW_REQUIRED: "Review asked" };
 // The words of every empty place.
