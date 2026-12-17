@@ -24,3 +24,4 @@ None requiring renewed design approval. Native reload reconciliation and uncerta
 
 - T1 commit 2e810495, tests 2fdea5fd — deviation: none — not fixed: none.
 - T2 commit 1516a6e6, startup correction 3469b9c8 — deviation: native RPC aggregate replaces duplicate child counting; restored-session uncertainty uses the approved conservative fallback. The architectural implementation used the configured opus model after the first coder returned without edits. Native startup metadata required a history discriminator rather than entry count — not fixed: none.
+- review commit 772014c0, ordering regressions 23e16920 — deviation: native result completion cannot override pending/unknown process-exit proof. Removed redundant terminal bookkeeping; retain proof vetoes until matching observed exit — not fixed: none.
