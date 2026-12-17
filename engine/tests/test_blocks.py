@@ -47,3 +47,25 @@ def test_the_walk_catches_a_comparison():
 def test_no_severity_is_compared_outside_blocks():
     source = (Path(pipeline.__file__)).read_text()
     assert severity_comparisons(source) == []
+
+
+def test_a_recheck_blocks_on_what_is_not_fixed_and_on_a_new_p1():
+    p2_of, p2, p3_of, p1 = {**finding("p2"), "of": 1}, finding("p2"), {**finding("p3"), "of": 2}, finding("p1")
+    found = [p2_of, p2, p3_of, p1]
+    assert pipeline.blocking(found, "recheck") == [p2_of, p3_of, p1]
+    assert pipeline.notes_of(found, "recheck") == [p2]
+
+
+def test_review_kind_reads_the_numbers_of_the_feedback():
+    found = [{**finding("p2"), "of": 1}, {**finding("p2"), "of": 2}]
+    assert pipeline.review_kind("> 1. p2 confirmed a.py:1: x", found) == "recheck"
+    assert found[0]["of"] == 1 and "of" not in found[1]
+    old = [{**finding("p2"), "of": 1}]
+    assert pipeline.review_kind("> p2 confirmed a.py:1: x", old) == "first"  # a run in a fix round before the numbers
+    first = [{**finding("p2"), "of": 1}]
+    assert pipeline.review_kind(None, first) == "first" and "of" not in first[0]
+
+
+def test_numbered_is_quoted_with_numbers():
+    found = [finding("p1"), finding("p2")]
+    assert pipeline.numbered(found) == "> 1. p1 confirmed a.py:1: x Scenario: y\n> 2. p2 confirmed a.py:1: x Scenario: y"

@@ -471,7 +471,7 @@ def test_a_p1_from_a_plan_reviewer_goes_back_to_a_planner(dz):
     reviewed(dz, ("p1",), ())
     s = state(dz)
     assert s["step"] == "plan" and s["plan_rounds"] == 1 and s["sessions"][0]["role"] == "planner"
-    assert "> p1 real a.py:0: [ambiguity] finding p1 Scenario: it breaks" in brief(dz) and dz["commits"] == []
+    assert "> 1. p1 real a.py:0: [ambiguity] finding p1 Scenario: it breaks" in brief(dz) and dz["commits"] == []
 
 
 def test_a_review_with_only_notes_commits_the_plan_and_starts_task_one(dz):
@@ -732,8 +732,8 @@ def test_after_a_fix_round_one_reviewer_checks_only_the_last_findings(dz):
     assert rec["role"] == "reviewer" and rec["tab"] == "plan-recheck"
     assert Path(rec["out"]).name == "findings-plan-recheck.json"
     text = brief(dz)
-    assert "> p1 real a.py:0: [ambiguity] finding p1 Scenario: it breaks" in text
-    assert "plan-reviewed.md" in text and "Report anything else only when it is a p1" in text
+    assert "> 1. p1 real a.py:0: [ambiguity] finding p1 Scenario: it breaks" in text
+    assert "plan-reviewed.md" in text and pipeline.RECHECK_RULE in text
     assert (runs.run_dir(dz["card"]) / "scratch" / "plan-reviewed.md").read_text() == PLAN
 
 
@@ -788,3 +788,35 @@ def test_a_failed_accept_after_a_clean_recheck_gets_a_full_review(dz):
     reviewed(dz, ())
     s = state(dz)
     assert s["step"] == "plan" and not s.get("plan_recheck")
+
+
+def test_a_plan_recheck_brief_has_the_recheck_rule():
+    assert pipeline.RECHECK_RULE in pipeline.plan_recheck_brief("x.md", "> 1. p2 real a:1: x", "/r.md", "/o.json")
+
+
+def test_a_new_p2_in_a_plan_recheck_is_carried_and_the_plan_is_accepted(dz):
+    planned(dz)
+    reviewed(dz, ("p1",), ())
+    assert state(dz)["plan_carried"] == []  # a first review starts the carried notes again
+    planned(dz)
+    reviewed(dz, ("p2",))
+    s = state(dz)
+    assert s["step"] == "coder" and [f["severity"] for f in s["plan_carried"]] == ["p2"]
+
+
+def test_a_plan_finding_that_is_not_fixed_sends_the_plan_back(dz):
+    planned(dz)
+    reviewed(dz, ("p2",), ())
+    planned(dz)
+    findings_of(dz, 0, "p2", extra={"of": 1})
+    settle(dz)
+    s = state(dz)
+    assert s["step"] == "plan" and s["plan_recheck"].startswith("> 1. ")
+
+
+def test_a_new_p1_in_a_plan_recheck_sends_the_plan_back(dz):
+    planned(dz)
+    reviewed(dz, ("p2",), ())
+    planned(dz)
+    reviewed(dz, ("p1",))
+    assert state(dz)["step"] == "plan"

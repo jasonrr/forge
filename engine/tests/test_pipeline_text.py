@@ -113,6 +113,13 @@ def test_read_findings_keeps_p1_behind_many_p3(tmp_path):
     assert len(got) == pipeline.FINDINGS_KEPT and got[0]["summary"] == "late"
 
 
+@pytest.mark.parametrize("raw, kept", [(2, 2), ("2", 2), (0, None), (-1, None), ("x", None), (2.5, None),
+                                       (True, None), ("\u00b2", None), ("9" * 5000, None)])
+def test_read_findings_keeps_a_whole_positive_of(tmp_path, raw, kept):
+    got, why = pipeline.read_findings(write_findings(tmp_path, {"findings": [{"severity": "p2", "of": raw}]}))
+    assert why is None and len(got) == 1 and got[0].get("of") == kept and ("of" in got[0]) == (kept is not None)
+
+
 @pytest.mark.parametrize("data", ["{", "[]", {"findings": {}}, {"findings": [1]}, {"findings": [{"severity": "p0"}]},
                                   {"findings": [{}]}])
 def test_read_findings_wrong_shape(tmp_path, data):
@@ -138,7 +145,7 @@ TASK = {"n": 1, "title": "T", "text": "## Task 1\n**T**"}
 
 
 def test_blocking_and_quoted():
-    assert pipeline.blocking(F) == F[:1]
+    assert pipeline.blocking(F, "first") == F[:1]
     assert pipeline.quoted(F) == "> p1 real a.py:1: S Scenario: C\n> p3 real b.py: T Scenario: D"
 
 

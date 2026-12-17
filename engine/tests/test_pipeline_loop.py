@@ -163,15 +163,16 @@ def requests(p):
     return decisions.for_run_card(p["card"], "question")
 
 
-def findings(p, *severities):
-    findings_of(p, 0, *severities)
+def findings(p, *severities, extra=None):
+    """extra: a dict merged into each finding ({"of": 1})."""
+    findings_of(p, 0, *severities, extra=extra)
 
 
-def findings_of(p, i, *severities):
+def findings_of(p, i, *severities, extra=None):
     """Session i's findings file."""
     Path(state(p)["sessions"][i]["out"]).write_text(json.dumps({"findings": [
-        {"severity": s, "verdict": "real", "where": f"a.py:{i}", "summary": f"finding {s}", "scenario": "it breaks"}
-        for i, s in enumerate(severities)]}))
+        {"severity": s, "verdict": "real", "where": f"a.py:{i}", "summary": f"finding {s}", "scenario": "it breaks",
+         **(extra or {})} for i, s in enumerate(severities)]}))
 
 
 def closed(p):
@@ -359,7 +360,7 @@ def test_a_p2_finding_goes_back_to_a_coder(pipe):
     advance(pipe)
     s = state(pipe)
     assert s["step"] == "coder" and s["tasks"][0]["rounds"] == 1 and s["sessions"][0]["role"] == "coder"
-    assert "> p2 real a.py:0: finding p2 Scenario: it breaks" in brief(pipe)
+    assert "> 1. p2 real a.py:0: finding p2 Scenario: it breaks" in brief(pipe)
     settle(pipe)  # the fix passes its check: the next reviewer reads the fix, from the commit the findings were about
     assert state(pipe)["step"] == "review" and "git diff sha1..HEAD" in brief(pipe)
 
@@ -675,7 +676,7 @@ def test_retry_after_the_round_limit_in_review_starts_a_coder_with_the_findings(
     advance(pipe)
     s = state(pipe)
     assert s["step"] == "coder" and s["sessions"][0]["role"] == "coder" and s["tasks"][0]["rounds"] == 4
-    assert "> p1 real a.py:0: finding p1 Scenario: it breaks" in brief(pipe)
+    assert "> 1. p1 real a.py:0: finding p1 Scenario: it breaks" in brief(pipe)
 
 
 def test_retry_in_review_without_findings_restarts_the_reviewer(pipe):
