@@ -21,3 +21,8 @@ No grace timer, resurrection of archived runs, separate registry, dependency or 
 ## Open questions
 
 None. Missing or unreadable identity must not authorize acting on a replacement folder, retirement or branch takeover. PR closes #455 only after the complete absence/return, unregistration, unreadable evidence and launch-ownership cases pass.
+
+## Deviations
+
+- T1 commit 554f3172 — deviation: status requests reuse the snapshot's presence result through inbox.py, and the Home contract test accepts the additive field — not fixed: none
+- T1 commit 5e3d3248 — deviation: preserve line endings in the shared command reader for the NUL-delimited Git registry — not fixed: none
