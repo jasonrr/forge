@@ -59,7 +59,7 @@ NOT_WALKED = {}
 
 
 def walks(a, b):
-    """Record that the test walks the move a -> b and ends where the table says."""
+    """Register a walk with only fixture arguments so test_move_crash_walk can call it directly."""
     def mark(fn):
         WALKED.setdefault((a, b), fn.__name__)
         return fn
@@ -1498,9 +1498,16 @@ def test_stopped_to_gone(stopped, monkeypatch):
 
 
 @walks("dismissed", "gone")
+def test_dismissed_root_to_gone(bug, monkeypatch):
+    ended_root_to_gone(bug, monkeypatch, "Dismiss it", "dismissed")
+
+
 @walks("recorded", "gone")
-@pytest.mark.parametrize("choice, ended", [("Dismiss it", "dismissed"), ("Record it", "recorded")])
-def test_ended_root_to_gone(bug, monkeypatch, choice, ended):
+def test_recorded_root_to_gone(bug, monkeypatch):
+    ended_root_to_gone(bug, monkeypatch, "Record it", "recorded")
+
+
+def ended_root_to_gone(bug, monkeypatch, choice, ended):
     from muster import publish
 
     monkeypatch.setattr(publish, "open_issue", lambda *a: ("https://issue", True))
@@ -1552,10 +1559,17 @@ def test_not_released_to_gone(rship, tmp_path, monkeypatch):
     quiet_then_gone(rship, sweep)
 
 
-@pytest.mark.parametrize("ended", ["dismissed", "recorded"])
 @walks("not-live", "recorded")
+def test_not_live_fallback_recorded(not_live, monkeypatch):
+    not_live_fallback_answer(not_live, monkeypatch, "recorded")
+
+
 @walks("not-live", "dismissed")
-def test_not_live_fallback_answer(not_live, monkeypatch, ended):
+def test_not_live_fallback_dismissed(not_live, monkeypatch):
+    not_live_fallback_answer(not_live, monkeypatch, "dismissed")
+
+
+def not_live_fallback_answer(not_live, monkeypatch, ended):
     from muster import publish
 
     posts = []
@@ -1638,9 +1652,16 @@ def test_a_finished_skipped_run_merged_by_a_tap_gets_its_release_when_it_was_not
     assert kept(sweep) == {"merged"}  # its Release question is open: the release is not settled
 
 
-@pytest.mark.parametrize("choice, ended", [("Dismiss it", "dismissed"), ("Record it", "recorded")])
 @walks("not-live", "gone")
-def test_not_live_to_gone_after_debugger_answer(not_live, monkeypatch, choice, ended):
+def test_not_live_to_gone_after_debugger_record(not_live, monkeypatch):
+    not_live_to_gone_after_debugger_answer(not_live, monkeypatch, "Record it", "recorded")
+
+
+def test_not_live_to_gone_after_debugger_dismissal(not_live, monkeypatch):
+    not_live_to_gone_after_debugger_answer(not_live, monkeypatch, "Dismiss it", "dismissed")
+
+
+def not_live_to_gone_after_debugger_answer(not_live, monkeypatch, choice, ended):
     from muster import publish
 
     posts = []
