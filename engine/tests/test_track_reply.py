@@ -477,3 +477,26 @@ def test_reply_expecting_no_question_refuses_a_new_ask(card, fake, monkeypatch, 
     ret = cli.standalone(args)
     assert ret == 1 and not fake.calls
     assert send(card) == 0 and fake.calls == [("prompt", "t1", "go on")]
+
+
+def test_an_off_branch_reply_is_withheld_in_status_and_cli(card, fake, tree, monkeypatch, capsys):
+    waiting(monkeypatch, card, address=ADDRESS)
+    subprocess.run(["git", "-C", str(tree["wt"]), "checkout", "-b", "feat/other"], check=True, capture_output=True)
+    row = snap(card)
+    assert row["worktree_presence"] == "available" and row["reply"] is False
+    assert "feat/other" in row["why"]
+    assert send(card) == 1 and fake.calls == []
+    assert "feat/other" in capsys.readouterr().out
+
+
+def test_reply_rechecks_after_reading_the_terminal(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card, address=ADDRESS)
+    agent = fake.agent
+
+    def switched(pane):
+        subprocess.run(["git", "-C", card["cwd"], "checkout", "--detach"], check=True, capture_output=True)
+        return agent(pane)
+
+    monkeypatch.setattr(fake, "agent", switched)
+    assert send(card) == 1 and fake.calls == []
+    assert "detached HEAD" in capsys.readouterr().out

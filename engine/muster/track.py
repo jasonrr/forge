@@ -149,6 +149,21 @@ def worktree_presence(run):
     return "unavailable"
 
 
+def branch_refusal(run):
+    """Explain why this worktree cannot take a terminal action on the recorded branch."""
+    try:
+        expected = run["branch"]
+        with core.limited(5):
+            current = git(run["worktree"], "branch", "--show-current")
+    except (OSError, KeyError, ValueError, core.CommandError):
+        return "The worktree's current branch could not be read"
+    if not current:
+        return f"The worktree is on detached HEAD. Expected branch {expected}"
+    if current != expected:
+        return f"The worktree is on branch {current}. Expected branch {expected}"
+    return None
+
+
 def record_presence(card):
     try:
         run = runs.load(card)
@@ -214,6 +229,8 @@ def answer(run, now, presence=None, only=None):
     presence = presence or worktree_presence(run)
     if presence == "unavailable":
         return {"state": "unavailable", "actor": "human", "why": UNAVAILABLE, "text": UNAVAILABLE}
+    if presence == "available" and (why := branch_refusal(run)):
+        return {"state": "waiting", "actor": "human", "why": why, "text": why}
     if presence == "removed":
         state, why = "ended", "ended"
     elif asking:
@@ -279,7 +296,7 @@ def reply_to(run, now, presence=None, states=REPLY, session=None):
         found = []
     typed = [s for s in found if isinstance(s.get("address"), dict) and isinstance(s["address"].get("multiplexer"), str)
              and isinstance(s["address"].get("pane"), str)]
-    return max(typed, key=seen, default=None)
+    return max(typed, key=seen, default=None) if typed and not branch_refusal(run) else None
 
 
 def reply_ask(target):
@@ -304,7 +321,8 @@ def approve_of(run, now, presence=None):
     from . import multiplexers  # lazy, as in gone()
 
     presence = presence or worktree_presence(run)
-    if presence != "available" or run.get("retired") or answer(run, now, presence)["state"] != "asking":
+    if (presence != "available" or run.get("retired") or branch_refusal(run)
+            or answer(run, now, presence)["state"] != "asking"):
         return None
     asking = next((s for s in sessions(run["card"]) if not s.get("gone") and s.get("state") == "asking"), None)  # the session answer() names
     ask, address = (asking or {}).get("ask") or {}, (asking or {}).get("address")
@@ -434,8 +452,12 @@ def approve(args):
     presence = worktree_presence(run)
     if presence != "available":
         return say(UNAVAILABLE)
+    if why := branch_refusal(run):
+        return say(f"Not sent. {why}")
     target = approve_of(run, time.time(), presence)
     if target is None:
+        if why := branch_refusal(run):
+            return say(f"Not sent. {why}")
         return say("Not sent: the agent has no approval open that Home can answer")
     if target["ask"]["sha"] != args.expect:  # the page that was tapped drew another command (a page can be minutes old)
         return say("Not sent: the agent asks for another command now. Look again before you answer")
@@ -457,6 +479,8 @@ def approve(args):
         # (both API schemas read, 2026-12-16). So both keys are letters, never esc: when a person answered the dialog in
         # the terminal in that instant, a letter lands in Codex's message box and stops nothing, where esc would
         # interrupt the turn (#699). Codex 0.178 takes n as its "No" (seen live; test_approve_live.py holds it).
+        if why := branch_refusal(run):
+            return say(f"Not sent. {why}")
         mux.press(pane, "y" if args.allow else "n")
     except Exception as error:  # noqa: BLE001 - core.CommandError, or a multiplexer name this engine does not know
         core.log("track", f"{args.card} approve: {' '.join(str(error).split())}")
@@ -470,6 +494,8 @@ def approve(args):
         try:
             if record_presence(run["card"]) != "available":
                 break
+            if why := branch_refusal(run):
+                return say(f"Denied. The reason was not sent. {why}")
             mux.prompt(pane, reason)
             return say("Denied. The reason was sent to the agent.", 0)
         except multiplexers.Blocked:
@@ -505,6 +531,8 @@ def reply(args):
     presence = worktree_presence(run)
     if presence != "available":
         return say(UNAVAILABLE)
+    if why := branch_refusal(run):
+        return say(f"Not sent. {why}")
     session = getattr(args, "session", None)  # a chat's Send names the session it showed: only the run's chat session takes it
     if session and (chat.session_of(run["card"]) or {}).get("session") != session:
         return say("Not sent: this chat is of another session of the agent. Load the page again.")
@@ -514,6 +542,8 @@ def reply(args):
     if expect is not None and (reply_ask(target) or {}).get("id", "") != expect:
         return say(changed_ask)
     if target is None:
+        if why := branch_refusal(run):
+            return say(f"Not sent. {why}")
         return say("Not sent: the agent has a dialog open, or its session has no terminal to type into")
     pane = target["address"]["pane"]
 
@@ -536,6 +566,8 @@ def reply(args):
                 return say(changed_ask)
             if any(current.get(key) != target.get(key) for key in ("session", "address", "pid", "started")):
                 return say("Not sent: the agent's session changed. Load the page again.")
+        if why := branch_refusal(run):
+            return say(f"Not sent. {why}")
         if now.get("agent_status") == "working":  # the multiplexer's, not the session file's: a crash leaves no Stop (#463)
             mux.queue(pane, text)
             return say("Sent to the agent. It works now and takes the message when its turn ends.", 0)
@@ -596,11 +628,15 @@ def interrupt(args):
     presence = worktree_presence(run)
     if presence != "available":
         return say(UNAVAILABLE)
+    if why := branch_refusal(run):
+        return say(f"Not stopped. {why}")
     session = getattr(args, "session", None)  # as reply: only the run's chat session
     if session and (chat.session_of(run["card"]) or {}).get("session") != session:
         return say("Not stopped: this chat is of another session of the agent. Load the page again.")
     target = interrupt_to(run, time.time(), presence, session)
     if target is None:
+        if why := branch_refusal(run):
+            return say(f"Not stopped. {why}")
         return say("Not stopped: the agent is not working, has a dialog open, or Stop is not available for its terminal")
     pane = target["address"]["pane"]
     if not alive(target.get("pid"), target.get("started")):
@@ -618,6 +654,8 @@ def interrupt(args):
             return say("Not stopped: a dialog is open in the agent's terminal")
         if now.get("agent_status") != "working":
             return say("Not stopped: the agent is not working")
+        if why := branch_refusal(run):
+            return say(f"Not stopped. {why}")
         mux.interrupt(pane)
         return say("Stopped.", 0)
     except multiplexers.Blocked:
@@ -892,35 +930,44 @@ def make(cwd):
                 return None
             if (runs.run_dir(card) / "run.json").is_file():
                 return card
-        branch = git(cwd, "branch", "--show-current")
         clone = common.parent
         origin = git(clone, "remote", "get-url", "origin")
     except (core.CommandError, ValueError):
         return None
     match = adhoc.ORIGIN.search(origin)
-    if not branch or not match:
+    if not match:
         return None
     repo = match.group(1)
-    base, _ = launcher.base_of(clone, None)
     runs.runs_dir().mkdir(parents=True, exist_ok=True)
     with open(runs.runs_dir() / "launch.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        nonce_file = git_dir / "muster-card.nonce"
+        if nonce_file.is_file():
+            nonce = nonce_file.read_text().strip()
+            if nonce and (recovered := own_run(repo, top, nonce)):
+                card, run = recovered
+                core.save_json(link, {key: run[key] for key in ("card", "repo", "title", "worktree", "base", "branch", "kind")})
+                return card
+        try:
+            branch = git(cwd, "branch", "--show-current")
+        except core.CommandError:
+            return None
+        if not branch:
+            return None
         held = adhoc.branch_holder(repo, branch)
         if held and not is_ours(runs.load(held)):
             return None
-        nonce_file = git_dir / "muster-card.nonce"  # one per worktree: a reused branch name never takes an ended run (#456)
         if not nonce_file.is_file():
             tmp = nonce_file.with_name(nonce_file.name + ".tmp")
             tmp.write_text(secrets.token_hex(8))
             os.replace(tmp, nonce_file)
         nonce = nonce_file.read_text().strip()
-        card = own_run(repo, branch, nonce)  # this git dir's run, whatever other run of the branch is live (#484)
-        carried = card is None or bool(runs.load(card).get("carried"))  # a run found again keeps what it had
-        card = card or runs.new_id()
+        base, _ = launcher.base_of(clone, None)
+        card = runs.new_id()
         # A Full access run's own new record, under runs/launch.lock: not runs.patch, which is for a Sandboxed run.
         core.save_json(runs.run_dir(card) / "run.json", {
             "card": card, "repo": repo, "clone": str(clone), "branch": branch, "base": base, "title": branch,
-            "kind": KIND, "worktree": top, "made": time.time(), "nonce": nonce, "carried": carried,
+            "kind": KIND, "worktree": top, "made": time.time(), "nonce": nonce, "carried": True,
             "launch": {"clone": str(clone), "branch": branch, "base": base, "path": top}})
         session_dir(card).mkdir(parents=True, exist_ok=True)
         core.save_json(link, {"card": card, "repo": repo, "title": branch, "worktree": top, "base": base,
@@ -1020,12 +1067,12 @@ def records(retired=False):
             yield file.parent.name, run
 
 
-def own_run(repo, branch, nonce):
-    """The id of the live Full access run of the git dir whose nonce this is, or None. A torn or lost link file finds
-    its run again by it; before the engine made the run id, a key track:{repo}:{branch}:{nonce} did this."""
+def own_run(repo, top, nonce):
+    """Find the live record for this worktree when its link is missing or torn."""
     for card, run in records():
-        if (str(run.get("repo", "")).lower(), run.get("branch"), run.get("nonce")) == (repo.lower(), branch, nonce):
-            return card
+        if (not run.get("retired")
+                and (str(run.get("repo", "")).lower(), run.get("worktree"), run.get("nonce")) == (repo.lower(), top, nonce)):
+            return card, run
     return None
 
 

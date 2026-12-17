@@ -249,3 +249,30 @@ def test_subagent_activity_preserves_asking(board, tool, held):
     after = json.loads(path.read_text())
     assert after["state"] == "asking"
     assert after["ask"] == before["ask"]
+
+
+@pytest.mark.parametrize("checkout", [("--detach",), ("-b", "feat/other")])
+def test_torn_link_recovers_original_run_off_branch(board, tree, checkout):
+    card = track.make(tree["wt"])
+    run_file = runs.run_dir(card) / "run.json"
+    original = run_file.read_bytes()
+    link = track.git_path(tree["wt"], "--absolute-git-dir") / core.CARD_FILE
+    original_link = json.loads(link.read_text())
+    link.write_text("{")
+    sh("git", "-C", str(tree["wt"]), "checkout", *checkout)
+    assert track.make(tree["wt"]) == card
+    assert run_file.read_bytes() == original
+    assert json.loads(link.read_text()) == original_link
+    assert board["made"] == [card]
+
+
+@pytest.mark.parametrize("archived", [False, True])
+def test_torn_link_never_recovers_a_retired_run(board, tree, archived):
+    card = track.make(tree["wt"])
+    run_file = runs.run_dir(card) / "run.json"
+    run = runs.load(card) | {"retired": {"archived": archived}}
+    core.save_json(run_file, run)
+    link = track.git_path(tree["wt"], "--absolute-git-dir") / core.CARD_FILE
+    link.unlink()
+    assert track.make(tree["wt"]) != card
+    assert runs.load(card) == run

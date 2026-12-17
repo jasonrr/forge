@@ -175,3 +175,17 @@ def test_a_failed_stop_is_unconfirmed(card, fake, monkeypatch, capsys):
     working(monkeypatch, card)
     fake.raises = core.CommandError("no effect")
     check(capsys, fake, 1, "Stop could not be confirmed: look at the agent's terminal", stop(card), [("interrupt", "t1")])
+
+
+def test_stop_rechecks_branch_after_reading_the_terminal(card, fake, monkeypatch, capsys):
+    working(monkeypatch, card)
+    agent = fake.agent
+
+    def switched(pane):
+        track.git(card["cwd"], "checkout", "--detach")
+        return agent(pane)
+
+    monkeypatch.setattr(fake, "agent", switched)
+    assert stop(card) == 1 and fake.calls == []
+    assert "detached HEAD" in capsys.readouterr().out
+    assert track.interrupt_to(runs.load(card["card"]), time.time()) is None

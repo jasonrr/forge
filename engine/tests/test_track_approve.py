@@ -363,3 +363,18 @@ def test_a_stale_approval_does_not_press_a_key_for_an_unavailable_run(card, mux,
     tree["wt"].rename(tree["wt"].with_name("moved"))
     assert cli.standalone(["approve", card["card"], "--expect", sha, "--allow"]) == 1
     assert mux.pressed == [] and mux.prompts == []
+
+
+def test_approval_rechecks_branch_after_reading_the_screen(card, mux, monkeypatch, capsys):
+    asks(monkeypatch, card)
+    mux.shown = DIALOG.format(command="touch x")
+    screen = mux.screen
+
+    def switched(pane):
+        track.git(card["cwd"], "checkout", "-b", "feat/other")
+        return screen(pane)
+
+    monkeypatch.setattr(mux, "screen", switched)
+    assert tap(card, "--allow") == 1 and mux.pressed == []
+    assert "feat/other" in capsys.readouterr().out
+    assert of(card) is None
