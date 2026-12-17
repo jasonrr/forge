@@ -1679,6 +1679,7 @@ def checkout_install(updater):
                 self.engine = self.root / "engine"
                 self.calls, self.pip_codes = [], []
                 self.home_status, self.diff_status, self.diff = 0, 0, ""
+                self.target_tree = None  # Paths in the target revision; None: its object is not local.
                 self.dist = self.venv / "lib/python3/site-packages/hermes_muster-1.0.dist-info"
                 self.pip_check = 0
 
@@ -1699,6 +1700,11 @@ def checkout_install(updater):
                 if argv[:2] == ["git", "diff"]:
                     assert cwd == self.root and "--name-only" in argv, argv
                     return self.diff_status, self.diff
+                if argv[:2] == ["git", "ls-tree"]:
+                    assert cwd == self.root and argv[2:5] == ["--name-only", TARGET, "--"], argv
+                    if self.target_tree is None:
+                        return 128, ""
+                    return 0, "".join(path + "\n" for path in argv[5:] if path in self.target_tree)
                 if argv[:3] == ["/test/uv", "tool", "dir"]:
                     return 0, str(self.tools) + "\n"
                 if argv[:5] == [str(self.py), "-E", "-s", "-B", "-c"]:
@@ -1746,10 +1752,13 @@ def checkout_install(updater):
         yield Scratch()
 
 
+TARGET = "2" * 40
+
+
 def integration_rows(u, m, check=False, state="current"):
     rows = []
-    after = {"current": COMMIT, "updated": "2" * 40}.get(state)
-    ok = u.checkout_integrations(m, check, (state, COMMIT, after), rows.append)
+    after = {"current": COMMIT, "updated": TARGET}.get(state)
+    ok = u.checkout_integrations(m, check, (state, COMMIT, after), rows.append, TARGET)
     return ok, "\n".join(rows)
 
 
@@ -1798,7 +1807,10 @@ def update_checkout_integrations_leave_absent_and_foreign_sources():
         for state in ("pending", "blocked"):
             _, rows = integration_rows(u, m, check=state == "pending", state=state)
             assert f"{state}: Herdr mod forge-show (" in rows, rows
-            assert "not installed: Herdr mod forge-open (run scripts/install-herdr-mod.sh" in rows, rows
+            # A preview that cannot read the target revision does not guess from the old tree.
+            assert ("pending: Herdr mod forge-open (not installed; a forge update links it if the new revision ships it)"
+                    if state == "pending" else
+                    "not installed: Herdr mod forge-open (run scripts/install-herdr-mod.sh") in rows, rows
             assert "manual: Web Home (" in rows and "kickstart" not in rows, rows
         assert not m.share.exists()
         assert not any(call[0] == "launchctl" for call in m.calls)
@@ -1819,10 +1831,21 @@ def update_checkout_integrations_links_a_mod_missing_while_this_checkout_owns_th
             _, rows = integration_rows(u, m, check=check, state="blocked")
             assert "not installed: Herdr mod forge-open (run scripts/install-herdr-mod.sh" in rows, rows
             assert "would link" not in rows and not os.path.lexists(m.mods / "forge-open"), rows
-        # A healthy --check preview (pending) says what the update would do.
-        _, rows = integration_rows(u, m, check=True, state="pending")
-        assert "pending: Herdr mod forge-open (not installed; a forge update would link it to this checkout)" in rows, rows
-        assert not os.path.lexists(m.mods / "forge-open")
+        # A healthy --check preview (pending) says what the update would do, from the target revision's
+        # tree: the checkout is still at the old revision, and the update may add or remove the source.
+        would, soft, absent = ("pending: Herdr mod forge-open (not installed; a forge update would link it to this checkout)",
+                               "pending: Herdr mod forge-open (not installed; a forge update links it if the new revision ships it)",
+                               "not installed: Herdr mod forge-open (run scripts/install-herdr-mod.sh")
+        old_source = m.root / "herdr/mods/forge-open/main.js"
+        for in_old_tree in (True, False):
+            if not in_old_tree:
+                old_source.unlink()
+            for tree, row in ((None, soft), (set(), absent), ({"herdr/mods/forge-open/main.js"}, would)):
+                m.target_tree = tree
+                _, rows = integration_rows(u, m, check=True, state="pending")
+                assert row in rows and sum(r in rows for r in (would, soft, absent)) == 1, (in_old_tree, tree, rows)
+                assert not os.path.lexists(m.mods / "forge-open")
+        old_source.write_text("// the mod\n")
         # --check says what the update would do, and changes nothing.
         ok, rows = integration_rows(u, m, check=True, state="updated")
         assert ok and ("updated: Herdr mod forge-open "

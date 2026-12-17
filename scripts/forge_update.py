@@ -367,7 +367,19 @@ def mod_linked_here(m, mods, name):
     return target is not None and expected is not None and resolved(path.absolute().parent / target) == expected
 
 
-def checkout_mods(m, check, state, changed, out):
+def ships_mod(m, state, target, paths):
+    """Whether the checkout the update leaves ships the mod; None when a preview cannot read the target revision."""
+    if state != "pending":
+        return m.exists(m.root / paths[0] / "main.js")
+    # A preview runs at the old revision, and the update may add or remove the source: ask the target's tree.
+    # --check never fetches, so the target's object may not be local.
+    if not target or not SHA.fullmatch(target):
+        return None
+    status, text = m.run(["git", "ls-tree", "--name-only", target.lower(), "--", paths[0] + "main.js"], cwd=m.root)
+    return None if status else bool(text.strip())
+
+
+def checkout_mods(m, check, state, changed, out, revision=None):
     mods = Path(m.env("HERDR_APP_HOME") or m.home / ".config/herdr-app") / "mods"
     ok = True
     linked, missing = [], []
@@ -389,8 +401,11 @@ def checkout_mods(m, check, state, changed, out):
     # this checkout: leave it and say how to link it.
     for name, paths, label in missing:
         source = m.root / paths[0]
-        if (state not in ("current", "updated", "pending") or not m.exists(source / "main.js")
-                or not any(mod_linked_here(m, mods, name) for name in linked)):
+        ships = (state in ("current", "updated", "pending")
+                 and any(mod_linked_here(m, mods, name) for name in linked) and ships_mod(m, state, revision, paths))
+        if ships is None:
+            out(f"{state}: {label} (not installed; a forge update links it if the new revision ships it)")
+        elif not ships:
             out(f"not installed: {label} (run scripts/install-herdr-mod.sh from this checkout to link it)")
         elif check:
             out(f"{state}: {label} (not installed; a forge update would link it to this checkout)")
@@ -697,11 +712,11 @@ def checkout_muster(m, check, state, changed, out):
     return True
 
 
-def checkout_integrations(m, check, result, out):
+def checkout_integrations(m, check, result, out, target=None):
     """Inventory all checkout-backed integrations; refresh only proved editable metadata."""
     state, before, after = result
     changed = changed_paths(m, before, after)
-    mods_ok = checkout_mods(m, check, state, changed, out)
+    mods_ok = checkout_mods(m, check, state, changed, out, target)
     home_ok = checkout_home(m, state, changed, out)
     muster_ok = checkout_muster(m, check, state, changed, out)
     return mods_ok and home_ok and muster_ok
@@ -1806,7 +1821,7 @@ def main(argv, m=None, out=print):
             return 1
         refs = official_refs(m, out)
         result = checkout(m, refs, check, out)
-        integrations_ok = checkout_integrations(m, check, result, out)
+        integrations_ok = checkout_integrations(m, check, result, out, refs.get("main"))
         plugins_ok = plugins(m, refs, check, out)
         compatibility_ok = compatibility(m, check, out)
         relay_ok = relay_packages(m, check, result, out)
