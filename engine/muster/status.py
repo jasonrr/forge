@@ -1,4 +1,4 @@
-"""status: one read-only picture of every live run and of what waits on a person, for any surface (surface API v2).
+"""status: one read-only picture of every live run and of what waits on a person, for any surface (surface API v3).
 Nothing here moves a card or answers a request; the one thing it writes is runs/<card>/checks.json, the reading of a
 reviewed pull request's checks, when the sweep has left none or an old one."""
 

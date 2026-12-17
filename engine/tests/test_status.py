@@ -1,4 +1,4 @@
-"""status: the one read-only picture of every live run and of what waits on a person (surface API v2)."""
+"""status: the one read-only picture of every live run and of what waits on a person (surface API v3)."""
 import json
 import os
 import subprocess
