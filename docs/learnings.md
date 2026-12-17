@@ -1341,6 +1341,13 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A tool title was cut to its display length before `redact` ran, so a cut could split a secret past the finder's pattern → redact the whole text first, then cut.
 - A stream place built once at open carried a run value (`reply`) that changes during the stream → a stream reads run values from the server's current row for each piece, never from the open-time copy.
 
+## one-rule-for-what-blocks (PR #748, 2026-12-17)
+
+- muster: a step decides what kind of step it was from a text that the same step overwrites when it sends work back (`task["fix"]["feedback"]`, `plan_recheck`) → a crash between that save and the `goto` makes the repeat read the same review with the next round's rule, and an open p2 passes as a note. A fact about a session goes on the session's record when `begin` starts it; and list every place that makes or replaces a session record (the quiet Restart rebuilt one without the new key).
+- muster: a field an agent writes that turns blocking on (`of`) was dropped when it was badly written → the finding failed open, as a note. A field that says "this still blocks" must block when it is present and cannot be read: drop only on the side that asks more of the work, never less.
+- muster: a new "goes on" path (a plan at its round limit) left a saved key set on purpose so a repeated flush still matched its sessions → a later early return (`accept_plan` calling `plan_fix`) inherited the stale key and the next review was a recheck of an old list. When a key is left set across a call, read every early return of that call.
+- muster: a plan task changed a function's signature (`blocking(findings)` → `blocking(findings, kind)`) and its Verify named six test files, not the seventh that called it → the suite was red for one commit. A task that changes a signature greps `tests/` for every caller and names each file in its Verify.
+- muster: the walk of every (review, finding) pair passed on its first run, and each real fault of this branch was on a path beside the walk (a crash repeat, a restarted session, a refused accept, a run from before the change) → a walk proves the table, not the repeats. A plan for a stateful rule lists, beside the walk, the repeat of each step after a crash and a run that started under the old code.
 ## terminal-chat-follow-ups (PR #755, 2026-12-17)
 
 - "The newest session" was worked out again in each place that needed the chat's session (the watch, status, Reply, Stop) → a child agent's first event moved all four to another session and the chat said the agent ended. Pick the session in one function and pass its id to the verbs, which then judge that session by its own state.

@@ -2,6 +2,7 @@
 back (finished as a build, or a draft on a blocked card when work was skipped)."""
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -129,6 +130,19 @@ def test_the_last_tick_starts_one_reviewer_per_lens(br, text, names):
     assert f"through one lens, {names[-1]}:" in brief(br)
 
 
+def test_a_verify_that_ends_in_a_comment_does_not_swallow_the_checks_after_it(tmp_path):
+    joined = pipeline.joined_checks(["true # x", "touch ran"])
+    subprocess.run(["bash", "-c", joined], cwd=tmp_path, check=True)
+    assert (tmp_path / "ran").exists()
+
+
+def test_one_lens_in_the_file_still_starts_two_branch_reviewers(br):
+    br["lens"] = "## Lenses\n- correctness: attack logic.\n"
+    built(br)
+    names = [lens[0] for lens in state(br)["lenses"]]
+    assert names == ["correctness", pipeline.DEFAULT_LENSES[1][0]] and len(state(br)["sessions"]) == 2
+
+
 def test_lenses_past_the_third_are_named_in_the_comment(br):
     br["lens"] = (Path(__file__).parent / "contract" / "lenses" / "four.md").read_text()
     built(br)
@@ -173,7 +187,7 @@ def test_clean_reviews_hand_the_pull_request_back_through_a_standby_coder(br):
     assert standby["tab"] == "handback" and "Do nothing now: end your turn." in brief(br)
     wall = json.loads(Path(standby["settings"]).read_text())["sandbox"]["filesystem"]["allowWrite"]
     assert run(br)["worktree"] in wall
-    assert run(br)["verify"] == "( pytest -q tests/test_1.py ) && ( pytest -q tests/test_2.py )"
+    assert run(br)["verify"] == "( pytest -q tests/test_1.py\n) && ( pytest -q tests/test_2.py\n)"
     assert br["ready"] == 0
     passing(br)
     settle(br)
@@ -193,7 +207,7 @@ def test_a_stop_on_the_done_card_reaches_the_finish(br, monkeypatch):
     monkeypatch.setattr(adhoc, "finish", lambda run: seen.append(run["verify"]) or (None, "not yet"))
     fire(monkeypatch, "stop", card=br["card"])
     runs.drain(br["card"])
-    assert seen == ["( pytest -q tests/test_1.py ) && ( pytest -q tests/test_2.py )"]
+    assert seen == ["( pytest -q tests/test_1.py\n) && ( pytest -q tests/test_2.py\n)"]
 
 
 def test_a_p1_gets_one_fix_round_and_one_rereview(br):
@@ -442,7 +456,7 @@ def test_the_fix_coder_is_told_the_checks_of_the_tasks_that_were_built(br):
     reviewed(br, ["p1"], [])
     advance(br)
     assert state(br)["step"] == "branch-fix"
-    assert run(br)["verify"] == "( pytest -q tests/test_1.py )"
+    assert run(br)["verify"] == "( pytest -q tests/test_1.py\n)"
     assert "pytest -q tests/test_1.py" in brief(br) and "test_2.py" not in brief(br)
 
 
@@ -1008,3 +1022,16 @@ def test_a_run_with_findings_put_in_an_issue_at_a_round_limit_is_never_clean(br)
     headed(br)
     settle(br)
     assert state(br)["step"] == "finished" and state(br)["verdict"]["clean"] is False
+
+
+def test_branch_reviewers_get_the_p2_notes_of_the_task_reviews_and_not_the_p3_notes(br):
+    from tests.test_pipeline_loop import NOTE_P2
+    built(br)
+    for held, heading in (([NOTE_P2], True), ([{**NOTE_P2, "severity": "p3"}], False), ([], False)):
+        s = state(br)
+        s.update(step="branch-review", sessions=[])
+        s["tasks"][0]["p3"] = held
+        steps.save(br["card"], s)
+        advance(br)
+        assert ("## Notes left by the task reviews" in brief(br)) is heading
+        assert (bool(held) and pipeline.quoted(held) in brief(br)) is heading

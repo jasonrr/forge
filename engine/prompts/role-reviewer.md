@@ -28,6 +28,8 @@ You are finished when the findings file your brief names exists under `$scratch`
 
 - severity and verdict: as the review standard below defines them. In the file write the verdict in lower case,
   `confirmed` or `plausible`.
+- `of`: only when your brief lists numbered findings to confirm. For a finding of that list that is not fixed, add
+  `"of": <its number>`. Leave it out of every other finding.
 - No findings is `{"findings": []}`, and only after you wrote your probe log beside the findings file, under the
   same name with `.probe.md` in place of `.json`.
 

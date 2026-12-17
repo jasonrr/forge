@@ -373,6 +373,18 @@ def test_a_typed_reply_on_a_skipped_pipelines_card_is_refused_with_a_fresh_card(
     assert [r["status"] for r in decisions.for_run_card("t_1", "build") if r["id"] != rid] == ["open"]
 
 
+def test_the_fresh_card_of_a_refused_send_back_offers_no_send_back(world, monkeypatch):
+    skipped(monkeypatch, world)
+    rid = build(world, {"action": "nothing", "text": "do this"},
+                hints=["• Merge: x", "• Send back: y", "• Do nothing: z"])
+    decisions.execute(rid)
+    (fresh,) = [r for r in decisions.for_run_card("t_1", "build") if r["id"] != rid]
+    assert "send-back" not in fresh["actions"]
+    assert not any(label.startswith("Send back") for label in fresh["choices"][0])
+    assert not any(o["label"].startswith("Send back") for o in fresh["questions"][0]["options"])
+    assert len(fresh["hints"]) == len(fresh["actions"]) and not any(h.startswith("• Send back") for h in fresh["hints"])
+
+
 def test_refuses_a_url_of_another_repo(world, tmp_path, capsys):
     assert decisions.recommend(rec_args(tmp_path, pr="https://github.com/acme/other/pull/9")) == 1
     assert "acme/app" in capsys.readouterr().err
@@ -538,6 +550,24 @@ def test_merging_a_skipped_pipelines_draft_completes_the_runs_card(world, monkey
     rid = build(world, {"action": "merge"})
     decisions.execute(rid)
     assert state(rid)[0] == "done" and done == [("t_1", {"url": URL, "state": "MERGED"})]
+
+
+def test_a_merge_whose_run_cannot_be_completed_tells_the_human(world, monkeypatch):
+    from muster import adhoc
+
+    ready_first(world, monkeypatch)
+
+    def refuse(run, pr):
+        raise core.CommandError("x")
+    monkeypatch.setattr(adhoc, "complete", refuse)
+    rid = build(world, {"action": "merge"})
+    decisions.execute(rid)
+    assert state(rid)[0] == "done"  # the merge stays merged
+    rows = [p for p in states.record("t_1")["problems"] if p["kind"] == "failing"]
+    assert len(rows) == 1 and "complete after merge" in rows[0]["text"] and "x" in rows[0]["text"]
+    monkeypatch.setattr(adhoc, "complete", lambda run, pr: None)  # a later try that works clears the row
+    decisions.complete_skipped({"id": rid, "run_card": "t_1", "pr": URL})
+    assert [p for p in states.record("t_1").get("problems", []) if p["kind"] == "failing"] == []
 
 
 def test_merge_refuses_a_moved_draft_before_marking_it_ready(world, monkeypatch):

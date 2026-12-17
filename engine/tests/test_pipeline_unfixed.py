@@ -4,6 +4,7 @@
 import calendar
 import json
 import time
+from pathlib import Path
 
 import pytest
 
@@ -143,7 +144,7 @@ def test_a_task_with_unfixed_findings_deviations_bullet_names_the_issue_before_i
     [bullet] = pipeline.deviations({"tasks": [task]})
     assert bullet == ("- T1 commit 1a2b3c4 — deviation: 3 fix rounds after a failed check or a review finding; the "
                       "review's open findings were put in an issue at the round limit, none of them a p1 — not fixed: "
-                      f"{URL} and p3 notes in the pull request comment \"Task 1: notes from the review, not fixed\"")
+                      f"{URL} and notes in the pull request comment \"Task 1: notes from the review, not fixed\"")
     [plain] = pipeline.deviations({"tasks": [{**task, "p3": []}]})
     assert plain.endswith(f"— not fixed: {URL}")
 
@@ -198,14 +199,21 @@ def issues(pipe, monkeypatch):
 
 
 def at_the_limit(p, *severities):
-    """Three fix rounds, each review reporting a p2; then a fourth review reports `severities`."""
+    """Three fix rounds, each review reporting a p2 (from the second on, the earlier p2, not fixed); then a fourth
+    review reports `severities`, each p2 of them the earlier one, not fixed."""
     to_review(p)
     for _ in range(pipeline.MAX_ROUNDS):
-        findings(p, "p2")
+        findings(p, "p2", extra={"of": 1})  # a first review's "of" is dropped
         settle(p)
         settle(p)
         assert state(p)["step"] == "review"
     findings(p, *severities)
+    out = Path(state(p)["sessions"][0]["out"])
+    data = json.loads(out.read_text())
+    for f in data["findings"]:
+        if f["severity"] == "p2":
+            f["of"] = 1
+    out.write_text(json.dumps(data))
     settle(p)
 
 
@@ -248,7 +256,7 @@ def test_a_retry_after_a_failed_filing_gives_a_coder_the_findings(pipe, issues):
     at_the_limit(pipe, "p2")
     answer(pipe, "Retry")
     advance(pipe)
-    assert state(pipe)["step"] == "coder" and "> p2 real a.py:0: finding p2" in brief(pipe)
+    assert state(pipe)["step"] == "coder" and "> 1. p2 real a.py:0: finding p2" in brief(pipe)
 
 
 def test_a_retry_after_gh_lost_the_new_issues_url_puts_the_new_findings_in_the_first_issue(pipe, monkeypatch):
@@ -270,7 +278,7 @@ def test_a_retry_after_gh_lost_the_new_issues_url_puts_the_new_findings_in_the_f
     advance(pipe)
     settle(pipe)
     assert state(pipe)["step"] == "review"
-    findings(pipe, "p2", "p2")  # the review after Retry reports other findings
+    findings(pipe, "p2", "p2", extra={"of": 1})  # the review after Retry reports other findings
     settle(pipe)
     url = "https://github.com/o/r/issues/1"
     task = state(pipe)["tasks"][0]
@@ -315,7 +323,7 @@ def test_findings_of_a_later_round_join_the_same_issue_and_get_their_own_comment
     advance(pipe)
     settle(pipe)
     assert state(pipe)["step"] == "review"
-    findings(pipe, "p2", "p2")  # the next review reports other findings
+    findings(pipe, "p2", "p2", extra={"of": 1})  # the next review reports other findings
     settle(pipe)
     url = "https://github.com/o/r/issues/1"
     assert len(issues) == 1 and requests(pipe)[0]["status"] != "open"

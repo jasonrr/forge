@@ -113,6 +113,25 @@ def test_read_findings_keeps_p1_behind_many_p3(tmp_path):
     assert len(got) == pipeline.FINDINGS_KEPT and got[0]["summary"] == "late"
 
 
+@pytest.mark.parametrize("raw, kept", [(2, 2), ("2", 2), (0, 0), (-1, 0), ("x", 0), (2.5, 0), ("#2", 0), ([2], 0),
+                                       (True, 0), ("\u00b2", 0), ("9" * 5000, 0)])
+def test_read_findings_keeps_an_of_as_a_number_or_as_0(tmp_path, raw, kept):
+    got, why = pipeline.read_findings(write_findings(tmp_path, {"findings": [{"severity": "p2", "of": raw}]}))
+    assert why is None and len(got) == 1 and got[0]["of"] == kept
+
+
+@pytest.mark.parametrize("entry", [{"severity": "p2"}, {"severity": "p2", "of": None}])
+def test_read_findings_gives_no_of_key_for_none_or_a_missing_one(tmp_path, entry):
+    got, _ = pipeline.read_findings(write_findings(tmp_path, {"findings": [entry]}))
+    assert "of" not in got[0]
+
+
+def test_read_findings_keeps_a_late_p3_with_an_of_behind_many_findings(tmp_path):
+    items = [{"severity": "p3"}] * 59 + [{"severity": "p3", "of": 1}]
+    got, _ = pipeline.read_findings(write_findings(tmp_path, {"findings": items}))
+    assert len(got) == pipeline.FINDINGS_KEPT and got[0]["of"] == 1
+
+
 @pytest.mark.parametrize("data", ["{", "[]", {"findings": {}}, {"findings": [1]}, {"findings": [{"severity": "p0"}]},
                                   {"findings": [{}]}])
 def test_read_findings_wrong_shape(tmp_path, data):
@@ -138,7 +157,7 @@ TASK = {"n": 1, "title": "T", "text": "## Task 1\n**T**"}
 
 
 def test_blocking_and_quoted():
-    assert pipeline.blocking(F) == F[:1]
+    assert pipeline.blocking(F, "first") == F[:1]
     assert pipeline.quoted(F) == "> p1 real a.py:1: S Scenario: C\n> p3 real b.py: T Scenario: D"
 
 

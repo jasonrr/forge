@@ -131,6 +131,15 @@ def test_prepare_command_is_per_repo_and_case_insensitive(monkeypatch):
     assert roles.prepare_command("o/none") is None
 
 
+def test_repo_settings_keep_their_results_for_every_kind_of_entry(monkeypatch):
+    monkeypatch.setitem(config.settings, "reviewer_model", ["o/r=", "o/eq=a=b"])
+    monkeypatch.setitem(config.settings, "role_prepare", ["o/r=", "o/eq=make A=1", "O/Up=npm ci"])
+    assert roles.reviewer_model("O/R") == "" and roles.reviewer_model("o/eq") == "a=b"
+    assert roles.prepare_command("o/r") == "" and roles.prepare_command("o/eq") == "make A=1"
+    assert roles.prepare_command("o/up") == "npm ci" and roles.prepare_command("o/none") is None
+    assert roles.reviewer_model("o/none") == "sonnet"
+
+
 def test_a_model_name_is_claudes_own_name_and_another_kinds_model_names_entry(monkeypatch):
     monkeypatch.setitem(config.settings, "model_names", ["sonnet=gpt-6.2-sol", " opus = gpt-6.2 "])
     assert roles.mapped_model("claude", "sonnet") == "sonnet"  # identity: model_names is ignored for claude
