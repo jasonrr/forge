@@ -12,7 +12,7 @@ Prior art: `docs/decisions/2026-12-07-one-run-state.md`, `2026-12-10-one-stored-
 **Rename work steps and carry saved records**
 
 **Exists because:** #375/#376 leave a live run or its crash replay using ambiguous names; a null step must never revive ended work.
-**Model:** sonnet
+**Model:** opus
 **Files:** `engine/muster/pipeline.py`, `engine/muster/states.py`, `engine/muster/runs.py`, `engine/muster/decisions.py`, `engine/muster/conflicts.py`; affected engine tests including `test_pipeline_steps.py`, `test_moves_pipeline.py`, `test_pipeline_bug.py`, `test_conflicts.py`, `test_states.py`, `test_state_walk.py`.
 **Interfaces:** pipeline step `build` becomes `deciding-merge`; ended `finished`/`left` steps become null. Existing `stopped` stays. Stored state distinguishes outcomes. Request kind and orchestrator ask `build` stay.
 **Steps, test first:**

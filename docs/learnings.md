@@ -1442,3 +1442,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A deploy’s run ids cannot identify multiple PRs from that run after a manual push → record exact PR commit membership at deployment creation and preserve it through takeover, enrollment and rollback; leave ambiguous legacy links unknown.
 - A release-code preflight and verification read can disagree → verify once and treat unreadable records separately from a wrong code.
 - An added status projection changes both engine and Home contract fixtures → update both contract assertions with the projection.
+## state-names (PR #761, 2026-12-17)
+
+- A first-read carry that requires a free launch lock → a status read can hide an active run or fail; preview the renamed values while busy and persist before replay under the lock.
+- A blocked run can advance to recommended or merged after work ends → cleanup must retain the stopped step or durable skipped facts, rather than check only the original terminal state.
