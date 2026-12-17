@@ -610,8 +610,14 @@ def test_status_keeps_waiting_and_archived_delivery_separate_from_open_requests(
     decisions.transition(failed["id"], ("open",), "failed",
                          delivery={"phase": "failed", "reason": "Request ended.", "action": "Get a fresh request."})
     open_question = question()
+    if kind == "full-access":
+        core.save_json(track.session_dir(card) / "original.json", {
+            "session": "original", "state": "asking", "at": waiting["created_at"],
+            "ask": {"kind": "question", "held": True, "text": "Which db?"}})
     _, out, _ = run(capsys, "status", "--json")
     got = json.loads(out)
     entry = next(r for r in got["runs"] if r["card"] == card)
     assert [(d["id"], d["phase"]) for d in entry["deliveries"]] == [("waiting", "waiting"), ("failed", "failed")]
     assert [r["id"] for r in got["requests"]] == [open_question["id"]]
+    if kind == "full-access":
+        assert entry["text"] == "Answer waiting for delivery"
