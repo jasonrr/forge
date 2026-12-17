@@ -547,6 +547,7 @@ def test_a_crash_at_any_point_of_the_accept_repeats_nothing(dz, monkeypatch, poi
     s = state(dz)
     assert len(dz["commits"]) == 1 and len(dz["comments"]) == 1
     assert s["step"] == "coder" and s["seq"] == 4 and [r["role"] for r in s["sessions"]] == ["coder"]
+    assert s["plan_committed"] is True
 
 
 # The round limit and the human's answers
@@ -995,3 +996,20 @@ def test_plan_named_missing_design_is_refused(env, tmp_path):
     plan = plan_with_design(env, tmp_path, header="missing.md")
     with pytest.raises(core.LaunchError, match="design"):
         launch_plan(env, "fix/y", plan)
+
+
+@pytest.mark.parametrize("ignored_plan", [False, True])
+def test_published_design_is_not_reported_as_an_unpublished_draft(dz, monkeypatch, ignored_plan):
+    from muster import status
+
+    monkeypatch.setattr(publish, "ignored", lambda run, path: ignored_plan and path == f"docs/plans/{NAME}")
+    accepted(dz)
+    assert not status.retained_drafts(dz["card"], run(dz))
+
+
+def test_ignored_design_remains_a_retained_draft(dz, monkeypatch):
+    from muster import status
+
+    monkeypatch.setattr(publish, "ignored", lambda run, path: path == f"docs/decisions/{NAME}")
+    accepted(dz)
+    assert "design.md" in status.retained_drafts(dz["card"], run(dz))
