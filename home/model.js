@@ -27,7 +27,11 @@ export function progress(body) {
 const CLOSES = /(?<=^[ \t]*(?:[-+>*][ \t]+)?[*_]*|[.!?;][ \t]+|#\d+[,;]?[ \t]+(?:and[ \t]+)?)(?:(?:this(?: PR| change)?|it|and|also)[ \t]+)?(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?[ \t]+#(\d+)\b/.source;
 const ISSUE_LINE = /^[ \t]*(?:[-+*][ \t]+(?=[*_]*issue[*_]*:))?[*_]*(?:from )?issue[*_: \t]+#(\d+)(?=[*_]*(?:[ \t]*\(from [^)\n]*\))?[.;]?[ \t]*(?:$|·[ \t]*branch\b))/.source;
 export function closed(text) {
-  return [...new Set([...(text ?? "").matchAll(new RegExp(`${CLOSES}|${ISSUE_LINE}`, "gim"))].map((m) => Number(m[1] ?? m[2])))];
+  const body = text ?? "";
+  return [...new Set([...body.matchAll(new RegExp(`${CLOSES}|${ISSUE_LINE}`, "gim"))]
+    .filter((m) => !/\b(?:out of scope|not now)[.;][ \t]*$/i.test(body.slice(0, m.index)) &&
+      !/^[ \t]+(?:later|separately|is out of scope)\b/i.test(body.slice(m.index + m[0].length)))
+    .map((m) => Number(m[1] ?? m[2])))];
 }
 // What Home's "Write the design" gives brainstorm. It asks for the line closed() reads: without it the work built from the design is not
 // tied to its issue, and Home goes on offering a second design.
@@ -811,6 +815,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
     }
     for (const d of r.drafts ?? []) {
       if (r.tracks.some((t) => t.run && !over(t.run, null, Infinity) && (t.slug === d.slug || (d.plan && t.plan === d.plan) || (d.design && t.design === d.design)))) continue; // a run started: the engine removes the draft when the launch ends, and the plan's header may name another branch
+      if (r.nwo) for (const n of closed(d.designText)) built.add(`${r.nwo}#${n}`.toLowerCase());
       const worktreeUnavailable = !!unavailableFor(muster[r.on ?? ""]?.runs, { root: r.root, nwo: r.nwo, branch: draftBranch(null, d.slug) });
       items.flight.push({ draft: true, path: null, slug: d.slug, design: d.design, plan: d.plan, repo, root: r.root, on: r.on ?? null, agents: [], issues: [], at: 0, worktreeUnavailable });
     }

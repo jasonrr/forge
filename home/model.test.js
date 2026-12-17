@@ -1775,3 +1775,7 @@ for (const [state, runState] of [["finished", undefined], ["finished", null], ["
     assert.equal(withoutPr.find((lane) => lane.key === "flight").items.length, isCovered ? 1 : 0);
   });
 }
+test("deferred closing mentions do not hide issues", () => {
+  for (const text of ["Out of scope; fix #12 later.", "Not now. Fix #12 separately.", "Fix #12 is out of scope."]) assert.deepEqual(closed(text), [], text);
+  assert.deepEqual(closed("Closes #12. Fixes #13"), [12, 13]);
+});
