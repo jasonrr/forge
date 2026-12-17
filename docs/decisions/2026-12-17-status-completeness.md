@@ -25,3 +25,4 @@ None. Jason approved this smaller design and instructed plan, build, review, reb
 ## Deviations
 
 - T1 commits 9caf558d, 18d4ae7e — deviation: queue saturation also propagates enqueue failure so Send, Allow and Cancel cannot falsely report success; review regressions cover these callers — not fixed: none
+- T2 commits 6bec994b, ec90ed8f, 3880a21c, 78a355bd — deviation: dead-code removal (#109) has no failing behavioral regression; delivered ensure no-op verified before and after. Non-dialog missing-agent failure retains retry semantics — not fixed: none
