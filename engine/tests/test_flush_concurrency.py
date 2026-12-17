@@ -2,13 +2,13 @@
 import fcntl
 import threading
 
-from muster import carries, core, decisions, inbox, launcher, release, runs, states, track
+from muster import carries, core, inbox, launcher, release, runs, states, track
 
 
 def test_flush_does_not_hold_global_lock_during_run_check(standalone_home, monkeypatch):
     for card in ("a", "b"):
         core.save_json(runs.run_dir(card) / "run.json", {"card": card, "role": "coder", "carried": True})
-    for obj, names in ((carries, ("carry",)), (decisions, ("carry_facts", "carry_facts_2")),
+    for obj, names in ((carries, ("carry",)),
                        (states, ("settle", "carry", "sweep")), (track, ("sweep",)),
                        (release, ("tick",)), (inbox, ("sweep",))):
         for name in names:

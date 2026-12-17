@@ -41,10 +41,10 @@ def test_only_the_owner_names_the_key(key):
 
 # A question's header is words for a person; which question it is, is its ask (decisions.ask_of). The readers that are
 # left: an agent's own question in bridge.py and claude.py, the question file an orchestrator reads in pipeline.py, and
-# decisions.old_request and carry_facts, which issue #585 deletes. The walk with other words reaches no request that a
+# the structured-field readers. The walk with other words reaches no request that a
 # crash left behind (pipeline.stop finds it again), so the source is checked here.
 HEADER_READ = re.compile(r"""(?:\[|\.get\()["']header["']""")
-HEADER_READERS = {"bridge.py": 1, "claude.py": 1, "decisions.py": 3, "pipeline.py": 1}
+HEADER_READERS = {"bridge.py": 1, "claude.py": 1, "pipeline.py": 1}
 
 
 def test_no_other_code_reads_a_questions_header():
@@ -54,12 +54,12 @@ def test_no_other_code_reads_a_questions_header():
 
 
 # Words for a person that the engine read as a fact, where no walk with other words reaches the reader: each pattern,
-# with the files that may still name it. Those are only the one-time readers that issue #585 deletes.
+# with the files that may still name it.
 WORDS_READ = {
     "a problem row's text": (re.compile(r"""\[["']text["']\]\.startswith|in p\[["']text["']\]"""), {}),  # what or key
     "a lens in a summary": (re.compile(r"\[recheck\]"), {}),  # pipeline.lens_of
-    "the mark of a note": (re.compile(r"\\u2063|\u2063"), {"pipeline.py": 1}),  # pipeline.note_by; OLD_BY_ORCH
-    "the advice in a pick": (re.compile(r"\bAGAIN in\b"), {"decisions.py": 1}),  # a question's again; old_question
+    "the mark of a note": (re.compile(r"\\u2063|\u2063"), {}),  # pipeline.note_by
+    "the advice in a pick": (re.compile(r"\bAGAIN in\b"), {}),  # a question's again
     "the busy words of a re-review": (re.compile(r"startswith\((?:decisions\.)?BUSY_RUN"), {}),
     "a refusal's words": (re.compile(r"""["'] is CLOSED["']"""), {}),  # decisions.closed reads refusal's code
     "the words of a checkout that cannot be kept": (re.compile(r"""["']cannot preserve["'] (?:not )?in """), {}),  # preservable

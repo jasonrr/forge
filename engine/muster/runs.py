@@ -335,7 +335,6 @@ def flush(args=None):
         adhoc,
         carries,
         conflicts,
-        decisions,
         pipeline,
         publish,
         pulls,
@@ -357,14 +356,6 @@ def flush(args=None):
             carries.carry()
         except Exception as error:  # noqa: BLE001 - the carry never stops a flush
             log(f"carry of the old cards: {error}")
-        try:  # once, before the loop: the facts that older records kept only in words become fields
-            decisions.carry_facts()
-        except Exception as error:  # noqa: BLE001 - the carry never stops a flush
-            log(f"carry of the facts kept in words: {error}")
-        try:  # once, apart from carry_facts: the facts of problem rows, steps records and findings
-            decisions.carry_facts_2()
-        except Exception as error:  # noqa: BLE001 - the carry never stops a flush
-            log(f"carry of the facts kept in words, 2: {error}")
     grouped_requests = None
     for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
         card = directory.name
