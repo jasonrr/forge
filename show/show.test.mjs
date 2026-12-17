@@ -1312,3 +1312,13 @@ test('new serve waits for publication and accepts a superseding stamp', async ()
     await waitFor(() => existsSync(marker)); assert.ok(existsSync(marker))
   } finally { child.kill() }
 })
+
+test('ask-only success reports preserved staging backup paths', () => {
+  const t = rig('if [ "$2" = mod.open ]; then ack; fi')
+  t.theme()
+  const backup = join(t.dir, '.write-uncertain'); mkdirSync(backup)
+  const result = JSON.parse(open(choice, t.env).stdout)
+  assert.match(result.result, /Asked in a floating window/)
+  assert.ok(result.result.includes(backup), result.result)
+  assert.ok(existsSync(backup))
+})

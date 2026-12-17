@@ -644,24 +644,24 @@ function themeKey() {
 
 function takeLock() {
   const lock = path('lock')
-  for (const end = Date.now() + 10000; ; sleep(100)) {
-    try {
-      mkdirSync(lock)
-      try { writeFileSync(join(lock, 'owner-' + process.pid), '') } catch (e) { rmdirSync(lock); throw e }
-      return lock
-    } catch (e) {
-      if (e.code !== 'EEXIST' || Date.now() > end) throw e
-      try {
-        const names = readdirSync(lock)
-        if (names.length !== 1 || !/^owner-[1-9][0-9]*$/.test(names[0])) continue
-        const owner = names[0]
-        const pid = Number(owner.slice(6))
-        try { process.kill(pid, 0) } catch (gone) {
-          if (gone.code === 'ESRCH') { rmSync(join(lock, owner)); rmdirSync(lock) }
-        }
-      } catch { /* unknown or replaced owner: leave it */ }
+  const candidate = mkdtempSync(path('lock-' + process.pid + '-'))
+  try {
+    writeFileSync(join(candidate, 'owner-' + process.pid), '')
+    for (const end = Date.now() + 10000; ; sleep(100)) {
+      try { renameSync(candidate, lock); return lock } catch (e) {
+        if (!['EEXIST', 'ENOTEMPTY'].includes(e.code) || Date.now() > end) throw e
+        try {
+          const names = readdirSync(lock)
+          if (names.length !== 1 || !/^owner-[1-9][0-9]*$/.test(names[0])) continue
+          const owner = names[0]
+          const pid = Number(owner.slice(6))
+          try { process.kill(pid, 0) } catch (gone) {
+            if (gone.code === 'ESRCH') { rmSync(join(lock, owner)); rmdirSync(lock) }
+          }
+        } catch { /* unknown or replaced owner: leave it */ }
+      }
     }
-  }
+  } finally { rmSync(candidate, { recursive: true, force: true }) }
 }
 
 // why: mod.open is a toggle and request.json is one file, so two show calls at once would cancel each other without the lock.
@@ -789,7 +789,7 @@ function open(view) {
     for (const file of snapshots) rmSync(file, { force: true })
     return { deny: `forge show could not open the pane: ${first200(e)}` }
   }
-  if (!page.length && !logs.length) return { result: "Asked in a floating window; the answer arrives as the person's next message. They click the window first." }
+  if (!page.length && !logs.length) return { result: "Asked in a floating window; the answer arrives as the person's next message. They click the window first." + note }
   try { herdr('pane.focus', '--terminal', terminal) } catch { /* focus is a nicety */ }
   return { result: (opened ? `Opened the ${view.pane} pane beside this session.` : `Updated the ${view.pane} pane.`) + (asks.length && floatsOpen ? ' Also asked a question in a floating window.' : '') + note }
 }
