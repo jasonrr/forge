@@ -1351,3 +1351,17 @@ test('publication lock cleanup warns after success and preserves a failed write 
     else { assert.ok(result.result, r.stdout); assert.match(result.result, /lock cleanup fault/) }
   }
 })
+
+test('serve preserves multibyte rows split across command output chunks', async () => {
+  const dir = tmp(), bin = tmp()
+  writeFileSync(join(bin, 'terminal-browser'), '#!/bin/sh\nexec sleep 30\n'); chmodSync(join(bin, 'terminal-browser'), 0o755)
+  const command = `printf '{"columns":["x"],"rows":[["\\342'; sleep .1; printf '\\202\\254"]]}'`
+  writeFileSync(join(dir, 'x.json'), JSON.stringify({ pane: 'p', terminal: 't1', title: 'x', stamp: 1, blocks: [{ type: 'table', command }] }))
+  const child = spawn(process.execPath, [SHOW, 'serve', 'x'], { stdio: 'ignore', env: { ...process.env, FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin } })
+  try {
+    await waitFor(() => existsSync(join(dir, 'x.html')))
+    const html = readFileSync(join(dir, 'x.html'), 'utf8')
+    assert.match(html, /€/)
+    assert.doesNotMatch(html, /�/)
+  } finally { child.kill() }
+})

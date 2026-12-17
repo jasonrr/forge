@@ -839,11 +839,12 @@ async function serve(stem, expected) {
   const run = (command, cwd) => new Promise((done, fail) => {
     const proc = spawn('sh', ['-c', command], { cwd, env: env(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     commands.add(proc)
+    proc.stdout.setEncoding('utf8'); proc.stderr.setEncoding('utf8')
     let output = '', stderr = '', size = 0, error
     const kill = (why) => { error = why; try { process.kill(-proc.pid, 'SIGKILL') } catch {} }
     const timer = setTimeout(() => kill(new Error('command timed out')), 20000)
-    proc.stdout.on('data', (bytes) => { size += bytes.length; if (size > 8 << 20) kill(new Error('command output too large')); else output += bytes })
-    proc.stderr.on('data', (bytes) => { stderr = (stderr + bytes).slice(0, 200); size += bytes.length; if (size > 8 << 20) kill(new Error('command output too large')) })
+    proc.stdout.on('data', (bytes) => { size += Buffer.byteLength(bytes); if (size > 8 << 20) kill(new Error('command output too large')); else output += bytes })
+    proc.stderr.on('data', (bytes) => { stderr = (stderr + bytes).slice(0, 200); size += Buffer.byteLength(bytes); if (size > 8 << 20) kill(new Error('command output too large')) })
     proc.on('error', (e) => { error = e })
     proc.on('close', (code) => { clearTimeout(timer); commands.delete(proc); error || code !== 0 ? fail(error ?? new Error(stderr || 'command exited ' + code)) : done(output) })
   })
