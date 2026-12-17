@@ -21,3 +21,7 @@ No exit code change and no disabled Home actions, per Jason. No automatic repair
 ## Open questions
 
 None. Jason approved this smaller design and instructed plan, build, review, rebase, CI and merge for all twelve issues.
+
+## Deviations
+
+- T1 commits 9caf558d, 18d4ae7e — deviation: queue saturation also propagates enqueue failure so Send, Allow and Cancel cannot falsely report success; review regressions cover these callers — not fixed: none

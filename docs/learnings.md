@@ -1463,3 +1463,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Comparing argv positions in race probes → pagination can silently stop the injection; match the endpoint and assert the injected event happened.
 
 - Moving a request before its durable intent to preserve a mid-read hold → creates an orphan on crash; save the existing intent after the final hold check and before making the request visible.
+## engine-small (PR #768, 2026-12-17)
+
+- Bounding an asynchronous write queue without propagating enqueue refusal → callers report successful sends or permissions that were dropped; test saturation through public actions as well as shutdown.
