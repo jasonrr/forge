@@ -235,11 +235,18 @@ def publish_root(card, args, n):
 
 
 @effect("checked")
+def end_failed_deploy(card, args, n):
+    from . import release
+
+    release.ended(*args["deploy_end"])
+
+
+@effect("checked")
 def close_root(card, args, n):
-    from . import pipeline, release, runs
+    from . import pipeline, runs
 
     if args.get("deploy_end"):
-        release.ended(*args["deploy_end"])
+        end_failed_deploy(card, args, n)
     pipeline.close_orchestrator(runs.load(card), pipeline.load(card))
 
 
