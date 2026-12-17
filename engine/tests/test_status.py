@@ -349,7 +349,7 @@ def test_a_run_is_listed_by_its_stored_state_not_its_card(home):
 def test_status_prints_one_object_with_the_api(home, capsys):
     assert cli.standalone(["status", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert list(out) == ["api", "backend", "runs", "releases", "requests", "reviews", "blocked", "problems"]
+    assert list(out) == ["api", "backend", "runs", "complete", "omitted", "releases", "requests", "reviews", "blocked", "problems"]
     assert out["api"] == 3 and out["backend"] == "files"
 
 
@@ -776,7 +776,7 @@ def test_status_retains_release_for_missing_run(home, monkeypatch, state, archiv
            "changes": [{"card": "t_missing", "number": 7, "pr": "u", "sha": "c7", "state": state}]}
     monkeypatch.setattr(release, "every", lambda: [("o/r", rec)])
     if archived:
-        monkeypatch.setattr(status, "records", lambda: iter([("t_missing", {"kind": "full-access", "retired": {"archived": True}}, None)]))
+        monkeypatch.setattr(status, "records", lambda *args, **kwargs: iter([("t_missing", {"kind": "full-access", "retired": {"archived": True}}, None)]))
     assert release.archived({"t_missing"}) == []
     result = status.snapshot()
     [row] = result["releases"]
@@ -815,3 +815,78 @@ def test_exact_membership_excludes_older_pr_even_for_rollback(home):
         "changes": [{"card": "same", "sha": "c7"}, {"card": "same", "sha": "c9"}]}
     assert release.recorded(rec, rec["changes"][0])["deploy"] is None
     assert release.recorded(rec, rec["changes"][1])["deploy"] is rec["deploy"]
+
+
+def test_status_reports_incomplete_records_and_recovers(home, capsys):
+    adhoc_run(OLD)
+    bad = runs.run_dir(BLOCKED) / "run.json"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("{")
+    assert status.main(None) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert [r["card"] for r in result["runs"]] == [OLD]
+    assert result["complete"] is False
+    assert len(result["omitted"]) == 1
+    bad.unlink()
+    result = status.snapshot()
+    assert result["complete"] is True
+    assert result["omitted"] == []
+
+
+def test_status_reports_projection_failure_and_empty_scan(home, monkeypatch):
+    assert status.snapshot()["complete"] is True
+    adhoc_run(OLD)
+    adhoc_run(BLOCKED)
+    original = status.entry
+
+    def project(card, *args, **kwargs):
+        if card == BLOCKED:
+            raise FileNotFoundError("run disappeared")
+        return original(card, *args, **kwargs)
+
+    monkeypatch.setattr(status, "entry", project)
+    result = status.snapshot()
+    assert [r["card"] for r in result["runs"]] == [OLD]
+    assert result["complete"] is False
+    assert len(result["omitted"]) == 1
+
+
+def test_status_reports_failure_filtering_a_run(home, monkeypatch):
+    adhoc_run(OLD)
+    adhoc_run(BLOCKED)
+    original = status.over
+
+    def over(card, rec):
+        if card == BLOCKED:
+            raise OSError("cannot inspect run")
+        return original(card, rec)
+
+    monkeypatch.setattr(status, "over", over)
+    result = status.snapshot()
+    assert [r["card"] for r in result["runs"]] == [OLD]
+    assert result["complete"] is False
+    assert len(result["omitted"]) == 1
+
+
+def test_status_reports_unreadable_run_directory(home, monkeypatch):
+    original = Path.iterdir
+
+    def iterdir(path):
+        if path == runs.runs_dir():
+            raise PermissionError("denied")
+        return original(path)
+
+    monkeypatch.setattr(Path, "iterdir", iterdir)
+    result = status.snapshot()
+    assert result["complete"] is False
+    assert len(result["omitted"]) == 1
+
+
+def test_status_reports_presence_projection_failure(home, monkeypatch):
+    full_access_run(FULL)
+    adhoc_run(OLD)
+    monkeypatch.setattr(track, "worktree_presence", lambda rec: (_ for _ in ()).throw(OSError("unavailable")))
+    result = status.snapshot()
+    assert [r["card"] for r in result["runs"]] == [OLD]
+    assert result["complete"] is False
+    assert len(result["omitted"]) == 1

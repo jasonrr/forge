@@ -14,13 +14,26 @@ OWN_WAIT = 5  # seconds the git call of worktree_own may take: Home polls status
 OWN_WORKERS = 16  # worktree_own calls at once: git calls on many runs wait together, so a hung mount costs one OWN_WAIT in all
 
 
-def records():
+def records(omitted=None):
     """(card, record, file) of every run: runs/<card>/run.json. An unreadable record is skipped: one bad file must not hide
     every other run."""
-    for file in sorted(runs.runs_dir().glob("*/run.json")):
+    try:
+        directories = sorted(runs.runs_dir().iterdir())
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        if omitted is not None:
+            omitted.append(core.display(f"runs: {error}"))
+        return
+    for directory in directories:
+        file = directory / "run.json"
+        if not file.exists():
+            continue
         try:
             rec = json.loads(file.read_text())
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
+            if omitted is not None:
+                omitted.append(core.display(f"{file.parent.name}: {error}"))
             continue
         if isinstance(rec, dict) and rec.get("repo") and (track.is_ours(rec) or isinstance(rec.get("launch"), dict)):
             yield file.parent.name, rec, file
@@ -269,7 +282,11 @@ def run_problems():
 
     problems = []
     for card, rec, _ in records():
-        gone = over(card, rec)
+        try:
+            gone = over(card, rec)
+        except runs.ERRORS as error:
+            runs.log(f"{card} status problems: {error}")
+            continue
         if gone and (text := retained_drafts(card, rec)):
             problems.append({"card": card, "kind": "drafts", "text": text, "at": 0})
         problems += [row(card, p) for p in rec.get("problems") or [] if not gone or p.get("kind") in LASTING]
@@ -287,12 +304,25 @@ def snapshot(now=None):
     from . import release, states  # lazy: states imports status
 
     now = time.time() if now is None else now
-    active = [(card, rec, file) for card, rec, file in records() if not over(card, rec)]
+    omitted = []
+    active = []
+    for card, rec, file in records(omitted):
+        try:
+            if not over(card, rec):
+                active.append((card, rec, file))
+        except runs.ERRORS as error:
+            omitted.append(core.display(f"{card}: {error}"))
     full = [(card, rec) for card, rec, _ in active if track.is_ours(rec)]
     presences = {}
     if full:
         with ThreadPoolExecutor(max_workers=min(len(full), OWN_WORKERS)) as pool:
-            presences = dict(zip((card for card, _ in full), pool.map(track.worktree_presence, (rec for _, rec in full))))
+            futures = {card: pool.submit(track.worktree_presence, rec) for card, rec in full}
+            for card, future in futures.items():
+                try:
+                    presences[card] = future.result()
+                except runs.ERRORS as error:
+                    omitted.append(core.display(f"{card}: {error}"))
+        active = [(card, rec, file) for card, rec, file in active if not track.is_ours(rec) or card in presences]
     track.fill(now, decisions.CHECKS_MOST - fill_checks(now), presences)
     waits = progress.needs(decisions.open_requests())
     requests = states.grouped()
@@ -304,12 +334,13 @@ def snapshot(now=None):
             found.append({**entry(card, rec, file, now, waits, requests, presences.get(card)), "problems": rows})
         except runs.ERRORS as error:
             runs.log(f"{card} status: {error}")
+            omitted.append(core.display(f"{card}: {error}"))
     if found:  # a dead mount holding many worktrees should not block each read in turn
         with ThreadPoolExecutor(max_workers=min(len(found), OWN_WORKERS)) as pool:
             for run, own in zip(found, pool.map(lambda r: r["worktree_presence"] == "available" if track.is_ours(r)
                                                else worktree_own(r["card"], r["worktree"]), found)):
                 run["worktree_own"] = own  # the last key, after problems
-    return {"api": core.API, "backend": "files", "runs": found,
+    return {"api": core.API, "backend": "files", "runs": found, "complete": not omitted, "omitted": omitted,
             "releases": release.archived({card for card, _, _ in active}),
             "requests": inbox.requests(presences), "reviews": inbox.reviews(), "blocked": inbox.blocked(), "problems": run_problems()}
 

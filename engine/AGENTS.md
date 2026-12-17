@@ -20,3 +20,7 @@
 ## Tests inside a sandbox
 
 - A test that binds a Unix socket or a local port skips when the bind is refused with a permission error.
+
+## Status completeness
+
+`muster status --json` keeps API 3 and exits 0 for partial reads. `complete` is false and `omitted` lists redacted diagnostics when a run could not be read or projected; readable rows remain. An empty successful scan is complete. Ownership readers must not infer absence from an explicitly incomplete scan.
