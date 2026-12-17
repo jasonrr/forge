@@ -34,3 +34,8 @@ Preserve one run per worktree across branch changes; refuse branch-dependent del
 ## Verification and delivery
 
 Each implemented issue needs a regression observed failing before the fix, followed by its focused checks. Run the full engine suite and lint, Home suite and relevant hook/pi tests, plus repository standards and glossary checks. Test move, visit, return, child session, reset, restart, missing folder, damaged link, changed branch and detached HEAD. Rebase on origin/main, review the branch, then merge the single PR under yolo's review gate. Its body must carry one `Closes #n` line for each fixed issue. Do not claim fixes or close issues from this proposal alone.
+
+## Deviations
+
+- T1 commits 8715fb04, a988c1eb — deviation: task review caught that multiplexer refresh alone cannot discover a replacement terminal session; chat and page streams now share the engine read. Regression failed before follow-up. Scoped suite: 104 passed. — not fixed: none
+- T2 commits 76fed8d7, dcda874f — deviation: a synthetic inbox status fixture also needed a matching-branch stub because it has no Git worktree. Nonce recovery preserves the existing run metadata; branch mismatch keeps physical worktree presence available. Focused suite: 169 passed. — not fixed: none

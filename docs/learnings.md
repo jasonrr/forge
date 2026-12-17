@@ -1410,3 +1410,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Sending one answer from a multi-question async dialog clears the whole ask on its resulting prompt → collect the choices in one form and deliver one contextual message.
 - Absence of an expectation token is different from an explicit expectation of no question → preserve the empty sentinel through forms, argv and the final target check so a newly opened ask gets no stale generic reply.
 - Starting a full suite while a coder still adds regressions can mix imported code and later test files → run the merge-gate suite only after the implementation tree is stable.
+## relay-chat-wrong-agent (PR #762, 2026-12-17)
+
+- A terminal chat takes its session identity from the engine cache, while a relay chat takes its identity from the multiplexer listing → refreshing only multiplexer data leaves an idle terminal stream attached to its old session; share the page engine read with chat streams.
+- Recovering a torn worktree link by a branch that can change → another branch creates a duplicate run or detached HEAD prevents recovery; recover by repository, canonical worktree and nonce, and restore only the link without rewriting the run.
