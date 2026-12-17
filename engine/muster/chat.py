@@ -187,20 +187,57 @@ def events(kind, row):
 
 
 def session_of(card):
-    """The one session of a run that the chat shows and that a Reply and a Stop act on, or None."""
+    """The one terminal session of a run that the chat shows and that its Send and its Stop act on, or None (#741).
+
+    A chat is of one agent in one terminal, so the pick is by pane. The pane is the one whose session was seen
+    first: a second agent in another pane never takes the chat. In that pane, a later session is either a child
+    (`claude -p`, `codex exec`: its parent still runs) or the next agent (the one before it exited). Only a
+    process tells the two apart, so the oldest session whose process runs keeps the chat, and with no such proof
+    (Codex reports no pid) the session seen last has it. A session that ended has no chat. One that ended while
+    its process runs on (Claude's /clear) still keeps its pane, so the chat does not move to another pane before
+    the next session there reports. A session whose process exited counts for nothing, as one that is gone.
+    Sessions an older engine wrote have no `first`: they come first, the one seen last before the others."""
     from . import track  # lazy: track imports lazily too
 
-    live = [s for s in track.sessions(card) if not s.get("gone") and isinstance(s.get("address"), dict)
-            and isinstance(s["address"].get("multiplexer"), str) and isinstance(s["address"].get("pane"), str)]  # as track.reply_to
-    best = max(live, key=track.seen, default=None)
-    if best is None or best["address"]["multiplexer"] == "relay" or not ok_id(best.get("session")):
+    def runs(s):  # True: its process runs. False: it exited. None: it reported no pid, so nobody knows
+        pid = s.get("pid")
+        if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+            return None
+        return track.alive(pid, s.get("started"))
+
+    def place(s):
+        return s["address"]["multiplexer"], s["address"]["pane"]
+
+    def order(s):
+        return s.get("first") or 0, -track.seen(s)
+
+    # ponytail: one ps for each session with a pid, at each call (a watch calls each second); keep the answer for a
+    # few seconds per pid if a run ever holds many sessions
+    live = [(s, runs(s)) for s in track.sessions(card) if not s.get("gone") and ok_id(s.get("session"))
+            and isinstance(s.get("address"), dict) and isinstance(s["address"].get("pane"), str)  # as track.reply_to
+            and isinstance(s["address"].get("multiplexer"), str) and s["address"]["multiplexer"] != "relay"]
+    holds = [(s, up) for s, up in live if up is not False and (up or not s.get("ended"))]
+    if not holds:
         return None
-    return best
+    here = place(min((s for s, _ in holds), key=order))
+    mine = [(s, up) for s, up in holds if place(s) == here and not s.get("ended")]
+    proven = [s for s, up in mine if up]
+    return min(proven, key=order) if proven else max((s for s, _ in mine), key=track.seen, default=None)
 
 
-def state_of(state):
-    """The run's state as the chat shows it: working, blocked or idle."""
-    return {"working": "working", "quiet": "working", "asking": "blocked"}.get(state, "idle")
+def state_of(run, now, presence=None, session=None):
+    """The state as the chat shows it: working, blocked (a dialog is open in the terminal) or idle. This is the
+    one place that decides it, for the stream and for `muster status`. session: the chat's own session, so
+    another session of the run changes nothing here. An ask the agent does not wait on (nowait) opens no dialog,
+    so it is idle and Send stays on, as track.reply_to takes that Reply (#740)."""
+    from . import track  # lazy, as session_of
+
+    state = track.answer(run, now, presence, session)["state"]
+    if state != "asking":
+        return "working" if track.interrupt_to(run, now, presence, session, proven=False) else "idle"  # Stop's own rule, so the two never differ
+    asking = next((s for s in track.sessions(run["card"]) if not s.get("gone") and s.get("state") == "asking"
+                   and (session is None or s.get("session") == session)), None)  # the session answer() names
+    return "idle" if ((asking or {}).get("ask") or {}).get("nowait") else "blocked"
 
 
 class _Tail:
@@ -248,18 +285,18 @@ class _Tail:
         return notice + found
 
 
-def _state(card):
-    from . import runs, track
+def _state(card, session):
+    from . import runs
 
     try:
-        run = runs.load(card)
-        return state_of(track.answer(run, time.time(), track.worktree_presence(run))["state"])
+        return state_of(runs.load(card), time.time(), session=session)
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
-def watch(card, emit, sleep=time.sleep, rounds=None, home=None):
-    """Emit the chat of the run's terminal session, then follow its file until the session ends. Returns 0."""
+def watch(card, emit, sleep=time.sleep, rounds=None, home=None, want=None):
+    """Emit the chat of the run's terminal session, then follow its file until the session ends. Returns 0.
+    want: the session id the page was drawn for; when the run's chat is of another session, it is gone at once."""
     from . import runs, track
 
     count = 0
@@ -277,7 +314,7 @@ def watch(card, emit, sleep=time.sleep, rounds=None, home=None):
         out({"kind": "notice", "text": "This is not a Full access run."})
         return 0
     session = session_of(card)
-    if session is None:
+    if session is None or want and session["session"] != want:
         out(dict(GONE))
         return 0
     sid, tail = session["session"], _Tail(session.get("agent"))
@@ -287,7 +324,7 @@ def watch(card, emit, sleep=time.sleep, rounds=None, home=None):
     else:
         for e in tail.read(path):
             out(e)
-    last = _state(card)
+    last = _state(card, sid)
     if last:
         out({"kind": "state", "state": last, "why": None})
     done = 0
@@ -301,7 +338,7 @@ def watch(card, emit, sleep=time.sleep, rounds=None, home=None):
         if session is None or session.get("session") != sid:
             out(dict(GONE))
             return 0
-        now = _state(card)
+        now = _state(card, sid)
         if now and now != last:
             last = now
             out({"kind": "state", "state": now, "why": None})
@@ -312,7 +349,7 @@ def watch_command(args):
     from .relay import redacted
 
     try:
-        return watch(args.card, lambda e: print(json.dumps(redacted(e)), flush=True))
+        return watch(args.card, lambda e: print(json.dumps(redacted(e)), flush=True), want=getattr(args, "session", None))
     except (BrokenPipeError, KeyboardInterrupt):
         return 0
 

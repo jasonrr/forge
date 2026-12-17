@@ -84,7 +84,8 @@ export const engineActions = (A) => ({
       }
       const of = find();
       if (unavailable(of)) return { refused: WORKTREE_UNAVAILABLE };
-      if (!of || !of.reply) return { refused: "A reply cannot be sent to that run now." };
+      const can = session && typeof of?.chat?.reply === "boolean" ? of.chat.reply : of?.reply; // a chat's Send: its own session's word, not the run's
+      if (!of || !can) return { refused: "A reply cannot be sent to that run now." };
       const a = replyArgv(of, text, session);
       if (a.error) return { refused: a.error };
       return { done: await engine(this, A, a.argv, "reply", 60000, on, call) };

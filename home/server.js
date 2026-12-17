@@ -8,7 +8,6 @@ import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
-import { chatState as termState } from "./model.js";
 import { esc, link, post, pickMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
 import { archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT, unavailable } from "./model.js";
@@ -157,8 +156,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     for (const lane of core.homeLanes(here).lanes) for (const row of lane.rows) if (path && row.item?.path === path) return { lane, row };
     return null;
   };
-  // The chat of a Full access run whose agent is in a terminal (the run's own `chat`, from the engine), drawn like a relay. runState, not state: the engine's working/quiet/asking.
-  const termOf = (row) => { const run = row.run, c = run?.chat; return !c || row.item.worktreeUnavailable || unavailable(run) ? null : { id: c.id, state: termState(run.runState), why: null, kind: c.agent, cwd: row.item.path, term: true, card: run.card, lines: c.lines, interrupt: c.interrupt, reply: run.reply }; };
+  // The chat of a Full access run whose agent is in a terminal (the run's own `chat`, from the engine), drawn like a relay. Its state is the engine's own (chat.state_of): working, blocked or idle. reply: the chat's own (its session takes a message now); the run's with an engine that has none.
+  const termOf = (row) => { const run = row.run, c = run?.chat; return !c || row.item.worktreeUnavailable || unavailable(run) ? null : { id: c.id, state: c.state, why: null, kind: c.agent, cwd: row.item.path, term: true, card: run.card, lines: c.lines, interrupt: c.interrupt, reply: c.reply ?? run.reply }; };
   // The relay in a track's worktree: the server's own find, never a form's id. The newest when there are several. track: the worktree the engine says its agent moved into; cwd is only where it started.
   const relayOf = (row) => row.item.worktreeUnavailable || unavailable(row.run) ? null
     : A.relays().filter((r) => (r.track || r.cwd) === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
@@ -175,6 +174,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return { status: 200, body };
   };
   const streams = new Map(); // relay id -> open event streams (at most 4: one person's tabs, not a flood)
+  const sending = new Set(); // the chats with a Send on its way: a second one is refused, so a slow send never types the prompt twice (#743)
   const canPause = (it) => A.up() && pausable(it); // the Pause button is drawn only when the multiplexer answers; the rule is model.js pausable
   // What each page that shows the rows does first: look at the multiplexer, and load when the data is old. Gives the shown repository.
   const open = async (query) => {
@@ -309,7 +309,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         streams.set(relay.id, (streams.get(relay.id) ?? 0) + 1); // counted here, after the handler: a reader that left while Home looked never runs its handlers
         if (closed()) return; // the server runs the handlers at once
         const state = chatState(), sent = new Map(), held = new Map();
-        child = A.stream("muster", relay.term ? ["chat", "watch", relay.card] : ["relay", "watch", relay.id]);
+        child = A.stream("muster", relay.term ? ["chat", "watch", relay.card, `--session=${relay.id}`] : ["relay", "watch", relay.id]);
         const out = (p) => { write(`event: piece\ndata: ${JSON.stringify(p)}\n\n`); sent.set(p.id, Date.now()); };
         // A piece of an id goes at once when none went in the last 100 ms. Else it is held (the newest per id) and goes after 100 ms,
         // or at once and first when a piece of another id goes out: the page never shows a tool row above the message that came before it.
@@ -350,6 +350,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const current = found && trackOf(here, found.row.item.path), relay = current && chatOf(current.row);
       if (!relay) return answer("That chat is gone.");
       if (form.get("chat") !== relay.id) return answer("This chat changed since the page was drawn. Nothing ran. Look at it again.");
+      const send = path === "/chat/send";
+      if (send && sending.has(relay.id)) return answer("Not sent: the message before it is still being sent.");
+      if (send) sending.add(relay.id);
+      try {
       if (relay.term) { // a terminal chat: the engine's reply and interrupt, for this session only; the other chat routes are the relay's
         if (!["/chat/send", "/chat/stop"].includes(path)) return answer("This agent runs in a terminal. That action is for a relay session.", 400);
         const text = form.get("text") ?? "";
@@ -363,6 +367,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (a.ask && form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: a.ask, action: path, fields: { repo: form.get("repo") ?? "", ...place, tab: "chat", chat: relay.id, confirmed: "1" }, label: "End session", back: back.headers.location }) };
       const r = await A.exec("muster", a.args);
       return answer(r.code === 0 ? "" : ((r.stdout || r.stderr || "").split("\n").find((l) => l.trim()) ?? "The relay refused."));
+      } finally { if (send) sending.delete(relay.id); }
     }
     if (method === "POST" && path === "/pause") return act(async () => {
       await A.look();

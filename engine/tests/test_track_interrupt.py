@@ -105,6 +105,28 @@ def test_a_multiplexer_without_interrupt_is_not_stopped(card, monkeypatch, capsy
     check(capsys, mux, 1, NOT, stop(card))
 
 
+def test_a_chat_stop_goes_to_its_own_session_when_a_newer_one_is_live(card, fake, monkeypatch, capsys):
+    working(monkeypatch, card)
+    working(monkeypatch, card, session_id="s2", address={**ADDRESS, "pane": "t2"})
+    check(capsys, fake, 0, "Stopped.", stop(card, "--session", "s1"), [("interrupt", "t1")])
+
+
+def test_a_stop_of_a_chat_that_moved_on_presses_nothing(card, fake, monkeypatch, capsys):
+    working(monkeypatch, card, session_id="old", agent="codex")
+    working(monkeypatch, card, session_id="new", agent="codex")  # the next agent in the same terminal
+    line = "Not stopped: this chat is of another session of the agent. Load the page again."
+    check(capsys, fake, 1, line, stop(card, "--session", "old"))
+
+
+def test_an_agent_cannot_stop_a_turn(card, fake, monkeypatch, capsys):
+    working(monkeypatch, card)
+    for name in ("MUSTER_RELAY", "MUSTER_PANE"):
+        monkeypatch.setenv(name, "abc")
+        check(capsys, fake, 1, "Not stopped: an agent cannot stop a turn for the person", stop(card))
+        monkeypatch.delenv(name)
+    check(capsys, fake, 0, "Stopped.", stop(card), [("interrupt", "t1")])
+
+
 def test_another_session_is_not_stopped(card, fake, monkeypatch, capsys):
     working(monkeypatch, card)
     line = "Not stopped: this chat is of another session of the agent. Load the page again."

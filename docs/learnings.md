@@ -1341,6 +1341,18 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A tool title was cut to its display length before `redact` ran, so a cut could split a secret past the finder's pattern → redact the whole text first, then cut.
 - A stream place built once at open carried a run value (`reply`) that changes during the stream → a stream reads run values from the server's current row for each piece, never from the open-time copy.
 
+## terminal-chat-follow-ups (PR #755, 2026-12-17)
+
+- "The newest session" was worked out again in each place that needed the chat's session (the watch, status, Reply, Stop) → a child agent's first event moved all four to another session and the chat said the agent ended. Pick the session in one function and pass its id to the verbs, which then judge that session by its own state.
+- The first fix picked "the live session seen first" → review showed a dead Codex (no pid, no SessionEnd) then held the chat of the next agent in its pane, and Send typed into that agent. "Newest" and "first" both fail; in one pane only a running process tells a child from the next agent. Ask what proves the fact before a rule is built on it.
+- The second fix kept an ended session as a pane's last resort (to show a resumed session before its first prompt) → an ended Codex session kept Send on, and the text went to the next agent in the pane. A session that said it ended gets nothing typed into it; a resumed one shows again at its first event.
+- `--session` was compared only after a target was found, and the watch took no session at all → a page drawn for one session could type into, stop or follow the next. A verb that acts for a page takes the id the page showed and checks it first, before any other rule.
+- A test called `monkeypatch.undo()` to take back one patch → it took back every fixture's patch too, and the next line read the real data dir. Use `with monkeypatch.context() as patch:` for a patch that ends inside a test.
+- A chat of one session read the state of the whole run → another agent's dialog turned its Send off, and another agent's work turned its Stop on. A view of one part takes its state from that part (`track.answer(only=)`).
+- Home kept its own table from the run state to the chat state beside the engine's → `asking` read as "a dialog is open" in both, though a nowait ask opens none and the engine took the Reply. A second surface for a state takes the engine's word as a key; it never maps the run state again.
+- A piece id that counts from the start of a connection is only good inside that connection → a replay that starts at a later event (the last 200) wrote new text into old boxes. Draw from nothing on each connection, or give ids that do not depend on where the replay starts.
+- A new verb that types into another agent's terminal (`reply`, `interrupt`) was added without the `core.agent_calling()` check its relay twin has → when a verb gets a second transport, copy its caller check with it.
+
 ## relay-chat-follows-moved-session (PR #751, 2026-12-17)
 
 - A relay's registry `cwd` is its start folder, and Home found a track's chat by it; a session that makes a new worktree for new work (#718) left its chat on the finished track's row → find an agent's track from the run its session reports to (`relay.tracks`), never from the folder it started in.
