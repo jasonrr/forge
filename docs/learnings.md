@@ -1271,3 +1271,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## finished-worktree-new-track (2026-12-16)
 
 - A session that stays in a worktree after its pull request merged and starts the next work there on a new branch → `muster track` returns the merged run (the git dir's link names it) and Home joins the worktree to that run, so the working agent shows only as the merged run's Done row. The skills' "work in place" rule now sends such a session to a new worktree.
+- A check of "is this worktree's track finished" that reads only the current branch's merged pull request → it misses the session that already made a new branch in place (the reported case), and it fires on a branch that went on after its merge. Ask the engine which branch the worktree's run is on (`muster status --json`: `worktree`, `worktree_own`, `branch`), and count a merged pull request only when its head is `HEAD`.
