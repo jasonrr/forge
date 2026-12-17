@@ -131,7 +131,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const relayOf = (row) => row.item.worktreeUnavailable || unavailable(row.run) ? null
     : A.relays().filter((r) => r.cwd === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
   // The Track page of a found row. edit: true draws the form with the file as read; { text, base } draws it with those; live: false for a page whose address no GET serves.
-  const chatOf = (row) => relayOf(row) ?? termOf(row); // a relay wins when a track has both
+  const chatOf = (row) => { const r = relayOf(row); return r && r.state !== "gone" ? r : termOf(row) ?? r; }; // a live relay wins when a track has both; an ended one does not hide the terminal chat
   const trackView = async (here, found, tab, { quiet, framed, edit = null, live = true }) => {
     const { lane, row } = found, it = { ...row.item }, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
     const relay = chatOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
