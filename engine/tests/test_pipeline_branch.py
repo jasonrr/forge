@@ -546,7 +546,7 @@ def test_a_removal_that_was_not_pushed_is_pushed_by_the_next_try(br, monkeypatch
     passing(br)
     settle(br)  # a push that stays refused must reach the human, not repeat on every flush
     [req] = requests(br)
-    assert "could not be pushed: git push: exit 1" in req["questions"][0]["text"]
+    assert "could not be made or pushed: git push: exit 1" in req["questions"][0]["text"]
     assert br["ready"] == 0 and state(br)["step"] == "conclude"
     monkeypatch.setattr(publish, "publish", commit)
     monkeypatch.setattr(publish, "added", lambda run, path: False)  # HEAD no longer has the plan
@@ -600,7 +600,7 @@ def test_skip_after_an_unreviewed_edit_blocks_with_that_reason(br, monkeypatch):
     answer(br, "Skip")
     advance(br)
     s = state(br)
-    assert s["step"] == "finished" and not s["branch_skipped"] and pipeline.skipped(s) == ""
+    assert s["step"] == "finished" and not s["branch_skipped"] and pipeline.skipped(s) == "the last step"
     assert br["ready"] == 0 and br["completed"] == [] and "discard" not in br["calls"]
     assert states.blocked(br["card"])["text"] == (
         f"The run ended at its last step, which did not finish ({state_why}). The pull request is a draft: {PR}")
@@ -635,7 +635,7 @@ def test_a_read_back_that_can_change_does_not_stop_the_run(br):
     to_conclude(br)
     settle(br)
     assert br["verify_calls"] == pipeline.READBACK_TRIES  # it reached the read back
-    assert requests(br) == [] and states.record(br["card"])["tries"]["gh ready"]["n"] == 1
+    assert requests(br) == [] and states.record(br["card"])["tries"]["gh read back"]["n"] == 1
     passing(br)
     advance(br)
     assert state(br)["step"] == "finished" and not states.record(br["card"]).get("tries")
@@ -650,6 +650,66 @@ def test_a_read_back_that_stays_late_asks_after_the_tries(br):
         assert requests(br) == []
     advance(br)
     assert state(br)["code"] == "pr-wrong" and len(requests(br)) == 1
+
+
+def test_failed_readies_and_late_read_backs_are_counted_apart(br, monkeypatch):
+    real = publish.ready
+
+    def ready_fails(run):
+        raise core.CommandError("gh pr ready: exit 1")
+    monkeypatch.setattr(publish, "ready", ready_fails)
+    to_conclude(br)
+    for _ in range(states.TRIES - 1):
+        settle(br)
+    assert states.record(br["card"])["tries"]["gh ready"]["n"] == states.TRIES - 1
+    monkeypatch.setattr(publish, "ready", real)
+    br["verify"] = [(None, "draft", "u is still a draft")]
+    advance(br)
+    assert br["verify_calls"] == pipeline.READBACK_TRIES  # it reached the read back
+    assert requests(br) == [] and states.record(br["card"])["tries"]["gh read back"]["n"] == 1
+
+
+def test_a_retry_after_late_read_backs_needs_the_tries_again(br):
+    br["verify"] = [(None, "draft", "u is still a draft")]
+    to_conclude(br)
+    settle(br)
+    for _ in range(states.TRIES - 1):
+        advance(br)
+    assert state(br)["code"] == "pr-wrong"
+    answer(br, "Retry")
+    advance(br)  # the answer
+    calls = br["verify_calls"]
+    advance(br)
+    assert br["verify_calls"] > calls and states.record(br["card"])["tries"]["gh read back"]["n"] == 1  # at once
+    for _ in range(states.TRIES - 2):
+        advance(br)
+    assert [r["status"] for r in requests(br)] == ["done"]
+    advance(br)
+    assert sorted(r["status"] for r in requests(br)) == ["done", "open"]
+
+
+def test_a_read_back_gh_cannot_answer_waits(br, monkeypatch):
+    def unreadable(run):
+        br["verify_calls"] += 1
+        raise core.CommandError("gh pr list: exit 1")
+    monkeypatch.setattr(adhoc, "verified", unreadable)
+    to_conclude(br)
+    settle(br)
+    assert br["verify_calls"] == pipeline.READBACK_TRIES  # it reached the read back
+    assert requests(br) == [] and states.record(br["card"])["tries"]["gh read back"]["n"] == 1
+
+
+def test_skip_at_conclude_when_the_pull_request_cannot_be_read(br, monkeypatch):
+    def unreadable(run, fields):
+        raise ValueError("not json")
+    monkeypatch.setattr(publish, "view", unreadable)
+    br["verify"] = [(None, "many-prs", "2 pull requests are open from this branch")]
+    to_conclude(br)
+    settle(br)
+    assert state(br)["code"] == "pr-wrong"  # it reached the stop
+    answer(br, "Skip")
+    advance(br)
+    assert "could not be read" in states.blocked(br["card"])["text"]
 
 
 def test_a_read_back_that_cannot_change_stops_at_once(br):

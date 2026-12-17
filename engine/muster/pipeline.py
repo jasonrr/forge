@@ -111,7 +111,7 @@ STOPS = {
     "task-rounds": Stop(task_rounds_words, klass="stuck", retry="round"),
     "unfiled": Stop(task_rounds_words, retry="round"),  # the human's alone: no klass
     "plan-rounds": Stop(plan_rounds_words, klass="plan", retry="round"),
-    "push-refused": Stop("the last commit (it removes the plan and notes what changed from it) could not be pushed: "
+    "push-refused": Stop("the last commit (it removes the plan and notes what changed from it) could not be made or pushed: "
                          "{detail}", retry="again"),
     "unseen": Stop("{detail}", retry="again"),
     "pushed-unrecorded": Stop("the last commit was pushed, and GitHub then did not answer about the pull request: "
@@ -1557,7 +1557,8 @@ def skipped(state):
     nums = [str(t["n"]) for t in state["tasks"] if t["state"] == "skipped"]
     words = [("task " if len(nums) == 1 else "tasks ") + ", ".join(nums)] if nums else []
     words += ["the plan review"] if state.get("plan_skipped") else []
-    return " and ".join(words + (["the branch review"] if state["branch_skipped"] else []))
+    words += ["the branch review"] if state["branch_skipped"] else []
+    return " and ".join(words + (["the last step"] if state.get("last_skipped") else []))
 
 
 class PublishFailed(core.LaunchError):
@@ -1730,8 +1731,8 @@ def conclude_step(run, state):
             "text": f"The pipeline finished with {what} skipped, so the pull request stays a draft: "
                     f"{state['pr'] or 'none was opened.' + saved(card)}"}, ["set_blocked", "save_step"])
     else:
-        what = "gh ready"
-        if not states.due(card, what):
+        what, back = "gh ready", "gh read back"  # apart: four failed readies and one late read back are not five tries
+        if not states.due(card, what) or not states.due(card, back):
             return
         try:
             stopping.check(card)
@@ -1761,14 +1762,16 @@ def conclude_step(run, state):
                 break
         if code in (*adhoc.WAITS, "unread"):  # it can still change: the next flush reads again, with the back-off
             runs.log(f"{card} pipeline: the pull request not read back as finished yet: {why}")
-            states.failed(card, what, why, "check the pull request on GitHub; muster reads it again each hour")
-            if code in adhoc.WAITS and not states.due(card, what):  # five flushes on: this is no longer lateness
-                states.worked(card, what)  # or the step would wait out the back-off after the human's Retry
+            states.failed(card, back, why, "check the pull request on GitHub; muster reads it again each hour")
+            if code in adhoc.WAITS and not states.due(card, back):  # five flushes on: this is no longer lateness
+                states.worked(card, back)  # or the step would wait out the back-off after the human's Retry
                 return stop(run, state, "pr-wrong", why)
             return
         if code:
+            states.worked(card, back)
             return stop(run, state, "pr-wrong", why)
         states.worked(card, what)
+        states.worked(card, back)
         # The reviewer's verdict, for the repo's merge rule (release.merge_rule): clean means the branch review
         # reported no p1 and no p2 (so no fix round ran) and every lens ran (finish_tasks names lenses past the
         # third in lenses_left and runs none of them), and the head is the commit that review read, or adds only
@@ -2419,8 +2422,10 @@ def finish_as_is(run, state):
     try:
         _, now = publish.view(run, "isDraft")
         is_now = "is a draft" if now["isDraft"] else "is ready"
-    except (core.CommandError, core.LaunchError):
+    except (core.CommandError, core.LaunchError, ValueError):
         is_now = "could not be read"
+    state["last_skipped"] = True  # the human skipped the last step: Merge and the end read this run as one with skipped work
+    save(run["card"], state)
     text = (f"The run ended at its last step, which did not finish ({why}). "
             f"The pull request {is_now}: {state['pr'] or 'none was opened.'}")
     close_orchestrator(run, state)  # before the run ends, as in conclude_step: a finished run gets no more flushes

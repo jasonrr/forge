@@ -1671,3 +1671,35 @@ def test_the_walk_saw_who_acts(whole_module):
     assert ("recommended", "nobody") in SEEN
     assert ("finished", "coordinator") in SEEN
     assert len(SEEN) >= 10, SEEN
+
+
+def ended_as_is(p, monkeypatch):
+    """A run whose last step stopped at pr-wrong and the human skipped it: finished-skipped, its pull request a draft."""
+    import muster.publish as publish
+
+    monkeypatch.setattr(publish, "view", lambda run, fields: (PR, {"isDraft": True}))
+    p["verify"] = [(None, "many-prs", "2 pull requests are open from this branch")]
+    to_conclude(p)
+    settle(p)
+    assert pipeline.load(p["card"])["code"] == "pr-wrong"  # it reached the stop
+    answer(p, "Skip")
+    advance(p)
+    assert state_of(p["card"]) == "finished-skipped"
+    p["gh"].prs[PR]["isDraft"] = True
+
+
+def test_a_run_ended_as_is_counts_as_one_with_skipped_work(ship, monkeypatch):
+    ended_as_is(ship, monkeypatch)
+    assert pipeline.skipped(pipeline.load(ship["card"])) == "the last step"
+    assert decisions.skipped_pipeline(ship["card"]) == "the last step"
+
+
+def test_a_run_ended_as_is_is_merged_as_a_draft_and_its_block_cleared(ship, tmp_path, monkeypatch):
+    import muster.publish as publish
+
+    ended_as_is(ship, monkeypatch)
+    recommend(ship, tmp_path)
+    monkeypatch.setattr(publish, "ready", lambda run: ship["gh"].prs[PR].update(isDraft=False))  # FakeGh has no pr ready
+    assert states.blocked(ship["card"]) is not None
+    tap(ship, "merge")
+    assert state_of(ship["card"]) == "merged" and states.blocked(ship["card"]) is None
