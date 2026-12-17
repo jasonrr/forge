@@ -135,6 +135,11 @@ def test_state_of(card, monkeypatch):  # noqa: F811
     path = track.session_dir(card["card"]) / "s1.json"
     path.write_text(json.dumps({**saved(card), "at": time.time() - track.QUIET - 60}))
     assert state() == "working"  # quiet: maybe stuck in a turn
+    with monkeypatch.context() as patch:
+        patch.setattr(track, "pr_of", lambda card: {"state": "ready", "number": 7, "head": "h1", "total": 0})
+        assert track.answer(runs.load(card["card"]), time.time())["state"] == "ready"
+        assert chat.state_of(runs.load(card["card"]), time.time(), session="s1") == "working"  # a ready pull request does not hide a stuck turn
+        assert track.interrupt_to(runs.load(card["card"]), time.time(), session="s1", proven=False)["session"] == "s1"
     hook(monkeypatch, card, "ask", address=ADDRESS, **QUESTION)
     assert state() == "blocked"
     hook(monkeypatch, card, "ask", address=ADDRESS, ask={"kind": "question", "text": "Which?", "nowait": True})
@@ -147,6 +152,28 @@ def test_not_a_full_access_run(run, monkeypatch):
     monkeypatch.setattr(track, "is_ours", lambda r: False)
     got = go(card, path)
     assert [(e["kind"], e["text"]) for e in got] == [("notice", "This is not a Full access run.")]
+
+
+def test_a_watch_for_another_session_is_gone_at_once(run):
+    card, path = run
+    path.write_text(user("one"))
+    assert [(e["kind"], e.get("state")) for e in go(card, path, want="old")] == [("state", "gone")]
+    assert [e["kind"] for e in go(card, path, want=SID)] == ["said", "state"]
+
+
+def test_a_session_in_another_process_or_terminal_starts_again(card, monkeypatch):  # noqa: F811
+    def first(name):
+        return saved(card, name)["first"]
+
+    waiting(monkeypatch, card, session="a", address=ADDRESS, agent="claude", pid=4242)
+    was = first("a")
+    waiting(monkeypatch, card, session="a", address=ADDRESS, agent="claude", pid=4242)
+    assert first("a") == was  # the same life
+    waiting(monkeypatch, card, session="a", address=ADDRESS, agent="claude", pid=4343)  # killed, then resumed
+    assert first("a") > was
+    was = first("a")
+    waiting(monkeypatch, card, session="a", address=OTHER, agent="claude", pid=4343)
+    assert first("a") > was
 
 
 def test_no_session_is_gone(card):  # noqa: F811

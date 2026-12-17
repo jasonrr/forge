@@ -383,6 +383,14 @@ def test_a_chat_reply_follows_its_own_sessions_state(card, fake, monkeypatch, ca
     assert capsys.readouterr().out.strip() == "Not sent: the agent has a dialog open, or its session has no terminal to type into"
 
 
+def test_a_send_of_a_chat_that_moved_on_types_nothing(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card, session="old", address=HERD, agent="codex")  # it died with no SessionEnd: no pid, nobody knows
+    waiting(monkeypatch, card, session="new", address=HERD, agent="codex")  # the next agent in the same terminal
+    assert cli.standalone(["reply", card["card"], "--text", "for the old one", "--session", "old"]) == 1 and fake.calls == []
+    assert capsys.readouterr().out.strip() == "Not sent: this chat is of another session of the agent. Load the page again."
+    assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "new"]) == 0
+
+
 def test_an_agent_cannot_send_the_reply_of_a_person(card, fake, monkeypatch, capsys):
     waiting(monkeypatch, card, address=HERD, agent="claude")
     for name in ("MUSTER_RELAY", "MUSTER_PANE"):

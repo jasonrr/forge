@@ -817,7 +817,7 @@ test("a terminal chat: the Chat tab, the stream of muster chat watch, and a wron
   assert.equal((await a.app(TEQ("zz"))).status, 404);
   const c = await open(a.app, TEQ());
   await wait(30);
-  assert.deepEqual([a.st.made[0].cmd, a.st.made[0].args], ["muster", ["chat", "watch", "f1"]]);
+  assert.deepEqual([a.st.made[0].cmd, a.st.made[0].args], ["muster", ["chat", "watch", "f1", "--session=s1"]]);
   assert.deepEqual(dataOf(c.texts()).map((p) => p.id), ["u-1"]);
   c.close();
 });

@@ -111,6 +111,13 @@ def test_a_chat_stop_goes_to_its_own_session_when_a_newer_one_is_live(card, fake
     check(capsys, fake, 0, "Stopped.", stop(card, "--session", "s1"), [("interrupt", "t1")])
 
 
+def test_a_stop_of_a_chat_that_moved_on_presses_nothing(card, fake, monkeypatch, capsys):
+    working(monkeypatch, card, session_id="old", agent="codex")
+    working(monkeypatch, card, session_id="new", agent="codex")  # the next agent in the same terminal
+    line = "Not stopped: this chat is of another session of the agent. Load the page again."
+    check(capsys, fake, 1, line, stop(card, "--session", "old"))
+
+
 def test_an_agent_cannot_stop_a_turn(card, fake, monkeypatch, capsys):
     working(monkeypatch, card)
     for name in ("MUSTER_RELAY", "MUSTER_PANE"):

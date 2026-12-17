@@ -234,7 +234,7 @@ def state_of(run, now, presence=None, session=None):
 
     state = track.answer(run, now, presence, session)["state"]
     if state != "asking":
-        return "working" if state in ("working", "quiet") else "idle"  # quiet: maybe stuck in a turn, so Stop stays on
+        return "working" if track.interrupt_to(run, now, presence, session, proven=False) else "idle"  # Stop's own rule, so the two never differ
     asking = next((s for s in track.sessions(run["card"]) if not s.get("gone") and s.get("state") == "asking"
                    and (session is None or s.get("session") == session)), None)  # the session answer() names
     return "idle" if ((asking or {}).get("ask") or {}).get("nowait") else "blocked"
@@ -294,8 +294,9 @@ def _state(card, session):
         return None
 
 
-def watch(card, emit, sleep=time.sleep, rounds=None, home=None):
-    """Emit the chat of the run's terminal session, then follow its file until the session ends. Returns 0."""
+def watch(card, emit, sleep=time.sleep, rounds=None, home=None, want=None):
+    """Emit the chat of the run's terminal session, then follow its file until the session ends. Returns 0.
+    want: the session id the page was drawn for; when the run's chat is of another session, it is gone at once."""
     from . import runs, track
 
     count = 0
@@ -313,7 +314,7 @@ def watch(card, emit, sleep=time.sleep, rounds=None, home=None):
         out({"kind": "notice", "text": "This is not a Full access run."})
         return 0
     session = session_of(card)
-    if session is None:
+    if session is None or want and session["session"] != want:
         out(dict(GONE))
         return 0
     sid, tail = session["session"], _Tail(session.get("agent"))
@@ -348,7 +349,7 @@ def watch_command(args):
     from .relay import redacted
 
     try:
-        return watch(args.card, lambda e: print(json.dumps(redacted(e)), flush=True))
+        return watch(args.card, lambda e: print(json.dumps(redacted(e)), flush=True), want=getattr(args, "session", None))
     except (BrokenPipeError, KeyboardInterrupt):
         return 0
 

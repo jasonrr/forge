@@ -309,7 +309,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         streams.set(relay.id, (streams.get(relay.id) ?? 0) + 1); // counted here, after the handler: a reader that left while Home looked never runs its handlers
         if (closed()) return; // the server runs the handlers at once
         const state = chatState(), sent = new Map(), held = new Map();
-        child = A.stream("muster", relay.term ? ["chat", "watch", relay.card] : ["relay", "watch", relay.id]);
+        child = A.stream("muster", relay.term ? ["chat", "watch", relay.card, `--session=${relay.id}`] : ["relay", "watch", relay.id]);
         const out = (p) => { write(`event: piece\ndata: ${JSON.stringify(p)}\n\n`); sent.set(p.id, Date.now()); };
         // A piece of an id goes at once when none went in the last 100 ms. Else it is held (the newest per id) and goes after 100 ms,
         // or at once and first when a piece of another id goes out: the page never shows a tool row above the message that came before it.
