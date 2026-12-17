@@ -37,7 +37,7 @@ Research: follows existing status records, Home musterEntry, launcher delivered 
 **Stop ended-PR polling and share flush requests (#259)**
 **Exists because:** merged PRs get stale re-review requests and needless remote conflict reads.
 **Model:** sonnet
-**Files:** engine/muster/runs.py, engine/muster/adhoc.py, engine/muster/conflicts.py, engine/muster/decisions.py if grouping requires; existing test_sendback.py, test_conflicts.py, test_core.py, test_flush_concurrency.py.
+**Files:** engine/muster/runs.py, engine/muster/adhoc.py, engine/muster/conflicts.py, engine/muster/states.py, engine/muster/decisions.py if grouping requires; existing test_sendback.py, test_conflicts.py, test_core.py, test_runs.py, test_github_walk.py, test_flush_concurrency.py.
 **Interfaces:** preserve reopened PR policy in states.outside; run.closed means ended session, not ended PR.
 **Steps, test first:** reproduce merged re-review and repeat conflict reads. Reuse authoritative terminal PR evidence from current records/states.outside to suppress looks; test reopened policy. Read request files once per flush, pass grouped requests to revised instead of per-run for_run_card; update all callers/fakes. Follow sendback.covered and conflicts seen patterns.
 **Verify:** `bash scripts/test-engine.sh tests/test_sendback.py tests/test_conflicts.py tests/test_core.py tests/test_flush_concurrency.py`
