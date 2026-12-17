@@ -309,7 +309,7 @@ def one_line(text):
 def many_lines(text):
     # the lines kept: a multiplexer that pastes takes them as one prompt (engine/tests/contract/chat/gate.json). Every other
     # control character goes, as in one_line: ESC ends a bracketed paste early, Ctrl-C interrupts the agent
-    lines = ["".join(ch for ch in line if ch >= " " and not "\x7f" <= ch <= "\x9f").rstrip() for line in (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    lines = ["".join(ch for ch in line if ch >= " " and not "\x7f" <= ch <= "\x9f").rstrip() for line in (text or "").replace("\r\n", "\n").replace("\r", "\n").replace("\u2028", "\n").replace("\u2029", "\n").replace("\t", "    ").replace("\x0b", " ").replace("\x0c", " ").split("\n")]
     out = []
     for line in lines:
         if line or (out and out[-1]):  # at most one empty line in a row, none at the start

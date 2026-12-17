@@ -339,3 +339,8 @@ def test_a_reply_names_its_session(card, fake, monkeypatch, capsys):
     assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "other"]) == 1
     assert fake.calls == []
     assert capsys.readouterr().out.strip() == "Not sent: this chat is of another session of the agent. Load the page again."
+
+
+def test_many_lines_keeps_words_apart_at_a_tab_and_breaks_at_a_unicode_separator():
+    assert track.many_lines("a\tb\x0bc\x0cd") == "a    b c d"
+    assert track.many_lines("x\u2028y\u2029z") == "x\ny\nz"
