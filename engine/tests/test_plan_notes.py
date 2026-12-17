@@ -154,11 +154,12 @@ def test_a_full_review_whose_line_was_lost_does_not_open_the_way_to_an_older_pla
     assert notes(dz) == []
 
 
-def test_a_p3_an_earlier_recheck_blocked_on_is_not_posted_as_not_fixed(dz):  # noqa: F811
+@pytest.mark.parametrize("of", [1, "#2"])  # "#2": an `of` that cannot be read is kept as 0, and blocks too
+def test_a_p3_an_earlier_recheck_blocked_on_is_not_posted_as_not_fixed(dz, of):  # noqa: F811
     planned(dz)
     reviewed(dz, ("p1",), ())
     planned(dz)
-    findings_of(dz, 0, "p3", extra={"of": 1})
+    findings_of(dz, 0, "p3", extra={"of": of})
     settle(dz)
     assert state(dz)["step"] == "plan"  # the p3 was not fixed: it blocked this round
     planned(dz)

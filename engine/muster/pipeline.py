@@ -1429,7 +1429,7 @@ def plan_notes(run, state, found):
             break
     notes = []
     for f in (f for each in rounds for f in each):
-        if not blocking([f], "first") and not f.get("of") and f not in notes:  # a step repeated after a crash writes its record twice
+        if not blocking([f], "first") and "of" not in f and f not in notes:  # a step repeated after a crash writes its record twice
             notes.append(f)
     return notes
 
