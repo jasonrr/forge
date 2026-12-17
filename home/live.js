@@ -6,8 +6,8 @@ if (tag && typeof EventSource !== "undefined") {
   es.addEventListener("open", () => { document.documentElement.dataset.live = "1"; if (opened) swap(); opened = true; }); // the 60 s reload stops
   es.addEventListener("error", () => { if (es.readyState === 2) delete document.documentElement.dataset.live; }); // closed for good: the reload runs again; else the browser connects again by itself
   // A field being typed in is never lost to a swap.
-  // an agent picked on a row is lost to a swap, as typed text is; home.js has its own busy for the keys, which counts an open menu but not a pick
-  const busy = () => !!document.querySelector("details.reply[open]") || !!document.querySelector("details.menu.pick[open], .pick input:checked") || [...document.querySelectorAll("input, textarea")].some((f) =>
+  // an open agent menu is lost to a swap, as typed text is; home.js has its own busy for the keys
+  const busy = () => !!document.querySelector("details.reply[open]") || !!document.querySelector("details.menu.pick[open]") || [...document.querySelectorAll("input, textarea")].some((f) =>
     f === document.activeElement || (f.value && !["hidden", "radio", "checkbox", "submit"].includes(f.type) && !f.hasAttribute("hidden")));
   const SCROLLERS = ".tpane, .twork, [data-scroll]";
   // A reload would empty a field being typed in: hold and show the pill instead, unless the person asked for the new data.

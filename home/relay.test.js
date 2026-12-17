@@ -42,7 +42,10 @@ test("open: start, then send the task as one argument", async () => {
   const f = fx((l) => (l.startsWith("muster relay start") ? { stdout: "ab12cd34\n" } : {}));
   const r = await relayMux(f.exec).open({ folder: "/w", argv: ["claude", "--model", "opus"], task: "do x" });
   assert.deepEqual(r, { folder: "/w", address: "ab12cd34" });
-  assert.deepEqual(f.calls, [["muster", "relay", "start", "--kind", "claude", "--cwd", "/w"], ["muster", "relay", "send", "ab12cd34", "--text=do x"]]);
+  assert.deepEqual(f.calls, [["muster", "relay", "start", "--kind", "claude", "--cwd", "/w", "--model", "opus"], ["muster", "relay", "send", "ab12cd34", "--text=do x"]]);
+  const h = fx((l) => (l.startsWith("muster relay start") ? { stdout: "ab12cd34\n" } : {}));
+  await relayMux(h.exec).open({ folder: "/w", argv: ["claude"], task: "" });
+  assert.deepEqual(h.calls, [["muster", "relay", "start", "--kind", "claude", "--cwd", "/w"]]);
   const g = fx((l) => (l.startsWith("muster relay start") ? { stdout: "ab12cd34\n" } : {}));
   await relayMux(g.exec).open({ folder: "/w", argv: ["pi"], task: "" });
   assert.equal(g.calls.length, 1);

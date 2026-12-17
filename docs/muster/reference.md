@@ -22,7 +22,7 @@ You run few of these by hand. Your timer runs `tick`, `cleanup` and `flush`; the
 |---|---|---|
 | `muster release-code check` | web Home | Reads a code on stdin and checks it against the release code `muster configure` set. Exit 0 it matches, 1 it does not, 2 none is set (or stdin is a terminal), 3 the check itself failed. |
 | `muster serve` | started by the first `muster relay` command that needs it, or by you | The one engine process that stays up: it starts, restarts and ends relays and carries a client's `watch`, `send`, `answer`, `cancel` and `unqueue` to one. It keeps no state between requests: every fact is in the registry files, so a restart of it loses nothing. |
-| `muster relay start --kind claude\|codex\|pi\|omp --cwd <dir>` | Home, you | Starts a relay (an ACP agent with no terminal) in a folder and prints its id. Refused when a relay already runs in the same git worktree, in any of its folders. |
+| `muster relay start --kind claude\|codex\|pi\|omp --cwd <dir> [--model <model>]` | Home, you | Starts a relay (an ACP agent with no terminal) in a folder and prints its id. Refused when a relay already runs in the same git worktree, in any of its folders. `--model` names the model the agent starts with; a model the agent refuses is a notice in the chat and the agent starts with its own. |
 | `muster relay list [--json]` | Home | Prints every relay from its registry file as JSON; wakes no process. |
 | `muster relay watch <id>` | Home | Prints the relay's events, one JSON object a line, secrets redacted, until closed. |
 | `muster relay send <id> --text=<words>` | Home | Sends the agent a message; one sent while a turn runs waits in the relay. Refused when `MUSTER_RELAY` or `MUSTER_PANE` is set. |
@@ -31,7 +31,7 @@ You run few of these by hand. Your timer runs `tick`, `cleanup` and `flush`; the
 | `muster relay unqueue <id> --q <n>` | Home | Removes a waiting message. Refused when `MUSTER_RELAY` or `MUSTER_PANE` is set. |
 | `muster relay end <id>` | Home | Ends the relay and its agent. Refused when `MUSTER_RELAY` or `MUSTER_PANE` is set. |
 | `muster relay restart <id>` | Home | Starts an ended relay again with the same id, loading the agent's session. Refused when `MUSTER_RELAY` or `MUSTER_PANE` is set. |
-| `muster relay run --id <id> --kind <kind> --cwd <dir>` | `muster serve` | Holds one agent and serves its events on a socket until it ends. |
+| `muster relay run --id <id> --kind <kind> --cwd <dir> [--load <session>] [--model <model>]` | `muster serve` | Holds one agent and serves its events on a socket until it ends. |
 | `muster tick [--dry-run]` | timer, every minute | Starts newly approved issues. `--dry-run` checks the setup and launches nothing. |
 | `muster launch --cwd <dir> [--branch <type>/<name>] --title "<title>" --brief <file> [--base <branch>] [--model <model>] [--agent claude|codex|pi|omp] [--role coder|debugger] [--verify "<command>"] [--plan <file> | --design <file> | --bug <file>] [--issue <n>] [--mode ask|auto|yolo]` | coordinator agent | Starts an [ad-hoc run](#ad-hoc-runs). `--brief`, `--plan`, `--design` and `--bug` are alternatives: give one of the four. `--brief` needs `--role coder --verify "<command>"` or `--role debugger`: a `--brief` with no `--role` is refused. `--branch` may be left out only with `--issue`. `--mode` goes with `--plan`, `--design` or `--bug`. |
 | `muster open --cwd <dir> --label "<label>"` | coordinator agent | Opens an [analysis workspace](#analysis-workspaces). |
