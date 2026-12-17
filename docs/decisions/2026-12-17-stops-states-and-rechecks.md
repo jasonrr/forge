@@ -45,9 +45,9 @@ A read back that only does not show the push or the ready mark yet is not a stop
 
 ### 3. `BLOCKS`: one rule for what blocks (pull request 3; #432, #265)
 
-One dict in `pipeline.py`, read by every review step: first plan review and first task review block on p1 and p2 (unchanged); branch review on p1 (unchanged); **a recheck blocks on a finding of the round before that is not fixed, and on a new p1. A new p2 or p3 from a recheck does not block.** The recheck brief numbers the findings it quotes, and the reviewer's JSON gains `"of": <number>` for one that is not fixed; muster, not the brief, applies the rule. New p2s go to the coder as notes with the plan, and into the pull request's comment, as kept p3s do (#195). The same notes go into the brief of each task's reviewer, which checks each one on the real code, where a p2 blocks as before: the human chose "does not block, goes to the reviewer" on 2026-12-17. A note from a task recheck goes to the branch reviewers the same way. At the plan round limit with no p1 open, the plan is accepted and the open p2s are filed, as `fix` already does for a task (:1827). The same rule serves the task recheck, which has the same wording.
+One dict in `pipeline.py`, read by every review step: first plan review and first task review block on p1 and p2 (unchanged); branch review on p1 (unchanged); **a recheck blocks on a finding of the round before that is not fixed, and on a new p1. A new p2 or p3 from a recheck does not block.** The recheck brief numbers the findings it quotes, and the reviewer's JSON gains `"of": <number>` for one that is not fixed; muster, not the brief, applies the rule. New p2s go to the coder as notes with the plan, and into the pull request's comment, as kept p3s do (#195). The same notes go into the brief of each task's reviewer, which checks each one on the real code, where a p2 blocks as before: the human chose "does not block, goes to the reviewer" on 2026-12-17. A note from a task recheck goes to the branch reviewers the same way. At the plan round limit with no p1 open, the plan is accepted and its open findings are carried to the tasks as notes. **Choice (2026-12-17, in the plan for pull request 3):** they are not filed in an issue, as a task's are: every task's reviewer checks them on the real code, where a p2 blocks, so an issue would hold what a reviewer already has. A task at its round limit files as before (`fix`). The same rule serves the task recheck, which has the same wording.
 
-With it, the small items of #265: Verify commands are joined with a newline before `)`, so a `#` comment ends at its line; a lenses file with one lens is filled to two from `DEFAULT_LENSES`; `roles.reviewer_model` and `roles.prepare_command` call `config.repo_value`; `docs/muster/reference.md` says a hand edit of a draft pull request's description is replaced; `launch_run` checks for an existing run before it checks the push; a failed `adhoc.complete` after a merge is a run problem, not a log line; `fresh_request` builds its actions from the run as it is now, so a run with no agent offers no Send back.
+With it, the small items of #265: Verify commands are joined with a newline before `)`, so a `#` comment ends at its line; a lenses file with one lens is filled to two from `DEFAULT_LENSES` where the branch review starts (`finish_tasks`), not in the parser that Home shares; `roles.reviewer_model` and `roles.prepare_command` call `config.repo_value`; `docs/muster/reference.md` says a hand edit of a draft pull request's description is replaced; `launch_run` checks for an existing run before it checks the push; a failed `adhoc.complete` after a merge is a run problem, not a log line; `fresh_request` builds its actions from the run as it is now, so a run with no agent offers no Send back.
 
 ## Cut and why
 
@@ -61,6 +61,13 @@ With it, the small items of #265: Verify commands are joined with a newline befo
 ## Open questions
 
 None.
+
+### Section 3: what the plan review settled
+
+- A note is closed when the next reviewer that gets it does not report it again. The clean verdict does not count notes. A note that a branch reviewer reports again as a p2 makes the verdict not clean.
+- A plan's p2 notes go to every task's coder and first reviewer. A task's p2 notes go to that task's later coder and to the branch reviewers.
+- A run that is in a fix round when the new code starts keeps the old rule for that recheck (its feedback has no numbers).
+- An `of` that names no line of the feedback is dropped. Every `of` in a first review is dropped.
 
 ## Deviations
 - T1 commits f7398277, f0c4e324 — deviation: a 24th code `unfiled` (the human alone answers it, as before) for the stop on findings that could not be put in an issue; the codes `dialog`, `refused`, `skip-failed`, `plan-unpublished` and `conclude-refused` are new names for stops that passed no code or shared `publish`; the saved `why` of a blocked stop is now the row's words ("the agent writing the code stopped." and its note), so a retry's feedback line reads that; `STOPS` sits below `BLOCKED`, which its words need — not fixed: none
