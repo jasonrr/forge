@@ -37,7 +37,7 @@ STRIP = {  # a provider key in the environment would put the agent on metered bi
 TERMINAL_VARS = ("HC_TERMINAL_ID", "HERDR_ENV", "HERDR_PANE_ID", "ORCA_TERMINAL_HANDLE", "MUSTER_PANE")
 EVENT_KINDS = ("state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice")
 START_WAIT = 60  # seconds initialize and the session call may take together
-MODEL_WAIT = 10  # seconds the model call may take: a model never stops a start
+MODEL_WAIT = 10  # seconds the model call may take; a model that is not set ends a new relay, and is a notice on a loaded session
 REQUEST_WAIT = 10  # seconds a client has to send its request line
 # 24: the socket path (<SOCKET_BASE>/muster-<uid>-<hash>/<id>.sock) must stay under 104 bytes on macOS
 ID = re.compile(r"[A-Za-z0-9_-]{1,24}")
@@ -184,8 +184,7 @@ def stop_server():
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
-            path.unlink(missing_ok=True)  # a killed server leaves its socket file; with it, call would not start a new one
-            return
+            return  # its socket file stays: a connect to it is refused, which call reads as no server
         if serve.clock() >= end:
             raise core.CommandError(f"process {pid} did not stop")
         serve.sleep(0.05)
@@ -205,6 +204,29 @@ def old_server(answer, model):
         ended = no(str(error))
     return True if ended.get("ok") else (f"muster serve runs older code: relay {id} started with the agent's own model, not {model}, "
                                           f"and it could not be ended ({ended.get('why')}). End it: muster relay end {id}")
+
+
+def start_again(request, model):
+    """After an old server's answer: one client at a time ends that server and asks a new one. The new answer, or a text
+    for the person. It asks once more before it stops anything: another client may have put a new server there while
+    this one waited for the lock, and that one must not be stopped."""
+    core.lock_path("serve-restart").parent.mkdir(parents=True, exist_ok=True)
+    lock = os.open(core.lock_path("serve-restart"), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for stop in (False, True):
+            if stop:
+                try:
+                    stop_server()
+                except (OSError, core.CommandError) as error:
+                    return f"{OLD_SERVER} ({error})"
+            answer = call(request, timeout=30)  # call starts a server when none is up
+            why = old_server(answer, model)
+            if why is not True:
+                return why or answer
+        return OLD_SERVER
+    finally:
+        os.close(lock)
 
 
 OLD_SERVER_SAYS = "this muster serve runs older code than the command that asked"
@@ -602,8 +624,11 @@ class Relay:
                         why = (answer["error"] or {}).get("message") or "the agent refused it"
                 except TimeoutError:
                     why = "the agent did not answer"
-                if why:  # the model the person picked, or nothing: the relay ends and its queued task never runs
+                if why and not self.load:  # the model the person picked, or nothing: the relay ends and its queued task never runs
                     raise RuntimeError(f"model {self.model} was not set: {why}")
+                if why:  # a Restart: nobody picked a model now, and the session must stay reachable when its model is retired
+                    with self.lock:
+                        self.emit("notice", text=f"model {self.model} was not set: {why}")
         except TimeoutError:
             self.gone_why = f"the agent did not start within {START_WAIT:g} seconds"
             self.kill()
@@ -728,17 +753,9 @@ def verb(args):
         request["q"] = args.q
     answer = call(request, timeout=30)
     if command == "start" and (why := old_server(answer, args.model)):
-        if why is not True:  # the relay it started has the agent's own model and could not be ended
-            print(why)
-            return 1
-        try:
-            stop_server()
-        except (OSError, core.CommandError) as error:
-            print(f"{OLD_SERVER} ({error})")
-            return 1
-        answer = call(request, timeout=30)  # call starts a new server
-        if old_server(answer, args.model):
-            print(OLD_SERVER)
+        answer = start_again(request, args.model) if why is True else why
+        if isinstance(answer, str):
+            print(answer)
             return 1
     if not answer.get("ok"):
         print(answer.get("why"))

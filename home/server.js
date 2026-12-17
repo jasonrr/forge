@@ -115,7 +115,12 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const c = loops.get(root);
     if (c && Date.now() - c.at < 60000) return c.text;
     const text = root ? await core.devLoopText(root, null, script).catch(() => null) : null; // root: the shown repository's or a row's own, always from the server's own data
-    if (text === null) { if (root) loops.set(root, { at: Date.now() - 55000, text: c?.text ?? null }); return c?.text ?? null; } // a failed read keeps the last good text and is tried again after 5 s, not 60: a draw must not wait on each row for a read that hangs
+    if (text === null) { // never over a newer good read that ended while this one ran
+      const now = loops.get(root);
+      if (now !== c) return now.text;
+      if (root) loops.set(root, { at: Date.now() - 55000, text: c?.text ?? null });
+      return c?.text ?? null;
+    } // a failed read keeps the last good text and is tried again after 5 s, not 60: a draw must not wait on each row for a read that hangs
     loops.set(root, { at: Date.now(), text });
     return text;
   };

@@ -268,7 +268,7 @@ def test_a_start_whose_server_dropped_the_model_ends_that_relay_and_starts_again
     sent, stopped = old_then_new(monkeypatch, {"ok": True, "id": "abc"})
     monkeypatch.chdir(repo)
     assert cli.standalone(["relay", "start", "--kind", "claude", "--cwd", ".", "--model", "opus"]) == 0
-    assert [r["op"] for r in sent] == ["start", "end", "start"] and sent[1]["id"] == "abc" and stopped == [1]
+    assert [r["op"] for r in sent] == ["start", "end", "start", "end", "start"] and sent[1]["id"] == "abc" and stopped == [1]  # it asks once more before it stops the server
     assert capsys.readouterr().out == "new\n"
 
 
@@ -287,6 +287,20 @@ def test_a_server_that_refuses_a_start_as_too_old_is_started_again_once(repo, mo
     stopped.clear()
     assert cli.standalone(["relay", "start", "--kind", "claude", "--cwd", "."]) == 1
     assert capsys.readouterr().out.endswith(relay.OLD_SERVER + " (process 7 did not stop)\n")
+
+
+def test_a_second_client_does_not_stop_the_new_server(repo, monkeypatch, capsys):
+    """Two starts got an old answer; the first restarted the server while the second waited for the lock."""
+    sent, stopped = old_then_new(monkeypatch, {"ok": True, "id": "abc"})
+    stopped.append(0)  # the other client's restart
+    assert relay.start_again({"op": "start", "model": "opus"}, "opus") == {"ok": True, "id": "new", "model": "opus"}
+    assert stopped == [0] and len(sent) == 1
+
+
+def test_a_start_with_a_refused_model_fails_with_the_reason_and_leaves_no_relay(world, repo):
+    answer = relay.call({"op": "start", "kind": "claude", "cwd": repo, "model": "bad"}, timeout=30)
+    assert answer == {"ok": False, "why": "model bad was not set: Invalid value for config option model: bad"}
+    assert [e for e in relay.listing() if e.get("state") != "gone"] == []
 
 
 def test_start_refuses_a_request_key_it_does_not_know(world, repo):

@@ -270,6 +270,11 @@ def test_a_refused_model_ends_the_relay_before_any_turn(start):
     assert relay.registry(run.id)["turns"] == 0
 
 
+def test_a_model_a_loaded_session_refuses_is_a_notice_and_the_relay_goes_on(start):
+    run = idle(start, load="s9", model="bad")
+    assert notices(run) == ["model bad was not set: Invalid value for config option model: bad"]
+
+
 def test_no_model_sends_no_config_call(start):
     run = idle(start)
     assert model_asked(run) == "none"
