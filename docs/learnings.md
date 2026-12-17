@@ -1429,3 +1429,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A Return command that uses ROOT from an earlier tool call can leave ownership unchanged → resolve main from Git in the same command and stop before binding when Git fails.
 
 - A concurrent phase projection still called report-derived relay location after ownership became explicit → trace newly merged callers too, and project phase from the persisted binding plus current hook-owner proof instead of restoring inference.
+## state-names (PR #761, 2026-12-17)
+
+- A first-read carry that requires a free launch lock → a status read can hide an active run or fail; preview the renamed values while busy and persist before replay under the lock.
+- A blocked run can advance to recommended or merged after work ends → cleanup must retain the stopped step or durable skipped facts, rather than check only the original terminal state.
