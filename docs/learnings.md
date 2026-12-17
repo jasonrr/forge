@@ -1299,3 +1299,13 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## detached-head-reads-unavailable (2026-12-16)
 
 - muster: `track.worktree_presence` compared the checked-out branch with the run's branch → a Full access run whose agent ran `git checkout origin/main` (detached `HEAD`) read "Worktree unavailable" with only Archive; a worktree's identity is its Git link and nonce, never its branch, which an agent can change at any time.
+
+## stops-states-and-rechecks (PR #729, 2026-12-17)
+
+- A table keyed by one thing (the stop's code) when the behaviour also depends on a second (the step) → the plan's first table could not be built; one resolver over both (`pipeline.actions`) is what made text and action agree. Find every key the behaviour turns on before drawing the table.
+- "Do the step again with what is there" (`answered` alone, next flush) is not the same at every step → at the plan review the flush counts sessions again and can start a reviewer, so `again` accepts the plan in the same call. Trace the next flush for each step before one action serves all.
+- A new end of a run (Skip at the last step) reached an old state (finished-skipped) whose readers assumed "a draft, plan on the branch" → Merge, the recommend text, a status label, the manual and a crash replay each said something untrue. When a state gets a new way in, grep every reader of the state and of the fact behind it (`skipped`), not only the move.
+- Two failures counted under one back-off key (`gh ready` for the ready call and for the read back) → four of one and one of the other asked the human early. One key per thing that can fail.
+- A words function that reads a saved field (`state["code"]`) which its caller has not saved yet → every blocked stop would have raised. Pass the value; do not read the record inside the function that is about to write it.
+- A walk whose expected value comes from the function under test (`actions`) proves text and action agree, not that either is right → the per-step tests still carry what each stop should do.
+
