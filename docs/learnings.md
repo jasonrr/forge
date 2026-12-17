@@ -1443,24 +1443,17 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A release-code preflight and verification read can disagree → verify once and treat unreadable records separately from a wrong code.
 - An added status projection changes both engine and Home contract fixtures → update both contract assertions with the projection.
 ## state-names (PR #761, 2026-12-17)
+## muster: state names (PR #761, 2026-12-17)
 
 - A first-read carry that requires a free launch lock → a status read can hide an active run or fail; preview the renamed values while busy and persist before replay under the lock.
 - A blocked run can advance to recommended or merged after work ends → cleanup must retain the stopped step or durable skipped facts, rather than check only the original terminal state.
 - Progress keys can come from release.words before the resolved branch → trace every producer, including a release with no live check, when renaming an outward key.
-- Changing an orchestrator allowlist → validate saved answers too, before replay can execute an old agent-only choice.
-- Accepted reproduction evidence can exceed GitHub body limits after fencing → split oversized evidence deterministically and test a lost response midway through continuation comments.
-- A saved publication snapshot without a stored run journal → replay it from the durable request even after a newer deploy replaces its pointer.
-- A deploy request may exist before its pointer is saved → match the prior full target and prior carried card during supersession, and settle racing archived or answered requests atomically.
 - Shared pytest numbered-directory cleanup can dominate test teardown → use a private basetemp when several agents run large suites.
 - Removing a kind exemption → exercise its continuation after Fix it too; debugger identity survives into the ordinary build and merge rows.
-- Pair-only state-walk coverage can count a plan run for a debugger or conflict move → add kind-specific paths and mutate their actual effects to prove coverage.
+- A registered crash walk covers one path for its state pair. Use direct tests for other kinds and for both Leave it answer routes.
 - Guarding only the selected release → a held younger target starves a safe older approval; filter candidates before selection and before ask-me request creation.
 - A release read-back can be newer than the requested commit → check the installed tip against held changes before completing the existing journal.
-- Redacting only one evidence producer → another saved payload or its title can still leak credentials; sanitize every publication argument at the shared effect boundary.
-- A newer deploy can replace a request pointer before the next fallback pass → admit saved human answers before supersession, and keep publication retry independent of observing an already-pushed rollback.
 - An automatic child or native hook can mutate its parent outside the usual flush path → trace parent effects and delivery commit points as well as the run step.
-- A release carrier can be merged but not enrolled yet → include its existing run lock in final admission, not only the release record’s cards.
-- Requiring publication success before Stop or Archive → a network outage removes the operator’s exit; preserve cancellation and truthful interrupted-answer outcomes.
+- A release carrier can be merged but not enrolled yet → include its existing run lock in the final release check.
 - Parameterized walk arguments look like fixture names to the generic crash harness → register fixture-only entry points and keep the parameter variants as ordinary tests.
-- Incremental credential argument matchers missed more literal shell forms after three fix passes → stop at the operator gate instead of extending the matcher indefinitely.
-- Rebase on the relay-owner change exposed a native-hook unavailable-worktree archive failure → preserve the failing full-suite log as an integration blocker even when selected bridge tests pass.
+- Publishing saved issue evidence needs its own approval because the experiment exposed credentials in some shell forms. The state and hold fixes ship with the existing Leave it behavior, and #385 stays open for a separate design.

@@ -46,8 +46,8 @@ Where a run is, stored in run.json and changed only by a move; its records are t
 - working: a role works on a step, or the engine is between two steps.
 - asking: the run waits for the answer to a question it asked, or its role ended blocked.
 - stopped: a person stopped the run; its sessions are closed and its work is kept.
-- recorded: Record it ended the run after its root cause or failed release evidence was published in an issue.
-- dismissed: Dismiss it ended the run without publishing the root cause or failed release evidence.
+- recorded: a debug run ended with its root cause written on an issue and nothing built.
+- dismissed: a debug run ended with nothing built and nothing recorded.
 - deciding-merge: at mode yolo the work is clean and the run's own agent decides whether to merge.
 - finished: the pull request is ready and no recommendation is open.
 - finished-skipped: the run ended with a task or a review skipped, or with its last step not finished. Its block text says how the pull request stands.
