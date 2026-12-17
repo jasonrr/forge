@@ -517,7 +517,8 @@ def archive(args):
             return fail(f"{card}: a launch, a recover or a flush holds the run; try again", 1)
         except (OSError, ValueError, core.CommandError) as error:
             return fail(f"{card}: the end is not finished ({error}); try again", 1)
-    print(json.dumps({"card": card, "state": "gone"}))
+    notice = status.retained_drafts(card, runs.load(card)) if run and status.sandboxed(run) else ""
+    print(json.dumps({"card": card, "state": "gone", **({"notice": notice} if notice else {})}))
     return 0
 
 

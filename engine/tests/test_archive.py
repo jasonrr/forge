@@ -206,3 +206,39 @@ def test_archive_ends_the_open_requests_of_the_run_but_no_release_request(mux, c
     assert [decisions.load(r)["status"] for r in (question, release, quiet)] == ["stale", "open", "stale"]
     late = ask("question")  # a kill between the move and the end of the requests: the next try ends them
     assert archive(run) == 0 and decisions.load(late)["status"] == "stale"
+
+
+def test_archive_reports_retained_unpublished_drafts(mux, capsys, tmp_path):
+    from muster import status
+
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    card = role_run("blocked", repo="o/r", clone=str(clone), plan="docs/plans/p.md", design="docs/decisions/d.md",
+                    pipeline=True, pipeline_state={"sessions": []})
+    directory = runs.run_dir(card)
+    for name in ("plan", "design"):
+        (directory / f"{name}.md").write_text(name)
+    assert archive(card) == 0
+    out = capsys.readouterr().out
+    assert str(directory / "plan.md") in out and str(directory / "design.md") in out
+    assert len([p for p in status.run_problems() if p["kind"] == "drafts" and str(directory / "plan.md") in p["text"]]) == 1
+    assert archive(card) == 0
+    assert len([p for p in status.run_problems() if p["kind"] == "drafts"]) == 1
+    record = runs.load(card)
+    record["pipeline_state"]["plan_committed"] = True
+    core.save_json(directory / "run.json", record)
+    assert not [p for p in status.run_problems() if p["kind"] == "drafts"]
+    record["pipeline_state"]["plan_committed"] = False
+    core.save_json(directory / "run.json", record)
+    record["clone"] = {"bad": "value"}
+    core.save_json(directory / "run.json", record)
+    assert not [p for p in status.run_problems() if p["kind"] == "drafts"]
+    record["clone"] = str(clone)
+    core.save_json(directory / "run.json", record)
+    (clone / "docs/plans").mkdir(parents=True)
+    (clone / "docs/plans/p.md").write_text("restored")
+    [notice] = [p for p in status.run_problems() if p["kind"] == "drafts"]
+    assert str(directory / "plan.md") not in notice["text"]
+    (directory / "plan.md").unlink()
+    (directory / "design.md").unlink()
+    assert not [p for p in status.run_problems() if p["kind"] == "drafts"]

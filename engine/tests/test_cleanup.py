@@ -2726,3 +2726,22 @@ def test_cleanup_hold_confirmed_by_check_preserves_warning(world):
     assert decisions.load(rid)["status"] == "open"
     assert warned["workspace"]["request"] == rid
     assert new == old
+
+
+
+def test_cleanup_archive_exposes_retained_drafts(world):
+    from muster import status
+
+    standing(world, "finished")
+    run = runs.load("t_1")
+    run.update(plan="docs/plans/p.md", design="docs/decisions/d.md", launch={})
+    core.save_json(runs.run_dir("t_1") / "run.json", run)
+    for name in ("plan", "design"):
+        (runs.run_dir("t_1") / f"{name}.md").write_text(name)
+    unfinished(world)
+    window(world)
+    (req,) = cleanup_requests()
+    assert tap(req["id"], "Back up and remove")["status"] == "done"
+    [notice] = [p for p in status.run_problems() if p["kind"] == "drafts"]
+    assert str(runs.run_dir("t_1") / "plan.md") in notice["text"]
+    assert str(runs.run_dir("t_1") / "design.md") in notice["text"]

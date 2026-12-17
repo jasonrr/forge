@@ -249,6 +249,17 @@ def over(card, rec):
     return bool((rec.get("retired") or {}).get("archived"))
 
 
+def retained_drafts(card, rec):
+    """Copies of unpublished launch documents removed from the clone and still kept in the run."""
+    state = rec.get("pipeline_state") or {}
+    if not isinstance(state, dict) or state.get("plan_committed") or not isinstance(rec.get("clone"), str) or not rec["clone"]:
+        return ""
+    directory = runs.run_dir(card)
+    paths = [f"{rec[key]} at {directory / f'{key}.md'}" for key in ("plan", "design")
+             if isinstance(rec.get(key), str) and rec[key] and not (Path(rec["clone"]) / rec[key]).exists() and (directory / f"{key}.md").is_file()]
+    return "Retained unpublished drafts: " + ", ".join(paths) if paths else ""
+
+
 def run_problems():
     """Every run problem a person should see, as {card, kind, text, at}. A run that ended for good (over) gives only
     the kinds that may still be going on (LASTING)."""
@@ -259,6 +270,8 @@ def run_problems():
     problems = []
     for card, rec, _ in records():
         gone = over(card, rec)
+        if gone and (text := retained_drafts(card, rec)):
+            problems.append({"card": card, "kind": "drafts", "text": text, "at": 0})
         problems += [row(card, p) for p in rec.get("problems") or [] if not gone or p.get("kind") in LASTING]
     for file in sorted(runs.runs_dir().glob("*/problems.json")):  # a card with no run.json (its folder with one is read above)
         try:
