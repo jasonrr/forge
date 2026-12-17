@@ -26,7 +26,10 @@
         "sha": "c7",
         "state": "held",
         "deploy": null,
-        "live_at": null
+        "live_at": null,
+        "ci": null,
+        "rollback": null,
+        "rollback_stopped": null
       },
       "run_state": null,
       "problem": null,
@@ -63,7 +66,10 @@
         "sha": "c9",
         "state": "deploying",
         "deploy": "https://github.com/o/r/actions/runs/55",
-        "live_at": null
+        "live_at": null,
+        "ci": null,
+        "rollback": null,
+        "rollback_stopped": null
       },
       "run_state": null,
       "problem": null,
@@ -100,7 +106,10 @@
         "sha": "c5",
         "state": "live",
         "deploy": null,
-        "live_at": 1796039224.142578
+        "live_at": 1796039224.142578,
+        "ci": null,
+        "rollback": null,
+        "rollback_stopped": null
       },
       "run_state": null,
       "problem": null,
@@ -140,7 +149,10 @@
         "sha": "c12",
         "state": "deploying",
         "deploy": "https://github.com/o/r/actions/runs/56",
-        "live_at": null
+        "live_at": null,
+        "ci": null,
+        "rollback": null,
+        "rollback_stopped": null
       },
       "run_state": "releasing",
       "worktree_presence": "unavailable",
@@ -259,5 +271,6 @@
   ],
   "reviews": [],
   "blocked": [],
-  "problems": []
+  "problems": [],
+  "releases": []
 }

@@ -39,6 +39,8 @@ def matches(code):
         if (scheme, int(n), int(r), int(p)) != ("scrypt", PARAMS["n"], PARAMS["r"], PARAMS["p"]):
             return None
         salt, want = bytes.fromhex(salt), bytes.fromhex(want)
+        if len(salt) != 16 or len(want) != PARAMS["dklen"]:
+            return None
     except (OSError, ValueError):
         return None
     return hmac.compare_digest(_hash(code, salt), want)
@@ -47,18 +49,19 @@ def matches(code):
 def check(args):
     """0 the code on stdin matches, 1 it does not, 2 no code is set or stdin is a terminal, 3 the check failed, 4 the stored code cannot be read."""
     try:
-        if not path().exists():
+        if not os.path.lexists(path()):
             print("muster release-code check: no release code is set; run muster configure", file=sys.stderr)
             return 2
-        if matches("") is None:
-            print("muster release-code check: stored code cannot be read; run muster configure", file=sys.stderr)
-            return 4
         if sys.stdin.isatty():
             print("muster release-code check: give the code on stdin", file=sys.stderr)
             return 2
         raw = sys.stdin.buffer.readline() if hasattr(sys.stdin, "buffer") else sys.stdin.readline().encode()  # a test's StringIO has no buffer
         code = raw.decode("utf-8").rstrip("\r\n")
-        return 0 if matches(code) else 1
+        matched = matches(code)
+        if matched is None:
+            print("muster release-code check: stored code cannot be read; run muster configure", file=sys.stderr)
+            return 4
+        return 0 if matched else 1
     except Exception:  # noqa: BLE001 — a crash must never read as a wrong code
         print("muster release-code check: could not check the code", file=sys.stderr)
         return 3

@@ -766,10 +766,16 @@ def test_status_retains_release_for_missing_run(home, monkeypatch, state, archiv
     assert all(r["card"] != "t_missing" for r in result["runs"])
 
 
-def test_archived_release_rows_keep_each_prs_own_outcome(home, monkeypatch):
+@pytest.mark.parametrize("with_deploy", [False, True])
+def test_archived_release_rows_keep_each_prs_own_outcome(home, monkeypatch, with_deploy):
     rec = {"repo": "o/r", "branch": "production", "base": "main", "deploy": None,
            "changes": [{"card": "t_missing", "number": n, "pr": f"u{n}", "sha": f"c{n}", "state": state}
                        for n, state in ((7, "not-live"), (9, "live"))]}
     monkeypatch.setattr(release, "every", lambda: [("o/r", rec)])
+    if with_deploy:
+        rec["deploy"] = {"cards": ["t_missing"], "sha": "c9", "commits": ["c9"],
+                         "state": "live", "run": {"url": "new-deploy"}, "rollback": False}
     rows = release.archived(set())
+    assert rows[0]["deploy"] is None
+    assert rows[1]["deploy"] == ("new-deploy" if with_deploy else None)
     assert [(r["number"], r["sha"], r["state"]) for r in rows] == [(7, "c7", "not-live"), (9, "c9", "live")]

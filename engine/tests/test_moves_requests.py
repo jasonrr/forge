@@ -136,7 +136,10 @@ def test_a_merge_its_refusal_check_stops_ends_finished(recommended_run):
 def test_a_merge_that_raises_hands_the_card_back(recommended_run, monkeypatch):
     monkeypatch.setattr(decisions, "refusal", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("a bug")))
     req = tap(recommended_run, "merge")
-    assert req["status"] == "failed" and recommended_run["gh"].observed == []
+    assert req["status"] == "executing" and recommended_run["gh"].observed == []
+    assert req["unconfirmed"]
+    decisions.recover(req)
+    assert decisions.load(req["id"])["status"] == "failed"
     assert same(recommended_run["card"]) == "recommended"
     assert len([r for r in decisions.for_run_card(recommended_run["card"], "build") if r["status"] == "open"]) == 1
 
