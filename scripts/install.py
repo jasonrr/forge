@@ -334,7 +334,7 @@ def parsed(text):
 def installer(m, url):
     """Download an install script and run it; a failed download runs nothing."""
     dest = Path(m.tmp()) / "install.sh"
-    return m.fetch(url, dest) and m.hand(["sh", str(dest)]) == 0
+    return m.fetch(url, dest) and m.hand(["bash", str(dest)]) == 0
 
 
 def linked(m, name, src):

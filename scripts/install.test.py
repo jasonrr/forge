@@ -360,6 +360,15 @@ def installer_broken_download_runs_nothing():
     assert calls_of(m, "hand") == [], m.calls
 
 
+@test
+def installer_runs_download_with_bash():
+    m = Fake()
+    assert install.installer(m, "https://claude.ai/install.sh") is True
+    assert calls_of(m, "hand") == [("bash", "/tmp/t/install.sh")], m.calls
+    m.effects[("bash",)] = lambda m, argv: 1
+    assert install.installer(m, "https://claude.ai/install.sh") is False
+
+
 def omp_machine(output, code=0):
     """A Fake with omp on the PATH whose credential store count prints output."""
     return Fake(bins=("omp",), runs={("sqlite3", "-readonly"): (code, output)})
@@ -1060,7 +1069,7 @@ def effects_for(fake, multiplexer, agent):
     settings = 'multiplexer = "%s"\nagent_kind = "%s"\n' % (multiplexer, agent)
     claude_forge = sets(runs={("claude", "plugin", "list"): (0, CLAUDE_FORGE)})
     effects = {
-        ("sh", "/tmp/t/install.sh"): ran_script,
+        ("bash", "/tmp/t/install.sh"): ran_script,
         ("gh", "auth", "login"): signed(("gh", "auth", "status")),
         ("claude", "auth", "login"): signed(("claude", "auth", "status")),
         ("codex", "login"): signed(("codex", "login", "status")),
