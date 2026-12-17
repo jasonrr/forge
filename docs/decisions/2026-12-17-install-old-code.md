@@ -24,3 +24,4 @@ None.
 - T2 commit 11275775 — deviation: none — not fixed: none
 - T3 commit e6f3b5cb — deviation: none; one concurrent installer run failed an unrelated updater fixture, which passed in isolation and in the parent's full run — not fixed: none
 - T4 commit 6d535e9e — deviation: none — not fixed: none
+- review commit 783cf88c — deviation: warning visibility updates independently before the existing busy-input hold, and remains visible in the narrow Track rail; this completes the planned warning without replacing drafts — not fixed: none
