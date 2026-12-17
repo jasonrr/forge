@@ -1463,3 +1463,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Comparing argv positions in race probes → pagination can silently stop the injection; match the endpoint and assert the injected event happened.
 
 - Moving a request before its durable intent to preserve a mid-read hold → creates an orphan on crash; save the existing intent after the final hold check and before making the request visible.
+
+## muster: hold escapes (2026-12-17)
+
+- A hold around bookkeeping that copies an already-saved release result → can wait on a mismatch the hold itself preserves; Jason approved effect-free reconciliation when every destination fact fits, while real mismatches and pending effects stay held.
+- Treating every ancestor as an unreleased carrier → a historical held run freezes unrelated releases; bound the lookup by the tracking window and a proven live prefix on the configured deployment branch.
+- Blocking an explicit human answer with the automatic-work hold → leaves an answered hook waiting forever; retain the original identity and Stop checks and deliver the answer.

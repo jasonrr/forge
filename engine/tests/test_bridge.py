@@ -517,3 +517,31 @@ def test_shared_proposal_pin_cannot_be_claimed_by_another_session(tmp_path, caps
             assert saved["delivery"]["revision"]["kind"] == ("question" if req["session"] == "parallel" else "proposal")
         else:
             assert saved["answer"] == {"Which db?": "pg"}
+
+
+@pytest.mark.parametrize("payload", [BASH, ASK], ids=["permission", "question"])
+def test_a_human_answer_is_delivered_while_automatic_work_is_held(tmp_path, capsys, monkeypatch, payload):
+    from muster import runs, states
+
+    card = LINK["card"]
+    core.save_json(runs.run_dir(card) / "run.json", {"role": "coder", "state": {"name": "working"}})
+    states.problem(card, "differs", "The run is held")
+    poll = bridge.poll
+
+    def answered_poll(rid, tool_input):
+        answer = {"decision": "allow"} if payload is BASH else {"Which db?": "pg"}
+        decisions.transition(rid, ("open",), "answered", answer=answer)
+        poll(rid, tool_input)
+
+    monkeypatch.setattr(bridge, "poll", answered_poll)
+    monkeypatch.setattr(bridge, "DEADLINE", 0)
+    monkeypatch.setattr(bridge, "PERMISSION_DEADLINE", 0)
+    monkeypatch.setattr(bridge.time, "sleep", lambda _: pytest.fail("the answered hook outlived its deadline"))
+    bridge.wait(tmp_path, LINK, payload)
+    req = only()
+    assert req["status"] == "done"
+    result = out(capsys)["hookSpecificOutput"]["decision"]
+    assert result["behavior"] == "allow"
+    if payload is ASK:
+        assert result["updatedInput"]["answers"] == {"Which db?": "pg"}
+    assert states.held(card)

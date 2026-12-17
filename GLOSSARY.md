@@ -32,7 +32,7 @@ The one change of a Sandboxed run's stored state from one row of the move table 
 One write a move makes outside the stored state, such as a request or the run's block; each is checked (safe to run twice) or once.
 
 **Run problem**:
-A row under `problems` in `muster status --json` that tells the human a run needs them: a refused or failing move, a lost effect, a stored state that differs from its records. An open `differs` row holds automatic moves and leaves the run's sessions and requests open. A corrected state, a check that finds the records fit again, or Archive ends the hold.
+A row under `problems` in `muster status --json` that tells the human a run needs them: a refused or failing move, a lost effect, a stored state that differs from its records. An open `differs` row holds automatic pipeline, merge and release work. Explicit human hook answers are delivered, and proven local release-state reconciliation may proceed without external effects. A check that finds the records fit again, recovery or Archive ends the hold.
 _Avoid_: notice card
 
 **Standing**:

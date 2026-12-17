@@ -611,7 +611,8 @@ def notify(card, run, state, problem, facts, age):
         who = f"{run['repo'].split('/')[-1]} · {run.get('branch') or card}" if run and run.get("repo") else card
         title, line = {
             "differs": (f"{who}: the run's records do not fit its stored state",
-                        f"Stored {state}, and the records do not fit it. Nothing will move this run. Name its state with "
+                        f"Stored {state}, and the records do not fit it. Automatic work waits. Settled release facts "
+                        f"may reconcile its local state; otherwise name its state with "
                         f"`muster recover {card} --state <name>`, or archive the run."),
             "stuck": (f"{who}: nothing is moving this run", said(state, problem, facts, age) + "."),
             "orphan": (f"{who}: a run with no run record",

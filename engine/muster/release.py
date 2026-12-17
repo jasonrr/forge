@@ -197,10 +197,10 @@ def follow_states(rec):
             if not to or states.name_of(change["card"]) in (None, to):
                 continue
             with decisions.run_lock(change["card"]):
-                if states.held(change["card"]):
-                    continue
                 state = states.stored(change["card"]) or {}
                 if state.get("next") is not None:  # the state kernel owns pending effects
+                    continue
+                if states.held(change["card"]) and not states.fits(to, states.facts(states.read(change["card"]))):
                     continue
                 name = state.get("name")
                 if name not in (None, to):
@@ -437,8 +437,13 @@ def lock_carriers(cards):
         yield
 
 
+def active_cards(rec):
+    deploy = rec.get("deploy") or {}
+    return deploy.get("cards", ()) if deploy.get("state") in (*FOLLOWED, "failed") else ()
+
+
 def deploy_held(rec):
-    return any(states.held(card) for card in (rec.get("deploy") or {}).get("cards", ()))
+    return any(states.held(card) for card in active_cards(rec))
 
 
 def carries_held(repo, rec, sha, commits=()):
@@ -473,6 +478,11 @@ def unenrolled_carriers(repo, rec, sha, listed, known, *, held_only=False):
             pr = decisions.view(url, FIELDS) if url else by_branch(repo, (run.get("launch") or {}).get("branch"))
             if pr and pr["state"] == "MERGED" and pr.get("baseRefName") == rec["base"]:
                 merged = (pr.get("mergeCommit") or {}).get("oid")
+                if rec.get("since") and pr.get("mergedAt") and pr["mergedAt"] < rec["since"]:
+                    continue
+                live = rec.get("live")
+                if merged and live and contains(repo, rec["branch"], live) and contains(repo, live, merged):
+                    continue
                 if merged and (merged in listed or contains(repo, sha, merged)):
                     yield card
         except (core.CommandError, KeyError, OSError, ValueError):
@@ -1014,7 +1024,7 @@ def advance(repo, rec, sha):
         raise Held
     rec["moving"] = {"sha": sha, "commits": [c["sha"] for c in commits]}
     save(rec)
-    cards = (rec.get("deploy") or {}).get("cards", ())
+    cards = active_cards(rec)
     carriers = carrier_cards(repo, rec, target, carried)
     tip = sha
     try:
@@ -1471,6 +1481,7 @@ def judged(req):
         if time.time() - req.get("created_at", 0) <= WAIT_MAX:
             return req, False
         why = (f"the rule could not be checked ({decisions.redact(' '.join(str(error).split()))[:200]})" if error
+               else why if states.held(req["run_card"])
                else f"its checks did not settle within {WAIT_MAX // 60} minutes")
     elif word is None:
         why = "this repo no longer merges by itself"

@@ -4307,8 +4307,8 @@ def test_flush_replays_saved_release_before_confirming_a_mismatch(shipped, monke
     monkeypatch.setattr(states, "notify", notify)
     monkeypatch.setattr(release, "PASSES", [])
     assert runs.flush() == 0
-    assert states.name_of(card) == ("releasing" if confirmed_hold else "live")
-    assert states.held(card) == confirmed_hold
+    assert states.name_of(card) == "live"
+    assert not states.held(card)
 
 
 def test_hold_during_standing_request_read_keeps_the_original_request(shipped, monkeypatch):
@@ -4459,3 +4459,117 @@ def test_release_command_recovers_a_request_created_before_its_pointer(shipped, 
     assert deploy()["sha"] == "c7"
     assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
     assert not opened()
+
+
+def test_a_busy_release_projection_cannot_create_its_own_permanent_hold(shipped, monkeypatch):
+    from muster import launcher
+
+    released_nine(shipped, "by-itself")
+    rec = release.load("o/r")
+    card = rec["deploy"]["cards"][0]
+    states.write_state(card, name="merged", since=time.time() - 1000)
+    monkeypatch.setattr(states, "SETTLE", 120)
+
+    def busy(*args, **kwargs):
+        raise launcher.LaunchFailure("busy", "cleanup owns the run")
+
+    def notify(cid, run, name, problem, facts, age):
+        if problem == "differs":
+            states.problem(cid, problem, "Confirmed while the release projection was behind")
+
+    monkeypatch.setattr(states, "notify", notify)
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(decisions, "run_lock", busy)
+            release.follow_states(rec)
+        assert states.name_of(card) == "merged"
+        states.sweep()
+        release.replay_saved_states()
+        states.sweep()
+        assert states.name_of(card) == "releasing"
+        assert not states.held(card)
+    finally:
+        states.clear(card, "differs")
+        states.write_state(card, name="releasing")
+
+
+@pytest.mark.parametrize("enrolled", [False, True])
+def test_already_live_held_history_does_not_block_a_new_release(shipped, enrolled):
+    released_nine(shipped, "by-itself")
+    rec = release.load("o/r")
+    release.settle("o/r", rec, "live")
+    if enrolled:
+        card = "t_2"
+        rec = release.load("o/r")
+        rec["changes"] = []  # settled history has been pruned
+        release.save(rec)
+    else:
+        card = "t_1"
+        finished(shipped, card, 7)  # c7 was carried before its run enrolled
+    states.problem(card, "differs", "An unrelated historical run needs recovery")
+    try:
+        finished(shipped, "t_3", 11)
+        shipped.merge(11, "A new change")
+        release.releases()
+        assert release.load("o/r")["deploy"]["sha"] == "c11"
+        assert states.held(card)  # the new release cannot repair the historical run
+    finally:
+        states.clear(card, "differs")
+
+
+def test_a_merge_waiting_on_a_hold_keeps_the_hold_reason(ready, monkeypatch):
+    rid = waiting()
+    monkeypatch.setattr(decisions, "run_of", lambda _: dict(RUN))
+    decisions.update(rid, created_at=time.time() - release.WAIT_MAX - 1, rule={"state": "wait", "why": "its checks pass"})
+    states.problem(RUN["card"], "differs", "Confirmed mismatch")
+    req, _ = release.judged(decisions.load(rid))
+    assert req["rule"]["why"] == "the run has a confirmed state mismatch"
+
+
+def test_a_held_merge_before_release_tracking_does_not_block_current_work(shipped):
+    config.settings.update(release_rule=["o/r=by-itself"])
+    release.releases()
+    finished(shipped, "t_old", 7)
+    shipped.merge(7, "Before tracking")
+    rec = release.load("o/r")
+    rec["since"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 90))
+    release.save(rec)
+    states.problem("t_old", "differs", "A historical run needs recovery")
+    finished(shipped, "t_new", 9)
+    shipped.merge(9, "Current work")
+    release.releases()
+    assert release.load("o/r")["deploy"]["sha"] == "c9"
+    assert states.held("t_old")
+
+
+def test_a_previous_branch_live_tip_cannot_clear_a_new_branch_carrier_hold(shipped):
+    released_nine(shipped, "by-itself")
+    release.settle("o/r", release.load("o/r"), "live")
+    states.problem("t_2", "differs", "Held before changing deployment branch")
+    shipped.branches["next"] = ["c0"]
+    config.settings.update(deploy_branch=["o/r=next"])
+    finished(shipped, "t_3", 11)
+    shipped.merge(11, "Next environment")
+    release.releases()
+    assert shipped.branches["next"] == ["c0"]
+    assert states.held("t_2")
+
+
+def test_a_real_record_mismatch_still_blocks_release_projection(shipped):
+    released_nine(shipped, "by-itself")
+    rec = release.load("o/r")
+    card = rec["deploy"]["cards"][0]
+    rec["changes"][0].update(state="live", live_at=time.time())
+    rec["deploy"]["state"] = "live"
+    core.save_json(release.path("o/r"), rec)
+    steps.save(card, {"step": "coder", "request": None, "sessions": []})
+    states.problem(card, "differs", "The pipeline is still working after a release")
+    try:
+        assert not states.fits("live", states.facts(states.read(card)))
+        release.follow_states(rec)
+        assert states.name_of(card) == "releasing"
+        assert states.held(card)
+    finally:
+        steps.save(card, None)
+        states.clear(card, "differs")
+        states.write_state(card, name="live")

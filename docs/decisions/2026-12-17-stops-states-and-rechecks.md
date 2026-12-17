@@ -103,3 +103,11 @@ Jason approved shipping #375, #376, #387, #389 and #411 in PR #761 on 2026-12-17
 - PR 2 review — deviation: paginated GitHub comparison calls needed updated race injection checkpoints (46edf2cf). Verification in this session: full engine 5160 passed, 345 skipped, 2 xfailed; Home 707 passed; final four-finding regressions 7 passed, expanded focused scope 1091 passed; Ruff and glossary clean. Later commits are covered by head CI before merge. Model fallback used the capable coding model after repeated incomplete workers — not fixed: none in the five retained issues.
 
 - PR 2 final review commits 9dc6b8aa, 4bfb096f — deviation: standing requests and the release CLI share the final carrier hold check; reopened state is saved under that lock before request creation so interrupted creation is adopted. Release replay never finishes another pending journal. The final ordering fix was adjudicated directly after scoped review, with red crash proof and 512 passing scoped tests; head CI covers the whole suite — not fixed: none in the five retained issues.
+
+### Hold escape choices approved on 2026-12-17
+
+Jason approved these corrections after the independent review of PR #761. They supersede the earlier blanket wording that nothing moves and every request stays open during a hold.
+
+- Proven, effect-free local release-state reconciliation may proceed through a confirmed `differs` hold when every fact fits the legal destination state. It cannot finish another pending journal or perform a merge, push or session close. The normal state check clears `differs` once all records fit; a real mismatch stays held.
+- An explicit human permission or question answer is delivered to an already-running Sandboxed agent during a hold. The original hook identity, proposal, cancellation and Stop checks still apply. Only automatic pipeline, merge and release work remains held; the hold adds no new answer deadline.
+- Historical carrier checks consider the release tracking window and the proven live prefix of the currently configured deploy branch. A settled deploy's cards cannot hold the next deployment, while an unsettled held carrier still can. A known live tip must still belong to the current deployment branch before it proves a historical change settled.

@@ -51,7 +51,7 @@ def test_hold_after_release_journal_save_prevents_branch_move(shipped, monkeypat
     assert shipped.branches["production"][-1] != "c7"
 
 
-def test_native_hook_defers_answer_during_hold(tmp_path, monkeypatch, capsys):
+def test_native_hook_delivers_a_human_answer_during_hold(tmp_path, monkeypatch, capsys):
     card = LINK["card"]
     core.save_json(runs.run_dir(card) / "run.json", {
         "role": "coder", "state": {"name": "working"}, "problems": []})
@@ -66,8 +66,8 @@ def test_native_hook_defers_answer_during_hold(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     req = decisions.load(req["id"])
     bridge.deliver(req, ASK["tool_input"])
-    assert capsys.readouterr().out == ""
-    assert decisions.load(req["id"])["status"] == "answered"
+    assert '"behavior": "allow"' in capsys.readouterr().out
+    assert decisions.load(req["id"])["status"] == "done"
     assert states.held(card)
 
 

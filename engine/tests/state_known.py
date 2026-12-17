@@ -10,6 +10,8 @@ ARTIFICIAL = {}
 # the cleanup walk stores each state by hand, with records that do not fit every state
 WALK_BY_HAND = "the cleanup walk stores each state by hand"
 DIFFERS_ARTIFICIAL = {
+    "tests/test_release.py::test_already_live_held_history_does_not_block_a_new_release[True]":
+        "the held historical run deliberately has no remaining release change",
     "tests/test_cleanup_walk.py::test_a_merged_clean_worktree[launching]": WALK_BY_HAND,
     "tests/test_cleanup_walk.py::test_a_merged_clean_worktree[deciding-merge]": WALK_BY_HAND,
     "tests/test_cleanup_walk.py::test_a_merged_clean_worktree[finished-skipped]": WALK_BY_HAND,
