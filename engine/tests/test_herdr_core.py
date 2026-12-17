@@ -277,6 +277,34 @@ def test_press_sends_one_named_key(w):
     assert w.calls[-1] == ["hc", "keys", "run-x", "n", "--json"]
 
 
+def test_interrupt_presses_the_stop_key_of_a_working_agent(w):
+    w.hc_live(w.clone, "muster/7", "t1", state="working")
+    assert herdr_core.interrupt("t1") is None
+    assert w.interrupted == ["t1"]
+    assert w.calls[-1] == ["hc", "interrupt", "t1", "--json", "--timeout", "10"]
+
+
+def test_interrupt_that_did_not_stop_the_turn_raises(w):
+    w.hc_live(w.clone, "muster/7", "t1", state="working")
+    w.interrupt_outcome = "no_effect"
+    with pytest.raises(core.CommandError, match="did not stop t1: no_effect"):
+        herdr_core.interrupt("t1")
+
+
+def test_interrupt_with_no_agent_presses_nothing(w):
+    with pytest.raises(core.CommandError, match="no agent in nope"):
+        herdr_core.interrupt("nope")
+    assert w.interrupted == []
+
+
+@pytest.mark.parametrize("state", ["blocked", "idle"])
+def test_interrupt_of_an_agent_not_working_presses_nothing(w, state):
+    w.hc_live(w.clone, "muster/7", "t1", state=state)
+    with pytest.raises(multiplexers.Blocked):
+        herdr_core.interrupt("t1")
+    assert w.interrupted == []
+
+
 def test_width_is_the_terminals_columns(w):
     w.hc_live(w.clone, "muster/7", "run-x")
     assert herdr_core.width("run-x") == 200 and herdr_core.width("nope") is None

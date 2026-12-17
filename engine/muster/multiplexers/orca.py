@@ -305,6 +305,18 @@ def queue(pane_id, text):
         raise
 
 
+def interrupt(pane_id):
+    """Press the stop key: `orca terminal send --interrupt` with no text (one Esc byte; gate.json, 2026-12-17), only
+    when the agent works now (Esc in a dialog denies it)."""
+    row = live(pane_id)
+    now = agent(pane_id)
+    if now is None:
+        raise core.CommandError(f"orca: no agent in {pane_id}; nothing pressed")
+    if now["agent_status"] != "working":
+        raise Blocked(f"orca: {pane_id} is not working; nothing pressed")
+    result("terminal", "send", "--terminal", row["handle"], "--interrupt")
+
+
 def remove_argv(workspace, path, force):
     """Orca's rm takes Orca-made and git-made checkouts alike, closes their terminals and keeps the branch."""
     return ["orca", "worktree", "rm", "--worktree", f"path:{path}", *(["--force"] if force else []), "--json"]

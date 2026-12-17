@@ -22,6 +22,7 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "status": ("status", "main"),
     "track": ("track", "track"),
     "reply": ("track", "reply"),
+    "interrupt": ("track", "interrupt"),
     "stop": ("stopping", "stop"),
     "approve": ("track", "approve"),
     "relay": ("relay", "main"),
@@ -89,6 +90,9 @@ def setup(parser):
     p.add_argument("card")
     p.add_argument("--text", required=True)
     p.add_argument("--session", help="send only when the session that takes the Reply has this id")
+    p = sub.add_parser("interrupt", help="press the stop key of a Full access run's working agent")
+    p.add_argument("card")
+    p.add_argument("--session", help="stop only when the session that takes the Stop has this id")
     p = sub.add_parser("approve", help="answer the approval dialog of a Full access run's Codex agent with one key")
     p.add_argument("card")
     p.add_argument("--expect", required=True, help="the id of the command Home drew: the status's approve.id")

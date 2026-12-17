@@ -176,6 +176,13 @@ def press(pane_id, key):
     core.run(["herdr", "agent", "send-keys", pane_id, key])
 
 
+def interrupt(pane_id):
+    """Press Esc in an agent's pane: `herdr agent send-keys`, only when the agent works now (Esc in a dialog denies it)."""
+    if (agent(pane_id) or {}).get("agent_status") != "working":
+        raise Blocked(f"herdr: {pane_id} is not working; nothing pressed")
+    result("agent", "send-keys", pane_id, "esc")
+
+
 def screen(pane_id):
     return core.run(["herdr", "pane", "read", pane_id, "--source", "visible"])
 

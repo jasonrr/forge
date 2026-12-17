@@ -249,7 +249,7 @@ def answer(run, now, presence=None):
 REPLY = ("waiting", "working", "idle", "ready")  # the states with no dialog open; an asking run takes a Reply only for a nowait ask
 
 
-def reply_to(run, now, presence=None):
+def reply_to(run, now, presence=None, states=REPLY):
     """The session whose terminal takes the human's Reply, or None when none may be sent now. The engine's own state
     decides, never the multiplexer's status: with a dialog open, typed text picks an option (spike, 2026-12-09)."""
     from . import decisions  # lazy: decisions imports runs
@@ -265,7 +265,7 @@ def reply_to(run, now, presence=None):
     if state == "asking":
         asking = next((s for s in live if s.get("state") == "asking"), None)  # the session answer() names
         found = [asking] if asking and (asking.get("ask") or {}).get("nowait") else []
-    elif state in REPLY:
+    elif state in states:
         found = live
     else:
         found = []
@@ -512,6 +512,76 @@ def reply(args):
     except Exception as error:  # noqa: BLE001 - core.CommandError, or a multiplexer name this engine does not know
         core.log("track", f"{args.card} reply: {' '.join(str(error).split())}")
         return say("Delivery could not be confirmed: look at the agent's terminal")
+
+
+def interrupt_to(run, now, presence=None):
+    """The session whose turn a Stop may end, or None. Only a working session with no dialog open: Esc in a dialog
+    denies it and ends the whole turn (docs/learnings.md, "A denied Claude approval")."""
+    from . import chat, multiplexers  # lazy, as in reply_to
+
+    presence = presence or worktree_presence(run)
+    target = reply_to(run, now, presence, REPLY + ("quiet",))  # quiet: maybe stuck in a turn, so Stop stays on
+    if target is None or answer(run, now, presence)["state"] not in ("working", "quiet"):
+        return None
+    name = target["address"]["multiplexer"]
+    if (name, target.get("agent")) not in chat.INTERRUPT:
+        return None
+    try:
+        mux = multiplexers.get(name)
+    except Exception:  # noqa: BLE001 - a multiplexer name this engine does not know
+        return None
+    return target if callable(getattr(mux, "interrupt", None)) else None
+
+
+def interrupt(args):
+    """`muster interrupt <card>`: press the stop key of the run's working agent. Prints one line for Home; 0 when
+    the turn was stopped."""
+    from . import multiplexers  # lazy, as in gone()
+
+    os.environ.pop("HC_TERMINAL_ID", None)  # as reply does
+
+    def say(line, code=1):
+        print(line)
+        return code
+
+    gone = "Not stopped: the agent's session is gone"
+    try:
+        run = runs.load(args.card)
+    except (OSError, ValueError):
+        run = None
+    if not isinstance(run, dict) or not is_ours(run) or run.get("retired"):
+        return say("Not stopped: this is not a Full access run")
+    presence = worktree_presence(run)
+    if presence != "available":
+        return say(UNAVAILABLE)
+    target = interrupt_to(run, time.time(), presence)
+    if target is None:
+        return say("Not stopped: the agent is not working, has a dialog open, or Stop is not available for its terminal")
+    if getattr(args, "session", None) and target.get("session") != args.session:
+        return say("Not stopped: this chat is of another session of the agent. Load the page again.")
+    pane = target["address"]["pane"]
+    if not alive(target.get("pid"), target.get("started")):
+        return say(gone)
+    try:
+        mux = multiplexers.get(target["address"]["multiplexer"])
+        now = mux.agent(pane)
+        if now is None:
+            return say(gone)
+        if record_presence(run["card"]) != "available":
+            return say(UNAVAILABLE)
+        if not alive(target.get("pid"), target.get("started")):
+            return say(gone)
+        if now.get("agent_status") == "blocked":
+            return say("Not stopped: a dialog is open in the agent's terminal")
+        if now.get("agent_status") != "working":
+            return say("Not stopped: the agent is not working")
+        mux.interrupt(pane)
+        return say("Stopped.", 0)
+    except multiplexers.Blocked:
+        return say("Not stopped: a dialog is open in the agent's terminal")
+    except Exception as error:  # noqa: BLE001 - core.CommandError, or a multiplexer name this engine does not know
+        core.log("track", f"{args.card} interrupt: {' '.join(str(error).split())}")
+        return say("Stop could not be confirmed: look at the agent's terminal")
 
 
 def alive(pid, started=None):

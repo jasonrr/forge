@@ -63,6 +63,41 @@ def test_only_the_two_herdr_modules_press(monkeypatch):
     assert not hasattr(orca, "press") and not hasattr(relay, "press")
 
 
+def test_herdr_interrupt_is_escape_for_a_working_agent_only(monkeypatch):
+    import muster.multiplexers.herdr as herdr
+    seen = []
+    monkeypatch.setattr(herdr, "result", lambda *argv: seen.append(argv) or {})
+    for status, expect in (("working", [("agent", "send-keys", "p1", "esc")]), ("blocked", []), ("idle", [])):
+        seen.clear()
+        monkeypatch.setattr(herdr, "agent", lambda pane, s=status: {"agent_status": s})
+        if expect:
+            herdr.interrupt("p1")
+        else:
+            with pytest.raises(multiplexers.Blocked):
+                herdr.interrupt("p1")
+        assert seen == expect
+
+
+def test_orca_interrupt_sends_the_interrupt_flag_to_a_working_agent_only(monkeypatch):
+    import muster.multiplexers.orca as orca
+    seen = []
+    monkeypatch.setattr(orca, "result", lambda *argv: seen.append(argv) or {})
+    monkeypatch.setattr(orca, "live", lambda pane: {"handle": "h1"})
+    monkeypatch.setattr(orca, "agent", lambda pane: {"agent_status": "working"})
+    orca.interrupt("orca:x")
+    assert seen == [("terminal", "send", "--terminal", "h1", "--interrupt")]
+    monkeypatch.setattr(orca, "agent", lambda pane: {"agent_status": "blocked"})
+    with pytest.raises(multiplexers.Blocked):
+        orca.interrupt("orca:x")
+    assert len(seen) == 1
+
+
+def test_only_the_two_herdr_modules_interrupt(monkeypatch):
+    from muster.multiplexers import herdr, herdr_core, relay
+    assert callable(herdr.interrupt) and callable(herdr_core.interrupt)
+    assert not hasattr(relay, "interrupt")
+
+
 def test_program_names_the_program():
     assert multiplexers.program("-/bin/zsh -l") == "zsh"
     assert multiplexers.program("/usr/local/bin/claude --model x") == "claude"
