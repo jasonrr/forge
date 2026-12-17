@@ -764,3 +764,12 @@ def test_status_retains_release_for_missing_run(home, monkeypatch, state, archiv
     [row] = result["releases"]
     assert row["card"] == "t_missing" and row["state"] == state and row["pr"] == "u"
     assert all(r["card"] != "t_missing" for r in result["runs"])
+
+
+def test_archived_release_rows_keep_each_prs_own_outcome(home, monkeypatch):
+    rec = {"repo": "o/r", "branch": "production", "base": "main", "deploy": None,
+           "changes": [{"card": "t_missing", "number": n, "pr": f"u{n}", "sha": f"c{n}", "state": state}
+                       for n, state in ((7, "not-live"), (9, "live"))]}
+    monkeypatch.setattr(release, "every", lambda: [("o/r", rec)])
+    rows = release.archived(set())
+    assert [(r["number"], r["sha"], r["state"]) for r in rows] == [(7, "c7", "not-live"), (9, "c9", "live")]

@@ -217,10 +217,15 @@ def of(run_card):
     for _, rec in every():
         for change in rec["changes"]:
             if change["card"] == run_card:
-                deploy = rec["deploy"] if run_card in ((rec["deploy"] or {}).get("cards") or []) else None
-                return {**change, "repo": rec["repo"], "branch": deployed_to(rec, deploy), "base": rec["base"],
-                        "deploy": deploy, "ci": (rec.get("ci") or {}).get(change["sha"])}
+                return recorded(rec, change)
     return None
+
+
+def recorded(rec, change):
+    """One change with the deploy and CI facts its release record owns."""
+    deploy = rec["deploy"] if change["card"] in ((rec["deploy"] or {}).get("cards") or []) else None
+    return {**change, "repo": rec["repo"], "branch": deployed_to(rec, deploy), "base": rec["base"],
+            "deploy": deploy, "ci": (rec.get("ci") or {}).get(change["sha"])}
 
 
 def owns(run_card):
@@ -1483,7 +1488,11 @@ def words(change):
 
 def public(card):
     """The run's `release` in `muster status --json`, or None: nothing merged, or nothing will be released."""
-    change = of(card)
+    return public_change(of(card))
+
+
+def public_change(change):
+    """The public fields of this exact PR, including an archived run’s later PRs."""
     if change is None or change["state"] in ("never", "closed"):
         return None
     deploy = change["deploy"] or {}
@@ -2036,7 +2045,7 @@ def archived(active):
     out = []
     for repo, rec in every():
         for change in rec["changes"]:
-            if change["card"] not in active and (shown := public(change["card"])):
+            if change["card"] not in active and (shown := public_change(recorded(rec, change))):
                 out.append({"repo": repo, "card": change["card"], "number": change["number"], "pr": change["pr"], **shown})
     return out
 
