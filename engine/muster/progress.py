@@ -194,9 +194,8 @@ def state(run_card, now, waits, archived, got=None):
         pr, kind = pr_name(read("review")), read("activation").split(" ")[0]
         if kind in ("steps", "unknown"):
             known = "activation not verified at merge" if kind == "steps" else "activation unknown"
-            # run state: merged or live (muster/states.py); this key "finished" is not the state finished, issue #376
-            return "finished", f"✅ {pr} merged · {known}; current state in its activation row", True
-        return "finished", f"✅ Finished · {pr} merged" + (" · nothing to activate" if kind == "none" else ""), True
+            return "merged", f"✅ {pr} merged · {known}; current state in its activation row", True
+        return "merged", f"✅ Finished · {pr} merged" + (" · nothing to activate" if kind == "none" else ""), True
     if covered:
         key, text, final = told(got, run_card, now, waits, m, read, rel, who)
         # cleanup's record ends the message, as it does above, unless the release moves again

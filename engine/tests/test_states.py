@@ -545,8 +545,7 @@ def test_flush_sweeps_once_and_survives_a_failing_sweep(home, monkeypatch):
     assert runs.flush() == 0
 
 
-DIFFERENCES = {376: "progress.py",
-               385: "pipeline.py"}
+DIFFERENCES = {385: "pipeline.py"}
 
 
 @pytest.mark.parametrize("issue,name", DIFFERENCES.items())
