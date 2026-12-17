@@ -15,3 +15,7 @@ No notice cards, new release service, alternate publish path or duplicated relea
 ## Open questions
 
 Jason approved this design as written on 2026-12-17. No change to production is authorized by reopening a request.
+
+## Deviations
+
+- T1 commit 5c56afb2 — deviation: executing merge errors stay unconfirmed for read-back rather than immediately posting a fresh request, preserving uncertainty after a possible merge — not fixed: none
