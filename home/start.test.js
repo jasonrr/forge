@@ -182,6 +182,13 @@ test("Remove worktree starts its agent on haiku; another step names no model", a
   g.f.core.repos[0].data.prs = [{ number: 5, title: "X", url: "https://github.com/o/forge/pull/5", state: "MERGED", isDraft: false, headRefName: "feat/x", mergedAt: at, updatedAt: at, body: "" }];
   await g.app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Remove worktree" }));
   assert.deepEqual(g.f.opened[0].argv, ["claude", "--model", "haiku"]); assert.equal(g.f.opened[0].folder, "/r/forge");
+  const remove = { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Remove worktree" };
+  for (const [pick, argv] of [["claude:opus", ["claude", "--model", "opus"]], ["claude:", ["claude", "--model", "haiku"]]]) {
+    const h = setup(), t = new Date().toISOString();
+    h.f.core.repos[0].data.prs = [{ number: 5, title: "X", url: "https://github.com/o/forge/pull/5", state: "MERGED", isDraft: false, headRefName: "feat/x", mergedAt: t, updatedAt: t, body: "" }];
+    await h.app(POST("/next", { ...remove, pick }));
+    assert.deepEqual(h.f.opened[0].argv, argv, pick);
+  }
 });
 
 // #351: a From-scratch start is guarded for one minute by its title, as an issue or a draft start is.
@@ -289,28 +296,40 @@ test("POST /start passes the picked model name, or none for Default", async () =
   assert.ok(b.includes('name="custom" value="1" checked'));
 });
 
-test("POST /next starts the agent the person picked, and the default for none or an unknown one", async () => {
+test("POST /next starts the agent kind and model the person picked, and the default for none", async () => {
   const argvOf = async (extra) => {
-    const { f, app } = setup();
-    await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start", ...extra }));
-    assert.equal(f.opened.length, 1); return f.opened[0].argv;
+    const { f, app } = setup({}, withLoop("codex-models: haiku=gpt-6-luna\n"));
+    const r = await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start", ...extra }));
+    return { argv: f.opened[0]?.argv, n: f.opened.length, body: r.body ?? "" };
   };
   const plain = await argvOf({});
-  assert.equal((await argvOf({ agent: "codex" }))[0], "codex");
-  assert.deepEqual(await argvOf({ agent: "nope" }), plain);
+  assert.deepEqual(plain.argv, ["claude"]);
+  const h = await argvOf({ pick: "codex:haiku" });
+  assert.equal(h.argv[0], "codex"); assert.deepEqual(h.argv.slice(-2), ["--model", "gpt-6-luna"]);
+  const d = await argvOf({ pick: "codex:" });
+  assert.equal(d.argv[0], "codex"); assert.ok(!d.argv.includes("--model"));
+  for (const pick of ["codex:fable", "nope:"]) {
+    const { f, app } = setup({}, withLoop("codex-models: haiku=gpt-6-luna\n"));
+    await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start", pick }));
+    assert.equal(f.opened.length, 0, pick);
+    assert.ok((await page(app)).includes("That agent or model is not offered. Try again."), pick);
+  }
 });
 
-test("GET / puts the agent menu in the step's form only, and keeps the reload tag", async () => {
-  const { f, app } = setup();
+test("GET / puts the agent kind and model menu in the step's form only, and keeps the reload tag", async () => {
+  const { f, app } = setup({}, withLoop("codex-models: haiku=gpt-6-luna\n"));
   f.store.get("forge.muster.").files.requests = []; // an answer form has a text field, which holds the tag back by itself
   const b = await page(app), form = (a) => b.match(new RegExp(`<form[^>]*action="${a}".*?</form>`, "s"))?.[0] ?? "";
-  assert.ok(form("/next").includes('<details class="menu pick">'));
+  const n = form("/next");
+  for (const s of ['<details class="menu pick">', '<button name="pick" value="claude:">Default</button>', 'value="claude:opus"', 'value="codex:haiku"', "gpt-6-luna"]) assert.ok(n.includes(s), s);
+  assert.ok(!n.includes('type="radio"'));
   for (const a of ["/refresh", "/archive", "/retry", "/focus"]) assert.ok(!form(a).includes("menu pick"), a);
   assert.ok(b.includes('name="forge-refresh"'));
 });
 
-test("with one installed agent kind there is no menu", async () => {
+test("with one installed agent kind the menu still offers its models", async () => {
   const { f, app } = setup();
   f.store.set("forge.agents", { "": [{ key: "claude", name: "Claude Code", run: ["claude"], installed: true }] });
-  assert.ok(!(await page(app)).includes("menu pick"));
+  const b = await page(app);
+  assert.ok(b.includes('<details class="menu pick">') && b.includes('value="claude:haiku"'));
 });

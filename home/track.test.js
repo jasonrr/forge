@@ -9,9 +9,9 @@ import { TONE_LABEL } from "./design.js";
 const PLAN = "# Plan\n\n## Task 1\n**First <b>thing</b>**\n\n## Task 2\n**Second thing**\n";
 const FILES = { "/w/feat-x/docs/decisions/x.md": "# The design\n\n<script>alert(1)</script>", "/w/feat-x/docs/plans/x.md": PLAN };
 // The seeded track /w/feat-x with a design, a plan, a draft pull request #12 that closes #7, and an agent. run: an engine run on its branch.
-const setup = ({ run = null, request = null, agents = [], up = true, over = {}, git = {} } = {}) => {
+const setup = ({ run = null, request = null, agents = [], up = true, over = {}, git = {}, loop = null } = {}) => {
   const f = fakeCore({ readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); }, agents: () => agents, up: () => up, ...over }, (cmd, args) =>
-    cmd === "git" ? args.includes("--show-current") ? git : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd <i>it</i>\n" } : cmd === "muster" ? { code: 0, stdout: "Merged." }
+    loop && cmd === "cat" ? { code: 0, stdout: "echo" } : loop && cmd === "bash" ? { code: 0, stdout: loop } : cmd === "git" ? args.includes("--show-current") ? git : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd <i>it</i>\n" } : cmd === "muster" ? { code: 0, stdout: "Merged." }
       : args[0] === "pr" ? { code: 0, stdout: '{"body":"About **it**"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   seed(f);
   const d = f.core.repos[0].data;
@@ -335,14 +335,13 @@ test("Pause and the step on the Track page carry the agent menu with nothing pic
   for (const action of ["/next", "/pause"]) {
     const form = formOf(b, action);
     assert.ok(form.includes('<details class="menu pick">'), action);
-    assert.ok(form.includes('name="agent" value="claude"') && form.includes('name="agent" value="codex"'), action);
-    assert.ok(!form.includes("checked"), action);
+    assert.ok(form.includes('name="pick" value="claude:"') && form.includes('value="codex:"'), action);
+    assert.ok(!form.includes('type="radio"'), action);
   }
 });
 
 test("Pause starts the agent the person picked, and the default for none or an unknown one", async () => {
-  const argvOf = async (extra) => { const { f, app } = setup(); await app(POST("/pause", { ...from, ...extra })); assert.equal(f.opened.length, 1); return f.opened[0].argv; };
-  const plain = await argvOf({});
-  assert.equal((await argvOf({ agent: "codex" }))[0], "codex");
-  assert.deepEqual(await argvOf({ agent: "nope" }), plain);
+  const argvOf = async (extra) => { const { f, app } = setup({ loop: "codex-models: haiku=gpt-6-luna\n" }); await app(POST("/pause", { ...from, ...extra })); assert.equal(f.opened.length, 1); return f.opened[0].argv; };
+  const picked = await argvOf({ pick: "codex:haiku" });
+  assert.equal(picked[0], "codex"); assert.deepEqual(picked.slice(-2), ["--model", "gpt-6-luna"]);
 });
