@@ -306,11 +306,11 @@ def skipped_pipeline(run_card):
         if not runs.load(run_card).get("pipeline"):
             return None
         state = pipeline.load(run_card)
+        if (states.stored(run_card) or {}).get("name") in ("recorded", "dismissed"):
+            return None
+        return (pipeline.skipped(state) or None) if state.get("step") is None else None
     except (OSError, ValueError, KeyError):
         return None
-    if (states.stored(run_card) or {}).get("name") in ("recorded", "dismissed"):
-        return None
-    return (pipeline.skipped(state) or None) if state.get("step") is None else None
 
 
 def last_step_only(run_card):

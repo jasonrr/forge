@@ -50,10 +50,19 @@ def ended(run_card, standing):
     """Whether the run's work ended, from states.standing: it reads ended, or blocked with its pipeline stopped or
     finished with skipped work (states.py: stopped, finished-skipped)."""
     if standing == "blocked":
-        from . import states
+        from . import decisions
 
         try:
-            return (states.stored(run_card) or {}).get("name") in ("stopped", "finished-skipped")
+            run = carry_steps(run_card, preview_if_busy=True)
+            state = run.get("state")
+            name = state.get("name") if isinstance(state, dict) else None
+            steps = run.get("pipeline_state")
+            if name in ("stopped", "finished-skipped"):
+                return True
+            if not isinstance(steps, dict):
+                return False
+            step = steps.get("step")
+            return step == "stopped" or step is None and (name == "finished" or bool(decisions.skipped_pipeline(run_card)))
         except (OSError, ValueError):
             return False
     return standing == "ended"
@@ -74,18 +83,31 @@ def _step_records(run):
     return [record for record in (run.get("pipeline_state"), patch) if isinstance(record, dict)]
 
 
-def carry_steps(card):
+def _rename_steps(run):
+    changed = False
+    for record in _step_records(run):
+        step = record.get("step")
+        if isinstance(step, str) and step in OLD_STEPS:
+            record["step"] = OLD_STEPS[step]
+            changed = True
+    return changed
+
+
+def carry_steps(card, *, preview_if_busy=False):
     """Carry old step names together, before a reader uses either step or replays a move."""
     run = load(card)
-    if any(record.get("step") in OLD_STEPS for record in _step_records(run)):
+    if not _rename_steps(run):
+        return run
+    try:
         with launcher.launch_lock(run_dir(card)):
-            run = load(card)
-            old = [record for record in _step_records(run) if record.get("step") in OLD_STEPS]
-            for record in old:
-                record["step"] = OLD_STEPS[record["step"]]
-            if old:
-                core.save_json(run_dir(card) / "run.json", run)
-    return run
+            current = load(card)
+            if _rename_steps(current):
+                core.save_json(run_dir(card) / "run.json", current)
+            return current
+    except launcher.LaunchFailure:
+        if not preview_if_busy:
+            raise
+        return run
 
 
 OWNED = ("pipeline_state", "state", "problems", "tries")  # pipeline.save writes the first, muster.states the others

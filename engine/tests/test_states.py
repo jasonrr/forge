@@ -641,3 +641,12 @@ def test_old_step_is_carried_before_move_replay(home, monkeypatch, entry):
     monkeypatch.setattr(pipeline, "act", lambda *a: pytest.fail("ended step restarted"))
     pipeline.advance(runs.load(cid))
     assert runs.load(cid)["pipeline_state"]["step"] is None
+
+@pytest.mark.parametrize("name, step", [("recommended", None), ("merged", None), ("merged", "stopped")])
+def test_a_blocked_pipeline_still_ended_after_its_pull_request_advanced(home, name, step):
+    cid = piped()
+    stored.put(cid, name)
+    stored.block(cid, "needs_input", "work ended with a block")
+    steps.save(cid, {**pipeline.load(cid), "step": step, "last_skipped": step is None, "branch_skipped": False})
+    assert states.standing(cid) == "blocked"
+    assert runs.ended(cid, "blocked")

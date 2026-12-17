@@ -837,7 +837,7 @@ def with_deviations(text, bullets):
 
 def load(card):
     """The steps record, from run.json. FileNotFoundError when the run has none."""
-    state = runs.carry_steps(card).get("pipeline_state")
+    state = runs.carry_steps(card, preview_if_busy=True).get("pipeline_state")
     if state is None:
         raise FileNotFoundError(f"run {card} has no steps record")
     return state
