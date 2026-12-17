@@ -148,6 +148,35 @@ def test_title_cut_and_name_alone():
     assert use({"path": "/p"}) == "T /p"
 
 
+def test_title_redacts_before_the_cut():
+    use = lambda cmd: chat.events("claude", {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "i", "name": "Bash", "input": {"command": cmd}}]}})[0]["update"]["title"]  # noqa: E731
+    url = use("z" * 80 + " curl https://u:SuperSecretPassw0rd123@host")
+    assert "SuperSecret" not in url and "Passw0rd" not in url and "redacted" in url
+    key = "-----BEGIN PRIVATE KEY-----\n" + "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7" * 3 + "\n-----END PRIVATE KEY-----"
+    cut = use("z" * 90 + key)
+    assert "MIIEvQ" not in cut and "BEGIN PRIVATE" not in cut
+
+
+def test_claude_queued_message_is_said_once():
+    def row(prompt, mode="prompt"):
+        return {"type": "attachment", "attachment": {"type": "queued_command", "prompt": prompt, "commandMode": mode, "origin": {"kind": "human"}}}
+
+    assert chat.events("claude", row("do the other thing")) == [{"kind": "said", "text": "do the other thing", "queued": False}]
+    assert chat.events("claude", row('<hc from="x">via hc</hc>')) == [{"kind": "said", "text": "via hc", "queued": False}]
+    assert chat.events("claude", row("<task-notification>done</task-notification>", "task-notification")) == []
+    assert chat.events("claude", {"type": "attachment", "attachment": {"type": "other", "prompt": "x"}}) == []
+    assert chat.events("claude", {"type": "attachment", "attachment": {"type": "queued_command", "prompt": 5}}) == []
+    # Claude wrote no plain user row for the same text in the sampled sessions, so the attachment is the only place it shows
+
+
+def test_machine_text_is_not_said():
+    assert chat.events("claude", {"type": "user", "message": {"content": "<task-notification>x</task-notification>"}}) == []
+    skill = {"type": "message", "message": {"role": "user", "content": [{"type": "text", "text": "<skill name=\"x\">" + "b" * 100}]}}
+    assert chat.events("pi", skill) == []
+    codex = {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "<skill>body"}]}}
+    assert chat.events("codex", codex) == []
+
+
 def test_claude_skips():
     def user(text, **kw):
         return chat.events("claude", {"type": "user", "message": {"content": text}, **kw})

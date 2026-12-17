@@ -10,6 +10,8 @@ import pathlib
 import re
 import time
 
+from . import redact
+
 # engine/tests/contract/chat/gate.json holds the proofs; tests/test_chat.py holds these equal to it
 LINES = frozenset({
     ("herdr-core", "claude"),
@@ -33,7 +35,7 @@ _ROOTS = {
 _ID = re.compile(r"[A-Za-z0-9._-]+")
 _HC = re.compile(r'^<hc from="[^"]*">(.*)</hc>$', re.S)
 _SKIP = ("# AGENTS.md instructions", "<environment_context>", "<system-reminder>", "<command-",
-         "<local-command-", "This session is being continued")
+         "<local-command-", "This session is being continued", "<task-notification>", "<skill")
 _TITLE_KEYS = ("command", "file_path", "path", "pattern", "description", "query")
 _STOP = {"kind": "turn", "stop": "cancelled"}
 TAIL = 2 * 1024 * 1024  # bytes of a session file the first read looks at
@@ -97,7 +99,8 @@ def _call(call_id, name, args):
         detail = next((args[k] for k in _TITLE_KEYS if isinstance(args.get(k), str) and args[k]), "")
     elif isinstance(args, str):
         detail = args
-    title = f"{name} {' '.join(detail.split())}".strip()[:120] if detail.strip() else str(name)
+    # redacted before the cut: a cut can take the end of a secret and the finder would miss the rest
+    title = redact.secrets(f"{name} {' '.join(detail.split())}".strip())[:120] if detail.strip() else str(name)
     update = {"sessionUpdate": "tool_call", "toolCallId": call_id, "title": title, "kind": "other", "status": "pending"}
     return [{"kind": "update", "update": update}]
 
@@ -112,6 +115,9 @@ def _claude(row):
         return []
     content = (row.get("message") or {}).get("content")
     kind = row.get("type")
+    queued = row.get("attachment")  # a message sent while Claude works: only this row holds it
+    if kind == "attachment" and isinstance(queued, dict) and queued.get("type") == "queued_command":
+        return _said(queued.get("prompt"))
     if kind not in ("user", "assistant"):
         return []
     if isinstance(content, str):
