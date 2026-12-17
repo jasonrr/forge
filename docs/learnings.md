@@ -1454,3 +1454,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Shared pytest numbered-directory cleanup can dominate test teardown → use a private basetemp when several agents run large suites.
 - Removing a kind exemption → exercise its continuation after Fix it too; debugger identity survives into the ordinary build and merge rows.
 - Pair-only state-walk coverage can count a plan run for a debugger or conflict move → add kind-specific paths and mutate their actual effects to prove coverage.
+- Guarding only the selected release → a held younger target starves a safe older approval; filter candidates before selection and before ask-me request creation.
+- A release read-back can be newer than the requested commit → check the installed tip against held changes before completing the existing journal.
