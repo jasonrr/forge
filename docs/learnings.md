@@ -1456,3 +1456,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Pair-only state-walk coverage can count a plan run for a debugger or conflict move → add kind-specific paths and mutate their actual effects to prove coverage.
 - Guarding only the selected release → a held younger target starves a safe older approval; filter candidates before selection and before ask-me request creation.
 - A release read-back can be newer than the requested commit → check the installed tip against held changes before completing the existing journal.
+- Redacting only one evidence producer → another saved payload or its title can still leak credentials; sanitize every publication argument at the shared effect boundary.
+- A newer deploy can replace a request pointer before the next fallback pass → admit saved human answers before supersession, and keep publication retry independent of observing an already-pushed rollback.
+- An automatic child or native hook can mutate its parent outside the usual flush path → trace parent effects and delivery commit points as well as the run step.
+- A release carrier can be merged but not enrolled yet → include its existing run lock in final admission, not only the release record’s cards.
+- Requiring publication success before Stop or Archive → a network outage removes the operator’s exit; preserve cancellation and truthful interrupted-answer outcomes.
+- Parameterized walk arguments look like fixture names to the generic crash harness → register fixture-only entry points and keep the parameter variants as ordinary tests.
