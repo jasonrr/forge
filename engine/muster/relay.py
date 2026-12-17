@@ -314,7 +314,6 @@ class Handler(socketserver.StreamRequestHandler):
         try:
             self.connection.settimeout(REQUEST_WAIT)
             line = self.rfile.readline(1 << 20)
-            self.connection.settimeout(None)
             request = json.loads(line)
             if not isinstance(request, dict):
                 raise ValueError
