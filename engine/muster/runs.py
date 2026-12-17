@@ -438,8 +438,14 @@ def flush(args=None):
                 log(f"{card} flush: {error}")
         except Exception as error:  # noqa: BLE001 - one run never stops another or housekeeping
             log(f"{card} flush: {error}")
+    from . import release  # lazy: release imports runs
+
     try:
-        states.sweep()
+        with release.held():
+            release.replay_saved_states()
+            states.sweep()
+    except release.Busy:
+        pass  # a release tick may still be applying its saved state effects
     except Exception as error:  # noqa: BLE001 - the state check never stops a flush
         log(f"state check: {error}")
     try:
@@ -448,8 +454,6 @@ def flush(args=None):
         track.sweep()
     except Exception as error:  # noqa: BLE001 - the Full access sweep never stops a flush
         log(f"track sweep: {error}")
-    from . import release  # lazy: release imports runs
-
     release.tick()  # never raises; in a repo with no rule set it reads local files only
     from . import inbox  # lazy: only this needs it
 

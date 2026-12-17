@@ -194,17 +194,22 @@ def follow_states(rec):
     for change in rec["changes"]:
         to = AS_STATE.get(states.CHANGE.get(change["state"]))
         try:
-            if states.held(change["card"]):
+            if not to or states.name_of(change["card"]) in (None, to):
                 continue
-            name = (states.stored(change["card"]) or {}).get("name")
-            if to and name not in (None, to):
-                # enrolled after the deploy that carried it ended: the run goes through releasing, as its change did
-                if not states.legal(name, to) and states.legal(name, "releasing") and states.legal("releasing", to):
-                    if not states.move(change["card"], "releasing"):
-                        continue  # the next save tries again
-                    name = "releasing"
-                if states.legal(name, to):  # an illegal one is not this pass's to refuse
-                    states.move(change["card"], to)
+            with decisions.run_lock(change["card"]):
+                if states.held(change["card"]):
+                    continue
+                name = (states.stored(change["card"]) or {}).get("name")
+                if to and name not in (None, to):
+                    # enrolled after the deploy that carried it ended: the run goes through releasing, as its change did
+                    if not states.legal(name, to) and states.legal(name, "releasing") and states.legal("releasing", to):
+                        if not states.move(change["card"], "releasing"):
+                            continue  # the next save tries again
+                        name = "releasing"
+                    if states.legal(name, to):  # an illegal one is not this pass's to refuse
+                        states.move(change["card"], to)
+        except launcher.LaunchFailure:
+            continue
         except Exception as caught:  # noqa: BLE001 - a run's stored state never stops a release
             runs.log(f"release {rec['repo']}: {change['card']} to {to}: {caught!r}")
 
@@ -451,7 +456,7 @@ def enrolled_carrier(repo, sha, listed, change):
         return bool(commit and commit in listed)
     try:
         return commit in listed or contains(repo, sha, commit)
-    except (core.CommandError, OSError, ValueError):
+    except (core.CommandError, KeyError, OSError, ValueError):
         return True  # a candidate whose ancestry cannot be read still needs its run lock
 
 
@@ -467,8 +472,15 @@ def unenrolled_carriers(repo, rec, sha, listed, known, *, held_only=False):
                 merged = (pr.get("mergeCommit") or {}).get("oid")
                 if merged and (merged in listed or contains(repo, sha, merged)):
                     yield card
-        except (core.CommandError, OSError, ValueError):
+        except (core.CommandError, KeyError, OSError, ValueError):
             yield card  # an unreadable candidate can only prevent a release if its run is held or busy
+
+
+def carrier_cards(repo, rec, sha, commits):
+    listed = {sha, *commits}
+    known = {c["card"]: c for c in rec["changes"]}
+    declared = [card for card, c in known.items() if enrolled_carrier(repo, sha, listed, c)]
+    return [*declared, *unenrolled_carriers(repo, rec, sha, listed, known)]
 
 
 def change_held(rec, change):
@@ -513,29 +525,38 @@ def ask(repo, rec, change):
     if change_held(rec, change):
         return
     req = found(change["card"], "release", change["sha"])
-    if req is None and carrier(rec, change["sha"]):  # enrolled late: a request the human has already lists it
-        change.update(state="held", request=None)
-        save(rec)
+    already_asked = req is None and carrier(rec, change["sha"])
+    entries = (carries(repo, rec, change) if req is None and not already_asked
+               else (req or {}).get("release", {}).get("changes", ()))
+    cards = [change["card"], *carrier_cards(repo, rec, change["sha"], [e["sha"] for e in entries])]
+    try:
+        with lock_carriers(cards):
+            if any(states.held(card) for card in cards):
+                return
+            if already_asked:
+                change.update(state="held", request=None)
+                save(rec)
+                return
+            if req is None:
+                n, base, branch = change["number"], rec["base"], rec["branch"]
+                text = f"PR #{n} is merged into {base}. Release it to {branch} now?"
+                others = [e for e in entries if e["sha"] != change["sha"]]
+                if others:
+                    text += (f"\n\nReleasing it also releases {len(others)} earlier change{'s' * (len(others) != 1)} that "
+                             f"{'are' if len(others) != 1 else 'is'} merged and not released yet:\n{lines(others)}")
+                refused = said(rec, entries)
+                if refused:
+                    text = f"The last release was refused: {refused}. {branch} is unchanged.\n\n" + text
+                checked = " and is checked live" if config.repo_value("live_check", repo) else ""
+                options = [{"label": NOW,
+                            "description": f"Moves {branch} to {base} as of PR #{n}. The deploy starts{checked}."},
+                           {"label": DONT, "description": DONT_MEANS}]
+                req = question(repo, rec, change, "release", entries, text, options, [[NOW, DONT]], refused=refused)
+            change.update(state="asked", request=req["id"])
+            save(rec)
+            roll_up(rec, change, req)
+    except launcher.LaunchFailure:
         return
-    if req is None:
-        entries = carries(repo, rec, change)
-        n, base, branch = change["number"], rec["base"], rec["branch"]
-        text = f"PR #{n} is merged into {base}. Release it to {branch} now?"
-        others = [e for e in entries if e["sha"] != change["sha"]]
-        if others:
-            text += (f"\n\nReleasing it also releases {len(others)} earlier change{'s' * (len(others) != 1)} that "
-                     f"{'are' if len(others) != 1 else 'is'} merged and not released yet:\n{lines(others)}")
-        refused = said(rec, entries)
-        if refused:
-            text = f"The last release was refused: {refused}. {branch} is unchanged.\n\n" + text
-        checked = " and is checked live" if config.repo_value("live_check", repo) else ""
-        options = [{"label": NOW,
-                    "description": f"Moves {branch} to {base} as of PR #{n}. The deploy starts{checked}."},
-                   {"label": DONT, "description": DONT_MEANS}]
-        req = question(repo, rec, change, "release", entries, text, options, [[NOW, DONT]], refused=refused)
-    change.update(state="asked", request=req["id"])
-    save(rec)
-    roll_up(rec, change, req)
 
 
 def said(rec, entries):
@@ -975,10 +996,7 @@ def advance(repo, rec, sha):
     rec["moving"] = {"sha": sha, "commits": [c["sha"] for c in commits]}
     save(rec)
     cards = (rec.get("deploy") or {}).get("cards", ())
-    known = {c["card"]: c for c in rec["changes"]}
-    listed = set(carried)
-    carriers = [card for card, c in known.items() if enrolled_carrier(repo, target, listed, c)]
-    carriers.extend(unenrolled_carriers(repo, rec, target, listed, known))
+    carriers = carrier_cards(repo, rec, target, carried)
     tip = sha
     try:
         with lock_carriers([*cards, *carriers]):
@@ -1203,7 +1221,10 @@ def join(repo, rec, change):
         save(rec)
         return
     after = d.get("after")
-    if after and waiting(repo, after["sha"], change["sha"])[0] in ("identical", "behind"):
+    already = after and waiting(repo, after["sha"], change["sha"])[0] in ("identical", "behind")
+    if states.held(change["card"]):
+        return
+    if already:
         change.update(as_ended(after["state"]), decision=None)
         save(rec)
         return
@@ -1337,12 +1358,23 @@ def take(repo, rec):
             change["state"] = "never"
         save(rec)
         return
+    remaining = []
     for change in fresh:
-        if change["sha"] in rec.get("reverted", ()):
-            undone(rec, change)
-        elif carried(repo, rec, change):
-            join(repo, rec, change)
-    fresh = [c for c in fresh if c["state"] == "merged"]
+        reverted = change["sha"] in rec.get("reverted", ())
+        if not reverted and not carried(repo, rec, change):
+            remaining.append(change)
+            continue
+        try:
+            with decisions.run_lock(change["card"]):
+                if states.held(change["card"]):
+                    continue
+                if reverted:
+                    undone(rec, change)
+                else:
+                    join(repo, rec, change)
+        except launcher.LaunchFailure:
+            continue
+    fresh = [c for c in remaining if not states.held(c["card"])]
     if not fresh:
         return
     if rec["branch"] == rec["base"]:  # the merge is the release
@@ -2252,12 +2284,17 @@ PASSES.append(deploys)
 PASSES.insert(PASSES.index(deploys), rollbacks)
 
 
+def replay_saved_states():
+    """Complete the local state effects of an already-saved release while the tick lock is held."""
+    for _, rec in every():
+        follow_states(rec)
+
+
 def tick():
     """One pass, from runs.flush, on both backends. Never raises. One at a time: a merge can outlast a minute."""
     try:
         with held():
-            for _, rec in every():  # a run a busy lock left behind at the last save
-                follow_states(rec)
+            replay_saved_states()  # a run a busy lock left behind at the last save
             for step in PASSES:
                 try:
                     step()

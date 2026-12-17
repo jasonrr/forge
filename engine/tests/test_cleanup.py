@@ -2706,3 +2706,23 @@ def test_cleanup_answer_rechecks_hold_under_the_archive_lock(world, monkeypatch)
     monkeypatch.setattr(cleanup, "run_card_lock", confirmed)
     assert tap(req["id"], "Back up and remove")["status"] == "answered"
     assert states.name_of("t_1") == "finished"
+
+
+def test_cleanup_hold_confirmed_by_check_preserves_warning(world):
+    launched(world, "finished")
+    signature = "old-warning"
+    rid = cleanup.request_id(signature)
+    decisions.create("cleanup", "t_1", rid)
+    old = {"workspace": {"fingerprint": "previous", "since": 1, "seen": 1}}
+    warned = {"workspace": {"sig": signature, "request": rid}}
+    new = {}
+
+    def check(_):
+        states.problem("t_1", "differs", "Confirmed while reading the workspace")
+        return "changed", None, None
+
+    target = {"name": "workspace", "key": "workspace", "check": check, "run_card": "t_1"}
+    assert not cleanup.step(target, (old, new, warned), False)
+    assert decisions.load(rid)["status"] == "open"
+    assert warned["workspace"]["request"] == rid
+    assert new == old

@@ -153,7 +153,9 @@ class FakeGh:
         if argv[:3] == ["gh", "run", "view"]:
             assert argv == ["gh", "run", "view", "55", "-R", "o/r", "--log-failed"], argv
             return self.log
-        if argv[:3] == ["gh", "pr", "view"] and argv[3] in self.prs:
+        if argv[:3] == ["gh", "pr", "view"]:
+            if argv[3] not in self.prs:
+                raise core.CommandError("gh pr view: pull request unavailable")
             fields = argv[argv.index("--json") + 1].split(",")
             return json.dumps({k: v for k, v in self.prs[argv[3]].items() if k in fields})
         if argv[:3] == ["gh", "pr", "list"]:
@@ -4228,3 +4230,81 @@ def test_hold_during_rollback_read_defers_next_write(deploying, not_live, monkey
         assert len(merge_calls(deploying)) == 1
     else:
         assert deploy()["revert"]["step"] == "pr"
+
+
+@pytest.mark.parametrize("checkpoint", ["carried", "earlier-deploy"])
+def test_hold_during_ancestry_read_defers_joining_existing_deploy(shipped, monkeypatch, checkpoint):
+    released_nine(shipped, "by-itself")
+    finished(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    rec["deploy"]["commits"] = ["c9"]  # before #7 was enrolled, only ancestry can show that it was carried
+    if checkpoint == "earlier-deploy":
+        rec["deploy"]["after"] = {"sha": "c0", "state": "released"}
+    release.save(rec)
+    real = core.run
+    head = "c9" if checkpoint == "carried" else "c0"
+
+    def command(argv, **kw):
+        result = real(argv, **kw)
+        if argv[:3] == ["gh", "api", f"repos/o/r/compare/{head}...c7"]:
+            states.problem("t_1", "differs", "Confirmed while checking the late change's ancestry")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "run", command)
+        release.releases()
+    assert states.held("t_1")
+    assert changes()[7]["state"] == "merged"
+    assert "t_1" not in deploy()["cards"]
+
+    states.clear("t_1", "differs")
+    release.releases()
+    assert changes()[7]["state"] == "deploying"
+    assert "t_1" in deploy()["cards"]
+
+
+def test_hold_during_release_question_read_keeps_one_request(shipped, monkeypatch):
+    old = merged_and_asked(shipped, "t_7", 7)
+    finished(shipped, "t_8", 8)
+    shipped.merge(8, "Change 8")
+    real = core.run
+
+    def command(argv, **kw):
+        result = real(argv, **kw)
+        if argv[:3] == ["gh", "api", "repos/o/r/compare/production...c8"]:
+            states.problem("t_7", "differs", "Confirmed while reading what the new request would carry")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "run", command)
+        release.releases()
+    assert states.held("t_7")
+    assert [req["id"] for req in opened()] == [old]
+    assert changes()[8]["state"] == "merged"
+
+    states.clear("t_7", "differs")
+    release.releases()
+    assert [req["run_card"] for req in opened()] == ["t_8"]
+
+
+@pytest.mark.parametrize("confirmed_hold", [False, True])
+def test_flush_replays_saved_release_before_confirming_a_mismatch(shipped, monkeypatch, confirmed_hold):
+    released_nine(shipped, "by-itself")
+    rec = release.load("o/r")
+    card = rec["deploy"]["cards"][0]
+    states.write_state(card, since=time.time() - states.SETTLE - 10)
+    rec["deploy"]["state"] = "live"
+    rec["changes"][0].update(state="live", live_at=time.time())
+    core.save_json(release.path("o/r"), rec)  # process exited before its follow_states could run
+    if confirmed_hold:
+        states.problem(card, "differs", "Already confirmed before release replay")
+
+    def notify(cid, run, name, problem, facts, age):
+        if problem == "differs":
+            states.problem(cid, problem, "Confirmed by the first check after restart")
+
+    monkeypatch.setattr(states, "notify", notify)
+    monkeypatch.setattr(release, "PASSES", [])
+    assert runs.flush() == 0
+    assert states.name_of(card) == ("releasing" if confirmed_hold else "live")
+    assert states.held(card) == confirmed_hold
