@@ -35,7 +35,11 @@ def records(omitted=None, all_runs=False):
             if omitted is not None:
                 omitted.append(core.display(f"{file.parent.name}: {error}"))
             continue
-        if isinstance(rec, dict) and rec.get("repo") and (all_runs or track.is_ours(rec) or isinstance(rec.get("launch"), dict)):
+        if not isinstance(rec, dict):
+            if omitted is not None:
+                omitted.append(core.display(f"{file.parent.name}: invalid run record"))
+            continue
+        if rec.get("repo") and (all_runs or track.is_ours(rec) or isinstance(rec.get("launch"), dict)):
             yield file.parent.name, rec, file
 
 

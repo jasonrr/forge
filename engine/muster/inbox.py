@@ -117,7 +117,7 @@ def reviews():
             continue
         try:
             due = json.loads(file.read_text()).get("review_due")
-        except (OSError, ValueError):
+        except (OSError, ValueError, AttributeError):
             due = None
         mine = [r for r in builds if r.get("run_card") == led]
         if due:  # a cycle: the commit is reviewed once more, so only that cycle's request covers it

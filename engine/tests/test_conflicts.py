@@ -601,7 +601,7 @@ def test_conflict_branch_does_not_remove_another_repos_run(w, monkeypatch):
     run = runs.load(CARD)
     name = "fix/conflict-test"
     git(w["here"], "branch", name)
-    other = {**run, "card": "t_other", "repo": "other/repo", "clone": "/other", "branch": name}
+    other = {**run, "card": "t_other", "repo": "other/repo", "clone": "/other", "branch": name, "launch": {"branch": name}}
     core.save_json(runs.run_dir("t_other") / "run.json", other)
     removed = []
     monkeypatch.setattr(conflicts, "remove", lambda *args: removed.append(args))

@@ -941,3 +941,12 @@ def test_status_reports_run_file_permission_error(home, monkeypatch):
     monkeypatch.setattr(Path, "read_text", read_text)
     result = status.snapshot()
     assert result["complete"] is False
+
+
+def test_invalid_run_record_shape_makes_ownership_unknown(home):
+    bad = runs.run_dir(BLOCKED) / "run.json"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("[]")
+    assert status.snapshot()["complete"] is False
+    with pytest.raises(core.LaunchError, match="run.*read"):
+        adhoc.branch_holder("jasonrr/forge", "fix/missing")

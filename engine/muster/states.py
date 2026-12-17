@@ -335,7 +335,7 @@ def standing(card):
         run = runs.load(card)
     except (OSError, ValueError):
         return None
-    if not (run.get("role") or run.get("pipeline")):
+    if not isinstance(run, dict) or not (run.get("role") or run.get("pipeline")):
         return None
     if (run.get("retired") or {}).get("archived"):
         return "gone"
