@@ -4429,3 +4429,33 @@ def test_release_command_refuses_held_declined_change(shipped, monkeypatch, caps
     states.clear("t_1", "differs")
     assert cli.standalone(["release", "o/r"]) == 0
     assert [req["id"] for req in opened()] == [release.load("o/r")["standing"]]
+
+
+def test_release_command_recovers_a_request_created_before_its_pointer(shipped, monkeypatch):
+    from muster import cli
+
+    monkeypatch.setattr(config, "load_file", lambda: None)
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    release.releases()
+    assert changes()[7]["state"] == "unreleased"
+    question = release.question
+
+    def interrupted(*args, **kwargs):
+        question(*args, **kwargs)
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(release, "question", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            cli.standalone(["release", "o/r"])
+    [req] = opened()
+    assert req["release"]["ask"] == "waiting"
+    assert not release.load("o/r")["standing"]
+    answer(req["id"], release.NOW)
+    release.releases()
+    release.releases()
+    assert decisions.load(req["id"])["status"] == "done"
+    assert deploy()["sha"] == "c7"
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
+    assert not opened()

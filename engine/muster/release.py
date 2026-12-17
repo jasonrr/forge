@@ -705,6 +705,8 @@ def standing(repo, rec, refused=None):
         with lock_carriers(cards):
             if any(states.held(card) for card in cards):
                 return
+            if newest:
+                save(rec)  # reopening can leave a request whose pointer is not saved yet
             if rec["standing"]:
                 decisions.transition(rec["standing"], decisions.PENDING, "stale",
                                      outcome="Superseded: the list of waiting changes changed")
