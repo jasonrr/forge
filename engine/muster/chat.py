@@ -187,20 +187,31 @@ def events(kind, row):
 
 
 def session_of(card):
-    """The one session of a run that the chat shows and that a Reply and a Stop act on, or None."""
+    """The one terminal session of a run that the chat shows and that its Reply and its Stop act on, or None: the
+    live one that was seen first. A later session in the same worktree (a `claude -p` or `codex exec` child, or a
+    second agent) reports with its own id and never takes the chat from it (#741). Sessions an older engine wrote
+    have no `first`: they come before the others, the one seen last first."""
     from . import track  # lazy: track imports lazily too
 
-    live = [s for s in track.sessions(card) if not s.get("gone") and isinstance(s.get("address"), dict)
-            and isinstance(s["address"].get("multiplexer"), str) and isinstance(s["address"].get("pane"), str)]  # as track.reply_to
-    best = max(live, key=track.seen, default=None)
-    if best is None or best["address"]["multiplexer"] == "relay" or not ok_id(best.get("session")):
-        return None
-    return best
+    live = [s for s in track.sessions(card) if not s.get("gone") and not s.get("ended") and ok_id(s.get("session"))
+            and isinstance(s.get("address"), dict) and isinstance(s["address"].get("pane"), str)  # as track.reply_to
+            and isinstance(s["address"].get("multiplexer"), str) and s["address"]["multiplexer"] != "relay"]
+    if len(live) > 1:  # a process that exited with no SessionEnd must not hold the chat of the agent after it
+        live = [s for s in live if track.alive(s.get("pid"), s.get("started"))]
+    return min(live, key=lambda s: (s.get("first") or 0, -track.seen(s)), default=None)
 
 
-def state_of(state):
-    """The run's state as the chat shows it: working, blocked or idle."""
-    return {"working": "working", "quiet": "working", "asking": "blocked"}.get(state, "idle")
+def state_of(run, now, presence=None):
+    """The run's state as the chat shows it: working, blocked (a dialog is open in the terminal) or idle. This is
+    the one place that decides it, for the stream and for `muster status`. An ask the agent does not wait on
+    (nowait) opens no dialog, so it is idle and Send stays on, as track.reply_to takes that Reply (#740)."""
+    from . import track  # lazy, as session_of
+
+    state = track.answer(run, now, presence)["state"]
+    if state != "asking":
+        return "working" if state in ("working", "quiet") else "idle"  # quiet: maybe stuck in a turn, so Stop stays on
+    asking = next((s for s in track.sessions(run["card"]) if not s.get("gone") and s.get("state") == "asking"), None)  # the session answer() names
+    return "idle" if ((asking or {}).get("ask") or {}).get("nowait") else "blocked"
 
 
 class _Tail:
@@ -249,11 +260,10 @@ class _Tail:
 
 
 def _state(card):
-    from . import runs, track
+    from . import runs
 
     try:
-        run = runs.load(card)
-        return state_of(track.answer(run, time.time(), track.worktree_presence(run))["state"])
+        return state_of(runs.load(card), time.time())
     except (OSError, ValueError, KeyError, TypeError):
         return None
 

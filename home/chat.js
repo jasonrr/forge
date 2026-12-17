@@ -39,7 +39,10 @@ events.addEventListener("piece", (e) => {
   if (p.id === "status") sendOff();
   if (stay) toBottom(); else latest.hidden = false;
 });
-// The browser reconnects by itself, and a reconnect replays every piece (a piece replaces the element with its id). A source it closed for good (a 403, 404 or 429) does not.
+// A piece's id counts from the start of its own connection, and a terminal chat's replay starts at a later event each time (the last 200).
+// So each connection draws from nothing: an id of the stream before is never a box for this one's text (#742).
+events.addEventListener("open", () => { chat.replaceChildren(); queued.replaceChildren(); });
+// The browser reconnects by itself, and a reconnect replays every piece. A source it closed for good (a 403, 404 or 429) does not.
 events.addEventListener("error", () => { reconnecting.textContent = events.readyState === 2 ? "The chat is not connected. Load the page again." : "Reconnecting…"; reconnecting.hidden = false; });
 // The relay ended: the status piece says so; asking again would only start a watch that ends at once.
 // changed: a newer relay took the folder, and no piece says so: this page's forms would only be refused (#603).
@@ -51,14 +54,18 @@ events.addEventListener("gone", (e) => {
 });
 latest.onclick = toBottom;
 
+const sending = new WeakSet(); // the forms with a post on its way: Enter again sends nothing (#743)
 document.addEventListener("submit", async (e) => {
   const form = e.target;
   if (!form.action.includes("/chat/") || form.action.endsWith("/chat/end")) return; // End session asks first, on a page of its own
   e.preventDefault();
+  if (sending.has(form)) return;
+  sending.add(form);
   let r;
   try {
     r = await (await fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form)), headers: { accept: "application/json" } })).json();
   } catch { r = { ok: false, said: "Not sent: the connection failed." }; }
+  sending.delete(form);
   said.hidden = r.ok;
   if (r.ok && form.action.endsWith("/chat/restart")) location.reload(); // the page gets a stream again
   if (r.ok) { const box = form.querySelector("textarea"); if (box) box.value = ""; return; }

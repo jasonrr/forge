@@ -92,7 +92,7 @@
       "actor": "human",
       "why": "the agent stopped and waits for your message · 1 of 4 tasks done",
       "kind": "full-access",
-      "chat": {"id": "5f0c2a9e-0000-4000-8000-000000000001", "agent": "claude", "lines": true, "interrupt": true},
+      "chat": {"id": "5f0c2a9e-0000-4000-8000-000000000001", "agent": "claude", "lines": true, "interrupt": true, "state": "idle"},
       "approve": null,
       "reply": true,
       "problems": [],

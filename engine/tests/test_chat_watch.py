@@ -1,9 +1,10 @@
 """muster chat watch: the chat of a run's terminal session as a stream, and the session it follows."""
 import json
+import time
 
 import pytest
 
-from muster import chat, track
+from muster import chat, runs, track
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 from tests.test_track import tree  # noqa: F401 - fixture
 from tests.test_track_reply import ADDRESS, card, waiting  # noqa: F401 - fixtures
@@ -36,20 +37,49 @@ def test_session_of(card, monkeypatch):  # noqa: F811
     waiting(monkeypatch, card, session="a", address=ADDRESS, agent="claude")
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="b",
          address={"multiplexer": "relay", "pane": "r1"}, agent="claude")
-    assert chat.session_of(card["card"]) is None  # the one seen last is a relay
+    assert chat.session_of(card["card"])["session"] == "a"  # a relay session is no terminal chat
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="c", address=ADDRESS, agent="codex")
-    assert chat.session_of(card["card"])["session"] == "c"
-    hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", session_id="c", address=ADDRESS)
+    assert chat.session_of(card["card"])["session"] == "a"  # #741: a later session does not take the chat
+    hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", session_id="a", address=ADDRESS)
+    assert chat.session_of(card["card"])["session"] == "c"  # the first one ended
     path = track.session_dir(card["card"]) / "c.json"
     path.write_text(json.dumps({**json.loads(path.read_text()), "gone": True}))
-    assert chat.session_of(card["card"]) is None  # b (relay) is still the newest live one
+    assert chat.session_of(card["card"]) is None  # only b (relay) is left
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="../x", address=ADDRESS, agent="claude")
     assert chat.session_of(card["card"]) is None  # an id that is no file name
 
 
-def test_state_of():
-    assert [chat.state_of(s) for s in ("working", "quiet", "asking")] == ["working", "working", "blocked"]
-    assert {chat.state_of(s) for s in ("idle", "waiting", "ready", "stopped", "what")} == {"idle"}
+def test_sessions_of_an_older_engine_keep_the_newest(card, monkeypatch):  # noqa: F811
+    for name in ("a", "b"):
+        waiting(monkeypatch, card, session=name, address=ADDRESS, agent="claude")
+        path = track.session_dir(card["card"]) / f"{name}.json"
+        path.write_text(json.dumps({k: v for k, v in json.loads(path.read_text()).items() if k != "first"}))
+    assert chat.session_of(card["card"])["session"] == "b"
+
+
+def test_a_session_whose_process_exited_does_not_hold_the_chat(card, monkeypatch):  # noqa: F811
+    waiting(monkeypatch, card, session="a", address=ADDRESS, agent="claude", pid=4242)
+    waiting(monkeypatch, card, session="b", address=ADDRESS, agent="claude")
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: pid != 4242)
+    assert chat.session_of(card["card"])["session"] == "b"
+
+
+def test_state_of(card, monkeypatch):  # noqa: F811
+    def state():
+        return chat.state_of(runs.load(card["card"]), time.time())
+
+    waiting(monkeypatch, card, address=ADDRESS, agent="claude")
+    assert state() == "idle"
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=ADDRESS)
+    assert state() == "working"
+    path = track.session_dir(card["card"]) / "s1.json"
+    path.write_text(json.dumps({**saved(card), "at": time.time() - track.QUIET - 60}))
+    assert state() == "working"  # quiet: maybe stuck in a turn
+    hook(monkeypatch, card, "ask", address=ADDRESS, **QUESTION)
+    assert state() == "blocked"
+    hook(monkeypatch, card, "ask", address=ADDRESS, ask={"kind": "question", "text": "Which?", "nowait": True})
+    assert track.answer(runs.load(card["card"]), time.time())["state"] == "asking"
+    assert state() == "idle"  # #740: a nowait ask opens no dialog
 
 
 def test_not_a_full_access_run(run, monkeypatch):
@@ -143,6 +173,25 @@ def test_asking_is_blocked(run, monkeypatch):
     path.write_text("")
     got = go(card, path, rounds=1, steps=[lambda: hook(monkeypatch, card, "ask", session_id=SID, address=ADDRESS, **QUESTION)])
     assert [e["state"] for e in got if e["kind"] == "state"] == ["idle", "blocked"]
+
+
+def test_a_nowait_ask_is_not_blocked(run, monkeypatch):
+    card, path = run
+    path.write_text("")
+    ask = {"kind": "question", "text": "Which?", "nowait": True}
+    got = go(card, path, rounds=1, steps=[lambda: hook(monkeypatch, card, "ask", session_id=SID, address=ADDRESS, ask=ask)])
+    assert [e["state"] for e in got if e["kind"] == "state"] == ["idle"]
+
+
+def test_a_second_session_does_not_end_the_watch(run, monkeypatch):
+    card, path = run
+    path.write_text("")
+
+    def child():
+        hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="child", address=ADDRESS, agent="claude")
+
+    got = go(card, path, rounds=2, steps=[child])
+    assert "gone" not in [e.get("state") for e in got]  # #741
 
 
 def test_a_gone_session_ends_the_watch(run):

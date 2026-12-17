@@ -341,6 +341,23 @@ def test_a_reply_names_its_session(card, fake, monkeypatch, capsys):
     assert capsys.readouterr().out.strip() == "Not sent: this chat is of another session of the agent. Load the page again."
 
 
+def test_a_chat_reply_goes_to_its_own_session_when_a_newer_one_is_live(card, fake, monkeypatch):
+    waiting(monkeypatch, card, address=HERD, agent="claude")
+    waiting(monkeypatch, card, session="s2", address={**HERD, "pane": "t2"}, agent="claude")
+    assert cli.standalone(["reply", card["card"], "--text", "go on", "--session", "s1"]) == 0
+    assert fake.calls == [("prompt", "t1", "go on")]
+
+
+def test_an_agent_cannot_send_the_reply_of_a_person(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card, address=HERD, agent="claude")
+    for name in ("MUSTER_RELAY", "MUSTER_PANE"):
+        monkeypatch.setenv(name, "abc")
+        assert send(card) == 1 and fake.calls == []
+        assert capsys.readouterr().out.strip() == "Not sent: an agent cannot send a message for the person"
+        monkeypatch.delenv(name)
+    assert send(card) == 0
+
+
 def test_many_lines_keeps_words_apart_at_a_tab_and_breaks_at_a_unicode_separator():
     assert track.many_lines("a\tb\x0bc\x0cd") == "a    b c d"
     assert track.many_lines("x\u2028y\u2029z") == "x\ny\nz"
@@ -354,10 +371,12 @@ def test_status_names_the_chat_of_a_terminal_session(card, fake, monkeypatch):
     waiting(monkeypatch, card, session=SID, address=ADDRESS, agent="claude")
     monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "claude")}))
     monkeypatch.setattr(chat, "INTERRUPT", frozenset())
-    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": True, "interrupt": False}
+    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": True, "interrupt": False, "state": "idle"}
     monkeypatch.setattr(chat, "LINES", frozenset())
     monkeypatch.setattr(chat, "INTERRUPT", frozenset({("herdr-core", "claude")}))
-    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": False, "interrupt": True}
+    assert snap(card)["chat"] == {"id": SID, "agent": "claude", "lines": False, "interrupt": True, "state": "idle"}
+    hook(monkeypatch, card, "ask", session_id=SID, address=ADDRESS, **QUESTION)
+    assert snap(card)["chat"]["state"] == "blocked"
 
 
 def test_status_names_no_chat_for_a_relay_session(card, fake, monkeypatch):

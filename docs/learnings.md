@@ -1341,6 +1341,13 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A tool title was cut to its display length before `redact` ran, so a cut could split a secret past the finder's pattern → redact the whole text first, then cut.
 - A stream place built once at open carried a run value (`reply`) that changes during the stream → a stream reads run values from the server's current row for each piece, never from the open-time copy.
 
+## terminal-chat-follow-ups (2026-12-17)
+
+- "The newest session" was worked out again in each place that needed the chat's session (the watch, status, Reply, Stop) → a child agent's first event moved all four to another session and the chat said the agent ended. Pick the session by a fact that does not move (seen first, still live), in one function, and pass its id to the verbs.
+- Home kept its own table from the run state to the chat state beside the engine's → `asking` read as "a dialog is open" in both, though a nowait ask opens none and the engine took the Reply. A second surface for a state takes the engine's word as a key; it never maps the run state again.
+- A piece id that counts from the start of a connection is only good inside that connection → a replay that starts at a later event (the last 200) wrote new text into old boxes. Draw from nothing on each connection, or give ids that do not depend on where the replay starts.
+- A new verb that types into another agent's terminal (`reply`, `interrupt`) was added without the `core.agent_calling()` check its relay twin has → when a verb gets a second transport, copy its caller check with it.
+
 ## relay-chat-follows-moved-session (PR #751, 2026-12-17)
 
 - A relay's registry `cwd` is its start folder, and Home found a track's chat by it; a session that makes a new worktree for new work (#718) left its chat on the finished track's row → find an agent's track from the run its session reports to (`relay.tracks`), never from the folder it started in.

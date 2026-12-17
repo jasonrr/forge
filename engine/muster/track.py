@@ -249,9 +249,10 @@ def answer(run, now, presence=None):
 REPLY = ("waiting", "working", "idle", "ready")  # the states with no dialog open; an asking run takes a Reply only for a nowait ask
 
 
-def reply_to(run, now, presence=None, states=REPLY):
+def reply_to(run, now, presence=None, states=REPLY, session=None):
     """The session whose terminal takes the human's Reply, or None when none may be sent now. The engine's own state
-    decides, never the multiplexer's status: with a dialog open, typed text picks an option (spike, 2026-12-09)."""
+    decides, never the multiplexer's status: with a dialog open, typed text picks an option (spike, 2026-12-09).
+    session: only the session with this id (a chat's own), whatever session reported last (#741)."""
     from . import decisions  # lazy: decisions imports runs
 
     presence = presence or worktree_presence(run)
@@ -270,7 +271,7 @@ def reply_to(run, now, presence=None, states=REPLY):
     else:
         found = []
     typed = [s for s in found if isinstance(s.get("address"), dict) and isinstance(s["address"].get("multiplexer"), str)
-             and isinstance(s["address"].get("pane"), str)]
+             and isinstance(s["address"].get("pane"), str) and (session is None or s.get("session") == session)]
     return max(typed, key=seen, default=None)
 
 
@@ -469,6 +470,8 @@ def reply(args):
         print(line)
         return code
 
+    if core.agent_calling():  # as approve and muster relay send: the person's words, never an agent's (#744)
+        return say("Not sent: an agent cannot send a message for the person")
     text = one_line(args.text)
     if not text:
         return say("Not sent: the message is empty")
@@ -481,16 +484,17 @@ def reply(args):
     presence = worktree_presence(run)
     if presence != "available":
         return say(UNAVAILABLE)
-    target = reply_to(run, time.time(), presence)
+    session, now = getattr(args, "session", None), time.time()
+    target = reply_to(run, now, presence, session=session)
     if target is None:
+        if session and reply_to(run, now, presence):
+            return say("Not sent: this chat is of another session of the agent. Load the page again.")
         return say("Not sent: the agent has a dialog open, or its session has no terminal to type into")
     pane = target["address"]["pane"]
     from . import chat  # lazy: chat imports track
 
     if (target["address"]["multiplexer"], target.get("agent")) in chat.LINES:
         text = many_lines(args.text)
-    if getattr(args, "session", None) and target.get("session") != args.session:
-        return say("Not sent: this chat is of another session of the agent. Load the page again.")
     if not alive(target.get("pid"), target.get("started")):  # the session's agent exited: an agent in that pane now is another one (#465)
         return say("Not sent: the agent's session is gone")
     try:
@@ -514,13 +518,13 @@ def reply(args):
         return say("Delivery could not be confirmed: look at the agent's terminal")
 
 
-def interrupt_to(run, now, presence=None):
+def interrupt_to(run, now, presence=None, session=None):
     """The session whose turn a Stop may end, or None. Only a working session with no dialog open: Esc in a dialog
     denies it and ends the whole turn (docs/learnings.md, "A denied Claude approval")."""
     from . import chat, multiplexers  # lazy, as in reply_to
 
     presence = presence or worktree_presence(run)
-    target = reply_to(run, now, presence, REPLY + ("quiet",))  # quiet: maybe stuck in a turn, so Stop stays on
+    target = reply_to(run, now, presence, REPLY + ("quiet",), session)  # quiet: maybe stuck in a turn, so Stop stays on
     if target is None or answer(run, now, presence)["state"] not in ("working", "quiet"):
         return None
     name = target["address"]["multiplexer"]
@@ -545,6 +549,8 @@ def interrupt(args):
         return code
 
     gone = "Not stopped: the agent's session is gone"
+    if core.agent_calling():  # as muster relay cancel: the person stops a turn, never another agent (#744)
+        return say("Not stopped: an agent cannot stop a turn for the person")
     try:
         run = runs.load(args.card)
     except (OSError, ValueError):
@@ -554,11 +560,12 @@ def interrupt(args):
     presence = worktree_presence(run)
     if presence != "available":
         return say(UNAVAILABLE)
-    target = interrupt_to(run, time.time(), presence)
+    session, now = getattr(args, "session", None), time.time()
+    target = interrupt_to(run, now, presence, session)
     if target is None:
+        if session and interrupt_to(run, now, presence):
+            return say("Not stopped: this chat is of another session of the agent. Load the page again.")
         return say("Not stopped: the agent is not working, has a dialog open, or Stop is not available for its terminal")
-    if getattr(args, "session", None) and target.get("session") != args.session:
-        return say("Not stopped: this chat is of another session of the agent. Load the page again.")
     pane = target["address"]["pane"]
     if not alive(target.get("pid"), target.get("started")):
         return say(gone)
@@ -663,13 +670,15 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         try:
             saved = json.loads(path.read_text())
         except (OSError, ValueError):
-            saved = {"state": "stopped", "at": 0, "agent": None, "address": None, "ask": None, "gone": False}
+            saved = {"state": "stopped", "at": 0, "agent": None, "address": None, "ask": None, "gone": False, "first": None}
         at = float(payload.get("at") or time.time())
         if event == "session-end":
             launcher.session_ended(runs.run_dir(link["card"]), payload, at=at)
         if at < saved["at"]:
             return 0
         saved["at"] = at
+        if "first" in saved and saved["first"] is None:
+            saved["first"] = at  # when the session was first seen: chat.session_of keeps the chat on the first one (#741)
         if isinstance(payload.get("session_id"), str) and payload["session_id"] not in ("", "unknown"):
             saved["session"] = payload["session_id"]
             if event == "session-end":
