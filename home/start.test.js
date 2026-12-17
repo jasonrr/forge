@@ -183,7 +183,7 @@ test("Remove worktree starts its agent on haiku; another step names no model", a
   await g.app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Remove worktree" }));
   assert.deepEqual(g.f.opened[0].argv, ["claude", "--model", "haiku"]); assert.equal(g.f.opened[0].folder, "/r/forge");
   const remove = { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Remove worktree" };
-  for (const [pick, argv] of [["claude:opus:opus", ["claude", "--model", "opus"]], ["claude:", ["claude", "--model", "haiku"]]]) {
+  for (const [pick, argv] of [["claude:opus:opus", ["claude", "--model", "opus"]], ["claude:", ["claude"]]]) {
     const h = setup(), t = new Date().toISOString();
     h.f.core.repos[0].data.prs = [{ number: 5, title: "X", url: "https://github.com/o/forge/pull/5", state: "MERGED", isDraft: false, headRefName: "feat/x", mergedAt: t, updatedAt: t, body: "" }];
     await h.app(POST("/next", { ...remove, pick }));
@@ -312,7 +312,7 @@ test("POST /next starts the agent kind and model the person picked, and the defa
   assert.equal(h.argv[0], "codex"); assert.deepEqual(h.argv.slice(-2), ["--model", "gpt-6-luna"]);
   const d = await argvOf({ pick: "codex:" });
   assert.equal(d.argv[0], "codex"); assert.ok(!d.argv.includes("--model"));
-  for (const [pick, why] of [["codex:fable:x", "Codex has no model fable now. Nothing started. Pick again."], ["nope:", "That agent is not offered. Try again."], ["codex:haiku:gpt-old", "haiku is now gpt-6-luna for Codex, not the model the page showed. Nothing started. Pick again."], ["codex:haiku", "not the model the page showed"]]) {
+  for (const [pick, why] of [["codex:fable:x", "Codex has no model fable now. Nothing started. Pick again."], ["nope:", "That agent is not offered. Try again."], ["codex:haiku:gpt-old", "haiku is now gpt-6-luna for Codex, not the model the page showed. Nothing started. Pick again."], ["codex:haiku", "That button is from an older page. Nothing started. Load the page again."]]) {
     const { f, app } = setup({}, withLoop("codex-models: haiku=gpt-6-luna\n"));
     await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start", pick }));
     assert.equal(f.opened.length, 0, pick);
@@ -357,8 +357,13 @@ test("a failed read of the dev-loop file is read again at the next draw, and the
   const { app } = setup({}, (cmd) => (cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? (ok ? { code: 0, stdout: "codex-models: haiku=gpt-6-luna\n" } : { code: 1, stdout: "" }) : {}));
   const bad = await page(app);
   assert.ok(bad.includes("The dev-loop file could not be read.") && !bad.includes("no codex-models line"));
+  const tap = await setup({}, (cmd) => (cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? { code: 1, stdout: "" } : {}));
+  await tap.app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start", pick: "codex:haiku:gpt-6-luna" }));
+  assert.equal(tap.f.opened.length, 0);
+  assert.ok((await page(tap.app)).includes("The dev-loop file could not be read, so the model is not known. Nothing started. Try again.")); // not "Codex has no model haiku now"
   ok = true;
-  assert.ok((await page(app)).includes('value="codex:haiku:gpt-6-luna"'));
+  const now = Date.now; Date.now = () => now() + 6000; // a failed read is tried again after 5 s
+  try { assert.ok((await page(app)).includes('value="codex:haiku:gpt-6-luna"')); } finally { Date.now = now; }
   ok = false; // a later failed read keeps the last good text
   assert.ok((await page(app)).includes('value="codex:haiku:gpt-6-luna"'));
 });
@@ -367,4 +372,12 @@ test("a failed read of the dev-loop file is read again at the next draw, and the
 test("the phone rule of the model menu is as specific as the rule that opens it to the right", async () => {
   const { app } = setup();
   assert.ok((await page(app)).includes(".pop.grid,.pop.grid.down.r{position:fixed;left:12px;right:12px;"));
+});
+
+test("POST /start refuses an agent kind that is not installed now, and starts no other kind in its place", async () => {
+  const { f, app } = setup({}, withLoop(LOOP, gitOk));
+  const r = await app(POST("/start", { ...scratch, agent: "omp", custom: "1", "model.omp": "opus:x", "model.claude": "haiku:haiku" }));
+  assert.equal(f.opened.length, 0);
+  const b = (await app(rq({ path: "/start", query: new URL(r.headers.location, "http://x").searchParams }))).body;
+  assert.ok(b.includes("That agent is not installed now. Pick again."));
 });

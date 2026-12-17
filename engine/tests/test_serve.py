@@ -1,6 +1,7 @@
 """muster serve and the muster relay verbs, with fake agents run in threads (tests/fake_acp.py)."""
 
 import json
+import os
 import socket
 import subprocess
 import sys
@@ -247,18 +248,57 @@ def test_the_start_command_sends_the_resolved_path(repo, monkeypatch, capsys):
     assert sent[1]["model"] == "opus"
 
 
-def test_a_start_whose_server_dropped_the_model_ends_the_relay_and_says_so(repo, monkeypatch, capsys):
-    """#732: a muster serve from before --model answers with no model; its agent has its own model, so it is ended."""
-    sent = []
-    monkeypatch.setattr(relay, "call", lambda request, timeout=10: sent.append(request) or {"ok": True, "id": "abc"})
+def old_then_new(monkeypatch, first, end=None):
+    """A server that answers a start with first until stop_server ran, then as this code does. Gives what was sent."""
+    sent, stopped = [], []
+
+    def call(request, timeout=10):
+        sent.append(request)
+        if request["op"] == "end":
+            return end or {"ok": True}
+        return {"ok": True, "id": "new", "model": request["model"]} if stopped else first
+
+    monkeypatch.setattr(relay, "call", call)
+    monkeypatch.setattr(relay, "stop_server", lambda: stopped.append(1))
+    return sent, stopped
+
+
+def test_a_start_whose_server_dropped_the_model_ends_that_relay_and_starts_again_on_a_new_server(repo, monkeypatch, capsys):
+    """#732: a muster serve from before --model answers with no model; its agent has its own model."""
+    sent, stopped = old_then_new(monkeypatch, {"ok": True, "id": "abc"})
+    monkeypatch.chdir(repo)
+    assert cli.standalone(["relay", "start", "--kind", "claude", "--cwd", ".", "--model", "opus"]) == 0
+    assert [r["op"] for r in sent] == ["start", "end", "start"] and sent[1]["id"] == "abc" and stopped == [1]
+    assert capsys.readouterr().out == "new\n"
+
+
+def test_a_relay_of_an_old_server_that_cannot_be_ended_is_named_and_nothing_else_runs(repo, monkeypatch, capsys):
+    sent, stopped = old_then_new(monkeypatch, {"ok": True, "id": "abc"}, end={"ok": False, "why": "no"})
     monkeypatch.chdir(repo)
     assert cli.standalone(["relay", "start", "--kind", "claude", "--cwd", ".", "--model", "opus"]) == 1
-    assert sent[1] == {"op": "end", "id": "abc"} and capsys.readouterr().out == relay.OLD_SERVER + "\n"
+    assert stopped == [] and len(sent) == 2 and "muster relay end abc" in capsys.readouterr().out
+
+
+def test_a_server_that_refuses_a_start_as_too_old_is_started_again_once(repo, monkeypatch, capsys):
+    sent, stopped = old_then_new(monkeypatch, {"ok": False, "why": relay.OLD_SERVER_SAYS})
+    monkeypatch.chdir(repo)
+    assert cli.standalone(["relay", "start", "--kind", "claude", "--cwd", "."]) == 0 and stopped == [1]
+    monkeypatch.setattr(relay, "stop_server", lambda: (_ for _ in ()).throw(core.CommandError("process 7 did not stop")))
+    stopped.clear()
+    assert cli.standalone(["relay", "start", "--kind", "claude", "--cwd", "."]) == 1
+    assert capsys.readouterr().out.endswith(relay.OLD_SERVER + " (process 7 did not stop)\n")
 
 
 def test_start_refuses_a_request_key_it_does_not_know(world, repo):
-    assert relay.call({"op": "start", "kind": "claude", "cwd": repo, "effort": "high"}) == {"ok": False, "why": relay.OLD_SERVER}
+    assert relay.call({"op": "start", "kind": "claude", "cwd": repo, "effort": "high"}) == {"ok": False, "why": relay.OLD_SERVER_SAYS}
     assert world.argvs == []
+
+
+def test_the_server_process_is_found_from_its_socket_and_never_this_process(world):
+    assert relay.call({"op": "ping"}) == {"ok": True}
+    assert relay.server_pid(relay.sockets() / "serve.sock") == os.getpid()  # the test's server is a thread
+    with pytest.raises(core.CommandError, match="runs in this process"):
+        relay.stop_server()
 
 
 def test_a_restarted_server_answers_for_a_relay_started_before(world, repo):

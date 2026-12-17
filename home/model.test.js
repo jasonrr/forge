@@ -1345,7 +1345,9 @@ test("pickedModel: a name starts the model the page showed, or nothing (#737)", 
   assert.deepEqual(pickedModel(codex, pickValue(m), was), { name: "opus" });
   assert.match(pickedModel(codex, pickValue(m), "codex-models: opus=x/other\n").refused, /opus is now x\/other for Codex, not the model the page showed\. Nothing started/);
   assert.match(pickedModel(codex, pickValue(m), "").refused, /Codex has no model opus now/);
-  assert.match(pickedModel(codex, "opus", was).refused, /not the model the page showed/); // a value with no model is never taken on trust
+  assert.match(pickedModel(codex, "opus", was).refused, /from an older page/); // a value with no model is never taken on trust
+  assert.match(pickedModel(codex, pickValue(m), null).refused, /could not be read/); // not "has no model"
+  assert.deepEqual(pickedModel({ key: "claude", name: "Claude Code", run: ["claude"] }, "opus:opus", null), { name: "opus" }); // Claude needs no file
   assert.equal(buildModel("build-model: opus\n"), "opus");
   assert.equal(buildModel("build-model: gpt-9\n"), null);
   assert.equal(buildModel(null), null);

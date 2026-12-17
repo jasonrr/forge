@@ -154,7 +154,7 @@ START_KEYS = {"op", "kind", "cwd", "model"}
 
 def start(request):
     if set(request) - START_KEYS:  # a newer client: what this code does not know it would drop without a word
-        return no(relay.OLD_SERVER)
+        return no(relay.OLD_SERVER_SAYS)
     kind, cwd = request.get("kind"), request.get("cwd")
     why = check_folder(kind, cwd)
     if why:

@@ -201,6 +201,8 @@ export function noModels(agent, text) {
 export const pickValue = (m) => `${m.name}:${m.model}`;
 export function pickedModel(agent, value, text) {
   const i = value.indexOf(":"), name = i < 0 ? value : value.slice(0, i), shown = i < 0 ? null : value.slice(i + 1);
+  if (shown === null) return { refused: "That button is from an older page. Nothing started. Load the page again." };
+  if (text == null && takesModel(agent.run) && agent.key !== "claude") return { refused: "The dev-loop file could not be read, so the model is not known. Nothing started. Try again." };
   const m = modelsOf(agent, text).find((x) => x.name === name);
   if (!m) return { refused: `${agent.name} has no model ${name} now. Nothing started. Pick again.` };
   if (m.model !== shown) return { refused: `${name} is now ${m.model} for ${agent.name}, not the model the page showed. Nothing started. Pick again.` };

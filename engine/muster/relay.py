@@ -18,6 +18,7 @@ import signal
 import socket
 import socketserver
 import stat
+import struct
 import subprocess
 import threading
 import time
@@ -154,8 +155,59 @@ def call(request, timeout=10):
     return ask(path, request, timeout)
 
 
-OLD_SERVER = ("muster serve runs older code than this command, so nothing was started. Stop it with: pkill -f 'muster serve' "
-              "(relays keep running). Then try again: the next command starts a new one.")
+OLD_SERVER = ("muster serve runs older code than this command and could not be started again, so nothing was started. "
+              "Stop the muster serve process (relays keep running), then try again: the next command starts a new one.")
+STOP_WAIT = 5  # seconds the old server may take to go
+
+
+def server_pid(path):
+    """The process that listens at the socket, from the socket itself: no pid file, and it works for a server of any age."""
+    with socket.socket(socket.AF_UNIX) as conn:
+        conn.connect(str(path))
+        if hasattr(socket, "SO_PEERCRED"):  # Linux: pid, uid, gid
+            return struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]
+        return struct.unpack("i", conn.getsockopt(0, 2, 4))[0]  # macOS: SOL_LOCAL, LOCAL_PEERPID
+
+
+def stop_server():
+    """End the running server so that the next call starts one with this code. It keeps no state and relays are their own
+    sessions, so nothing is lost but the answer to a request it was carrying at that moment."""
+    from . import serve
+
+    path = sockets() / "serve.sock"
+    pid = server_pid(path)
+    if pid == os.getpid():
+        raise core.CommandError("the server runs in this process")
+    os.kill(pid, signal.SIGTERM)
+    end = serve.clock() + STOP_WAIT
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            path.unlink(missing_ok=True)  # a killed server leaves its socket file; with it, call would not start a new one
+            return
+        if serve.clock() >= end:
+            raise core.CommandError(f"process {pid} did not stop")
+        serve.sleep(0.05)
+
+
+def old_server(answer, model):
+    """False when the server understood the start. True when it runs older code and started nothing that still runs.
+    A text when the relay it started with the agent's own model could not be ended: what to tell the person."""
+    if not answer.get("ok"):
+        return answer.get("why") == OLD_SERVER_SAYS
+    if not model or answer.get("model") == model:
+        return False
+    id = answer.get("id")
+    try:
+        ended = call({"op": "end", "id": id}, timeout=30)
+    except core.CommandError as error:
+        ended = no(str(error))
+    return True if ended.get("ok") else (f"muster serve runs older code: relay {id} started with the agent's own model, not {model}, "
+                                          f"and it could not be ended ({ended.get('why')}). End it: muster relay end {id}")
+
+
+OLD_SERVER_SAYS = "this muster serve runs older code than the command that asked"
 
 
 def no(why):
@@ -550,9 +602,8 @@ class Relay:
                         why = (answer["error"] or {}).get("message") or "the agent refused it"
                 except TimeoutError:
                     why = "the agent did not answer"
-                if why:
-                    with self.lock:
-                        self.emit("notice", text=f"model {self.model} was not set: {why}")
+                if why:  # the model the person picked, or nothing: the relay ends and its queued task never runs
+                    raise RuntimeError(f"model {self.model} was not set: {why}")
         except TimeoutError:
             self.gone_why = f"the agent did not start within {START_WAIT:g} seconds"
             self.kill()
@@ -676,14 +727,23 @@ def verb(args):
     elif command == "unqueue":
         request["q"] = args.q
     answer = call(request, timeout=30)
+    if command == "start" and (why := old_server(answer, args.model)):
+        if why is not True:  # the relay it started has the agent's own model and could not be ended
+            print(why)
+            return 1
+        try:
+            stop_server()
+        except (OSError, core.CommandError) as error:
+            print(f"{OLD_SERVER} ({error})")
+            return 1
+        answer = call(request, timeout=30)  # call starts a new server
+        if old_server(answer, args.model):
+            print(OLD_SERVER)
+            return 1
     if not answer.get("ok"):
         print(answer.get("why"))
         return 1
     if command == "start":
-        if args.model and answer.get("model") != args.model:  # a server from before --model started the agent with its own model
-            call({"op": "end", "id": answer["id"]}, timeout=30)
-            print(OLD_SERVER)
-            return 1
         print(answer["id"])
     return 0
 

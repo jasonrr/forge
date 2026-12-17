@@ -115,7 +115,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const c = loops.get(root);
     if (c && Date.now() - c.at < 60000) return c.text;
     const text = root ? await core.devLoopText(root, null, script).catch(() => null) : null; // root: the shown repository's or a row's own, always from the server's own data
-    if (text === null) return c?.text ?? null; // a failed read is not kept: the last good text stays, and the next draw reads again
+    if (text === null) { if (root) loops.set(root, { at: Date.now() - 55000, text: c?.text ?? null }); return c?.text ?? null; } // a failed read keeps the last good text and is tried again after 5 s, not 60: a draw must not wait on each row for a read that hangs
     loops.set(root, { at: Date.now(), text });
     return text;
   };
@@ -527,7 +527,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const slug = form.get("draft"), from = form.get("from");
         const key = slug ? `draft:${repo.root}:${slug}` : from === "issue" ? `issue:${repo.root}#${Number(form.get("issue"))}` : `scratch:${repo.root}:${slugify((form.get("title") ?? "").trim()) || (form.get("title") ?? "").trim()}`;
         if (key && started(key)) return gone("That was started already.");
-        const kinds = kindsNow(), agent = kinds.find((a) => a.key === form.get("agent")) ?? pickAgent(kinds) ?? CLAUDE;
+        const kinds = kindsNow(), agent = kinds.find((a) => a.key === form.get("agent")) ?? (form.get("agent") ? null : pickAgent(kinds) ?? CLAUDE);
+        if (!agent) return back("That agent is not installed now. Pick again."); // never another kind in its place: the model radio the form sent is the other kind's
         const dl = await core.devLoop(repo.root, null, script);
         const mode = MODES.some(([k]) => k === form.get("mode")) ? form.get("mode") : modeFor(null, dl?.fileMode ?? null);
         const sandboxed = form.get("way") === "sandboxed";

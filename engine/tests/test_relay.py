@@ -263,9 +263,11 @@ def test_a_model_is_set_once_the_session_exists(start):
     assert notices(run) == []
 
 
-def test_a_refused_model_is_a_notice_and_the_relay_goes_on(start):
-    run = idle(start, model="bad")
-    assert notices(run) == ["model bad was not set: Invalid value for config option model: bad"]
+def test_a_refused_model_ends_the_relay_before_any_turn(start):
+    run = start(model="bad")
+    wait_state(run.id, "gone")
+    assert relay.registry(run.id)["why"] == "model bad was not set: Invalid value for config option model: bad"
+    assert relay.registry(run.id)["turns"] == 0
 
 
 def test_no_model_sends_no_config_call(start):
@@ -274,10 +276,11 @@ def test_no_model_sends_no_config_call(start):
     assert relay.registry(run.id)["model"] is None
 
 
-def test_a_model_call_with_no_answer_is_a_notice_and_the_relay_goes_on(start, monkeypatch):
+def test_a_model_call_with_no_answer_ends_the_relay(start, monkeypatch):
     monkeypatch.setattr(relay, "MODEL_WAIT", 0.2)
-    run = idle(start, model="deaf")
-    assert notices(run) == ["model deaf was not set: the agent did not answer"]
+    run = start(model="deaf")
+    wait_state(run.id, "gone")
+    assert relay.registry(run.id)["why"] == "model deaf was not set: the agent did not answer"
 
 
 def test_registry_and_folders(start):

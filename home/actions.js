@@ -199,12 +199,12 @@ export const engineActions = (A) => ({
     // label: the step's label the surface showed (a row that now offers another step runs nothing). branch: the branch it showed, for a row with a worktree.
     // root: the main checkout that a design start and a removal work from (default: the item's). instead(s, it): the surface's own way to do the step, after
     // the checks: true when it did it (for example, a removal dialog), false to let the agent start. done: as for pause; opened is null when
-    // instead did it. script: the path of hooks/dev-loop.sh, for a step that names a model (openAgent).
+    // instead did it. script: the path of hooks/dev-loop.sh, for a step that names a model (openAgent). agent: the kind the person picked in the ▾ menu, and then model is their pick too, null for that kind's own model; with no agent the step's own model holds.
     async step(find, { label, branch = "", agent = null, model = null, on = null, call, root = null, instead = null, script = null, loop = null } = {}) {
       const read = await this.loadMuster(on, call, true), at = find(), a = at ? rowAction(at.lane, at.row) : null, s = a ? (a.remove && a.remove.label === label ? a.remove : a.step) : null;
       if (!s || !AGENT_STEPS.includes(s.kind)) return { refused: "That row has no step to start now." };
       if (s.label !== label) return { refused: `This row changed. It now shows “${s.label}”. Nothing ran.` };
       const it = at.row.item, folder = s.kind === "agent" ? s.path : root ?? it.root; // an agent step works in the track's worktree; the design start and the removal work from the main checkout
-      return startAgent(this, read, on, it, branch, folder, async () => (instead && await instead(s, it) ? null : this.openAgent(folder, s.task, { agent, on, model: model ?? s.model, script, loop, ...(s.kind === "design" ? {} : { track: it }) })));
+      return startAgent(this, read, on, it, branch, folder, async () => (instead && await instead(s, it) ? null : this.openAgent(folder, s.task, { agent, on, model: agent ? model : s.model, script, loop, ...(s.kind === "design" ? {} : { track: it }) })));
     },
 });
