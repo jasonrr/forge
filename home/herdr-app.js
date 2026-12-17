@@ -22,8 +22,10 @@ export function herdrApp(exec, env = {}) {
       const spaces = spacesOf(ls).map((s) => ({ id: s.id, folder: s.folder }));
       const agents = [];
       for (const t of here.filter((t) => KEYS[t.agent])) { // ponytail: one hc get per agent terminal, in turn: hc ls --json prints no labels. If that gets slow, ask hc for a listing with labels.
-        const track = (await json(exec("hc", ["get", t.address, "--json"])))?.labels?.["forge.track"]; // the worktree a session moved into (multiplexers/herdr-app.md, Track)
-        agents.push({ address: t.address, status: t.status ?? "idle", key: KEYS[t.agent], cwd: t.cwd, ...(typeof track === "string" && track ? { track } : {}) });
+        const detail = await json(exec("hc", ["get", t.address, "--json"]));
+        const track = detail?.labels?.["forge.track"]; // the worktree a session moved into (multiplexers/herdr-app.md, Track)
+        const status_ms = detail?.status_ms ?? t.status_ms;
+        agents.push({ address: t.address, status: t.status ?? "idle", ...(typeof status_ms === "number" && Number.isFinite(status_ms) && status_ms > 0 ? { status_ms } : {}), key: KEYS[t.agent], cwd: t.cwd, ...(typeof track === "string" && track ? { track } : {}) });
       }
       return {
         up: st?.code === 0,

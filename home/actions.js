@@ -77,16 +77,32 @@ export const engineActions = (A) => ({
       return { done: done.bad ? done : { ...done, text: answeredLine(q, input, done.text) } };
     },
     // One Reply to the agent of a Full access run. The engine's reply key says when a Reply is safe; Home never decides that by itself.
-    async reply(card, text, { on = null, call, session = null } = {}) {
+    async reply(card, text, { on = null, call, session = null, expectAsk = null, choices = [] } = {}) {
       const find = () => this.musterOf(on)?.runs.find((r) => r.card === card);
-      if (find()?.worktreePresence) {
+      if (expectAsk !== null || find()?.worktreePresence) {
         const no = this.unread(on, await this.loadMuster(on, call, true)); if (no) return { refused: no };
       }
       const of = find();
       if (unavailable(of)) return { refused: WORKTREE_UNAVAILABLE };
       const can = session && typeof of?.chat?.reply === "boolean" ? of.chat.reply : of?.reply; // a chat's Send: its own session's word, not the run's
       if (!of || !can) return { refused: "A reply cannot be sent to that run now." };
-      const a = replyArgv(of, text, session);
+      if (!session && (expectAsk !== null || of.ask) && expectAsk !== (of.ask?.id ?? "")) {
+        return { refused: "The question changed. Load the page again." };
+      }
+      if (choices.length) {
+        const questions = of.ask?.questions ?? [], posted = new Map(choices);
+        if (text || !expectAsk || questions.length < 2 || choices.length !== questions.length || posted.size !== questions.length) {
+          return { refused: "Answer every question before sending." };
+        }
+        const replies = questions.map(({ text, options }, i) => {
+          const value = posted.get(`q${i}`) ?? "";
+          const answer = options.length ? options.find((_, j) => String(j) === value) : value.trim();
+          return answer ? `${text} ${answer}` : null;
+        });
+        if (replies.includes(null)) return { refused: "Answer every question before sending." };
+        text = replies.join("\n");
+      }
+      const a = replyArgv(of, text, session, expectAsk);
       if (a.error) return { refused: a.error };
       return { done: await engine(this, A, a.argv, "reply", 60000, on, call) };
     },

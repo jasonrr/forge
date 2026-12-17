@@ -100,6 +100,28 @@ def test_a_nowait_ask_survives_stop_and_a_prompt_ends_it(card, monkeypatch):
     assert saved(card)["state"] == "working" and saved(card)["ask"] is None
 
 
+def test_unrelated_tool_completions_keep_the_open_nowait_question(card, monkeypatch):
+    spec = {"questions": [{"title": "Choose?", "options": ["A", "B"]}]}
+    hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input=spec)
+    ask = saved(card)["ask"]
+    opened = saved(card)["ask_opened"]
+    for event in ("PostToolUse", "PostToolUseFailure"):
+        hook(monkeypatch, card, "prompt", hook_event_name=event, tool_name="Bash", tool_input={"command": "pwd"})
+        assert saved(card)["state"] == "asking" and saved(card)["ask"] == ask
+        assert saved(card)["ask_opened"] == opened
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="A")
+    assert saved(card)["state"] == "working" and saved(card)["ask"] is None
+
+
+def test_a_replacement_terminal_does_not_inherit_the_open_nowait_question(card, monkeypatch):
+    spec = {"questions": [{"title": "Choose?", "options": ["A", "B"]}]}
+    hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input=spec,
+         address={"multiplexer": "herdr-app", "pane": "t1"})
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Bash",
+         address={"multiplexer": "herdr-app", "pane": "t2"})
+    assert saved(card)["state"] == "working" and saved(card)["ask"] is None
+
+
 def test_a_nowait_ask_is_a_question_with_its_text_or_none(card, monkeypatch):
     hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input={})
     assert (saved(card)["ask"]["kind"], saved(card)["ask"]["text"]) == ("question", "")
@@ -112,6 +134,18 @@ def test_a_codex_async_ask_keeps_its_title(card, monkeypatch):
     spec = {"questions": [{"title": "Approve the design?", "options": ["Approve", "Revise"]}]}  # Codex 0.178, from a real rollout
     hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input=spec)
     assert saved(card)["ask"]["text"] == "Approve the design?" and saved(card)["ask"]["options"] == ["Approve", "Revise"]
+
+
+def test_a_nowait_ask_preserves_full_redacted_question_blocks(card, monkeypatch):
+    secret = "ghp_" + "a" * 36
+    long = "long " * 75
+    spec = {"questions": [{"title": long, "options": []}, {"question": f"Use {secret}?", "options": [secret]}]}
+    hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input=spec)
+    ask = saved(card)["ask"]
+    assert ask["text"] == long[:track.ASK_CUT]
+    assert ask["questions"] == [{"text": long, "options": []}, {"text": "Use [redacted]?", "options": ["[redacted]"]}]
+    assert secret not in json.dumps(ask)
+    assert saved(card)["ask_opened"] > 0
 
 
 def test_a_payload_ask_without_text_does_not_raise(card, monkeypatch):
@@ -230,3 +264,46 @@ def test_a_card_less_ask_prints_nothing(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"cwd": str(tmp_path)})))
     assert events.hook(ns("ask")) == 0
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("agent,prompt,tool,phase", [
+    ("claude", "/forge:plan the work", None, "plan"),
+    ("codex", "$forge:build the work", None, "build"),
+    ("claude", None, "forge:review-branch", "review-branch"),
+    ("claude", "Use /forge:plan", None, None),
+    ("codex", "/forge:plan", None, None),
+    ("codex", None, "forge:plan", None),
+    ("pi", "/skill:plan", None, None),
+    ("omp", "Use the plan skill", None, None),
+])
+def test_explicit_loop_phase(card, monkeypatch, agent, prompt, tool, phase):
+    if tool:
+        hook(monkeypatch, card, "prompt", agent=agent, hook_event_name="PostToolUse",
+             tool_name="Skill", tool_input={"skill": tool})
+    else:
+        hook(monkeypatch, card, "prompt", agent=agent, hook_event_name="UserPromptSubmit", prompt=prompt)
+    assert saved(card).get("phase") == phase
+
+
+def test_skill_report_keeps_open_question_and_session_end_clears_phase(card, monkeypatch):
+    hook(monkeypatch, card, "ask", agent="pi", **QUESTION)
+    prior = saved(card)
+    hook(monkeypatch, card, "prompt", agent="pi", hook_event_name="SubagentActivity", skill_entry="plan")
+    assert saved(card) == {**prior, "phase": "plan"}
+    hook(monkeypatch, card, "session-end", agent="pi")
+    assert "phase" not in saved(card)
+
+
+def test_phase_lifecycle_ignores_failure_malformed_and_clears_at_replacement(card, monkeypatch):
+    hook(monkeypatch, card, "prompt", agent="claude", pid=1, hook_event_name="UserPromptSubmit", prompt="/forge:plan")
+    hook(monkeypatch, card, "prompt", agent="claude", hook_event_name="PostToolUseFailure",
+         tool_name="Skill", tool_input={"skill": "forge:build"})
+    hook(monkeypatch, card, "prompt", agent="claude", hook_event_name="PostToolUse", tool_name="Skill", tool_input=[])
+    hook(monkeypatch, card, "stop", agent="claude")
+    assert saved(card)["phase"] == "plan"
+    hook(monkeypatch, card, "prompt", agent="claude", hook_event_name="PostToolUse",
+         tool_name="Skill", tool_input={"skill": "another:plan"})
+    assert "phase" not in saved(card)
+    hook(monkeypatch, card, "prompt", agent="claude", pid=1, hook_event_name="UserPromptSubmit", prompt="/forge:build")
+    hook(monkeypatch, card, "prompt", agent="claude", pid=2, hook_event_name="UserPromptSubmit", prompt="continue")
+    assert "phase" not in saved(card)

@@ -425,3 +425,55 @@ def test_status_names_the_chat_of_a_terminal_session(card, fake, monkeypatch):
 def test_status_names_no_chat_for_a_relay_session(card, fake, monkeypatch):
     waiting(monkeypatch, card, session=SID, address={"multiplexer": "relay", "pane": "r1"}, agent="claude")
     assert snap(card)["chat"] is None
+
+
+def test_nowait_question_reply_is_bound_to_all_questions_and_the_occurrence(card, fake, monkeypatch):
+    questions = [{"title": "Color?", "options": [{"label": "Blue"}]}, {"question": "Size?", "options": ["Small"]}]
+
+    monkeypatch.setattr(track.time, "time_ns", lambda: 123)
+
+    def ask(session="s1", address=ADDRESS):
+        hook(monkeypatch, card, "ask", session_id=session, address=address, hook_event_name="PostToolUse",
+             tool_name="request_user_input_async", tool_input={"questions": questions})
+
+    ask()
+    first = snap(card)["ask"]
+    assert first["questions"] == [{"text": "Color?", "options": ["Blue"]}, {"text": "Size?", "options": ["Small"]}]
+    hook(monkeypatch, card, "stop", session_id="s1", address=ADDRESS)
+    assert snap(card)["ask"] == first
+    monkeypatch.setattr(fake, "agent", lambda pane: ask() or {"agent_status": "idle"})
+    assert cli.standalone(["reply", card["card"], "--text=Color? Blue", "--expect-ask", first["id"]]) == 1
+    assert not fake.calls
+    second = snap(card)["ask"]
+    assert second["id"] != first["id"] and second["questions"] == first["questions"]
+    monkeypatch.setattr(fake, "agent", lambda pane: {"agent_status": "idle"})
+    assert cli.standalone(["reply", card["card"], "--text=Color? Blue", "--expect-ask", second["id"]]) == 0
+    assert fake.calls == [("prompt", "t1", "Color? Blue")]
+
+    fake.calls.clear()
+    hook(monkeypatch, card, "prompt", session_id="s1", address=ADDRESS)
+    ask("s2", {**ADDRESS, "pane": "t2"})
+    assert snap(card)["ask"]["id"] != second["id"]
+    assert cli.standalone(["reply", card["card"], "--text=Color? Blue", "--expect-ask", second["id"]]) == 1
+    assert not fake.calls
+
+
+@pytest.mark.parametrize("during_lookup", [False, True])
+def test_reply_expecting_no_question_refuses_a_new_ask(card, fake, monkeypatch, during_lookup):
+    waiting(monkeypatch, card, address=ADDRESS)
+    args = ["reply", card["card"], "--text=go on", "--expect-ask="]
+    assert cli.standalone(args) == 0
+    assert fake.calls == [("prompt", "t1", "go on")]
+    fake.calls.clear()
+
+    def ask():
+        hook(monkeypatch, card, "ask", address=ADDRESS, hook_event_name="PostToolUse",
+             tool_name="request_user_input_async", tool_input={"questions": [{"title": "Color?"}]})
+
+    if during_lookup:
+        monkeypatch.setattr(fake, "agent", lambda pane: ask() or {"agent_status": "idle"})
+    else:
+        ask()
+    ret = cli.standalone(args)
+    assert ret == 1 and not fake.calls
+    assert send(card) == 0 and fake.calls == [("prompt", "t1", "go on")]

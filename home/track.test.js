@@ -363,3 +363,12 @@ test("the narrow rail puts the question block under the headline, full width", (
   const b = trackPage({ place: { repo: "/r/forge", track: "/w/x", tab: "design" }, row, detail: { text: null, issues: [], log: [], error: null } });
   assert.ok(b.includes(".rstate>p,.rstate>.rq{display:none}.rstate>.ask{grid-column:1/-1;padding-left:0}"));
 });
+
+test("Home and Track display the loop phase next to activity", async () => {
+  const { app } = setup({ run: { kind: "full-access", state: "working", phase: "plan" } });
+  const home = (await app(GET("/", { repo: at.repo }))).body;
+  const rail = railOf((await app(GET("/track", at))).body);
+  for (const html of [home, rail]) {
+    assert.match(html, /class="rtone[^"]*">[^<]+<\/span> <span class="meta">Planning<\/span>/);
+  }
+});

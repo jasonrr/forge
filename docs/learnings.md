@@ -1399,3 +1399,14 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - O_NOFOLLOW protects only the final path component, and opening with O_TRUNC destroys bytes before fstat can refuse a hard link → traverse relative parents by descriptor and validate the opened regular, single-link inode before any write.
 
 - Concurrent default pytest runs can finish all cases and then spend minutes deleting retained shared temporary trees → use fresh unique basetemp directories for scoped probes, and collect the process exit instead of treating a 100% display as success.
+## home-small (PR #765, 2026-12-17)
+
+- hc get includes status_ms while hc ls omits it → a fixture that puts it on the listing passes while Home loses real activity; test the detail response already read for labels.
+- scripts/test-engine.sh changes into engine before pytest → named test paths start with tests/, and nonexistent page.test.js must not replace the actual Track and Reply route tests in a plan.
+- A nowait ask has no tool fingerprint → the old tool-completion branch cleared it during unrelated work; retain it until actual input and clear retained state when terminal/process identity changes.
+- Filtering malformed choices while displaying the rest → a partial dialog looks complete; validate the full public question set before offering buttons.
+- omp 19.7.1 still contains a legacy pi XML parser but emits a different user skill template → verify the invocation producer at the installed pinned revision, not a matching parser found in its binary.
+- Newest session activity cannot prove phase ownership → use the existing terminal or relay owner and leave ambiguous process identity unknown.
+- Sending one answer from a multi-question async dialog clears the whole ask on its resulting prompt → collect the choices in one form and deliver one contextual message.
+- Absence of an expectation token is different from an explicit expectation of no question → preserve the empty sentinel through forms, argv and the final target check so a newly opened ask gets no stale generic reply.
+- Starting a full suite while a coder still adds regressions can mix imported code and later test files → run the merge-gate suite only after the implementation tree is stable.

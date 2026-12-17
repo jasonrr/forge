@@ -423,7 +423,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       return home;
     }, gone);
     if (method === "POST" && path === "/reply") return act(async () => {
-      const r = await core.reply(form.get("card"), form.get("text") ?? "", { on: null, call });
+      const expectAsk = form.get("expectAsk");
+      if (expectAsk === null) return gone("The Reply form changed. Load the page again.");
+      const choices = [...form].filter(([name]) => /^q[0-9]+$/.test(name));
+      const r = await core.reply(form.get("card"), form.get("text") ?? "", { on: null, call, expectAsk, choices });
       if (r.refused) return gone(r.refused);
       said = r.done;
       return home;

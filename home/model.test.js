@@ -558,6 +558,17 @@ test("runs: a status fixture as plain data, tagged with its backend; another API
   const bad = runs(fx("status/unknown-api.json"), "files");
   assert.equal(bad.ok, false); assert.match(bad.error, /surface API 4.*update forge/);
 });
+test("runs: a missing or malformed question never becomes a partial ask", () => {
+  const s = fx("status/files.json"), run = s.runs.at(-1);
+  assert.equal(runs(s, "files").runs.at(-1).ask, undefined);
+  const ask = fx("status/nowait-ask.json");
+  run.ask = { ...ask, questions: [...ask.questions, null] };
+  assert.equal(runs(s, "files").runs.at(-1).ask, undefined);
+  run.ask = ask;
+  run.reply = false;
+  assert.equal(runs(s, "files").runs.at(-1).ask, undefined);
+});
+
 test("runs: a request keeps what its checks said, without the time of the reading", () => {
   const of = (checks) => runs({ api: 3, runs: [], requests: [{ id: "r1", run_card: "t_1", checks }] }, "files").requests[0].checks;
   assert.deepEqual([{ head: "a", result: "running", at: 5 }, null, undefined, "x"].map(of), ["running", null, null, null]);
@@ -1270,6 +1281,7 @@ test("chat: runs reads it, the argv builders take a session", () => {
   assert.deepEqual(interruptArgv(run), { argv: ["interrupt", "t_1"] });
   assert.deepEqual(interruptArgv(run, "s1"), { argv: ["interrupt", "t_1", "--session=s1"] });
   assert.deepEqual(replyArgv(run, " hi "), { argv: ["reply", "t_1", "--text=hi"] });
+  assert.deepEqual(replyArgv(run, "hi", null, ""), { argv: ["reply", "t_1", "--text=hi", "--expect-ask="] });
   assert.deepEqual(replyArgv(run, "hi", "s1"), { argv: ["reply", "t_1", "--text=hi", "--session=s1"] });
 });
 
@@ -1642,4 +1654,35 @@ test("termControls: Send and Stop for every state, with and without Stop for the
   ];
   for (const [state, interrupt, send, stop] of rows) assert.deepEqual([termControls(state, { interrupt }).send, termControls(state, { interrupt }).stop], [send, stop], state + " " + interrupt);
   assert.ok(termControls("working", { interrupt: true }).hint && !termControls("idle", { interrupt: true }).hint);
+});
+
+test("Last change includes working agent activity on Home and Track", () => {
+  const now = 1e12, old = now / 1000 - 7200;
+  const check = (agents, run, expected) => {
+    const item = T5({ at: old, agents, run });
+    assert.equal(trackState(item, { now }).since, expected);
+    const facts = rowCard({ key: "flight" }, { title: "x", item }, { now }).facts;
+    assert.equal(facts.find((f) => f.text.startsWith("Last change"))?.text ?? null, expected);
+  };
+  check([{ status: "working", status_ms: now - 600000 }], null, "Last change 10m ago");
+  check([{ status: "working", status_ms: now - 10800000 }], null, "Last change 2h ago");
+  check([{ status: "working" }], null, null);
+  check([{ status: "working", status_ms: "bad" }], null, null);
+  check([{ status: "idle" }], null, "Last change 2h ago");
+  check([{ status: "working" }], { at: now / 1000 - 600 }, "Last change 10m ago");
+});
+
+test("loop phase uses explicit evidence beside activity in Home and Track", () => {
+  for (const [step, role, kind, phase, label] of [
+    ["plan-review", "reviewer", "sandboxed", null, "Planning"],
+    ["branch-fix", "reviewer", "sandboxed", null, "Building"],
+    ["branch-rereview", "coder", "sandboxed", null, "Reviewing"],
+    [null, "debugger", "sandboxed", null, "Debugging"],
+    ["plan", "coder", "full-access", "review-branch", "Reviewing"],
+    ["plan", "coder", "full-access", null, null],
+  ]) {
+    const item = { group: "flight", run: { step, role, kind, phase }, agents: [] };
+    assert.equal(trackState(item).phase ?? null, label);
+    assert.equal(rowCard({ key: "flight" }, { item }).phase ?? null, label);
+  }
 });

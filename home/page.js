@@ -177,10 +177,32 @@ export const confirmPage = ({ text, action, fields, label, back, code = false })
   return dialog("Confirm", "Confirm", "", back, `<form method="post" action="${esc(action)}">${hiddens}<div class="pad confirm"><p>${esc(text)}</p>${ask}<div class="line"><span class="grow"></span>${link(back, "Cancel", "btn secondary")}<button class="danger">${esc(label)}</button></div></div></form>`, "", "small");
 };
 
+const replyForm = (card, place, inner, ask = null) => `<form method="post" action="/reply"><input type="hidden" name="card" value="${esc(card)}">${repoField(place)}<input type="hidden" name="expectAsk" value="${esc(ask?.id ?? "")}">${inner}</form>`;
+const replyText = '<input type="text" name="text" placeholder="message to the agent"><button>Send</button>';
+const replyQuestions = (card, place, ask) => {
+  const form = (inner) => replyForm(card, place, inner, ask);
+  const field = (text, controls) => `<fieldset class="qb"><legend class="q">${esc(text)}</legend>${controls}</fieldset>`;
+  let choices;
+  if (ask.questions.length === 1) {
+    const [{ text, options }] = ask.questions;
+    choices = field(text, options.length ? form(options.map((option) => `<button name="text" value="${esc(`${text} ${option}`)}">${esc(option)}</button>`).join("")) : "");
+  } else {
+    const blocks = ask.questions.map(({ text, options }, i) => {
+      const controls = options.length
+        ? options.map((option, j) => `<label class="opt"><input type="radio" name="q${i}" value="${j}" required><span>${esc(option)}</span></label>`).join("")
+        : `<input type="text" name="q${i}" aria-label="${esc(text)}" required>`;
+      return field(text, controls);
+    }).join("");
+    choices = form(`<div class="qs">${blocks}<div class="line"><button class="primary">Send answers</button></div></div>`);
+  }
+  return `<div class="ask"><div class="rq">${choices}${form(replyText)}</div></div>`;
+};
+
 // Native Home opens this block with the row's Answer button. A page with no script shows it open.
 export const askUnder = (lane, row, repo = "") => (row.requests?.length ? `<div class="ask">${row.requests.map((q) => requestBlock(q, repo)).join("")}</div>`
   : row.approve ? `<div class="ask"><div class="rq"><div class="cap"><b>${esc(CAPTION.permission)}</b></div><div><code>${esc(row.approve.text)}</code></div><form method="post" action="/approve"><input type="hidden" name="card" value="${esc(row.approve.card)}"><input type="hidden" name="expect" value="${esc(row.approve.id)}">${repoField(repo)}<button class="primary" name="act" value="allow">Allow</button><button class="outline" name="act" value="deny">Deny</button><input type="text" name="message" placeholder="reason, if you deny"></form></div></div>`
-  : row.reply ? `<details class="reply"><summary class="btn">Reply</summary><form method="post" action="/reply"><input type="hidden" name="card" value="${esc(row.reply)}">${repoField(repo)}<input type="text" name="text" placeholder="message to the agent"><button>Send</button></form></details>` : "");
+  : row.reply && row.ask ? replyQuestions(row.reply, repo, row.ask)
+  : row.reply ? `<details class="reply"><summary class="btn">Reply</summary>${replyForm(row.reply, repo, replyText)}</details>` : "");
 
 // The first button of a card whose tone is you is the yellow one.
 const youify = (h) => h.replace(/<button(?![^>]*\bclass=)|class="btn"/, (m) => (m === 'class="btn"' ? 'class="btn you"' : '<button class="you"'));
@@ -196,7 +218,7 @@ function rowHtml(view, lane, row) {
   if (card) {
     const reply = under.startsWith('<details class="reply"');
     const you = card.tone === "you", a = you ? youify(acts) : acts;
-    return `<article class="wcard t-${esc(card.tone)}"${at}><div class="wtop"><div class="wbody"><span class="rtone">${esc(card.label)}</span><h3>${title}</h3>${card.text ? `<p class="why">${esc(card.text)}</p>` : ""}${deliveries}${card.facts.length ? `<div class="facts">${card.facts.map(factHtml).join("")}</div>` : ""}</div>${reply ? under : ""}${a}</div>${under && !reply ? `<div class="wask">${under}</div>` : ""}</article>`;
+    return `<article class="wcard t-${esc(card.tone)}"${at}><div class="wtop"><div class="wbody"><span class="rtone">${esc(card.label)}</span>${card.phase ? ` <span class="meta">${esc(card.phase)}</span>` : ""}<h3>${title}</h3>${card.text ? `<p class="why">${esc(card.text)}</p>` : ""}${deliveries}${card.facts.length ? `<div class="facts">${card.facts.map(factHtml).join("")}</div>` : ""}</div>${reply ? under : ""}${a}</div>${under && !reply ? `<div class="wask">${under}</div>` : ""}</article>`;
   }
   return row.dense
     ? `<div class="row dense"${at}><span class="ref">${esc(row.ref ?? "")}</span>${title}<span class="meta">${esc(row.meta)}</span>${acts}</div>${deliveries}${under}`
@@ -359,7 +381,7 @@ export function trackPage({ place, row, detail, acts, under, framed, refreshing,
   const kv = (k, v) => (v == null ? "" : `<dt>${k}</dt><dd>${v}</dd>`);
   const c = s.pr.checks, checks = c && [c.passed > 0 ? `<span class="t-done">${esc(c.passed)} passed</span>` : "", c.failed > 0 ? `<span class="t-stop">${esc(c.failed)} failed</span>` : "", c.running > 0 ? `<span class="t-work">${esc(c.running)} running</span>` : ""].filter(Boolean).join(", ");
   const pl = s.plan, segs = pl.empty ? "" : Array.from({ length: pl.total }, (_, i) => `<i${i < pl.done ? ' class="d"' : i === pl.done ? ' class="n"' : ""}></i>`).join("");
-  const rail = `<aside class="rail">${refreshing ? '<i id="loading" hidden></i>' : ""}${codeWarning(codeChanged)}<section class="rstate"><span class="rtone t-${s.tone}">${esc(s.label)}</span><h2>${esc(s.headline)}</h2><p>${esc(s.text)}</p>${s.since ? `<p class="meta">${esc(s.since)}</p>` : ""}${deliveryLines(it.run).map(note).join("")}${under ?? ""}${acts ? `<div class="acts">${acts}</div>` : ""}</section>`
+  const rail = `<aside class="rail">${refreshing ? '<i id="loading" hidden></i>' : ""}${codeWarning(codeChanged)}<section class="rstate"><span class="rtone t-${s.tone}">${esc(s.label)}</span>${s.phase ? ` <span class="meta">${esc(s.phase)}</span>` : ""}<h2>${esc(s.headline)}</h2><p>${esc(s.text)}</p>${s.since ? `<p class="meta">${esc(s.since)}</p>` : ""}${deliveryLines(it.run).map(note).join("")}${under ?? ""}${acts ? `<div class="acts">${acts}</div>` : ""}</section>`
     + sec("Plan", pl.empty ? none(pl.empty) : `<div class="rsegs">${segs}</div>` + (pl.current ? `<p>${esc(pl.done + 1)}. ${esc(pl.current)}</p>` : ""))
     + sec("Pull request", s.pr.empty ? none(s.pr.empty) : `<dl class="rkv">${kv("#" + esc(s.pr.number), esc(s.pr.state) + (typeof s.pr.ahead === "number" ? `, ${esc(s.pr.ahead)} commits ahead of main` : ""))}${kv("Checks", checks || null)}${kv("Review", s.pr.review && esc(s.pr.review))}</dl>`)
     + sec("Agents", s.agents.map((a) => `<p><span class="rtone t-${a.tone}"></span> <b>${esc(a.address)}</b> ${esc(a.status)}</p>`).join("") || none(s.emptyAgents))
