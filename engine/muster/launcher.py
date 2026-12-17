@@ -450,7 +450,7 @@ def take_agent(rec, save, hook, env):
         else:
             agent = multiplexer.agent(rec["pane"])
             if agent is None:
-                raise LaunchFailure("readiness", f"{multiplexer.NAME} reported a start but shows no agent in pane {rec['pane']}")
+                raise LaunchFailure("start", f"{multiplexer.NAME} reported a start but shows no agent in pane {rec['pane']}")
     else:
         note(rec, f"adopted the agent already in pane {rec['pane']} ({agent.get('agent_status')})")
     check_agent(rec, agent)

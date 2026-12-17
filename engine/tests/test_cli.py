@@ -162,3 +162,44 @@ def test_launch_takes_an_agent_kind_for_one_run():
     assert parse([*base, "--agent", "omp"]).agent == "omp"
     with pytest.raises(SystemExit):
         parse([*base, "--agent", "gemini"])
+
+
+@pytest.mark.parametrize("sig", ["SIGTERM", "SIGHUP"])
+def test_main_signal_kills_running_command_group(tmp_path, sig):
+    import os
+    import signal
+    import subprocess
+    import time
+
+    pidfile = tmp_path / "child"
+    script = '''
+import argparse, sys, types
+from muster import cli, config, core
+config.load_file = lambda: None
+sys.modules["muster.intake"] = types.SimpleNamespace(tick=lambda args: core.run(
+    [sys.executable, "-c", "import os,time; open(%r, 'w').write(str(os.getpid())); time.sleep(60)"]))
+cli.main(argparse.Namespace(muster_command="tick"))
+''' % str(pidfile)
+    proc = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.monotonic() + 10
+        while not pidfile.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert pidfile.exists()
+        child = int(pidfile.read_text())
+        os.kill(proc.pid, getattr(signal, sig))
+        proc.wait(timeout=5)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.01)
+        else:
+            os.kill(child, signal.SIGKILL)
+            pytest.fail("child survived CLI signal")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()

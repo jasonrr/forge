@@ -1,6 +1,8 @@
 import argparse
 import importlib
+import signal
 import sys
+import threading
 
 from . import config
 
@@ -201,6 +203,21 @@ def standalone(argv=None):
 
 
 def main(args):
+    if threading.current_thread() is not threading.main_thread():
+        return dispatch(args)
+
+    def terminate(signum, frame):
+        raise SystemExit(128 + signum)
+
+    previous = {sig: signal.signal(sig, terminate) for sig in (signal.SIGHUP, signal.SIGTERM)}
+    try:
+        return dispatch(args)
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+
+
+def dispatch(args):
     is_hook = args.muster_command == "hook"
     try:
         config.load_file()
