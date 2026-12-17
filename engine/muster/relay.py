@@ -741,13 +741,17 @@ class Relay:
 
     def watch(self, conn, expected_track=None):
         mine = queue.Queue(maxsize=256)
+        conn.settimeout(REQUEST_WAIT)
         with self.lock:
-            if expected_track is not None and expected_track != self.track:
-                conn.sendall((json.dumps({"kind": "track", "track": self.track}) + "\n").encode())
-                return
-            replay = len(self.events)
-            self.watchers.append((mine, conn))
+            mismatch = expected_track is not None and expected_track != self.track
+            current_track = self.track
+            if not mismatch:
+                replay = len(self.events)
+                self.watchers.append((mine, conn))
         try:
+            if mismatch:
+                conn.sendall((json.dumps({"kind": "track", "track": current_track}) + "\n").encode())
+                return
             for index in range(replay):
                 event = self.events[index]
                 event = {**event, "replay": True} if event["kind"] == "track" else event

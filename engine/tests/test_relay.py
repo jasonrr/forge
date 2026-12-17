@@ -787,3 +787,52 @@ def test_healthy_watch_receives_finish_after_another_overflows(tmp_path, monkeyp
             thread.join(2)
         stalled.close()
         healthy.close()
+
+
+def test_blocked_watch_write_exits_after_shutdown(tmp_path, monkeypatch):
+    monkeypatch.setattr(relay, "REQUEST_WAIT", 0.2)
+    instance = relay.Relay("test", "fake", str(tmp_path), [], None, ())
+    server, client = socket.socketpair()
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1024)
+    thread = threading.Thread(target=instance.watch, args=(server,), daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 2
+        while not instance.watchers and time.monotonic() < deadline:
+            time.sleep(0.01)
+        with instance.lock:
+            instance.emit("update", text="x" * 1000000)
+        time.sleep(0.05)
+        with instance.lock:
+            instance.watchers[0][0].put_nowait(None)
+        thread.join(1)
+        assert not thread.is_alive()
+    finally:
+        client.close()
+        thread.join(2)
+        server.close()
+
+
+def test_track_mismatch_write_does_not_hold_relay_lock(tmp_path):
+    instance = relay.Relay("test", "fake", str(tmp_path), [], None, (), bound_track="current")
+    entered, release = threading.Event(), threading.Event()
+
+    class SlowSocket:
+        def settimeout(self, timeout):
+            pass
+
+        def sendall(self, data):
+            entered.set()
+            release.wait(2)
+
+    thread = threading.Thread(target=instance.watch, args=(SlowSocket(), "old"), daemon=True)
+    thread.start()
+    try:
+        assert entered.wait(1)
+        acquired = instance.lock.acquire(timeout=0.2)
+        if acquired:
+            instance.lock.release()
+        assert acquired
+    finally:
+        release.set()
+        thread.join(2)
