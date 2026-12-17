@@ -530,8 +530,23 @@ def keep(run, state, found):
         runs.log(f"{run['card']} pipeline: findings not kept: {error}")
 
 
-def blocking(findings):
-    return [f for f in findings if f["severity"] in ("p1", "p2")]
+# What blocks, by the kind of review. The one place a severity decides anything: tests/test_blocks.py fails on a
+# severity compared anywhere else. first: a plan's or a task's first review. recheck: a review after a fix round (Task 2
+# adds the earlier findings that are not fixed). branch: the branch review. branch-recheck: the review after the
+# branch fix, which only reports. limit: what stops a task at its round limit, where the rest is filed. clean: what
+# keeps the reviewer's verdict from being clean (the merge rule reads it).
+BLOCKS = {"first": ("p1", "p2"), "recheck": ("p1", "p2"), "branch": ("p1",), "branch-recheck": (), "limit": ("p1",),
+          "clean": ("p1", "p2")}
+
+
+def blocking(findings, kind):
+    return [f for f in findings if f["severity"] in BLOCKS[kind]]
+
+
+def notes_of(findings, kind):
+    """The findings of a review of this kind that are kept as notes: what does not block."""
+    held = blocking(findings, kind)
+    return [f for f in findings if f not in held]
 
 
 def _line(f):
@@ -1281,9 +1296,9 @@ def plan_review_step(run, state):
         return accept_plan(run, state, [])
     if (found := round_findings(run, state, plan_lenses(state))) is None:
         return
-    if blocking(found):
+    if blocking(found, "first"):
         # The next round is a recheck of these findings against this plan, as a task's review after a fix round.
-        state["plan_recheck"] = quoted(blocking(found))
+        state["plan_recheck"] = quoted(blocking(found, "first"))
         shutil.copyfile(plan_path(run, state), runs.run_dir(run["card"]) / "scratch" / REVIEWED)
         return plan_fix(run, state, state["plan_recheck"])
     state["plan_recheck"] = None  # the findings are fixed: a failed accept's fix round gets a full review
@@ -1323,14 +1338,14 @@ def plan_notes(run, state, found):
             continue
         if kept["step"] != "plan-review" or kept["findings"] == own:
             continue
-        if not blocking(kept["findings"]):  # a full review came after it, and its record was lost
+        if not blocking(kept["findings"], "first"):  # a full review came after it, and its record was lost
             break
         rounds.insert(0, kept["findings"])
         if any(lens_of(f) != "recheck" for f in kept["findings"]):  # the last full review
             break
     notes = []
     for f in (f for each in rounds for f in each):
-        if f["severity"] == "p3" and f not in notes:  # a step repeated after a crash writes its record twice
+        if not blocking([f], "first") and f not in notes:  # a step repeated after a crash writes its record twice
             notes.append(f)
     return notes
 
@@ -1441,8 +1456,8 @@ def review_step(run, state):
         return
     rechecked = task.get("fix") is not None  # a recheck reports only p1s outside the fix: earlier p3 notes still stand
     earlier = task.get("p3", []) if rechecked else []
-    task["p3"] = earlier + [f for f in found if f["severity"] == "p3" and f not in earlier]
-    if open_ := blocking(found):
+    task["p3"] = earlier + [f for f in notes_of(found, "first") if f not in earlier]
+    if open_ := blocking(found, "first"):
         # What the next review of this task confirms, and the commit it starts from: the reviewer is read-only, so
         # HEAD is the commit these findings are about. Saved by fix, with the round.
         task["fix"] = {"base": publish.head(run), "feedback": quoted(open_)}
@@ -1479,14 +1494,14 @@ def tick(run, state, task):
 def branch_review_step(run, state):
     if (found := round_findings(run, state, state["lenses"])) is None:
         return
-    state["blocking"] = len(blocking(found))
+    state["blocking"] = len(blocking(found, "clean"))
     left = state.get("lenses_left") or []  # get: a run started before this key existed
     title = "Branch review" + (f"\n\nLenses not run: {', '.join(left)}" if left else "")
     try:
         publish.comment(run, comment(title, found), "branch-review")
     except core.LaunchError as error:  # a pull request closed by hand: the human decides
         return stop(run, state, "refused", adhoc.said(error))
-    p1s = [f for f in found if f["severity"] == "p1"]
+    p1s = blocking(found, "branch")
     if not p1s:
         return goto(run, state, "conclude")
     state["feedback"], state["note"] = quoted(p1s), None
@@ -1547,7 +1562,7 @@ def branch_fix_step(run, state):
 def branch_rereview_step(run, state):
     if (found := round_findings(run, state, who="re-reviewer")) is None:
         return
-    # What it still finds is left to the coordinator and the human: one fix round, one re-review.
+    # BLOCKS["branch-recheck"]: nothing blocks here. What it still finds is left to the coordinator and the human: one fix round, one re-review.
     try:
         publish.comment(run, comment("Re-review after the branch fix", found), "branch-rereview")
     except core.LaunchError as error:
@@ -1940,7 +1955,7 @@ def fix(run, state, feedback, found=None):
     if task["rounds"] >= task.get("rounds_allowed", MAX_ROUNDS):
         task["at_limit"] = True  # retry grants a round only after this, not after another stop in the last round
         save(run["card"], state)
-        if found and not any(f["severity"] == "p1" for f in found) and lands.may_file_unfixed(run):
+        if found and not blocking(found, "limit") and lands.may_file_unfixed(run):
             return file_unfixed(run, state, task, found)
         stop(run, state, "task-rounds")
     else:
