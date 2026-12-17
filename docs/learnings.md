@@ -1262,3 +1262,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: the decision that a pane is empty cannot come from agent display status alone → a booting process can lack status while it owns the foreground.
 - Home: an additive field changes both the engine fixture shape and Home's exact key check → update both contracts while keeping old engine output readable.
 - muster: a pipeline answer can be accepted before its requested shutdown succeeds → record the answer's checked outcome after session closure and pull request readback, using the originating request ID for replay.
+
+## answer-delivery (PR #716, 2026-12-16)
+
+- Session identity on a terminal record cannot detect a conversation reset inside the same process. Trace prompt and reset evidence through each native hook and the Sandboxed event drain before setting the files in scope.
+- A filed prompt serves both dialog settlement and receipt capture. Validate and attach its session before either consumer so the dialog and the receipt have the same owner.

@@ -296,3 +296,16 @@ def test_a_stop_ends_the_sessions_open_requests(card, monkeypatch):
 def test_an_ask_event_makes_no_request(card, monkeypatch):
     assert hook(monkeypatch, card, "ask", **QUESTION) == 0
     assert decisions.open_requests() == []
+
+
+def test_a_session_reset_cuts_off_matching_prompt_evidence(card, monkeypatch):
+    from muster import launcher, runs, track
+
+    since = time.time()
+    assert hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="before reset") == 0
+    assert hook(monkeypatch, card, "session-end", hook_event_name="SessionEnd", reason="clear") == 0
+    assert track.delivery_sessions(card["card"]) == []
+    assert hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", prompt="after reset") == 0
+    directory = runs.run_dir(card["card"])
+    assert launcher.seen_at(directory, decisions.text_sha("before reset"), since, "s1") is not None
+    assert launcher.seen_at(directory, decisions.text_sha("after reset"), since, "s1") is None

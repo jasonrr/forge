@@ -10,7 +10,7 @@ import pytest
 
 from muster import bridge, core, decisions
 
-ASK = {"hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion", "cwd": "/wt",
+ASK = {"hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion", "cwd": "/wt", "session_id": "original",
        "tool_input": {"questions": [
            {"question": "Which db?", "header": "DB", "multiSelect": False,
             "options": [{"label": "pg", "description": "Postgres"}, {"label": "pg", "description": "again"}]}]}}
@@ -67,7 +67,8 @@ def test_question_request_is_created_with_everything_the_plan_lists(tmp_path):
         {"label": "pg", "description": "Postgres"}, {"label": "pg", "description": "again"}]}]
     assert req["choices"] == [["pg", "pg (2)"]]
     assert req["tool"] == {"name": "AskUserQuestion"} and "card" not in req
-    assert req["proposal"] == {"version": 2, "sha": "abc"} and not (tmp_path / core.PIN_FILE).exists()
+    assert req["proposal"] == {"version": 2, "sha": "abc"} and (tmp_path / core.PIN_FILE).exists()
+    assert req["delivery"]["phase"] == "failed"
     assert req["run"] == {"repo": "o/r", "branch": "muster/5", "pane": "w_1:p2", "kind": "adhoc"}
     assert req["alive"] > 0
 
@@ -316,7 +317,7 @@ def test_a_question_answered_in_the_pane_is_done_and_never_presented_again(tmp_p
 def test_the_waiting_hook_exits_silently_once_the_pane_answer_settles_it(tmp_path, capsys):
     ask = {**ASK, "tool_input": {"questions": TWO}}
 
-    thread = when_open(lambda req: bridge.settle("t_led", used("PostToolUse")))
+    thread = when_open(lambda req: bridge.settle("t_led", used("PostToolUse", session_id=ASK["session_id"])))
     bridge.wait(tmp_path, LINK, ask)  # returns: no SIGTERM came (Claude 2.1.302, #42)
     thread.join()
     assert out(capsys) is None and only()["outcome"] == "Answered in the pane"
@@ -400,3 +401,119 @@ def test_stop_refuses_a_new_answer_and_cancels_an_answer_already_queued(capsys):
     assert out(capsys) is None
     saved = decisions.load(queued["id"])
     assert saved["status"] == "stale" and "Stop requested" in saved["outcome"]
+
+
+@pytest.mark.parametrize("ending", ["superseded", "edited", "pane", "session", "dead", "stop", "interrupted", "restart", "sent"])
+def test_native_answer_stays_with_the_original_hook(tmp_path, capsys, monkeypatch, ending):
+    from muster import inbox, stopping
+
+    proposal = tmp_path / "design.md"
+    proposal.write_bytes(b"v2")
+    owner = {"session": "original", "tool_sha": bridge.tool_sha(ASK["tool_name"], ASK["tool_input"])}
+    core.save_json(tmp_path / core.PIN_FILE, {"path": str(proposal), "digest": decisions.text_sha("v2"), **owner})
+    payload = {**ASK, "cwd": str(tmp_path), "session_id": "original"}
+    monkeypatch.setattr(bridge, "poll", lambda *_: None)
+    bridge.wait(tmp_path, {**LINK, "worktree": str(tmp_path)}, payload)
+    req = only()
+    req, _ = decisions.transition(req["id"], ("open",), "answered", answer={"Which db?": "pg"})
+    assert req["delivery"]["phase"] == "waiting"
+    if ending == "superseded":
+        proposal.write_bytes(b"v3")
+        core.save_json(tmp_path / core.PIN_FILE, {"path": str(proposal), "digest": decisions.text_sha("v3"), **owner})
+        bridge.wait(tmp_path, {**LINK, "worktree": str(tmp_path)}, payload)
+        newer = only()
+        assert newer["id"] != req["id"] and newer["status"] == "open"
+        proposal.write_bytes(b"v2")
+    elif ending == "edited":
+        proposal.write_bytes(b"v3")
+    elif ending == "pane":
+        bridge.settle(LINK["card"], used("PostToolUse", ASK["tool_input"]["questions"], session_id="original"))
+    elif ending == "session":
+        bridge.settle(LINK["card"], {"hook_event_name": "SessionEnd", "session_id": "original"})
+    elif ending == "dead":
+        decisions.update(req["id"], alive=0)
+        inbox.sweep()
+    elif ending == "stop":
+        monkeypatch.setattr(stopping, "cancelled", lambda _: True)
+    elif ending == "restart":
+        decisions.transition(req["id"], ("answered",), "executing",
+                             delivery=decisions.delivery_outcome(req, "sending", "Sending"))
+        inbox.sweep()
+    elif ending == "interrupted":
+        def interrupted(_):
+            assert decisions.load(req["id"])["delivery"]["phase"] == "sending"
+            raise BrokenPipeError
+
+        monkeypatch.setattr(bridge, "emit", interrupted)
+    bridge.deliver(req, payload["tool_input"])
+    saved = decisions.load(req["id"])
+    assert saved["answer"] == {"Which db?": "pg"}
+    assert saved["delivery"]["phase"] == {"interrupted": "uncertain", "restart": "uncertain", "sent": "delivered"}.get(ending, "failed")
+    assert bool(out(capsys)) == (ending == "sent")
+    if saved["delivery"]["phase"] == "uncertain":
+        monkeypatch.setattr(decisions.launcher, "seen", lambda *_: True)
+        inbox.sweep()
+        assert decisions.load(req["id"])["delivery"]["phase"] == "uncertain"
+
+
+def test_design_standard_requires_approval_of_the_revision():
+    from pathlib import Path
+
+    standard = Path(__file__).resolve().parents[2] / "engine/prompts/standards/design.md"
+    assert "revise the design and ask for explicit approval of the revised design before building" in standard.read_text()
+
+
+def test_parallel_proposal_keys_and_sessions_keep_their_own_answers(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(bridge, "poll", lambda *_: None)
+    pending = []
+    for name in ("first", "second"):
+        proposal = tmp_path / name
+        proposal.write_text(name)
+        core.save_json(tmp_path / core.PIN_FILE, {"path": name, "digest": decisions.text_sha(name),
+                                                     "session": name, "tool_sha": bridge.tool_sha(ASK["tool_name"], ASK["tool_input"])})
+        bridge.wait(tmp_path, {**LINK, "worktree": str(tmp_path)}, {**ASK, "session_id": name})
+        req, _ = decisions.transition(only()["id"], ("open",), "answered", answer={"Which db?": name})
+        pending.append(req)
+    bridge.settle(LINK["card"], used("PostToolUse", ASK["tool_input"]["questions"], session_id="second"))
+    bridge.deliver(pending[0], ASK["tool_input"])
+    assert out(capsys)["hookSpecificOutput"]["decision"]["updatedInput"]["answers"] == {"Which db?": "first"}
+    assert [decisions.load(req["id"])["delivery"]["phase"] for req in pending] == ["delivered", "failed"]
+
+
+
+def test_an_ordinary_question_without_session_identity_keeps_the_answer(tmp_path, capsys):
+    thread = answer_when_open(answer={"Which db?": "pg"})
+    bridge.wait(tmp_path, LINK, {**ASK, "session_id": None})
+    thread.join()
+    assert out(capsys) is None
+    req = only()
+    assert req["delivery"]["phase"] == "failed"
+    assert req["answer"] == {"Which db?": "pg"}
+
+
+@pytest.mark.parametrize("owned", [False, True])
+def test_shared_proposal_pin_cannot_be_claimed_by_another_session(tmp_path, capsys, monkeypatch, owned):
+    monkeypatch.setattr(bridge, "poll", lambda *_: None)
+    (tmp_path / "design.md").write_text("v2")
+    pin = {"path": "design.md", "digest": decisions.text_sha("v2")}
+    if owned:
+        pin.update(session=ASK["session_id"], tool_sha=bridge.tool_sha(ASK["tool_name"], ASK["tool_input"]))
+    path = tmp_path / core.PIN_FILE
+    core.save_json(path, pin)
+
+    pending = []
+    for session in ("parallel", ASK["session_id"]):
+        bridge.wait(tmp_path, {**LINK, "worktree": str(tmp_path)}, {**ASK, "session_id": session})
+        pending.append(only())
+        assert path.exists() == (not owned or session == "parallel")
+
+    for req in pending:
+        req, _ = decisions.transition(req["id"], ("open",), "answered", answer={"Which db?": "pg"})
+        bridge.deliver(req, ASK["tool_input"])
+        saved = decisions.load(req["id"])
+        assert bool(out(capsys)) == owned
+        assert saved["delivery"]["phase"] == ("delivered" if owned else "failed")
+        if owned:
+            assert saved["delivery"]["revision"]["kind"] == ("question" if req["session"] == "parallel" else "proposal")
+        else:
+            assert saved["answer"] == {"Which db?": "pg"}

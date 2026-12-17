@@ -130,7 +130,11 @@ export default function (pi: any) {
     };
     const ask = (kind: string, text: string): [string, Record<string, unknown>] => ["Ask", { ask: { kind, text, options: [] } }];
     const answered = (): [string] => ["UserPromptSubmit"];
-    on(omp ? "before_agent_start" : "input", () => ["UserPromptSubmit"]);
+    let promptSession: unknown;
+    on(omp ? "before_agent_start" : "input", (e, ctx) => {
+      promptSession = base("UserPromptSubmit", ctx).session_id;
+      return ["UserPromptSubmit", { prompt: omp ? e.prompt : e.text, session_id: promptSession }];
+    });
     on("tool_result", (e) => {
       if (omp && e.toolName === "ask") release("ask:", e.toolCallId);
       if (e.toolName === "ask_user") asked = "";
@@ -139,9 +143,18 @@ export default function (pi: any) {
     on(omp ? "session_stop" : "agent_settled", () => ["Stop"]);
     on("session_shutdown", (e) => {
       release("", undefined);
-      return omp || e.reason === "quit" ? ["SessionEnd"] : undefined;
+      if (!omp && e.reason === "reload") return undefined;
+      return ["SessionEnd", { reason: omp || e.reason === "quit" ? "quit" : "clear" }];
     });
     if (omp) {
+      const switched = (): [string, Record<string, unknown>] | undefined => {
+        release("", undefined);
+        const session_id = promptSession;
+        promptSession = undefined;
+        return session_id ? ["SessionEnd", { reason: "clear", session_id }] : undefined;
+      };
+      on("session_switch", switched);
+      on("session_branch", switched);
       on("tool_call", (e) => {
         if (e.toolName !== "ask") return undefined;
         if (typeof pi.sendUserMessage !== "function" || typeof e.toolCallId !== "string") return ask("question", legend(e.input?.html));

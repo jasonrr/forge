@@ -1263,6 +1263,10 @@ def handle(card, event, stream):
     pi or omp role's event file (events.drain) both land here. Never fails the agent."""
     try:
         payload = claude.payload(event, stream.read())
+        at = payload.get("at") if type(payload.get("at")) in (int, float) else None
+        if event == "session-end":
+            launcher.session_ended(runs.run_dir(card), payload, at=at)
+            bridge.settle(card, payload, before=at)
         if claude.ignore(event, payload):
             return 0  # /clear ends a session, but the agent keeps working in the same pane
         if claude.asked_by_shell(event, payload) and not core.adapter(core.kind_of(runs.load(card).get("launch"))).DIALOG:
@@ -1281,7 +1285,7 @@ def handle(card, event, stream):
                     bridge.settle(card, payload)
             except Exception as error:  # noqa: BLE001 - a hook never fails the agent
                 runs.log(f"{card} hook settle: {error}")
-            launcher.prompt_seen(runs.run_dir(card), payload)  # the launch's evidence that its brief arrived
+            launcher.prompt_seen(runs.run_dir(card), payload, at=at)  # the launch's evidence that its brief arrived
         # ponytail: one read of the open requests at each tool call; keep the wait's id in run.json if a hook gets slow
         if event == "prompt" and not decisions.wait(card) and not runs.pending(card):
             return 0  # every PostToolUse lands here: nothing open, nothing queued, nothing to do

@@ -15,8 +15,8 @@ How a request ends without an answer from outside the pane, all from Claude itse
 A subagent's prompt (the payload names `agent_id`) differs: Claude shows its dialog only after this hook
 returns (seen live), so the pane cannot answer it while we wait.
 
-`muster-pin` under the run's directory holds the proposal an AskUserQuestion approval carried (written by
-the PreToolUse hook; consumed here).
+`muster-pin` under the run's directory may hold an AskUserQuestion proposal. The original producer was removed.
+Only a hook with the pin's session and tool hash may claim it.
 
 A Full access run (`run.kind == "full-access"`) is held the same way with three differences: no deny at
 PERMISSION_DEADLINE, a subagent's prompt is not held (events.hook), and a prompt event ends only its own
@@ -26,10 +26,12 @@ session's requests.
 import hashlib
 import json
 import os
+import re
 import signal
 import time
+from pathlib import Path
 
-from . import claude, core, decisions
+from . import claude, core, decisions, stopping
 
 POLL = 1  # s between looks at the request
 ALIVE_EVERY = 5  # s between `alive` writes
@@ -96,6 +98,39 @@ def tool_sha(name, tool_input):
 TERMINATED = []  # set by SIGTERM: Claude's pane denied the dialog or Claude is stopping (an allow sends none); pi, omp: any answer there
 
 
+def proposal_revision(pin, worktree):
+    if not isinstance(pin, dict) or not worktree:
+        return None
+    path, digest = pin.get("path"), pin.get("digest")
+    if not isinstance(path, str) or not isinstance(digest, str):
+        return None
+    try:
+        root = Path(worktree).resolve(strict=True)
+        canonical = (root / path).resolve(strict=True)
+        if canonical.is_relative_to(root) and canonical.is_file() and hashlib.sha256(canonical.read_bytes()).hexdigest() == digest:
+            return {"kind": "proposal", "key": str(canonical), "digest": digest, "path": str(canonical)}
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
+
+
+def read_pin(path, session, sha):
+    """Return the proposal and whether this dialog owns the pin."""
+    try:
+        pin = json.loads(path.read_text())
+    except FileNotFoundError:
+        return None, False
+    except (OSError, ValueError):
+        return {}, False
+    if not isinstance(pin, dict):
+        return {}, False
+    owner, tool = pin.get("session"), pin.get("tool_sha")
+    if (not isinstance(owner, str) or not owner or owner == "unknown"
+            or not isinstance(tool, str) or not re.fullmatch(r"[0-9a-f]{64}", tool)):
+        return pin, False  # the historical producer is gone; no dialog may claim its unbound pin
+    return (pin, True) if (owner, tool) == (session, sha) else (None, False)
+
+
 def wait(directory, link, payload, session=None):
     """Hold the PermissionRequest until a person answers; print the decision. Always returns 0."""
     rid = None
@@ -105,26 +140,32 @@ def wait(directory, link, payload, session=None):
         name, tool_input = payload.get("tool_name"), payload.get("tool_input")
         sub = (payload.get("agent_type") or "worker") if payload.get("agent_id") else None
         own = link.get("kind") == "full-access"
-        pin = None
         if name == ASKED:
             questions = [normalize(q) for q in claude.ask(payload) or []]
             if not questions:
                 return 0
-            with_pin = directory / core.PIN_FILE
-            try:
-                pin = json.loads(with_pin.read_text())
-            except (OSError, ValueError):
-                pin = None
-            with_pin.unlink(missing_ok=True)
             fields = {"questions": questions, "choices": [labels(q["options"]) for q in questions]}
             kind = "question"
         else:
             fields, kind = {"card": approval_card(name, tool_input, sub, "The agent" if own else "Claude")}, "permission"
         run = {"repo": link["repo"], "pane": pane_of(link), "kind": "full-access" if own else "adhoc",
                "branch": link["branch"]}
-        rid = decisions.create(kind, link["card"], tool={"name": name}, tool_sha=tool_sha(name, tool_input), proposal=pin, wait=None, run=run,
-                               alive=time.time(), **fields, **({"subagent": sub} if sub else {}),
-                               **({"session": session} if session else {}))["id"]
+        session = session or payload.get("session_id")
+        sha = tool_sha(name, tool_input)
+        path = directory / core.PIN_FILE
+        with stopping.locked(link["card"]):
+            pin, owned = read_pin(path, session, sha) if kind == "question" else (None, False)
+            revision = {"kind": "question", "tool_sha": sha}
+            if pin is not None:
+                revision = proposal_revision(pin, link.get("worktree")) if owned else None
+            binding = {"phase": "waiting", "target": {"session": session}, "revision": revision,
+                       "prompt_sha": None, "attempt_at": None, "reason": "Answer waiting for delivery", "action": ""}
+            rid = decisions.create(kind, link["card"], tool={"name": name}, tool_sha=sha, proposal=pin, wait=None, run=run,
+                                   hook_binding=binding, proposal_worktree=link.get("worktree"),
+                                   alive=time.time(), **fields, **({"subagent": sub} if sub else {}),
+                                   **({"session": session} if session else {}))["id"]
+            if owned:
+                path.unlink(missing_ok=True)
         poll(rid, tool_input)
     except Exception as caught:  # noqa: BLE001 - a hook never fails the agent, and never allows on error
         log(f"permission {link.get('card')}: {' '.join(str(caught).split())}")
@@ -137,12 +178,11 @@ def wait(directory, link, payload, session=None):
 
 
 def poll(rid, tool_input):
-    from . import stopping
-
     parent, start, last_alive = os.getppid(), time.monotonic(), None
     while True:
         if os.getppid() != parent:
-            return  # Claude is gone
+            decisions.transition(rid, ("answered",), "stale", outcome="The original hook's parent exited.")
+            return
         if TERMINATED:
             # From answered too: a Home tap not yet printed loses to the pane (nothing is printed after SIGTERM).
             req, ended = decisions.transition(rid, decisions.PENDING, "stale",
@@ -196,12 +236,34 @@ def decision(req, tool_input):
     return None
 
 
-def deliver(req, tool_input):
-    from . import stopping
+def invalid_hook(req, tool_input):
+    if TERMINATED:
+        return "The original hook was interrupted before output."
+    if tool_sha(req["tool"]["name"], tool_input) != req["tool_sha"]:
+        return "The original tool input could not be verified."
+    if req["kind"] == "question" and req.get("session") in (None, "", "unknown"):
+        return "The original question session could not be verified."
+    if not decisions.design_bound(req):
+        return None
+    revision = req["delivery"]["revision"]
+    if not revision:
+        return "The original proposal revision could not be verified."
+    if proposal_revision(revision, req.get("proposal_worktree")) != revision:
+        return "The proposal changed or could not be read."
+    for later in decisions.for_run_card(req["run_card"]):
+        candidate = (later.get("hook_binding") or {}).get("revision") or {}
+        if (later["created_at"] > req["created_at"] and candidate.get("key") == revision["key"]
+                and candidate.get("digest") != revision["digest"]):
+            return "A later request superseded this proposal revision."
+    return None
 
+
+def deliver(req, tool_input):
     chosen = decision(req, tool_input)
     if chosen is None:
         log(f"request {req['id']}: answer not usable, left to the pane")
+        if req.get("hook_binding"):
+            decisions.end_delivery(req, "failed", "The original hook could not use the answer.")
         return
     if req["kind"] == "permission" and req["answer"].get("timeout") and (req.get("run") or {}).get("kind") == "full-access":
         # A Full access dialog never expires: a chat's timeout is no answer, and the dialog stays in the pane.
@@ -223,8 +285,29 @@ def deliver(req, tool_input):
         if stopping.cancelled(card):
             decisions.transition(req["id"], ("answered",), "stale", outcome="Not sent: Stop requested")
             return
-        emit(chosen)
-        decisions.transition(req["id"], ("answered",), "done", outcome=outcome)
+        if not req.get("hook_binding"):
+            return
+        req = decisions.load(req["id"])
+        if req["status"] != "answered":
+            return
+        if why := invalid_hook(req, tool_input):
+            decisions.end_delivery(req, "failed", why)
+            return
+        sending = decisions.delivery_outcome(req, "sending", "Sending through the original hook.")
+        sending["attempt_at"] = time.time()
+        req, admitted = decisions.transition(req["id"], ("answered",), "executing", delivery=sending)
+        if not admitted:
+            return
+        if why := invalid_hook(req, tool_input):
+            decisions.end_delivery(req, "failed", why)
+            return
+        try:
+            emit(chosen)
+        except Exception:  # noqa: BLE001 - failed output could have written part or all of the decision
+            decisions.end_delivery(req, "uncertain", "Output from the original hook could not be confirmed.")
+            return
+        decisions.transition(req["id"], ("executing",), "done", outcome=outcome, delivery=decisions.delivery_outcome(
+            req, "delivered", "Sent through the hook; agent acceptance unconfirmed."))
 
 
 def emit(chosen):
@@ -255,10 +338,10 @@ def started_at(payload):
 #    it errs by keeping the row until the tool ends.
 # Plus UserPromptSubmit and Stop, which no open dialog lets happen. Do not change these rules again unless a fault is
 # seen twice in real use (#454, #466, #475).
-def settle(run_card, payload, before=None, keep=None, session=None):
+def settle(run_card, payload, before=None, keep=None, session=None, unbound=False):
     """A `prompt` hook's evidence that the pane ended a dialog the bridge still holds: its request is ended here,
-    and the waiting hook, seeing it no longer open, returns printing nothing. Only `open` moves: an `answered` one
-    is bridge.deliver's to report. Claude does not SIGTERM the hook when the pane answers an AskUserQuestion
+    and the waiting hook, seeing it ended, returns without output. An answer waiting on the original hook can still
+    lose to the pane. Claude does not SIGTERM the hook when the pane answers an AskUserQuestion
     (seen live, 2.1.302: #42), so without this the request stays open.
 
     - PostToolUse of AskUserQuestion: the run's open requests with these questions are done, "Answered in the
@@ -267,6 +350,7 @@ def settle(run_card, payload, before=None, keep=None, session=None):
       subagent's event is ignored: a request records the subagent's type, not which one asked, so two parallel
       workers asking the same questions are indistinguishable; their requests end by delivery or liveness.
     - Stop: the same, for the session's requests.
+    - SessionEnd: retire dialogs owned by the ended provider session, including a conversation reset.
     - A Full access session's PostToolUse or PostToolUseFailure of a tool: only the same tool and input ends a
       permission request (PostToolUse: done, "Answered in the pane"; PostToolUseFailure: stale, ENDED). Its input is
       the one the PermissionRequest saw, even after another hook rewrote the command (seen live, 2.1.341). Any other
@@ -281,9 +365,19 @@ def settle(run_card, payload, before=None, keep=None, session=None):
     before: when the event happened, for one taken later than that (events.take). A request created after it is left.
     keep: the id of a request this event may not end, whenever it was asked.
     session: only requests that this session asked (a Full access worktree can hold more than one session).
+    unbound: a filed role prompt may also end an engine question with no hook or session.
     """
+    session = session or payload.get("session_id")
     event = payload.get("hook_event_name")
-    if event in ("UserPromptSubmit", "Stop"):  # a turn that stopped has no dialog open either
+    if event == "SessionEnd":
+        if not isinstance(session, str) or session in ("", "unknown"):
+            return []
+
+        def verdict(r):
+            if r.get("kind") in ("question", "permission") and not r.get("release"):
+                return "stale", "The original session ended. Nothing was sent."
+            return None
+    elif event in ("UserPromptSubmit", "Stop"):  # a turn that stopped has no dialog open either
         def verdict(r):
             if r.get("kind") in ("question", "permission") and not r.get("subagent") and not r.get("release"):
                 return "stale", "Ended: the builder moved on in the pane. Nothing was sent."
@@ -308,10 +402,14 @@ def settle(run_card, payload, before=None, keep=None, session=None):
     else:
         return []
     ended = []
-    for req in decisions.open_requests():
-        if (req.get("run_card") == run_card and req.get("status") == "open" and req.get("id") != keep
-                and (session is None or req.get("session") == session)
-                and (before is None or req.get("created_at", 0) <= before) and (found := verdict(req))):
-            if decisions.transition(req["id"], ("open",), found[0], outcome=found[1])[1]:
-                ended.append(req["id"])
+    with stopping.locked(run_card):
+        for req in decisions.open_requests():
+            waiting = req.get("hook_binding") and req.get("status") == "answered"
+            if (req.get("run_card") == run_card and (req.get("status") == "open" or waiting) and req.get("id") != keep
+                    and (req.get("session") == session and session is not None
+                         or not req.get("hook_binding") and (session is None or unbound and not req.get("session")))
+                    and (before is None or req.get("created_at", 0) <= before) and (found := verdict(req))):
+                to = "stale" if waiting else found[0]
+                if decisions.transition(req["id"], (req["status"],), to, outcome=found[1])[1]:
+                    ended.append(req["id"])
     return ended

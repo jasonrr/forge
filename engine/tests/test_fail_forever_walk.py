@@ -97,6 +97,7 @@ def seen(card, words):
     snap = status.snapshot()
     shown = [json.dumps(snap["requests"]), json.dumps(snap["blocked"])]
     shown += [r["problem"] or "" for r in snap["runs"] if r["card"] == card]
+    shown += [json.dumps(r.get("deliveries")) for r in snap["runs"] if r["card"] == card]
     shown += [p["text"] or "" for p in snap["problems"] if p["card"] == card]
     return any(words in text for text in shown)
 
@@ -193,7 +194,7 @@ def test_gh_fails_while_unfixed_findings_are_filed(unfixed):
 # -- a send-back to an agent whose session is gone ---------------------------------------------------------------------
 
 @pytest.fixture
-def sending(ship, tmp_path, monkeypatch):
+def sending(ship, tmp_path):
     """A finished run recommended for a send-back, and its agent's session is gone. The human taps Send back."""
     import muster.decisions as decisions
 
@@ -201,26 +202,20 @@ def sending(ship, tmp_path, monkeypatch):
     recommend(ship, tmp_path, "send-back", feedback="Rename x.")
     pane = runs.load(ship["card"])["pane"]
     ship["world"].agents.pop(pane)
-    real, typed = decisions.type_prompt, []
-
-    def type_prompt(rid, run, text):
-        why = real(rid, run, text)
-        typed.append(why)
-        return why
-    monkeypatch.setattr(decisions, "type_prompt", type_prompt)
-    req = tap(ship, "send-back")
-    if not typed or "gone" not in (typed[0] or ""):
-        raise RuntimeError(f"the setup did not reach a send-back to a gone session: {typed} {req.get('status')}")
-    if not [r for r in decisions.for_run_card(ship["card"], "feedback") if r["status"] == "open"]:
-        raise RuntimeError("the setup did not reopen the send-back as a request")
+    typed = []
+    ship["world"].on_submit = typed.append
+    tap(ship, "send-back")
+    [feedback] = decisions.for_run_card(ship["card"], "feedback")
+    assert feedback["delivery"]["phase"] == "failed" and "session is gone" in feedback["delivery"]["reason"]
+    assert typed == []
     ship["typed"] = typed
-    typed.clear()
     return ship
 
 
 def test_send_back_to_a_gone_agent(sending):
     flush()
-    told(sending["card"], "session is gone", len(sending["typed"]))
+    assert sending["typed"] == []
+    told(sending["card"], "session is gone", 0)
 
 
 # -- a worktree removal that cannot succeed (herdr-core) ---------------------------------------------------------------

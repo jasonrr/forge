@@ -1,6 +1,6 @@
 // Web Home's HTML: the loader core's lanes as one server-made page that fits a phone. Scripts: home/home.js on every page (toasts) and home/chat.js on the Chat tab: every button is still a form.
 import { readFileSync } from "node:fs";
-import { toastOf, rowCard, HOME_GROUPS, trackState, tabStep, EMPTY, WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, backlogCells, BACKLOG_FILTERS, labelCounts, pausedBranch, planTasks, ownsTree } from "./model.js";
+import { toastOf, rowCard, HOME_GROUPS, trackState, tabStep, EMPTY, WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, backlogCells, BACKLOG_FILTERS, labelCounts, pausedBranch, planTasks, ownsTree, deliveryLines } from "./model.js";
 import { markdown, markdownLines } from "./markdown.js";
 import { cssVars } from "./design.js";
 import { chatTab, CHAT_CSS } from "./chat-page.js";
@@ -188,14 +188,15 @@ function rowHtml(view, lane, row) {
   const title = row.item?.path && view.here ? link(trackHref(view.here.root, row.item.path), row.title, "t") : `<span class="t">${esc(row.title)}</span>`; // a row with a worktree is a track: it opens the Track page
   const at = ` data-row="${esc(row.key)}" data-lane="${esc(lane.key)}"`;
   const card = lane.key === "backlog" || lane.key === "done" ? null : rowCard(lane, row);
+  const deliveries = deliveryLines(row.item?.run).map(note).join("");
   if (card) {
     const reply = under.startsWith('<details class="reply"');
     const you = card.tone === "you", a = you ? youify(acts) : acts;
-    return `<article class="wcard t-${esc(card.tone)}"${at}><div class="wtop"><div class="wbody"><span class="rtone">${esc(card.label)}</span><h3>${title}</h3>${card.text ? `<p class="why">${esc(card.text)}</p>` : ""}${card.facts.length ? `<div class="facts">${card.facts.map(factHtml).join("")}</div>` : ""}</div>${reply ? under : ""}${a}</div>${under && !reply ? `<div class="wask">${under}</div>` : ""}</article>`;
+    return `<article class="wcard t-${esc(card.tone)}"${at}><div class="wtop"><div class="wbody"><span class="rtone">${esc(card.label)}</span><h3>${title}</h3>${card.text ? `<p class="why">${esc(card.text)}</p>` : ""}${deliveries}${card.facts.length ? `<div class="facts">${card.facts.map(factHtml).join("")}</div>` : ""}</div>${reply ? under : ""}${a}</div>${under && !reply ? `<div class="wask">${under}</div>` : ""}</article>`;
   }
   return row.dense
-    ? `<div class="row dense"${at}><span class="ref">${esc(row.ref ?? "")}</span>${title}<span class="meta">${esc(row.meta)}</span>${acts}</div>${under}`
-    : `<div class="row"${at}>${glyph}<span class="two">${title}<span class="meta">${esc(row.meta)}</span></span>${acts}</div>${under}`;
+    ? `<div class="row dense"${at}><span class="ref">${esc(row.ref ?? "")}</span>${title}<span class="meta">${esc(row.meta)}</span>${acts}</div>${deliveries}${under}`
+    : `<div class="row"${at}>${glyph}<span class="two">${title}<span class="meta">${esc(row.meta)}</span></span>${acts}</div>${deliveries}${under}`;
 }
 
 // The loader core leaves an empty In progress or Done lane out; Home draws it, to say what to do (EMPTY).
@@ -346,7 +347,7 @@ export function trackPage({ place, row, detail, acts, under, framed, refreshing,
   const kv = (k, v) => (v == null ? "" : `<dt>${k}</dt><dd>${v}</dd>`);
   const c = s.pr.checks, checks = c && [c.passed > 0 ? `<span class="t-done">${esc(c.passed)} passed</span>` : "", c.failed > 0 ? `<span class="t-stop">${esc(c.failed)} failed</span>` : "", c.running > 0 ? `<span class="t-work">${esc(c.running)} running</span>` : ""].filter(Boolean).join(", ");
   const pl = s.plan, segs = pl.empty ? "" : Array.from({ length: pl.total }, (_, i) => `<i${i < pl.done ? ' class="d"' : i === pl.done ? ' class="n"' : ""}></i>`).join("");
-  const rail = `<aside class="rail">${refreshing ? '<i id="loading" hidden></i>' : ""}<section class="rstate"><span class="rtone t-${s.tone}">${esc(s.label)}</span><h2>${esc(s.headline)}</h2><p>${esc(s.text)}</p>${s.since ? `<p class="meta">${esc(s.since)}</p>` : ""}${under ?? ""}${acts ? `<div class="acts">${acts}</div>` : ""}</section>`
+  const rail = `<aside class="rail">${refreshing ? '<i id="loading" hidden></i>' : ""}<section class="rstate"><span class="rtone t-${s.tone}">${esc(s.label)}</span><h2>${esc(s.headline)}</h2><p>${esc(s.text)}</p>${s.since ? `<p class="meta">${esc(s.since)}</p>` : ""}${deliveryLines(it.run).map(note).join("")}${under ?? ""}${acts ? `<div class="acts">${acts}</div>` : ""}</section>`
     + sec("Plan", pl.empty ? none(pl.empty) : `<div class="rsegs">${segs}</div>` + (pl.current ? `<p>${esc(pl.done + 1)}. ${esc(pl.current)}</p>` : ""))
     + sec("Pull request", s.pr.empty ? none(s.pr.empty) : `<dl class="rkv">${kv("#" + esc(s.pr.number), esc(s.pr.state) + (typeof s.pr.ahead === "number" ? `, ${esc(s.pr.ahead)} commits ahead of main` : ""))}${kv("Checks", checks || null)}${kv("Review", s.pr.review && esc(s.pr.review))}</dl>`)
     + sec("Agents", s.agents.map((a) => `<p><span class="rtone t-${a.tone}"></span> <b>${esc(a.address)}</b> ${esc(a.status)}</p>`).join("") || none(s.emptyAgents))

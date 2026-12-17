@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from muster import cli, config, core, decisions, events, inbox, progress, runs
+from muster import cli, config, core, decisions, events, inbox, progress, runs, track
 from tests import stored
 
 
@@ -372,6 +372,25 @@ def test_sweep_stales_a_build_whose_pull_request_moved_on(home, monkeypatch):
     assert decisions.load(rid)["status"] == "stale"
 
 
+def test_full_access_build_free_text_is_reply_but_named_and_held_answers_keep_request_ids(home, capsys, monkeypatch):
+    monkeypatch.setattr(decisions, "obsolete", lambda req: None)
+    replies, executed = [], []
+    monkeypatch.setattr(track, "reply", lambda args: replies.append((args.card, args.text)) or 0)
+    monkeypatch.setattr(decisions, "execute", lambda rid, boot: executed.append(rid))
+    req = build()
+    decisions.update(req["id"], run={"kind": "full-access"})
+    got = question(run={"kind": "full-access"})
+    assert run(capsys, "decisions", "answer", req["id"], "--text", "Make a test")[0] == 0
+    assert replies == [("t_1", "Make a test")] and decisions.load(req["id"])["status"] == "open"
+
+    assert run(capsys, "decisions", "answer", req["id"], "--text", "Leave PR open")[0] == 0
+    assert run(capsys, "decisions", "answer", got["id"], "--text", "Use SQLite")[0] == 0
+    assert executed == [req["id"]]
+    assert decisions.load(req["id"])["answer"] == {"action": "nothing"}
+    assert decisions.load(got["id"])["answer"] == {"Which db?": "Use SQLite"}
+    assert replies == [("t_1", "Make a test")]
+
+
 def test_sweep_executes_an_answered_build(home):
     rid = build()["id"]
     decisions.transition(rid, ("open",), "answered", answer={"action": "nothing"})
@@ -537,3 +556,68 @@ def test_a_wait_of_a_run_that_is_gone_is_no_row(home):
 def test_a_wait_of_a_run_with_no_record_is_no_row(home):
     decisions.create(decisions.WAIT, "t_none", opened="asked", detail="x", key="k", title="", ask=None, card=None, run={})
     assert inbox.blocked() == []
+
+
+def test_sweep_retains_legacy_design_answers_without_retargeting():
+    from muster import inbox
+
+    first = decisions.create("design", "t_legacy", status="answered",
+                             answer={"text": "Approve v2"}, proposal={"version": 2})
+    later = decisions.create("design", "t_legacy", proposal={"version": 3})
+    inbox.sweep()
+    saved = decisions.load(first["id"])
+    assert saved["status"] == "failed"
+    assert saved["answer"] == {"text": "Approve v2"}
+    assert saved["delivery"]["phase"] == "failed" and "fresh request" in saved["delivery"]["action"]
+    assert decisions.load(later["id"])["status"] == "open"
+
+
+def test_delivery_summary_preserves_unresolved_and_latest_terminal_by_scope(home):
+    token = "ghp_" + "A1b2C3d4" * 5
+
+    def add(rid, phase, revision, created):
+        request = question(rid=rid, created_at=created)
+        decisions.transition(request["id"], ("open",), "answered" if phase == "waiting" else
+                             "done" if phase == "delivered" else "failed",
+                             delivery={"phase": phase, "revision": revision, "reason": token, "action": "Check."})
+
+    proposal = {"kind": "proposal", "key": "/work/design.md"}
+    feedback = {"kind": "feedback", "pr": "https://github.com/o/r/pull/1"}
+    add("v2", "failed", proposal, 1)
+    add("late", "uncertain", proposal, 2)
+    add("old", "failed", feedback, 3)
+    add("v3", "delivered", proposal, 4)
+    add("other", "failed", None, 5)
+    add("ready", "delivered", feedback, 6)
+    add("waiting", "waiting", {"kind": "question"}, 7)
+    open_question = question()
+    assert [r["id"] for r in inbox.requests()] == [open_question["id"]]
+    assert [d["id"] for d in inbox.deliveries("t_1")] == ["late", "waiting", "v3", "other", "ready"]
+    assert all(d["reason"] == "[redacted]" for d in inbox.deliveries("t_1"))
+
+
+@pytest.mark.parametrize("kind", ["sandboxed", "full-access"])
+def test_status_keeps_waiting_and_archived_delivery_separate_from_open_requests(home, capsys, monkeypatch, kind):
+    card = "t_1"
+    stored.make(card, {"card": card, "kind": kind, "repo": "o/r", "worktree": str(home),
+                       "launch": {"path": str(home), "branch": "fix/x", "kind": "claude"}}, "working")
+    monkeypatch.setattr(track, "fill", lambda *_: None)
+    waiting = question(rid="waiting", session="original", hook_binding={
+        "phase": "waiting", "target": {"session": "original"}, "revision": {"kind": "question"},
+        "reason": "Answer waiting for delivery", "action": ""})
+    decisions.transition(waiting["id"], ("open",), "answered", answer={"Which db?": "pg"})
+    failed = question(rid="failed")
+    decisions.transition(failed["id"], ("open",), "failed",
+                         delivery={"phase": "failed", "reason": "Request ended.", "action": "Get a fresh request."})
+    open_question = question()
+    if kind == "full-access":
+        core.save_json(track.session_dir(card) / "original.json", {
+            "session": "original", "state": "asking", "at": waiting["created_at"],
+            "ask": {"kind": "question", "held": True, "text": "Which db?"}})
+    _, out, _ = run(capsys, "status", "--json")
+    got = json.loads(out)
+    entry = next(r for r in got["runs"] if r["card"] == card)
+    assert [(d["id"], d["phase"]) for d in entry["deliveries"]] == [("waiting", "waiting"), ("failed", "failed")]
+    assert [r["id"] for r in got["requests"]] == [open_question["id"]]
+    if kind == "full-access":
+        assert entry["text"] == "Answer waiting for delivery"

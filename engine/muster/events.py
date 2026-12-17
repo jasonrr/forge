@@ -29,7 +29,7 @@ import stat
 import sys
 from pathlib import Path
 
-from . import bridge, claude, core, decisions, states, track
+from . import bridge, claude, core, decisions, launcher, states, track
 
 PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+")
 PROPOSAL_MAX = 48 * 1024  # bytes: the longest text file of a person or an agent that decisions.read_text takes
@@ -161,8 +161,6 @@ def hook(args):
         return adhoc.hook(args)
     event = args.event
     payload = claude.payload(event, sys.stdin.read())
-    if claude.ignore(event, payload):
-        return 0  # /clear ends a session, but the agent keeps working in the same pane
     core.prepare_env()
     try:
         found = context(payload.get("cwd") or os.getcwd())
@@ -179,8 +177,10 @@ def hook(args):
     held = event == "permission" and not payload.get("agent_id")  # a subagent's dialog shows only after the hook returns
     ended, still = [], False
     try:
-        if event in ("prompt", "stop"):  # the terminal may have ended a dialog a held hook still has open
-            ended = bridge.settle(link["card"], payload, session=session)
+        if event in ("prompt", "stop", "session-end"):  # a pane event can end a held dialog
+            at = payload.get("at")
+            ended = bridge.settle(link["card"], payload, session=session,
+                                  before=at if event == "session-end" and type(at) in (int, float) else None)
             still = any(r.get("run_card") == link["card"] and r.get("session") == session
                         and r.get("kind") in ("question", "permission") for r in decisions.open_requests())
     except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
@@ -229,7 +229,7 @@ def drain(directory):
     A launch's wait, a recover and the flush can each call this at once, so one at a time holds a non-blocking flock
     on <run>/events.lock (the run folder, which no role writes); a second caller returns at once, and the events reach
     the outbox in the order they were written. An event taken and then lost to a crash before it reached the outbox
-    is accepted, as for a hook killed mid-run."""
+    is accepted, as for a hook killed mid-run. False means the current pass could not take all events."""
     from . import pi  # lazy, as adhoc's is in take
 
     directory = Path(directory)
@@ -246,7 +246,7 @@ def drain(directory):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            return  # another process is taking this run's events, in order
+            return False  # another process is taking this run's events, in order
         try:
             cache = os.open(directory / "cache", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
             try:
@@ -259,7 +259,7 @@ def drain(directory):
             blocked(card, kind, f"a {kind} role that is shut in reports its turns only through "
                                 f"{directory / 'cache' / 'events'}, which is not a plain folder muster can read "
                                 f"({error.strerror}), so none of its events are taken. Look at that path")
-            return
+            return False
         try:
             names, seen = [], 0
             with os.scandir(folder) as entries:
@@ -273,7 +273,7 @@ def drain(directory):
                 blocked(card, kind, f"a {kind} role that is shut in has written more than {MAX_LISTED} files into "
                                     f"{directory / 'cache' / 'events'}, more than its turns could make, so none of its "
                                     f"events are taken. Look at that folder, then empty it")
-                return
+                return False
             for name in sorted(names)[:MAX_EVENTS]:
                 try:
                     fed = take(card, folder, name)
@@ -282,13 +282,15 @@ def drain(directory):
                     continue
                 if fed == ("session-end", "quit") and not run.get("pipeline"):
                     pi.forget(directory)  # its one session is over: its credential goes (pipeline.close_tabs does a session's)
+            return len(names) <= MAX_EVENTS
         finally:
             os.close(folder)
 
 
 def take(card, folder, name):
     """One event file, claimed by unlinking it (a second drain finds it gone), fed to adhoc.handle with its payload
-    rebuilt from WALLED: hook_event_name, a UserPromptSubmit's prompt, a session end's reason as quit or clear.
+    rebuilt from WALLED: hook_event_name, a UserPromptSubmit's prompt, a session end's reason as quit or clear,
+    and the native session ID with the event file's time when the ID is valid.
     A UserPromptSubmit ends the requests asked before the time in its name (bridge.settle), not one asked since.
     It never ends the question the pipeline holds (run.json's pipeline_state request), because the file is the role's word, so on
     pi and omp a person who types into the pane does not end a pipeline stop question; they tap a button.
@@ -341,12 +343,15 @@ def take(card, folder, name):
         clean["prompt"] = payload["prompt"]
     if event == "session-end":
         clean["reason"] = "quit" if payload.get("reason") == "quit" else "clear"
+    session_id = payload.get("session_id")
+    if launcher.valid_session(session_id) and track.session_name(payload) == session_id:
+        clean.update(session_id=session_id, at=int(name[:15]) / 1000)
     if clean["hook_event_name"] == "UserPromptSubmit":
         try:  # the name starts with the milliseconds it was written at (pi_events.ts)
             held = None
             with contextlib.suppress(FileNotFoundError):  # an ad-hoc run has no pipeline state
                 held = pipeline.load(card).get("request")
-            bridge.settle(card, clean, before=int(name[:15]) / 1000, keep=held)
+            bridge.settle(card, clean, before=int(name[:15]) / 1000, keep=held, unbound=True)
         except Exception as error:  # noqa: BLE001 - the prompt is still fed
             log(f"{card}: event {name!r} settle: {error}")
     adhoc.handle(card, event, io.StringIO(json.dumps(clean)))

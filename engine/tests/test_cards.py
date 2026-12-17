@@ -94,18 +94,23 @@ def test_settled_cards(cards):
     pane = cards.world
     cards.settled("pr-sent-back", tap(cards.build("send-back", FEEDBACK), "send-back"))
     pane.delivers = False
-    cards.settled("pr-not-confirmed", tap(cards.build("send-back", FEEDBACK), "send-back"))
+    unclear = tap(cards.build("send-back", FEEDBACK), "send-back")
+    [uncertain] = [req for req in decisions.for_run_card(unclear["run_card"], "feedback") if req["source"] == unclear["id"]]
+    assert uncertain["status"] == "failed" and uncertain["delivery"]["phase"] == "uncertain"
+    assert "could not be confirmed" in unclear["outcome"] and "retry" not in unclear["outcome"]
+    assert uncertain["delivery"]["action"] == decisions.INSPECT_DELIVERY
     pane.delivers, pane.agent = True, {"agent_status": "working"}
-    cards.settled("pr-not-sent-busy", tap(cards.build("send-back", FEEDBACK), "send-back"))
+    busy = tap(cards.build("send-back", FEEDBACK), "send-back")
+    assert busy["status"] == "executing" and "outcome" not in busy
+    [waiting] = [req for req in decisions.for_run_card(busy["run_card"], "feedback") if req["source"] == busy["id"]]
+    assert waiting["status"] == "answered"
+    assert waiting["delivery"]["reason"] == "Answer waiting for delivery"
     pane.agent = {"agent_status": "idle"}
     cards.settled("pr-left-open", tap(cards.build("nothing", summary=MERGE), "nothing"))
     cards.settled("pr-merged", tap(cards.build("merge", summary=MERGE), "merge"))  # last: the PR is merged after it
     compare(cards.shown)
     for name, text in cards.shown.items():  # delivery is not work done
         assert "is coding" not in text and "is revising" not in text, name
-    assert "could not be confirmed" in cards.shown["pr-not-confirmed"]
-    assert "did not send" not in cards.shown["pr-not-confirmed"]
-    assert "Muster did not send it" in cards.shown["pr-not-sent-busy"]
 
 
 def test_release_requests(cards, monkeypatch):

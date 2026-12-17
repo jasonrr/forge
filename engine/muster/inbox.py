@@ -50,6 +50,29 @@ def requests():
     return out
 
 
+def deliveries(card):
+    """Unresolved answers, then the latest terminal answer in each revision scope."""
+    def order(req):
+        return req.get("created_at", 0), req["id"]
+
+    pending, latest = [], {}
+    for req in sorted(decisions.for_run_card(card), key=order):
+        delivery = req.get("delivery") or {}
+        phase = delivery.get("phase")
+        if phase in ("waiting", "sending", "uncertain"):
+            pending.append(req)
+        elif phase in ("failed", "delivered"):
+            rev = delivery.get("revision") or {}
+            scope = ("proposal", rev["key"]) if rev.get("kind") == "proposal" and rev.get("key") else (
+                ("feedback", rev["pr"]) if rev.get("kind") == "feedback" and rev.get("pr") else ("request", req["id"])
+            )
+            latest[scope] = req
+    return [{"id": req["id"], "phase": req["delivery"]["phase"],
+             "reason": core.display(req["delivery"].get("reason") or ""),
+             "action": core.display(req["delivery"].get("action") or "")}
+            for req in pending + sorted(latest.values(), key=order)]
+
+
 def masked(q):
     """A question as a person is shown it: its text and each option through core.display (secrets hidden), as the chat
     channels showed them, the labels as decisions.shown. The request keeps the raw text; decisions.shape maps a shown
@@ -247,13 +270,34 @@ def sweep():
             try:
                 if req["status"] == "executing":  # the snapshot may predate an `answer` command that has since finished
                     req = decisions.load(rid)
-                if kind in ("build", "feedback") and req["status"] == "answered":
+                if req.get("hook_binding") and req["status"] in ("answered", "executing"):
+                    from . import stopping
+
+                    with stopping.locked(req["run_card"]):
+                        current = decisions.load(rid)
+                        if current["status"] == "executing":
+                            decisions.end_delivery(current, "uncertain", "Output from the original hook could not be confirmed.")
+                        elif current["status"] == "answered" and stopping.cancelled(req["run_card"]):
+                            decisions.end_delivery(current, "failed", "Stop requested before delivery.")
+                elif decisions.design_bound(req) and req["status"] in ("answered", "executing"):
+                    decisions.end_delivery(req, "failed", decisions.LEGACY_DESIGN)
+                elif kind in ("build", "feedback") and req["status"] == "answered":
                     decisions.execute(rid, f"cli:{os.getpid()}")
-                elif kind in ("build", "feedback") and req["status"] == "executing" and not running(req.get("executing_boot", "")):
+                elif kind in ("build", "feedback") and req["status"] == "executing" and (
+                    kind == "feedback" or not running(req.get("executing_boot", "")) or kind == "build" and any(
+                        fb.get("source") == rid and fb["status"] in decisions.TERMINAL
+                        for fb in decisions.for_run_card(req["run_card"], "feedback")
+                    )
+                ):
                     # ponytail: a cli:<pid> whose pid was reused after a reboot stays executing; add a start-time check if seen
                     decisions.recover(req)
             except Exception as caught:  # noqa: BLE001 - one poisoned request must not stop the others
                 core.log("decisions", f"sweep {rid}: {caught!r}")
+        for req in decisions.read_all(True):
+            try:
+                decisions.reconcile(req)
+            except Exception as caught:  # noqa: BLE001 - unreadable evidence can be read again next time
+                core.log("decisions", f"reconcile {req['id']}: {caught!r}")
         for req in decisions.open_requests():
             try:
                 # ponytail: one gh call per open build per flush; throttle it if rate limits bite
@@ -317,7 +361,7 @@ def answer(args):
         if stop and any(decisions.shape(req, n, value)[0] == stop["label"] for n, value in zip(keep, got)):
             print(f"Not now: {stop['why']}")  # the same words the request shows; nothing ran and it stays open
             return 1
-        if req["status"] == "open" and (why := stale(req)):
+        if kind != "feedback" and req["status"] == "open" and (why := stale(req)):
             print(why)
             return 1
         named = any(decisions.shape(req, n, value)[1] is not None for n, value in zip(keep, got))  # a label is that choice, as in Home
@@ -328,7 +372,7 @@ def answer(args):
             # A Full access run has no pane of the engine's and takes no send-back: a note on an open request that names
             # no choice is a Reply, typed into the agent's terminal (track.reply), and the Merge request stays as it is.
             return track.reply(argparse.Namespace(card=req["run_card"], text=args.text))
-    if req["status"] == "open" and (why := stale(req)):
+    if kind != "feedback" and req["status"] == "open" and (why := stale(req)):
         print(why)
         return 1
     with stopping.locked(card):

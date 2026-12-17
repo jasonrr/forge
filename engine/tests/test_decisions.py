@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import config, core, decisions, events, launcher, progress, runs, states
+from muster import config, core, decisions, events, inbox, launcher, progress, runs, states, stopping, track
 
 
 def test_create_and_load():
@@ -142,6 +142,7 @@ class World:
         self.agent = {"agent_status": "idle"}  # None: no agent
         self.merge_error = self.gh_missing = self.prompt_error = None
         self.merges_on_call = True  # the merge call really merges
+        self.session = "provider-session"
         self.delivers = True  # the pane's UserPromptSubmit hook fires
         self.merges_anyway = False
         self.merge_lag = 0  # readbacks that still show OPEN after the merge call
@@ -178,7 +179,7 @@ class World:
         if argv[:3] == ["herdr", "agent", "prompt"]:
             self.prompts.append(argv[4])
             if self.delivers:
-                launcher.prompt_seen(self.evidence, {"prompt": pasted(argv[4])})
+                launcher.prompt_seen(self.evidence, {"prompt": pasted(argv[4]), "session_id": self.session})
             if self.prompt_error:
                 raise core.CommandError(self.prompt_error)
             return json.dumps({"result": {}})
@@ -202,6 +203,13 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(decisions, "skipped_pipeline", lambda run_card: None, raising=False)
     monkeypatch.setattr(decisions, "READBACK_WAIT", 0, raising=False)
     monkeypatch.setattr(decisions, "SEEN_WAIT", 0, raising=False)
+    w.launch = {"pane": "p_1", "identity": {"pane": "p_1", "started": "original"}, "kind": "claude",
+                "sha256": sha("brief"), "prompt": {"at": time.time()}}
+    launcher.prompt_seen(w.evidence, {"prompt": "brief", "session_id": w.session})
+    original_load = runs.load
+    monkeypatch.setattr(runs, "load", lambda card: {"launch": w.launch} if card == "t_1" and
+                        not (runs.run_dir(card) / "run.json").is_file() else original_load(card))
+    monkeypatch.setattr(stopping, "same_session", lambda rec, identity: rec.get("identity") == identity)
     w.run_dict = run
     return w
 
@@ -643,8 +651,8 @@ def test_any_exception_in_a_worker_fails_the_request(world, monkeypatch):
     def boom(run_card):
         raise RuntimeError("kaboom")
 
-    monkeypatch.setattr(decisions, "run_of", boom)
     rid = build(world, {"action": "merge"})
+    monkeypatch.setattr(decisions, "run_of", boom)
     decisions.execute(rid)
     status, outcome = state(rid)
     assert status == "failed" and "kaboom" in outcome
@@ -668,30 +676,19 @@ def test_send_back_sends_the_cards_feedback_at_once(world):
     assert fb["run"] == world.run_dict and fb["pr"] == URL and fb["head"] == HEAD
 
 
-@pytest.mark.parametrize("agent, delivers, says", [
-    ({"agent_status": "idle"}, False, "Delivery could not be confirmed"),
-    ({"agent_status": "working"}, True, "Not sent: the agent was busy, so Muster did not send it"),
-    ({"agent_status": "unknown"}, True,
-     "Not sent: Muster cannot tell if the agent is ready, so Muster did not send it")])
-def test_a_send_back_that_does_not_land_says_what_is_known_and_offers_a_retry(world, agent, delivers, says):
-    world.agent, world.delivers = agent, delivers
+def test_a_busy_send_back_keeps_the_answer_until_the_original_session_is_ready(world):
+    world.agent = {"agent_status": "working"}
     rid = build(world, {"action": "send-back"})
     decisions.execute(rid)
-    status, outcome = state(rid)
-    assert status == "done" and outcome.startswith("⚠️ Needs attention\n" + says)
-    assert "a retry is available below" in outcome
-    (retry,) = [r for r in decisions.for_run_card("t_1", "feedback") if r["status"] == "open"]
-    assert retry["feedback"] == "Fix the null case." and retry["retry_of"] == feedback_of(rid)["id"]
-
-
-def test_a_late_receipt_retires_the_retry_of_a_one_tap_send_back(world):
-    world.delivers = False
-    rid = build(world, {"action": "send-back"})
-    decisions.execute(rid)
-    (retry,) = [r for r in decisions.for_run_card("t_1", "feedback") if r["status"] == "open"]
-    launcher.prompt_seen(world.evidence, {"prompt": pasted(world.prompts[0])})  # the hook reports it after all
-    assert decisions.reconcile(retry) is True
-    assert state(retry["id"]) == ("done", decisions.DELIVERED)
+    fb = feedback_of(rid)
+    assert fb["status"] == "answered" and fb["delivery"]["phase"] == "waiting"
+    assert not world.prompts
+    world.agent = {"agent_status": "idle"}
+    inbox.sweep()
+    inbox.sweep()
+    assert state(fb["id"]) == ("done", decisions.DELIVERED)
+    assert state(rid) == ("done", decisions.DELIVERED)
+    assert len(world.prompts) == 1
 
 
 def test_a_card_from_before_the_feedback_was_shown_still_asks_to_confirm_it(world):
@@ -811,7 +808,10 @@ def test_send_delivers_and_confirms_by_the_prompt_hook(world):
     assert state(rid) == ("done", decisions.DELIVERED)
     assert world.prompts == [wire_of(rid)]
     req = decisions.load(rid)
-    assert req["intent"] == {"action": "send-back", "head": HEAD, "prompt_sha": sha(wire_of(rid))}
+    assert req["delivery"]["revision"] == {"kind": "feedback", "pr": URL, "head": HEAD,
+                                           "text_sha": sha(req["feedback"])}
+    assert req["delivery"]["prompt_sha"] == sha(wire_of(rid))
+    assert req["delivery"]["phase"] == "delivered" and req["delivery"]["target"]["session"] == world.session
     assert req["executing_boot"] == "b1"
     assert launcher.seen(world.evidence, sha(wire_of(rid)))
 
@@ -856,8 +856,18 @@ def test_a_busy_agent_gets_nothing(world, status):
     world.agent = {"agent_status": status}
     rid = feedback(world, {"action": "send"})
     decisions.execute(rid)
-    assert state(rid)[0] == "failed" and "busy, so Muster did not send it" in state(rid)[1] and world.prompts == []
-    assert len(decisions.for_run_card("t_1", "feedback")) == 2  # a retry request
+    waiting = decisions.load(rid)
+    assert waiting["status"] == "answered" and waiting["delivery"]["phase"] == "waiting"
+    assert waiting["answer"] == {"action": "send"} and world.prompts == []
+    assert len(decisions.for_run_card("t_1", "feedback")) == 1
+    world.agent = {"agent_status": "idle"}
+    threads = [threading.Thread(target=inbox.sweep) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert decisions.load(rid)["delivery"]["phase"] == "delivered"
+    assert world.prompts == [wire_of(rid)]
 
 
 @pytest.mark.parametrize("status", ["unknown", "orca-thinking", "hc-paused", None])
@@ -866,45 +876,39 @@ def test_an_agent_in_a_state_muster_does_not_know_gets_nothing(world, status):
     world.agent = {"agent_status": status}
     rid = feedback(world, {"action": "send"})
     decisions.execute(rid)
-    assert state(rid)[0] == "failed" and world.prompts == []
-    assert "Muster cannot tell if the agent is ready" in state(rid)[1] and "busy" not in state(rid)[1]
-    assert len(decisions.for_run_card("t_1", "feedback")) == 2  # a retry request
+    assert decisions.load(rid)["delivery"]["phase"] == "waiting" and world.prompts == []
 
 
 def test_a_gone_agent_fails(world):
     world.agent = None
     rid = feedback(world, {"action": "send"})
     decisions.execute(rid)
-    assert state(rid)[0] == "failed" and "session is gone, so Muster did not send it" in state(rid)[1]
+    assert decisions.load(rid)["delivery"]["phase"] == "failed"
     assert world.prompts == []
 
 
-def test_an_agent_the_multiplexer_cannot_show_fails_with_a_retry(world):
+def test_an_unreadable_multiplexer_leaves_the_answer_waiting(world):
     world.agent = "down"
     rid = feedback(world, {"action": "send"})
     decisions.execute(rid)
-    assert state(rid)[0] == "failed" and "multiplexer cannot show the agent's session right now" in state(rid)[1]
-    assert world.prompts == []
-    assert len(decisions.for_run_card("t_1", "feedback")) == 2  # a retry request
+    assert decisions.load(rid)["delivery"]["phase"] == "waiting" and world.prompts == []
 
 
 def test_a_run_without_evidence_is_never_sent_to(world):
     world.run_dict["evidence_dir"] = None
     rid = feedback(world, {"action": "send"})
     decisions.execute(rid)
-    assert state(rid) == ("failed", "this run predates delivery evidence; send it in the pane") and world.prompts == []
+    assert decisions.load(rid)["delivery"]["phase"] == "failed" and world.prompts == []
 
 
-def test_a_prompt_that_never_shows_up_is_failed_with_a_retry(world):
+def test_a_prompt_that_never_shows_up_is_uncertain(world):
     world.delivers = False
     rid = feedback(world, {"text": "extra"})
     decisions.execute(rid)
-    status, outcome = state(rid)
-    assert status == "failed" and "Delivery could not be confirmed" in outcome and "not send" not in outcome
-    retry = [r for r in decisions.for_run_card("t_1", "feedback") if r["id"] != rid]
-    assert len(retry) == 1 and retry[0]["status"] == "open" and retry[0]["retry_of"] == rid
-    assert retry[0]["feedback"] == "Fix the null case.\n\nAdditional instructions from the human:\nextra"
-    assert retry[0]["cycle"] == 2 and f"\n\n{retry[0]['feedback']}\n\n" in retry[0]["questions"][0]["text"]
+    req = decisions.load(rid)
+    assert req["status"] == "failed" and req["delivery"]["phase"] == "uncertain"
+    assert req["resolved"] == "Fix the null case.\n\nAdditional instructions from the human:\nextra"
+    assert len(decisions.for_run_card("t_1", "feedback")) == 1
 
 
 def test_a_herdr_error_that_did_deliver_is_still_sent(world):
@@ -914,62 +918,78 @@ def test_a_herdr_error_that_did_deliver_is_still_sent(world):
     assert state(rid) == ("done", decisions.DELIVERED)
 
 
-def test_a_retry_never_double_sends_when_the_first_send_was_in_fact_seen(world):
+@pytest.mark.parametrize("replace", [False, True, "parallel", "reset"])
+def test_full_access_feedback_uses_the_request_session_even_without_run_pane(world, monkeypatch, replace):
+    world.run_dict.update(kind="full-access", pane=None)
+    session = {"session": world.session, "address": {"pane": "p_1", "multiplexer": "herdr"},
+               "agent": "claude", "pid": 123, "started": "original"}
+    newer = {**session, "session": "unrelated", "pid": 456, "at": time.time()}
+    world.agent.update(agent="claude", name="original", cwd=world.run_dict["worktree"], agent_status="working")
+    identity = {"pane": "p_1", "multiplexer": "herdr", "pid": 123, "started": "original"}
+    monkeypatch.setattr(track, "delivery_sessions", lambda card: [session, newer])
+    monkeypatch.setattr(track, "alive", lambda pid, started: True)
+    parallel = {**newer, "address": {**newer["address"], "pane": "p_2"}, "started": "parallel"}
+    other_identity = {**identity, "pane": "p_2", "pid": 456, "started": "parallel"}
+    monkeypatch.setattr(stopping, "session_identity", lambda rec: identity if rec["pane"] == "p_1" else other_identity)
+    monkeypatch.setattr(stopping, "same_session", lambda rec, saved: saved in (identity, other_identity))
+    rid = feedback(world, {"action": "send"})
+    decisions.execute(rid)
+    req = decisions.load(rid)
+    assert req["delivery"]["phase"] == "waiting" and req["delivery"]["target"]["session"] == world.session
+    if replace == "parallel":
+        monkeypatch.setattr(track, "delivery_sessions", lambda card: [session, parallel])
+    elif replace == "reset":
+        launcher.session_ended(world.evidence, {"session_id": world.session})
+    elif replace:
+        monkeypatch.setattr(track, "delivery_sessions", lambda card: [{**session, "session": "replacement"}])
+    world.agent["agent_status"] = "idle"
+    inbox.sweep()
+    req = decisions.load(rid)
+    invalid = replace in (True, "reset")
+    assert req["delivery"]["phase"] == ("failed" if invalid else "delivered")
+    assert world.prompts == ([] if invalid else [wire_of(rid)])
+
+
+def test_only_late_evidence_from_the_original_session_and_attempt_counts(world):
     world.delivers = False
-    first = feedback(world, {"action": "send"})
-    decisions.execute(first)
-    (retry,) = [r["id"] for r in decisions.for_run_card("t_1", "feedback") if r["id"] != first]
-    launcher.prompt_seen(world.evidence, {"prompt": pasted(world.prompts[0])})  # the hook fired late
-    decisions.transition(retry, ("open",), "answered", answer={"action": "send"})
-    decisions.execute(retry)
-    assert state(retry) == ("done", decisions.DELIVERED) and len(world.prompts) == 1
+    rid = feedback(world, {"action": "send"})
+    launcher.prompt_seen(world.evidence, {"prompt": pasted(wire_of(rid)), "session_id": world.session})
+    decisions.execute(rid)
+    launcher.prompt_seen(world.evidence, {"prompt": pasted(wire_of(rid)), "session_id": "replacement"})
+    inbox.sweep()
+    assert decisions.load(rid)["delivery"]["phase"] == "uncertain"
+    launcher.prompt_seen(world.evidence, {"prompt": pasted(wire_of(rid)), "session_id": world.session})
+    inbox.sweep()
+    assert state(rid) == ("done", decisions.DELIVERED) and world.prompts == [wire_of(rid)]
+    assert not decisions.transition(rid, ("open",), "answered", answer={"action": "send"})[1]
 
 
-def test_a_second_confirmation_while_the_agent_works_on_the_first_is_sent_without_a_resend(world):
-    world.delivers = False
-    first = feedback(world, {"action": "send"})
-    decisions.execute(first)
-    (retry,) = [r["id"] for r in decisions.for_run_card("t_1", "feedback") if r["id"] != first]
-    launcher.prompt_seen(world.evidence, {"prompt": pasted(world.prompts[0])})  # the hook fired late
-    world.agent = {"agent_status": "working"}  # on the first send's instructions
-    decisions.transition(retry, ("open",), "answered", answer={"action": "send"})
-    decisions.execute(retry)
-    assert state(retry) == ("done", decisions.DELIVERED) and len(world.prompts) == 1
-    assert len(decisions.for_run_card("t_1", "feedback")) == 2  # no further retry was offered
+@pytest.mark.parametrize("change", ["replaced", "head", "superseded", "stop", "stopped", "missing"])
+def test_a_waiting_answer_cannot_reach_a_different_session_or_revision(world, monkeypatch, change):
+    world.agent = {"agent_status": "working"}
+    if change == "missing":
+        world.launch["identity"] = None
+    rid = feedback(world, {"action": "send"})
+    decisions.execute(rid)
+    if change != "missing":
+        assert decisions.load(rid)["delivery"]["phase"] == "waiting"
+    if change == "replaced":
+        world.launch["identity"] = {"pane": "p_1", "started": "replacement"}
+    if change == "head":
+        world.pr["headRefOid"] = "b" * 40
+    if change == "superseded":
+        decisions.create("feedback", "t_1", run=world.run_dict, pr=URL, head=HEAD, feedback="New feedback")
+    if change == "stop":
+        decisions.create("stop", "t_1", stopping.rid_of("t_1"), status="answered", shutdown={"phase": "requested"})
+    if change == "stopped":
+        monkeypatch.setattr(states, "name_of", lambda card: "stopped")
+        decisions.transition(rid, ("answered",), "stale", outcome="The run is stopping.")
+    world.agent = {"agent_status": "idle"}
+    inbox.sweep()
+    req = decisions.load(rid)
+    assert req["status"] == "failed" and req["delivery"]["phase"] == "failed"
+    assert req["delivery"]["action"] and req["answer"] == {"action": "send"} and not world.prompts
 
-
-def test_a_retry_still_open_when_the_late_evidence_arrives_is_retired_as_sent(world):
-    world.delivers = False
-    first = feedback(world, {"action": "send"})
-    decisions.execute(first)
-    (retry,) = [r for r in decisions.for_run_card("t_1", "feedback") if r["id"] != first]
-    assert retry["prompt_sha"] == sha(wire_of(first)) and not decisions.reconcile(retry)
-    launcher.prompt_seen(world.evidence, {"prompt": pasted(world.prompts[0])})  # the hook fired late
-    assert decisions.reconcile(decisions.load(retry["id"])) and state(retry["id"]) == ("done", decisions.DELIVERED)
-    assert not decisions.reconcile(decisions.load(retry["id"]))
-    assert decisions.transition(retry["id"], ("open",), "answered", answer={"action": "send"})[1] is False
-    decisions.execute(retry["id"])  # a stale tap: nothing is sent
-    assert len(world.prompts) == 1 and len(decisions.for_run_card("t_1", "feedback")) == 2
-
-
-def test_reconcile_ignores_a_request_without_evidence_or_a_sha(world):
-    plain = decisions.create("feedback", "t_1", run={**RUN, "evidence_dir": None}, prompt_sha="0" * 64)
-    assert not decisions.reconcile(plain) and not decisions.reconcile({**plain, "run": None})
-    assert not decisions.reconcile(decisions.create("feedback", "t_1", run=world.run_dict))
-
-
-def test_a_retry_not_seen_is_sent_again_with_the_same_text(world):
-    world.delivers = False
-    first = feedback(world, {"action": "send"})
-    decisions.execute(first)
-    (retry,) = [r["id"] for r in decisions.for_run_card("t_1", "feedback") if r["id"] != first]
-    world.delivers = True
-    decisions.transition(retry, ("open",), "answered", answer={"action": "send"})
-    decisions.execute(retry)
-    assert state(retry)[0] == "done" and world.prompts[0] == world.prompts[1]
-
-
-# -- recovery -------------------------------------------------------------------------------------
 
 def executing(world, action, boot="old", **fields):
     rid = build(world, {"action": action}, **fields)
@@ -1188,10 +1208,11 @@ def test_recover_a_merge_when_gh_cannot_answer_is_failed_without_a_fresh_request
 def executing_send(world, seen):
     rid = feedback(world, {"action": "send"})
     text = wire_of(rid)
-    decisions.transition(rid, ("answered",), "executing", executing_boot="old", resolved="Fix the null case.",
-                         intent={"action": "send-back", "head": HEAD, "prompt_sha": sha(text)})
+    delivery = decisions.load(rid)["delivery"]
+    decisions.transition(rid, ("answered",), "executing", executing_boot="old",
+                         delivery={**delivery, "phase": "sending", "attempt_at": time.time()})
     if seen:
-        launcher.prompt_seen(world.evidence, {"prompt": pasted(text)})
+        launcher.prompt_seen(world.evidence, {"prompt": pasted(text), "session_id": world.session})
     return decisions.load(rid)
 
 
@@ -1201,12 +1222,11 @@ def test_recover_a_send_that_was_seen_is_done(world):
     assert state(req["id"]) == ("done", decisions.DELIVERED) and world.prompts == []
 
 
-def test_recover_a_send_not_seen_is_failed_with_a_retry_and_sends_nothing(world):
+def test_recover_a_send_not_seen_is_uncertain_and_sends_nothing(world):
     req = executing_send(world, False)
     decisions.recover(req)
-    assert state(req["id"])[0] == "failed" and world.prompts == []
-    (retry,) = [r for r in decisions.for_run_card("t_1", "feedback") if r["id"] != req["id"]]
-    assert retry["status"] == "open" and retry["feedback"] == "Fix the null case."
+    assert decisions.load(req["id"])["delivery"]["phase"] == "uncertain"
+    assert not world.prompts and len(decisions.for_run_card("t_1", "feedback")) == 1
 
 
 def test_recover_an_executing_send_back_build_creates_its_feedback_once(world):
@@ -1489,10 +1509,9 @@ def test_a_long_review_without_a_summary_is_refused_so_no_card_carries_it_whole(
 
 @pytest.fixture
 def archived(world, monkeypatch):
-    """The run's card is a run archived with no stored state: gone, and neither merge nor send may be reached."""
+    """The run is archived with no stored state."""
     monkeypatch.setattr(decisions.states, "standing", lambda card: "gone")
-    for name in ("_merge", "_send"):
-        monkeypatch.setattr(decisions, name, lambda *a, **k: pytest.fail("reached " + name))
+    monkeypatch.setattr(decisions, "_merge", lambda *a, **k: pytest.fail("attempted merge"))
 
 
 def test_a_merge_tap_on_an_archived_run_with_no_stored_state_is_refused(world, archived):
@@ -1505,7 +1524,7 @@ def test_a_send_tap_on_an_archived_run_is_refused_and_a_cancel_is_not(world, arc
     sent = decisions.create("feedback", "t_1", run=world.run_dict, head=HEAD, pr=URL, text="x")
     decisions.transition(sent["id"], ("open",), "answered", answer={"action": "send"})
     decisions.execute(sent["id"])
-    assert state(sent["id"])[0] == "failed" and "archived" in state(sent["id"])[1]
+    assert state(sent["id"])[0] == "failed" and "archived" in state(sent["id"])[1] and not world.prompts
     cancelled = decisions.create("feedback", "t_1", run=world.run_dict, head=HEAD, pr=URL, text="x")
     decisions.transition(cancelled["id"], ("open",), "answered", answer={"action": "cancel"})
     decisions.execute(cancelled["id"])
@@ -1594,3 +1613,11 @@ def test_advised_swaps_the_lead_made_from_advised_by(world):
     other = decisions.update(req["id"], advised_by="Bob")  # the text names Ella: no pattern finds her
     assert decisions.advised(other)["questions"] == other["questions"]
     assert decisions.advised(other)["recommended"] is None
+
+
+def test_legacy_design_answer_is_recorded_as_an_actionable_failure():
+    req = decisions.create("design", "t_legacy")
+    saved, result = decisions.answer_part(req["id"], 0, ["Approve v2", [0]], 1, lambda parts: parts[0][0])
+    assert result == "completed"
+    assert saved["status"] == "failed" and saved["answer"] == "Approve v2"
+    assert "fresh request" in saved["delivery"]["action"]

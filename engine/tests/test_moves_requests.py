@@ -4,6 +4,7 @@ left half done."""
 
 import muster.core as core
 import muster.decisions as decisions
+import muster.inbox as inbox
 import muster.launcher as launcher
 import muster.release as release
 import muster.runs as runs
@@ -62,8 +63,6 @@ def test_a_send_back_stores_revising(ship, tmp_path):
 
 
 def test_an_outside_push_stores_finished(recommended_run):
-    import muster.inbox as inbox
-
     [req] = [r for r in decisions.for_run_card(recommended_run["card"], "build") if r["status"] == "open"]
     recommended_run["gh"].prs[PR]["headRefOid"] = "h2"
     inbox.stale(req)
@@ -157,24 +156,20 @@ def test_a_recover_with_the_pull_request_closed_ends_finished(merge_cut):
     assert same(merge_cut["card"]) == "finished"
 
 
-def test_a_send_back_retried_after_a_failed_delivery_stores_revising(ship, tmp_path, monkeypatch):
-    """finished > revising, through states.move (a row of MOVES)."""
+def test_a_busy_send_back_waits_without_a_second_question(ship, tmp_path):
     finished_run(ship)
     recommend(ship, tmp_path, "send-back", feedback="Rename x.")
-    real, refused = decisions.type_prompt, []
-
-    def type_prompt(rid, run, text):
-        if not refused:
-            refused.append(rid)
-            return "Not sent: the agent was busy, so Muster did not send it"
-        return real(rid, run, text)
-    monkeypatch.setattr(decisions, "type_prompt", type_prompt)
-    tap(ship, "send-back")
-    assert same(ship["card"]) == "finished"
-    [retry] = [r for r in decisions.for_run_card(ship["card"], "feedback") if r["status"] == "open"]
-    decisions.transition(retry["id"], ("open",), "answered", answer={"action": "send"})
-    decisions.execute(retry["id"])
-    assert decisions.load(retry["id"])["status"] == "done"
+    agent = ship["world"].agents[runs.load(ship["card"])["pane"]]
+    agent["agent_status"] = "working"
+    req = tap(ship, "send-back")
+    [waiting] = decisions.for_run_card(ship["card"], "feedback")
+    assert waiting["status"] == "answered" and waiting["delivery"]["phase"] == "waiting"
+    assert same(ship["card"]) == "recommended"
+    agent["agent_status"] = "idle"
+    inbox.sweep()
+    [delivered] = decisions.for_run_card(ship["card"], "feedback")
+    assert delivered["id"] == waiting["id"] and delivered["delivery"]["phase"] == "delivered"
+    assert decisions.load(req["id"])["status"] == "done"
     assert same(ship["card"]) == "revising"
 
 

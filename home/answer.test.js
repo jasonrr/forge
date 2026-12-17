@@ -399,3 +399,23 @@ test("a request's question text is markdown with its lines kept, and its own HTM
   assert.ok(h.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
   assert.ok(!h.includes("<script>"));
 });
+
+test("Home displays delivery evidence independently from a new question", async () => {
+  const { app, f, req, run } = setup();
+  run.deliveries = [
+    { id: "old", phase: "waiting", reason: "Answer waiting for delivery", action: "" },
+    { id: "unconfirmed", phase: "uncertain", reason: "<unsafe>", action: "Inspect the original session before sending anything again." },
+    { id: "failed", phase: "failed", reason: "The proposal changed.", action: "Open the original session and obtain a fresh request for the current revision." },
+    { id: "delivered", phase: "delivered", reason: "Sent through the hook; agent acceptance unconfirmed.", action: "" },
+  ];
+  const html = (await app(rq())).body;
+  assert.match(html, /Answer waiting for delivery/);
+  assert.match(html, /&lt;unsafe&gt;/);
+  assert.match(html, /Inspect the original session before sending anything again/);
+  assert.match(html, /obtain a fresh request for the current revision/);
+  assert.match(html, /agent acceptance unconfirmed/);
+  assert.doesNotMatch(html, /<unsafe>|name="id" value="old"/);
+  assert.match(html, new RegExp('name="id" value="' + req.id + '"'));
+  setReq(f, { ...req, id: "unrelated" });
+  assert.match((await app(rq())).body, /name="id" value="unrelated"/);
+});

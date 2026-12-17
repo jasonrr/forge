@@ -47,10 +47,23 @@ def ours(card, rec, file, now):
     from . import release  # lazy, as in entry
 
     a, launch, pr = track.answer(rec, now), rec["launch"], track.pr_of(card)
-    last = track.newest(rec, track.sessions(card))
+    sessions = track.sessions(card)
+    last = track.newest(rec, sessions)
     change = track.change_of(rec, pr)
     rel = release.public(card) if change else None
     approving = track.approve_of(rec, now)
+    deliveries = inbox.deliveries(card)
+    if deliveries and a["state"] == "asking":
+        asking = next((s for s in sessions if not s.get("gone") and s.get("state") == "asking"), {})
+        if asking.get("session") and (asking.get("ask") or {}).get("held"):
+            session = track.session_name({"session_id": asking["session"]})
+            native = next((r for r in decisions.for_run_card(card)
+                           if r.get("hook_binding") and r.get("session") == session
+                           and r["created_at"] >= asking.get("at", 0)), None)
+            if native and native.get("answer") and (outcome := native.get("delivery")):
+                reason = core.display(outcome.get("reason") or "")
+                actor = "engine" if outcome["phase"] in ("waiting", "sending") else "nobody"
+                a = {**a, "text": reason, "why": reason, "actor": actor}
     return {"card": card, "repo": rec["repo"], "clone": launch.get("clone"), "branch": launch.get("branch"),
             "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"), "pane": None,
             "multiplexer": None, "agent": last.get("agent"), "locked_in": False, "role": None, "state": a["state"],
@@ -60,7 +73,7 @@ def ours(card, rec, file, now):
             "release": rel, "run_state": a["state"],
             "problem": None, "actor": a["actor"], "why": a["why"], "kind": "full-access",
             "approve": {"text": approving["ask"]["text"], "id": approving["ask"]["sha"]} if approving else None,
-            "reply": track.reply_to(rec, now) is not None}
+            "reply": track.reply_to(rec, now) is not None, **({"deliveries": deliveries} if deliveries else {})}
 
 
 def entry(card, rec, file, now, waits, requests):
@@ -122,6 +135,7 @@ def entry(card, rec, file, now, waits, requests):
         text = why
         pr = req.get("merged_pr") or req.get("pr_url") or pr
         stop_fields = {"stop": stop, **({"stop_pr": req["pr_state"]} if req.get("pr_state") else {})}
+    deliveries = inbox.deliveries(card)
     return {"card": card, "repo": rec["repo"], "clone": launch.get("clone"), "branch": launch.get("branch"),
             "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"), "pane": rec.get("pane"),
             "multiplexer": launch.get("multiplexer") or "herdr", "agent": core.kind_of(launch),
@@ -129,7 +143,8 @@ def entry(card, rec, file, now, waits, requests):
             "role": None if rec.get("pipeline") else rec.get("role"), "state": key.split(":", 1)[0], "text": text,
             "step": step, "tasks": tasks, "pr": pr, "title": rec.get("title") or "",
             "updated_at": updated, "release": release.public(card), **stop_fields, "run_state": run_state, "problem": problem,
-            "actor": actor, "why": why, "kind": "sandboxed", "approve": None, "reply": False}
+            "actor": actor, "why": why, "kind": "sandboxed", "approve": None, "reply": False,
+            **({"deliveries": deliveries} if deliveries else {})}
 
 
 def fill_checks(now):
