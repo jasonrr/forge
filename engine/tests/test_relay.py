@@ -625,6 +625,49 @@ def test_full_adapter_queue_ends_agent_without_blocking_cancel(tmp_path, monkeyp
     assert 'stopped reading' in run.gone_why
 
 
+@pytest.mark.parametrize('operation', ['send', 'answer', 'cancel'])
+def test_full_adapter_queue_refuses_dropped_actions(tmp_path, monkeypatch, operation):
+    run = relay.Relay('full', 'fake', str(tmp_path), [], None, ())
+    run.state, run.session, run.turn = ('idle' if operation == 'send' else 'blocked'), 's', operation != 'send'
+    run.open['request'] = {'rpc': 1, 'options': [('allow_once', 'yes')], 'tool': None}
+    monkeypatch.setattr(run, 'kill', lambda: None)
+    monkeypatch.setattr(run, 'save', lambda: None)
+    monkeypatch.setattr(run, 'branch_refusal', lambda: None)
+    for _ in range(run.out.maxsize):
+        run.out.put_nowait('queued')
+    request = {'op': operation, 'text': 'hello', 'request': 'request', 'allow': True}
+    assert not run.handle(request)['ok']
+    assert not any(e['kind'] == 'said' or (e['kind'] == 'request-ended' and e['how'] in ('allowed', 'denied'))
+                   for e in run.events)
+    assert not run.pending
+
+
+def test_full_adapter_queue_does_not_claim_queued_message_was_sent(tmp_path, monkeypatch):
+    run = relay.Relay('full', 'fake', str(tmp_path), [], None, ())
+    run.state, run.session = 'idle', 's'
+    run.queue.append(('q', 'hello'))
+    monkeypatch.setattr(run, 'kill', lambda: None)
+    monkeypatch.setattr(run, 'branch_refusal', lambda: None)
+    for _ in range(run.out.maxsize):
+        run.out.put_nowait('queued')
+    run.next_queued()
+    assert not any(e['kind'] == 'sent' for e in run.events)
+    assert run.queue == [('q', 'hello')] and not run.pending and not run.turn
+
+
+def test_cancel_reports_partial_enqueue_failure(tmp_path, monkeypatch):
+    run = relay.Relay('full', 'fake', str(tmp_path), [], None, ())
+    run.state, run.session, run.turn = 'blocked', 's', True
+    run.open = {str(i): {'rpc': i, 'options': [], 'tool': None} for i in range(2)}
+    monkeypatch.setattr(run, 'kill', lambda: None)
+    monkeypatch.setattr(run, 'branch_refusal', lambda: None)
+    for _ in range(run.out.maxsize - 1):
+        run.out.put_nowait('queued')
+    assert not run.handle({'op': 'cancel'})['ok']
+    assert list(run.open) == ['1']
+    assert [(e['request'], e['how']) for e in run.events] == [('0', 'denied')]
+
+
 def test_adapter_strips_orca_hook_identity(tmp_path, monkeypatch):
     from unittest.mock import Mock
 

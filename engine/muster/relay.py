@@ -406,12 +406,16 @@ class Relay:
     # the adapter
     def send_rpc(self, message):
         # callers hold the lock: a write could block on a full pipe, so the writer thread writes
+        if self.gone_why:
+            return False
         try:
             self.out.put_nowait(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+            return True
         except queue.Full:
             if not self.gone_why:
                 self.gone_why = "the agent stopped reading relay messages"
                 threading.Thread(target=self.kill, daemon=True).start()
+            return False
 
     def write_loop(self):
         while (line := self.out.get()) is not None:
@@ -424,11 +428,15 @@ class Relay:
     def call(self, method, params, callback):
         id = next(self.ids)
         self.pending[id] = callback
-        self.send_rpc({"id": id, "method": method, "params": params})
+        if not self.send_rpc({"id": id, "method": method, "params": params}):
+            self.pending.pop(id, None)
+            return False
+        return True
 
     def call_wait(self, method, params, deadline):
         answer = queue.Queue()
-        self.call(method, params, answer.put)
+        if not self.call(method, params, answer.put):
+            return None
         try:
             return answer.get(timeout=max(0.0, deadline - time.monotonic()))
         except queue.Empty:
@@ -502,8 +510,10 @@ class Relay:
             self.refresh()
 
     def start_turn(self, text):  # lock held
+        if not self.call("session/prompt", {"sessionId": self.session, "prompt": [{"type": "text", "text": text}]}, self.turn_ended):
+            return False
         self.turn = True
-        self.call("session/prompt", {"sessionId": self.session, "prompt": [{"type": "text", "text": text}]}, self.turn_ended)
+        return True
 
     def turn_ended(self, message):
         if message is None:
@@ -521,9 +531,10 @@ class Relay:
 
     def next_queued(self):  # lock held
         if self.queue and self.session and not self.turn and self.state != "gone" and not self.branch_refusal():
-            q, text = self.queue.pop(0)
-            self.emit("sent", q=q)
-            self.start_turn(text)
+            q, text = self.queue[0]
+            if self.start_turn(text):
+                self.queue.pop(0)
+                self.emit("sent", q=q)
 
     def kill(self):
         for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, None)):
@@ -606,6 +617,8 @@ class Relay:
                 return no("the relay is starting")
             if self.state == "gone":
                 return no("the agent has ended")
+            if self.gone_why and op in ("send", "cancel", "answer"):
+                return no(self.gone_why)
             if op == "route":
                 return self.route(request)
             if op == "track":
@@ -634,11 +647,13 @@ class Relay:
             if op == "cancel":
                 if not self.turn:
                     return no("no turn is running")
-                for entry in self.open.values():  # ACP: a cancelled turn answers each open request as cancelled
-                    self.send_rpc({"id": entry["rpc"], "result": {"outcome": {"outcome": "cancelled"}}})
-                self.end_requests("denied")
+                for token, entry in list(self.open.items()):  # ACP: a cancelled turn answers each open request as cancelled
+                    if not self.send_rpc({"id": entry["rpc"], "result": {"outcome": {"outcome": "cancelled"}}}):
+                        return no(self.gone_why)
+                    self.end_requests("denied", lambda r: r is entry)
                 self.refresh()
-                self.send_rpc({"method": "session/cancel", "params": {"sessionId": self.session}})
+                if not self.send_rpc({"method": "session/cancel", "params": {"sessionId": self.session}}):
+                    return no(self.gone_why)
                 return {"ok": True}
             if op == "unqueue":
                 for i, (q, _) in enumerate(self.queue):
@@ -660,12 +675,17 @@ class Relay:
             self.gone_why = "its folder is gone"
             threading.Thread(target=self.kill, daemon=True).start()
             return no("its folder is gone")
+        if self.queue:
+            self.next_queued()
+            if self.gone_why:
+                return no(self.gone_why)
+        free = self.state == "idle" and not self.queue and not self.turn
+        if free and not self.start_turn(text):
+            return no(self.gone_why)
         self.messages += 1
         token = f"{self.epoch}-{self.messages}"
-        free = self.state == "idle" and not self.queue
         self.emit("said", q=token, text=text, queued=not free)
         if free:
-            self.start_turn(text)
             self.refresh()
             return {"ok": True, "state": "working"}
         self.queue.append((token, text))
@@ -703,7 +723,8 @@ class Relay:
             if allow and option is None:
                 return no("the allow-once answer has no id, so it cannot be sent")
         outcome = {"outcome": "selected", "optionId": option} if option is not None else {"outcome": "cancelled"}
-        self.send_rpc({"id": entry["rpc"], "result": {"outcome": outcome}})
+        if not self.send_rpc({"id": entry["rpc"], "result": {"outcome": outcome}}):
+            return no(self.gone_why)
         del self.open[token]
         self.emit("request-ended", request=token, how="denied" if kind == "reject_once" else "allowed")
         self.refresh()
