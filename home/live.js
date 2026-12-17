@@ -19,6 +19,8 @@ if (tag && typeof EventSource !== "undefined") {
     if (!response.ok || new URL(response.url).pathname !== location.pathname) return reload(force); // a redirect: the track is gone
     const fresh = new DOMParser().parseFromString(await response.text(), "text/html");
     if (!fresh.querySelector("meta[name=forge-count][content=unknown]")) document.title = fresh.title; // the count is known also while a field holds the swap back; an unknown count keeps the last title
+    const warning = document.querySelector("[data-code-warning]"), nextWarning = fresh.querySelector("[data-code-warning]");
+    if (warning && nextWarning) { warning.innerHTML = nextWarning.innerHTML; warning.hidden = nextWarning.hidden; }
     if (!force && busy()) { newdata.hidden = false; return; } // typing began during the fetch: hold, as on changed
     const pairs = (new URLSearchParams(location.search).get("tab") === "chat" ? ["aside.rail", "nav.tabs"] : ["main"]).map((s) => [document.querySelector(s), fresh.querySelector(s)]);
     if (pairs.some(([a, b]) => !a || !b)) return reload(force);
