@@ -140,6 +140,50 @@ def test_the_extension_sends_each_harness_event_to_the_hook_in_claudes_shape(age
     ]
 
 
+@pytest.mark.skipif(node_strips_types() is None, reason="node is missing or too old to strip types")
+def test_pi_child_status_uses_the_sandbox_event_transport(tmp_path):
+    driver = tmp_path / "child.mjs"
+    driver.write_text("""
+import { EventEmitter } from "node:events";
+const { default: extension } = await import(process.argv[2]);
+const handlers = {};
+const bus = new EventEmitter();
+const events = {
+  on(name, handler) { bus.on(name, handler); return () => bus.off(name, handler); },
+  emit(name, value) { bus.emit(name, value); },
+};
+const ctx = { sessionManager: { getSessionId: () => "parent" } };
+const rpc = "subagents:rpc:v1:";
+let totalActive = 1;
+events.on(rpc + "request", ({ version, method, requestId }) => {
+  events.emit(rpc + "reply:" + requestId, { version, requestId, method, success: true,
+    data: { fleet: { version: 1, totalActive, entries: [], omitted: totalActive },
+      asyncSnapshot: { kind: "pi-subagents.async-status-snapshot", version: 1, runs: [] } } });
+});
+extension({ events, on: (name, fn) => { handlers[name] = fn; } });
+await handlers.session_start({ reason: "new" }, ctx);
+events.emit(rpc + "ready", { session: { sessionId: "parent" } });
+events.emit("subagent:async-started", { id: "child", sessionId: "parent", task: "private" });
+await handlers.agent_settled({}, ctx);
+await new Promise((resolve) => setImmediate(resolve));
+totalActive = 0;
+events.emit("subagent:async-complete", { runId: "child", sessionId: "parent", state: "failed", success: false });
+await new Promise((resolve) => setImmediate(resolve));
+await handlers.session_shutdown({ reason: "reload" }, ctx);
+""")
+    records = tmp_path / "events"
+    subprocess.run([node_strips_types(), "--experimental-strip-types", str(driver), str(pi.EXTENSION)],
+                   env={**os.environ, "MUSTER_AGENT": "pi", "MUSTER_EVENTS": str(records)},
+                   check=True, timeout=10, capture_output=True)
+    activity, stop = sorted(records.iterdir())
+    assert activity.name.endswith("-prompt")
+    evidence = json.loads(activity.read_text())
+    assert evidence.pop("at") > 0
+    assert evidence == {"hook_event_name": "SubagentActivity", "session_id": "parent"}
+    assert stop.name.endswith("-stop")
+    assert json.loads(stop.read_text()) == {"hook_event_name": "Stop", "session_id": "parent"}
+
+
 CONTRACT = {"tools": ["Bash", "Read"], "hidden": ["/Users/me", "/data"],
             "reads": ["/Users/me/wt", "/Users/me/clone/.git", "/data/runs/t_1/cache"],
             "writes": ["/Users/me/wt", "/data/runs/t_1/cache"], "locked": ["/Users/me/wt/.git"],
