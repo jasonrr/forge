@@ -1,6 +1,6 @@
 // Web Home's HTML: the loader core's lanes as one server-made page that fits a phone. Scripts: home/home.js on every page (toasts) and home/chat.js on the Chat tab: every button is still a form.
 import { readFileSync } from "node:fs";
-import { toastOf, rowCard, HOME_GROUPS, trackState, tabStep, EMPTY, WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, backlogCells, BACKLOG_FILTERS, labelCounts, pausedBranch, planTasks, ownsTree, deliveryLines, unavailable } from "./model.js";
+import { pickValue, toastOf, rowCard, HOME_GROUPS, trackState, tabStep, EMPTY, WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, backlogCells, BACKLOG_FILTERS, labelCounts, pausedBranch, planTasks, ownsTree, deliveryLines, unavailable } from "./model.js";
 import { markdown, markdownLines } from "./markdown.js";
 import { cssVars } from "./design.js";
 import { chatTab, CHAT_CSS } from "./chat-page.js";
@@ -68,8 +68,8 @@ input[type=text],input[type=search]{flex:1}textarea{display:block;width:100%;hei
 .seg{display:flex;border:1px solid var(--input);border-radius:6px;background:var(--bg);overflow:hidden}.seg label{flex:1;position:relative;text-align:center;padding:6px 10px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent}.seg input{position:absolute;opacity:0;pointer-events:none}.seg label:has(:checked){background:var(--raised);color:var(--fg);font-weight:600;border-bottom-color:var(--link)}.seg label:has(:focus-visible){outline:1px solid var(--link);outline-offset:-2px}
 .seg-hint{display:none;margin:0;font-size:12px;color:var(--muted)}
 .sect.two{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px}.sect.two>div{display:flex;flex-direction:column;gap:6px;min-width:0}
-.mk,.mnone,.mdraft{display:none}.mnone,.mdraft{margin:0;font-size:12px;color:var(--muted)}
-form.start:has(input[name=way][value=sandboxed]:checked) .mdraft{display:block}
+.mk,.mnone,.mdraft,.msand{display:none}.mnone,.mdraft,.msand{margin:0;font-size:12px;color:var(--muted)}
+form.start:has(input[name=way][value=sandboxed]:checked) :is(.mdraft,.msand){display:block}
 form.start:has(input[name=way][value=sandboxed]:checked):has(.mdraft) .mcol .seg{opacity:.45;pointer-events:none}
 .sect{display:flex;flex-direction:column;gap:6px;flex:none;padding:10px 16px;border-top:1px solid var(--border)}.sect h2{margin:0;font-size:13px;font-weight:500}.sect.line{flex-direction:row;padding:12px 16px}.hint{font-size:12px;color:var(--muted)}
 .back{position:fixed;inset:0;width:100%;height:100%;border:0;pointer-events:none}.shade{position:fixed;inset:0;background:#0008}
@@ -116,7 +116,7 @@ button.you,.btn.you,.wcard.t-you .rec{background:var(--you);color:#161618}button
 .rstate{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px}.rstate h2{margin:2px 0 0;font-size:15px}.rstate>p,.rstate>.rq{display:none}.rstate .acts{margin:0;grid-column:2;grid-row:1/3}.rstate .acts>:not(:first-child){display:none}
 .tabs{overflow-x:auto;scroll-snap-type:x proximity}.tabs a{scroll-snap-align:start}}
 @supports (container-type:scroll-state){@container track (max-width:820px){.twork{container-type:scroll-state;overflow:auto}.tpane{overflow:visible}.tabs{position:sticky;top:0;z-index:1;background:var(--bg);transition:translate .2s}@container scroll-state(scrolled:bottom){.tabs{translate:0 -100%}}}}
-@media(max-width:520px){.sect.two{grid-template-columns:1fr}.dlg{inset:0;transform:none;width:auto;height:auto;border:0;border-radius:0;overflow-y:auto}.dlg .fill{flex:none}.dlg .list{max-height:45dvh}.list .opt .meta{display:none}.dense>.meta{display:none}.track .dense>.meta{display:block}.row.dense{padding:6px 8px}.t{white-space:normal}.bar{padding:10px 12px}.opt{flex-wrap:wrap}.opt .hint{flex-basis:100%;padding-left:21px}.pop.grid{position:fixed;left:12px;right:12px;top:auto;bottom:12px;width:auto;max-width:none}}
+@media(max-width:520px){.sect.two{grid-template-columns:1fr}.dlg{inset:0;transform:none;width:auto;height:auto;border:0;border-radius:0;overflow-y:auto}.dlg .fill{flex:none}.dlg .list{max-height:45dvh}.list .opt .meta{display:none}.dense>.meta{display:none}.track .dense>.meta{display:block}.row.dense{padding:6px 8px}.t{white-space:normal}.bar{padding:10px 12px}.opt{flex-wrap:wrap}.opt .hint{flex-basis:100%;padding-left:21px}.pop.grid,.pop.grid.down.r{position:fixed;left:12px;right:12px;top:auto;bottom:12px;width:auto;max-width:none}}
 @media(min-width:521px){.rail .pop.grid{position:fixed;left:auto;right:12px;top:auto;bottom:12px;max-width:calc(100vw - 24px)}}@media(pointer:coarse){body{font-size:15px}button,.btn{height:36px;padding:0 12px;font-size:14px}.icon{width:36px;padding:0}.row.dense{min-height:44px}.meta,.sub,.ref,.cap,code{font-size:12px}.sec,.note,.said,.foot,.opt .hint{font-size:13px}input[type=text],input[type=password],textarea{height:36px;font-size:16px}textarea{height:auto}.pop .opt{padding:9px 10px;font-size:14px}.chip{padding:6px 10px;font-size:13px}.pop.grid button{height:36px;font-size:14px}}`;
 
 // The tag that loads a page again after a minute (no script). A page where the person types or ticks must not have it: the new page is empty.
@@ -248,9 +248,9 @@ const segs = (list, name, on) => `<div class="seg">${list.map(([k, label]) => `<
 // Each button starts the step at once with that kind and model; the step's own button starts the default kind. No radios: a form sent by the step
 // button has no pick. No <select> either: each browser draws its own arrow on one.
 // ponytail: the menu opens downward (.pop.down.r); a row at the foot of the page can need a scroll to see it.
-export const pickMenu = (rows) => `<details class="menu pick"><summary class="btn icon" title="Run with another agent or model" aria-label="Run with another agent or model">${icon("chevron-down")}</summary><div class="pop down r grid">${rows.map((a) => `<b>${esc(a.name)}</b><span>${[{ name: "", label: "Default" }, ...a.models].map((m) => `<button name="pick" value="${esc(a.key + ":" + m.name)}">${esc(m.label)}</button>`).join("")}${a.models.length ? "" : `<i>no ${esc(a.key)}-models line</i>`}</span>`).join("")}</div></details>`;
+export const pickMenu = (rows) => `<details class="menu pick"><summary class="btn icon" title="Run with another agent or model" aria-label="Run with another agent or model">${icon("chevron-down")}</summary><div class="pop down r grid">${rows.map((a) => `<b>${esc(a.name)}</b><span>${[{ name: "", label: "Default" }, ...a.models].map((m) => `<button name="pick" value="${esc(a.key + ":" + (m.name && pickValue(m)))}">${esc(m.label)}</button>`).join("")}${a.models.length ? "" : `<i>${esc(a.why)}</i>`}</span>`).join("")}</div></details>`;
 export function startPage(view) {
-  const { repo, draft, issues, q = "", picked, kinds, def, offer, way, mode, said, repos = [], typed = {}, models = {}, build = null } = view; // typed: what a start that failed sent
+  const { repo, draft, issues, q = "", picked, kinds, def, offer, way, mode, said, repos = [], typed = {}, models = {}, none = {}, build = null } = view; // typed: what a start that failed sent
   if (!repo) return dialog("Start work", "Start work", "pick a repo", "/", `<div class="list fill"><p class="note">Start work in…</p>${repos.map((r) => `<a class="opt" href="${esc("/start?repo=" + encodeURIComponent(r.root))}"><b>${esc(r.root.split("/").pop())}</b><span class="meta">${esc(r.root)}</span></a>`).join("")}</div>${saidToast(said)}`);
   const name = repo.root.split("/").pop(), hid = (k, v) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`, back = "/?repo=" + encodeURIComponent(repo.root);
   let what, search = "";
@@ -269,13 +269,13 @@ export function startPage(view) {
   const ways = segs(WAYS.filter(([k]) => k !== "sandboxed" || offer), "way", way), modes = segs(MODES, "mode", mode);
   const K = (a) => esc(a.key), offers = (a) => models[a.key] ?? [];
   const mcol = kinds.map((a) => {
-    const list = offers(a), pick = typed["model." + a.key];
-    if (!list.length) return `<p class="mnone" data-k="${K(a)}">${esc(a.name)} has no ${K(a)}-models line in .claude/dev-loop.md. It starts with its own model.</p>`;
-    const on = list.some((m) => m.name === pick) ? pick : list.some((m) => m.name === build) ? build : list[0].name;
-    return `<div class="mk" data-k="${K(a)}">${segs(list.map((m) => [m.name, m.label, ""]), "model." + a.key, on)}</div>`;
+    const list = offers(a), pick = (typed["model." + a.key] ?? "").split(":")[0]; // a start that failed keeps the name; its value is made again from what the name starts now
+    if (!list.length) return `<p class="mnone" data-k="${K(a)}">${esc(none[a.key] ?? "")} It starts with its own model.</p>`;
+    const on = list.find((m) => m.name === pick) ?? list.find((m) => m.name === build) ?? list[0];
+    return `<div class="mk" data-k="${K(a)}">${segs(list.map((m) => [pickValue(m), m.label, ""]), "model." + a.key, pickValue(on))}</div>`;
   }).join("");
   const mrules = kinds.map((a) => `form.start:has(input[name=agent][value="${K(a)}"]:checked):has(input[name=custom][value="1"]:checked) .mk[data-k="${K(a)}"]{display:block}form.start:has(input[name=agent][value="${K(a)}"]:checked) .mnone[data-k="${K(a)}"]{display:block}${offers(a).length ? "" : `form.start:has(input[name=agent][value="${K(a)}"]:checked) .mcol>.seg{opacity:.45;pointer-events:none}`}`).join("");
-  const pickers = `<div class="sect two"><div><h2>Run with</h2>${segs(kinds.map((a) => [a.key, a.name, ""]), "agent", def.key)}</div><div class="mcol"><h2>Model</h2>${segs([["", "Default", ""], ["1", "Custom", ""]], "custom", typed.custom === "1" ? "1" : "")}${mcol}${draft ? `<p class="mdraft">A Sandboxed run from a draft uses the engine's model.</p>` : ""}</div></div><style>${mrules}</style>`;
+  const pickers = `<div class="sect two"><div><h2>Run with</h2>${segs(kinds.map((a) => [a.key, a.name, ""]), "agent", def.key)}</div><div class="mcol"><h2>Model</h2>${segs([["", "Default", ""], ["1", "Custom", ""]], "custom", typed.custom === "1" ? "1" : "")}${mcol}${draft ? `<p class="mdraft">A Sandboxed run from a draft uses the engine's model.</p>` : `<p class="msand">This model is for the agent that opens. The Sandboxed run it starts uses the engine's model.</p>`}</div></div><style>${mrules}</style>`;
   return dialog(`Start work · ${name}`, "Start work", name, back, `${search}<form method="post" action="/start" class="start">${hid("repo", repo.root)}${what}<div class="sect"><h2>${esc(WHERE)}</h2>${ways}</div><div class="sect"><h2>${esc(MODE_Q)}</h2>${modes}</div>${pickers}<div class="sect line"><span class="grow said${said?.bad ? " bad" : ""}" style="padding:0">${esc(said?.text ?? "")}</span>${link(back, "Cancel", "btn secondary")}<button class="primary">Start</button></div></form>`);
 }
 

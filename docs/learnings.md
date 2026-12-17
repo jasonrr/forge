@@ -1308,3 +1308,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## forge-update-check-previews-a-mod-lin (PR #727, 2026-12-17)
 
 - A `--check` preview that reads the checkout's files to say what the update will do → it describes the old revision, and is wrong each time the update itself adds or removes that file. Ask the target revision's tree (`git ls-tree <sha> -- <path>`), and say "the update decides" when that object is not local.
+
+## home-model-pick-follow-ups (2026-12-17)
+
+- A page that shows a mapped value (a model's label) while its form sends only the name → the server maps the name again later, from another read or another repository's text, and starts a model the person did not tap. Send what was shown beside the name, refuse a mismatch, and map once from the text that was checked.

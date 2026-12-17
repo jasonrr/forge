@@ -154,6 +154,10 @@ def call(request, timeout=10):
     return ask(path, request, timeout)
 
 
+OLD_SERVER = ("muster serve runs older code than this command, so nothing was started. Stop it with: pkill -f 'muster serve' "
+              "(relays keep running). Then try again: the next command starts a new one.")
+
+
 def no(why):
     return {"ok": False, "why": why}
 
@@ -676,6 +680,10 @@ def verb(args):
         print(answer.get("why"))
         return 1
     if command == "start":
+        if args.model and answer.get("model") != args.model:  # a server from before --model started the agent with its own model
+            call({"op": "end", "id": answer["id"]}, timeout=30)
+            print(OLD_SERVER)
+            return 1
         print(answer["id"])
     return 0
 

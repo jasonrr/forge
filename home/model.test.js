@@ -1315,7 +1315,7 @@ test("engine answer: a draft of the same slug is still drawn beside a covered ru
   assert.equal(g.flatMap((x) => x.items).filter((i) => i.draft).length, 1);
 });
 
-import { modelFor, withModel, modelsOf, buildModel } from "./model.js";
+import { modelFor, withModel, modelsOf, noModels, pickValue, pickedModel, buildModel } from "./model.js";
 test("modelFor: Claude takes the name, codex, pi and omp their line, anything else nothing", () => {
   const text = "mode: yolo\ncodex-models: haiku=gpt-6-luna opus=gpt-6.2-sol\nomp-models: sonnet=openai/x\npi-models: haiku=\n";
   assert.equal(modelFor("claude", "haiku", null), "haiku");
@@ -1327,10 +1327,25 @@ test("modelFor: Claude takes the name, codex, pi and omp their line, anything el
   assert.equal(modelFor("claude-alt", "haiku", text), null);
 });
 test("modelsOf, buildModel: Claude its four names, the others their line without provider, in MODEL_NAMES order", () => {
-  assert.deepEqual(modelsOf("claude", null), ["haiku", "sonnet", "opus", "fable"].map((name) => ({ name, label: name })));
-  assert.deepEqual(modelsOf("omp", "omp-models: opus=openai-codex/gpt-6.2-sol haiku=openai-codex/gpt-6-luna\n"), [{ name: "haiku", label: "gpt-6-luna" }, { name: "opus", label: "gpt-6.2-sol" }]);
-  assert.deepEqual(modelsOf("pi", "omp-models: haiku=x\n"), []);
-  assert.deepEqual(modelsOf("claude-alt", "omp-models: haiku=x\n"), []);
+  const kind = (key, run = [key]) => ({ key, name: key, run });
+  assert.deepEqual(modelsOf(kind("claude"), null), ["haiku", "sonnet", "opus", "fable"].map((name) => ({ name, label: name, model: name })));
+  assert.deepEqual(modelsOf(kind("omp"), "omp-models: opus=openai-codex/gpt-6.2-sol haiku=openai-codex/gpt-6-luna\n"), [{ name: "haiku", label: "gpt-6-luna", model: "openai-codex/gpt-6-luna" }, { name: "opus", label: "gpt-6.2-sol", model: "openai-codex/gpt-6.2-sol" }]);
+  assert.deepEqual(modelsOf(kind("pi"), "omp-models: haiku=x\n"), []);
+  assert.deepEqual(modelsOf(kind("claude-alt"), "omp-models: haiku=x\n"), []);
+  // #735: a command that withModel would pass on as it is offers no model, and the page says why
+  const own = kind("claude", ["ollama", "launch", "claude"]);
+  assert.deepEqual(modelsOf(own, null), []); assert.equal(withModel(own.run, "opus"), own.run);
+  assert.equal(noModels(own, ""), "claude takes no model from Home: its command starts with ollama.");
+  assert.equal(noModels(kind("pi"), ""), "pi has no pi-models line in .claude/dev-loop.md.");
+  assert.equal(noModels(kind("pi"), null), "The dev-loop file could not be read."); // #736: not "no line"
+});
+test("pickedModel: a name starts the model the page showed, or nothing (#737)", () => {
+  const codex = { key: "codex", name: "Codex", run: ["codex"] }, was = "codex-models: opus=x/gpt-6.2-sol\n", [m] = modelsOf(codex, was);
+  assert.equal(pickValue(m), "opus:x/gpt-6.2-sol");
+  assert.deepEqual(pickedModel(codex, pickValue(m), was), { name: "opus" });
+  assert.match(pickedModel(codex, pickValue(m), "codex-models: opus=x/other\n").refused, /opus is now x\/other for Codex, not the model the page showed\. Nothing started/);
+  assert.match(pickedModel(codex, pickValue(m), "").refused, /Codex has no model opus now/);
+  assert.match(pickedModel(codex, "opus", was).refused, /not the model the page showed/); // a value with no model is never taken on trust
   assert.equal(buildModel("build-model: opus\n"), "opus");
   assert.equal(buildModel("build-model: gpt-9\n"), null);
   assert.equal(buildModel(null), null);

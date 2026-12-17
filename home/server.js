@@ -10,7 +10,7 @@ import { relayMux } from "./relay.js";
 import { chatState, pieces } from "./chat-page.js";
 import { esc, link, post, pickMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
 import { archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, REFUSED, modelsOf, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT, unavailable } from "./model.js";
+  MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT, unavailable } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -114,21 +114,32 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const loopText = async (root) => {
     const c = loops.get(root);
     if (c && Date.now() - c.at < 60000) return c.text;
-    const text = root ? await core.devLoopText(root, null, script).catch(() => null) : null; // root: only ever hereOf(...)?.root, one of the server's own repositories
+    const text = root ? await core.devLoopText(root, null, script).catch(() => null) : null; // root: the shown repository's or a row's own, always from the server's own data
+    if (text === null) return c?.text ?? null; // a failed read is not kept: the last good text stays, and the next draw reads again
     loops.set(root, { at: Date.now(), text });
     return text;
   };
-  const pick = (text) => pickMenu(kindsNow().map((a) => ({ key: a.key, name: a.name, models: modelsOf(a.key, text) })));
+  // The dev-loop text of each repository that has a row, by root: a row's menu shows its own repository's models, which is what a tap on it starts.
+  const loopTexts = async (here) => {
+    const roots = [...new Set([here?.root, ...core.homeLanes(here).lanes.flatMap((l) => l.rows.map((r) => r.item?.root))].filter(Boolean))];
+    return new Map(await Promise.all(roots.map(async (r) => [r, await loopText(r)])));
+  };
+  const rootOf = (row, here) => row?.item?.root ?? here?.root ?? null;
+  const pick = (text) => pickMenu(kindsNow().map((a) => { const models = modelsOf(a, text); return { key: a.key, name: a.name, models, why: models.length ? "" : noModels(a, text) }; }));
   // The agent kind and model name of the ▾ button that sent the form; { agent: null, model: null } for the step's own button (the loader core then picks).
-  // refused: the form named a kind that is not installed or a model name that kind does not offer.
-  const pickedOf = async (form, here) => {
-    if (!form.has("pick")) return { agent: null, model: null };
-    const [key, name = ""] = form.get("pick").split(":"), agent = kindsNow().find((a) => a.key === key) ?? null;
-    if (!agent || (name && !modelsOf(agent.key, await loopText(here?.root ?? null)).some((m) => m.name === name))) return { refused: "That agent or model is not offered. Try again." };
-    return { agent, model: name || null };
+  // refused: the form named a kind that is not installed, or a model that kind no longer offers under that name (model.js pickedModel). root: the row's repository.
+  // loop: the text the pick was checked against; the start maps the name with it and reads no second time.
+  const pickedOf = async (form, root) => {
+    if (!form.has("pick")) return { agent: null, model: null, loop: null };
+    const v = form.get("pick"), i = v.indexOf(":"), agent = kindsNow().find((a) => a.key === (i < 0 ? v : v.slice(0, i))) ?? null, rest = i < 0 ? "" : v.slice(i + 1);
+    if (!agent) return { refused: "That agent is not offered. Try again." };
+    if (!rest) return { agent, model: null, loop: null };
+    const loop = await loopText(root), m = pickedModel(agent, rest, loop);
+    return m.refused ? { refused: m.refused } : { agent, model: m.name, loop };
   };
   // extra: the Track page's place, so that a tap there comes back there.
-  const actions = (here, extra = {}, text = null) => (lane, row) => {
+  const actions = (here, extra = {}, texts = null) => (lane, row) => {
+    const text = texts?.get(rootOf(row, here)) ?? null;
     const a = actOf(lane, row, { here, up: A.up(), started, agents: A.agents(null) });
     const o = rowAction(lane, row, here), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
     const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, { ...a.fields, ...extra }, a.label, o.step?.kind === "remove" ? "nokey" : "", null, a.post === "/next" ? pick(text) : "");
@@ -145,11 +156,11 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     : A.relays().filter((r) => r.cwd === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
   // The Track page of a found row. edit: true draws the form with the file as read; { text, base } draws it with those; live: false for a page whose address no GET serves.
   const trackView = async (here, found, tab, { quiet, framed, edit = null, live = true }) => {
-    const text = await loopText(here?.root ?? null);
-    const { lane, row } = found, it = { ...row.item }, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
+    const { lane, row } = found, texts = await loopTexts(here), text = texts.get(rootOf(row, here)) ?? null;
+    const it = { ...row.item }, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
     const relay = relayOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab], branch: it.branch } : null; // a CRLF file gets no form: a browser sends back \n
-    const stepForm = actions(here, extra, text)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary", null, pick(text));
+    const stepForm = actions(here, extra, texts)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary", null, pick(text));
     const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live });
     if (!quiet) said = null;
     return { status: 200, body };
@@ -167,11 +178,11 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   };
   // Home as a page, from a place that has opened already: it never calls open, so it starts no gh command.
   const homeView = async (here, query, { quiet, framed, issues = true }) => { // issues: false for a stream's draw, which must start no gh command
-    const text = await loopText(here?.root ?? null);
+    const texts = await loopTexts(here);
     // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
     const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
     if (issues) core.homeIssues(call, () => here);
-    const body = homePage({ ...core.homeLanes(here), actions: actions(here, {}, text), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost, links }); // a line that waits says more: what the tap that ended the track did
+    const body = homePage({ ...core.homeLanes(here), actions: actions(here, {}, texts), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost, links }); // a line that waits says more: what the tap that ended the track did
     if (!quiet) said = null;
     return { status: 200, body };
   };
@@ -336,11 +347,11 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     }
     if (method === "POST" && path === "/pause") return act(async () => {
       await A.look();
-      const here = hereOf(form), p = await pickedOf(form, here); if (p.refused) return gone(p.refused);
-      const rowNow = () => trackOf(here, form.get("track"))?.row ?? null, was = rowNow();
+      const here = hereOf(form), rowNow = () => trackOf(here, form.get("track"))?.row ?? null, was = rowNow();
+      const p = await pickedOf(form, rootOf(was, here)); if (p.refused) return gone(p.refused);
       if (was && started(tapKey(was), "pause")) return gone("That was started already."); // the tap memory is web Home's own
       let row = null; // the loader core reads the engine first, then asks for the track: a run can own the worktree since the last read
-      const r = await core.pause(() => { row = A.up() ? rowNow() : null; return row?.item ?? null; }, { branch: form.get("branch") ?? "", agent: p.agent, model: p.model, script, on: null, call });
+      const r = await core.pause(() => { row = A.up() ? rowNow() : null; return row?.item ?? null; }, { branch: form.get("branch") ?? "", agent: p.agent, model: p.model, loop: p.loop, script, on: null, call });
       if (r.refused) return gone(r.refused);
       if (r.done.bad) said = { text: r.done.text, bad: true };
       else { tapped(tapKey(row), "pause", r.done.opened); said = startedText(r.done.folder); } // the key of the row's next step: for a minute, Pause and the step stop each other
@@ -453,13 +464,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "POST" && path === "/next") return act(async () => {
       await A.look();
       const here = hereOf(form), key = form.get("key"), label = form.get("step") ?? "";
-      const p = await pickedOf(form, here); if (p.refused) return gone(p.refused);
+      const p = await pickedOf(form, rootOf(core.homeLanes(here).lanes.flatMap((l) => l.rows).find((x) => x.key === key), here)); if (p.refused) return gone(p.refused);
       let at = null; // the row with that key, when web Home still draws a post for it: the multiplexer answers, and no tap is remembered for it
       const find = () => {
         for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { at = actOf(lane, row, { here, up: A.up(), started, agents: A.agents(null) })?.post === "/next" ? { lane, row } : null; return at; } }
         return null;
       };
-      const r = await core.step(find, { label, branch: form.get("branch") ?? "", agent: p.agent, model: p.model, on: null, call, script });
+      const r = await core.step(find, { label, branch: form.get("branch") ?? "", agent: p.agent, model: p.model, loop: p.loop, on: null, call, script });
       if (r.refused) return gone(r.refused);
       if (r.done.bad) { said = { text: r.done.text, bad: true }; return home; }
       tapped(tapKey(at.row), label, r.done.opened);
@@ -496,8 +507,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const mine = all?.find((i) => i.number === Number(sent.issue)); // an issue picked after a search can be past the first 50
         if (mine && issues && !issues.includes(mine)) issues.unshift(mine);
       }
-      const text = dl?.text ?? null, models = Object.fromEntries(kinds.map((a) => [a.key, modelsOf(a.key, text)]));
-      const body = startPage({ repo, draft, issues, q, picked: Number(sent.issue) || null, kinds, def, offer, typed: sent, models, build: buildModel(text),
+      const text = dl?.text ?? null, models = Object.fromEntries(kinds.map((a) => [a.key, modelsOf(a, text)])), none = Object.fromEntries(kinds.map((a) => [a.key, noModels(a, text)]));
+      const body = startPage({ repo, draft, issues, q, picked: Number(sent.issue) || null, kinds, def, offer, typed: sent, models, none, build: buildModel(text),
         way: offer ? wayOf(one(WAYS, sent.way), dl?.buildWith ?? null) : "full-access", mode: modeFor(one(MODES, sent.mode), dl?.fileMode ?? null), said });
       said = null;
       return { status: 200, body };
@@ -520,8 +531,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const dl = await core.devLoop(repo.root, null, script);
         const mode = MODES.some(([k]) => k === form.get("mode")) ? form.get("mode") : modeFor(null, dl?.fileMode ?? null);
         const sandboxed = form.get("way") === "sandboxed";
-        const model = form.get("custom") === "1" ? form.get("model." + agent.key) || null : null;
-        if (model && !modelsOf(agent.key, dl?.text ?? null).some((m) => m.name === model)) return back(agent.name + " has no model " + model + ".");
+        const sent = form.get("custom") === "1" ? form.get("model." + agent.key) || null : null, loop = dl?.text ?? null;
+        const pm = sent ? pickedModel(agent, sent, loop) : { name: null }; // the name must still start the model the page showed
+        if (pm.refused) return back(pm.refused);
+        const model = pm.name;
         if (sandboxed && !canStartRun({ muster: !!core.musterOf(null)?.starts, kind: kindFor(agent.key) })) return back(REFUSED);
         const done = async (text, opened) => {
           said = { text, bad: false };
@@ -534,7 +547,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           if (!draft) return gone("That draft is gone.");
           const no = await core.checkDraft({ root: repo.root, on: null, draft, call });
           if (no) return back(no);
-          if (!sandboxed) { const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null, model, script }); return done(startedText(repo.root).text, opened); }
+          if (!sandboxed) { const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null, model, script, loop }); return done(startedText(repo.root).text, opened); }
           const r = await core.draftRun({ root: repo.root, on: null, draft, agent, mode, say() {}, call });
           if (r.ok === false) return back(r.message);
           return done(r.message ?? `The run started on the branch ${r.branch}. It works by itself now, and messages you when it has a question.`);
@@ -550,7 +563,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const p = await core.prepareStart({ root: repo.root, on: null, base: core.snap(repo.root, null)?.base ?? "origin/main", repoName: repo.root.split("/").pop(), issue, title,
           brief: issue ? "" : (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say() {}, call });
         if (!p.ok) return back(p.message);
-        const opened = await core.openAgent(p.path, p.task, { agent, on: null, model, script });
+        const opened = await core.openAgent(p.path, p.task, { agent, on: null, model, script, loop });
         return done(startedText(p.path).text, opened);
       } catch (e) { return back(String(e?.message ?? e)); }
     }, back);

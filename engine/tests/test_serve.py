@@ -238,13 +238,27 @@ def test_a_subfolder_of_a_busy_worktree_is_busy_too(world, repo):
 
 def test_the_start_command_sends_the_resolved_path(repo, monkeypatch, capsys):
     sent = []
-    monkeypatch.setattr(relay, "call", lambda request, timeout=10: sent.append(request) or {"ok": True, "id": "abc"})
+    monkeypatch.setattr(relay, "call", lambda request, timeout=10: sent.append(request) or {"ok": True, "id": "abc", "model": request["model"]})
     monkeypatch.chdir(repo)
     assert cli.standalone(["relay", "start", "--kind", "claude", "--cwd", "."]) == 0
     assert sent[0]["cwd"] == str(Path(repo).resolve()) and capsys.readouterr().out == "abc\n"
     assert sent[0]["model"] is None
     assert cli.standalone(["relay", "start", "--kind", "claude", "--cwd", ".", "--model", "opus"]) == 0
     assert sent[1]["model"] == "opus"
+
+
+def test_a_start_whose_server_dropped_the_model_ends_the_relay_and_says_so(repo, monkeypatch, capsys):
+    """#732: a muster serve from before --model answers with no model; its agent has its own model, so it is ended."""
+    sent = []
+    monkeypatch.setattr(relay, "call", lambda request, timeout=10: sent.append(request) or {"ok": True, "id": "abc"})
+    monkeypatch.chdir(repo)
+    assert cli.standalone(["relay", "start", "--kind", "claude", "--cwd", ".", "--model", "opus"]) == 1
+    assert sent[1] == {"op": "end", "id": "abc"} and capsys.readouterr().out == relay.OLD_SERVER + "\n"
+
+
+def test_start_refuses_a_request_key_it_does_not_know(world, repo):
+    assert relay.call({"op": "start", "kind": "claude", "cwd": repo, "effort": "high"}) == {"ok": False, "why": relay.OLD_SERVER}
+    assert world.argvs == []
 
 
 def test_a_restarted_server_answers_for_a_relay_started_before(world, repo):

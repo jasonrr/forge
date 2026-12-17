@@ -272,10 +272,10 @@ export function createLoader(A) {
     // An agent tab at path. task: prose, sent as is, or { skill, args }, written in the agent's own skill syntax (model.js taskFor).
     // agent: the entry the person picked; else the one on track, else the most-picked installed one (model.js pickAgent), else claude (also when the check fails).
     // model: a model name (haiku), or null for the agent's own model. script: the path of hooks/dev-loop.sh, read only for a kind whose models the dev-loop file names.
-    async openAgent(path, task, { agent = null, on = null, track = null, model = null, script = null } = {}) {
+    async openAgent(path, task, { agent = null, on = null, track = null, model = null, script = null, loop = null } = {}) {
       agent ??= pickAgent(this.agentList(on) ?? await A.agentKinds(on).catch(() => null), track?.agents) ?? CLAUDE;
       const text = typeof task === "string" ? task : taskFor(agent.key, task.skill, task.args);
-      const lines = model && script && MAPPED.includes(agent.key) ? await this.devLoopText(path, on, script) : null;
+      const lines = loop ?? (model && script && MAPPED.includes(agent.key) ? await this.devLoopText(path, on, script) : null); // loop: the text the caller checked the pick against, so no second read can map the name to another model
       return A.openAgent({ folder: path, on, argv: withModel(launchArgv(agent), model && modelFor(agent.key, model, lines)), task: text });
     },
     // Always a worktree (the design: a track is a worktree), at Herdr's path so the spaces sidebar nests it under the repo. Sandboxed makes none: the agent

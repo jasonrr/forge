@@ -183,14 +183,33 @@ export function modelFor(key, name, text) {
 // The model names an agent kind offers, each with the text the page shows for it: Claude Code its four names; codex, pi and omp the names on
 // their <kind>-models: line, shown as the model each maps to without its provider. []: the kind offers none (no line, or an unknown kind).
 export const MODEL_NAMES = ["haiku", "sonnet", "opus", "fable"];
-export function modelsOf(key, text) {
-  if (key === "claude") return MODEL_NAMES.map((name) => ({ name, label: name }));
-  return MODEL_NAMES.map((name) => ({ name, model: modelFor(key, name, text) })).filter((m) => m.model).map(({ name, model }) => ({ name, label: model.split("/").pop() }));
+// agent: the installed kind's entry ({ key, name, run }). A kind whose command cannot take a model (takesModel) offers none, so no button promises one.
+// model: the whole model a name starts, which a form sends back beside the name (pickValue), so a tap starts what its label showed or nothing.
+export const takesModel = (argv) => ["claude", ...MAPPED].includes(argv?.[0]?.split("/").pop());
+export function modelsOf(agent, text) {
+  if (!takesModel(agent.run)) return [];
+  if (agent.key === "claude") return MODEL_NAMES.map((name) => ({ name, label: name, model: name }));
+  return MODEL_NAMES.map((name) => ({ name, model: modelFor(agent.key, name, text) })).filter((m) => m.model).map(({ name, model }) => ({ name, label: model.split("/").pop(), model }));
+}
+// Why a kind offers no model, as the page says it. text null: the dev-loop file was not read, which is not "no line".
+export function noModels(agent, text) {
+  if (!takesModel(agent.run)) return `${agent.name} takes no model from Home: its command starts with ${agent.run?.[0] ?? "another program"}.`;
+  if (text == null) return "The dev-loop file could not be read.";
+  return `${agent.name} has no ${agent.key}-models line in .claude/dev-loop.md.`;
+}
+// What a model's button or radio sends, and the check of what came back: the name must still be offered and still start the model the page showed.
+export const pickValue = (m) => `${m.name}:${m.model}`;
+export function pickedModel(agent, value, text) {
+  const i = value.indexOf(":"), name = i < 0 ? value : value.slice(0, i), shown = i < 0 ? null : value.slice(i + 1);
+  const m = modelsOf(agent, text).find((x) => x.name === name);
+  if (!m) return { refused: `${agent.name} has no model ${name} now. Nothing started. Pick again.` };
+  if (m.model !== shown) return { refused: `${name} is now ${m.model} for ${agent.name}, not the model the page showed. Nothing started. Pick again.` };
+  return { name };
 }
 // The command with this model in place of one it already names: Codex refuses --model given twice, and a pi run can name a provider and a model.
 // A command that starts another program first (ollama launch claude, python3 -m wrapper) is the person's own choice and is passed on as it is.
 export function withModel(argv, model) {
-  if (!model || !["claude", ...MAPPED].includes(argv[0]?.split("/").pop())) return argv;
+  if (!model || !takesModel(argv)) return argv;
   const named = /^(-m|--(model|provider)(=|$))/, kept = argv.filter((a, i) => !named.test(a) && !/^(-m|--model|--provider)$/.test(argv[i - 1] ?? ""));
   return [...kept, "--model", model];
 }

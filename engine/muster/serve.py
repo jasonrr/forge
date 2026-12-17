@@ -149,7 +149,12 @@ def locked(name, busy):
     return lock, None
 
 
+START_KEYS = {"op", "kind", "cwd", "model"}
+
+
 def start(request):
+    if set(request) - START_KEYS:  # a newer client: what this code does not know it would drop without a word
+        return no(relay.OLD_SERVER)
     kind, cwd = request.get("kind"), request.get("cwd")
     why = check_folder(kind, cwd)
     if why:
@@ -159,7 +164,10 @@ def start(request):
         return refused
     try:  # held across the check and the launch: a double tap never puts two agents in one worktree
         why = folder_busy(cwd)
-        return no(why) if why else launch(secrets.token_hex(4), kind, cwd, model=request.get("model"))
+        if why:
+            return no(why)
+        answer = launch(secrets.token_hex(4), kind, cwd, model=request.get("model"))
+        return {**answer, "model": request.get("model")} if answer.get("ok") else answer  # the client checks that its model got here
     finally:
         os.close(lock)
 
