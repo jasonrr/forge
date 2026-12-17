@@ -83,13 +83,15 @@ def start(run, pr, name):
         return f"GitHub reports a conflict, but the branch already holds all of {run['base']}"
     if core.run([*git, "branch", "--list", name]).strip():  # an earlier try's copy that could not be removed
         omitted = []
-        records = list(status.records(omitted))
+        records = list(status.records(omitted, all_runs=True))
         if omitted:
             return "The run list could not be read completely"
         for card, old, _ in records:
-            if (old.get("branch") == name and str(old.get("repo", "")).lower() == run["repo"].lower()
-                    and old.get("clone") == run["clone"]):
-                remove(old, pipeline.load(card))
+            if old.get("branch") == name and old["repo"].lower() == run["repo"].lower():
+                if not isinstance(old.get("clone"), str) or not old["clone"].strip():
+                    return "The conflict branch owner has no usable clone"
+                if old["clone"] == run["clone"]:
+                    remove(old, pipeline.load(card))
     commit, said = marked(git, head, theirs)
     core.run([*git, "branch", "-f", "--no-track", name, commit])  # refused while a copy still has it
     verify = f"{{ git grep -nF -e '< {head}' -e '> {theirs}' >&2; test $? -eq 1; }}"

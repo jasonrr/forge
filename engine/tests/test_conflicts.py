@@ -609,3 +609,14 @@ def test_conflict_branch_does_not_remove_another_repos_run(w, monkeypatch):
     with pytest.raises(RuntimeError, match="stop"):
         conflicts.start(run, {"headRefOid": w["head"], "url": URL}, name)
     assert removed == []
+
+
+@pytest.mark.parametrize("owner_clone", [None, "", 42])
+def test_conflict_branch_refuses_unknown_clone_owner(w, owner_clone):
+    run = runs.load(CARD)
+    name = "fix/conflict-test"
+    git(w["here"], "branch", name)
+    core.save_json(runs.run_dir("t_unknown") / "run.json", {**run, "card": "t_unknown", "branch": name, "clone": owner_clone})
+    before = git(w["here"], "rev-parse", name)
+    assert conflicts.start(run, {"headRefOid": w["head"], "url": URL}, name) == "The conflict branch owner has no usable clone"
+    assert git(w["here"], "rev-parse", name) == before

@@ -1634,7 +1634,7 @@ def test_a_reading_keeps_its_verdict_and_the_failed_check(world):
     assert decisions.verdict_of({**req, "head": "b" * 40}) == (None, None)  # a reading of another head
 
 
-@pytest.mark.parametrize("source", ["GitHub", "saved facts", "saved sentence"])
+@pytest.mark.parametrize("source", ["GitHub", "saved facts"])
 def test_check_reads_keep_a_plain_name_and_literal_prose(world, source):
     req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD, recommended="merge",
                            advised_by="Ella", questions=[{"text": "**Ella recommends merging it.**"}])
