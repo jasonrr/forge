@@ -346,3 +346,18 @@ test("Pause starts the agent the person picked, and the default for none or an u
   assert.equal((await argvOf({ agent: "codex" }))[0], "codex");
   assert.deepEqual(await argvOf({ agent: "nope" }), plain);
 });
+
+test("a terminal chat with an open request: the Answer block is in the rail and Chat is the first tab", async () => {
+  const { app } = setup({ run: { chat: { id: "s1", agent: "claude", lines: true, interrupt: true } }, request: true });
+  const b = (await app(GET("/track", { ...at, tab: "chat" }))).body;
+  const rail = b.slice(b.indexOf('<aside class="rail"'), b.indexOf("</aside>")), tabs = b.slice(b.indexOf('<nav class="tabs"'));
+  assert.ok(rail.includes('name="id" value="rq9"'), "the request is answered in the rail");
+  assert.ok(b.includes("claude · terminal") && b.includes(">Stop</button>"));
+  assert.ok(/<nav class="tabs"[^>]*>\s*<a[^>]*>Chat</.test(b), tabs.slice(0, 300));
+});
+
+test("the narrow rail puts the question block under the headline, full width", () => {
+  const row = { title: "T", item: { repo: "o/forge", branch: "feat/x", path: "/w/x", reason: "r", agents: [], issues: [] }, requests: [] };
+  const b = trackPage({ place: { repo: "/r/forge", track: "/w/x", tab: "design" }, row, detail: { text: null, issues: [], log: [], error: null } });
+  assert.ok(b.includes(".rstate>p,.rstate>.rq{display:none}.rstate>.ask{grid-column:1/-1;padding-left:0}"));
+});

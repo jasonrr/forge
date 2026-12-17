@@ -4,6 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
+import { termControls, TERM_OFF } from "./model.js";
 import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, openMarks, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, retryable, retryArgv, RETRY, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, answeredLine, approveArgv, replyArgv, interruptArgv, chatState, isMerge, releaseWord, confirmOf, notNow, checksOf, toneOf, trackState, rowCard, toastOf, EMPTY, backlogCells, BACKLOG_FILTERS, backlogPass, tabStep } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
@@ -1603,4 +1604,16 @@ test("Home keeps an unavailable Full access run even when its identity fields ar
   const { items } = homeGroups({ muster }).find((lane) => lane.key === "needs");
   assert.deepEqual(items.map((it) => it.run.card), ["t_held"]);
   assert.match(homeRow("needs", items[0]).meta, /Worktree unavailable/);
+});
+
+test("termControls: Send and Stop for every state, with and without Stop for the agent", () => {
+  const T = TERM_OFF, rows = [
+    ["working", true, null, null], ["working", false, null, T.noStop],
+    ["blocked", true, T.dialog, T.stopDialog], ["blocked", false, T.dialog, T.stopDialog],
+    ["idle", true, null, T.idle], ["idle", false, null, T.noStop],
+    ["starting", true, null, T.idle], ["starting", false, null, T.noStop],
+    ["gone", true, T.gone, T.gone], ["gone", false, T.gone, T.gone],
+  ];
+  for (const [state, interrupt, send, stop] of rows) assert.deepEqual([termControls(state, { interrupt }).send, termControls(state, { interrupt }).stop], [send, stop], state + " " + interrupt);
+  assert.ok(termControls("working", { interrupt: true }).hint && !termControls("idle", { interrupt: true }).hint);
 });

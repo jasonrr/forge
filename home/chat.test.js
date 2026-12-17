@@ -9,13 +9,16 @@ const SRC = readFileSync(new URL("./chat.js", import.meta.url), "utf8");
 const page = ({ top = 0, height = 1000, client = 500, toasts = false, extra = {}, log = false } = {}) => {
   const byId = new Map(), listeners = {}, sc = { scrollTop: top, scrollHeight: height, clientHeight: client };
   const keys = [];
-  const el = (id, html = "") => ({ id, outerHTML: html, hidden: false, textContent: "", value: "", children: [],
+  const so = (h) => (/data-send-off="([^"]*)"/.test(h) ? { sendOff: /data-send-off="([^"]*)"/.exec(h)[1] } : {});
+  const el = (id, html = "") => ({ id, dataset: so(html), _h: html, get outerHTML() { return this._h; }, set outerHTML(h) { this._h = h; this.dataset = so(h); }, hidden: false, textContent: "", value: "", children: [],
     append(c) { this.children.push(c); byId.set(c.id, c); sc.scrollHeight += 100; },
     remove() { byId.delete(this.id); } });
   for (const id of ["chat", "queued", "latest", "reconnecting", "said"]) byId.set(id, el(id));
   byId.get("chat").dataset = { chat: "ab12cd34" };
   if (log) byId.set("log", Object.assign(el("log"), sc, { scrollTop: top }));
-  const document = { scrollingElement: sc, querySelectorAll: () => keys, getElementById: (id) => byId.get(id) ?? null,
+  const form = { box: { dataset: {}, placeholder: "Message claude…", disabled: false }, btn: { disabled: false } };
+  form.querySelector = (s) => (s === "textarea" ? form.box : form.btn);
+  const document = { scrollingElement: sc, querySelector: () => form, querySelectorAll: () => keys, getElementById: (id) => byId.get(id) ?? null,
     createElement: () => ({ set innerHTML(h) { this.firstElementChild = el(/id="([^"]*)"/.exec(h)[1], h); } }),
     addEventListener: (t, fn) => { listeners[t] = fn; } };
   const events = [];
@@ -27,7 +30,7 @@ const page = ({ top = 0, height = 1000, client = 500, toasts = false, extra = {}
   function FormData(f) { return f.fields; }
   vm.runInNewContext(SRC, { document, ...extra, EventSource, location: { search: "?repo=%2Fr&path=%2Fw&tab=chat", reload: () => { reloads.n++; } }, fetch, FormData, URLSearchParams, ...(toasts ? { CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init.detail; } } } : {}) });
   const es = sources[0], send = (p) => es.on.piece({ data: JSON.stringify(p) });
-  return { keys, byId, sc, es, send, listeners, posts, fetch, reloads, events };
+  return { form, keys, byId, sc, es, send, listeners, posts, fetch, reloads, events };
 };
 
 test("it opens the stream on the page's own query and the relay the page was drawn for", () => {
@@ -196,4 +199,15 @@ test("a redrawn group stays open", () => {
   p.byId.set("g-1", old);
   p.send({ id: "g-1", html: '<details id="g-1">x</details>' });
   assert.equal(p.byId.get("g-1").open, true);
+});
+
+test("a terminal chat's status piece turns Send off with its reason, and on again; a relay's changes nothing", () => {
+  const p = page(), { box, btn } = p.form;
+  p.send({ id: "status", html: '<div id="status" data-send-off="A dialog is open.">x</div>' });
+  assert.deepEqual([box.disabled, btn.disabled, box.placeholder], [true, true, "A dialog is open."]);
+  p.send({ id: "status", html: '<div id="status" data-send-off="">x</div>' });
+  assert.deepEqual([box.disabled, btn.disabled, box.placeholder], [false, false, "Message claude…"]);
+  p.send({ id: "status", html: '<div id="status" data-send-off="y">x</div>' });
+  p.send({ id: "status", html: '<div id="status">relay</div>' });
+  assert.deepEqual([box.disabled, btn.disabled, box.placeholder], [true, true, "y"]);
 });
