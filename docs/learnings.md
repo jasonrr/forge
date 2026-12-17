@@ -1383,3 +1383,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Async remote copying needs owned process groups through spawn; execFile does not pass detached through → killing a negative execFile child PID does not cancel its copy tree.
 - A helper retry can exceed an age-only lock expiry → reclaim only a proven-dead owner, so a delayed live request remains serialized.
 - Writing lock ownership after mkdir leaves a hard-kill gap → populate a private candidate first and rename it atomically; reclaim a dead owner's exact PID-named file before rmdir, never recursively remove a contested lock path.
+- A stamp check before a page write is not exclusion across processes → open and serve must share a publication lock around validation and final writes, with commands outside it.
