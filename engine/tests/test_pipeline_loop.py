@@ -221,19 +221,16 @@ def test_retry_after_a_refused_publish_starts_no_new_session(pipe):
     assert state(pipe)["step"] == "review" and state(pipe)["seq"] == seq + 1
 
 
-def test_a_run_stopped_before_the_codes_still_publishes_again(pipe):
+def test_a_run_stopped_before_the_codes_gets_a_fresh_coder(pipe):
     pipe["refuse"] = 1
     settle(pipe)
     s = state(pipe)
-    del s["code"]  # what an older muster saved: the sentence only
+    del s["code"]  # what an older muster saved: the sentence only, which no code reads (actions)
     steps.save(pipe["card"], s)
     seq = s["seq"]
     answer(pipe, "Retry")
-    for _ in range(3):
-        advance(pipe)
-        if state(pipe)["step"] != "coder":
-            break
-    assert state(pipe)["step"] == "review" and state(pipe)["seq"] == seq + 1
+    advance(pipe)
+    assert state(pipe)["step"] == "coder" and state(pipe)["seq"] == seq + 1
 
 
 def test_retry_after_nothing_to_publish_starts_a_fresh_coder(pipe):
@@ -844,7 +841,7 @@ def test_a_plan_link_that_gh_briefly_refuses_waits_for_the_tick(pipe, monkeypatc
 def test_the_skip_option_says_what_happens_to_the_uncommitted_changes(pipe):
     stuck(pipe)
     options = requests(pipe)[0]["questions"][0]["options"]
-    assert options[1]["description"] == pipeline.SKIP_SAYS[None]
+    assert options[1]["description"] == pipeline.SKIPS["skip-task"][1]
 
 
 def test_each_review_round_keeps_its_findings_in_the_run_folder(pipe):

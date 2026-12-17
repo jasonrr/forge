@@ -66,11 +66,12 @@ def test_a_note_is_posted_when_the_human_skips_at_the_round_limit(dz):  # noqa: 
 def test_a_note_of_a_full_review_is_posted_when_the_accept_stops_and_the_human_skips(dz, monkeypatch):  # noqa: F811
     real = publish.publish
 
-    def refused(*args, **kwargs):
-        raise core.CommandError("git push: exit 1\nrejected")
+    def refused(*args, **kwargs):  # a refusal, not a failed push: Skip after a failed plan push ends the run
+        raise core.LaunchError("the pull request is merged")
     planned(dz)
     monkeypatch.setattr(publish, "publish", refused)
     reviewed(dz, ("p3",), ())
+    assert state(dz)["code"] == "refused"
     monkeypatch.setattr(publish, "publish", real)
     skipped(dz)
     assert "[ambiguity] finding p3" in noted(dz)

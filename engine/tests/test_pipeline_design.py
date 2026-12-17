@@ -650,7 +650,7 @@ def test_the_skip_button_says_what_it_does_in_each_plan_step(dz):
     stuck_in_plan_review(dz)
     [req] = requests(dz)
     assert "Use the plan as it is" in req["questions"][0]["options"][1]["description"]
-    assert "ends the run" in pipeline.SKIP_SAYS["plan"] and "saved as a patch file" in pipeline.SKIP_SAYS[None]
+    assert pipeline.STEP_SKIP["plan"] == "end" and "ends the run" in pipeline.SKIPS["end"][1]
 
 
 def test_retry_at_the_plan_review_without_feedback_restarts_the_reviewers(dz):
