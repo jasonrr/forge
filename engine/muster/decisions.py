@@ -2157,11 +2157,6 @@ def _send(req, boot):
                 end_delivery(req, "failed", "The original agent's session is gone or was replaced.")
             if current is not True:
                 return
-            if run["kind"] == "full-access":
-                from . import track
-
-                if track.record_presence(card) != "available":
-                    return
             req, ok = transition(rid, ("answered",), "executing", executing_boot=boot,
                                  delivery={**delivery, "phase": "sending", "attempt_at": time.time(),
                                            "reason": "Sending the answer to the original session"})

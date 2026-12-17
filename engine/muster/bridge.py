@@ -317,7 +317,7 @@ def deliver(req, tool_input):
         req, admitted = decisions.transition(req["id"], ("answered",), "executing", delivery=sending)
         if not admitted:
             return
-        if why := invalid_hook(req, tool_input, check_proposal=not own):
+        if why := invalid_hook(req, tool_input):
             decisions.end_delivery(req, "failed", why)
             return
         try:

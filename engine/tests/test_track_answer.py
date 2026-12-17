@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from muster import bridge, cli, config, decisions, runs
+from muster import bridge, cli, config, core, decisions, runs
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 from tests.test_track import tree  # noqa: F401 - fixture
 from tests.test_track_sessions import QUESTION, card, hook, saved  # noqa: F401 - fixtures
@@ -371,3 +371,28 @@ def test_a_dead_held_hook_is_never_replayed_after_restoration(card, tree, monkey
     moved.rename(tree["wt"])
     inbox.sweep()
     assert decisions.load(req["id"]) == ended and capsys.readouterr().out == ""
+
+
+def test_a_held_proposal_is_checked_after_admission(card, tree, monkeypatch, capsys):
+    path = tree["wt"] / "proposal.md"
+    path.write_text("before")
+    tool, tool_input = bridge.ASKED, QUESTION["tool_input"]
+    sha = bridge.tool_sha(tool, tool_input)
+    core.save_json(tree["main"] / ".git" / "worktrees" / tree["wt"].name / core.PIN_FILE, {
+        "path": str(path), "digest": decisions.text_sha("before"), "session": "s1", "tool_sha": sha,
+    })
+    transition = decisions.transition
+
+    def change_after_admission(rid, before, after, **fields):
+        result = transition(rid, before, after, **fields)
+        if after == "executing" and result[1]:
+            path.write_text("after")
+        return result
+
+    monkeypatch.setattr(decisions, "transition", change_after_admission)
+    thread = answer("--choice", "Red")
+    assert hook(monkeypatch, card, "permission", **QUESTION) == 0
+    thread.join()
+    [request] = decisions.for_run_card(card["card"])
+    assert request["delivery"]["phase"] == "failed"
+    assert "hookSpecificOutput" not in capsys.readouterr().out
