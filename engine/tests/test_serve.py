@@ -474,6 +474,12 @@ def test_explicit_track_routes_owner_and_survives_restart(world, repo, tmp_path)
     assert relay.call({"op": "track", "id": id, "cwd": other})["ok"]
     denied = relay.call({"op": "send", "id": id, "text": "old page", "expected_track": repo})
     assert not denied["ok"] and "changed tracks" in denied["why"]
+    for op, fields in [("end", {}), ("unqueue", {"q": 1})]:
+        refused = relay.call({"op": op, "id": id, "expected_track": repo, **fields})
+        assert not refused["ok"] and "changed tracks" in refused["why"]
+    refused = relay.ask(serve.sock(id), {"op": "end", "expected_track": repo})
+    assert not refused["ok"] and "changed tracks" in refused["why"]
+    assert relay.call({"op": "status", "id": id})["state"] == "idle"
     assert next(relay.watch(relay.sockets() / "serve.sock", {"op": "watch", "id": id, "expected_track": repo})) == {
         "kind": "track", "track": other,
     }
@@ -488,6 +494,8 @@ def test_explicit_track_routes_owner_and_survives_restart(world, repo, tmp_path)
     relay.ask(serve.sock(id), {"op": "end"})
     world.threads[0].join(10)
     dead_entry(id, repo, track=other, track_version=1, session=session)
+    refused = relay.call({"op": "restart", "id": id, "expected_track": repo})
+    assert not refused["ok"] and "changed tracks" in refused["why"]
     assert relay.call({"op": "restart", "id": id})["ok"]
     assert relay.registry(id)["track"] == other
     assert relay.registry(id)["cwd"] == repo

@@ -290,7 +290,7 @@ def test_relay_chat_cannot_deliver_on_another_branch_or_detached_head(card):
     from muster import relay
 
     held = relay.Relay("test", "claude", card["cwd"], [], None, ())
-    held.session, held.state = "s1", "idle"
+    held.session, held.state, held.proc = "s1", "idle", object()
     track.git(card["cwd"], "checkout", "-qb", "other")
     for op in ("send", "answer", "cancel"):
         assert "branch other" in held.handle({"op": op, "text": "hello"})["why"]
@@ -324,3 +324,23 @@ def test_hook_rejects_a_link_to_another_worktrees_run(card, monkeypatch, tree):
     link.write_bytes(other_link.read_bytes())
     assert hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit") == 0
     assert track.sessions(other) == []
+
+
+
+@pytest.mark.parametrize("damage", ["torn", "foreign"])
+def test_a_hook_recovers_a_damaged_link_before_reporting(card, monkeypatch, damage):
+    from muster import core, runs
+
+    path = track.git_path(card["cwd"], "--absolute-git-dir") / core.CARD_FILE
+    foreign = "t_0000f001"
+    run = runs.load(card["card"])
+    core.save_json(runs.run_dir(foreign) / "run.json",
+                   {**run, "card": foreign, "nonce": "f" * 32})
+    if damage == "torn":
+        path.write_text('{"card":')
+    else:
+        core.save_json(path, {**json.loads(path.read_text()), "card": foreign})
+    assert hook(monkeypatch, card, "stop", recover_link=True) == 0
+    assert json.loads(path.read_text())["card"] == card["card"]
+    assert saved(card)["state"] == "stopped"
+    assert not track.sessions(foreign)

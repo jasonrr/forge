@@ -578,3 +578,11 @@ def test_binding_save_error_changes_nothing_and_queued_message_does_not_follow_a
     r.turn_ended({"result": {}})
     assert r.out.empty()
     assert {event["kind"] for event in r.events} >= {"track", "unqueued"}
+
+
+def test_end_checks_ownership_before_recording_early_cancellation(tmp_path):
+    r = relay.Relay("x", "fake", str(tmp_path), [], None, (), bound_track=str(tmp_path))
+    assert not r.handle({"op": "end", "expected_track": str(tmp_path / "other")})["ok"]
+    assert not r.ending
+    assert r.handle({"op": "end", "expected_track": str(tmp_path)})["ok"]
+    assert r.ending

@@ -203,7 +203,7 @@ def ours(pgid, at):
     return began <= at + 1
 
 
-def restart(entry):
+def restart(entry, expected_track=None):
     lock = os.open(core.lock_path("relay-restart-" + entry["id"]), os.O_CREAT | os.O_RDWR, 0o600)
     try:
         try:
@@ -217,6 +217,8 @@ def restart(entry):
         if why:
             return no(why)
         top = relay.binding(entry)
+        if expected_track is not None and top != expected_track:
+            return no(relay.TRACK_CHANGED)
         if not top or not os.path.isdir(top):
             return no("the relay's bound track folder is unavailable")
         folder, refused = folder_lock(top)
@@ -238,10 +240,15 @@ def restart(entry):
         os.close(lock)
 
 
-def end(entry):
+def end(entry, expected_track=None):
     id = entry["id"]
+    request = {"op": "end"}
+    if expected_track is not None:
+        if relay.binding(entry) != expected_track:
+            return no(relay.TRACK_CHANGED)
+        request["expected_track"] = expected_track
     try:
-        answer = relay.ask(sock(id), {"op": "end"})
+        answer = relay.ask(sock(id), request)
     except core.CommandError as error:
         if track.alive(entry.get("pid"), entry.get("started")):
             return no(str(error))
@@ -301,9 +308,9 @@ class Handler(socketserver.StreamRequestHandler):
         if op == "watch":
             return pipe(self.connection, id, request)
         if op == "restart":
-            return self.reply(restart(entry))
+            return self.reply(restart(entry, request.get("expected_track")))
         if op == "end":
-            return self.reply(end(entry))
+            return self.reply(end(entry, request.get("expected_track")))
         try:
             self.reply(move(id, request.get("cwd")) if op == "track" else relay.ask(sock(id), request))
         except core.CommandError as error:

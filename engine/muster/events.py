@@ -41,7 +41,7 @@ def log_path():
     return core.log_path("events")
 
 
-def context(cwd):
+def context(cwd, *, recover=False):
     """(git dir, links) inside a muster worktree, else None."""
     try:
         git_dir = Path(core.run(["git", "-C", cwd, "rev-parse", "--absolute-git-dir"]).strip())
@@ -50,17 +50,24 @@ def context(cwd):
     path = git_dir / core.CARD_FILE
     if not path.is_file():
         return None
-    link = json.loads(path.read_text())
-    if not isinstance(link, dict):
-        return None
-    if track.is_ours(link):
+    try:
+        link = json.loads(path.read_text())
+    except ValueError:
+        if not recover:
+            raise
+        link = None
+    if isinstance(link, dict) and link.get("card"):
+        if not track.is_ours(link):
+            return git_dir, link
         try:
             top = str(track.git_path(cwd, "--show-toplevel"))
         except core.CommandError:
             return None
-        if not track.owns_link(git_dir, top, link.get("card")):
-            return None
-    return git_dir, link
+        if track.owns_link(git_dir, top, link["card"]):
+            return git_dir, link
+    if recover and track.make(cwd):
+        return context(cwd)
+    return None
 
 
 def where(link):
@@ -187,7 +194,7 @@ def hook(args):
     elif isinstance(address, dict) and address.get("multiplexer") == "relay":
         return 0
     try:
-        found = context(cwd)
+        found = context(cwd, recover=payload.get("recover_link") is True)
     except (OSError, ValueError) as caught:  # an unreadable links file or no git: a hook never fails the agent
         log(f"{event}: {' '.join(str(caught).split())}")
         return 0

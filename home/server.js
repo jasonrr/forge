@@ -396,9 +396,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (typeof a === "string") return answer(a, 400);
       if (a.empty) return answer("Not sent: the message is empty");
       if (a.ask && form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: a.ask, action: path, fields: { repo: form.get("repo") ?? "", ...place, tab: "chat", chat: relay.id, confirmed: "1" }, label: "End session", back: back.headers.location }) };
-      const args = ["/chat/send", "/chat/stop", "/chat/answer"].includes(path)
-        ? [...a.args, "--track", current.row.item.path] : a.args;
-      const r = await A.exec("muster", args);
+      const r = await A.exec("muster", [...a.args, "--track", current.row.item.path]);
       return answer(r.code === 0 ? "" : ((r.stdout || r.stderr || "").split("\n").find((l) => l.trim()) ?? "The relay refused."));
       } finally { if (send) sending.delete(relay.id); }
     }

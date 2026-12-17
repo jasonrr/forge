@@ -95,6 +95,11 @@ addr() { fire Stop "{\"cwd\":\"$w\"}"; sed -n 2p "$log" | jq -c '.address // "no
 # a card with no kind: someone else's run
 wt feat-b; gb="$(git -C "$t/feat-b" rev-parse --absolute-git-dir)"; echo '{"card":"t_x","issue":7}' > "$gb/muster-card.json"
 none UserPromptSubmit "{\"cwd\":\"$t/feat-b\"}" "card with no kind"
+wt feat-torn; torn_git="$(git -C "$t/feat-torn" rev-parse --absolute-git-dir)"
+printf '%s' '{"card":' > "$torn_git/muster-card.json"
+fire Stop "{\"cwd\":\"$t/feat-torn\"}"
+[ "$(sed -n 1p "$log")" = "hook stop" ] || bad "torn link was discarded before the recovery hook: $(cat "$log")"
+sed -n 2p "$log" | jq -e '.recover_link == true' >/dev/null || bad "the hook cannot recover the torn link"
 # muster wrote no link: a branch a Sandboxed run holds
 wt feat-c; gc="$(git -C "$t/feat-c" rev-parse --absolute-git-dir)"
 NOLINK=1 fire UserPromptSubmit "{\"cwd\":\"$t/feat-c\"}"; sleep 1
@@ -151,13 +156,13 @@ git -C "$t/off" worktree add -q -b feat-o-existing "$t/feat-o-existing"
 existing_git="$(git -C "$t/feat-o-existing" rev-parse --absolute-git-dir)"
 printf '%s\n' '{"card":"t_1","kind":"full-access"}' > "$existing_git/muster-card.json"
 HCGET="$(jq -cn --arg cwd "$t/feat-o-existing" '{cwd: $cwd, labels: {}}')" HC_TERMINAL_ID=t9   none Stop "{\"cwd\":\"$w\",\"agent\":\"omp\"}" "routing off, unbound linked checkout with an existing card"
+MUSTER_RELAY=r7 RELAY_TRACK="$t/feat-o-existing" none Stop "{\"cwd\":\"$w\"}" "routing off, relay binding with an existing card"
 HCGET='{"labels":{}}' HC_TERMINAL_ID=t9 none Stop "{\"cwd\":\"$t/off\",\"agent\":\"omp\"}" "routing off, unbound main checkout"
 go="$(git -C "$t/feat-o" rev-parse --absolute-git-dir)"; [ ! -e "$go/muster-no-track" ] || bad "routing off: marker in the git folder"
-# An existing run keeps its normal activity hooks even if routing was turned off.
+# Routing-off owners suppress activity and skill entry even with an existing link.
 echo '{"card":"t_1","kind":"full-access"}' > "$go/muster-card.json"
 none SubagentActivity "{\"cwd\":\"$t/feat-o\",\"agent\":\"pi\",\"skill_entry\":\"plan\"}" "skill entry with routing off"
-fire UserPromptSubmit "{\"cwd\":\"$t/feat-o\",\"prompt\":\"/forge:plan\"}"
-sed -n 2p "$log" | jq -e '.phase_disabled == true' >/dev/null || bad "routing off: native phase enabled"
+none UserPromptSubmit "{\"cwd\":\"$t/feat-o\",\"prompt\":\"/forge:plan\"}" "native prompt with routing off"
 # the marker stops a second dev-loop.sh run within 10 minutes
 cp -R "$here" "$t/hooks"; printf '#!/usr/bin/env bash\necho x >> "$DLOG"\nexec bash "%s/dev-loop.sh"\n' "$here" > "$t/hooks/dev-loop.sh"
 export DLOG="$t/dl"; : > "$DLOG"

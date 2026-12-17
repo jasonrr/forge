@@ -298,6 +298,7 @@ def start_again(request, model):
         os.close(lock)
 
 
+TRACK_CHANGED = "This relay changed tracks. Load the track again."
 OLD_SERVER_SAYS = "this muster serve runs older code than the command that asked"
 
 
@@ -583,8 +584,15 @@ class Relay:
             if op == "status":
                 return {"ok": True, "state": self.state, "why": self.why, "session": self.session, "queued": len(self.queue),
                         "seq": len(self.events), "turns": self.turns}
+            if "expected_track" in request and request["expected_track"] != self.track:
+                return no(TRACK_CHANGED)
+            if self.ending:
+                return no("the relay is ending")
             if op == "end":
+                self.ending = True
                 return {"ok": True}
+            if self.state is None and op != "route":
+                return no("the relay is starting")
             if self.state == "gone":
                 return no("the agent has ended")
             if op == "route":
@@ -608,11 +616,8 @@ class Relay:
                 if waiting:
                     self.emit("notice", text="Queued messages were withdrawn because the relay changed tracks.")
                 return {"ok": True}
-            if op in ("send", "cancel", "answer"):
-                if "expected_track" in request and request["expected_track"] != self.track:
-                    return no("This relay changed tracks. Load the track again.")
-                if why := self.branch_refusal():
-                    return no(why)
+            if op in ("send", "cancel", "answer") and (why := self.branch_refusal()):
+                return no(why)
             if op == "send":
                 return self.op_send(request.get("text"))
             if op == "cancel":
@@ -938,7 +943,7 @@ def verb(args):
             print("The calling agent does not own this relay")
             return 1
         request["cwd"] = str(Path(args.cwd).expanduser().absolute())
-    if command in ("send", "answer", "cancel") and args.track is not None:
+    if command in ("send", "answer", "cancel", "end", "unqueue", "restart") and args.track is not None:
         request["expected_track"] = str(Path(args.track).resolve())
     if command == "send":
         request["text"] = clean(args.text)

@@ -128,8 +128,7 @@ def setup(parser):
                        ("unqueue", "remove a waiting message"), ("end", "end the relay"), ("restart", "start an ended relay again")):
         p = relay.add_parser(name, help=text)
         p.add_argument("id")
-        if name in ("watch", "send", "answer", "cancel"):
-            p.add_argument("--track", help="refuse if the relay no longer owns this checkout")
+        p.add_argument("--track", help="refuse if the relay no longer owns this checkout")
         if name == "send":
             p.add_argument("--text", required=True, help="write --text=<words> when they start with -")
         if name == "answer":

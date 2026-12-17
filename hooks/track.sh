@@ -33,14 +33,13 @@ foreground_reporter() {
   [ "$current" = "$wanted" ]
 }
 report() {
-  local cwd gd common no to pid info proof started reporter native=0
+  local cwd gd common no to pid info proof started reporter
   cwd="$(jq -r '.cwd // empty' <<<"$payload")"; [ -n "$cwd" ] || cwd="$PWD"
   if [ -n "${MUSTER_RELAY:-}" ]; then
     cwd="$(muster relay route <<<"$payload")" && [ -n "$cwd" ] || return 0
     payload="$(jq -c --arg cwd "$cwd" '.cwd = $cwd' <<<"$payload")"
   fi
   if [ -n "${HC_TERMINAL_ID:-}" ] && [ -z "${MUSTER_RELAY:-}" ]; then
-    native=1
     [ -z "$(jq -r '.agent_id // empty' <<<"$payload")" ] || return 0
     info="$(perl -e 'alarm 2; exec @ARGV' hc get "$HC_TERMINAL_ID" --json 2>/dev/null)"  # a held PermissionRequest waits here
     pid="$(jq -r '.foreground.pid | select(type == "number" and . > 1 and . == floor)' <<<"$info")"
@@ -77,28 +76,14 @@ report() {
   common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
   [ "$gd" != "$common" ] || return 0
   no="${TMPDIR:-/tmp}/forge-no-track-$(printf %s "$gd" | cksum | cut -d' ' -f1)"  # outside the repository: no opt-in, no write there
-  if [ "$native" = 1 ] || [ ! -f "$gd/muster-card.json" ]; then
-    [ -z "$(find "$no" -mmin -10 2>/dev/null)" ] || return 0
-    (cd "$cwd" && bash "$here/dev-loop.sh" 2>/dev/null) | grep -q '^routing: on$' || { : > "$no"; return 0; }
-  fi
+  [ -z "$(find "$no" -mmin -10 2>/dev/null)" ] || return 0
+  (cd "$cwd" && bash "$here/dev-loop.sh" 2>/dev/null) | grep -q '^routing: on$' || { : > "$no"; return 0; }
   if [ ! -f "$gd/muster-card.json" ]; then
     muster track --cwd "$cwd" >/dev/null 2>&1
     [ -f "$gd/muster-card.json" ] || { : > "$no"; return 0; }
   fi
-  jq -e '.kind == "full-access"' "$gd/muster-card.json" >/dev/null 2>&1 || return 0
-  # An existing link keeps reporting activity when routing changes. Skill observation still needs opt-in.
-  if { [ "$event" = SubagentActivity ] && jq -e 'has("skill_entry")' <<<"$payload" >/dev/null; } ||
-     { [ "$event" = UserPromptSubmit ] && jq -e '(.prompt // "") | strings | test("^[/\u0024][[:alnum:]_-]+:")' <<<"$payload" >/dev/null; } ||
-     { [ "$event" = PostToolUse ] && jq -e '.agent == "claude" and .tool_name == "Skill"' <<<"$payload" >/dev/null; }; then
-    if ! (cd "$cwd" && bash "$here/dev-loop.sh" 2>/dev/null) | grep -q '^routing: on$'; then
-      if [ "$event" = SubagentActivity ]; then
-        jq -e '.agent == "omp" and (.prompt | type == "string")' <<<"$payload" >/dev/null || return 0
-        payload="$(jq -c 'del(.skill_entry) | .hook_event_name = "UserPromptSubmit"' <<<"$payload")"
-      else
-        payload="$(jq -c '.phase_disabled = true' <<<"$payload")"
-      fi
-    fi
-  fi
+  jq -e 'type == "object" and has("card") and .kind != "full-access"' "$gd/muster-card.json" >/dev/null 2>&1 && return 0
+  payload="$(jq -c '.recover_link = true' <<<"$payload")"
   case "$event" in
     UserPromptSubmit|SubagentActivity) to=prompt ;;
     PostToolUse|PostToolUseFailure) case "$(jq -r '.tool_name // empty' <<<"$payload")" in request_user_input*) to=ask ;; *) to=prompt ;; esac ;;
