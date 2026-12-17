@@ -14,6 +14,8 @@ import muster.track as track
 from tests import stored
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
+REAL_RUN = core.run
+
 
 def sh(*argv):
     return subprocess.run(argv, check=True, capture_output=True, text=True).stdout.strip()
@@ -26,17 +28,11 @@ def tree(board, tmp_path, monkeypatch):  # noqa: F811
 
     def run(argv, env=None, **kw):
         if argv[:1] == ["git"] and argv[3:] != ["remote", "get-url", "origin"]:
-            return subprocess.run(argv, check=True, capture_output=True, text=True).stdout \
-                if _ok(argv) else _fail(argv)
+            return REAL_RUN(argv, env=env, **kw)
         if argv[:1] == ["git"]:
             return "git@github.com:o/r.git\n"
         return fake(argv, env=env)
 
-    def _ok(argv):
-        return subprocess.run(argv, capture_output=True).returncode == 0
-
-    def _fail(argv):
-        raise core.CommandError(f"{' '.join(argv[:3])}: exit 1")
     monkeypatch.setattr(core, "run", run)
     main = tmp_path / "clone"
     sh("git", "init", "-b", "main", str(main))
@@ -162,6 +158,13 @@ def test_sweep_retains_a_registered_worktree_until_it_returns_or_is_removed(boar
     track.sweep()
     assert card not in dict(track.records())
 
+
+def test_a_carriage_return_in_a_registered_path_cannot_prove_removal(board, tree):
+    card = track.make(tree["wt"])
+    path = tree["wt"].with_name("work\rtree")
+    sh("git", "-C", str(tree["main"]), "worktree", "move", str(tree["wt"]), str(path))
+    path.rename(path.with_name("offline"))
+    assert track.worktree_presence({**runs.load(card), "worktree": str(path)}) == "unavailable"
 
 
 @pytest.mark.parametrize("output", ["", "worktree /c\0\0", "worktree /c\0branch refs/heads/main\0"])

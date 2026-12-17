@@ -99,7 +99,7 @@ def git_worktrees(clone, *, strict=False):
     argv = ["git", "-C", str(clone), "worktree", "list", "--porcelain"]
     if strict:
         argv.append("-z")
-    output = core.run(argv)
+    output = core.run(argv, keep_newlines=True) if strict else core.run(argv)
     if strict and not output.endswith("\0\0"):
         raise ValueError("Incomplete worktree registry")
     lines = output[:-1].split("\0") if strict else output.splitlines() + [""]

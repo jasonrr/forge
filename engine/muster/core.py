@@ -140,10 +140,10 @@ def limited(seconds):
         LIMIT.reset(token)
 
 
-def run(argv, env=None, timeout=300, cwd=None):
+def run(argv, env=None, timeout=300, cwd=None, *, keep_newlines=False):
     """Run one command and return its stdout. The only subprocess seam; tests replace it.
     `env` replaces the environment when given (the human's own gh login for a merge). `timeout`: seconds. `cwd`: the
-    folder the command starts in (default: muster's own)."""
+    folder the command starts in (default: muster's own). keep_newlines preserves CR in successful stdout."""
     # cron starts a tick every minute; a hung command must not let ticks pile up. Its own process group, stopped
     # whole on a timeout (or on muster's own exit): a sandbox wrapper killed alone leaves its child running, holding
     # its locks (srt's bash and uv, seen 2026-12-01), and the retry hangs on them.
@@ -179,7 +179,8 @@ def run(argv, env=None, timeout=300, cwd=None):
             detail = stdout.strip()[:2000]
         raise CommandError(SECRET.sub("[redacted]", f"{' '.join(argv[:3])}: exit {proc.returncode}\n{detail}"),
                            stdout=SECRET.sub("[redacted]", stdout), stderr=SECRET.sub("[redacted]", stderr))
-    stdout, _ = decoded(out), decoded(err)  # both strict on success, as text=True decoded them
+    stdout = out.decode(locale.getpreferredencoding(False)) if keep_newlines else decoded(out)
+    decoded(err)  # both strict on success, as text=True decoded them
     return stdout
 
 
