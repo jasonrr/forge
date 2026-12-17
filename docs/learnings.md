@@ -1318,6 +1318,12 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A `--check` preview that reads the checkout's files to say what the update will do → it describes the old revision, and is wrong each time the update itself adds or removes that file. Ask the target revision's tree (`git ls-tree <sha> -- <path>`), and say "the update decides" when that object is not local.
 
+## home-model-pick-follow-ups (2026-12-17)
+
+- A page that shows a mapped value (a model's label) while its form sends only the name → the server maps the name again later, from another read or another repository's text, and starts a model the person did not tap. Send what was shown beside the name, refuse a mismatch, and map once from the text that was checked.
+- A rule written for one surface ("the model on the label, or nothing") with an older path that still allows the opposite (the relay went on with the agent's own model after a refusal) → the review reads it as a broken invariant. When a fix states a rule, search every path that reaches the same end and change or name each one in the same PR.
+- Advice to stop a process by name (`pkill -f 'muster serve'`) → it matches any process whose arguments hold those words, an agent with that text in its task too. A Unix socket gives its listener's pid (`LOCAL_PEERPID` on macOS, `SO_PEERCRED` on Linux), also for a server too old to know a stop request.
+- A client that restarts a shared server after an old answer → a second client with the same old answer stops the new server. Take one lock and ask again before stopping anything.
 ## terminal-chat (PR #739, 2026-12-17)
 
 - A real Claude session line copied as a contract sample carried `service_tier` in its `usage` block, and `hooks/glossary.test.sh` matched the retired word `tier` there → drop `usage` and other fields the reader never reads when cutting an agent's session file into a sample.

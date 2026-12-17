@@ -20,6 +20,7 @@ from . import core, relay, track
 from .relay import ADAPTERS, ID, PINNED
 
 which = shutil.which
+SETTLE_WAIT = 20  # seconds in all a start with a model waits to hear that the model was refused (under the client's 30); after that the chat says it
 SOCKET_WAIT = 10  # seconds a new relay's socket may take to answer (the agent's own start is the relay's to time)
 END_WAIT = 5  # seconds a relay may take to go after `end`
 clock, sleep = time.time, time.sleep  # tests replace both
@@ -54,21 +55,32 @@ def log_tail(id):
     return "; " + " | ".join(lines[-5:]) if lines else ""
 
 
-def wait_socket(id, proc, began):
+def wait_socket(id, proc, began, settle=False):
     """None when the relay's socket answers and the relay has written its registry file since began (a Restart leaves the
-    old relay's file there); else why not (and the spawned process group is ended on a timeout)."""
-    end = clock() + SOCKET_WAIT
+    old relay's file there); else why not (and the spawned process group is ended on a timeout). settle: a start with a
+    model also waits, up to SETTLE_WAIT, until the relay has left "starting", and gives the relay's own why when it
+    ended there (a refused model), so the person is told at the tap and no task is sent."""
+    first = clock()
+    end, up = first + SOCKET_WAIT, False
     while True:
+        entry = relay.registry(id) or {}
+        if entry.get("at", 0) < began:
+            entry = {}
+        if settle and entry.get("state") == "gone" and entry.get("why"):
+            return entry["why"]
+        if up and (entry.get("state") != "starting" or clock() >= end):
+            return None
         if proc.poll() is not None:
             return f"the relay ended at once (exit {proc.returncode})" + log_tail(id)
         try:
-            if relay.ask(sock(id), {"op": "status"}, 1).get("ok"):
-                entry = relay.registry(id) or {}
-                if entry.get("at", 0) >= began and entry.get("state") != "gone":
+            if not up and relay.ask(sock(id), {"op": "status"}, 1).get("ok") and entry and entry.get("state") != "gone":
+                if not settle:
                     return None
+                end, up = first + SETTLE_WAIT, True
+                continue
         except core.CommandError:
             pass
-        if clock() >= end:
+        if not up and clock() >= end:  # a relay whose socket answered is never ended here
             try:
                 os.killpg(proc.pid, signal.SIGTERM)
             except (ProcessLookupError, PermissionError):
@@ -82,7 +94,7 @@ def reap():
         children[:] = [p for p in children if p.poll() is None]
 
 
-def launch(id, kind, cwd, load=None, model=None):
+def launch(id, kind, cwd, load=None, model=None, settle=False):
     argv = [*core.muster_cmd(), "relay", "run", "--id", id, "--kind", kind, "--cwd", cwd]
     if load:
         argv += ["--load", load]
@@ -92,7 +104,7 @@ def launch(id, kind, cwd, load=None, model=None):
     proc = spawn(argv, "relay-" + id)
     with children_lock:
         children.append(proc)
-    why = wait_socket(id, proc, began)
+    why = wait_socket(id, proc, began, settle)
     return no(why) if why else {"ok": True, "id": id}
 
 
@@ -149,7 +161,12 @@ def locked(name, busy):
     return lock, None
 
 
+START_KEYS = {"op", "kind", "cwd", "model"}
+
+
 def start(request):
+    if set(request) - START_KEYS:  # a newer client: what this code does not know it would drop without a word
+        return no(relay.OLD_SERVER_SAYS)
     kind, cwd = request.get("kind"), request.get("cwd")
     why = check_folder(kind, cwd)
     if why:
@@ -159,7 +176,10 @@ def start(request):
         return refused
     try:  # held across the check and the launch: a double tap never puts two agents in one worktree
         why = folder_busy(cwd)
-        return no(why) if why else launch(secrets.token_hex(4), kind, cwd, model=request.get("model"))
+        if why:
+            return no(why)
+        answer = launch(secrets.token_hex(4), kind, cwd, model=request.get("model"), settle=bool(request.get("model")))
+        return {**answer, "model": request.get("model")} if answer.get("ok") else answer  # the client checks that its model got here
     finally:
         os.close(lock)
 
