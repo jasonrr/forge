@@ -172,3 +172,34 @@ def test_a_short_code_says_why_before_asking_again(home, capsys):
 def test_a_short_code_is_asked_again(home):
     ask = Script(*KEEP, "abc", "orchid-7")
     assert configure.ask_all(ask, {"approver_login": "me", "approver_id": 7, "repos": ["o/a"]})["release_code"] == "orchid-7"
+
+
+def test_changed_array_keeps_comments():
+    text = 'repos = [\n  "o/a", # first\n  "o/b", # second\n]\n'
+    out = configure.apply(text, {"repos": ["o/a", "o/b", "o/c"]})
+    assert '# first' in out and '# second' in out
+    assert tomllib.loads(out)['repos'] == ['o/a', 'o/b', 'o/c']
+
+
+def test_unknown_model_names_survive_known_name_updates():
+    assert 'codex:Sonnet=x' in configure.with_names(['codex:Sonnet=x', 'codex:sonnet=y'], 'codex', {'sonnet': 'z'})
+
+
+def test_changed_agent_model_default_is_blank(home):
+    class Defaults(Script):
+        def text(self, message, default='', validate=None, multiline=False):
+            if message.startswith('agent_model:'):
+                assert default == ''
+            return super().text(message, default, validate, multiline)
+    configure.ask_all(Defaults('me', '7', 'o/a', 'herdr', 'codex', '', False, False, False, ''),
+                      {'agent_kind': 'claude', 'agent_model': 'opus'})
+
+
+def test_bad_clone_root_is_controlled_refusal():
+    assert 'clone_root' in configure.problem({'approver_login': 'me', 'approver_id': 7, 'repos': ['o/a']}, {'clone_root': 5})
+
+
+def test_malformed_question_default_is_refused(home, capsys):
+    (home / 'config.toml').write_text('repos = [5]\n')
+    assert configure.main(None, Script()) == 2
+    assert 'repos' in capsys.readouterr().err
