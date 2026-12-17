@@ -921,6 +921,8 @@ def test_a_herdr_error_that_did_deliver_is_still_sent(world):
 @pytest.mark.parametrize("replace", [False, True, "parallel", "reset"])
 def test_full_access_feedback_uses_the_request_session_even_without_run_pane(world, monkeypatch, replace):
     world.run_dict.update(kind="full-access", pane=None)
+    presence = ["available"]
+    monkeypatch.setattr(track, "record_presence", lambda card: presence[0])
     session = {"session": world.session, "address": {"pane": "p_1", "multiplexer": "herdr"},
                "agent": "claude", "pid": 123, "started": "original"}
     newer = {**session, "session": "unrelated", "pid": 456, "at": time.time()}
@@ -936,6 +938,11 @@ def test_full_access_feedback_uses_the_request_session_even_without_run_pane(wor
     decisions.execute(rid)
     req = decisions.load(rid)
     assert req["delivery"]["phase"] == "waiting" and req["delivery"]["target"]["session"] == world.session
+    presence[0] = "unavailable"
+    world.agent["agent_status"] = "idle"
+    inbox.sweep()
+    assert decisions.load(rid)["delivery"]["phase"] == "waiting" and world.prompts == []
+    presence[0] = "available"
     if replace == "parallel":
         monkeypatch.setattr(track, "delivery_sessions", lambda card: [session, parallel])
     elif replace == "reset":

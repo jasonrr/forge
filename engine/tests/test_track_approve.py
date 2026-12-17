@@ -340,3 +340,12 @@ def test_allow_or_deny_is_required(card, mux):
         tap(card, "--allow", "--deny")
     with pytest.raises(SystemExit):
         cli.standalone(["approve", card["card"], "--allow"])   # no --expect
+
+
+
+def test_a_stale_approval_does_not_press_a_key_for_an_unavailable_run(card, mux, tree, monkeypatch):
+    asks(monkeypatch, card)
+    sha = of(card)["ask"]["sha"]
+    tree["wt"].rename(tree["wt"].with_name("moved"))
+    assert cli.standalone(["approve", card["card"], "--expect", sha, "--allow"]) == 1
+    assert mux.pressed == [] and mux.prompts == []

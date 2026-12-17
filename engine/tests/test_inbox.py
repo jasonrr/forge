@@ -602,6 +602,7 @@ def test_status_keeps_waiting_and_archived_delivery_separate_from_open_requests(
     stored.make(card, {"card": card, "kind": kind, "repo": "o/r", "worktree": str(home),
                        "launch": {"path": str(home), "branch": "fix/x", "kind": "claude"}}, "working")
     monkeypatch.setattr(track, "fill", lambda *_: None)
+    monkeypatch.setattr(track, "worktree_presence", lambda *_: "available")
     waiting = question(rid="waiting", session="original", hook_binding={
         "phase": "waiting", "target": {"session": "original"}, "revision": {"kind": "question"},
         "reason": "Answer waiting for delivery", "action": ""})

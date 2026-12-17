@@ -487,9 +487,11 @@ def test_a_new_worktree_on_the_reused_branch_name_is_not_the_old_run_s(home, tmp
 
 def test_hung_worktrees_cost_one_wait_in_all_not_one_each(home, tmp_path, monkeypatch):
     """A dead mount holds many worktrees: their git calls run side by side, so the status poll waits for the slowest, not the sum."""
+    monkeypatch.setattr(decisions, "ASK_GITHUB", False)
     cids = [f"t_{n:08x}" for n in range(6)]
     for cid in cids:
         full_access_run(cid, tree=tmp_path / cid, clone=tmp_path / "clone")
+        decisions.create("build", cid, run={"kind": "full-access"}, actions=["merge"], choices=[["Merge"]])
     pipeline_run(PIPE)
 
     original = core.run
@@ -504,7 +506,10 @@ def test_hung_worktrees_cost_one_wait_in_all_not_one_each(home, tmp_path, monkey
 
     monkeypatch.setattr(core, "run", slow)
     start = time.monotonic()
-    runs_found = {r["card"]: r for r in status.snapshot()["runs"]}
+    snapshot = status.snapshot()
+    runs_found = {r["card"]: r for r in snapshot["runs"]}
+    assert len(snapshot["requests"]) == 6
+    assert all(req["unready"]["why"] == track.UNAVAILABLE for req in snapshot["requests"])
     assert set(runs_found) == {*cids, PIPE}
     assert limits == [status.OWN_WAIT] * 6
     for cid in cids:

@@ -611,7 +611,7 @@ def advised_by(req):
 STUCK_STATE = {"DIRTY": "it conflicts with {base}", "BEHIND": "it is behind {base}"}  # GitHub's merge states no wait clears
 
 
-def unready(req, now=None):
+def unready(req, now=None, *, presence=None):
     """Why a tap on the request's acting choice cannot work now, as {"label": that choice, "why": one line, "stuck":
     True when a person or agent should intervene}, else None. Saved readings only: no call to GitHub. It names
     what decisions._merge refuses (MERGEABLE; for a Full access run also the checks verdict and an agent at work) and,
@@ -641,6 +641,8 @@ def unready(req, now=None):
     if own:
         from . import track  # lazy: track imports this module lazily too
 
+        if (presence or track.record_presence(req["run_card"])) != "available":
+            return no(track.UNAVAILABLE, True)
         if track.busy(req["run_card"], now):
             return no("the agent works on it", False)
     got = checks_file(req)
@@ -679,10 +681,10 @@ def unready_text(req, text, stop):
     return f"**Not ready to merge:** {stop['why']}.\n\n{text}"
 
 
-def presented(req, now=None):
+def presented(req, now=None, *, presence=None):
     """The request as every surface is shown it: advised(), the key `unready` (unready()'s answer), and, while it is
     unready, no recommended button and a first question text that says why. A copy: the saved request keeps its text."""
-    out, stop = advised(req), unready(req, now)
+    out, stop = advised(req), unready(req, now, presence=presence)
     if not stop:
         return {**out, "unready": None}
     questions = [{**q, "text": unready_text(req, q["text"], stop)} if n == 0 else q
@@ -1599,6 +1601,9 @@ def _merge_locked(req, boot):
             stop("checks running" if verdict == "wait" else got and got["result"] or "the checks were not read yet",
                  refused=True)
             return
+    if own and track.record_presence(req["run_card"]) != "available":
+        stop(track.UNAVAILABLE, refused=True)
+        return
     stopping.check(req["run_card"])
     try:
         core.run(["gh", "pr", "merge", req["pr"], "--squash", "--match-head-commit", head], env=env)
@@ -1877,7 +1882,7 @@ FRESH_DELIVERY = "Open the original session and obtain a fresh request for the c
 INSPECT_DELIVERY = "Inspect the original session before sending anything again."
 
 
-def delivery_record(card, target=None, *, drain=True):
+def delivery_record(card, target=None, *, drain=True, presence=None):
     """The exact tracked Full access session or the original role launch and its first prompt."""
     from . import runs, stopping, track
 
@@ -1888,6 +1893,8 @@ def delivery_record(card, target=None, *, drain=True):
             raise core.CommandError("The role's session evidence is still being read.")
         session = launcher.first_prompt_session(run["evidence_dir"], launch)
         return launch, launch.get("identity"), session
+    if (presence or track.record_presence(card)) != "available":
+        raise core.CommandError(track.UNAVAILABLE)
     found = []
     for entry in track.delivery_sessions(card):
         address = entry["address"]
@@ -2059,11 +2066,18 @@ def wait_for_prompt(evidence, sha, since, session=None):
 
 
 def current_delivery(card, target, evidence, bound_at, *, drain=True):
-    from . import stopping
+    from . import stopping, track
 
     try:
-        rec, identity, session = delivery_record(card, target, drain=drain)
-        if delivery_target(rec, identity, session) != target or launcher.ended_at(evidence, session, bound_at) is not None:
+        if launcher.ended_at(evidence, target["session"], bound_at) is not None:
+            return False
+        presence = track.record_presence(card) if track.is_ours(run_of(card)) else None
+        if presence is not None and presence != "available":
+            if any(s.get("session") == target["session"] for s in track.delivery_sessions(card)):
+                return None
+            return False
+        rec, identity, session = delivery_record(card, target, drain=drain, presence=presence)
+        if delivery_target(rec, identity, session) != target:
             return False
         return stopping.same_session(rec, identity)
     except (OSError, TypeError, ValueError, KeyError, core.CommandError):
@@ -2143,6 +2157,11 @@ def _send(req, boot):
                 end_delivery(req, "failed", "The original agent's session is gone or was replaced.")
             if current is not True:
                 return
+            if run["kind"] == "full-access":
+                from . import track
+
+                if track.record_presence(card) != "available":
+                    return
             req, ok = transition(rid, ("answered",), "executing", executing_boot=boot,
                                  delivery={**delivery, "phase": "sending", "attempt_at": time.time(),
                                            "reason": "Sending the answer to the original session"})

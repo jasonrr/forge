@@ -13,6 +13,7 @@ from pathlib import Path
 from . import carries, core, launcher, pulls, redact, runs
 
 KIND = "full-access"
+UNAVAILABLE = "Worktree unavailable — run retained. Restore the folder or mount, or explicitly archive this run."
 
 
 def is_ours(run):
@@ -46,7 +47,7 @@ IDLE = 86400
 # the row of one with no change there
 ROWS = (("merged", "human"), ("merged", "nobody"), ("merged", "cleanup"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
         ("not-live", "human"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("ready", "nobody"), ("ready", "human"),
-        ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
+        ("unavailable", "human"), ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
 ACTORS = dict(ROWS)
 
 
@@ -84,8 +85,62 @@ def newest(run, found):
 
 
 def worktree_gone(run):
-    """True when the run's worktree is missing, empty or not a folder."""
-    return not ((w := run.get("worktree")) and Path(w).is_dir())
+    """Whether release display lacks a readable worktree folder."""
+    try:
+        return not ((w := run.get("worktree")) and Path(w).is_dir())
+    except (OSError, ValueError, TypeError):
+        return True
+
+
+def worktree_presence(run):
+    """Read the recorded worktree identity, or prove removal from the recorded clone's registry."""
+    from . import multiplexers
+
+    try:
+        path = run["worktree"]
+        clone = run.get("clone") or run["launch"]["clone"]
+        card, branch, nonce = (run[key] for key in ("card", "branch", "nonce"))
+        if not all(isinstance(value, str) and value for value in (path, clone, card, branch, nonce)):
+            return "unavailable"
+        tree, clone = Path(path), Path(clone)
+        if not tree.is_absolute() or not clone.is_absolute():
+            return "unavailable"
+        with core.limited(5):
+            canonical = tree.resolve()
+            try:
+                tree.lstat()
+            except FileNotFoundError:
+                registered = multiplexers.git_worktrees(clone, strict=True)
+                if (Path(registered[0]["path"]).resolve() == clone.resolve()
+                        and all(Path(entry["path"]).resolve() != canonical for entry in registered)):
+                    try:
+                        tree.lstat()
+                    except FileNotFoundError:
+                        return "removed"
+                return "unavailable"
+            common = Path(git(clone, "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
+            top, git_dir, tree_common = git(tree, "rev-parse", "--path-format=absolute", "--show-toplevel",
+                                             "--absolute-git-dir", "--git-common-dir").splitlines()
+            git_dir = Path(git_dir).resolve()
+            if Path(top).resolve() != canonical or Path(tree_common).resolve() != common or git_dir == common:
+                return "unavailable"
+            if (Path((git_dir / "gitdir").read_text().rstrip("\n")).resolve() != (canonical / ".git").resolve()
+                    or git(tree, "branch", "--show-current") != branch):
+                return "unavailable"
+            link = json.loads((git_dir / core.CARD_FILE).read_text())
+            if link.get("card") == card and (git_dir / "muster-card.nonce").read_text().strip() == nonce:
+                return "available"
+    except (OSError, RuntimeError, ValueError, TypeError, KeyError, AttributeError, core.CommandError):
+        pass
+    return "unavailable"
+
+
+def record_presence(card):
+    try:
+        run = runs.load(card)
+        return "unavailable" if run.get("retired") else worktree_presence(run)
+    except (OSError, ValueError):
+        return "unavailable"
 
 
 def change_of(run, pr):
@@ -124,7 +179,7 @@ def busy(card, now):
                for s in sessions(card) if not s.get("gone"))
 
 
-def answer(run, now):
+def answer(run, now, presence=None):
     """{state, actor, why, text} of a Full access run, worked out from its files each time it is asked."""
     from . import decisions, progress  # lazy: both import runs
 
@@ -139,7 +194,10 @@ def answer(run, now):
         return got
     if pr.get("state") == "merged":
         return {"state": "merged", "actor": "cleanup", "why": f"merged · PR #{n}", "text": f"Merged · PR #{n}"}
-    elif worktree_gone(run):
+    presence = presence or worktree_presence(run)
+    if presence == "unavailable":
+        return {"state": "unavailable", "actor": "human", "why": UNAVAILABLE, "text": UNAVAILABLE}
+    if presence == "removed":
         state, why = "ended", "ended"
     elif asking:
         ask = asking.get("ask") or {}
@@ -152,7 +210,7 @@ def answer(run, now):
     elif pr.get("state") == "ready":
         # The human's move only while a tap on the Merge request can work, or nothing but a person changes it (stuck).
         req = progress.build_request(card)
-        stop = decisions.unready(req, now) if req and req.get("head") == pr.get("head") else {"why": None, "stuck": False}
+        stop = decisions.unready(req, now, presence=presence) if req and req.get("head") == pr.get("head") else {"why": None, "stuck": False}
         if stop is None:
             state, why = "ready", f"PR #{n} is ready: the merge is your decision"
         elif stop["stuck"]:  # the agent stopped (a working one is the branch above): a Reply or the note sends it back
@@ -177,15 +235,18 @@ def answer(run, now):
 REPLY = ("waiting", "working", "idle", "ready")  # the states with no dialog open; an asking run takes a Reply only for a nowait ask
 
 
-def reply_to(run, now):
+def reply_to(run, now, presence=None):
     """The session whose terminal takes the human's Reply, or None when none may be sent now. The engine's own state
     decides, never the multiplexer's status: with a dialog open, typed text picks an option (spike, 2026-12-09)."""
     from . import decisions  # lazy: decisions imports runs
 
+    presence = presence or worktree_presence(run)
+    if presence != "available" or run.get("retired"):
+        return None
     if any(r.get("run_card") == run["card"] and r.get("kind") in ("question", "permission") and not r.get("release")
            for r in decisions.open_requests(orchestrated=True)):  # a Release request is no dialog of the agent
         return None  # a held dialog is open, whatever a parallel tool's event made the session file say
-    state = answer(run, now)["state"]
+    state = answer(run, now, presence)["state"]
     live = [s for s in sessions(run["card"]) if not s.get("gone")]
     if state == "asking":
         asking = next((s for s in live if s.get("state") == "asking"), None)  # the session answer() names
@@ -199,14 +260,15 @@ def reply_to(run, now):
     return max(typed, key=seen, default=None)
 
 
-def approve_of(run, now):
+def approve_of(run, now, presence=None):
     """The Codex session whose open approval dialog a key can answer (`muster approve`), or None. Codex's
     PermissionRequest hook only reports (hooks/track.sh: a held hook hides Codex's own prompt), so there is no
     request to answer: the dialog is answered by one key in its terminal. Only a multiplexer that can read the
     screen and press a key qualifies (design docs/decisions/2026-12-16-codex-approve-from-home.md)."""
     from . import multiplexers  # lazy, as in gone()
 
-    if answer(run, now)["state"] != "asking":
+    presence = presence or worktree_presence(run)
+    if presence != "available" or run.get("retired") or answer(run, now, presence)["state"] != "asking":
         return None
     asking = next((s for s in sessions(run["card"]) if not s.get("gone") and s.get("state") == "asking"), None)  # the session answer() names
     ask, address = (asking or {}).get("ask") or {}, (asking or {}).get("address")
@@ -318,9 +380,12 @@ def approve(args):
         run = runs.load(args.card)
     except (OSError, ValueError):  # no run.json, or a broken one
         run = None
-    if not isinstance(run, dict) or not is_ours(run):
+    if not isinstance(run, dict) or not is_ours(run) or run.get("retired"):
         return say("Not sent: this is not a Full access run")
-    target = approve_of(run, time.time())
+    presence = worktree_presence(run)
+    if presence != "available":
+        return say(UNAVAILABLE)
+    target = approve_of(run, time.time(), presence)
     if target is None:
         return say("Not sent: the agent has no approval open that Home can answer")
     if target["ask"]["sha"] != args.expect:  # the page that was tapped drew another command (a page can be minutes old)
@@ -339,6 +404,8 @@ def approve(args):
         # (both API schemas read, 2026-12-16). So both keys are letters, never esc: when a person answered the dialog in
         # the terminal in that instant, a letter lands in Codex's message box and stops nothing, where esc would
         # interrupt the turn (#699). Codex 0.178 takes n as its "No" (seen live; test_approve_live.py holds it).
+        if record_presence(run["card"]) != "available":
+            return say(UNAVAILABLE)
         mux.press(pane, "y" if args.allow else "n")
     except Exception as error:  # noqa: BLE001 - core.CommandError, or a multiplexer name this engine does not know
         core.log("track", f"{args.card} approve: {' '.join(str(error).split())}")
@@ -350,6 +417,8 @@ def approve(args):
         return say("Denied.", 0)
     for _ in range(10):  # Codex closes the dialog a moment after the key; until then the multiplexer refuses the text
         try:
+            if record_presence(run["card"]) != "available":
+                break
             mux.prompt(pane, reason)
             return say("Denied. The reason was sent to the agent.", 0)
         except multiplexers.Blocked:
@@ -378,9 +447,12 @@ def reply(args):
         run = runs.load(args.card)
     except (OSError, ValueError):  # no run.json, or a broken one
         run = None
-    if not isinstance(run, dict) or not is_ours(run):
+    if not isinstance(run, dict) or not is_ours(run) or run.get("retired"):
         return say("Not sent: this is not a Full access run")
-    target = reply_to(run, time.time())
+    presence = worktree_presence(run)
+    if presence != "available":
+        return say(UNAVAILABLE)
+    target = reply_to(run, time.time(), presence)
     if target is None:
         return say("Not sent: the agent has a dialog open, or its session has no terminal to type into")
     pane = target["address"]["pane"]
@@ -391,6 +463,8 @@ def reply(args):
         now = mux.agent(pane)
         if now is None:
             return say("Not sent: the agent's session is gone")
+        if record_presence(run["card"]) != "available":
+            return say(UNAVAILABLE)
         if now.get("agent_status") == "working":  # the multiplexer's, not the session file's: a crash leaves no Stop (#463)
             mux.queue(pane, text)
             return say("Sent to the agent. It works now and takes the message when its turn ends.", 0)
@@ -650,7 +724,7 @@ def reread(card):
                 core.log("track", f"{card}: pull request reread not saved: {error}")
 
 
-def read_pr(run, now, force=False):
+def read_pr(run, now, force=False, presence=None):
     """(reading, asked). The run's pull request, read from GitHub and saved in runs/<card>/pr.json when there is no
     reading or it is older than decisions.CHECKS_OLD (or force). A failed read keeps the old reading and notes the try."""
     from . import decisions  # lazy: decisions imports runs
@@ -660,7 +734,7 @@ def read_pr(run, now, force=False):
     # a merged run is read again only while its worktree stays: the agent may open a new pull request there (#458); and
     # once more, with force, before it is retired (unsettled, #592)
     if (not decisions.ASK_GITHUB or (fresh and not force)
-            or (saved.get("state") == "merged" and worktree_gone(run) and not force)):
+            or (saved.get("state") == "merged" and not force and (presence or worktree_presence(run)) == "removed")):
         return saved, 0
     path = runs.run_dir(card) / "pr.json"
     try:
@@ -714,28 +788,32 @@ def own_run(repo, branch, nonce):
     return None
 
 
-def fill(now, most):
+def fill(now, most, presences=None):
     """Read the pull request of each Full access run until `most` reads have asked GitHub."""
     asked = 0
     for card, run in records():
         if asked >= most:
             break
         try:
-            asked += read_pr(run, now)[1]
+            asked += read_pr(run, now, presence=(presences or {}).get(card))[1]
         except Exception as error:  # noqa: BLE001 - one broken record must not hide the others
             runs.log(f"{card} status pull request: {error}")
 
 
 def end(card, reason):
-    """End a run that is over: run.json "retired", its build requests stale, then "retired" "archived", which ends it
+    """End a run that is over: run.json "retired", its local requests ended, then "retired" "archived", which ends it
     for good (records(), adhoc.branch_holder, status.over). Removes nothing outside runs/<card>/: no worktree, branch or
     terminal. Raises launcher.LaunchFailure while another step holds the run."""
-    from . import cleanup, decisions  # lazy: both import runs
+    from . import cleanup, decisions, inbox, stopping  # lazy: all import runs
 
     with launcher.launch_lock(runs.run_dir(card)):  # mark_retired writes run.json under it
-        cleanup.mark_retired(card, reason)
-        decisions.stale_others(card, ("build",), None, "the run ended")
-        cleanup.mark_retired(card, reason, archived=True)
+        with stopping.locked(card):
+            cleanup.mark_retired(card, reason)
+            inbox.end_asks(card)
+            for req in decisions.for_run_card(card):
+                if req["status"] == "answered" and not req.get("release") and req["kind"] in ("question", "permission", "feedback", "build"):
+                    decisions.end_delivery(req, "failed", "The run was archived. Nothing was sent.")
+            cleanup.mark_retired(card, reason, archived=True)
 
 
 def gone(card, path, now):
@@ -848,6 +926,17 @@ def unsettled(card, run, now):
     return bool(asked and pr.get("at") != now) or waits(pr)
 
 
+def retire_removed(card, run, now, reason, presence=None):
+    if (presence or worktree_presence(run)) != "removed" or unsettled(card, run, now):
+        return False
+    with launcher.launch_lock(runs.run_dir(card)):
+        current = runs.load(card)
+        if not is_ours(current) or (current.get("retired") or {}).get("archived") or worktree_presence(current) != "removed":
+            return False
+        end(card, reason)
+    return True
+
+
 def sweep(now=None):
     """For each live Full access run: read its pull request, ask whether a quiet agent is gone, and end the run
     when its worktree is gone and no release of it is on its way (unsettled). One broken run never stops the next."""
@@ -856,18 +945,17 @@ def sweep(now=None):
     now = time.time() if now is None else now
     for card, run in records():
         try:
-            read_pr(run, now)
+            presence = worktree_presence(run)
+            read_pr(run, now, presence=presence)
             for path in sorted(session_dir(card).glob("*.json")):
                 try:
                     gone(card, path, now)
                 except (OSError, ValueError, KeyError) as error:
                     runs.log(f"{card} session {path.name}: {error}")
-            if answer(run, now)["state"] == "ready":
+            if answer(run, now, presence)["state"] == "ready":
                 ask_merge(card, run, pr_of(card))
             if req := progress.build_request(card):  # its checks, so the request and the row say what a tap would meet
                 decisions.read_checks(req, now)
-            if worktree_gone(run) and not unsettled(card, run, now):
-                with launcher.launch_lock(runs.run_dir(card)):
-                    end(card, "worktree gone")
+            retire_removed(card, run, now, "worktree gone", presence)
         except Exception as error:  # noqa: BLE001 - a hook-fed record can be anything
             runs.log(f"{card} track sweep: {error}")

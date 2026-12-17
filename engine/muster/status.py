@@ -42,16 +42,17 @@ def moved_at(rec):
     return int(state.get("since") or 0) if isinstance(state, dict) else 0
 
 
-def ours(card, rec, file, now):
+def ours(card, rec, file, now, presence=None):
     """A Full access run's entry: its state, actor and why come from track.answer, not from the Sandboxed table."""
     from . import release  # lazy, as in entry
 
-    a, launch, pr = track.answer(rec, now), rec["launch"], track.pr_of(card)
+    presence = presence or track.worktree_presence(rec)
+    a, launch, pr = track.answer(rec, now, presence), rec["launch"], track.pr_of(card)
     sessions = track.sessions(card)
     last = track.newest(rec, sessions)
     change = track.change_of(rec, pr)
     rel = release.public(card) if change else None
-    approving = track.approve_of(rec, now)
+    approving = track.approve_of(rec, now, presence)
     deliveries = inbox.deliveries(card)
     if deliveries and a["state"] == "asking":
         asking = next((s for s in sessions if not s.get("gone") and s.get("state") == "asking"), {})
@@ -71,17 +72,17 @@ def ours(card, rec, file, now):
             "pr": (change or {}).get("pr") or pr.get("url"), "title": rec.get("title") or "",
             "updated_at": int(max(track.seen(last), file.stat().st_mtime, moved_at(rec), (rel or {}).get("live_at") or 0)),
             "release": rel, "run_state": a["state"],
-            "problem": None, "actor": a["actor"], "why": a["why"], "kind": "full-access",
+            "worktree_presence": presence, "problem": None, "actor": a["actor"], "why": a["why"], "kind": "full-access",
             "approve": {"text": approving["ask"]["text"], "id": approving["ask"]["sha"]} if approving else None,
-            "reply": track.reply_to(rec, now) is not None, **({"deliveries": deliveries} if deliveries else {})}
+            "reply": track.reply_to(rec, now, presence) is not None, **({"deliveries": deliveries} if deliveries else {})}
 
 
-def entry(card, rec, file, now, waits, requests):
+def entry(card, rec, file, now, waits, requests, presence=None):
     from . import pipeline, release, stopping  # lazy: pipeline imports adhoc
 
     launch, step, tasks, pr = rec["launch"], None, None, None
     if track.is_ours(rec):
-        return ours(card, rec, file, now)
+        return ours(card, rec, file, now, presence)
     if rec.get("pipeline"):
         state = pipeline.load(card)
         step, pr = state["step"], state.get("pr")
@@ -224,23 +225,30 @@ def snapshot(now=None):
     from . import states  # lazy: states imports status
 
     now = time.time() if now is None else now
-    track.fill(now, decisions.CHECKS_MOST - fill_checks(now))
-    waits, found = progress.needs(decisions.open_requests()), []
+    active = [(card, rec, file) for card, rec, file in records() if not over(card, rec)]
+    full = [(card, rec) for card, rec, _ in active if track.is_ours(rec)]
+    presences = {}
+    if full:
+        with ThreadPoolExecutor(max_workers=min(len(full), OWN_WORKERS)) as pool:
+            presences = dict(zip((card for card, _ in full), pool.map(track.worktree_presence, (rec for _, rec in full))))
+    track.fill(now, decisions.CHECKS_MOST - fill_checks(now), presences)
+    waits = progress.needs(decisions.open_requests())
     requests = states.grouped()
-    for card, rec, file in records():
-        if over(card, rec):
-            continue
+
+    found = []
+    for card, rec, file in active:
         try:
-            rows = [{k: v for k, v in p.items() if k != "what"} for p in rec.get("problems") or []]  # printed as before
-            found.append({**entry(card, rec, file, now, waits, requests), "problems": rows})
+            rows = [{k: v for k, v in p.items() if k != "what"} for p in rec.get("problems") or []]
+            found.append({**entry(card, rec, file, now, waits, requests, presences.get(card)), "problems": rows})
         except runs.ERRORS as error:
             runs.log(f"{card} status: {error}")
-    if found:  # side by side: a dead mount holding many worktrees costs one OWN_WAIT in all, not one each
+    if found:  # a dead mount holding many worktrees should not block each read in turn
         with ThreadPoolExecutor(max_workers=min(len(found), OWN_WORKERS)) as pool:
-            for run, own in zip(found, pool.map(lambda r: worktree_own(r["card"], r["worktree"]), found)):
+            for run, own in zip(found, pool.map(lambda r: r["worktree_presence"] == "available" if track.is_ours(r)
+                                               else worktree_own(r["card"], r["worktree"]), found)):
                 run["worktree_own"] = own  # the last key, after problems
     return {"api": core.API, "backend": "files", "runs": found,
-            "requests": inbox.requests(), "reviews": inbox.reviews(), "blocked": inbox.blocked(), "problems": run_problems()}
+            "requests": inbox.requests(presences), "reviews": inbox.reviews(), "blocked": inbox.blocked(), "problems": run_problems()}
 
 
 def main(args):
