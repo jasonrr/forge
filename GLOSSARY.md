@@ -50,7 +50,7 @@ Where a run is, stored in run.json and changed only by a move; its records are t
 - dismissed: a debug run ended with nothing built and nothing recorded.
 - deciding-merge: at mode yolo the work is clean and the run's own agent decides whether to merge.
 - finished: the pull request is ready and no recommendation is open.
-- finished-skipped: the run ended with a task or a review skipped, and the pull request stays a draft.
+- finished-skipped: the run ended with a task or a review skipped, or with its last step not finished. Its block text says how the pull request stands.
 - recommended: a build request is open for the pull request's head.
 - revising: a send-back reached the agent and no new head was reviewed yet.
 - merging: the engine is merging the pull request.
@@ -188,7 +188,10 @@ A program that holds many agents: in terminals (Herdr, Orca) or over ACP (the re
 _Avoid_: host
 
 **Relay**:
-The multiplexer that holds an agent over ACP with no terminal: one `muster relay run` process for each session, started through `muster serve` and listed from its registry files. Only Full access sessions run on it, and web Home's Chat tab shows them.
+The multiplexer that holds an agent over ACP with no terminal: one `muster relay run` process for each session, started through `muster serve` and listed from its registry files. Only Full access sessions run on it.
+
+**Chat tab**:
+The tab of web Home's Track page that shows what the agent of a Full access session says and takes a message for it: a relay session over ACP, a terminal session from the agent's own session file.
 
 **Adapter**:
 What connects forge to one multiplexer: its file under `multiplexers/`, which the skills read, the object that Home's loader core is given, and web Home's file for that multiplexer in `home/`.

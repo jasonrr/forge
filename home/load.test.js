@@ -695,7 +695,7 @@ test("step: reads the engine, checks the row, its label and its branch, then sta
 test("the engine actions are in actions.js, and load.js keeps none", () => {
   const a = src("./actions.js"), l = src("./load.js");
   assert.match(a, /The engine actions of Home \(docs\/decisions\/2026-12-13-home-engine-actions\.md\)/);
-  for (const name of ["answer", "reply", "approve", "archive", "retry", "pause", "step"]) { assert.match(a, new RegExp(`^ +async ${name}\\(`, "m"), name); assert.doesNotMatch(l, new RegExp(`^ +async ${name}\\(`, "m"), name); }
+  for (const name of ["answer", "reply", "interrupt", "approve", "archive", "retry", "pause", "step"]) { assert.match(a, new RegExp(`^ +async ${name}\\(`, "m"), name); assert.doesNotMatch(l, new RegExp(`^ +async ${name}\\(`, "m"), name); }
   assert.match(l, /\.\.\.engineActions\(A\)/);
   assert.doesNotMatch(a, /from "(herdr|gpui-kit|gpui-base|fs|fs\/promises|node:[^"]*)"/); // as load.js: no module of Herdr or Node
   assert.deepEqual([...a.matchAll(/from "([^"]+)"/g)].map((m) => m[1]), ["./model.js"]); // it imports nothing but model.js
@@ -712,7 +712,7 @@ test("the agent files and the glossary say how Home is built", () => {
   assert.match(home, /The loader core's .answer. makes that digest/);
   assert.match(home, /each row's action \(.rowAction.:/);
   assert.match(home, /.actOf. in .server\.js. only maps its step kinds \(.WEB_STEPS.\)/);
-  assert.match(home, /The engine actions are .answer., .reply., .approve., .archive., .activated., .stop., .retry., .pause. and .step./);
+  assert.match(home, /The engine actions are .answer., .reply., .interrupt., .approve., .archive., .activated., .stop., .retry., .pause. and .step./);
   assert.match(home, /run in the loader core \(.pause. and .step. in .actions\.js.\)/);
 });
 

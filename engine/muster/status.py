@@ -42,6 +42,17 @@ def moved_at(rec):
     return int(state.get("since") or 0) if isinstance(state, dict) else 0
 
 
+def chat_of(card):
+    """The chat a Full access run has in a terminal, or None: the session's id and agent, and what the multiplexer proved for it."""
+    from . import chat  # lazy, as track.reply_to
+
+    s = chat.session_of(card)
+    if s is None:
+        return None
+    pair = (s["address"]["multiplexer"], s.get("agent"))
+    return {"id": s["session"], "agent": s.get("agent"), "lines": pair in chat.LINES, "interrupt": pair in chat.INTERRUPT}
+
+
 def ours(card, rec, file, now, presence=None):
     """A Full access run's entry: its state, actor and why come from track.answer, not from the Sandboxed table."""
     from . import release  # lazy, as in entry
@@ -74,6 +85,7 @@ def ours(card, rec, file, now, presence=None):
             "updated_at": int(max(track.seen(last), file.stat().st_mtime, moved_at(rec), (rel or {}).get("live_at") or 0)),
             "release": rel, "run_state": a["state"],
             "worktree_presence": presence, "problem": None, "actor": a["actor"], "why": a["why"], "kind": "full-access",
+            "chat": chat_of(card),
             "approve": {"text": approving["ask"]["text"], "id": approving["ask"]["sha"]} if approving else None,
             "reply": track.reply_to(rec, now, presence) is not None, **({"deliveries": deliveries} if deliveries else {})}
 
@@ -145,7 +157,7 @@ def entry(card, rec, file, now, waits, requests, presence=None):
             "role": None if rec.get("pipeline") else rec.get("role"), "state": key.split(":", 1)[0], "text": text,
             "step": step, "tasks": tasks, "pr": pr, "title": rec.get("title") or "",
             "updated_at": updated, "release": release.public(card), **stop_fields, "run_state": run_state, "problem": problem,
-            "actor": actor, "why": why, "kind": "sandboxed", "approve": None, "reply": False,
+            "actor": actor, "why": why, "kind": "sandboxed", "chat": None, "approve": None, "reply": False,
             **({"deliveries": deliveries} if deliveries else {})}
 
 

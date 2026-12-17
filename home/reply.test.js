@@ -75,3 +75,34 @@ test("a reply keeps its repository, sent or refused", async () => {
   assert.equal((await app(POST("/reply", "card=f1&text=go on&repo=/r/forge"))).headers.location, "/?repo=%2Fr%2Fforge");
   assert.equal((await app(POST("/reply", "card=nope&text=hi&repo=/r/forge"))).headers.location, "/?repo=%2Fr%2Fforge");
 });
+
+const CHAT = { id: "s1", agent: "claude", lines: true, interrupt: true };
+test("interrupt runs muster interrupt with the session; a run with no chat or no interrupt refuses", async () => {
+  const { f, app } = setup({ chat: CHAT });
+  await f.core.loadMuster(null, { changed() {} }, true);
+  assert.equal((await f.core.interrupt("f1", { session: "s1" })).refused, undefined);
+  assert.deepEqual(musters(f)[0].args, ["interrupt", "f1", "--session=s1"]);
+  assert.deepEqual((await f.core.interrupt("f1")).done.bad, false);
+  assert.deepEqual(musters(f)[1].args, ["interrupt", "f1"]);
+  for (const over of [{}, { chat: { ...CHAT, interrupt: false } }]) {
+    const b = setup(over); await b.f.core.loadMuster(null, { changed() {} }, true);
+    assert.equal((await b.f.core.interrupt("f1")).refused, "That agent cannot be stopped from here now.");
+    assert.equal((await b.f.core.interrupt("nope")).refused, "That agent cannot be stopped from here now.");
+    assert.equal(musters(b.f).length, 0);
+  }
+});
+
+test("interrupt refuses a run whose worktree is unavailable", async () => {
+  const { f } = setup({ chat: CHAT, worktreePresence: "unavailable" });
+  await f.core.loadMuster(null, { changed() {} }, true);
+  const r = await f.core.interrupt("f1");
+  assert.ok(r.refused && r.refused !== "That agent cannot be stopped from here now.");
+  assert.equal(musters(f).length, 0);
+});
+
+test("reply takes a session", async () => {
+  const { f } = setup({ chat: CHAT });
+  await f.core.loadMuster(null, { changed() {} }, true);
+  await f.core.reply("f1", "a\nb", { session: "s1" });
+  assert.deepEqual(musters(f)[0].args, ["reply", "f1", "--text=a\nb", "--session=s1"]);
+});

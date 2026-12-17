@@ -345,7 +345,7 @@ def test_asking_to_stopped(br, monkeypatch):
 def clean_finish(p):
     """Every step passes: the pull request is read back and the run completes (a human-mode run)."""
     to_conclude(p)
-    p["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None))
+    p["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None, None))
     settle(p)
 
 
@@ -357,7 +357,7 @@ def test_working_to_finished(br):
     release = decisions.create("question", br["card"], release={"ask": "release", "repo": "o/r"},
                                **decisions.asked("build", "Release this change?", [{"label": "Release now"}]),
                                choices=[["Release now"]])
-    br["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None))
+    br["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None, None))
     settle(br)
     assert state_of(br["card"]) == "finished" and states.blocked(br["card"]) is None
     assert state(br)["verdict"]["head"] == "h1"  # the fake pull request's head
@@ -393,7 +393,7 @@ def to_review_skipped(p):
 def test_working_to_deciding_merge(yb):
     to_conclude(yb)
     assert state_of(yb["card"]) == "working"
-    yb["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None))
+    yb["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None, None))
     settle(yb)
     assert state_of(yb["card"]) == "deciding-merge" and state(yb)["step"] == "build"
 
@@ -706,7 +706,7 @@ def test_revising_to_finished(ship, tmp_path, monkeypatch):
 
     sent_back_run(ship, tmp_path)
     monkeypatch.setattr(publish, "publish", lambda run, *a, **k: None)  # the revision's push: recorded by pipe's fakes
-    ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None))  # the pull request's new head
+    ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None, None))  # the pull request's new head
     stop_hook(ship, monkeypatch)
     assert state_of(ship["card"]) == "finished"
     assert runs.load(ship["card"])["review_due"] == {"head": "h2", "cycle": None}  # a review of the new head
@@ -920,7 +920,7 @@ def test_asking_after_a_revision_to_finished_in_one_flush(ship, tmp_path, monkey
     (Path(run(ship)["worktree"]) / "BLOCKED.md").unlink()
     prompt_hook(ship, monkeypatch)
     monkeypatch.setattr(publish, "publish", lambda run, *a, **k: None)
-    ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None))
+    ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None, None))
     monkeypatch.setattr("sys.stdin", __import__("io").StringIO("{}"))
     adhoc.hook(argparse.Namespace(card=ship["card"], event="stop", url=None))  # saved behind the prompt
     runs.drain(ship["card"])
@@ -1671,3 +1671,35 @@ def test_the_walk_saw_who_acts(whole_module):
     assert ("recommended", "nobody") in SEEN
     assert ("finished", "coordinator") in SEEN
     assert len(SEEN) >= 10, SEEN
+
+
+def ended_as_is(p, monkeypatch):
+    """A run whose last step stopped at pr-wrong and the human skipped it: finished-skipped, its pull request a draft."""
+    import muster.publish as publish
+
+    monkeypatch.setattr(publish, "view", lambda run, fields: (PR, {"isDraft": True}))
+    p["verify"] = [(None, "many-prs", "2 pull requests are open from this branch")]
+    to_conclude(p)
+    settle(p)
+    assert pipeline.load(p["card"])["code"] == "pr-wrong"  # it reached the stop
+    answer(p, "Skip")
+    advance(p)
+    assert state_of(p["card"]) == "finished-skipped"
+    p["gh"].prs[PR]["isDraft"] = True
+
+
+def test_a_run_ended_as_is_counts_as_one_with_skipped_work(ship, monkeypatch):
+    ended_as_is(ship, monkeypatch)
+    assert pipeline.skipped(pipeline.load(ship["card"])) == "the last step"
+    assert decisions.skipped_pipeline(ship["card"]) == "the last step"
+
+
+def test_a_run_ended_as_is_is_merged_as_a_draft_and_its_block_cleared(ship, tmp_path, monkeypatch):
+    import muster.publish as publish
+
+    ended_as_is(ship, monkeypatch)
+    recommend(ship, tmp_path)
+    monkeypatch.setattr(publish, "ready", lambda run: ship["gh"].prs[PR].update(isDraft=False))  # FakeGh has no pr ready
+    assert states.blocked(ship["card"]) is not None
+    tap(ship, "merge")
+    assert state_of(ship["card"]) == "merged" and states.blocked(ship["card"]) is None

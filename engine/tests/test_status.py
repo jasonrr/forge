@@ -185,6 +185,8 @@ def files_world(monkeypatch):
                    {"card": BLOCKED, "repo": "o/r", "issue": 540, "title": "Lens cap", "event": 8, "what": "run start",
                     "reason": "launch failed at pane: no window"})
     recorded_worktree(config.data_dir() / "files-world", FULL)
+    path = track.session_dir(FULL) / "s1.json"  # the agent's own session id: the run has a chat
+    core.save_json(path, {**json.loads(path.read_text()), "session": "5f0c2a9e-0000-4000-8000-000000000001"})
     (core.intake_dir() / "t_5eed0001").mkdir(parents=True)  # a labelled issue whose agent cannot be shut in
     core.save_json(core.intake_dir() / "t_5eed0001" / "start-needed.json",
                    {"card": "t_5eed0001", "repo": "o/r", "issue": 541, "title": "Fix the label parser", "event": 9,
@@ -237,7 +239,7 @@ def test_a_run_has_a_release_key_that_is_null_until_it_merged_in_a_repo_that_dep
     monkeypatch.setattr(release, "of", lambda run_card: None)
     pipeline_run(PIPE)
     run = one(PIPE)
-    assert list(run)[-10] == "release" and run["release"] is None
+    assert list(run)[-11] == "release" and run["release"] is None
 
 
 def test_a_released_run_carries_its_release(home, monkeypatch):
@@ -375,7 +377,7 @@ def test_a_working_run_has_a_state_and_no_problem(home):
     run = one(working_run())
     assert run["run_state"] == "working" and run["problem"] is None
     assert run["pane"] == "p1" and list(run)[5:7] == ["worktree", "pane"]
-    assert list(run)[-9:] == ["run_state", "problem", "actor", "why", "kind", "approve", "reply", "problems", "worktree_own"]
+    assert list(run)[-10:] == ["run_state", "problem", "actor", "why", "kind", "chat", "approve", "reply", "problems", "worktree_own"]
 
 def test_a_covered_run_says_who_acts_and_why(home):
     cid = working_run()

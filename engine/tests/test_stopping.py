@@ -526,9 +526,9 @@ def test_stop_during_conclude_verify_leaves_orchestrator_for_checked_shutdown(mo
 
     def verify(*_):
         stopping.request(CARD)
-        return {"headRefOid": "reviewed"}, None
+        return {"headRefOid": "reviewed"}, None, None
 
-    monkeypatch.setattr(adhoc, "verify", verify)
+    monkeypatch.setattr(adhoc, "verified", verify)
     monkeypatch.setattr(pipeline, "close_orchestrator", lambda *_: pytest.fail("unchecked close after Stop"))
     with launcher.launch_lock(runs.run_dir(CARD)), pytest.raises(stopping.Cancelled):
         pipeline.conclude_step(runs.load(CARD), state)

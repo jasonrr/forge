@@ -22,9 +22,11 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "status": ("status", "main"),
     "track": ("track", "track"),
     "reply": ("track", "reply"),
+    "interrupt": ("track", "interrupt"),
     "stop": ("stopping", "stop"),
     "approve": ("track", "approve"),
     "relay": ("relay", "main"),
+    "chat": ("chat", "command"),
     "serve": ("serve", "serve"),
 }
 
@@ -87,6 +89,10 @@ def setup(parser):
     p = sub.add_parser("reply", help="send the human's text to the agent of a Full access run")
     p.add_argument("card")
     p.add_argument("--text", required=True)
+    p.add_argument("--session", help="send only when the session that takes the Reply has this id")
+    p = sub.add_parser("interrupt", help="press the stop key of a Full access run's working agent")
+    p.add_argument("card")
+    p.add_argument("--session", help="stop only when the session that takes the Stop has this id")
     p = sub.add_parser("approve", help="answer the approval dialog of a Full access run's Codex agent with one key")
     p.add_argument("card")
     p.add_argument("--expect", required=True, help="the id of the command Home drew: the status's approve.id")
@@ -122,6 +128,9 @@ def setup(parser):
             how.add_argument("--choice", type=int, help="the number of one answer in the request event's options")
         if name == "unqueue":
             p.add_argument("--q", type=int, required=True)
+    p = sub.add_parser("chat", help="the chat of a Full access run's terminal agent")
+    chat = p.add_subparsers(dest="chat_command", required=True)
+    chat.add_parser("watch", help="print the chat of a Full access run's terminal agent as JSON lines, then follow it").add_argument("card")
     sub.add_parser("serve", help="the process that starts relays and carries requests to them")
     p = sub.add_parser("open", help="open an analysis workspace muster owns")
     p.add_argument("--cwd", required=True)

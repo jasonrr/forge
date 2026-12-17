@@ -1300,6 +1300,15 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - muster: `track.worktree_presence` compared the checked-out branch with the run's branch → a Full access run whose agent ran `git checkout origin/main` (detached `HEAD`) read "Worktree unavailable" with only Archive; a worktree's identity is its Git link and nonce, never its branch, which an agent can change at any time.
 
+## stops-states-and-rechecks (PR #729, 2026-12-17)
+
+- A table keyed by one thing (the stop's code) when the behaviour also depends on a second (the step) → the plan's first table could not be built; one resolver over both (`pipeline.actions`) is what made text and action agree. Find every key the behaviour turns on before drawing the table.
+- "Do the step again with what is there" (`answered` alone, next flush) is not the same at every step → at the plan review the flush counts sessions again and can start a reviewer, so `again` accepts the plan in the same call. Trace the next flush for each step before one action serves all.
+- A new end of a run (Skip at the last step) reached an old state (finished-skipped) whose readers assumed "a draft, plan on the branch" → Merge, the recommend text, a status label, the manual and a crash replay each said something untrue. When a state gets a new way in, grep every reader of the state and of the fact behind it (`skipped`), not only the move.
+- Two failures counted under one back-off key (`gh ready` for the ready call and for the read back) → four of one and one of the other asked the human early. One key per thing that can fail.
+- A words function that reads a saved field (`state["code"]`) which its caller has not saved yet → every blocked stop would have raised. Pass the value; do not read the record inside the function that is about to write it.
+- A walk whose expected value comes from the function under test (`actions`) proves text and action agree, not that either is right → the per-step tests still carry what each stop should do.
+
 ## home-harness-model-pickers (PR #730, 2026-12-17)
 
 - A popup inside the Track rail (`overflow:auto`) is cut off at 1280 wide, and no test in `home/` sees it → only the Playwright reachability check found it; a plan that adds a popup anywhere in Home needs that picture check as a task, not as an afterthought.
@@ -1315,3 +1324,17 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A rule written for one surface ("the model on the label, or nothing") with an older path that still allows the opposite (the relay went on with the agent's own model after a refusal) → the review reads it as a broken invariant. When a fix states a rule, search every path that reaches the same end and change or name each one in the same PR.
 - Advice to stop a process by name (`pkill -f 'muster serve'`) → it matches any process whose arguments hold those words, an agent with that text in its task too. A Unix socket gives its listener's pid (`LOCAL_PEERPID` on macOS, `SO_PEERCRED` on Linux), also for a server too old to know a stop request.
 - A client that restarts a shared server after an old answer → a second client with the same old answer stops the new server. Take one lock and ask again before stopping anything.
+## terminal-chat (PR #739, 2026-12-17)
+
+- A real Claude session line copied as a contract sample carried `service_tier` in its `usage` block, and `hooks/glossary.test.sh` matched the retired word `tier` there → drop `usage` and other fields the reader never reads when cutting an agent's session file into a sample.
+- The plan had `muster interrupt` reuse `reply_to`, but `reply_to` only takes the `REPLY` states, which leave out `quiet` → before a plan reuses a guard function, check that its state list holds every state the new command must act on.
+- muster: the Codex scratch run showed `Hook failed: plugin contents changed` on every turn → hooks of a plugin are not trusted in a scratch folder; do not read that line as a failure of the chat or Stop proof.
+- muster: pi's mid-turn send and interrupt, and `session` for kinds pi and omp, stayed `not-run` in `gate.json` (no session record of kind pi or omp exists unless the track hook wrote one in a linked worktree with routing on) → a live proof for those kinds needs a record made by a real tracked run first.
+- muster: `herdr workspace list` answered `server_not_running` (herdr 0.9.5 installed, no server) and only Claude was run in Orca → every herdr value and the other Orca kinds are `not-run`; a pair with no pass stays off `LINES` and `INTERRUPT`.
+- muster: `hc interrupt` at an open permission dialog (Claude, Herdr app) printed `{"key":"esc","outcome":"stopped"}`, closed the dialog and denied the command → Stop at a dialog is a denial, so the engine refuses it while a dialog is open and Home answers the request instead.
+- muster: a message queued with `hc send` while Claude counted, then `hc interrupt` → the queued text was neither dropped nor left in the input box; it was sent as its own user message after `[Request interrupted by user]` and answered → Stop does not clear the queue, so say so where Stop is drawn.
+- muster: a bare `pi` started by `hc run` in a scratch folder failed its model login (no provider key in that terminal's environment) → start pi with `--provider` and `--model` from `PI_PROVIDER` and `PI_MODEL` for a live proof, as `multiplexers/herdr-app.md` does.
+- A docs task changed a sentence of `home/AGENTS.md` that `home/load.test.js` matches word for word, and its Verify ran no Home test → a task that edits `home/AGENTS.md` names `node --test home/load.test.js` in its Verify.
+- A message sent to Claude mid-turn is written as an `attachment` row (type `queued_command`), not a user row, and the Task 1 samples sent every message between turns → a reader's samples need a message sent mid-turn, since that is how Home's messages usually arrive.
+- A tool title was cut to its display length before `redact` ran, so a cut could split a secret past the finder's pattern → redact the whole text first, then cut.
+- A stream place built once at open carried a run value (`reply`) that changes during the stream → a stream reads run values from the server's current row for each piece, never from the open-time copy.

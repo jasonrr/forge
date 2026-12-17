@@ -127,6 +127,30 @@ def test_publish_commits_what_is_staged_pushes_and_opens_one_pull_request(git):
     assert order.index(commit["argv"]) < order.index(push["argv"]) < order.index(create["argv"])
 
 
+def test_a_gh_failure_after_the_push_is_marked_pushed(git, monkeypatch):
+    def gh_down(repo, branch, env=None):
+        raise core.CommandError("gh pr list: exit 1")
+    monkeypatch.setattr(pulls, "of_branch", gh_down)
+    publish.stage(RUN)
+    with pytest.raises(core.CommandError) as caught:
+        publish.publish(RUN)
+    assert argvs(git, "push") and caught.value.pushed is True  # it reached the push
+
+
+def test_a_refused_push_is_not_marked_pushed(git, monkeypatch):
+    real = core.run
+
+    def refuse(argv, env=None, timeout=300):
+        if argv[0] == "git" and "push" in argv:
+            raise core.CommandError("git push: exit 1")
+        return real(argv, env=env, timeout=timeout)
+    monkeypatch.setattr(core, "run", refuse)
+    publish.stage(RUN)
+    with pytest.raises(core.CommandError) as caught:
+        publish.publish(RUN)
+    assert not hasattr(caught.value, "pushed")
+
+
 def test_push_and_pr_use_the_bot_login(git):
     publish.stage(RUN)
     publish.publish(RUN)

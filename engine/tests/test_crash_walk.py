@@ -162,7 +162,7 @@ def held(p):
 def concluding(br):
     """The conclude step's flush is next: the pull request reads ready at h1, every session ended its turn."""
     to_conclude(br)
-    br["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None))
+    br["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None, None))
     agents(br, "idle")
     stop_sessions(br["card"])
     at(br["card"], "working")

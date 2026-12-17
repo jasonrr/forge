@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import core, launcher, orchestrator, pipeline, progress, publish, runs
+from muster import core, launcher, pipeline, progress, runs
 from tests import steps
 from tests.test_pipeline_loop import (
     advance,
@@ -21,12 +21,10 @@ from tests.test_pipeline_loop import (
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
-RETRIED = pipeline.RETRIED  # read at import, before conftest's asks_at_once empties it
-
 
 @pytest.fixture(autouse=True)
 def retries(asks_at_once, monkeypatch):
-    monkeypatch.setattr(pipeline, "RETRIED", RETRIED)
+    monkeypatch.setattr(pipeline, "ONCE", True)
 
 
 def test_a_session_that_ended_is_retried_once_then_asked_about(pipe):
@@ -63,28 +61,28 @@ def test_a_retry_in_one_task_does_not_spend_the_next_tasks(pipe):
     assert requests(pipe) == [] and state(pipe)["retried"] == [["coder", 0], ["coder", 1]]
 
 
-@pytest.mark.parametrize("why, code, retried", [
-    ("a session did not start: launch failed at agent", "session", True),
-    ("publishing failed: remote hung up", "publish", True),
-    ("publishing failed: there is nothing to publish", "nothing", True),
-    ("the debugger did not finish: report.md is empty", "report", True),
-    ("the security reviewer left no usable findings: not JSON", "findings", True),
-    ("these words were changed", "session", True),  # the code decides, never the words
-    ("a session did not start: x", None, False),
-    ("the coder is blocked: gh says publishing failed", "coder-blocked", False),
-    ("a session is blocked: auth: a session did not start", None, False),
-    ("task 1 is still failing after 3 fix rounds", "task-rounds", False),
-    ("the coder changed nothing for this task", "unchanged", False),
+@pytest.mark.parametrize("code, detail, retried", [
+    ("session", "a session did not start: launch failed at agent", True),
+    ("publish", "remote hung up", True),
+    ("nothing", "there is nothing to publish", True),
+    ("report", "the debugger did not finish: report.md is empty", True),
+    ("findings", "the security reviewer left no usable findings: not JSON", True),
+    ("session", "these words were changed", True),  # the code decides, never the words
+    ("dialog", "a session is blocked: auth: a session did not start", False),
+    ("refused", "a session did not start: x", False),
+    ("coder-blocked", "gh says publishing failed", False),
+    ("task-rounds", "", False),
+    ("unchanged", "", False),
 ])
-def test_only_a_session_or_network_code_is_retried(pipe, why, code, retried):
+def test_only_a_session_or_network_code_is_retried(pipe, code, detail, retried):
     with steps.lock(pipe["card"]):
-        pipeline.stop(run(pipe), state(pipe), why, code)
+        pipeline.stop(run(pipe), state(pipe), code, detail)
     assert (requests(pipe) == []) is retried and (state(pipe).get("retried") == [["coder", 0]]) is retried
 
 
 def test_a_stop_with_the_branch_finished_is_never_retried(pipe):
     with steps.lock(pipe["card"]):
-        pipeline.stop(run(pipe), state(pipe), "publishing failed: remote hung up", "publish", unpushed="the record")
+        pipeline.stop(run(pipe), state(pipe), "push-refused", "remote hung up")
     assert len(requests(pipe)) == 1 and not state(pipe).get("retried")
 
 
@@ -243,10 +241,39 @@ def test_a_heartbeat_since_the_idle_clock_started_restarts_it(pipe, monkeypatch)
 
 def test_every_code_a_stop_passes_is_in_a_table():
     """A mistyped code would go to the human with no error, as a reworded sentence did."""
-    used = {pipeline.publish_code(e) for e in (core.CommandError("x"), publish.NothingToPublish("x"))}
+    base = Path(pipeline.__file__).parent
+    coders = ("publish_code", "plan_code", "code_of")
+    used, seen = set(), set()
+
+    def strings(node):
+        return {c.value for c in ast.walk(node) if isinstance(c, ast.Constant) and isinstance(c.value, str)}
+
     for module in ("pipeline", "conflicts"):
-        for node in ast.walk(ast.parse((Path(pipeline.__file__).parent / f"{module}.py").read_text())):
-            if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", None)) == "stop":
-                used |= {c.value for arg in node.args[3:4] for c in ast.walk(arg)
-                         if isinstance(c, ast.Constant) and isinstance(c.value, str)}
-    assert used == set(RETRIED) | set(orchestrator.CLASSES)
+        tree = ast.parse((base / f"{module}.py").read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", None)) == "stop" \
+                    and [getattr(a, "id", None) for a in node.args[:2]] == ["run", "state"]:
+                assert len(node.args) > 2, f"{module}.py:{node.lineno}: a stop with no code"
+                code = node.args[2]
+                if isinstance(code, ast.Call):
+                    assert getattr(code.func, "id", None) in coders, f"{module}.py:{node.lineno}: not a known code function"
+                else:
+                    assert isinstance(code, ast.Constant) and isinstance(code.value, str), \
+                        f"{module}.py:{node.lineno}: the code is not a string constant"
+                    seen.add(code.value)
+        if module == "pipeline":
+            for node in ast.walk(tree):
+                if isinstance(node, ast.FunctionDef) and node.name in coders:
+                    used |= {v for r in ast.walk(node) if isinstance(r, ast.Return) and r.value for v in strings(r.value)}
+                if isinstance(node, ast.ClassDef):
+                    used |= {n.value.value for n in node.body if isinstance(n, ast.Assign)
+                             and [getattr(t, "id", None) for t in n.targets] == ["code"]
+                             and isinstance(n.value, ast.Constant)}
+    assert seen <= set(pipeline.STOPS), seen - set(pipeline.STOPS)
+    assert set(pipeline.STOPS) <= seen | used, set(pipeline.STOPS) - seen - used
+
+
+def test_a_second_stop_of_a_step_that_ran_again_does_not_offer_a_hint_to_a_fresh_agent():
+    again = pipeline.retry_because("pr-wrong", again=True, action="again")
+    assert "did this step again once" in again and "hint" not in again
+    assert "hint" in pipeline.retry_because("session", again=True)  # a fresh agent was tried: the hint is still offered

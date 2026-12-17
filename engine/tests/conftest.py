@@ -77,11 +77,11 @@ def socket_base(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def asks_at_once(monkeypatch):
-    """The pipeline tests read the question a stop asks. A stop in pipeline.RETRIED asks only on its second failure,
-    so they run with none: test_pipeline_no_waits.py puts the real ones back."""
+    """The pipeline tests read the question a stop asks. A stop whose pipeline.STOPS row is `once` asks only on its
+    second failure, so they run with no one retry: test_pipeline_no_waits.py puts it back."""
     from muster import pipeline
 
-    monkeypatch.setattr(pipeline, "RETRIED", ())
+    monkeypatch.setattr(pipeline, "ONCE", False)
 
 
 @pytest.fixture(autouse=True)

@@ -1,0 +1,321 @@
+"""A session file line of an agent becomes chat events in the relay's shape.
+
+Each agent writes its own file format; Web Home draws only the relay's events
+(design docs/decisions/2026-12-17-terminal-chat.md).
+"""
+
+import json
+import os
+import pathlib
+import re
+import time
+
+from . import redact
+
+# engine/tests/contract/chat/gate.json holds the proofs; tests/test_chat.py holds these equal to it
+LINES = frozenset({
+    ("herdr-core", "claude"),
+    ("herdr-core", "codex"),
+    ("herdr-core", "omp"),
+    ("orca", "claude"),
+})
+INTERRUPT = frozenset({
+    ("herdr-core", "claude"),
+    ("herdr-core", "codex"),
+    ("herdr-core", "omp"),
+    ("orca", "claude"),
+})
+
+_ROOTS = {
+    "claude": (".claude/projects", "*/{id}.jsonl"),
+    "codex": (".codex/sessions", "*/*/*/rollout-*-{id}.jsonl"),
+    "pi": (".pi/agent/sessions", "*/*_{id}.jsonl"),
+    "omp": (".omp/agent/sessions", "*/*_{id}.jsonl"),
+}
+_ID = re.compile(r"[A-Za-z0-9._-]+")
+_HC = re.compile(r'^<hc from="[^"]*">(.*)</hc>$', re.S)
+_SKIP = ("# AGENTS.md instructions", "<environment_context>", "<system-reminder>", "<command-",
+         "<local-command-", "This session is being continued", "<task-notification>", "<skill")
+_TITLE_KEYS = ("command", "file_path", "path", "pattern", "description", "query")
+_STOP = {"kind": "turn", "stop": "cancelled"}
+TAIL = 2 * 1024 * 1024  # bytes of a session file the first read looks at
+FIRST = 200  # events the first read keeps
+GONE = {"kind": "state", "state": "gone", "why": "The agent's session has ended."}
+
+
+def ok_id(session_id):
+    return isinstance(session_id, str) and _ID.fullmatch(session_id) is not None
+
+
+def find(kind, session_id, home=None):
+    """The newest session file of this agent kind and id, inside the agent's sessions folder, or None."""
+    if kind not in _ROOTS or not ok_id(session_id):
+        return None
+    sub, pattern = _ROOTS[kind]
+    root = (pathlib.Path(home) if home else pathlib.Path.home()) / sub
+    real = root.resolve()
+    hits = []
+    for p in root.glob(pattern.format(id=session_id)):
+        try:
+            if p.is_file() and p.resolve().is_relative_to(real):
+                hits.append((p.stat().st_mtime, p))
+        except OSError:
+            continue
+    return max(hits, key=lambda h: h[0])[1] if hits else None
+
+
+def _said(text):
+    if not isinstance(text, str):
+        return []
+    m = _HC.match(text)
+    if m:
+        text = m.group(1)
+    if not text.strip() or text.startswith(_SKIP):
+        return []
+    return [{"kind": "said", "text": text, "queued": False}]
+
+
+def _said_or_stop(text):
+    if isinstance(text, str) and text.startswith("[Request interrupted by user"):
+        return [dict(_STOP)]
+    return _said(text)
+
+
+def _agent(text):
+    if not isinstance(text, str) or not text.strip():
+        return []
+    chunk = {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text + "\n\n"}}
+    return [{"kind": "update", "update": chunk}]
+
+
+def _call(call_id, name, args):
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            pass
+    detail = ""
+    if isinstance(args, dict):
+        detail = next((args[k] for k in _TITLE_KEYS if isinstance(args.get(k), str) and args[k]), "")
+    elif isinstance(args, str):
+        detail = args
+    # redacted before the cut: a cut can take the end of a secret and the finder would miss the rest
+    title = redact.secrets(f"{name} {' '.join(detail.split())}".strip())[:120] if detail.strip() else str(name)
+    update = {"sessionUpdate": "tool_call", "toolCallId": call_id, "title": title, "kind": "other", "status": "pending"}
+    return [{"kind": "update", "update": update}]
+
+
+def _result(call_id, failed):
+    update = {"sessionUpdate": "tool_call_update", "toolCallId": call_id, "status": "failed" if failed else "completed"}
+    return [{"kind": "update", "update": update}]
+
+
+def _claude(row):
+    if row.get("isSidechain") or row.get("isMeta") or row.get("isCompactSummary"):
+        return []
+    content = (row.get("message") or {}).get("content")
+    kind = row.get("type")
+    queued = row.get("attachment")  # a message sent while Claude works: only this row holds it
+    if kind == "attachment" and isinstance(queued, dict) and queued.get("type") == "queued_command":
+        return _said(queued.get("prompt"))
+    if kind not in ("user", "assistant"):
+        return []
+    if isinstance(content, str):
+        return _said_or_stop(content) if kind == "user" else _agent(content)
+    out = []
+    for b in content or []:
+        t = b.get("type")
+        if t == "text":
+            out += _said_or_stop(b.get("text")) if kind == "user" else _agent(b.get("text"))
+        elif t == "tool_use":
+            out += _call(b.get("id"), b.get("name"), b.get("input"))
+        elif t == "tool_result":
+            out += _result(b.get("tool_use_id"), bool(b.get("is_error")))
+    return out
+
+
+def _codex(row):
+    p = row.get("payload") or {}
+    t = p.get("type")
+    if row.get("type") == "event_msg":
+        return [dict(_STOP)] if t == "turn_aborted" else []
+    if row.get("type") != "response_item":
+        return []
+    if t == "message":
+        parts = [b.get("text") for b in p.get("content") or [] if isinstance(b.get("text"), str)]
+        text = "".join(parts)
+        return _said(text) if p.get("role") == "user" else _agent(text) if p.get("role") == "assistant" else []
+    if t == "function_call":
+        return _call(p.get("call_id"), p.get("name"), p.get("arguments"))
+    if t == "custom_tool_call":
+        return _call(p.get("call_id"), p.get("name"), p.get("input"))
+    if t in ("function_call_output", "custom_tool_call_output"):
+        return _result(p.get("call_id"), p.get("status") in ("failed", "error"))
+    return []
+
+
+def _pi(row):
+    if row.get("type") != "message":
+        return []
+    m = row.get("message") or {}
+    role = m.get("role")
+    if role == "toolResult":
+        return _result(m.get("toolCallId"), bool(m.get("isError")))
+    out = []
+    for b in m.get("content") or []:
+        t = b.get("type")
+        if t == "text" and role == "user":
+            out += _said(b.get("text"))
+        elif t == "text" and role == "assistant":
+            out += _agent(b.get("text"))
+        elif t == "toolCall":
+            out += _call(b.get("id"), b.get("name"), b.get("arguments"))
+    if role == "assistant" and m.get("stopReason") == "aborted":
+        out.append(dict(_STOP))
+    return out
+
+
+_READERS = {"claude": _claude, "codex": _codex, "pi": _pi, "omp": _pi}
+
+
+def events(kind, row):
+    """The chat events of one parsed session file line; no n and no at. Never raises."""
+    try:
+        return _READERS[kind](row) if kind in _READERS and isinstance(row, dict) else []
+    except Exception:
+        return []
+
+
+def session_of(card):
+    """The one session of a run that the chat shows and that a Reply and a Stop act on, or None."""
+    from . import track  # lazy: track imports lazily too
+
+    live = [s for s in track.sessions(card) if not s.get("gone") and isinstance(s.get("address"), dict)
+            and isinstance(s["address"].get("multiplexer"), str) and isinstance(s["address"].get("pane"), str)]  # as track.reply_to
+    best = max(live, key=track.seen, default=None)
+    if best is None or best["address"]["multiplexer"] == "relay" or not ok_id(best.get("session")):
+        return None
+    return best
+
+
+def state_of(state):
+    """The run's state as the chat shows it: working, blocked or idle."""
+    return {"working": "working", "quiet": "working", "asking": "blocked"}.get(state, "idle")
+
+
+class _Tail:
+    """What a watch has read of one session file: the byte offset, the bytes after the last newline, the said counter."""
+
+    def __init__(self, kind):
+        self.kind, self.offset, self.rest, self.q, self.first = kind, 0, b"", 0, True
+
+    def read(self, path):
+        """The events of the new complete lines, numbered, with the notice of the first read when it cut."""
+        cut = False
+        try:
+            with open(path, "rb") as f:
+                size = os.fstat(f.fileno()).st_size
+                if self.first and size > TAIL:
+                    f.seek(size - TAIL)
+                    f.readline()  # the cut line is half a line
+                    cut = True
+                elif not self.first and size < self.offset:
+                    self.offset, self.rest = 0, b""  # the file began again
+                if not cut:
+                    f.seek(self.offset)
+                data = f.read()
+                self.offset = f.tell()
+        except OSError:
+            return []
+        lines = (self.rest + data).split(b"\n")
+        self.rest = lines.pop()
+        found = []
+        for line in lines:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            found += events(self.kind, row)
+        notice = []
+        if self.first and (cut or len(found) > FIRST):
+            # ponytail: the tail of the file only; an index of the file if a person needs older messages in Home
+            found, notice = found[-FIRST:], [{"kind": "notice", "text": "Earlier messages are in the terminal."}]
+        self.first = False
+        for e in found:
+            if e["kind"] == "said":
+                self.q += 1
+                e["q"] = self.q
+        return notice + found
+
+
+def _state(card):
+    from . import runs, track
+
+    try:
+        run = runs.load(card)
+        return state_of(track.answer(run, time.time(), track.worktree_presence(run))["state"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def watch(card, emit, sleep=time.sleep, rounds=None, home=None):
+    """Emit the chat of the run's terminal session, then follow its file until the session ends. Returns 0."""
+    from . import runs, track
+
+    count = 0
+
+    def out(event):
+        nonlocal count
+        count += 1
+        emit({"n": count, "at": time.time(), **event})
+
+    try:
+        run = runs.load(card)
+    except (OSError, ValueError):
+        run = None
+    if not isinstance(run, dict) or not track.is_ours(run):
+        out({"kind": "notice", "text": "This is not a Full access run."})
+        return 0
+    session = session_of(card)
+    if session is None:
+        out(dict(GONE))
+        return 0
+    sid, tail = session["session"], _Tail(session.get("agent"))
+    path = find(tail.kind, sid, home)
+    if path is None:
+        out({"kind": "notice", "text": "No session file was found for this agent. The chat shows nothing, and Send and Stop still work."})
+    else:
+        for e in tail.read(path):
+            out(e)
+    last = _state(card)
+    if last:
+        out({"kind": "state", "state": last, "why": None})
+    done = 0
+    while rounds is None or done < rounds:
+        done += 1
+        sleep(1)
+        path = path or find(tail.kind, sid, home)
+        for e in tail.read(path) if path else []:  # before the gone check: keep the last lines of an ended session
+            out(e)
+        session = session_of(card)
+        if session is None or session.get("session") != sid:
+            out(dict(GONE))
+            return 0
+        now = _state(card)
+        if now and now != last:
+            last = now
+            out({"kind": "state", "state": now, "why": None})
+    return 0
+
+
+def watch_command(args):
+    from .relay import redacted
+
+    try:
+        return watch(args.card, lambda e: print(json.dumps(redacted(e)), flush=True))
+    except (BrokenPipeError, KeyboardInterrupt):
+        return 0
+
+
+def command(args):
+    return watch_command(args)

@@ -232,6 +232,18 @@ def press(pane_id, key):
     core.run(["hc", "keys", pane_id, key, "--json"], timeout=10)
 
 
+def interrupt(pane_id):
+    """Press the stop key (`hc interrupt`) and return when hc saw the turn stop. The status is read once more just
+    before the key: a dialog can open after the caller's check, and Esc in a dialog denies it."""
+    if agent(pane_id) is None:
+        raise core.CommandError(f"herdr-core: no agent in {pane_id}; nothing pressed")
+    if agent(pane_id).get("agent_status") != "working":
+        raise Blocked(f"herdr-core: {pane_id} is not working; nothing pressed")
+    out = json.loads(core.run(["hc", "interrupt", pane_id, "--json", "--timeout", "10"], timeout=30))
+    if out.get("outcome") != "stopped":
+        raise core.CommandError(f"herdr-core: the stop key did not stop {pane_id}: {out.get('outcome')}")
+
+
 def screen(pane_id):
     """What a terminal shows now, with no history above it, as text (pipeline.lost reads it)."""
     return core.run(["hc", "read", pane_id], timeout=10)

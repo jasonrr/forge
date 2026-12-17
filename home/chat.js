@@ -16,13 +16,27 @@ function draw({ id, html }) {
   (id.startsWith("q-") ? queued : chat).append(box.firstElementChild);
 }
 
+// A terminal chat's status piece says why Send is off (data-send-off, empty when it can run); a relay's has no such attribute.
+function sendOff() {
+  const off = document.getElementById("status")?.dataset?.sendOff;
+  if (off === undefined) return;
+  const form = document.querySelector('form[action="/chat/send"]'), box = form?.querySelector("textarea"), btn = form?.querySelector("button.round");
+  if (!box) return;
+  box.dataset.ph ??= box.placeholder;
+  box.disabled = !!off;
+  if (btn) btn.disabled = !!off;
+  box.placeholder = off || box.dataset.ph;
+}
+
 const q = new URLSearchParams(location.search);
 q.set("chat", chat.dataset.chat); // the relay this page was drawn for: a newer one in the same worktree is not this chat
 const events = new EventSource("/chat/events?" + q);
 events.addEventListener("piece", (e) => {
   reconnecting.hidden = true;
   const stay = atBottom();
-  draw(JSON.parse(e.data));
+  const p = JSON.parse(e.data);
+  draw(p);
+  if (p.id === "status") sendOff();
   if (stay) toBottom(); else latest.hidden = false;
 });
 // The browser reconnects by itself, and a reconnect replays every piece (a piece replaces the element with its id). A source it closed for good (a 403, 404 or 429) does not.

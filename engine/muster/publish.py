@@ -199,10 +199,14 @@ def publish(run, message=None, draft=False, pr_body=None):
     if not ahead(run):
         raise NothingToPublish(f"the {run['role']} changed nothing: there is nothing to publish")
     core.run([*git, *HELPER, "push", "origin", f"HEAD:refs/heads/{run['branch']}"], env=bot_env())
-    if not open_prs(run):
-        core.run(["gh", "pr", "create", "-R", run["repo"], "--head", run["branch"], "--base", run["base"],
-                  "--title", run["title"], "--body", closing(run, pr_body if pr_body is not None else body(run)),
-                  *(["--draft"] if draft else [])], env=bot_env())
+    try:
+        if not open_prs(run):
+            core.run(["gh", "pr", "create", "-R", run["repo"], "--head", run["branch"], "--base", run["base"],
+                      "--title", run["title"], "--body", closing(run, pr_body if pr_body is not None else body(run)),
+                      *(["--draft"] if draft else [])], env=bot_env())
+    except core.CommandError as error:
+        error.pushed = True  # the push worked: only the pull request could not be read or opened
+        raise
 
 
 def pr_url(run):

@@ -23,6 +23,8 @@ class HcWorld(OrcaWorld):
     def __init__(self, tmp_path):
         super().__init__(tmp_path)
         self.pressed = []            # (terminal, *keys) of each `hc keys`
+        self.interrupted = []        # the terminal of each `hc interrupt`
+        self.interrupt_outcome = "stopped"  # what `hc interrupt` reports
         self.hc = {}                 # address -> {address, name, cwd, labels, pid, state, status, status_ms, turn,
                                      #             foreground}
         self.window = True           # a Herdr window answers `herdr-app status`
@@ -160,6 +162,12 @@ class HcWorld(OrcaWorld):
                 fail(argv, "not_found", 3)
             self.pressed.append((args[1], *args[2:]))
             return '{"status":"blocked","turn":1}'
+        if verb == "interrupt":
+            t = self.find(args[1])
+            if t is None or t["state"] != "live":
+                fail(argv, "not_found", 3)
+            self.interrupted.append(args[1])
+            return json.dumps({"key": "esc", "outcome": self.interrupt_outcome})
         if verb == "send":
             cut = args.index("--")
             opts, (target, text) = args[1:cut], args[cut + 1:]

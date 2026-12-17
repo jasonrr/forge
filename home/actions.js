@@ -2,7 +2,7 @@
 // Each action does the whole thing: its checks, the command, the printed line, the read of the engine after. Each gives exactly one of
 // { done: { text, bad } } (it ran: the line to show), { confirm: { text, token, label, again } } (ask first, then send token back as confirmed) and
 // { refused: text } (nothing ran). A Home gives the input and draws the result. It runs none of these commands by itself.
-import { musterCmd, answerArgv, answeredLine, replyArgv, approveArgv, archiveArgv, activatedArgv, ACTIVATED, archivable, retryable, retryArgv, RETRY, stopLabel, stopArgv, asks, confirmOf, notNow, isMerge, RELEASE_CODE, rowAction, pausable, unavailable, WORKTREE_UNAVAILABLE, branchFor } from "./model.js";
+import { musterCmd, answerArgv, answeredLine, replyArgv, interruptArgv, approveArgv, archiveArgv, activatedArgv, ACTIVATED, archivable, retryable, retryArgv, RETRY, stopLabel, stopArgv, asks, confirmOf, notNow, isMerge, RELEASE_CODE, rowAction, pausable, unavailable, WORKTREE_UNAVAILABLE, branchFor } from "./model.js";
 
 // The line an engine command printed, as Home shows it. what: "answer", "reply" or "approval".
 const printed = (r, what) => ({ text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || (r.code === 0 && what === "answer" ? "" : `the ${what} command exited ${r.code}`), bad: r.code !== 0 });
@@ -77,7 +77,7 @@ export const engineActions = (A) => ({
       return { done: done.bad ? done : { ...done, text: answeredLine(q, input, done.text) } };
     },
     // One Reply to the agent of a Full access run. The engine's reply key says when a Reply is safe; Home never decides that by itself.
-    async reply(card, text, { on = null, call } = {}) {
+    async reply(card, text, { on = null, call, session = null } = {}) {
       const find = () => this.musterOf(on)?.runs.find((r) => r.card === card);
       if (find()?.worktreePresence) {
         const no = this.unread(on, await this.loadMuster(on, call, true)); if (no) return { refused: no };
@@ -85,9 +85,20 @@ export const engineActions = (A) => ({
       const of = find();
       if (unavailable(of)) return { refused: WORKTREE_UNAVAILABLE };
       if (!of || !of.reply) return { refused: "A reply cannot be sent to that run now." };
-      const a = replyArgv(of, text);
+      const a = replyArgv(of, text, session);
       if (a.error) return { refused: a.error };
       return { done: await engine(this, A, a.argv, "reply", 60000, on, call) };
+    },
+    // One Esc for the agent of a chat that runs in a terminal. The engine's interrupt flag says when it is safe; Home never decides that by itself.
+    async interrupt(card, { on = null, call, session = null } = {}) {
+      const find = () => this.musterOf(on)?.runs.find((r) => r.card === card);
+      if (find()?.worktreePresence) {
+        const no = this.unread(on, await this.loadMuster(on, call, true)); if (no) return { refused: no };
+      }
+      const of = find();
+      if (unavailable(of)) return { refused: WORKTREE_UNAVAILABLE };
+      if (!of || !of.chat?.interrupt) return { refused: "That agent cannot be stopped from here now." };
+      return { done: await engine(this, A, interruptArgv(of, session).argv, "interrupt", 60000, on, call) };
     },
     // One key for the approval dialog of a Full access run's Codex agent. The engine's approve key says when a key is safe, and the command reads the terminal's screen before it presses.
     async approve(card, input, { on = null, call } = {}) {
