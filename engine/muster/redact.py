@@ -19,6 +19,7 @@ GITHUB = re.compile(r"(?:\b|(?<=\\[nrt])|(?<=\\x[0-9a-fA-F]{2})|(?<=\\u[0-9a-fA-
 ESCAPE = re.compile(r"\\(?:[nrt]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})")
 OWN = (
     GITHUB,
+    re.compile(r"\bAuthorization:[ \t]*Bearer[ \t]+([A-Za-z0-9._~+/-]+=*)", re.I),
     # scheme://user:password@host. Digits and then `?` or `#` are a port, so the host ends there
     re.compile(r"""://[^\s/?#:@"'`]*:(?!\d+[?#])([^\s/"'`]+)@"""),
 )

@@ -121,7 +121,7 @@ def test_the_merged_text_names_who_merged(world):
 
 def test_merges_executes_an_orchestrator_merge(monkeypatch):
     ran = []
-    req = {"id": "r1", "kind": "build", "status": "answered", "rule": {"state": "merge"},
+    req = {"id": "r1", "run_card": "t_1", "kind": "build", "status": "answered", "rule": {"state": "merge"},
            "answer": {"action": "merge", "by": "orchestrator"}}
     monkeypatch.setattr(decisions, "open_requests", lambda: [req])
     monkeypatch.setattr(decisions, "execute", lambda rid, boot=None: ran.append(rid))

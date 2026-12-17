@@ -785,8 +785,15 @@ def move(card, to, args=None, effects=(), wait=0):
         if not settling_stop and not legal(state["name"], to):
             problem(card, "refused", f"{state['name']} > {to}")
             return False
-        write_state(card, next={"to": to, "args": args or {}, "n": number, "effects": list(effects),
-                                "done": [], "tries": 0, "error": None})
+        move = {"to": to, "args": args or {}, "n": number, "effects": list(effects),
+                "done": [], "tries": 0, "error": None}
+        if to in ("recorded", "dismissed"):
+            with stopping.locked(card):
+                if stopping.cancelled(card):
+                    return False
+                write_state(card, next=move)
+        else:
+            write_state(card, next=move)
         return finish(card)
 
 
@@ -812,7 +819,10 @@ def finish(card):
             problem(card, "lost", f"{lost} of move {pending['n']} to {pending['to']} may not have happened; muster recover {card} "
                                   f"--resend does it again", redo={"effect": lost, "args": pending["args"], "n": pending["n"]})
             write_state(card, next=pending)
+        ending = pending["to"] in ("recorded", "dismissed")
         for name in [e for e in pending["effects"] if e not in pending["done"]]:
+            if ending and stopping.cancelled(card):
+                return False
             kind, fn = effects.EFFECTS[name]
             try:
                 if kind == "once":  # saved first: a crash after this save loses it, and the next finish tells
@@ -838,7 +848,14 @@ def finish(card):
         target = pending["to"]
         if stop_rid == stopping.rid_of(card) and stopping.load(card).get("merged_pr"):
             target = "merged"
-        write_state(card, name=target, since=time.time(), count=pending["n"], next=None)
+        fields = {"name": target, "since": time.time(), "count": pending["n"], "next": None}
+        if ending:
+            with stopping.locked(card):
+                if stopping.cancelled(card):
+                    return False
+                write_state(card, **fields)
+        else:
+            write_state(card, **fields)
         clear(card, "failing", what="move")
         if next((s["actor"] for s in STATES if s["name"] == pending["to"]), "") is None:  # a run's end: no gh call will mend its rows
             gh = {p.get("what") for p in record(card).get("problems") or [] if str(p.get("what")).startswith("gh ")}
