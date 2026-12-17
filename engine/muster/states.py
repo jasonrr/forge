@@ -58,18 +58,18 @@ STATES = [
     row("dismissed", None, None, {"kind": ("P", "D"), "step": AFTER},
         {"kind": ("R",), "step": AFTER}),
     row("deciding-merge", "agent", 600,
-        {"kind": ("P",), "launched": ("yes",), "step": ("deciding-merge",),
+        {"kind": ("P", "D"), "launched": ("yes",), "step": ("deciding-merge",),
          "build": ("none", "open", "waiting", "sent-back"), "change": ("none",)}),
     row("finished", "coordinator", 3600,
         {"step": AFTER, "build": NO_BUILD, "revising": ("no",), "change": ("none",)}),
     row("finished-skipped", "human", None,
-        {"kind": ("P",), "step": AFTER, "build": NO_BUILD, "change": ("none",)}),
+        {"kind": ("P", "D"), "step": AFTER, "build": NO_BUILD, "change": ("none",)}),
     row("recommended", "human", None, {"step": AFTER, "build": ("open", "waiting"), "change": ("none",)}),
     row("revising", "session", 900,
         {"step": AFTER, "build": NO_BUILD, "revising": ("yes",), "ask": ("no",), "change": ("none",)}),
     row("merging", "engine", 600,
         {"step": AFTER, "build": ("executing", "queued"), "change": ("none",)},
-        {"kind": ("P",), "step": ("deciding-merge",), "build": ("executing", "queued"), "change": ("none",)}),
+        {"kind": ("P", "D"), "step": ("deciding-merge",), "build": ("executing", "queued"), "change": ("none",)}),
     row("merged", "human", None,
         {"step": AFTER, "build": ("merged",), "change": ("none",)},
         {"step": AFTER, "change": ("waiting", "rolled-back")},
@@ -592,9 +592,7 @@ def check(card, now, requests=None, confirm=True):
     whole = stored(card) or {}
     state = whole.get("name")
     actor, problem = placed(state, found, age)
-    if found["kind"] in ("C", "D"):  # their rows are in the table; their check is issue #387
-        problem = None
-    elif state == "gone":
+    if state == "gone":
         if confirm:
             told_ = key(card, state, "open-agent") in told(card)  # a told row never waits for the age again: no flap
             if (age >= SETTLE or told_) and live(rec["run"], rec["pipeline"], told_):  # unknown keeps a told row
@@ -645,11 +643,10 @@ QUIET_EVENTS = ("tool", "stop", "prompt")  # the agent's own events; never beat:
 def quiet(card, got, now):
     """The time of the run's last tool, turn end or prompt when the run reads working and that time is progress.QUIET s
     or more ago, else None. got: check()'s tuple. It reads neither the heartbeat nor the multiplexer: a hung command
-    keeps both busy (design docs/decisions/2026-12-11-a-quiet-working-run-tells-the-human.md). A conflict or debugger
-    run is left out, as check() leaves it (issue #387)."""
+    keeps both busy (design docs/decisions/2026-12-11-a-quiet-working-run-tells-the-human.md)."""
     from . import progress  # lazy: see told_path
 
-    if not got or got[0] != "working" or (got[3] or {}).get("kind") in ("C", "D"):
+    if not got or got[0] != "working":
         return None
     times = progress.mtimes(card)
     last = max((times[k] for k in QUIET_EVENTS if k in times), default=None)

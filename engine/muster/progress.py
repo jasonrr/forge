@@ -189,7 +189,7 @@ def state(run_card, now, waits, archived, got=None):
     if said and not waits and not covered:  # an open request (release now, root cause) still outranks it, below
         return said
     resolved = resolved_at(run_card) and not (rel and waits)  # cleanup saw the merge
-    if resolved and not (covered and said):  # a covered run with release words keeps them: told(), below
+    if resolved and (not covered or (got[0] == "merged" and not said)):
         # Final, so never read again: it states the merge and what was known then; run.json activation is current.
         pr, kind = pr_name(read("review")), read("activation").split(" ")[0]
         if kind in ("steps", "unknown"):
@@ -199,7 +199,7 @@ def state(run_card, now, waits, archived, got=None):
     if covered:
         key, text, final = told(got, run_card, now, waits, m, read, rel, who)
         # cleanup's record ends the message, as it does above, unless the release moves again
-        return key, text, final or bool(resolved and not release.owns(run_card))
+        return key, text, final or bool(resolved and (got[0] == "merged" or said) and not release.owns(run_card))
     # No stored state: a record from before every run had one, or a run whose records cannot be read (its problem row says
     # so). Its words are not worked out from the activity files: only an open request is said.
     if waits:

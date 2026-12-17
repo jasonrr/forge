@@ -183,8 +183,8 @@ def state_problems(monkeypatch, request):
             if (states.stored(card) or {}).get("next"):
                 return  # a move cut off: its records are half written until the next flush finishes it
             got = states.check(card, time.time(), None, confirm=False)
-            if got is None or not got[3] or got[0] is None or got[3].get("kind") in ("C", "D"):
-                return  # not covered, an orphan, no stored state, or issue #387
+            if got is None or not got[3] or got[0] is None:
+                return  # not covered, an orphan, or no stored state
             if not runs.pending(card) and states.placed(got[0], got[3])[1] == "differs":
                 differs.append((card, got[0], got[3]))  # placed() directly: SETTLE must not hide it
             if got[0] in states.BLOCKED and not states.blocked(card):
