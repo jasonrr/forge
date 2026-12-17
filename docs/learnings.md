@@ -1434,3 +1434,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A first-read carry that requires a free launch lock → a status read can hide an active run or fail; preview the renamed values while busy and persist before replay under the lock.
 - A blocked run can advance to recommended or merged after work ends → cleanup must retain the stopped step or durable skipped facts, rather than check only the original terminal state.
 - Progress keys can come from release.words before the resolved branch → trace every producer, including a release with no live check, when renaming an outward key.
+- Changing an orchestrator allowlist → validate saved answers too, before replay can execute an old agent-only choice.
+- Accepted reproduction evidence can exceed GitHub body limits after fencing → split oversized evidence deterministically and test a lost response midway through continuation comments.
