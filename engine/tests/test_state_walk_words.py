@@ -24,8 +24,7 @@ OTHER = "Other words"
 def other_words(monkeypatch):
     """Each word a person reads in place of a fact: the outcomes, the headers, the leads and the hand-up line."""
     for module, name in ((decisions, "QUEUED"), (decisions, "DELIVERED"), (sendback, "DELIVERED"), (adhoc, "SENT"),
-                         (adhoc, "STOPPED"), (release, "HEADER"), (release, "NOT_LIVE"),
-                         (release, "RECORD"), (release, "DISMISS")):
+                         (adhoc, "STOPPED"), (release, "HEADER"), (release, "NOT_LIVE")):
         monkeypatch.setattr(module, name, f"{OTHER}: {module.__name__}.{name}")
     monkeypatch.setattr(decisions, "MERGED_OUTSIDE", OTHER + ": merged outside muster, {url}")
     monkeypatch.setattr(decisions, "NOT_OPEN", OTHER + ": {url} {state}")  # why a pull request that is not open is refused

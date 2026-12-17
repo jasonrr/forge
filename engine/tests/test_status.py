@@ -258,8 +258,7 @@ def release_world(monkeypatch):
 
     held("t_rel1", "Release", "**Release what is waiting (1 change)**", ["Release now"], "waiting", "c7",
          [{"number": 7, "title": "Export CSV", "sha": "c7"}])
-    held("t_bug", "Root cause", "The release is not live.",
-         ["Roll back", "Fix it", "Record it", "Dismiss it"], "not-live", "c9", [])
+    held("t_bug", "Root cause", "The release is not live.", ["Roll back", "Fix it", "Leave it"], "not-live", "c9", [])
     return status.snapshot(time.time())
 
 

@@ -23,7 +23,7 @@ fault.
 | _recover: request failed, then the fresh card          | holds  |       |
 | _merge: merged on GitHub, then request done            | holds  |       |
 | send-back: request done, then the revision activity    | holds  |       |
-| settle_failed: deploy dismissed, then request done          | holds  |       |
+| settle_failed: deploy left, then request done          | holds  |       |
 | settle_failed: new question, then the release record   | holds  |       |
 | cleanup step: the warning saved, then its request      | holds  |       |
 | launch_run: the id drawn, then run.json                | holds  |       |
@@ -300,9 +300,9 @@ def fallback(rship, tmp_path):
     return rship
 
 
-def test_settle_failed_dies_between_the_dismissed_deploy_and_the_done_request(fallback, monkeypatch):
-    decisions.transition(fallback["rid"], ("open",), "answered", answer={"q": release.DISMISS})
-    die_once(monkeypatch, decisions, "transition", lambda rid, old, end, **fields: rid == fallback["rid"] and end == "done")
+def test_settle_failed_dies_between_the_left_deploy_and_the_done_request(fallback, monkeypatch):
+    decisions.transition(fallback["rid"], ("open",), "answered", answer={"q": release.LEAVE})
+    die_once(monkeypatch, release, "end")
     crash(release.rollbacks)
     held(fallback)
 

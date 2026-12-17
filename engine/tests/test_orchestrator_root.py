@@ -1,11 +1,10 @@
-"""Bug runs at yolo: the orchestrator answers the root cause, Fix it or Record it, never Dismiss it or Roll back and never for a
+"""Bug runs at yolo: the orchestrator answers the root cause, Fix it or Leave it, never Roll back and never for a
 failed release."""
 
 import pytest
 
 import muster.adhoc as adhoc
 import muster.decisions as decisions
-import muster.publish as publish
 import muster.release as release
 from tests.test_orchestrator_hold import answers, logged, orch  # noqa: F401
 from tests.test_pipeline_bug import CAUSE, asked, headed, report  # noqa: F401
@@ -48,22 +47,20 @@ def test_fix_it_with_a_note_plans_with_the_note(yolo):
     assert "keep the old parser" in (runs.run_dir(yolo["card"]) / "design.md").read_text()
 
 
-def test_record_ends_the_run_and_closes_the_orchestrator(yolo, monkeypatch):
-    monkeypatch.setattr(publish, "open_issue", lambda *a: ("https://issue", True))
+def test_leave_it_ends_the_run_and_closes_the_orchestrator(yolo):
     asked(yolo)
-    answers(yolo, 1, choice="Record it")
+    answers(yolo, 1, choice="Leave it")
     pane = orch(yolo)["pane"]
     advance(yolo)
     assert state(yolo)["step"] is None
     assert pane in closed(yolo)
 
 
-@pytest.mark.parametrize("choice", ["Roll back", "Dismiss it"])
-def test_terminal_choices_reserved_for_the_human(yolo, choice):
+def test_roll_back_is_never_the_orchestrators(yolo):
     asked(yolo)
     [req] = headed(yolo, "Root cause")
-    decisions.update(req["id"], choices=[["Roll back", "Fix it", "Record it", "Dismiss it"]])
-    answers(yolo, 1, choice=choice)
+    decisions.update(req["id"], choices=[["Roll back", "Fix it", "Leave it"]])
+    answers(yolo, 1, choice="Roll back")
     advance(yolo)
     got = decisions.load(req["id"])
     assert got["status"] == "open" and got.get("holder") is None
@@ -100,22 +97,3 @@ def test_fix_it_by_the_orchestrator_is_not_written_as_the_human_s(yolo):
     assert "the run's orchestrator read this root cause and chose to fix it" in design
     assert "## A note from the run's orchestrator\n\nkeep the old parser" in design
     assert "the human" not in design
-
-
-@pytest.mark.parametrize("saved_step", [False, True])
-def test_a_saved_old_orchestrator_leave_answer_goes_to_the_human(yolo, saved_step):
-    from muster import pipeline
-    from tests import steps
-    asked(yolo)
-    [req] = headed(yolo, "Root cause")
-    decisions.answer_part(req["id"], 0, ("Leave it", None), 1,
-                          lambda parts: decisions.compose(req, parts), by="orchestrator")
-    if saved_step:
-        steps.save(yolo["card"], {**state(yolo), "decision": "Leave it", "choice": "leave", "by": "orchestrator"})
-    advance(yolo)
-    got = decisions.load(req["id"])
-    assert got["status"] == "open" and got.get("holder") is None
-    assert state(yolo)["step"] == "root-cause" and not state(yolo)["decision"]
-    decisions.answer_part(req["id"], 0, ("Leave it", None), 1, lambda parts: decisions.compose(got, parts))
-    advance(yolo)
-    assert pipeline.load(yolo["card"])["step"] is None

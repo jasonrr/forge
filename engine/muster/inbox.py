@@ -348,9 +348,6 @@ def answer(args):
     card = req["run_card"]
     if kind == "stop" or stopping.cancelled(card):
         return fail("Stop requested: the run is no longer accepting answers", 1)
-    not_live = (req.get("release") or {}).get("ask") == "not-live"
-    if core.agent_calling() and (not_live or decisions.ask_of(req) == "root-cause"):
-        return fail("A person must answer this question.", 1)
     if kind == "permission" and core.agent_calling():
         return fail("an agent cannot answer a permission request; the person answers it in Home or in the agent's terminal", 1)
     if decisions.ask_of(req) == "quiet":
@@ -395,8 +392,6 @@ def answer(args):
     with stopping.locked(card):
         if stopping.cancelled(card):
             return fail("Stop requested: the run is no longer accepting answers", 1)
-        if not_live and stopping.archived(card):
-            return fail("The run is archived.", 1)
         if kind == "permission":
             result = "completed" if decisions.transition(rid, ("open",), "answered", answer=got)[1] else "closed"
         else:
@@ -434,15 +429,10 @@ def main(args):
 
 def end_asks(card):
     """End the open requests of a run that is gone: nothing waits for an answer, and an open one holds its workspace
-    (cleanup.owner_free). Cleanup and release approvals may still matter; a fallback about this run ends here."""
-    from . import release
-
+    (cleanup.owner_free). Not cleanup's own request, and not a release request: that is about more than this run."""
     for req in decisions.for_run_card(card):
         ask = (req.get("release") or {}).get("ask")
-        if ask == "not-live":
-            decisions.transition(req["id"], ("open",), "stale", outcome=release.NO_ANSWER)
-            release.end(req["id"], release.ARCHIVED_ANSWER)
-        elif decisions.ask_of(req) in ("pipeline", "quiet") and not req.get("release"):
+        if decisions.ask_of(req) in ("pipeline", "quiet") and not req.get("release"):
             decisions.transition(req["id"], decisions.OPEN, "stale", outcome="The run is archived.")
         elif req["status"] == "open" and req["kind"] != "cleanup" and ask in (None, "merge"):
             decisions.transition(req["id"], ("open",), "stale", outcome="The run is archived.")
@@ -470,10 +460,6 @@ def end_run(card):
         with states.lock(card, 10):  # re-entrant: move takes it again
             if stopping.pending(card):
                 return f"{card}: finish Stop before archiving the run"
-            pending = (states.stored(card) or {}).get("next") or {}
-            if ((pending.get("args") or {}).get("fallback") and not states.held(card)
-                    and ("publish_root" in pending["done"] or pending["to"] == "dismissed")):
-                states.finish(card)  # settle evidence already published; an unfinished move is dropped by archive
             if pipeline.exists(card):  # the orchestrator's pane is no step's session: leave and halt close it the same way
                 pipeline.close_orchestrator(runs.load(card), pipeline.load(card))
             moved = states.move(card, "gone", {"status": "archived", "event": "archive"},

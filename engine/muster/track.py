@@ -217,7 +217,7 @@ def released(run, pr):
     actor = next(s["actor"] for s in states.STATES if s["name"] == state)
     actor = progress.who_acts((state, actor, None, {}), [], card)  # merged: the human only while a request asks
     if state == "not-live" and not release.owns(card):
-        actor = None  # settled, or a newer release took its place: nobody acts
+        actor = None  # answered (Leave it), or a newer release took its place: nobody acts
     said = release.words(change)  # None while nothing is released
     n = change["number"]
     text = said[1] if said else (f"PR #{n} merged · the release is your decision" if actor == "human"

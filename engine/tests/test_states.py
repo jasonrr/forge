@@ -55,8 +55,10 @@ def test_a_state_that_is_not_an_end_names_who_acts_next():
     assert ends == {"gone", "stopped", "recorded", "dismissed", "not-released"}
 
 
-def test_each_state_has_facts():
-    assert all(s["when"] and not s["unbuilt"] for s in states.STATES)
+def test_an_unbuilt_state_has_an_issue_and_no_alternative():
+    unbuilt = [s for s in states.STATES if s["unbuilt"]]
+    assert [(s["name"], s["unbuilt"], s["when"]) for s in unbuilt] == [("recorded", 385, [])]
+    assert all(s["when"] for s in states.STATES if not s["unbuilt"])
 
 
 def test_moves_join_states():
@@ -679,8 +681,8 @@ def test_conflict_and_debugger_rows(auxiliary_run, name, step, launched, questio
         assert invalid[2] == "differs"
 
 
-@pytest.mark.parametrize("name", ["recorded", "dismissed"])
-def test_debugger_terminal_rows(home, name):
+def test_dismissed_debugger_has_no_work_step(home):
+    name = "dismissed"
     card = piped()
     set_run(card, deploy={"repo": "o/r", "branch": "production", "sha": "h"})
     steps.save(card, {"step": None})

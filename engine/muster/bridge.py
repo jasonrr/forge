@@ -314,13 +314,14 @@ def deliver(req, tool_input):
         outcome = "Allowed once · sent to the builder. Muster can't confirm the command ran."
     card = req["run_card"]
     with contextlib.ExitStack() as stack:
-        try:
-            stack.enter_context(decisions.run_lock(card))
-        except launcher.LaunchFailure:
-            return "deferred"
+        if (req.get("run") or {}).get("kind") != "full-access" and states.stored(card) is not None:
+            try:
+                stack.enter_context(decisions.run_lock(card))
+            except launcher.LaunchFailure:
+                return "deferred"
+            if states.held(card):
+                return "deferred"
         stack.enter_context(stopping.locked(card))
-        if states.held(card):
-            return "deferred"
         if stopping.cancelled(card):
             decisions.transition(req["id"], ("answered",), "stale", outcome="Not sent: Stop requested")
             return

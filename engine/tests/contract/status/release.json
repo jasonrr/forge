@@ -241,11 +241,7 @@
               "description": ""
             },
             {
-              "label": "Record it",
-              "description": ""
-            },
-            {
-              "label": "Dismiss it",
+              "label": "Leave it",
               "description": ""
             }
           ]
@@ -255,8 +251,7 @@
         [
           "Roll back",
           "Fix it",
-          "Record it",
-          "Dismiss it"
+          "Leave it"
         ]
       ],
       "actions": null,

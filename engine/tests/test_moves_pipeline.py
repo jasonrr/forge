@@ -13,7 +13,7 @@ import muster.publish as publish
 import muster.release as release
 import muster.runs as runs
 import muster.states as states
-from tests import steps, stored
+from tests import stored
 from tests.test_orchestrator_build import asked, concluded, executes, yb  # noqa: F401 - yb is a fixture
 from tests.test_orchestrator_hold import answers
 from tests.test_pipeline_branch import br, passing, to_conclude  # noqa: F401 - br is a fixture
@@ -141,20 +141,6 @@ def test_a_skip_by_the_orchestrator_at_conclude_keeps_who_skipped(br, monkeypatc
     decisions.transition(req["id"], ("open",), "answered", answer={"q": "Skip"}, answered_by="orchestrator")
     advance(br)
     assert same(br["card"]) == "finished-skipped" and state(br)["skipped_by"] == pipeline.WHO
-
-
-@pytest.mark.parametrize("choice, outcome", [("Record it", "recorded"), ("Dismiss it", "dismissed")])
-def test_ending_a_root_cause_closes_saved_step_sessions(bug, monkeypatch, choice, outcome):
-    [debugger] = state(bug)["sessions"]
-    root_asked(bug)
-    steps.save(bug["card"], {**state(bug), "sessions": [debugger]})
-    closed = []
-    monkeypatch.setattr(pipeline, "close_tabs", lambda r, sessions, **kw: closed.extend(sessions))
-    monkeypatch.setattr(publish, "open_issue", lambda *a: ("https://issue", True))
-    answer(bug, choice)
-    advance(bug)
-    assert closed == [debugger] and state(bug)["sessions"] == []
-    assert same(bug["card"]) == outcome and state(bug)["step"] is None
 
 
 def test_fix_it_saves_the_design_in_its_move_before_the_plan_starts(bug, monkeypatch):

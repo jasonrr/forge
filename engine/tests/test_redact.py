@@ -181,31 +181,3 @@ def test_no_text_is_an_empty_text():
 def test_an_installed_copy_has_the_rule_file():
     setuptools = tomllib.loads((ENGINE / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]
     assert "gitleaks.toml" in setuptools["package-data"]["muster"]
-
-
-@pytest.mark.parametrize("argument", [
-    "'review-marker-A review-marker-B'",
-    '"review-marker-A review-marker-B"',
-    r'review-marker-A\ review-marker-B',
-    "'review-marker-A; review-marker-B'",
-    '"review-marker-A | review-marker-B"',
-    "review-marker-A' review-marker-B'",
-])
-def test_literal_credential_argument_redacts_whole_word(argument):
-    rendered = redact.display(f"curl --proxy-pass={argument}; echo still-visible")
-    assert "review-marker" not in rendered
-    assert "; echo still-visible" in rendered
-
-
-@pytest.mark.parametrize("command", [
-    'curl --proxy-pass "$(get-secret)"; echo still-visible',
-    'curl --proxy-pass "`get-secret`"; echo still-visible',
-    'curl --proxy-pass secret-value | echo still-visible',
-    'curl --proxy-pass secret-value>still-visible',
-])
-def test_credential_redaction_preserves_shell_execution_text(command):
-    rendered = redact.display(command)
-    assert "still-visible" in rendered
-    assert "secret-value" not in rendered
-    if "get-secret" in command:
-        assert "get-secret" in rendered

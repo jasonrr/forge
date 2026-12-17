@@ -53,10 +53,8 @@ STATES = [
                                 "build": tuple(b for b in FACTS["build"] if b != "merged")},
         {"kind": PIPE, "step": ("stopped",),
                                 "build": tuple(b for b in FACTS["build"] if b != "merged")}),
-    row("recorded", None, None, {"kind": ("P", "D"), "step": AFTER},
-        {"kind": ("R",), "step": AFTER}),
-    row("dismissed", None, None, {"kind": ("P", "D"), "step": AFTER},
-        {"kind": ("R",), "step": AFTER}),
+    row("recorded", None, None, unbuilt=385),
+    row("dismissed", None, None, {"kind": ("P", "D"), "step": AFTER}),
     row("deciding-merge", "agent", 600,
         {"kind": ("P", "D"), "launched": ("yes",), "step": ("deciding-merge",),
          "build": ("none", "open", "waiting", "sent-back"), "change": ("none",)}),
@@ -105,9 +103,9 @@ MOVES = [
     ("asking", "working", "The answer is Retry, Skip, Wait, Restart or the human's own words, or the quiet session moved on. "
                           "After: the request has ended, the wait is closed, and request, why, code and decision are cleared."),
     ("asking", "stopped", "The answer is Stop. After: sessions are closed."),
-    ("asking", "recorded", "Root cause question, answer Record it. After: the root cause is on the run's "
+    ("asking", "recorded", "Root cause question, answer Record it (issue #385). After: the root cause is on the run's "
                            "issue, or on a new issue."),
-    ("asking", "dismissed", "Root cause question, answer Dismiss it. After: nothing "
+    ("asking", "dismissed", "Root cause question, answer Dismiss it (issue #385; the code's Leave it). After: nothing "
                             "is built and nothing is recorded."),
     ("launch-failed", "stopped", "Stop closes the sessions retained by the partial launch."),
     ("launching", "stopped", "The human stops the run (issue #386). After, as for the answer Stop."),
@@ -151,9 +149,7 @@ MOVES = [
     ("releasing", "not-live", "The deploy run failed, or the live check failed three times over five minutes."),
     ("not-live", "merged", "A roll back deployed. After: the change is rolled-back and waits to be released again."),
     ("not-live", "live", "A fix from another run deployed, and the live check passed."),
-    ("not-live", "recorded", "Not live question, answer Record it. After: the failed deploy evidence is published."),
-    ("not-live", "dismissed", "Not live question, answer Dismiss it. After: the release is settled unless rolling back."),
-    ("not-live", "gone", "The deploy debugger or an unanswered request settled the release, and cleanup ran."),
+    ("not-live", "gone", "The human answered Dismiss it (issue #385; the code's Leave it), and the cleanup pass ran."),
     ("not-released", "gone", "The cleanup pass's own rules."),
     ("live", "gone", "The cleanup pass's own rules."),
     ("finished", "merged", MERGED_OUTSIDE),
@@ -740,11 +736,10 @@ def legal(name, to):
     return any(row[:2] in ((name, to), ("any", to)) for row in MOVES) or (name, to) in DIFFERS_MOVES
 
 
-def move(card, to, args=None, effects=(), wait=0, *, defer=False):
+def move(card, to, args=None, effects=(), wait=0):
     """Move the run to `to`, running effects (names of effects.EFFECTS) in order: next is saved before the first, so a
-    move cut off is finished by finish(). True once moved or admitted with defer, False when refused or not finished
-    yet, None for a run with no stored state (its effects ran, nothing recorded).
-    Raises launcher.LaunchFailure when the lock stays busy."""
+    move cut off is finished by finish(). True once moved, False when refused or not finished yet, None for a run with
+    no stored state (its effects ran, nothing recorded). Raises launcher.LaunchFailure when the lock stays busy."""
     from . import runs, stopping  # lazy: see told_path
 
     if to in ("finished", "finished-skipped", "merged", "gone"):
@@ -781,21 +776,14 @@ def move(card, to, args=None, effects=(), wait=0, *, defer=False):
         settling_stop = (
             to == "stopped" and (args or {}).get("stop_rid") == stopping.rid_of(card) and stopping.pending(card)
             and state["name"] in ("finished", "finished-skipped", "recommended", "revising",
-                                  "merging", "merged")
+                                  "recorded", "dismissed", "merging", "merged")
         )
         if not settling_stop and not legal(state["name"], to):
             problem(card, "refused", f"{state['name']} > {to}")
             return False
-        move = {"to": to, "args": args or {}, "n": number, "effects": list(effects),
-                "done": [], "tries": 0, "error": None}
-        if to in ("recorded", "dismissed"):
-            with stopping.locked(card):
-                if stopping.cancelled(card):
-                    return False
-                write_state(card, next=move)
-        else:
-            write_state(card, next=move)
-        return True if defer else finish(card)
+        write_state(card, next={"to": to, "args": args or {}, "n": number, "effects": list(effects),
+                                "done": [], "tries": 0, "error": None})
+        return finish(card)
 
 
 def finish(card):
@@ -820,10 +808,7 @@ def finish(card):
             problem(card, "lost", f"{lost} of move {pending['n']} to {pending['to']} may not have happened; muster recover {card} "
                                   f"--resend does it again", redo={"effect": lost, "args": pending["args"], "n": pending["n"]})
             write_state(card, next=pending)
-        ending = pending["to"] in ("recorded", "dismissed")
         for name in [e for e in pending["effects"] if e not in pending["done"]]:
-            if ending and stopping.cancelled(card):
-                return False
             kind, fn = effects.EFFECTS[name]
             try:
                 if kind == "once":  # saved first: a crash after this save loses it, and the next finish tells
@@ -849,14 +834,7 @@ def finish(card):
         target = pending["to"]
         if stop_rid == stopping.rid_of(card) and stopping.load(card).get("merged_pr"):
             target = "merged"
-        fields = {"name": target, "since": time.time(), "count": pending["n"], "next": None}
-        if ending:
-            with stopping.locked(card):
-                if stopping.cancelled(card):
-                    return False
-                write_state(card, **fields)
-        else:
-            write_state(card, **fields)
+        write_state(card, name=target, since=time.time(), count=pending["n"], next=None)
         clear(card, "failing", what="move")
         if next((s["actor"] for s in STATES if s["name"] == pending["to"]), "") is None:  # a run's end: no gh call will mend its rows
             gh = {p.get("what") for p in record(card).get("problems") or [] if str(p.get("what")).startswith("gh ")}

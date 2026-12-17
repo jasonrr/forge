@@ -19,15 +19,8 @@ GITHUB = re.compile(r"(?:\b|(?<=\\[nrt])|(?<=\\x[0-9a-fA-F]{2})|(?<=\\u[0-9a-fA-
 ESCAPE = re.compile(r"\\(?:[nrt]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})")
 OWN = (
     GITHUB,
-    re.compile(r"\bAuthorization:[ \t]*Bearer[ \t]+([A-Za-z0-9._~+/-]+=*)", re.I),
     # scheme://user:password@host. Digits and then `?` or `#` are a port, so the host ends there
     re.compile(r"""://[^\s/?#:@"'`]*:(?!\d+[?#])([^\s/"'`]+)@"""),
-)
-# A literal shell word can join quoted, escaped and bare characters. Expansions and bare command operators stay visible.
-CREDENTIAL_ARG = re.compile(
-    r"""(?<![\w-])--(?:oauth2-bearer|proxy-user|pass|proxy-pass)(?:=|[ \t]+)"""
-    r"""((?:'[^']*'|"(?:\\[\s\S]|[^"\\$\x60])*"|\\[\s\S]|[^\s'"\\$\x60;&|<>()])+)""",
-    re.I,
 )
 # What most gitleaks rules want after a secret. A code scan meets a quote or a space there. A sentence or a command on
 # a card puts anything there, so each such rule is read twice, and `found` joins what the two readings hide. In one, any
@@ -103,7 +96,6 @@ def found(text):
     """The (start, end) of each secret in the text."""
     text = text.replace("\r", " ")  # many `\r` keep the curl rules busy for minutes
     lower = text.lower()
-    yield from (match.span(1) for match in CREDENTIAL_ARG.finditer(text))
     matches = [match.span(pattern.groups) for pattern in OWN for match in pattern.finditer(text)]
     for pattern, keywords, group, least in rules():
         if keywords and not any(word in lower for word in keywords):

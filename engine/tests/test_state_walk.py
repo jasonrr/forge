@@ -55,7 +55,10 @@ pytestmark = pytest.mark.xdist_group("state_walk")  # one worker runs this modul
 WALKED = {}  # (a, b) -> the test whose walk ends in b, as the table says
 DIFFERS = {}  # (a, b) -> the issue: the code makes this move to another state; differs() registers the walk, xfail
 DIFFERS_TEST = {}  # (a, b) -> the name of that walk
-NOT_WALKED = {}
+NOT_WALKED = {
+    ("asking", "recorded"): "the answer Record it does not exist yet, issue #385",
+    ("recorded", "gone"): "no run reaches recorded yet, issue #385",
+}
 
 
 def walks(a, b):
@@ -513,23 +516,10 @@ def test_deciding_merge_to_finished(yb):
 def test_asking_to_dismissed(bug):
     root_asked(bug)
     assert state_of(bug["card"]) == "asking"
-    answer(bug, "Dismiss it")
+    answer(bug, "Leave it")
     advance(bug)
     assert state_of(bug["card"]) == "dismissed" and state(bug)["step"] is None
     assert states.blocked(bug["card"]) is None
-
-
-@walks("asking", "recorded")
-def test_asking_to_recorded(bug, monkeypatch):
-    from muster import publish
-
-    posts = []
-    monkeypatch.setattr(publish, "open_issue", lambda *a: (posts.append(a) or "https://issue", True))
-    root_asked(bug)
-    assert state_of(bug["card"]) == "asking"
-    answer(bug, "Record it")
-    advance(bug)
-    assert len(posts) == 1 and state_of(bug["card"]) == "recorded" and state(bug)["step"] is None
 
 
 # -- a finished run: review, merge, release ------------------------------------------------------------------------
@@ -1498,25 +1488,13 @@ def test_stopped_to_gone(stopped, monkeypatch):
 
 
 @walks("dismissed", "gone")
-def test_dismissed_root_to_gone(bug, monkeypatch):
-    ended_root_to_gone(bug, monkeypatch, "Dismiss it", "dismissed")
-
-
-@walks("recorded", "gone")
-def test_recorded_root_to_gone(bug, monkeypatch):
-    ended_root_to_gone(bug, monkeypatch, "Record it", "recorded")
-
-
-def ended_root_to_gone(bug, monkeypatch, choice, ended):
-    from muster import publish
-
-    monkeypatch.setattr(publish, "open_issue", lambda *a: ("https://issue", True))
+def test_dismissed_to_gone(bug, monkeypatch):
     root_asked(bug)
-    answer(bug, choice)
+    answer(bug, "Leave it")
     advance(bug)
-    assert state_of(bug["card"]) == ended
+    assert state_of(bug["card"]) == "dismissed"
     gh, sweep = cleaner(bug, monkeypatch, None)  # nothing is built: no pull request
-    assert kept(sweep) == {ended}  # no pull request: the worktree is kept, and with it the run
+    assert kept(sweep) == {"dismissed"}  # no pull request: the worktree is kept, and with it the run
     r = run(bug)
     core.run(herdr.remove_argv(r["workspace"], r["worktree"], False))  # the human removes the worktree
     assert sweep() == "gone"  # settle: a done run whose worktree is gone, whoever removed it (issue #33)
@@ -1559,35 +1537,22 @@ def test_not_released_to_gone(rship, tmp_path, monkeypatch):
     quiet_then_gone(rship, sweep)
 
 
-@walks("not-live", "recorded")
-def test_not_live_fallback_recorded(not_live, monkeypatch):
-    not_live_fallback_answer(not_live, monkeypatch, "recorded")
-
-
-@walks("not-live", "dismissed")
-def test_not_live_fallback_dismissed(not_live, monkeypatch):
-    not_live_fallback_answer(not_live, monkeypatch, "dismissed")
-
-
-def not_live_fallback_answer(not_live, monkeypatch, ended):
-    from muster import publish
-
-    posts = []
-    monkeypatch.setattr(publish, "open_issue", lambda *a: (posts.append(a) or "https://issue", True))
+@walks("not-live", "gone")
+def test_not_live_to_gone_after_fallback_leave_it(not_live, monkeypatch):
     gh, sweep = cleaner(not_live, monkeypatch, "merged")
     with monkeypatch.context() as m:
         m.setattr(adhoc, "launch_run", lambda *args, **kwargs: refuse(None, None))
         release.rollbacks()
     rec = release.load("o/r")
     rid = rec["deploy"].pop("request")
-    release.save(rec)  # a crash after writing the fallback question, before saving its id
+    release.save(rec)  # a crash after writing the question, before saving its id
     assert kept(sweep) == {"not-live"}
-    assert answer(not_live, release.RECORD if ended == "recorded" else release.DISMISS) == rid
+    assert answer(not_live, release.LEAVE) == rid
     release.rollbacks()
     release.rollbacks()
-    assert decisions.load(rid)["outcome"] == ended.capitalize()
-    assert len(posts) == (ended == "recorded")
-    assert state_of(not_live["card"]) == ended
+    assert decisions.load(rid)["outcome"] == "Left as it is"
+    assert release.load("o/r")["deploy"]["state"] == "left"
+    assert state_of(not_live["card"]) == "not-live"
     assert sweep() == "gone"
     assert runs.load(not_live["card"])["retired"]["archived"] is True
 
@@ -1652,20 +1617,9 @@ def test_a_finished_skipped_run_merged_by_a_tap_gets_its_release_when_it_was_not
     assert kept(sweep) == {"merged"}  # its Release question is open: the release is not settled
 
 
-@walks("not-live", "gone")
-def test_not_live_to_gone_after_debugger_record(not_live, monkeypatch):
-    not_live_to_gone_after_debugger_answer(not_live, monkeypatch, "Record it", "recorded")
-
-
-def test_not_live_to_gone_after_debugger_dismissal(not_live, monkeypatch):
-    not_live_to_gone_after_debugger_answer(not_live, monkeypatch, "Dismiss it", "dismissed")
-
-
-def not_live_to_gone_after_debugger_answer(not_live, monkeypatch, choice, ended):
+def test_not_live_to_gone_after_debugger_leave_it(not_live, monkeypatch):
     from muster import publish
 
-    posts = []
-    monkeypatch.setattr(publish, "open_issue", lambda *a: (posts.append(a) or "https://issue", True))
     monkeypatch.setattr(publish, "can_push", lambda repo: True)
     release.rollbacks()
     card = release.load("o/r")["deploy"]["bug"]
@@ -1673,20 +1627,20 @@ def not_live_to_gone_after_debugger_answer(not_live, monkeypatch, choice, ended)
     assert state_of(card) == "working"
     root_asked(p)
     assert state_of(card) == "asking"
-    rid = answer(p, choice)
+    rid = answer(p, "Leave it")
     advance(p)
     advance(p)
     assert decisions.load(rid)["status"] == "done"
-    assert state_of(card) == ended
-    assert len(posts) == (choice == "Record it")
-    assert release.load("o/r")["deploy"]["state"] == ended
+    assert decisions.load(rid)["outcome"] == "Left as it is"
+    assert state_of(card) == "dismissed" and state(p)["step"] is None
+    assert release.load("o/r")["deploy"]["state"] == "left"
     gh, sweep = cleaner(not_live, monkeypatch, "merged")
     assert state_of(not_live["card"]) == "not-live"
     quiet_then_gone(not_live, sweep)
     release.releases()  # discover the ended debugger has no pull request to release
     assert not release.awaited(card, run(p)["repo"])
     gh, sweep = cleaner(p, monkeypatch, None)
-    assert kept(sweep) == {ended}
+    assert kept(sweep) == {"dismissed"}
     r = run(p)
     core.run(herdr.remove_argv(r["workspace"], r["worktree"], False))
     assert sweep() == "gone" and runs.load(card)["retired"]["archived"]

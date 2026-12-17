@@ -1,5 +1,5 @@
 """pipeline bug runs: `muster launch --bug` has a walled debugger find the root cause, the human is asked once to fix
-it, record it or dismiss it, and a fix is planned and built from it as for --design."""
+it or leave it, and a fix is planned and built from it as for --design."""
 
 import os
 import time
@@ -9,12 +9,9 @@ import pytest
 
 import muster.adhoc as adhoc
 import muster.core as core
-import muster.decisions as decisions
 import muster.events as events
 import muster.intake as intake
-import muster.launcher as launcher
 import muster.pipeline as pipeline
-import muster.publish as publish
 import muster.release as release
 import muster.runs as runs
 import muster.states as states
@@ -92,7 +89,7 @@ def test_a_root_cause_opens_one_request_and_never_a_second(bug):
     advance(p)
     assert state(p)["step"] == "root-cause" and len(requests(p)) == 1
     [req] = requests(p)
-    assert req["questions"][0]["header"] == "Root cause" and req["choices"] == [["Fix it", "Record it", "Dismiss it"]]
+    assert req["questions"][0]["header"] == "Root cause" and req["choices"] == [["Fix it", "Leave it"]]
     assert CAUSE in req["questions"][0]["text"]
     assert (runs.run_dir(p["card"]) / "root-cause.md").read_text() == CAUSE
     assert stored.waits(p["card"]) == ["open"]
@@ -113,102 +110,15 @@ def test_a_secret_or_a_link_in_the_report_is_not_shown(bug, tmp_path):
     assert "[redacted]" in req["questions"][0]["text"] and "ghp_" not in req["questions"][0]["text"]
 
 
-@pytest.mark.parametrize("choice", ["Dismiss it", "Leave it"])
-def test_dismiss_ends_the_run_as_a_debugger_run_does(bug, choice, monkeypatch):
-    def unexpected(*args):
-        pytest.fail("Dismiss published evidence")
-    monkeypatch.setattr(publish, "issue_comment", unexpected)
-    monkeypatch.setattr(publish, "open_issue", unexpected)
+def test_leave_it_ends_the_run_as_a_debugger_run_does(bug):
     p = bug
     asked(p)
-    answer(p, choice)
+    answer(p, "Leave it")
     advance(p)
     assert states.stored(p["card"])["name"] == "dismissed" and state(p)["step"] is None and p["commits"] == []
     before = state(p)
     advance(p)
     assert state(p) == before
-
-
-@pytest.mark.parametrize("fixture, issue", [("bug", 42), ("deployed", None)])
-def test_record_publishes_saved_evidence(request, fixture, issue, monkeypatch):
-    p = request.getfixturevalue(fixture)
-    with launcher.launch_lock(runs.run_dir(p["card"])):
-        runs.patch(p["card"], issue=issue)
-    asked(p, repro="echo ~~~~~")
-    calls = []
-    monkeypatch.setattr(publish, "issue_comment", lambda r, u, t, m: calls.append((u, t, m)))
-    monkeypatch.setattr(publish, "open_issue",
-                        lambda r, title, t, m, since: (calls.append((title, t, m)) or "https://issue", True))
-    answer(p, "Record it")
-    advance(p)
-    [(target, text, marker)] = calls
-    assert target == ("42" if issue else "Root cause: Not live")
-    assert CAUSE in text and "~~~~~~sh\necho ~~~~~\n~~~~~~" in text and "read it before running it" in text
-    assert marker == f"root-cause-{p['card']}"
-    assert states.stored(p["card"])["name"] == "recorded" and state(p)["step"] is None
-    assert run(p)["issue"] == issue
-    if fixture == "deployed":
-        assert p["released"] == [("ended", p["deploy"], "recorded")]
-
-
-@pytest.mark.parametrize("name", ["root-cause.md", "repro.sh"])
-def test_record_waits_for_saved_evidence(bug, name, monkeypatch):
-    asked(bug)
-    [req] = headed(bug, "Root cause")
-    source = runs.run_dir(bug["card"]) / name
-    saved = source.read_text()
-    source.unlink()
-    calls = []
-    monkeypatch.setattr(publish, "open_issue", lambda *a: (calls.append(a) or "https://issue", True))
-    sessions = state(bug)["sessions"]
-    answer(bug, "Record it")
-    advance(bug)
-    assert not calls and decisions.load(req["id"])["status"] == "answered"
-    assert state(bug)["sessions"] == sessions
-    assert states.stored(bug["card"])["name"] == "asking"
-    assert any(name in row["text"] for row in run(bug)["problems"])
-    source.write_text(saved)
-    advance(bug)
-    assert len(calls) == 1 and states.stored(bug["card"])["name"] == "recorded"
-    assert not any(row.get("what") == "root cause evidence" for row in run(bug)["problems"])
-
-
-@pytest.mark.parametrize("matching_body", [True, False])
-def test_record_replays_the_publication_snapshot(bug, monkeypatch, matching_body):
-    asked(bug)
-    [req] = headed(bug, "Root cause")
-    attempts, creates, comments = [], [], []
-    url = "https://github.com/o/r/issues/42"
-    real_run = core.run
-
-    def command(words, **kw):
-        if words[:3] == ["gh", "issue", "create"]:
-            creates.append(words[words.index("--body") + 1])
-            raise core.CommandError("lost the answer after creating the issue")
-        return real_run(words, **kw)
-
-    def find(r, marker, since):
-        attempts.append((r, marker, since))
-        if creates:
-            return url, creates[0] if matching_body else f"An earlier body.\n\n{marker}"
-        return None
-
-    monkeypatch.setattr(core, "run", command)
-    monkeypatch.setattr(publish, "find_issue", find)
-    monkeypatch.setattr(publish, "issue_comment", lambda *a: comments.append(a))
-    answer(bug, "Record it")
-    advance(bug)
-    assert decisions.load(req["id"])["status"] == "answered"
-    pending = states.stored(bug["card"])["next"]
-    assert pending["to"] == "recorded"
-    snapshot = pending["args"]["record"]
-    (runs.run_dir(bug["card"]) / "repro.sh").write_text("changed")
-    advance(bug)
-    assert attempts[0] == attempts[1]
-    assert creates == [f"{snapshot['text']}\n\n{publish.issue_line(snapshot['marker'])}"]
-    assert comments == ([] if matching_body else [({"repo": snapshot["repo"]}, url,
-                                                  snapshot["text"], snapshot["marker"])])
-    assert decisions.load(req["id"])["status"] == "done"
 
 
 @pytest.mark.parametrize("typed", ["Leave it.", "leave it!", "  LEAVE  ", "Stop", "stop.", "Skip",
@@ -439,12 +349,12 @@ def test_deploy_goes_with_bug(env):
     assert not env["board"]["made"]
 
 
-def test_a_bug_run_with_no_deploy_offers_root_choices(bug):
+def test_a_bug_run_with_no_deploy_keeps_its_two_choices(bug):
     p = bug
     asked(p)
     [req] = requests(p)
-    assert req["choices"] == [["Fix it", "Record it", "Dismiss it"]] and "release" not in req and "deploy" not in run(p)
-    assert [o["label"] for o in req["questions"][0]["options"]] == ["Fix it", "Record it", "Dismiss it"]
+    assert req["choices"] == [["Fix it", "Leave it"]] and "release" not in req and "deploy" not in run(p)
+    assert [o["label"] for o in req["questions"][0]["options"]] == ["Fix it", "Leave it"]
 
 
 def test_a_failed_release_offers_roll_back_first(deployed, monkeypatch):
@@ -452,21 +362,21 @@ def test_a_failed_release_offers_roll_back_first(deployed, monkeypatch):
     asked(p)
     [req] = requests(p)
     q = req["questions"][0]
-    assert req["choices"] == [["Roll back", "Fix it", "Record it", "Dismiss it"]]
-    assert [o["label"] for o in q["options"]] == ["Roll back", "Fix it", "Record it", "Dismiss it"]
-    assert ("The release of o/r to production at ccccccc is not live. The agent looking for the reason found it:"
-            in q["text"])
+    assert req["choices"] == [["Roll back", "Fix it", "Leave it"]]
+    assert [o["label"] for o in q["options"]] == ["Roll back", "Fix it", "Leave it"]
+    assert q["text"].startswith("What you need to decide: should muster fix this?\n\nThe release of o/r to production "
+                               "at ccccccc is not live. The agent looking for the reason found it:")
     assert CAUSE in q["text"] and q["text"].rsplit("\n\n", 1)[1].startswith("Muster would pick Roll back: ")
     assert req["release"] == {"ask": "not-live", "repo": "o/r", "branch": "production", "sha": "c" * 40,
                               "changes": []}
 
 
-def test_a_failed_release_that_cannot_roll_back_offers_root_choices(deployed, monkeypatch):
+def test_a_failed_release_that_cannot_roll_back_offers_two(deployed, monkeypatch):
     p = deployed
     monkeypatch.setattr(release, "can_roll_back", lambda d: False)
     asked(p)
     [req] = requests(p)
-    assert req["choices"] == [["Fix it", "Record it", "Dismiss it"]] and req["release"]["ask"] == "not-live"
+    assert req["choices"] == [["Fix it", "Leave it"]] and req["release"]["ask"] == "not-live"
     assert req["questions"][0]["text"].rsplit("\n\n", 1)[1].startswith("Muster would pick Fix it: ")
 
 
@@ -482,8 +392,8 @@ def test_roll_back_starts_the_revert_and_ends_the_run_as_leave_it_does(deployed)
     assert p["released"] == [("roll_back", p["deploy"])]
 
 
-@pytest.mark.parametrize("said, how, step", [("Fix it", "fixing", "plan"), ("Dismiss it", "dismissed", None)])
-def test_fix_and_dismiss_tell_the_release(deployed, said, how, step):
+@pytest.mark.parametrize("said, how, step", [("Fix it", "fixing", "plan"), ("Leave it", "left", None)])
+def test_fix_it_and_leave_it_tell_the_release(deployed, said, how, step):
     p = deployed
     asked(p)
     answer(p, said)
@@ -491,7 +401,7 @@ def test_fix_and_dismiss_tell_the_release(deployed, said, how, step):
     assert p["released"] == [("ended", p["deploy"], how)] and state(p)["step"] == step
 
 
-@pytest.mark.parametrize("said, step", [("Roll back", None), ("Dismiss it", None), ("Fix it", "plan")])
+@pytest.mark.parametrize("said, step", [("Roll back", None), ("Leave it", None), ("Fix it", "plan")])
 def test_a_busy_release_pass_replays_the_choice_on_the_next_flush(deployed, monkeypatch, said, step):
     p = deployed
     asked(p)
@@ -503,12 +413,8 @@ def test_a_busy_release_pass_replays_the_choice_on_the_next_flush(deployed, monk
         raise release.Busy("a release pass is running")
 
     monkeypatch.setattr(release, name, busy)
-    if said == "Dismiss it":
+    with pytest.raises(release.Busy):  # runs.flush logs it: a core.LaunchError
         advance(p)
-        assert states.stored(p["card"])["next"]["to"] == "dismissed"
-    else:
-        with pytest.raises(release.Busy):  # runs.flush logs it: a core.LaunchError
-            advance(p)
     assert p["released"] == [] and state(p)["step"] == "root-cause"
     monkeypatch.setattr(release, name, told)
     advance(p)
@@ -535,7 +441,7 @@ def test_a_roll_back_that_can_no_longer_be_made_asks_again(deployed, monkeypatch
     monkeypatch.setattr(release, "can_roll_back", lambda d: False)
     advance(p)
     [req] = [r for r in headed(p, "Root cause") if r["status"] == "open"]
-    assert req["id"] != rid and req["choices"] == [["Fix it", "Record it", "Dismiss it"]]
+    assert req["id"] != rid and req["choices"] == [["Fix it", "Leave it"]]
 
 
 @pytest.mark.parametrize("said", ["Stop", "Skip"])
@@ -560,7 +466,7 @@ def test_a_bug_run_with_no_deploy_stops_as_before(bug, monkeypatch):
 @pytest.mark.parametrize("step, value, deploy, want", [
     ("coder", "Retry", None, "retry"), ("coder", "Skip", None, "skip"), ("coder", "Stop the pipeline", None, "stop"),
     ("coder", " stop ", None, "stop"), ("coder", "Retry.", None, "note"), ("coder", "Leave it", None, "note"),
-    ("root-cause", "Fix it", None, "fix"), ("root-cause", "leave.", None, "dismiss"), ("root-cause", "Skip", None, "dismiss"),
+    ("root-cause", "Fix it", None, "fix"), ("root-cause", "leave.", None, "leave"), ("root-cause", "Skip", None, "leave"),
     ("root-cause", "Roll back", None, "note"), ("root-cause", "Roll back", {"repo": "o/r"}, "roll-back"),
     ("root-cause", "rollback!", {"repo": "o/r"}, "roll-back"), ("root-cause", "use the cache", None, "note")])
 def test_choice_of_reads_a_tapped_label_or_typed_words(step, value, deploy, want):
@@ -570,7 +476,7 @@ def test_choice_of_reads_a_tapped_label_or_typed_words(step, value, deploy, want
 def test_a_tapped_option_is_its_choice_whatever_its_words(monkeypatch):
     monkeypatch.setattr(pipeline, "LABELS", {k: f"Other words: {k}" for k in pipeline.LABELS})
     assert pipeline.choice_of({}, {"step": "coder"}, "Other words: stop") == "stop"
-    assert pipeline.choice_of({}, {"step": "root-cause"}, "Other words: dismiss") == "dismiss"
+    assert pipeline.choice_of({}, {"step": "root-cause"}, "Other words: leave") == "leave"
     assert pipeline.choice_of({}, {"step": "coder"}, "Stop the pipeline") == "stop"  # typed words are still read
 
 
@@ -578,31 +484,7 @@ def test_the_steps_record_keeps_the_choice_of_the_answer(bug):
     asked(bug)
     answer(bug, "Leave it")
     advance(bug)
-    assert state(bug)["choice"] == "dismiss" and state(bug)["step"] is None
-
-
-def test_record_publishes_a_large_script_in_full(bug, monkeypatch):
-    script = ("# " + "~" * 120 + "\necho ok\n") * 489
-    asked(bug, repro=script)
-    saved = (runs.run_dir(bug["card"]) / "repro.sh").read_text()
-    bodies = []
-
-    def post(r, title_or_url, text, marker, *since):
-        assert len(text.encode()) < 64_000
-        bodies.append((text, marker))
-        return "https://issue", True
-
-    monkeypatch.setattr(publish, "open_issue", post)
-    monkeypatch.setattr(publish, "issue_comment", post)
-    answer(bug, "Record it")
-    advance(bug)
-    assert states.stored(bug["card"])["name"] == "recorded"
-    assert len(bodies) > 1 and len({m for _, m in bodies}) == len(bodies)
-    chunks = []
-    for body, _ in bodies:
-        fenced, fence = body.rsplit("\n", 1)
-        chunks.append(fenced.split(f"\n{fence}sh\n", 1)[1] + "\n")
-    assert "".join(chunks) == saved
+    assert state(bug)["choice"] == "leave" and state(bug)["step"] is None
 
 
 def test_debugger_stop_and_skip_explain_following_rollback_choice(deployed):

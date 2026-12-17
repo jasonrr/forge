@@ -72,15 +72,12 @@ def ask_of(req):
     return req.get("ask")
 
 
-def hand_up(req, why, ans, *, reopen=False):
+def hand_up(req, why, ans):
     """The held question is the human's: its handed_up (why the run's orchestrator did not settle it), the lines made
     from it above the question (orchestrator.lines), and the hold lifted, in one write. The request as saved."""
     first, *rest = req["questions"]
     text = orchestrator.lines(why, ans, first["text"], first.get("own_pick"), first.get("again"))
-    fields = {"holder": None, "handed_up": why, "questions": [{**first, "text": text}, *rest]}
-    if reopen:
-        return transition(req["id"], ("answered",), "open", **fields, partial={}, answer=None, answered_by=None)[0]
-    return update(req["id"], **fields)
+    return update(req["id"], holder=None, handed_up=why, questions=[{**first, "text": text}, *rest])
 
 
 def handed_up(req):
@@ -119,34 +116,10 @@ def create(kind, run_card, rid=None, **fields):
     return req
 
 
-def with_current_choices(req):
-    """Carry an open end question forward while keeping answers and typed notes as saved."""
-    if not isinstance(req, dict) or req.get("status") != "open":
-        return req
-    target = req.get("release")
-    if ask_of(req) != "root-cause" and not (isinstance(target, dict) and target.get("ask") == "not-live"):
-        return req
-    choices, questions = req.get("choices"), req.get("questions")
-    if (not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], list)
-            or "Leave it" not in choices[0] or not isinstance(questions, list) or len(questions) != 1
-            or not isinstance(questions[0], dict)):
-        return req
-    first = questions[0]
-    previous = first.get("options")
-    if (not isinstance(previous, list) or not all(isinstance(o, dict) and isinstance(o.get("label"), str)
-                                                 for o in previous)
-            or [o["label"] for o in previous] != choices[0]):
-        return req
-    options = [o for o in previous if o["label"] != "Leave it"]
-    options += [{"label": "Record it", "description": "Publish the evidence in GitHub and end the run."},
-                {"label": "Dismiss it", "description": "End the run without publishing the evidence."}]
-    return {**req, "questions": [{**first, "options": options}], "choices": [[o["label"] for o in options]]}
-
-
 def load(rid):
     """The request, from decisions/ or else decisions/archive/; FileNotFoundError if neither."""
     try:
-        return with_current_choices(json.loads((root() / f"{rid}.json").read_text()))
+        return json.loads((root() / f"{rid}.json").read_text())
     except FileNotFoundError:
         return json.loads((root() / "archive" / f"{rid}.json").read_text())
 
@@ -285,7 +258,7 @@ def read_all(archive, waits=False, stops=False):
             continue
         kind = req.get("kind") if isinstance(req, dict) else None
         if (waits or kind != WAIT) and (stops or kind != "stop"):
-            out.append(with_current_choices(req))
+            out.append(req)
     return out
 
 
@@ -333,8 +306,6 @@ def skipped_pipeline(run_card):
         if not runs.load(run_card).get("pipeline"):
             return None
         state = pipeline.load(run_card)
-        if (states.stored(run_card) or {}).get("name") in ("recorded", "dismissed"):
-            return None
         return (pipeline.skipped(state) or None) if state.get("step") is None else None
     except (OSError, ValueError, KeyError):
         return None

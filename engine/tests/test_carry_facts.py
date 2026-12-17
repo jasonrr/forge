@@ -238,7 +238,7 @@ def test_old_steps_records_get_note_by_and_choice():
         "t_1": ({"step": "coder", "note": mark + "use the fixture", "decision": "Stop the pipeline"},
                 {"note": "use the fixture", "note_by": "orchestrator", "choice": "stop"}),
         "t_2": ({"step": "coder", "note": "typed by a person", "decision": "Retry"}, {"note_by": "human", "choice": "retry"}),
-        "t_3": ({"step": "root-cause", "note": None, "decision": "Leave it"}, {"choice": "dismiss"}),
+        "t_3": ({"step": "root-cause", "note": None, "decision": "Leave it"}, {"choice": "leave"}),
         "t_4": ({"step": "root-cause", "decision": "rollback"}, {"choice": "note"}),  # no release: a note, as act read it
         "t_5": ({"step": "coder", "note": None, "decision": None}, {}),
         "t_6": ({"step": "coder", "note": mark + "x", "note_by": "human", "decision": "Skip", "choice": "retry"}, {}),
