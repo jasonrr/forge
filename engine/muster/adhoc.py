@@ -479,6 +479,8 @@ def stall(run, sent, agent, requests=None):
     if states.standing(card) != "ended" or ended(run) is not None:
         core.save_json(path, {**idle, "since": int(time.time())})  # it can be reopened: look again after IDLE_AFTER
         return
+    if decisions.wait(card):
+        return  # a wait may have opened since the flush took its request snapshot
     runs.enqueue(card, "stalled", "the revision's agent is idle", nudge=None if idle["nudged"] else sent["id"],
                  again=idle["nudged"] and idle.get("delivered", False))
     # After: a crash between the two queues it twice, and type_prompt types no text twice.

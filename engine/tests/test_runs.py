@@ -26,6 +26,7 @@ import muster.publish as publish
 import muster.pulls as pulls
 import muster.runs as runs
 import muster.sandbox as sandbox
+import muster.sendback as sendback
 import muster.states as states
 import muster.status as status
 import muster.track as track
@@ -1724,3 +1725,17 @@ def test_flush_uses_bot_login_for_pr_read_when_outside_unread(board, run1, monke
     monkeypatch.setattr(conflicts, "notice", lambda *args: None)
     runs.flush()
     assert reads == [{"GH_CONFIG_DIR": "bot"}]
+
+
+def test_stall_rechecks_wait_created_after_snapshot(revised, monkeypatch):
+    requests = states.grouped(waits=True)[CARD]
+    sent = next(iter(sendback.delivered(requests)))
+    wait = decisions.create(decisions.WAIT, CARD, opened="asked", detail="waiting", key="wait", title="Waiting")
+    core.save_json(runs.run_dir(CARD) / "idle.json", {"request": sent["id"], "seq": 1, "since": 0, "nudged": False})
+    monkeypatch.setattr(states, "standing", lambda card: "ended")
+    monkeypatch.setattr(adhoc, "ended", lambda run: None)
+    queued = []
+    monkeypatch.setattr(runs, "enqueue", lambda *args, **kwargs: queued.append(args))
+    adhoc.stall(runs.load(CARD), sent, {"state_change_seq": 1}, requests)
+    decisions.transition(wait["id"], ("open",), "done", outcome="test")
+    assert queued == []
