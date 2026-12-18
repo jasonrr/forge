@@ -1,4 +1,5 @@
 """Opt-in Herdr session isolation and direct-exec observation."""
+import hashlib
 import json
 import os
 import secrets
@@ -119,14 +120,23 @@ def test_interactive_launch(tmp_path, kind, mode, request):
         command("agent", "start", f"proof-{kind}", "--kind", kind, "--pane", pane, "--timeout", "120000", "--", *argv[1:])
         agent = json.loads(command("agent", "get", pane))["result"]["agent"]
         assert agent["agent_status"] in {"idle", "done"}
-        command("agent", "prompt", pane, "Reply with exactly LAUNCH_PROOF", "--wait", "--timeout", "120000")
+        process = json.loads(command("pane", "process-info", "--pane", pane))["result"]["process_info"]
+        assert len(process["foreground_processes"]) == 1
+        foreground = process["foreground_processes"][0]
+        assert foreground["argv0"] == kind and foreground["pid"] > 0
+        assert Path(foreground["cwd"]).resolve() == tmp_path.resolve()
+        prompt = "Run the shell command `echo muster-launch-proof` once, then reply exactly LAUNCH_PROOF"
+        command("agent", "prompt", pane, prompt, "--wait", "--timeout", "120000")
         if mode == "plain":
             for _ in range(100):
-                if (activity / "prompt").exists() and (activity / "stop").exists():
+                if all((activity / name).exists() for name in ("prompt", "tool", "stop")):
                     break
                 time.sleep(0.1)
             else:
-                pytest.fail("prompt and stop hooks did not both arrive")
+                pytest.fail("prompt, tool and stop hooks did not all arrive")
+            seen = home / "data" / "runs" / card / "prompt-seen.jsonl"
+            receipt = hashlib.sha256(prompt.encode()).hexdigest()
+            assert any(row.get("sha256") == receipt and row.get("session") for row in map(json.loads, seen.read_text().splitlines()))
         assert "LAUNCH_PROOF" in command("agent", "read", pane, "--source", "recent-unwrapped")
     finally:
         subprocess.run(["herdr", "session", "stop", session, "--json"], env=env, capture_output=True, timeout=15)

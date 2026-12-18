@@ -66,13 +66,13 @@
       "native": {
         "result": "not-run",
         "version": "Herdr 0.9.5",
-        "observation": "Herdr 0.9.5 isolated session: pi 1.10.0 explicit model started and guarded prompt settled; plain emitted prompt and stop hooks. Checkout and foreground identity not yet verified.",
+        "observation": "Herdr 0.9.5 pi 1.10.0: foreground argv0, PID and checkout matched; guarded prompt settled. Response attribution not independently verified.",
         "mode": "native"
       },
       "plain": {
         "result": "not-run",
         "version": "Herdr 0.9.5",
-        "observation": "Herdr 0.9.5 isolated session: pi 1.10.0 explicit model started and guarded prompt settled; plain emitted prompt and stop hooks. Checkout and foreground identity not yet verified.",
+        "observation": "Herdr 0.9.5 pi 1.10.0: foreground argv0, PID and checkout matched; guarded prompt settled. Prompt hash, session, tool and stop hooks observed.",
         "mode": "plain"
       },
       "role": {
