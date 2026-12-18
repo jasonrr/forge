@@ -1596,3 +1596,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: Orca CLI and runtime 1.4.312: `ORCA_LIVE=1 bash scripts/test-engine.sh tests/test_orca_live.py` recorded Codex plain and role startup, recovery, hooks and write boundaries; pi prompt delivery was not proved and the omp role probe was interrupted. #104 stays open for pi/omp delivery and the full Codex ensure path.
 - muster: Herdr 0.9.5, pi 1.10.0 and omp 19.7.1: `HERDR_LIVE=1 bash scripts/test-engine.sh tests/test_herdr_live.py` found pi under srt but could not prove ownership or recovery from native process information; omp role readiness was not detected. #105 stays open for safe wrapped role launch and recovery.
 - Reviewer startup hit Codex's changed-hook trust prompt before reading its brief → restart only the affected read-only reviewer with the session-local hooks feature disabled; leave trust settings untouched.
+
+## web-home-client-app-7 (PR #802, 2026-12-18)
+
+- The plan said "read where `relay.py` unlinks" the relay's registry record, but `serve.py` (`end`) unlinks it, a file the task did not name; the coder stopped at a helper that nothing called, with a test of the helper only → for a clean-up, grep the unlink while planning, name that file, and ask for a test that goes through the command that ends the thing.
+- Code called by the relay's reader loop that writes a file can raise on a full disk, and that ends the chat → each new file write there returns "dropped" on `OSError`, with a test.
+- A `muster serve` from before an update goes on ending relays with its old code → a file that a new relay makes must also be found and removed later by the new code, not only at the end of its own relay.

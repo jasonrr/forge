@@ -299,7 +299,7 @@ def end(entry, expected_track=None):
         reap()  # a relay that is our child stays a zombie, and so alive, until it is polled
         sleep(0.05)
     if not sock(id).exists() or not track.alive(entry.get("pid"), entry.get("started")):  # the file is written before the socket goes
-        (relay.folder() / (id + ".json")).unlink(missing_ok=True)
+        relay.forget(id)
     return {"ok": True}
 
 
