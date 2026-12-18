@@ -141,7 +141,7 @@ def find(pane):
         return rows[0] if rows else None
     workspace, title, pane_key = parse(pane)
     rows = [t for t in terminals(workspace)
-            if own(t) == pane_key or t.get("recordedPaneKey") == pane_key or shown(t) == title]
+            if own(t) == pane_key or t.get("recordedPaneKey") == pane_key]
     if len({t["handle"] for t in rows}) > 1:
         raise core.CommandError(f"orca: {len(rows)} terminals in {workspace} match {title}; close the extra one")
     return rows[0] if rows else None
@@ -177,9 +177,11 @@ def open_tab(workspace, path, label, env, title):
     ps) only while its repo shows external worktrees, so that is set first (idempotent; recovery and --adopt reach
     here without create_worktree), and only once Orca has found it (about 16 s after git adds it, live check
     2026-11-14), so open_tab waits for that. path, label: unused (the workspace is the checkout)."""
-    for t in terminals(workspace):
-        if shown(t) == title:
-            return key(workspace, title, own(t))
+    rows = [t for t in terminals(workspace) if shown(t) == title and t.get("connected") is not False]
+    if len(rows) > 1:
+        raise core.CommandError(f"orca: {len(rows)} terminals in {workspace} match {title}; close the extra one")
+    if rows:
+        return key(workspace, title, own(rows[0]))
     result("repo", "set", "--repo", f"id:{workspace.split('::', 1)[0]}", "--external-worktree-visibility", "show")
     deadline = clock() + FIND_WAIT
     while workspace not in {w.get("id") for w in result("worktree", "list", "--limit", "10000")["worktrees"]}:
@@ -208,7 +210,7 @@ def close_tab(pane):
     core.run(close_argv({"pane": pane}))
 
 
-def agent(target):
+def agent(target, *, workspace=None):
     """The agent in a pane (a key) or under a name (a pane title anywhere), in herdr's shape; None when there is
     none. Raises when Orca cannot tell (an orphaned terminal). A pane key's name is the title in the key, which
     Claude's own terminal title updates cannot change."""
@@ -219,7 +221,11 @@ def agent(target):
         # name up, so raising on any orphan would stall all launches after an Orca restart. The miss only matters
         # after a crash between open_tab and its save AND an Orca restart; record the workspace with the name if
         # that ever happens.
-        rows = [t for t in terminals() if shown(t) == target or t.get("handle") == target]
+        rows = [t for t in terminals(workspace) if shown(t) == target and t.get("connected") is not False]
+        if workspace is None:
+            exact = [t for t in terminals() if t.get("handle") == target]
+            if exact:
+                rows = exact
         if len(rows) > 1:
             raise core.CommandError(f"orca: {len(rows)} terminals in Orca are titled {target}; close the extra one")
         row = rows[0] if rows else None

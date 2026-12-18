@@ -166,3 +166,33 @@ def test_orca_runtime_without_process_incarnation_requires_manual_stop(w, monkey
         stopping.close_session(rec)
     monkeypatch.setattr(orca, "terminals", lambda *_: [])
     assert stopping.same_session(rec, None) is False
+
+
+def test_take_pane_recovers_only_in_its_checkout(w):
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    other = str(w.clone / "other")
+    w.worktree(w.clone, "other", other)
+    handle = w.terminal(w.wid(other), other, rec["name"])
+    w.claude(handle, "done")
+    launcher.take_pane(rec, lambda r: None, [])
+    assert orca.find(rec["pane"])["worktreeId"] == rec["workspace"]
+
+
+def test_take_pane_does_not_reuse_a_disconnected_terminal(w):
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    old = w.terminal(rec["workspace"], rec["path"], rec["name"])
+    w.terminals[old]["connected"] = False
+    launcher.take_pane(rec, lambda r: None, [])
+    assert orca.find(rec["pane"])["handle"] != old
+
+
+def test_launch_ignores_same_title_agent_in_another_checkout(w):
+    rec = new_rec(w)
+    orca.repo_id(w.clone)
+    other = str(w.clone / "other")
+    w.worktree(w.clone, "other", other)
+    handle = w.terminal(w.wid(other), other, rec["name"])
+    w.claude(handle, "done")
+    assert ensure(w, rec) == "working"

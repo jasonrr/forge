@@ -196,18 +196,23 @@ def test_after_a_restart_the_pane_is_unknown_not_gone(world):
     assert orca.agent(p)["agent_status"] == "done"
 
 
-def test_a_pane_key_with_a_stale_tab_and_leaf_is_found_by_its_title_in_the_workspace(world):
+def test_a_pane_key_with_a_stale_tab_and_leaf_does_not_match_its_title(world):
     ws, p = tab(world)
     stale = orca.key(ws, "run-x", "tab-gone:leaf-gone")
-    assert orca.pane(stale) == {"pane_id": stale, "workspace_id": ws}
+    assert orca.pane(stale) is None
+    with pytest.raises(core.CommandError):
+        orca.queue(stale, "do not send")
+    orca.close_tab(stale)
+    assert orca.pane(p) is not None
     assert orca.pane(orca.key(ws, "run-other", "tab-gone:leaf-gone")) is None
 
 
-def test_two_terminals_with_one_title_in_a_workspace_are_an_error_for_a_pane_key(world):
+def test_two_terminals_with_one_title_do_not_confuse_a_pane_key(world):
     ws, p = tab(world)
     world.terminal(ws, ws.split("::", 1)[1], "run-x")
-    with pytest.raises(core.CommandError, match="match run-x; close the extra one"):
-        orca.pane(p)
+    assert orca.pane(p)["pane_id"] == p
+    with pytest.raises(core.CommandError, match="close the extra one"):
+        orca.open_tab(ws, "/unused", "l", [], "run-x")
 
 
 def test_an_agent_is_found_by_name_anywhere(world):
@@ -465,3 +470,18 @@ def test_close_tab_closes_the_terminal_and_a_second_close_runs_no_command(world)
     world.calls.clear()
     orca.close_tab(p)
     assert not calls(world, "orca", "terminal", "close")
+
+
+def test_recovery_ignores_disconnected_same_title(world):
+    ws, old = tab(world)
+    world.terminals[orca.find(old)["handle"]]["connected"] = False
+    new = world.terminal(ws, ws.split("::", 1)[1], "run-x")
+    assert orca.find(orca.open_tab(ws, "/unused", "l", [], "run-x"))["handle"] == new
+
+
+def test_handle_wins_over_another_terminal_title(world):
+    ws, p = tab(world)
+    handle = orca.find(p)["handle"]
+    world.terminal(ws, ws.split("::", 1)[1], handle)
+    world.claude(handle, "done")
+    assert orca.agent(handle)["pane_id"] == p

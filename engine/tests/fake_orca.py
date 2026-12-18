@@ -62,7 +62,7 @@ class OrcaWorld(World):
                                   "paneTitle": None if self.headless else title,
                                   "tabId": self.next_id("tab"), "leafId": self.next_id("leaf"),
                                   "ptyId": f"{wid}@@{handle}", "shell": shell, "login": login,
-                                  "late": self.title_late, "orphaned": False, "recordedPaneKey": None}
+                                  "late": self.title_late, "orphaned": False, "recordedPaneKey": None, "connected": True}
         return handle
 
     def pane_key(self, handle):
@@ -188,7 +188,7 @@ class OrcaWorld(World):
             for h, t in self.terminals.items():
                 if wanted and t["worktreeId"] != wanted:
                     continue
-                rows.append({"handle": h, "connected": True, "orphaned": t["orphaned"],
+                rows.append({"handle": h, "connected": t["connected"], "orphaned": t["orphaned"],
                              "recordedPaneKey": t["recordedPaneKey"],
                              "paneTitle": t["paneTitle"] if t["late"] <= 0 else None,
                              "title": t.get("title") if t["late"] <= 0 else None,

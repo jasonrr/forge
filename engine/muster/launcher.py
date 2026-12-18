@@ -383,7 +383,8 @@ def take_pane(rec, save, env):
             return
         note(rec, f"recorded pane {rec['pane']} is gone; opening a new tab")
         rec["pane"] = None
-    agent = multiplexer.agent(rec["name"])
+    agent = (multiplexer.agent(rec["name"], workspace=rec["workspace"]) if multiplexer.NAME == "orca"
+             else multiplexer.agent(rec["name"]))
     if agent:
         if agent.get("workspace_id") != rec["workspace"]:
             raise LaunchFailure("refused", f"agent name {rec['name']} already runs in pane {agent.get('pane_id')}, "
@@ -430,7 +431,8 @@ def take_agent(rec, save, hook, env):
     agent = multiplexer.agent(rec["pane"])
     started = agent is None or agent.get("startup_dialog", False)
     if started:
-        elsewhere = multiplexer.agent(rec["name"]) if agent is None else None
+        elsewhere = (multiplexer.agent(rec["name"], workspace=rec["workspace"]) if multiplexer.NAME == "orca"
+                     else multiplexer.agent(rec["name"])) if agent is None else None
         if elsewhere:
             raise LaunchFailure("refused", f"agent name {rec['name']} already runs in pane {elsewhere.get('pane_id')}")
         rec["step"] = "agent"
