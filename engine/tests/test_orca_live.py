@@ -229,10 +229,13 @@ def test_live_guarded_prompt_queue_and_exit(clone, monkeypatch):
             remove(clone, made)
 
 
+@pytest.mark.parametrize("mode", ["plain", "role"])
 @pytest.mark.parametrize("kind,model", [("codex", "gpt-6.1-terra"), ("pi", "openai/gpt-5.4-nano"),
                                         ("omp", "openai-codex/gpt-6.1-terra")])
-def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model):
+def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mode):
     """Prove the interactive adapter command and guarded delivery reach a real hook."""
+    from muster import adhoc, config, pi, roles
+
     adapter = core.adapter(kind)
 
     home = tmp_path / "orca-probe-home"
@@ -245,12 +248,33 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model):
     monkeypatch.setenv("MUSTER_HOME", str(home))
     monkeypatch.setenv("CODEX_HOME", str(Path.home() / ".codex"))
     made = None
+    run_dir = activity.parent
     try:
         made = orca.create_worktree(clone, "muster-live/1", "main", orca.worktree_path(clone, "muster-live/1"), "l")
         name = f"muster-live-{secrets.token_hex(3)}"
         pane = orca.open_tab(made["workspace"], made["path"], "l", [], name)
-        argv = adapter.command(model, hook, tmp_path / "settings.json", cwd=made["path"])
-        orca.start_agent(name, kind, pane, argv, adapter.env(hook))
+        settings = run_dir / "settings.json"
+        tools = None
+        env = adapter.env(hook)
+        if mode == "role":
+            wt = Path(made["path"])
+            cache = run_dir / "cache"
+            (cache / "tmp").mkdir(parents=True)
+            tools = ["Bash", "Read", "Edit", "Write", "Glob", "Grep"]
+            contract = {"prompt": "role-coder", "tools": tools, "model": model,
+                        "hidden": roles.hidden(), "reads": [str(wt), str(clone / ".git"), str(cache)],
+                        "writes": [str(wt), str(cache)], "locked": [str(wt / ".git")],
+                        "network": [], "loopback": False}
+            monkeypatch.setitem(config.settings, "role_agent_domains", ["api.openai.com", "chatgpt.com"])
+            if kind == "pi" and os.environ.get("OPENAI_API_KEY"):
+                store = tmp_path / "pi-store"
+                store.mkdir()
+                pi.secret(store / "auth.json", json.dumps({"openai": {"type": "api_key", "key": os.environ["OPENAI_API_KEY"]}}))
+                monkeypatch.setenv("PI_CODING_AGENT_DIR", str(store))
+            adapter.write(hook, settings, contract, cwd=str(wt))
+            env = [*adhoc.role_env(card, kind, str(Path.home() / ".codex"), settings), *env]
+        argv = adapter.command(model, hook, settings, tools, cwd=made["path"])
+        orca.start_agent(name, kind, pane, argv, env, clean=mode == "role")
         assert orca.owned_agent(orca.live(pane), kind)
         prompt = "Run the shell command `echo muster-live` once, then reply with exactly: ok"
         delivery_error = None
@@ -272,5 +296,7 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model):
         else:
             pytest.fail(f"No matching prompt and completed hook evidence; delivery: {delivery_error}")
     finally:
+        pi.forget(run_dir)
+        (tmp_path / "pi-store" / "auth.json").unlink(missing_ok=True)
         if made:
             remove(clone, made)

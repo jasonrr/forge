@@ -16,7 +16,7 @@
       "role": {
         "result": "not-run",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Multiplexer launch not run. Standalone Codex 0.179.0 role probe passed with restrictions.",
+        "observation": "Exact role argv and clean environment produced a matching prompt receipt and prompt, tool and stop hooks. Interactive restriction proof not run; standalone restriction probe passed.",
         "mode": "role"
       }
     },
@@ -34,9 +34,9 @@
         "mode": "plain"
       },
       "role": {
-        "result": "not-run",
+        "result": "fail",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Multiplexer launch not run. Standalone pi 1.10.0 clean-env srt 0.0.83 role probe passed with hooks and restrictions.",
+        "observation": "Exact openai/gpt-5.4-nano role argv started and ownership was proven. Guarded prompt accepted without observed turn start; no matching prompt and completed hook evidence within 120 seconds.",
         "mode": "role"
       }
     },
@@ -54,9 +54,9 @@
         "mode": "plain"
       },
       "role": {
-        "result": "not-run",
+        "result": "fail",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Multiplexer launch not run. Standalone omp 19.7.1 clean-env srt 0.0.83 role probe failed before turn: no openai-codex credential in role store.",
+        "observation": "Exact openai-codex/gpt-6.1-terra role argv started and ownership was proven. Guarded prompt accepted without observed turn start; no matching prompt and completed hook evidence within 120 seconds.",
         "mode": "role"
       }
     }
