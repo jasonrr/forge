@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
-import { norm, settle } from "./app/logic.js";
+import { settle, unanswered } from "./app/logic.js";
 import { Chat } from "./app/chat.js";
 import { html, render } from "./vendor/htm-preact.mjs";
 
@@ -15,7 +15,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null } = {}) => {
   const sources = [], posts = [], toasts = [], changes = { n: 0 }, ls = new Map(stored ? [["forge.send", stored]] : []);
   class EventSource { constructor(url) { this.url = url; this.on = {}; this.readyState = 0; sources.push(this); } addEventListener(t, fn) { this.on[t] = fn; } close() { this.readyState = 2; } }
-  const fetch = async (url, init) => { posts.push([url, init]); const a = await fetch.answer; if (a instanceof Error) throw a; return { status: 200, json: async () => a }; };
+  const fetch = async (url, init) => { posts.push([url, init]); const a = await fetch.answer; if (a instanceof Error) throw a; return typeof a === "number" ? { status: a, json: async () => JSON.parse("Wrong site.") } : { status: 200, json: async () => a }; }; // a number: that status, with plain text
   fetch.answer = { ok: true };
   let byId, sc;
   const so = (h) => (/data-send-off="([^"]*)"/.test(h) ? { sendOff: /data-send-off="([^"]*)"/.exec(h)[1] } : {});
@@ -25,7 +25,7 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null 
     append(...cs) { for (const c of cs) { if (c.up) c.up.children = c.up.children.filter((x) => x !== c); else if (sc) sc.scrollHeight += 100; c.up = this; this.children.push(c); if (c.id) byId.set(c.id, c); } },
     replaceChildren() { for (const c of this.children) { byId.delete(c.id); c.up = null; } this.children = []; },
     remove() { byId.delete(this.id); if (this.up) this.up.children = this.up.children.filter((x) => x !== this); this.up = null; } });
-  const context = vm.createContext({ norm, settle, html: () => null, useEffect() {}, useRef() {}, document: { createElement: () => el("") }, EventSource, fetch, FormData: function (f) { return f.fields; }, URLSearchParams, AbortController,
+  const context = vm.createContext({ settle, unanswered, html: () => null, useEffect() {}, useRef() {}, document: { createElement: () => el("") }, EventSource, fetch, FormData: function (f) { return f.fields; }, URLSearchParams, AbortController,
     localStorage: { getItem: (k) => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, v) }, matchMedia: () => ({ matches: false }), ...extra });
   vm.runInContext(SRC, context);
   const mount = ({ chat = "ab12cd34", track = "/w" } = {}) => {
@@ -162,6 +162,41 @@ test("a post with no answer says that it may have been sent; when the chat alrea
   q.send(said("u-1", "x"));
   done(new Error("offline")); await sent;
   assert.deepEqual([q.toasts.length, q.box.value, q.bubble()], [0, "", null]);
+});
+
+test("the answer was lost and the stream's copy comes after it: the message and its text go, so it is not sent twice; newer typing stays", async () => {
+  for (const [since, left] of [["", ""], ["more", "x y\nmore"]]) {
+    const p = page(), done = later(p), sent = p.type("x y");
+    p.box.value = since;
+    done(new Error("offline")); await sent;
+    p.send(said("u-1", "another"));
+    assert.equal(p.bubble()[0], "user failed");
+    p.send(said("u-2", "x  y"));
+    assert.deepEqual([p.bubble(), p.box.value, p.byId.get("said").hidden], [null, left, true]);
+  }
+  const q = page();
+  q.fetch.answer = { ok: false, said: "No pane." };
+  await q.type("x");
+  q.send(said("u-1", "x")); // a refusal: it was not sent, so this is another message
+  assert.deepEqual([q.bubble()[0], q.box.value], ["user failed", "x"]);
+  const r = page();
+  r.fetch.answer = new Error("offline");
+  await r.type("x");
+  r.open();
+  r.send(said("u-1", "x")); // a replay: it can be an older message
+  assert.deepEqual([r.bubble()[0], r.box.value], ["user failed", "x"]);
+});
+
+test("a 4xx with no JSON is a refusal; a 5xx may have been sent", async () => {
+  for (const [status, words] of [[403, /^Nothing ran: the server refused it \(403\)/], [404, /^Nothing ran/], [413, /^The text is too long\. Nothing ran\.$/], [502, /may have been sent/], [200, /may have been sent/]]) {
+    const p = page();
+    p.fetch.answer = status;
+    await p.type("x");
+    assert.match(p.toasts[0].text, words, String(status));
+    assert.deepEqual([p.bubble()[0], p.box.value], ["user failed", "x"]);
+    p.send(said("u-1", "x"));
+    assert.equal(p.bubble() === null, status === 502 || status === 200, String(status));
+  }
 });
 
 test("gone closes the stream and hides Reconnecting, so the browser stops asking", () => {

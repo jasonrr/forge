@@ -1,7 +1,7 @@
 // The chat of a track: mountChat runs the markup the server drew (chatTab in chat-page.js), and Chat is its component, the one outside main.js with hooks.
 // The event stream draws the log piece by piece; the app never draws it again. The rules of the message shown at once are settle's, in logic.js.
 import { html, useEffect, useRef } from "../vendor/htm-preact.mjs";
-import { settle } from "./logic.js";
+import { settle, unanswered } from "./logic.js";
 
 const atEnd = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 40;
 const toEnd = (log, latest) => { log.scrollTop = log.scrollHeight; latest.hidden = true; };
@@ -64,7 +64,12 @@ export function mountChat(root, { onToast, onChanged }) {
       reconnecting.hidden = true;
       const stay = log.clientHeight > 0 && atEnd(log), p = JSON.parse(e.data), old = el(p.id); // no height: another tab shows, and Chat puts the place back
       draw(p, old);
-      move(settle(pending, { piece: { ...p, known: !!old } }));
+      const was = pending;
+      move(settle(was, { piece: { ...p, known: !!old } }));
+      if (was?.lost && !pending) { // the answer was lost, but the message was sent: its text must not go twice. Anything typed since stays.
+        if (box.value === was.text) box.value = "";
+        if (said.textContent === was.why) said.hidden = true;
+      }
       if (p.id === "status") sendOff();
       if (stay) toEnd(log, latest); else latest.hidden = false;
     });
@@ -107,7 +112,10 @@ export function mountChat(root, { onToast, onChanged }) {
       const answer = await fetch(f.action, { method: "POST", body, headers: { accept: "application/json" } });
       status = answer.status;
       r = await answer.json();
-    } catch { r = status === 413 ? { ok: false, said: "The text is too long. Nothing was sent." } : { ok: false, lost: true, said: "No answer came: it may have been sent. Look at the chat before you try again." }; }
+    } catch { // no JSON: a 4xx ran nothing; a 5xx, or no answer, can be a post that ran
+      r = status === 413 ? { said: unanswered(status).toast.title } : status >= 400 && status < 500 ? { said: `Nothing ran: the server refused it (${status}). Load the page again.` }
+        : { lost: true, said: "No answer came: it may have been sent. Look at the chat before you try again." };
+    }
     sending.delete(f);
     const echoed = send && !pending; // the stream has shown the message already
     if (send) { held = btn.disabled = false; sendOff(); }
@@ -117,7 +125,7 @@ export function mountChat(root, { onToast, onChanged }) {
       return;
     }
     const stay = log.clientHeight > 0 && atEnd(log); // before the reason and the line below take room
-    if (send && !echoed) { move(settle(pending, { refused: r.said })); giveBack(track, text); }
+    if (send && !echoed) { move(settle(pending, { refused: r.said, lost: r.lost })); giveBack(track, text); }
     said.textContent = r.said;
     said.hidden = false;
     if (stay) toEnd(log, latest);

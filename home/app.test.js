@@ -615,6 +615,11 @@ test("settle: the message shown at once, from Send to the stream's copy of it", 
   const failed = settle(p, { refused: "No pane." });
   assert.deepEqual(failed, { ...p, state: "failed", why: "No pane." }); // 5
   for (const e of [said("do it"), { open: true }]) assert.equal(settle(failed, e), failed);
+  const lost = settle(p, { refused: "No answer.", lost: true });
+  assert.equal(lost.state, "failed");
+  assert.equal(settle(lost, said("do it")), null); // it was sent after all
+  for (const e of [said("other"), said("do it", { known: true }), { piece: { id: "m-1" } }]) assert.equal(settle(lost, e), lost);
+  for (const l of [settle(lost, { open: true }), settle(again, { refused: "No answer.", lost: true })]) assert.equal(settle(l, said("do it")), l); // a replay: it can be an older message
   for (const e of [said("x"), { open: true }, { ok: true }, { refused: "x" }]) assert.equal(settle(null, e), null);
 });
 

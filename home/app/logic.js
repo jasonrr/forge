@@ -101,11 +101,11 @@ export const docKeep = (old, data, editing) => (editing && old?.pane?.edit && ol
 export const norm = (text) => text.replace(/\s+/g, " ").trim();
 
 // The chat message shown at once, from Send to the stream's copy of it. pending: { text, state: "sending" | "sent" | "failed", why }, or null. event: { piece: { id, said, known } } (a piece of the stream; said: the text
-// when it is a person's message; known: its id was drawn before), { open: true } (the stream opened, and replays), { ok: true } or { refused: why } (the post's answer). Gives the next pending, the same object when nothing changes.
-export function settle(pending, { piece, open, refused }) {
-  if (!pending || pending.state === "failed") return pending; // a failed one goes on the next send
-  if (refused !== undefined) return { ...pending, state: "failed", why: refused };
-  if (open) return pending.state === "sent" ? null : { ...pending, replay: true }; // the replay has a sent message; while one is on its way, an old message in the replay can have its words
+// when it is a person's message; known: its id was drawn before), { open: true } (the stream opened, and replays), { ok: true } or { refused: why, lost } (the post's answer; lost: none came, so it may have been sent). Gives the next pending, the same object when nothing changes.
+export function settle(pending, { piece, open, refused, lost }) {
+  if (!pending || (pending.state === "failed" && !pending.lost)) return pending; // a refused one goes on the next send; a lost one also when the stream shows it
+  if (refused !== undefined) return { ...pending, state: "failed", why: refused, ...(lost ? { lost } : {}) };
+  if (open) return pending.state === "sent" ? null : { ...pending, replay: true }; // the replay has a sent message; one on its way or lost cannot be told from an older message with the same words, so from here no piece matches it
   if (!piece) return { ...pending, state: "sent" };
   if (piece.said === undefined || piece.known) return pending;
   return pending.state === "sent" || (!pending.replay && norm(piece.said) === norm(pending.text)) ? null : pending; // sent: a terminal chat can rewrite the text
