@@ -40,3 +40,7 @@ Choices made without asking: steps go in the Chat tab, not on the Home row (the 
 - **Codex and omp child files are proven here only from old sessions** (Codex 0.178, omp 19.7.1). The gate proves them live with a working child.
 
 Deferred: the brief-size rule (an issue is opened at approval).
+
+## Deviations
+
+- T1 commit 87246751 — deviation: none (all four kinds passed live; Codex child calls are `custom_tool_call` rows, which `_codex` already reads) — not fixed: none
