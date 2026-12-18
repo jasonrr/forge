@@ -972,11 +972,27 @@ def tailnet_check_states():
     no_allow = Fake(bins=("tailscale",), files={HOME_PLIST: home_plist("--port", "8801")})
     assert find("tailnet").check(no_allow, HOME_ANSWERS) == (
         "cannot", "Web Home on the tailnet: web Home is set for this machine only")
-    served = "https://mac.tail.ts.net:8802 (tailnet only)\n|-- / proxy http://127.0.0.1:8802\n"
+    served = ("https://mac.tail.ts.net:8802 (tailnet only)\n|-- / proxy http://127.0.0.1:8802\n"
+              "https://mac.tail.ts.net:8804 (tailnet only)\n|-- / proxy http://127.0.0.1:8804\n")
     m = Fake(bins=("tailscale",), files={HOME_PLIST: FULL_PLIST}, runs={("tailscale", "serve", "status"): (0, served)})
-    assert find("tailnet").check(m, HOME_ANSWERS) == ("done", "Web Home on the tailnet (port 8802)")
+    assert find("tailnet").check(m, HOME_ANSWERS) == ("done", "Web Home on the tailnet (ports 8802 and 8804)")
+    m.runs[("tailscale", "serve", "status")] = (0, "https://mac.tail.ts.net:8802 (tailnet only)\n")
+    assert find("tailnet").check(m, HOME_ANSWERS) == ("missing", "Web Home on the tailnet (ports 8802 and 8804)")
     m.runs[("tailscale", "serve", "status")] = (0, "No serve config\n")
-    assert find("tailnet").check(m, HOME_ANSWERS) == ("missing", "Web Home on the tailnet (port 8802)")
+    assert find("tailnet").check(m, HOME_ANSWERS) == ("missing", "Web Home on the tailnet (ports 8802 and 8804)")
+
+
+@test
+def tailnet_act_shares_both_ports():
+    ok = {("tailscale", "serve", "--bg"): (0, "")}
+    m = Fake(bins=("tailscale",), files={HOME_PLIST: FULL_PLIST}, runs=dict(ok))
+    assert find("tailnet").act(m, HOME_ANSWERS, None) is True
+    assert [c[1] for c in m.calls if c[0] == "run"] == [
+        ("tailscale", "serve", "--bg", "--https=8802", "http://127.0.0.1:8802"),
+        ("tailscale", "serve", "--bg", "--https=8804", "http://127.0.0.1:8804")], m.calls
+    m = Fake(bins=("tailscale",), files={HOME_PLIST: FULL_PLIST}, runs={
+        ("tailscale", "serve", "--bg", "--https=8802"): (0, ""), ("tailscale", "serve", "--bg", "--https=8804"): (1, "")})
+    assert find("tailnet").act(m, HOME_ANSWERS, None) is False
 
 
 @test
@@ -1097,7 +1113,7 @@ def effects_for(fake, multiplexer, agent):
         ("bash", "/repo/scripts/install-home.sh"): home_installed,
         ("npm", "i", "-g"): npm_installed,
         ("tailscale", "serve", "--bg"): sets(runs={
-            ("tailscale", "serve", "status"): (0, "https://m.example.ts.net:8802 (tailnet only)\n")}),
+            ("tailscale", "serve", "status"): (0, "https://m.example.ts.net:8802 (tailnet only)\nhttps://m.example.ts.net:8804 (tailnet only)\n")}),
     }
     fake.effects.update(effects)
     fake.runs.update({prefix: (0, "") for prefix in effects if prefix not in fake.runs})
