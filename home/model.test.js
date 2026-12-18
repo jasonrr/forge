@@ -576,6 +576,12 @@ test("runs: a raw progress key is cut to its word, an archived run is dropped, o
   assert.deepEqual(s.runs.map((r) => r.blocked), [null, "launch failed at pane: no window"]); // only the run whose card is in `blocked` gets the reason
   assert.equal(runs(null, "files").ok, false); assert.equal(runs("x", "files").ok, false);
 });
+test("runs: keeps the clone folders the engine lists, and adds no key when it lists none", () => {
+  const base = { api: 3, runs: [], requests: [] };
+  assert.deepEqual(runs({ ...base, repos: [{ repo: "o/a", path: "/c/a" }, { repo: "o/b" }, null, { repo: "o/c", path: "" }, { path: "/c/d" }] }, "files").clones, ["/c/a", "/c/d"]);
+  assert.equal("clones" in runs(base, "files"), false);
+  assert.equal("clones" in runs({ ...base, repos: "x" }, "files"), false);
+});
 test("musterEntry: the view, the launch flags, a failure or a status with no JSON keeps the last runs, nothing configured is null", () => {
   const sec = (b, code, body) => `@@${b} ${code}\n${body}\n`, files = JSON.stringify(fx("status/files.json"));
   assert.equal(musterEntry(""), null); assert.equal(musterView(null), null); assert.deepEqual(musterErrors(null), []);

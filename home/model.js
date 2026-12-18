@@ -303,7 +303,8 @@ export function runs(status, backend) {
     if (!str(b?.card) || !str(b.reason) || rs.some((r) => r.card === b.card) || problems.some((p) => p.card === b.card) || qs.some((q) => q.id === b.card)) continue;
     problems.push({ backend, card: b.card, kind: str(b.block_kind), text: b.reason, title: str(b.title), at: 0, run: b.card.endsWith(":activation") ? str(b.run_card) : null }); // run: the run of an activation row (engine/muster/inbox.py), which Done records; null for every other row
   }
-  return { ok: true, runs: rs, requests: qs, needed, problems, ...(status.complete === false ? { omitted: list(status.omitted).length } : {}) };
+  const clones = list(status.repos).map((r) => str(r?.path)).filter(Boolean);
+  return { ok: true, runs: rs, requests: qs, needed, problems, ...(status.complete === false ? { omitted: list(status.omitted).length } : {}), ...(clones.length ? { clones } : {}) };
 }
 // MUSTER_SCRIPT's stdout and the entry stored before, as the next entry { files? }. null: muster is not configured here.
 // Exit 0: the last line that opens with "{" is the status, and `has` lists the launch flags that backend named. A failure keeps

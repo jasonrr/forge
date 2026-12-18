@@ -34,7 +34,7 @@ export async function localFolders(fs, home, listFile) {
 export function createLoader(A) {
   return {
     force: false, warming: false,
-    repos: [], found: { assigned: [], paused: [], merged: [] }, homeErr: null, hereErr: {}, meBy: {}, loaded: false, refreshing: false, issuesFor: {},
+    repos: [], found: { assigned: [], paused: [], merged: [] }, homeErr: null, hereErr: {}, meBy: {}, loaded: false, askedMuster: false, refreshing: false, issuesFor: {},
     // --- data ---
     // failed: exec REJECTED (no cwd, no program, machine unreachable) — not the same as git exiting non-zero ("not a repo").
     async git(args, cwd, on) { try { const r = await A.exec("git", [...GIT, ...args], { cwd, on }); return { ok: r.code === 0, out: (r.stdout ?? "").replace(/\n+$/, "") }; } catch { return { ok: false, out: "", failed: true }; } },
@@ -145,8 +145,11 @@ export function createLoader(A) {
         ...groups.filter((g) => g.on === null).map(first),
         ...Object.values(remote).map((gs) => oneByOne(gs.map((g) => () => first(g)))),
       ]);
+      const own = new Set(seen.keys()); // named by the adapter's folders: these stay first
+      for (const p of A.cache.get(MUSTER)?.files?.clones ?? []) await add(p, null); // the engine's configured repositories that have a clone on this computer
       const name = (r) => `${r.root.split("/").pop()}\n${r.root}\n${r.on ?? ""}`; // a stable order, whatever answered first
-      return { repos: [...seen.values()].sort((a, b) => (name(a) < name(b) ? -1 : 1)), unreachable, machines, ready };
+      const late = (r) => (own.has(`${r.on ?? ""}\n${r.root}`) ? 0 : 1);
+      return { repos: [...seen.values()].sort((a, b) => late(a) - late(b) || (name(a) < name(b) ? -1 : 1)), unreachable, machines, ready };
     },
     async refreshHome(call, here) {
       this.homeIssues(call, here); // from the snapshot's repos: the shown repo's backlog does not wait for discovery
@@ -154,6 +157,7 @@ export function createLoader(A) {
       const forced = this.force; // a click during a running refresh is honoured by a forced run right after it (finally)
       const out = []; let unreachable, ready;
       try {
+        if (!A.cache.get(MUSTER) && !this.askedMuster) { this.askedMuster = true; await this.loadMuster(null, call); } // once for each start: the first discovery needs the engine's repository list; a host with no engine, or an engine that does not answer, is not asked early again
         const found = await this.discoverRepos(), { repos, machines } = found, slots = [];
         unreachable = found.unreachable; ready = found.ready;
         const noSpaces = !ready; // the layout has not loaded yet (a restored Home tab at app start): a local repo known only through its space would vanish for one tick

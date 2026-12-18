@@ -171,6 +171,29 @@ test("discoverRepos: dedupes by root, tries a group's paths in order, sorts by f
   assert.ok(!f.calls.some((c) => c.opts.cwd === "/q"));
   assert.equal(d.ready, true);
 });
+test("discoverRepos: adds the engine's listed clones that are repositories, after the adapter's folders", async () => {
+  const f = fake(gitAt({ "/r/forge": "/r/forge", "/c/rcai": "/c/rcai" }), { folders: async () => ({ groups: [{ on: null, paths: ["/r/forge"] }], machines: [], ready: true }) });
+  f.A.cache.set(load.MUSTER, { files: { ok: true, runs: [], requests: [], clones: ["/c/rcai", "/c/gone", "/r/forge"] }, at: Date.now() });
+  assert.deepEqual((await createLoader(f.A).discoverRepos()).repos, [{ root: "/r/forge", on: null }, { root: "/c/rcai", on: null }]);
+});
+test("discoverRepos: a repository from the adapter's folders stays before every one known only from the engine", async () => {
+  const f = fake(gitAt({ "/r/forge": "/r/forge", "/c/RC-Data-Tools": "/c/RC-Data-Tools", "/c/aaa": "/c/aaa" }), { folders: async () => ({ groups: [{ on: null, paths: ["/r/forge"] }], machines: [], ready: true }) });
+  f.A.cache.set(load.MUSTER, { files: { ok: true, runs: [], requests: [], clones: ["/c/RC-Data-Tools", "/c/aaa"] }, at: Date.now() });
+  assert.deepEqual((await createLoader(f.A).discoverRepos()).repos.map((r) => r.root), ["/r/forge", "/c/RC-Data-Tools", "/c/aaa"]);
+});
+test("refreshHome reads the engine before the first discovery, once when there is no engine", async () => {
+  const isM = (c) => c.cmd === "sh" && c.args[1] === model.MUSTER_SCRIPT;
+  const status = { api: 3, runs: [], requests: [], repos: [{ repo: "o/rcai", path: "/c/rcai" }] };
+  const git = gitAt({ "/c/rcai": "/c/rcai" });
+  const f = fake((cmd, args, opts) => (cmd === "sh" && args[1] === model.MUSTER_SCRIPT ? ok("@@files 0\n" + JSON.stringify(status) + "\n") : git(cmd, args, opts)));
+  const L = createLoader(f.A); await L.refreshHome(f.call, () => null);
+  assert.ok(f.calls.findIndex(isM) >= 0 && f.calls.findIndex(isM) < f.calls.findIndex((c) => c.cmd === "git"));
+  assert.ok(L.repos.some((r) => r.root === "/c/rcai"));
+  const g = fake((cmd, args, opts) => (cmd === "sh" && args[1] === model.MUSTER_SCRIPT ? ok("") : git(cmd, args, opts)));
+  const N = createLoader(g.A); await N.refreshHome(g.call, () => null);
+  const one = g.calls.filter(isM).length; await N.refreshHome(g.call, () => null);
+  assert.ok(g.calls.filter(isM).length - one <= 1);
+});
 test("discoverRepos: a machine is unreachable only when git and 'true' both reject", async () => {
   const mk = (on) => fake(gitAt({ "/r": null }), { folders: async () => ({ groups: [{ on, paths: ["/r"] }], machines: [on], ready: true }) });
   assert.deepEqual([...(await createLoader(mk("dead").A).discoverRepos()).unreachable], ["dead"]);
@@ -230,7 +253,7 @@ test("refreshHome: one at a time, the force flag is cleared, the flag drops when
   const f = fake(undefined, { folders: async () => { asked++; await gate; return { groups: [], machines: [], ready: true }; } });
   const L = createLoader(f.A); L.force = true;
   const p1 = L.refreshHome(f.call, () => null);
-  assert.equal(await L.refreshHome(f.call, () => null), null); assert.equal(asked, 1);
+  assert.equal(await L.refreshHome(f.call, () => null), null); await new Promise((r) => setTimeout(r, 0)); assert.equal(asked, 1); // the early engine read comes first
   release(); await p1; assert.equal(L.force, false); assert.equal(L.refreshing, false);
   const g = fake(undefined, { folders: async () => { throw new Error("x"); } }), M = createLoader(g.A);
   await assert.rejects(M.refreshHome(g.call, () => null)); assert.equal(M.refreshing, false);
