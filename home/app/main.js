@@ -1,6 +1,6 @@
 // The app in the browser: it draws Home from GET /api/home and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
-import { routeOf, hrefOf, homeKey, busy, afterPost, matches, leftPlace, startLabel, dropped, unanswered, UNREACHED } from "./logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, dropped, unanswered, UNREACHED } from "./logic.js";
 import { Home, Toasts, Confirm, Backlog, Start } from "./views.js";
 
 const root = document.getElementById("app");
@@ -49,7 +49,7 @@ const isBusy = (menus) => busy({
 let asked = 0, applied = 0, failed = false, first; // first: the repository the server shows for an address that names none
 const repoNow = () => state.route.params.repo ?? first;
 const load = async (auto = false) => {
-  const n = ++asked, { repo, gone } = state.route.params, q = new URLSearchParams(Object.entries({ repo, gone: auto ? undefined : gone, auto: auto ? "1" : undefined }).filter(([, v]) => v !== undefined));
+  const n = ++asked, { repo, gone, auto: addr } = state.route.params, q = new URLSearchParams(Object.entries(homeAsk(state.route.params, auto)).filter(([, v]) => v !== undefined));
   let home;
   try {
     const r = await fetch("/api/home?" + q, { headers: JSON_HEAD });
@@ -67,8 +67,8 @@ const load = async (auto = false) => {
   if (home.countKnown || !same) update({ homeTitle: home.title }); // also while a field holds the data back; an unknown count keeps the last title of the same repository
   const held = same && isBusy("details.reply[open], details.menu.pick[open]");
   update(held ? { pending: home, home: { ...state.home, codeChanged: home.codeChanged } } : { home, pending: null });
-  if (gone && !auto && state.route.params.gone) { // its toast shows once
-    const { gone: _, ...params } = state.route.params, route = { ...state.route, params };
+  if ((gone || addr) && !auto) { // its toast shows once, and the address asks no more
+    const { gone: _, auto: __, ...params } = state.route.params, route = { ...state.route, params };
     history.replaceState(null, "", hrefOf(route));
     update({ route });
   }
@@ -318,7 +318,7 @@ function App() {
   // #home stays the same element when Home's first data replaces Loading: else Preact moves the dialog after it, and a field that is moved loses the focus.
   return html`<div id="home">${home ? html`<${Home} home=${home} />` : html`<header class="bar"><h1>Forge</h1></header><main data-home><p class="note">Loading…</p></main>`}</div>
     <${Toasts} list=${toasts} />${pending && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ home: state.pending, pending: null })}>New data</button>` : null}
-    ${route.page === "backlog" ? html`<${Backlog} data=${backlog} failed=${dlgFailed} retry=${hrefOf(route)} />` : null}${route.page === "start" ? html`<${Start} data=${start} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${formOf(route)} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}`;
+    ${route.page === "backlog" ? html`<${Backlog} data=${backlog} failed=${dlgFailed} retry=${hrefOf(route)} />` : null}${route.page === "start" ? html`<${Start} data=${start} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${formOf(route)} params=${route.params} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}`;
 }
 
 if (state.route) { update({}); render(html`<${App} />`, root); } // update: the title

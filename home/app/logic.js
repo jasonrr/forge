@@ -27,6 +27,10 @@ export function hrefOf({ page, params = {} }) {
 // True when every word of q (lower case, split on spaces) is in text; an empty q matches all. A leading # on a word is dropped: a row's data-text holds the bare number.
 export const matches = (text, q) => String(q ?? "").toLowerCase().split(" ").map((w) => w.replace(/^#/, "")).filter(Boolean).every((w) => String(text).includes(w));
 
+// The query of a GET /api/home. auto: nobody asked (a timer or the stream). The address's own auto=1 (a Track page that loaded itself led here) counts the same: maybe nobody reads Home,
+// so the server keeps its one-time message. gone is the address's own, shown once, and a later auto load leaves it out.
+export const homeAsk = ({ repo, gone, auto: addr }, auto) => ({ repo, gone: auto ? undefined : gone, auto: auto || addr === "1" ? "1" : undefined });
+
 // The Start button's words: it names the issue picked on the issue tab.
 export const startLabel = (issue) => (issue ? "Start on #" + issue : "Start");
 

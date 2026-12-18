@@ -137,3 +137,8 @@ test("a row shows its sub, From and By", async () => {
   assert.equal(j.rows[1].by, "jason");
   assert.ok(CSS.includes("container:bl/inline-size") && CSS.includes("@container bl (max-width:900px)") && CSS.includes("@container bl (max-width:640px)"));
 });
+
+test("an issue's link out is https only", async () => {
+  const j = await api(setup({ issues: [mk({ number: 1, title: "A" }), mk({ number: 2, title: "B", url: "http://github.com/o/forge/issues/2" }), mk({ number: 3, title: "C", url: "javascript:alert(1)" }), mk({ number: 4, title: "D", url: undefined })] }), "repo=/r/forge");
+  assert.deepEqual(j.rows.map((r) => r.url), ["https://github.com/o/forge/issues/1", null, null, null]);
+});

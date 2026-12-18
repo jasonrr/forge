@@ -5,8 +5,9 @@ import { readFileSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped } from "./app/logic.js";
-import { Home, Row, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start } from "./app/views.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped, NO_MULTIPLEXER } from "./app/logic.js";
+import { toasts, askUnder, confirmPage } from "./page.js";
+import { Home, Row, Lane, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start } from "./app/views.js";
 import { html } from "./vendor/htm-preact.mjs";
 
 const VENDOR = new URL("./vendor/htm-preact.mjs", import.meta.url);
@@ -351,4 +352,96 @@ test("dropped: says which picked choice is not offered any more, and what is pic
   assert.equal(dropped(on, was, { ...was, kinds: kinds([{ ...codex.models[0], value: "haiku:gpt-7" }, opus]) }), ""); // the same name, its new model in the label
   assert.equal(dropped(on, was, { ...was, kinds: kinds([]) }), `${codex.models[0].label} is not offered now: Codex starts with its own model.`);
   assert.equal(dropped({ ...on, custom: "" }, was, { ...was, kinds: kinds([opus]) }), "");
+});
+
+// What each view draws, asserted on the views themselves.
+const txt = (n) => (typeof n === "string" ? n : n.kids.map(txt).join(""));
+const hidden = (n) => Object.fromEntries(walk(n.kids).filter((x) => x.tag === "input" && x.props.type === "hidden").map((x) => [x.props.name, x.props.value]));
+const HOME = (over = {}) => ({ here: { root: "/r" }, repos: [], picks: {}, up: true, links: [], warns: [], lanes: [], refreshing: false, codeChanged: false, ...over });
+
+test("a server-drawn page escapes a toast, asks for an approval by its id, and a confirm page has no reload tag", () => {
+  const t = toasts([{ tone: "stop", title: "<b>No</b>", text: "<i>why</i> & more", sticky: true }]);
+  assert.ok(t.includes("<b>&lt;b&gt;No&lt;/b&gt;</b>") && t.includes("<p>&lt;i&gt;why&lt;/i&gt; &amp; more</p>") && !t.includes("<i>"));
+  const ask = askUnder("needs", { approve: { card: "f1", id: "s1", text: "rm <x>" } }, "/r");
+  for (const part of ['action="/approve"', 'name="card" value="f1"', 'name="expect" value="s1"', 'name="act" value="allow">Allow', 'name="act" value="deny">Deny', "<code>rm &lt;x&gt;</code>"]) assert.ok(ask.includes(part), part);
+  assert.ok(!ask.includes("<x>"));
+  const page = confirmPage({ text: "Archive?", action: "/archive", fields: { track: "/w/x", tab: "design", repo: "/r" }, label: "Archive", back: "/track?repo=%2Fr&path=%2Fw%2Fx" });
+  assert.ok(page.includes("Archive?") && !/forge-refresh|http-equiv="refresh"/.test(page));
+});
+
+test("Home's bar: Refresh posts its repository, Start work needs a multiplexer, Also: lists the other Homes; with none the sentence says so", () => {
+  const on = all(html`<${Home} home=${HOME({ links: [{ name: "mini", url: "https://mini.example" }] })} />`), off = all(html`<${Home} home=${HOME({ up: false })} />`);
+  assert.deepEqual(hidden(on.find((n) => n.tag === "form" && n.props.action === "/refresh")), { repo: "/r" });
+  assert.deepEqual(on.filter((n) => n.props.class === "btn primary").map((n) => n.props.href), ["/start?repo=%2Fr"]);
+  const also = on.find((n) => n.props.class === "also");
+  assert.equal(txt(also), "Also: mini ↗");
+  assert.equal(walk(also.kids)[0].props.href, "https://mini.example");
+  assert.ok(!on.some((n) => n.kids.includes(NO_MULTIPLEXER)));
+  assert.deepEqual([off.filter((n) => n.props.class === "btn primary").length, off.some((n) => n.props.class === "also"), off.some((n) => n.kids.includes(NO_MULTIPLEXER))], [0, false, true]);
+});
+
+test("Lane: the empty In progress lane links to Start only with a multiplexer", () => {
+  const lane = { key: "flight", title: "In progress", count: 0, rows: [], notes: [], empty: { title: "Nothing", text: "Start one" } };
+  const links = (up) => all(html`<${Lane} lane=${lane} home=${HOME({ up })} />`).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]);
+  assert.deepEqual(links(true), [["+ Start work", "/start?repo=%2Fr"]]);
+  assert.deepEqual(links(false), []);
+});
+
+test("Row: the title link, the card's phase and reason, and every delivery line are drawn", () => {
+  const card = { tone: "you", label: "Needs you", phase: "Planning", text: "Because <it> waits.", facts: [] }, deliveries = ["Delivered <x>", "Again"];
+  const cls = (list, c) => list.filter((n) => n.props.class === c).map(txt);
+  const a = all(html`<${Row} row=${{ ...ROW, acts: [], card, deliveries, href: "/track?repo=%2Fr&path=%2Fw", title: "T <b>" }} repo="/r" />`);
+  assert.deepEqual(a.filter((n) => n.tag === "a" && n.props.class === "t").map((n) => [n.props.href, txt(n)]), [["/track?repo=%2Fr&path=%2Fw", "T <b>"]]);
+  assert.deepEqual([cls(a, "meta"), cls(a, "why"), cls(a, "note")], [["Planning"], ["Because <it> waits."], deliveries]);
+  assert.deepEqual(cls(all(html`<${Row} row=${{ ...ROW, acts: [], card: null, deliveries }} />`), "note"), deliveries); // a row with no card draws them too
+});
+
+const REQ = (over) => ({ id: "r1", kind: "question", caption: "Question", tool: null, note: null, permission: null, typed: null, cleanup: null, questions: [{ html: "<p>x</p>", multi: false, choices: [{ label: "A", hint: "", rec: false, disabled: false }] }], ...over });
+
+test("Ask: each request's forms carry its id and repository; a permission, a typed note and a cleanup folder are drawn", () => {
+  const multi = { html: "<p>m</p>", multi: true, choices: [{ label: "B", hint: "", rec: false, disabled: false }] };
+  const rqs = all(html`<${Ask} ask=${{ requests: [REQ({ id: "p1", caption: "Permission", permission: { command: "rm x", why: "old" }, questions: [] }), REQ({ id: "t1", typed: "or type a note" }),
+    REQ({ id: "k1", caption: "Cleanup", cleanup: { worktree: "/w/kept", workspace: "w1", guidance: "Back it up." } }), REQ({ id: "m1", questions: [multi, multi] })] }} repo="/r" />`).filter((n) => n.props.class === "rq");
+  assert.deepEqual(rqs.map((rq) => walk(rq.kids).filter((n) => n.tag === "form").map(hidden)), [[{ id: "p1", repo: "/r" }], [{ id: "t1", repo: "/r" }, { id: "t1", repo: "/r" }], [{ id: "k1", repo: "/r" }], [{ id: "m1", repo: "/r" }]]);
+  const of = (i, tag, c) => walk(rqs[i].kids).filter((n) => n.tag === tag && (c === undefined || n.props.class === c));
+  assert.deepEqual([txt(of(0, "code")[0]), of(0, "button").map((n) => [n.props.name, n.props.value])], ["rm x", [["act", "allow"], ["act", "deny"]]]);
+  const note = of(1, "input").find((n) => n.props.type === "text");
+  assert.deepEqual([note.props.name, note.props.placeholder, txt(of(1, "button").at(-1))], ["text", "or type a note", "Send note"]);
+  assert.deepEqual(of(2, "code").map(txt), ["/w/kept", "w1"]);
+  assert.ok(of(2, "p").some((n) => txt(n) === "Back it up."));
+  assert.deepEqual(of(3, "input").map((n) => [n.props.type, n.props.name]), [["hidden", "id"], ["hidden", "repo"], ["checkbox", "q0"], ["checkbox", "q1"]]);
+});
+
+test("Ask: an approval and every Reply form carry what they answer; a multi-question Reply sends option indexes and requires each answer", () => {
+  const approve = all(html`<${Ask} ask=${{ approve: { card: "f1", id: "s1", text: "rm <x>" } }} repo="/r" />`);
+  assert.deepEqual([hidden(approve.find((n) => n.tag === "form")), approve.find((n) => n.tag === "code").kids, approve.filter((n) => n.tag === "button").map((n) => [n.props.name, n.props.value])], [{ card: "f1", expect: "s1", repo: "/r" }, ["rm <x>"], [["act", "allow"], ["act", "deny"]]]);
+  const reply = (questions) => all(html`<${Ask} ask=${{ reply: { card: "c", expectAsk: "a1", questions } }} repo="/r" />`), want = { card: "c", repo: "/r", expectAsk: "a1" };
+  assert.deepEqual(reply([]).filter((n) => n.tag === "form").map(hidden), [want]);
+  const multi = reply([{ text: "A?", options: ["x", "y"] }, { text: "B?", options: [] }]);
+  assert.deepEqual(multi.filter((n) => n.tag === "form").map(hidden), [want, want]);
+  assert.deepEqual(multi.filter((n) => n.tag === "input" && n.props.type !== "hidden" && n.props.name?.startsWith("q")).map((n) => [n.props.type, n.props.name, n.props.value ?? null, n.props.required]), [["radio", "q0", 0, true], ["radio", "q0", 1, true], ["text", "q1", null, true]]);
+});
+
+test("Backlog: the stale note, the column headers, Clear the search and Start from a brief (only with a multiplexer)", () => {
+  const list = bl({ stale: true }), links = (l) => l.filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]);
+  assert.ok(list.some((n) => n.props.class === "note" && txt(n) === "gh unavailable — the backlog may be stale") && !bl().some((n) => n.props.class === "note"));
+  assert.deepEqual(list.find((n) => n.props.class === "bh").kids.map(txt), ["Issue", "Title", "Labels", "From", "By", "Age", ""]);
+  assert.deepEqual(links(list).filter(([t]) => /^(Clear|Start from)/.test(t)), [["Clear the search", "/backlog?repo=%2Fr%2Fforge&by=agent"], ["Start from a brief", "/start?repo=%2Fr%2Fforge"]]);
+  assert.deepEqual(links(bl({ up: false })).filter(([t]) => /^Start from/.test(t)), []);
+});
+
+test("Start: a draft carries its slug; the title, brief, also and Custom of the address are the fields' first state", async () => {
+  const { data: draft } = await startBoth("repo=/r/forge&draft=web-home");
+  assert.deepEqual(startTree(draft).filter((n) => n.props.type === "hidden" && n.props.name === "draft").map((n) => n.props.value), [draft.draft.slug]);
+  const { data } = await startBoth("repo=/r/forge");
+  const state = (params) => { const l = startTree(data, { params }); return [l.find((n) => n.props.name === "title").props.defaultValue, l.find((n) => n.props.name === "brief").props.defaultValue, l.find((n) => n.props.name === "also").props.defaultChecked, l.filter((n) => n.props.name === "custom" && n.props.defaultChecked).map((n) => n.props.value)]; };
+  assert.deepEqual(state({}), ["", "", false, [""]]);
+  assert.deepEqual(state({ title: "T", brief: "B\nC", also: "on", custom: "1" }), ["T", "B\nC", true, ["1"]]);
+});
+
+test("Confirm shows its text; homeAsk passes the address's auto=1 on to the first Home call", () => {
+  assert.equal(txt(all(html`<${Confirm} confirm=${{ text: "Merge now?", action: "/answer", fields: {}, label: "Merge" }} back="/" />`).find((n) => n.tag === "p")), "Merge now?");
+  assert.deepEqual(homeAsk({ repo: "/r", gone: "1", auto: "1" }, false), { repo: "/r", gone: "1", auto: "1" });
+  assert.deepEqual(homeAsk({ repo: "/r", gone: "1" }, false), { repo: "/r", gone: "1", auto: undefined });
+  assert.deepEqual(homeAsk({ repo: "/r", gone: "1", auto: "1" }, true), { repo: "/r", gone: undefined, auto: "1" });
 });

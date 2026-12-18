@@ -184,3 +184,12 @@ test("Home's digest does not move with the clock, and drawing for the stream sta
   assert.equal(s.f.calls.filter((x) => x.cmd === "gh").length, 0);
   c.close();
 });
+
+test("a Home stream draw leaves the one-time message unread", async () => {
+  const s = setup(), c = await open(s.app, HOME());
+  await s.app(rq({ method: "POST", path: "/answer", form: new URLSearchParams("id=zz") })); // leaves a message for the next Home
+  await s.follows[0].onChange(); await s.timers[0].fn();
+  const toasts = JSON.parse((await s.app(rq({ path: "/api/home", query: new URLSearchParams("repo=/r/forge") }))).body).toasts;
+  assert.match(toasts[0]?.text ?? "", /That request is gone/);
+  c.close();
+});
