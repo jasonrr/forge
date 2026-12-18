@@ -1539,3 +1539,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: a relay's socket answers before its session is loaded → a command that reports a restart must wait for the load (`launch(settle=True)`), or it reports a dead agent as restarted
 - muster: `muster serve` keeps the environment of the shell that started it and gives it to every agent → a new command that starts the server from an agent's shell must not pass on that session's own variables (`SESSION_VARS`)
 - muster: a relay agent that reads `idle` can still have background work → a plan that ends idle agents must say what it does with that work (#788)
+
+## web-home-client-app (PR #789, 2026-12-18)
+
+- Home sorts repositories with `<`, which puts capital letters before small ones → a planned order in a test must follow that (`RC-Data-Tools` comes before `aaa`).
+- A plan step gave an instruction and then withdrew it with "Instead" in the same step → delete the old instruction from the plan, so that a coder cannot follow both.
