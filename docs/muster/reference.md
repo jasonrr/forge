@@ -103,7 +103,7 @@ The coordinator agent's `coordinate` skill writes your request to a brief file a
   `_` and `-`. Each branch can be used for one run only.
 - **Base:** `--base`, else the repository's `@base` in `repos`, else origin's default branch.
 - **Model:** `--model`, else `agent_model`; for a role or pipeline on a kind other than claude, `haiku`/`sonnet`/`opus` go through `model_names` (an entry for that agent, `codex:sonnet=…`, wins over one for every agent).
-- **Agent:** `--agent`, else `agent_kind`. A role (`--role`, `--plan`, `--design`, `--bug`) on pi or omp needs the multiplexer herdr-core, `role_agent_domains`, a provider/model, and a credential for that provider in the harness's own store (omp: a login or an API key; pi: an API key); otherwise it is refused before any card.
+- **Agent:** `--agent`, else `agent_kind`. A role (`--role`, `--plan`, `--design`, `--bug`) on pi or omp needs the multiplexer herdr-core, `role_agent_domains`, a provider/model, and a credential for that provider in the harness's own store (a login or an API key); otherwise it is refused before any card.
 - **Output:** the run as JSON (exit 0), or the reason on stderr (exit 1). A failed step blocks the run;
   the retry is yours with `recover`.
 - **Brief:** your brief, then a footer naming the run's id, branch and base, and the rule never to push to the base, merge, deploy or force-push.
@@ -170,7 +170,7 @@ What the wall does not cover:
   key instead, as an agent's push does. Git LFS is not supported in a role run.
 - Removing a finished run's worktree (cleanup) runs git in it with no extra guard: it relies on the wall having
   kept the worktree's `.git` file intact.
-- A pi or omp role can read the credential it runs on (the harness needs it in its process) and could write it into a file it commits: an omp login's access token, which expires and cannot be renewed from inside, or an API key; use a scoped key. Its event files are untrusted: muster reads only an event name, a prompt and a session end's reason from them.
+- A pi or omp role can read the credential it runs on (the harness needs it in its process) and could write it into a file it commits: a pi or omp login's access token, which expires and cannot be renewed from inside, or an API key; use a scoped key. Its event files are untrusted: muster reads only an event name, a prompt and a session end's reason from them.
 - A pi or omp role has a terminal (`allowPty`), and srt opens `/dev/ptmx` and every `/dev/ttys*` for reading and writing with it, so a shut-in pi or omp role could write into another terminal window of yours. Nothing stops that.
 
 #### Pipeline runs

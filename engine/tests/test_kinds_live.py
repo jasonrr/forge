@@ -7,7 +7,8 @@ The walled Codex tests run codex exec with a role's flags on your real CODEX_HOM
 your Codex config.toml for its MCP ids and leave only Codex's own session files there.
 
 The walled pi and omp tests need `KINDS_LIVE_MODEL_PI` and `KINDS_LIVE_MODEL_OMP` as provider/model, and a credential
-for that provider: an API key in pi's `auth.json` (or, for an openai pi model only, `OPENAI_API_KEY` in the test's
+for that provider: a login or an API key in pi's `auth.json` (a login is renewed with `pi auth print-bearer-token`
+and carried with an empty refresh token, as for a role; or, for an openai pi model only, `OPENAI_API_KEY` in the test's
 environment, copied into a scratch store for that test), or a login or API key in omp's store (a login is renewed with
 `omp token` and its access token imported into the session's own store, as for a role). `KINDS_LIVE_DOMAINS` overrides
 the provider's API host."""
