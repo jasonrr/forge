@@ -25,6 +25,9 @@ export function hrefOf({ page, params = {} }, base = "") {
   return (base + path || "/") + (q ? "?" + q : "");
 }
 
+// True when every word of q (lower case, split on spaces) is in text; an empty q matches all. A leading # on a word is dropped: a row's data-text holds the bare number.
+export const matches = (text, q) => String(q ?? "").toLowerCase().split(" ").map((w) => w.replace(/^#/, "")).filter(Boolean).every((w) => String(text).includes(w));
+
 // Home's keys. rows: the rows drawn, top to bottom, as { key, lane }; cur: the selected row's key.
 // Gives { cur } for a move, { act } for an act ("run", "open", "refresh", "toast"), {} for a key that is taken and does nothing, null for a key that is not Home's.
 export function homeKey(key, rows, cur, { held = false, toast = false } = {}) {

@@ -1,7 +1,7 @@
 // The app in the browser: it draws Home from GET /api/home and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
-import { routeOf, hrefOf, homeKey, busy, afterPost } from "./logic.js";
-import { Home, Toasts, Confirm } from "./views.js";
+import { routeOf, hrefOf, homeKey, busy, afterPost, matches } from "./logic.js";
+import { Home, Toasts, Confirm, Backlog } from "./views.js";
 
 const root = document.getElementById("app"), base = location.pathname.startsWith("/app") ? "/app" : "";
 const CUR = "forge.cur", TOASTS = "forge.toasts"; // TOASTS is home.js's store too: a sticky toast goes along to a Track page and back until it is closed
@@ -11,8 +11,9 @@ const store = (key, value) => { try { sessionStorage.setItem(key, value); } catc
 const storedToasts = () => { try { return JSON.parse(read(TOASTS)).filter((t) => typeof t?.title === "string"); } catch { return []; } };
 const here = () => routeOf(location.pathname + location.search, base);
 
-// home: the last data drawn. pending: newer data, held while a person types. The listeners read state; draw is App's setter.
-let state = { route: here(), home: null, pending: null, confirm: null, toasts: storedToasts() }, draw = () => {};
+const APP = ["home", "backlog"]; // the pages the app draws; Start is still the server's own page
+// home: the last data drawn. pending: newer data, held while a person types. backlog: the Backlog dialog's data (null: loading), blFailed: its last fetch failed. The listeners read state; draw is App's setter.
+let state = { route: here(), home: null, pending: null, backlog: null, blFailed: false, confirm: null, toasts: storedToasts() }, draw = () => {};
 const update = (patch) => {
   state = { ...state, ...patch };
   if (patch.toasts) store(TOASTS, JSON.stringify(state.toasts.filter((t) => t.sticky)));
@@ -30,8 +31,9 @@ const say = (t) => {
 // A field of an answered request -> the text left in it, which holds no new data back; the person who goes back into the field takes it up again (focusin).
 const left = new WeakMap();
 // menus: which open menus count. New data waits for a Reply and an agent menu (as in live.js); for the keys, any open menu has the keyboard.
+// A field inside a dialog holds Home's data back no more: Home is inert behind it.
 const isBusy = (menus) => busy({
-  fields: [...root.querySelectorAll("input, textarea")].map((f) => ({ type: f.type, value: f.value, hidden: f.hasAttribute("hidden"), focused: f === document.activeElement, left: left.get(f) })),
+  fields: [...root.querySelectorAll("input, textarea")].filter((f) => !f.closest(".dlg")).map((f) => ({ type: f.type, value: f.value, hidden: f.hasAttribute("hidden"), focused: f === document.activeElement, left: left.get(f) })),
   openMenus: root.querySelectorAll(menus).length,
 });
 
@@ -64,16 +66,61 @@ const load = async (auto = false) => {
   }
 };
 
+// The Backlog dialog's own fetch, with its own counter: an answer older than the last ask, or for a route the person has left, is dropped.
+let askedB = 0;
+const loadBacklog = async () => {
+  const n = ++askedB, { repo, by, q, label = [] } = state.route.params;
+  const params = new URLSearchParams([["repo", repo], ["by", by], ["q", q], ...label.map((l) => ["label", l])].filter(([, v]) => v !== undefined));
+  let r, data;
+  try {
+    r = await fetch("/api/backlog?" + params, { headers: JSON_HEAD });
+    if (r.status !== 200 && r.status !== 404) throw new Error(r.status);
+    data = await r.json();
+  } catch {
+    if (n === askedB) { update({ blFailed: true }); say({ tone: "stop", title: UNREACHED }); }
+    return;
+  }
+  if (n !== askedB) return;
+  if (r.status === 404) { // an unknown repository: say so and go to Home
+    say({ tone: "stop", title: data.error ?? "That failed." });
+    const to = { page: "home", params: {} };
+    history.replaceState(null, "", hrefOf(to, base));
+    return show(to);
+  }
+  update({ backlog: data, blFailed: false });
+  document.title = "Backlog · " + data.here.name;
+};
+
+// Typing hides the rows that miss the words at once (home.js does the same on the old page); after each draw the box's text applies again.
+const filterBacklog = () => {
+  const box = root.querySelector(".bsearch [name=q]"), list = root.querySelector("#bl");
+  if (!box || !list) return;
+  let left = 0;
+  for (const row of list.querySelectorAll("[data-text]")) { row.hidden = !matches(row.dataset.text, box.value); if (!row.hidden) left++; }
+  const invite = list.querySelector(".invite");
+  if (invite) invite.hidden = left > 0;
+};
+
 let running = null; // the confirm whose POST is on its way: closing it would look like a cancel
 const closeConfirm = () => { if (state.confirm !== running) update({ confirm: null }); };
-const show = (route) => {
-  const moved = route.params.repo !== state.route.params.repo;
-  if (moved) update({ route, confirm: null, pending: null }); else { update({ route }); closeConfirm(); }
-  if (moved || failed) load(); // failed: the same repository again is a retry
+// ✕, the shade and Escape: a confirm closes, else the Backlog goes back to the Home route of its own repository address.
+const closeDialog = () => {
+  if (state.confirm) return closeConfirm();
+  if (state.route.page !== "backlog") return;
+  const { repo } = state.route.params, to = { page: "home", params: repo === undefined ? {} : { repo } };
+  history.pushState(null, "", hrefOf(to, base));
+  show(to);
 };
-// Only Home is the app's yet: the browser loads Backlog and Start, the server's own pages.
+const show = (route) => {
+  const moved = route.params.repo !== state.route.params.repo, backlog = route.page === "backlog";
+  if (moved) update({ route, confirm: null, pending: null }); else { update({ route }); closeConfirm(); }
+  if (!backlog) { askedB++; update({ backlog: null, blFailed: false }); if (state.home) document.title = state.home.title; } // the dialog is closed: no answer for it is drawn
+  if (moved || failed) load(); // failed: the same repository again is a retry
+  if (backlog) loadBacklog();
+};
+// Home and Backlog are the app's: the browser loads Start, the server's own page.
 const go = (route) => {
-  if (route.page !== "home") return location.assign(hrefOf(route));
+  if (!APP.includes(route.page)) return location.assign(hrefOf(route));
   const href = hrefOf(route, base);
   if (href !== hrefOf(state.route, base)) history.pushState(null, "", href);
   show(route);
@@ -92,6 +139,7 @@ const send = async (action, body) => {
 
 const fieldsOf = (el) => [...el.querySelectorAll("input:not([type=hidden]), textarea")];
 const onSubmit = async (e) => {
+  if (e.target.matches(".bsearch")) { e.preventDefault(); return go(routeOf("/backlog?" + new URLSearchParams(new FormData(e.target)))); } // Enter in the search box: a new route
   const form = e.target, by = e.submitter, body = new URLSearchParams(new FormData(form)), action = form.getAttribute("action"); // getAttribute: a field named "action" would hide form.action
   e.preventDefault();
   if (by?.name) body.append(by.name, by.value);
@@ -129,9 +177,9 @@ const onClick = (e) => {
   const a = e.target.closest("a");
   if (!a || a.target || a.origin !== location.origin) return;
   if (a.matches(".toast .x")) { e.preventDefault(); return closeToast(state.toasts.find((t) => t.key === a.closest(".toast").dataset.key)); }
-  if (a.hasAttribute("data-close")) { e.preventDefault(); return closeConfirm(); }
+  if (a.hasAttribute("data-close")) { e.preventDefault(); return closeDialog(); }
   const route = routeOf(a.pathname + a.search, base);
-  if (route?.page !== "home") return;
+  if (!APP.includes(route?.page)) return;
   e.preventDefault();
   const menu = a.closest("details.menu");
   if (menu) menu.open = false;
@@ -151,7 +199,7 @@ const mark = (key, moved = false) => { // moved: the person moved the selection;
 };
 const onKey = (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (state.confirm) { if (e.key === "Escape") { e.preventDefault(); closeConfirm(); } return; }
+  if (state.confirm || state.route.page === "backlog") { if (e.key === "Escape") { e.preventDefault(); closeDialog(); } return; }
   if (state.route.page !== "home" || isBusy("details.reply[open], details.menu[open]")) return;
   if (e.key !== "Escape" && e.target.closest?.("a, button, summary, select, [contenteditable]")) return; // a control that has the focus keeps its own Enter and its own keys
   const cur = root.querySelector(".cur"), toast = state.toasts.at(-1);
@@ -168,7 +216,7 @@ const onKey = (e) => {
 let live = null; // the open stream, or null
 
 function App() {
-  const [{ route, home, pending, confirm, toasts }, set] = useState(state);
+  const [{ route, home, pending, backlog, blFailed, confirm, toasts }, set] = useState(state);
   const repo = home && (home.here?.root ?? ""); // null until Home has loaded once
   useEffect(() => {
     draw = set;
@@ -176,10 +224,12 @@ function App() {
     root.addEventListener("click", onClick);
     root.addEventListener("focusin", (e) => left.delete(e.target));
     document.addEventListener("keydown", onKey);
-    addEventListener("popstate", () => { const to = here(); if (to?.page === "home") show(to); else location.reload(); });
+    addEventListener("popstate", () => { const to = here(); if (APP.includes(to?.page)) show(to); else location.reload(); });
+    root.addEventListener("input", (e) => { if (e.target.matches(".bsearch [name=q]")) filterBacklog(); });
     setInterval(() => { if (failed || live?.readyState !== EventSource.OPEN) load(true); }, 60000);
     for (const t of state.toasts) if (!t.sticky) setTimeout(() => closeToast(t), 6000);
     load();
+    if (state.route.page === "backlog") loadBacklog();
   }, []);
   useEffect(() => {
     if (repo === null) return;
@@ -190,15 +240,18 @@ function App() {
     return () => es.close();
   }, [repo]);
   useEffect(() => { if (home) mark(read(CUR)); }); // each draw can bring, drop or repaint the row
-  useEffect(() => { // behind a confirm nothing takes the focus or a tap
-    for (const e of root.querySelectorAll(":scope > header, :scope > main")) e.inert = !!confirm;
+  useEffect(() => { if (route.page === "backlog") filterBacklog(); });
+  const dialog = !!confirm || route.page === "backlog";
+  useEffect(() => { // behind a dialog nothing takes the focus or a tap; the dialog takes the focus when it opens
+    for (const e of root.querySelectorAll(":scope > header, :scope > main")) e.inert = dialog;
     if (confirm) root.querySelector(".dlg .line [data-close]").focus();
-  }, [confirm]);
+    else if (dialog) root.querySelector(".dlg [data-close]")?.focus();
+  }, [confirm, dialog]);
   return html`${home ? html`<${Home} home=${home} base=${base} />` : html`<header class="bar"><h1>Forge</h1></header><main data-home><p class="note">Loading…</p></main>`}
     <${Toasts} list=${toasts} />${pending && !confirm ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ home: state.pending, pending: null })}>New data</button>` : null}
-    ${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route, base)} />` : null}`;
+    ${route.page === "backlog" ? html`<${Backlog} data=${backlog} failed=${blFailed} retry=${hrefOf(route, base)} base=${base} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route, base)} />` : null}`;
 }
 
-// An address the app does not draw yet (/app/backlog, /app/start) goes to the server's own page.
-if (state.route?.page === "home") render(html`<${App} />`, root);
+// An address the app does not draw yet (/app/start) goes to the server's own page.
+if (APP.includes(state.route?.page)) render(html`<${App} />`, root);
 else location.replace(state.route ? hrefOf(state.route) : "/");

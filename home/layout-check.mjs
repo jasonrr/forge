@@ -99,7 +99,7 @@ function inPage(width, label) {
 
 const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The design was saved to docs/decisions.</p></output></div>';
 // Each page's selectors must be present once it has loaded: a 404, a load that timed out or a chat that never filled is "not drawn", not a pass.
-const PAGES = [["home", "/", [".wcard"]], ["app home", "/app", [".wcard", ".rq form[action='/answer']", "[data-row]"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .row"]], ["start", "/start?repo=/r/forge", ["form.start"]], ["track design", "/track?repo=/r/forge&path=/w/feat-x&tab=design", [".doc"]],
+const PAGES = [["home", "/", [".wcard"]], ["app home", "/app", [".wcard", ".rq form[action='/answer']", "[data-row]"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .row"]], ["app backlog", "/app/backlog?repo=/r/forge", [".dlg.wide", "#bl .row", ".wcard"]], ["start", "/start?repo=/r/forge", ["form.start"]], ["track design", "/track?repo=/r/forge&path=/w/feat-x&tab=design", [".doc"]],
   ["track plan", "/track?repo=/r/forge&path=/w/feat-x&tab=plan", [".tpane .row .ref"]], ["track pr", "/track?repo=/r/forge&path=/w/feat-x&tab=pr", [".tpane .row .ref"]], ["track issues", "/track?repo=/r/forge&path=/w/feat-x&tab=issues", [".tpane .row .ref"]],
   ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
   ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1"]],

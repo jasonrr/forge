@@ -11,7 +11,7 @@ import { relayMux } from "./relay.js";
 import { chatState, pieces, queueToken, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, post, pickMenu, pickRows, homePage, homeTitle, countKnown, withEmpty, laneSays, cardOf, httpsOnly, repoLabel, URL_LABEL, ROW_ICON, confirmPage, releasePage, askUnder, askFor, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
 import { toastOf, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
+  MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, labelCounts, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - every port listens on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -286,6 +286,17 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const startedText = (folder) => ({ text: `Agent started in ${folder}. It runs in the multiplexer on this machine. Talk to it there.`, bad: false });
   const kindsNow = () => { const k = (core.agentList(null) ?? []).filter((a) => a.installed); if (!k.length) k.push(CLAUDE); return k; };
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (core.repos.length === 1 ? core.repos[0] : null);
+  // What the Backlog page and GET /api/backlog both draw from: null when no repository is known.
+  const backlogOf = async (query) => {
+    await A.look();
+    const here = hereOf(query);
+    if (!here) return null;
+    let all = A.cache.get(core.issuesKey(null, here.root))?.data;
+    if (all === undefined) { await core.loadIssues(here.root, null); all = A.cache.get(core.issuesKey(null, here.root))?.data; }
+    const issues = all ?? [], picked = query.getAll("label"), q = query.get("q") ?? "";
+    const me = core.snap(here.root, null)?.data?.me ?? null, asked = query.get("by"), by = BACKLOG_FILTERS.some(([k]) => k === asked) && (asked !== "yours" || me) ? asked : "all";
+    return { here, issues, shown: withLabels(issues.filter((i) => backlogPass(i, by, me)), picked).filter((i) => matchQ(i, q)), picked, q, by, me, stale: !all };
+  };
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
   let releasing = null; // the release answer that runs now: { key, page }
   // The release origin: the release page and its stylesheet, nothing else. Every outcome is a 200 page of its own and never the server's `said`, so the app origin shows no toast for it.
@@ -343,6 +354,22 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "GET" && path === "/api/home") {
       const here = await open(query);
       return { status: 200, headers: JSON_HEAD, body: JSON.stringify(await homeData(here, query, { quiet: query.get("auto") === "1", releaseBase: other })) };
+    }
+    // The Backlog as data: what backlogPage draws. A repository that is named and unknown is a 404, not the first one.
+    if (method === "GET" && path === "/api/backlog") {
+      const b = core.repos.some((r) => r.root === query.get("repo")) || !query.has("repo") ? await backlogOf(query) : null;
+      if (!b) return { status: 404, headers: JSON_HEAD, body: JSON.stringify({ error: "No such repository." }) };
+      const { here, issues, shown, picked, q, by, me, stale } = b, now = Date.now(), up = A.up();
+      const rows = shown.map((i) => {
+        const c = backlogCells(i, { me, now });
+        return { number: i.number, ref: c.ref, url: typeof c.url === "string" && c.url.startsWith("https://") ? c.url : null, title: c.title, sub: c.sub, labels: c.labels, from: c.from, by: c.by, age: c.age,
+          start: up ? (pausedBranch(i) !== null ? "Resume" : "Start") : null, text: `${i.number} ${c.title} ${c.sub} ${c.labels.join(" ")}`.toLowerCase() };
+      });
+      return { status: 200, headers: JSON_HEAD, body: JSON.stringify({
+        here: { root: here.root, name: here.root.split("/").pop() }, repos: core.repos.map((r) => ({ root: r.root, label: repoLabel(r, core.repos) })), up, stale, by, q,
+        filters: BACKLOG_FILTERS.filter(([k]) => k !== "yours" || me).map(([key, label]) => ({ key, label, on: key === by })),
+        labels: labelCounts(issues).map(([name, count]) => ({ name, count, on: picked.includes(name) })), total: issues.length,
+        invite: issues.length ? EMPTY.backlog(q, picked.join(" + ")) : null, rows }) };
     }
     if (method === "GET" && path === "/") {
       const here = await open(query);
@@ -632,15 +659,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       return home;
     }, gone);
     if (method === "GET" && path === "/backlog") {
-      await A.look();
-      const here = hereOf(query);
-      if (!here) return go("/");
-      let all = A.cache.get(core.issuesKey(null, here.root))?.data;
-      if (all === undefined) { await core.loadIssues(here.root, null); all = A.cache.get(core.issuesKey(null, here.root))?.data; }
-      const issues = all ?? [], picked = query.getAll("label"), q = query.get("q") ?? "";
-      const me = core.snap(here.root, null)?.data?.me ?? null, asked = query.get("by"), by = BACKLOG_FILTERS.some(([k]) => k === asked) && (asked !== "yours" || me) ? asked : "all";
-      const body = backlogPage({ here, issues, shown: withLabels(issues.filter((i) => backlogPass(i, by, me)), picked).filter((i) => matchQ(i, q)), picked, q, by, me, up: A.up(), now: Date.now(), stale: !all, repos: core.repos });
-      return { status: 200, body };
+      const b = await backlogOf(query);
+      if (!b) return go("/");
+      return { status: 200, body: backlogPage({ ...b, up: A.up(), now: Date.now(), repos: core.repos }) };
     }
     if (method === "GET" && path === "/start") {
       const repo = repoOf(query);

@@ -5,8 +5,8 @@ import { readFileSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeKey, busy, afterPost } from "./app/logic.js";
-import { Home, Row, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon } from "./app/views.js";
+import { routeOf, hrefOf, homeKey, busy, afterPost, matches } from "./app/logic.js";
+import { Home, Row, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog } from "./app/views.js";
 import { html } from "./vendor/htm-preact.mjs";
 
 const VENDOR = new URL("./vendor/htm-preact.mjs", import.meta.url);
@@ -233,4 +233,51 @@ test("the repository menu, the toasts and the confirm", () => {
   assert.deepEqual(list.filter((n) => n.tag === "a").map((n) => [n.props.href, "data-close" in n.props]), Array(3).fill(["/app?repo=%2Fr", true]));
   assert.equal(list.find((n) => n.tag === "button").props.class, "danger");
   assert.ok(!list.some((n) => n.tag === "iframe" || n.tag === "dialog"));
+});
+
+test("matches: every word must be in the text; an empty search matches all", () => {
+  assert.equal(matches("614 the engine suite fails bug", "engine  FAILS"), true);
+  assert.equal(matches("614 the engine suite", "engine relay"), false);
+  assert.equal(matches("614 the engine", "#614"), true);
+  for (const q of ["", "  ", null]) assert.equal(matches("x", q), true);
+});
+
+const BL = {
+  here: { root: "/r/forge", name: "forge" }, repos: [{ root: "/r/forge", label: "forge" }, { root: "/c/rcai", label: "rcai" }], up: true, stale: false, by: "agent", q: "alp",
+  filters: [{ key: "all", label: "All", on: false }, { key: "agent", label: "Created by agents", on: true }], labels: [{ name: "bug", count: 2, on: true }, { name: "ui", count: 1, on: false }], total: 3, invite: "No issue matches",
+  rows: [{ number: 1, ref: "#1", url: "https://github.com/o/forge/issues/1", title: "Alpha", sub: "first", labels: ["bug"], from: null, by: "agent", age: "3d", start: "Start", text: "1 alpha first bug" },
+    { number: 3, ref: "#3", url: null, title: "Gamma", sub: "", labels: [], from: "From PR #9", by: "", age: "1h", start: "Resume", text: "3 gamma" }],
+};
+const bl = (over = {}, props = {}) => all(html`<${Backlog} data=${{ ...BL, ...over }} retry="/app/backlog" base="/app" ...${props} />`);
+
+test("Backlog: a row, its Start link, the chips and the repository menu are links of the app", () => {
+  const list = bl(), rows = list.filter((n) => n.props.class === "row");
+  assert.deepEqual(rows.map((n) => [n.key, n.props["data-text"]]), [[1, "1 alpha first bug"], [3, "3 gamma"]]);
+  assert.deepEqual(list.filter((n) => n.props.class === "btn" && n.tag === "a").map((n) => [n.props.href, walk(n.kids).length, n.kids]), [["/start?repo=%2Fr%2Fforge&issue=1", 0, ["Start"]], ["/start?repo=%2Fr%2Fforge&issue=3", 0, ["Resume"]]]);
+  assert.deepEqual(list.filter((n) => /^chip\b/.test(n.props.class ?? "") && n.tag === "a").map((n) => [n.props.href, n.props.class, n.props["aria-current"]]), [
+    ["/app/backlog?repo=%2Fr%2Fforge&q=alp&label=bug", "chip", null], ["/app/backlog?repo=%2Fr%2Fforge&q=alp&by=agent&label=bug", "chip on", "true"],
+    ["/app/backlog?repo=%2Fr%2Fforge&q=alp&by=agent", "chip on", "true"], ["/app/backlog?repo=%2Fr%2Fforge&q=alp&by=agent&label=bug&label=ui", "chip", null]]);
+  assert.deepEqual(list.filter((n) => /^opt/.test(n.props.class ?? "")).map((n) => n.props.href), ["/app/backlog?repo=%2Fr%2Fforge", "/app/backlog?repo=%2Fc%2Frcai"]);
+  assert.deepEqual(bl({}, { base: "" }).filter((n) => /^opt/.test(n.props.class ?? "")).map((n) => n.props.href), ["/backlog?repo=%2Fr%2Fforge", "/backlog?repo=%2Fc%2Frcai"]);
+});
+
+test("Backlog: Home stays behind it (no frame), every way out leads to Home, and the search box is defaultValue", () => {
+  const list = bl();
+  assert.deepEqual(list.filter((n) => "data-close" in n.props).map((n) => [n.tag, n.props.href]), Array(2).fill(["a", "/app?repo=%2Fr%2Fforge"]));
+  assert.equal(list.find((n) => n.props.class === "dlg wide").props.role, "dialog");
+  assert.ok(!list.some((n) => n.tag === "iframe" || n.tag === "dialog"));
+  const box = list.find((n) => n.tag === "input" && n.props.type === "search");
+  assert.deepEqual([box.props.name, box.props.defaultValue, "value" in box.props], ["q", "alp", false]);
+  assert.deepEqual(list.filter((n) => n.props.type === "hidden").map((n) => [n.props.name, n.props.value]), [["repo", "/r/forge"], ["by", "agent"], ["label", "bug"]]);
+  assert.ok(!list.some((n) => n.props.checked !== undefined));
+});
+
+test("Backlog: while it loads, and when it failed, the dialog still has its way out; an empty list invites", () => {
+  const loading = all(html`<${Backlog} data=${null} retry="/app/backlog" />`);
+  assert.ok(loading.some((n) => n.kids.includes("Loading…")) && loading.filter((n) => "data-close" in n.props).length === 2);
+  const failed = all(html`<${Backlog} data=${null} failed=${true} retry="/app/backlog?repo=x" />`);
+  assert.deepEqual(failed.filter((n) => n.tag === "a" && n.props.class === "btn").map((n) => n.props.href), ["/app/backlog?repo=x"]);
+  assert.equal(bl({ rows: [] }).find((n) => n.props.class === "invite").props.hidden, false);
+  assert.equal(bl().find((n) => n.props.class === "invite").props.hidden, true);
+  assert.ok(bl({ invite: null, rows: [], total: 0 }).some((n) => n.kids.includes("No open issues.")));
 });

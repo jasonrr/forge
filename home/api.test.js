@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createApp } from "./server.js";
 import { EMPTY, RELEASE_ELSEWHERE } from "./model.js";
 import { fakeCore, seed } from "./fake.js";
+import { emptyData } from "./load.js";
 
 const REL = "http://127.0.0.1:8803", JSON_TYPE = "application/json";
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, release: false, other: REL, ...over });
@@ -254,4 +255,66 @@ test("without the JSON header, and on the release origin, a POST answers as befo
   assert.match((await app(form("/answer", "id=rq1&pick=Merge"))).body, /^<!doctype html>/);
   const r = await app({ ...form("/answer", "id=rel1&pick=Merge", { accept: JSON_TYPE }), release: true });
   assert.match(r.body, /^<!doctype html>/);
+});
+
+// GET /api/backlog: what backlogPage draws, as data. The issues are backlog.test.js's.
+const mk = (i) => ({ url: `https://github.com/o/forge/issues/${i.number}`, createdAt: "2026-12-01T00:00:00Z", body: "", ...i });
+const ISSUES = [
+  mk({ number: 1, title: "Alpha", labels: [{ name: "bug" }] }),
+  mk({ number: 2, title: "Beta", labels: [{ name: "bug" }, { name: "ui" }] }),
+  mk({ number: 3, title: "Paused: Gamma", labels: [{ name: "paused" }], body: "Branch: `feat/gamma`" }),
+  mk({ number: 4, title: "[p2] Agent made", labels: [], body: "Found in review.\nFrom PR #9", author: { login: "bot" } }),
+];
+const blApp = (repos = ["/r/forge"]) => {
+  const f = fakeCore();
+  f.core.repos = repos.map((root) => ({ root, on: null, error: null, data: { ...emptyData(), nwo: "o/" + root.split("/").pop() } }));
+  f.core.loaded = true;
+  f.A.cache.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: ISSUES });
+  return { f, app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" }) };
+};
+const backlog = async (app, q = "repo=/r/forge") => {
+  const r = await app(rq({ path: "/api/backlog", query: new URLSearchParams(q) }));
+  assert.equal(r.status, 200);
+  assert.equal(r.headers["content-type"], JSON_TYPE);
+  return JSON.parse(r.body);
+};
+const nums = (d) => d.rows.map((r) => r.number);
+
+test("GET /api/backlog: every issue, its cells, the filters and the chips", async () => {
+  const { app } = blApp(), d = await backlog(app);
+  assert.deepEqual(nums(d), [1, 2, 3, 4]);
+  assert.deepEqual([d.here, d.repos, d.up, d.stale, d.by, d.q, d.total, d.invite], [{ root: "/r/forge", name: "forge" }, [{ root: "/r/forge", label: "forge" }], true, false, "all", "", 4, "No issue matches"]);
+  assert.deepEqual(d.filters, [{ key: "all", label: "All", on: true }, { key: "agent", label: "Created by agents", on: false }]); // no login: no Yours
+  assert.deepEqual(d.labels, [{ name: "bug", count: 2, on: false }, { name: "paused", count: 1, on: false }, { name: "ui", count: 1, on: false }]);
+  const [one, , gamma, agent] = d.rows;
+  assert.deepEqual(one, { number: 1, ref: "#1", url: "https://github.com/o/forge/issues/1", title: "Alpha", sub: "", labels: ["bug"], from: null, by: "", age: one.age, start: "Start", text: "1 alpha  bug" });
+  assert.match(one.age, /^\d+[mhd]$/);
+  assert.equal(gamma.start, "Resume");
+  assert.deepEqual([agent.sub, agent.from, agent.by, agent.text], ["Found in review.", "From PR #9", "agent", "4 [p2] agent made found in review. "]);
+});
+
+test("GET /api/backlog: a label, a search and the agent filter narrow the rows", async () => {
+  const { app } = blApp();
+  const bug = await backlog(app, "repo=/r/forge&label=bug");
+  assert.deepEqual(nums(bug), [1, 2]);
+  assert.deepEqual(bug.labels.filter((l) => l.on), [{ name: "bug", count: 2, on: true }]);
+  assert.deepEqual(nums(await backlog(app, "repo=/r/forge&q=alpha")), [1]);
+  const none = await backlog(app, "repo=/r/forge&q=nothing&label=bug");
+  assert.deepEqual([nums(none), none.invite], [[], 'No issue matches "nothing" with bug']);
+  const agent = await backlog(app, "repo=/r/forge&by=agent");
+  assert.deepEqual([nums(agent), agent.by, agent.filters.map((f) => f.on)], [[4], "agent", [false, true]]);
+  assert.deepEqual(nums(await backlog(app, "repo=/r/forge&by=yours")), [1, 2, 3, 4]); // no login: Yours is All
+});
+
+test("GET /api/backlog: Yours with a login, no data, no multiplexer, two repositories, an unknown one", async () => {
+  const { f, app } = blApp(["/r/forge", "/c/rcai"]);
+  f.A.cache.set("forge.gh.me:", { data: "bot" });
+  f.A.cache.set("forge.repo.:/r/forge", { worktrees: [] });
+  const yours = await backlog(app, "repo=/r/forge&by=yours");
+  assert.deepEqual([nums(yours), yours.filters.map((x) => x.key), yours.repos], [[4], ["all", "agent", "yours"], [{ root: "/r/forge", label: "forge" }, { root: "/c/rcai", label: "rcai" }]]);
+  f.core.loadIssues = async () => undefined; // gh unavailable: nothing cached
+  const empty = await backlog(app, "repo=/c/rcai");
+  assert.deepEqual([empty.stale, empty.total, empty.invite, empty.rows], [true, 0, null, []]);
+  const r = await app(rq({ path: "/api/backlog", query: new URLSearchParams("repo=/nope") }));
+  assert.deepEqual([r.status, r.headers["content-type"], JSON.parse(r.body)], [404, JSON_TYPE, { error: "No such repository." }]);
 });
