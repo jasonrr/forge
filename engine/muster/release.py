@@ -114,8 +114,6 @@ def merge_rule(run, pr_url, head, by="rule"):
     by: "rule", the repo's merge_rule, or "orchestrator", the run's orchestrator in a run started with --mode
     yolo. The orchestrator needs no merge_rule; it respects merge_paths only when the repo lists some, and needs at
     least one check, every one green. Its mode is read from the run's own run.json: decisions.run_of's run has none."""
-    if states.held(run["card"]):
-        return "wait", "the run has a confirmed state mismatch"
     repo = run["repo"]
     if by == "orchestrator":
         if orchestrator.mode(runs.load(run["card"])) != "yolo":
@@ -197,8 +195,6 @@ def follow_states(rec):
             if not to or states.name_of(change["card"]) in (None, to):
                 continue
             with decisions.run_lock(change["card"]):
-                if states.held(change["card"]):
-                    continue
                 state = states.stored(change["card"]) or {}
                 if state.get("next") is not None:  # the state kernel owns pending effects
                     continue
@@ -365,7 +361,7 @@ def discover(repo, rec):
 
     known = {c["card"] for c in rec["changes"]}
     for card, run, _ in status.records():
-        if run["repo"].lower() != repo.lower() or stopping.cancelled(card) or states.held(card):
+        if run["repo"].lower() != repo.lower() or stopping.cancelled(card):
             continue
         own = merged_own(card, run, rec) if track.is_ours(run) else None
         if not own:
@@ -437,22 +433,6 @@ def lock_carriers(cards):
         yield
 
 
-def deploy_held(rec):
-    return any(states.held(card) for card in (rec.get("deploy") or {}).get("cards", ()))
-
-
-def carries_held(repo, rec, sha, commits=()):
-    """A release target can carry a held run even if discover has never enrolled its merge."""
-    if not sha:
-        return False
-    listed = {sha, *commits}
-    known = {c["card"]: c for c in rec["changes"]}
-    for card, change in known.items():
-        if states.held(card) and enrolled_carrier(repo, sha, listed, change):
-            return True
-    return any(unenrolled_carriers(repo, rec, sha, listed, known, held_only=True))
-
-
 def enrolled_carrier(repo, sha, listed, change):
     commit = change["sha"]
     if not commit or change["state"] not in WAITING:
@@ -463,11 +443,10 @@ def enrolled_carrier(repo, sha, listed, change):
         return True  # a candidate whose ancestry cannot be read still needs its run lock
 
 
-def unenrolled_carriers(repo, rec, sha, listed, known, *, held_only=False):
+def unenrolled_carriers(repo, rec, sha, listed, known):
     omitted = []
     for card, run, _ in status.records(omitted, all_runs=True):
-        if (run["repo"].lower() != repo.lower() or (card in known and known[card]["sha"])
-                or held_only and not states.held(card)):
+        if run["repo"].lower() != repo.lower() or (card in known and known[card]["sha"]):
             continue
         try:
             if track.is_ours(run):
@@ -486,7 +465,7 @@ def unenrolled_carriers(repo, rec, sha, listed, known, *, held_only=False):
                 if merged and (merged in listed or contains(repo, sha, merged)):
                     yield card
         except (core.CommandError, KeyError, OSError, ValueError):
-            yield card  # an unreadable candidate can only prevent a release if its run is held or busy
+            yield card  # an unreadable candidate can only prevent a release if its run is busy
     if omitted:
         raise core.LaunchError("The run list could not be read completely")
 
@@ -496,15 +475,6 @@ def carrier_cards(repo, rec, sha, commits):
     known = {c["card"]: c for c in rec["changes"]}
     declared = [card for card, c in known.items() if enrolled_carrier(repo, sha, listed, c)]
     return [*declared, *unenrolled_carriers(repo, rec, sha, listed, known)]
-
-
-def change_held(rec, change):
-    return states.held(change["card"]) or carries_held(rec["repo"], rec, change["sha"])
-
-
-def request_held(rec, req):
-    return bool(req and (states.held(req["run_card"]) or carries_held(
-        rec["repo"], rec, req["release"]["sha"], (c["sha"] for c in req["release"]["changes"]))))
 
 
 def lines(entries):
@@ -537,8 +507,6 @@ def question(repo, rec, change, ask, entries, text, options, choices, header=Non
 def ask(repo, rec, change):
     """Ask whether to release this one change now, naming everything else the release would carry. The request is
     the one open release request for the repo and its deploy branch (roll_up)."""
-    if change_held(rec, change):
-        return
     req = found(change["card"], "release", change["sha"])
     already_asked = req is None and carrier(rec, change["sha"])
     entries = (carries(repo, rec, change) if req is None and not already_asked
@@ -546,8 +514,6 @@ def ask(repo, rec, change):
     cards = [change["card"], *carrier_cards(repo, rec, change["sha"], [e["sha"] for e in entries])]
     try:
         with lock_carriers(cards):
-            if any(states.held(card) for card in cards):
-                return
             if already_asked:
                 change.update(state="held", request=None)
                 save(rec)
@@ -602,7 +568,7 @@ def roll_up(rec, change, req, rolled=("merged", "asked")):
     that reached one of them first is left to settle_asked or settle_standing, and releases what it showed. `rolled`:
     the states a carried change may be in to be rolled up; ask() rolls up the merged changes the pass asks about,
     roll_ups only asked ones (a merged change it meets may still be joined or undone)."""
-    if req["status"] != "open" or moved(rec, req) or request_held(rec, req):
+    if req["status"] != "open" or moved(rec, req):
         return
     carried = {e["sha"] for e in req["release"]["changes"]} - {change["sha"]}
     outcome = CARRIED.format(n=change["number"])
@@ -613,9 +579,7 @@ def roll_up(rec, change, req, rolled=("merged", "asked")):
             continue
         c.update(state="held", request=None)
     held = {c["sha"] for c in rec["changes"] if c["state"] == "held"}
-    old, _ = answered(rec["standing"]) if rec["standing"] else (None, None)
-    if (rec["standing"] not in (None, req["id"]) and held <= carried
-            and not request_held(rec, old) and closed(rec["standing"], outcome)):
+    if rec["standing"] not in (None, req["id"]) and held <= carried and closed(rec["standing"], outcome):
         rec["standing"] = None  # never req itself: standing() rolls up from the standing request too
     if rec.get("refused") and req.get("refused") == rec["refused"]:
         rec["refused"] = None  # req says it
@@ -699,11 +663,7 @@ def standing(repo, rec, refused=None):
     first request made after it, on a later pass when this one fails."""
     refused = refused or rec.get("refused")
     old, _ = answered(rec["standing"]) if rec["standing"] else (None, None)
-    if request_held(rec, old):
-        return
     newest = wanted(rec)
-    if newest and change_held(rec, newest):
-        return
     req = found(newest["card"], "waiting", newest["sha"], exclude=rec["standing"]) if newest else None
     entries = carries(repo, rec, newest) if newest and req is None else None
     cards = []
@@ -715,8 +675,6 @@ def standing(repo, rec, refused=None):
         cards.extend([newest["card"], *carrier_cards(repo, rec, newest["sha"], [c["sha"] for c in listed])])
     try:
         with lock_carriers(cards):
-            if any(states.held(card) for card in cards):
-                return
             if newest:
                 save(rec)  # reopening can leave a request whose pointer is not saved yet
             if rec["standing"]:
@@ -794,8 +752,6 @@ def decline(rec, change):
     listed, is unreleased, so no request asks about them again. A Release now tap that reached an older request first
     (an asked change's own, or the standing one) stands: what that request showed is left to settle_asked or
     settle_standing. Replayed after a crash from the record alone."""
-    if carries_held(rec["repo"], rec, change["sha"], rec["declined"]):
-        return
     end(change["request"], NOT_RELEASED)
     outcome, listed = CARRIED.format(n=change["number"]), set(rec["declined"])
     if rec["standing"] and {c["sha"] for c in rec["changes"] if c["state"] == "held"} <= listed:
@@ -820,13 +776,11 @@ def decline(rec, change):
 
 def settle_asked(repo, rec, change):
     """Act on the answer to one change's request. Each answer is saved as `decision` before it is performed."""
-    req, value = answered(change["request"])
-    if states.held(change["card"]) or request_held(rec, req):
-        return
     releasing = RELEASING.format(branch=rec["branch"], base=rec["base"], n=change["number"])
     if change["decision"] == "release":  # saved before a crash could end its request: ending it again is a no-op
         end(change["request"], releasing)
         return
+    req, value = answered(change["request"])
     if req is not None and value is None:
         return
     if value in (NOW, DONT) and moved(rec, req):
@@ -858,8 +812,6 @@ def settle_asked(repo, rec, change):
 def settle_standing(repo, rec):
     """Act on the answer to the standing request. A tap never releases more than it was shown."""
     req, value = answered(rec["standing"])
-    if request_held(rec, req) or any(c["state"] == "held" and states.held(c["card"]) for c in rec["changes"]):
-        return
     if req is not None and value is None:
         return
     if value == NOW:
@@ -899,10 +851,6 @@ FOLLOWED = ("following", "checking")  # a deploy still being followed
 
 class Refused(Exception):
     """Why a release did not move the deploy branch, in words a person reads."""
-
-
-class Held(Exception):
-    """A confirmed mismatch holds a release without refusing it."""
 
 
 class NotYet(Refused):
@@ -1015,15 +963,11 @@ def advance(repo, rec, sha):
     target = tip if status in ("identical", "behind") else sha
     replayed = moving.get("commits", ()) if moving.get("sha") == sha else ()
     carried = [sha, *(c["sha"] for c in commits), *replayed]
-    if deploy_held(rec) or carries_held(repo, rec, target, carried):
-        raise Held
     if status in ("identical", "behind"):  # the branch holds it already: a replay, or a release made by hand
         return (rec.get("moving") or {}).get("commits") or [sha], tip
     if status != "ahead":
         raise Refused(f"{branch} has commits {base} does not")
     tested(repo, base, sha)  # as scripts/publish.sh stops: the live check alone must not judge it
-    if deploy_held(rec) or carries_held(repo, rec, target, carried):
-        raise Held
     rec["moving"] = {"sha": sha, "commits": [c["sha"] for c in commits]}
     save(rec)
     cards = (rec.get("deploy") or {}).get("cards", ())
@@ -1031,12 +975,8 @@ def advance(repo, rec, sha):
     tip = sha
     try:
         with lock_carriers([*cards, *carriers]):
-            if any(states.held(card) for card in (*cards, *carriers)):
-                raise Held
             core.run(["gh", "api", "-X", "PATCH", f"repos/{repo}/git/refs/heads/{branch}", "-f", f"sha={sha}",
                       "-F", "force=false"], env=decisions.human_gh_env())
-    except launcher.LaunchFailure as error:
-        raise Held from error
     except core.CommandError as error:
         # read back: a call that timed out may have moved it. A read that fails too raises with `moving` kept, so the
         # next pass compares again; a refusal is said only once the branch is known to be where it was
@@ -1051,10 +991,6 @@ def move(repo, rec, change):
     short is not made once releasing is off, nor one the rule made once the repo asks. While a roll back is in
     progress nothing moves: the change is held and the standing request says why. A move a crash cut short is
     compared first: one GitHub made is released, never called refused."""
-    moving = rec.get("moving") or {}
-    if (deploy_held(rec) or carries_held(repo, rec, moving.get("sha"), moving.get("commits", ()))
-            or change_held(rec, change)):
-        return
     d = rec["deploy"] or {}
     # a failed deploy whose by-itself roll back has not started yet: the rollbacks pass starts it after this one
     unstarted = (d.get("state") == "failed" and not d.get("rollback") and not d.get("revert")
@@ -1083,18 +1019,15 @@ def move(repo, rec, change):
     try:
         commits, tip = advance(repo, rec, change["sha"])
         begin_deploy(repo, rec, change["sha"], commits, tip=tip)
-    except (Unread, Held):
+    except Unread:
         return
     except NotYet as why:
-        if deploy_held(rec) or change_held(rec, change):
-            return
         if change["decision"] == "release":  # a tap is answered at once
             refuse(repo, rec, change, str(why))
         else:
             wait_for_ci(repo, rec, change, why)
     except Refused as why:
-        if not deploy_held(rec) and not change_held(rec, change):
-            refuse(repo, rec, change, str(why))
+        refuse(repo, rec, change, str(why))
 
 
 def wait_for_ci(repo, rec, change, why):
@@ -1177,12 +1110,6 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False, tip=None, 
     target = next((c for c in rec["changes"] if c["sha"] == sha), None)
     if cards is None:
         going = through(repo, rec, target, commits) if going is None else going
-        if any(states.held(c["card"]) for c in going):
-            return
-    if (deploy_held(rec) or any(states.held(card) for card in cards or ())
-            or carries_held(repo, rec, tip or sha, [sha, *commits])):
-        return
-    if cards is None:
         for c in going:
             c.update(state="deploying", decision=None)
         cards = [c["card"] for c in going]
@@ -1206,8 +1133,7 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False, tip=None, 
         if c["card"] in cards and c["request"]:
             stale(c["request"], outcome)
     still_held = any(c["state"] == "held" for c in rec["changes"])
-    old, _ = answered(rec["standing"]) if rec["standing"] else (None, None)
-    if rec["standing"] and not still_held and not request_held(rec, old):
+    if rec["standing"] and not still_held:
         stale(rec["standing"], outcome)
         rec["standing"] = None
     rec["deploy"] = {"sha": sha, "tip": tip or sha, "branch": rec["branch"], "commits": commits, "cards": cards,
@@ -1252,10 +1178,7 @@ def join(repo, rec, change):
         save(rec)
         return
     after = d.get("after")
-    already = after and waiting(repo, after["sha"], change["sha"])[0] in ("identical", "behind")
-    if states.held(change["card"]):
-        return
-    if already:
+    if after and waiting(repo, after["sha"], change["sha"])[0] in ("identical", "behind"):
         change.update(as_ended(after["state"]), decision=None)
         save(rec)
         return
@@ -1265,8 +1188,6 @@ def join(repo, rec, change):
         if sha not in commits:
             at = next((i for i, existing in enumerate(commits) if contains(repo, existing, sha)), len(commits))
             commits.insert(at, sha)
-    if states.held(change["card"]):
-        return
     change_shas = membership(rec, d)
     if change["sha"] not in change_shas:
         change_shas.append(change["sha"])
@@ -1302,13 +1223,12 @@ def decided(repo, rec):
     """Move the newest change whose saved decision releases it. A release decision on a change a release already
     carried was acted on: it is cleared."""
     for change in rec["changes"]:
-        if change["decision"] == "release" and change["state"] not in WAITING and not states.held(change["card"]):
+        if change["decision"] == "release" and change["state"] not in WAITING:
             change["decision"] = None
             save(rec)
-    releasing = sorted((c for c in rec["changes"] if c["decision"] == "release"),
-                       key=lambda c: c["merged_at"] or "", reverse=True)
-    if change := next((c for c in releasing if not change_held(rec, c)), None):
-        move(repo, rec, change)
+    releasing = [c for c in rec["changes"] if c["decision"] == "release"]
+    if releasing:
+        move(repo, rec, max(releasing, key=lambda c: c["merged_at"] or ""))
 
 
 def rebind(rec, branch):
@@ -1316,10 +1236,6 @@ def rebind(rec, branch):
     crash cut short were made for the old one and do nothing: an asked change is asked again, a held one waits for the
     standing request made for the new branch. The record's branch is the one every saved decision was made for."""
     if rec["branch"] and rec["branch"] != branch:
-        moving = rec.get("moving") or {}
-        if (deploy_held(rec) or carries_held(rec["repo"], rec, moving.get("sha"), moving.get("commits", ()))
-                or any(change_held(rec, c) for c in rec["changes"] if c["decision"] in ("release", "dont"))):
-            return False
         for c in rec["changes"]:
             if c["decision"] in ("release", "dont"):
                 c["decision"] = None
@@ -1330,7 +1246,6 @@ def rebind(rec, branch):
         rec.update(moving=None, branch=branch, declined=[])
         save(rec)
     rec["branch"] = branch
-    return True
 
 
 def releases():
@@ -1338,8 +1253,7 @@ def releases():
     what the answers or the rule say to."""
     for repo, rec in every():
         try:
-            if not rebind(rec, config.repo_value("deploy_branch", repo)):
-                continue
+            rebind(rec, config.repo_value("deploy_branch", repo))
             if not rec["base"]:
                 clone, _, configured = config.repos()[repo]
                 base, why = launcher.base_of(clone, configured)
@@ -1356,8 +1270,6 @@ def releases():
                 if moving:  # else it is the revert's: revert_release replays its advance
                     move(repo, rec, moving)
             for change in rec["changes"]:
-                if states.held(change["card"]):
-                    continue
                 if change["decision"] == "hold":
                     hold(repo, rec, change)
                 elif change["decision"] == "dont":
@@ -1382,8 +1294,8 @@ def take(repo, rec):
     """Act on each merged change with no decision yet, by the repo's release rule: never, joined to the deploy that
     carried it, undone by a roll back, deployed (the deploy branch is the base), released by itself, or asked about."""
     rule = config.repo_value("release_rule", repo) or "ask-me"
-    fresh = sorted((c for c in rec["changes"] if c["state"] == "merged" and not c["decision"]
-                    and not states.held(c["card"])), key=lambda c: c["merged_at"] or "")
+    fresh = sorted((c for c in rec["changes"] if c["state"] == "merged" and not c["decision"]),
+                   key=lambda c: c["merged_at"] or "")
     if not fresh:
         return
     if rule == "never":
@@ -1391,23 +1303,12 @@ def take(repo, rec):
             change["state"] = "never"
         save(rec)
         return
-    remaining = []
     for change in fresh:
-        reverted = change["sha"] in rec.get("reverted", ())
-        if not reverted and not carried(repo, rec, change):
-            remaining.append(change)
-            continue
-        try:
-            with decisions.run_lock(change["card"]):
-                if states.held(change["card"]):
-                    continue
-                if reverted:
-                    undone(rec, change)
-                else:
-                    join(repo, rec, change)
-        except launcher.LaunchFailure:
-            continue
-    fresh = [c for c in remaining if not states.held(c["card"])]
+        if change["sha"] in rec.get("reverted", ()):
+            undone(rec, change)
+        elif carried(repo, rec, change):
+            join(repo, rec, change)
+    fresh = [c for c in fresh if c["state"] == "merged"]
     if not fresh:
         return
     if rec["branch"] == rec["base"]:  # the merge is the release
@@ -1422,9 +1323,7 @@ def take(repo, rec):
             return (status == "behind") - (status == "ahead")
 
         order = cmp_to_key(history_order)
-        newest = max((c for c in fresh if not change_held(rec, c)), key=order, default=None)
-        if newest is None:
-            return
+        newest = max(fresh, key=order)
         # After a release, the deploy carries the commits the
         # branch gained since that the carried changes made, so a roll back reverts all of a rebase merge and none of
         # what people merged and deployed by their own push
@@ -1440,8 +1339,7 @@ def take(repo, rec):
     if not fresh:
         return
     if rule == "by-itself":
-        if change := next((c for c in reversed(fresh) if not change_held(rec, c)), None):
-            move(repo, rec, change)
+        move(repo, rec, fresh[-1])
     else:  # the newest first: its request carries the older ones (roll_up), which then need none
         for change in reversed(fresh):
             if change["state"] == "merged":
@@ -1501,8 +1399,6 @@ def merges():
             continue
         rid, ruled = req["id"], (req.get("answer") or {}).get("by") in decisions.BY_ITSELF
         try:
-            if states.held(req["run_card"]):
-                continue
             if req["status"] == "open" and req["rule"]["state"] == "wait":
                 req, ruled = judged(req)
             if req["status"] == "answered" and ruled:
@@ -1563,44 +1459,38 @@ def follow(repo, rec):
                                        "--event", "push", "--json", RUNS], env=decisions.human_gh_env()))
                   for h in heads]
     except (core.CommandError, ValueError) as error:
-        with lock_carriers(d["cards"]):
-            if deploy_held(rec):
-                return
-            if time.time() - d["moved_at"] <= DEPLOY_WAIT:
-                raise
-            d["output"] = str(error)[-4000:]
-            if config.repo_value("live_check", repo):
-                to_check(rec, None)
-                return
-            failed(repo, rec, f"GitHub's deploy runs could not be read within {DEPLOY_WAIT // 60} minutes", d["run"])
-            return
-    with lock_carriers(d["cards"]):
-        if deploy_held(rec):
-            return
-        if not listed[-1] and time.time() - d["moved_at"] < RUN_GRACE:
-            return
-        found = standing_runs(listed)
-        if not found:
+        if time.time() - d["moved_at"] <= DEPLOY_WAIT:
+            raise
+        d["output"] = str(error)[-4000:]
+        if config.repo_value("live_check", repo):
             to_check(rec, None)
             return
-        running = next((r for r in found if r["status"] != "completed"), None)
-        if running:
-            d["run"] = running
-            save(rec)
-            if time.time() - d["moved_at"] > DEPLOY_WAIT:
-                failed(repo, rec, f"the deploy did not end within {DEPLOY_WAIT // 60} minutes", running)
-            return
-        broke = next((r for r in found if r["conclusion"] not in (*PASSED, *CUT)), None)
-        if broke:
-            failed(repo, rec, "the deploy failed", broke)
-            return
-        cut = any(r["conclusion"] in CUT for r in found)
-        if cut and not config.repo_value("live_check", repo):  # waited for as a run not ended
-            if time.time() - d["moved_at"] > DEPLOY_WAIT:
-                failed(repo, rec, f"the deploy did not end within {DEPLOY_WAIT // 60} minutes", None)
-            return
-        # a cancelled run says nothing of the site: the check judges it with `run` None, as with no run seen to pass
-        to_check(rec, None if cut else max(found, key=lambda r: r["databaseId"]))
+        failed(repo, rec, f"GitHub's deploy runs could not be read within {DEPLOY_WAIT // 60} minutes", d["run"])
+        return
+    if not listed[-1] and time.time() - d["moved_at"] < RUN_GRACE:
+        return
+    found = standing_runs(listed)
+    if not found:
+        to_check(rec, None)
+        return
+    running = next((r for r in found if r["status"] != "completed"), None)
+    if running:
+        d["run"] = running
+        save(rec)
+        if time.time() - d["moved_at"] > DEPLOY_WAIT:
+            failed(repo, rec, f"the deploy did not end within {DEPLOY_WAIT // 60} minutes", running)
+        return
+    broke = next((r for r in found if r["conclusion"] not in (*PASSED, *CUT)), None)
+    if broke:
+        failed(repo, rec, "the deploy failed", broke)
+        return
+    cut = any(r["conclusion"] in CUT for r in found)
+    if cut and not config.repo_value("live_check", repo):  # waited for as a run not ended
+        if time.time() - d["moved_at"] > DEPLOY_WAIT:
+            failed(repo, rec, f"the deploy did not end within {DEPLOY_WAIT // 60} minutes", None)
+        return
+    # a cancelled run says nothing of the site: the check judges it with `run` None, as with no run seen to pass
+    to_check(rec, None if cut else max(found, key=lambda r: r["databaseId"]))
 
 
 def check(repo, rec):
@@ -1619,22 +1509,19 @@ def check(repo, rec):
     try:  # its exit status is the verdict: stdout (a page, an image) is never read, and must not need to be text
         core.run(argv, env=env)
     except (core.CommandError, UnicodeDecodeError) as error:
-        with lock_carriers(d["cards"]):
-            if deploy_held(rec):
-                return
-            said = str(error) if isinstance(error, core.CommandError) else f"its error output is not text ({error})"
-            shown = core.SECRET.sub("[redacted]", " ".join(argv))
-            if said.startswith(shown):  # CommandError names its argv: the command may hold a credential
-                said = "the live check" + said[len(shown):]
-            now = time.time()
-            d.update(tries=d["tries"] + 1, output=said[-4000:], failing_since=d.get("failing_since") or now)
-            save(rec)
-            late = now - d["moved_at"] > DEPLOY_WAIT
-            spread = now - d["failing_since"] >= RUN_GRACE  # three tries over five minutes at least, even after a sleep
-            if (late or d["run"]) and d["tries"] >= CHECK_TRIES and spread:
-                failed(repo, rec, f"the live check did not pass within {DEPLOY_WAIT // 60} minutes" if late and not d["run"]
-                       else "the live check failed after the deploy passed", None)
-            return
+        said = str(error) if isinstance(error, core.CommandError) else f"its error output is not text ({error})"
+        shown = core.SECRET.sub("[redacted]", " ".join(argv))
+        if said.startswith(shown):  # CommandError names its argv: the command may hold a credential
+            said = "the live check" + said[len(shown):]
+        now = time.time()
+        d.update(tries=d["tries"] + 1, output=said[-4000:], failing_since=d.get("failing_since") or now)
+        save(rec)
+        late = now - d["moved_at"] > DEPLOY_WAIT
+        spread = now - d["failing_since"] >= RUN_GRACE  # three tries over five minutes at least, even after a sleep
+        if (late or d["run"]) and d["tries"] >= CHECK_TRIES and spread:
+            failed(repo, rec, f"the live check did not pass within {DEPLOY_WAIT // 60} minutes" if late and not d["run"]
+                   else "the live check failed after the deploy passed", None)
+        return
     settle(repo, rec, "live")
 
 
@@ -1649,33 +1536,26 @@ def settle(repo, rec, state):
     change not live or still deploying that was merged before what it carried ends the same way (live, or released):
     the branch now holds it, unless the branch also holds a merged revert of it: that one reads rolled back. A roll
     back's cards read rolled back, and move no other change."""
-    if deploy_held(rec):
-        return
     d, now = rec["deploy"], time.time()
     cards, newest = cards_of(rec)
-    older = [c for c in rec["changes"] if newest and not d["rollback"] and c not in cards
-             and c["state"] in ("not-live", "deploying") and (c["merged_at"] or "") <= (newest["merged_at"] or "")]
-    affected = [*d["cards"], *(c["card"] for c in older)]
-    if any(states.held(card) for card in affected):
-        return
     undone = held_reverts(repo, rec)
-    with lock_carriers(affected):
-        if any(states.held(card) for card in affected):
-            return
-        for c in cards:
-            if d["rollback"]:
-                c["state"] = "rolled-back"
-            elif state == "live":
-                c.update(state="live", live_at=now)
-            else:
-                c["state"] = "released"
-        for c in older:
-            c.update({"state": "rolled-back"} if c["sha"] in undone
-                     else {"state": "live", "live_at": now} if state == "live" else {"state": "released"})
-        if state == "live":
-            rec["live"] = installed(d)
-        d["state"] = state
-        save(rec)
+    for c in cards:
+        if d["rollback"]:
+            c["state"] = "rolled-back"
+        elif state == "live":
+            c.update(state="live", live_at=now)
+        else:
+            c["state"] = "released"
+    if newest and not d["rollback"]:
+        for c in rec["changes"]:
+            if c not in cards and c["state"] in ("not-live", "deploying") and (
+                    c["merged_at"] or "") <= (newest["merged_at"] or ""):
+                c.update({"state": "rolled-back"} if c["sha"] in undone
+                         else {"state": "live", "live_at": now} if state == "live" else {"state": "released"})
+    if state == "live":
+        rec["live"] = installed(d)
+    d["state"] = state
+    save(rec)
 
 
 def held_reverts(repo, rec):
@@ -1756,8 +1636,6 @@ def deploys():
         if not rec["deploy"]:
             continue
         try:
-            if deploy_held(rec):
-                continue
             if rec["deploy"]["state"] == "following":
                 follow(repo, rec)
             if rec["deploy"]["state"] == "checking":
@@ -1857,8 +1735,6 @@ def investigate(repo, rec):
         unfound = "The debugger could not start or stopped before finding a cause."
     log = read_log(repo, d) if not asked and (not debugger or unfound) else ""
     with lock_carriers(d["cards"]):
-        if deploy_held(rec):
-            return
         if asked or unfound:
             if stopped_debugger:
                 d["unfound"] = unfound
@@ -1956,8 +1832,6 @@ def roll_back(deploy):
     replaced it, or it was left or is being fixed). Busy while a release pass runs."""
     with held():
         rec, d = failed_deploy(deploy)
-        if d and deploy_held(rec):
-            raise Busy("a run carried by the deploy has a confirmed state mismatch")
         if d and not d.get("revert"):
             d["revert"] = {"step": "start", "at": time.time()}
             save(rec)
@@ -1969,8 +1843,6 @@ def ended(deploy, how):
     already started goes on: its deploy stays `failed`, which task 8 follows. Busy while a release pass runs."""
     with held():
         rec, d = failed_deploy(deploy)
-        if d and deploy_held(rec):
-            raise Busy("a run carried by the deploy has a confirmed state mismatch")
         if d and not d.get("revert"):
             d["state"] = how
             save(rec)
@@ -1981,8 +1853,6 @@ def unfound(deploy, why):
     Busy while a release pass runs."""
     with held():
         rec, d = failed_deploy(deploy)
-        if d and deploy_held(rec):
-            raise Busy("a run carried by the deploy has a confirmed state mismatch")
         if d and not d.get("unfound"):
             d["unfound"] = why
             save(rec)
@@ -1993,31 +1863,28 @@ def settle_failed(repo, rec):
     and the acts are safe to repeat. A request already ended `done` was acted on."""
     rid = rec["deploy"]["request"]
     try:
-        saved = decisions.load(rid)
+        if decisions.load(rid)["status"] == "done":
+            return
     except FileNotFoundError:
-        saved = None
-    card = saved["run_card"] if saved else None
-    with decisions.run_lock(card) if card else contextlib.nullcontext():
-        if deploy_held(rec) or states.held(card) or saved and saved["status"] == "done":
-            return
-        req, value = answered(rid)
-        if req is not None and value is None:
-            return
-        if value == BACK:
-            end(rid, "Rolling back" if roll_back(aimed(repo, rec)) else
-                "Not rolled back\nThat release is no longer one that can be rolled back.")
-        elif value == LEAVE or req is None:  # one that ended unanswered leaves it too
-            ended(aimed(repo, rec), "left")
-            going = rec["deploy"].get("revert") and rec["deploy"]["state"] == "failed"
-            end(rid, "Left as it is" + ("\nThe roll back goes on." if going else ""))
-        else:  # a request a crash made and did not save is adopted, with any tap on it
-            again = next((r for r in decisions.for_run_card(req["run_card"], "question") if r["id"] != rid
-                          and r["status"] in decisions.PENDING and r.get("release") == req["release"]), None)
-            again = again or decisions.create("question", req["run_card"], **{k: req[k] for k in (
-                "held", "wait", "run", "release", "questions", "choices")})
-            rec["deploy"]["request"] = again["id"]
-            save(rec)
-            end(rid, f"Not understood\nTap {' or '.join(req['choices'][0])}.")
+        pass
+    req, value = answered(rid)
+    if req is not None and value is None:
+        return
+    if value == BACK:
+        end(rid, "Rolling back" if roll_back(aimed(repo, rec)) else
+            "Not rolled back\nThat release is no longer one that can be rolled back.")
+    elif value == LEAVE or req is None:  # one that ended unanswered leaves it too
+        ended(aimed(repo, rec), "left")
+        going = rec["deploy"].get("revert") and rec["deploy"]["state"] == "failed"
+        end(rid, "Left as it is" + ("\nThe roll back goes on." if going else ""))
+    else:  # a request a crash made and did not save is adopted, with any tap on it
+        again = next((r for r in decisions.for_run_card(req["run_card"], "question") if r["id"] != rid
+                      and r["status"] in decisions.PENDING and r.get("release") == req["release"]), None)
+        again = again or decisions.create("question", req["run_card"], **{k: req[k] for k in (
+            "held", "wait", "run", "release", "questions", "choices")})
+        rec["deploy"]["request"] = again["id"]
+        save(rec)
+        end(rid, f"Not understood\nTap {' or '.join(req['choices'][0])}.")
 
 
 REVERTING = ("start", "pr", "merged")  # the steps of a revert in flight
@@ -2033,8 +1900,6 @@ def busy(rec):
 
 def stuck(repo, rec, why):
     """The roll back stopped and code does no more: one save."""
-    if deploy_held(rec):
-        return
     d = rec["deploy"]
     d["revert"] = {**(d.get("revert") or {}), "why": why}
     d["state"] = "stuck"
@@ -2066,16 +1931,12 @@ def revert_pr(repo, rec):
     sha, base, revert = d["sha"], rec["base"], d["revert"]
     branch, reverted = f"fix/revert-{sha[:7]}", list(reversed(d["commits"]))
     prs = pulls.of_branch(repo, branch, env=publish.bot_env())
-    if deploy_held(rec):
-        return
     url = next((pr["url"] for pr in prs if pr["state"] in ("OPEN", "MERGED") and ours(pr, rec)), None)
     if url is None:
         clone = config.repos()[repo][0]
         ref = f"refs/heads/{branch}"
         pushed = core.run(git_in(clone, *publish.HELPER, "ls-remote", "origin", ref),
                           env=publish.bot_env()).split()[:1] if revert.get("head") else []
-        if deploy_held(rec):
-            return
         if pushed != [revert.get("head")]:
             if pushed:
                 raise core.LaunchError(f"{branch} holds commits this roll back did not make")
@@ -2084,13 +1945,9 @@ def revert_pr(repo, rec):
         text = (f"This reverts the release of {sha} to {deployed_to(rec)}, made "
                 f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(d['moved_at']))}. It is not live: {why}.\n\n"
                 "The reverted commits, newest first:\n" + "\n".join(f"- {c}" for c in reverted))
-        if deploy_held(rec):
-            return
         url = core.run(["gh", "pr", "create", "-R", repo, "--head", branch, "--base", base, "--title",
                         f"Revert the release of {sha[:7]} ({len(reverted)} change{'s' * (len(reverted) != 1)})",
                         "--body", text], env=publish.bot_env()).strip().splitlines()[-1]
-    if deploy_held(rec):
-        return
     revert.update(step="pr", branch=branch, pr=url)
     save(rec)
 
@@ -2109,13 +1966,8 @@ def push_revert(clone, rec, branch, reverted):
         email = core.run(["git", "-C", str(clone), "config", "user.email"]).strip()
         core.run(git_in(folder, "-c", f"user.name={name}", "-c", f"user.email={email}", "revert", "-m", "1", "--no-edit",
                         *reverted), env=publish.repo_only_env())
-        head = core.run(git_in(folder, "rev-parse", "HEAD"), env=publish.repo_only_env()).strip()
-        if deploy_held(rec):
-            return
-        revert["head"] = head
+        revert["head"] = core.run(git_in(folder, "rev-parse", "HEAD"), env=publish.repo_only_env()).strip()
         save(rec)
-        if deploy_held(rec):
-            return
         core.run(git_in(folder, *publish.HELPER, "push", "origin", f"HEAD:refs/heads/{branch}"), env=publish.bot_env())
     finally:
         if folder.exists():
@@ -2134,8 +1986,6 @@ def revert_merge(repo, rec):
                             "isCrossRepository,baseRefName", decisions.human_gh_env())
     except core.CommandError as error:
         unread(repo, rec, error)
-        return
-    if deploy_held(rec):
         return
     if revert.pop("unread", None):
         save(rec)
@@ -2160,8 +2010,6 @@ def revert_merge(repo, rec):
     word, why = checks(pr)
     if word == "green":
         held_back = rec["branch"] != rec["base"] and also(repo, rec, rec["base"])
-        if deploy_held(rec):
-            return
         if held_back:  # checked before the merge: the base is not reverted when the deploy branch cannot follow
             stuck(repo, rec, f"The roll back was not merged: {held_back}")
             return
@@ -2196,8 +2044,6 @@ def unread(repo, rec, error, what="The roll back's pull request"):
     """`what` of the revert could not be read: tried again each pass. Before DEPLOY_WAIT the error reaches the
     pass. After it, the roll back stops only once CHECK_TRIES reads in a row spanning RUN_GRACE failed, as the live
     check does, so one failed read on waking never stops a revert GitHub already merged."""
-    if deploy_held(rec):
-        return
     revert, now = rec["deploy"]["revert"], time.time()
     if now - revert["at"] <= DEPLOY_WAIT:
         raise error
@@ -2222,20 +2068,14 @@ def revert_release(repo, rec):
     next pass, up to DEPLOY_WAIT from the first pass that saw none: the pull request's own checks used `at`'s hour."""
     d = rec["deploy"]
     sha = tip = d["revert"]["sha"]
-    if deploy_held(rec) or carries_held(repo, rec, sha):
-        return
     if rec["branch"] != rec["base"]:
         # advance moves to a commit of the base: one past the revert's parent would release what nobody approved
         held_back = also(repo, rec, sha)
-        if deploy_held(rec):
-            return
         if held_back:
             stuck(repo, rec, f"The roll back was merged and not released: {held_back}")
             return
         try:
             _, tip = advance(repo, rec, sha)
-        except Held:
-            return
         except Unread as why:
             unread(repo, rec, why.__cause__,
                    f"The roll back was merged and not released: CI's result for {sha[:7]}")
@@ -2250,8 +2090,6 @@ def revert_release(repo, rec):
         except Refused as why:
             stuck(repo, rec, f"The roll back was merged and not released: {why}")
             return
-    if deploy_held(rec):
-        return
     rec["reverted"] = rec.get("reverted", []) + [c for c in d["commits"] if c not in rec.get("reverted", [])]
     begin_deploy(repo, rec, sha, [sha], cards=list(d["cards"]), rollback=True, tip=tip)
 
@@ -2264,19 +2102,16 @@ def reason(error):
 
 def revert_step(repo, rec):
     """The one revert step a failed deploy's roll back is at."""
-    with lock_carriers(rec["deploy"]["cards"]):
-        if deploy_held(rec):
-            return
-        step = rec["deploy"]["revert"]["step"]
-        if step == "start":
-            try:
-                revert_pr(repo, rec)
-            except (core.CommandError, core.LaunchError) as error:
-                stuck(repo, rec, f"The roll back could not be made by code: {reason(error)}")
-        elif step == "pr":
-            revert_merge(repo, rec)
-        else:
-            revert_release(repo, rec)
+    step = rec["deploy"]["revert"]["step"]
+    if step == "start":
+        try:
+            revert_pr(repo, rec)
+        except (core.CommandError, core.LaunchError) as error:
+            stuck(repo, rec, f"The roll back could not be made by code: {reason(error)}")
+    elif step == "pr":
+        revert_merge(repo, rec)
+    else:
+        revert_release(repo, rec)
 
 
 def rollbacks():
@@ -2287,8 +2122,6 @@ def rollbacks():
         if not rec["deploy"]:
             continue
         try:
-            if deploy_held(rec):
-                continue
             d = rec["deploy"]
             # a change's move a crash cut short may have released it: the release pass compares it first
             doubt = (rec["moving"] or {}).get("sha") not in (None, (d.get("revert") or {}).get("sha"))
@@ -2370,11 +2203,8 @@ def reopen(args):
                 return 1
             newest = max(candidates, key=lambda c: c["merged_at"] or "")
             cards = [*(c["card"] for c in candidates), *carrier_cards(repo, rec, newest["sha"], ())]
-            held_reason = "muster release: a run has a confirmed state mismatch"
             with lock_carriers(cards):
-                if any(states.held(card) for card in cards) or not rebind(rec, config.repo_value("deploy_branch", repo)):
-                    print(held_reason)
-                    return 1
+                rebind(rec, config.repo_value("deploy_branch", repo))
                 if req := carrier(rec, newest["sha"]):
                     if req["status"] != "open":
                         print("muster release: a release answer is still being settled; flush and try again")
@@ -2391,8 +2221,7 @@ def reopen(args):
                 rec["declined"] = [sha for sha in rec.get("declined", []) if sha not in reopened]
                 rid = standing(repo, rec)
                 if rid is None:
-                    print(held_reason if any(states.held(card) for card in cards)
-                          else "muster release: could not open a release request; try again later")
+                    print("muster release: could not open a release request; try again later")
                     return 1
                 print(rid)
     except core.LaunchError as why:

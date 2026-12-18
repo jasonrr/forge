@@ -2674,60 +2674,6 @@ def test_herdr_quiet_refuses_unavailable_cwd_evidence(world, monkeypatch):
     with pytest.raises(cleanup.NotReady, match="cannot inspect"):
         herdr.quiet(world.workspace, world.path)
 
-def test_cleanup_keeps_requests_when_the_run_is_held(world):
-    resolvable(world)
-    rid = decisions.create("build", "t_1")["id"]
-    states.problem("t_1", "differs", "Confirmed mismatch")
-    assert cleanup.resolve(False) is False
-    assert progress.resolved_at("t_1") is None
-    assert decisions.load(rid)["status"] == "open"
-
-
-def test_cleanup_keeps_vanished_run_when_it_is_held(world):
-    card = vanished(world)
-    states.problem(card, "differs", "Confirmed mismatch")
-    assert cleanup.settle(False) is False
-    assert not runs.load(card).get("retired")
-
-
-def test_cleanup_answer_rechecks_hold_under_the_archive_lock(world, monkeypatch):
-    launched(world, "finished")
-    unfinished(world)
-    window(world)
-    [req] = cleanup_requests()
-    lock = cleanup.run_card_lock
-
-    @contextlib.contextmanager
-    def confirmed(card):
-        states.problem(card, "differs", "Confirmed just before taking the archive lock")
-        with lock(card):
-            yield
-
-    monkeypatch.setattr(cleanup, "run_card_lock", confirmed)
-    assert tap(req["id"], "Back up and remove")["status"] == "answered"
-    assert states.name_of("t_1") == "finished"
-
-
-def test_cleanup_hold_confirmed_by_check_preserves_warning(world):
-    launched(world, "finished")
-    signature = "old-warning"
-    rid = cleanup.request_id(signature)
-    decisions.create("cleanup", "t_1", rid)
-    old = {"workspace": {"fingerprint": "previous", "since": 1, "seen": 1}}
-    warned = {"workspace": {"sig": signature, "request": rid}}
-    new = {}
-
-    def check(_):
-        states.problem("t_1", "differs", "Confirmed while reading the workspace")
-        return "changed", None, None
-
-    target = {"name": "workspace", "key": "workspace", "check": check, "run_card": "t_1"}
-    assert not cleanup.step(target, (old, new, warned), False)
-    assert decisions.load(rid)["status"] == "open"
-    assert warned["workspace"]["request"] == rid
-    assert new == old
-
-
 
 def test_cleanup_archive_exposes_retained_drafts(world):
     from muster import status
@@ -2745,3 +2691,42 @@ def test_cleanup_archive_exposes_retained_drafts(world):
     [notice] = [p for p in status.run_problems() if p["kind"] == "drafts"]
     assert str(runs.run_dir("t_1") / "plan.md") in notice["text"]
     assert str(runs.run_dir("t_1") / "design.md") in notice["text"]
+
+
+def test_cleanup_answer_cannot_archive_a_concurrent_recovery(world, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    standing(world, "finished")
+    unfinished(world)
+    window(world)
+    [req] = cleanup_requests()
+    checked, recovered = Event(), Event()
+    resumed = []
+    holds = states.holds_worktree
+
+    def recover():
+        assert checked.wait(5)
+        try:
+            with cleanup.run_card_lock("t_1"):
+                assert states.move("t_1", "revising")
+                resumed.append(True)
+        except cleanup.launcher.LaunchFailure:
+            pass
+        finally:
+            recovered.set()
+
+    def eligibility(card):
+        result = holds(card)
+        if card == "t_1" and not checked.is_set():
+            checked.set()
+            assert recovered.wait(5)
+        return result
+
+    monkeypatch.setattr(states, "holds_worktree", eligibility)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        worker = pool.submit(recover)
+        result = tap(req["id"], "Back up and remove")
+        worker.result(timeout=5)
+    assert result["status"] == "done"
+    assert not resumed, "recovery must not enter between cleanup eligibility and archive"

@@ -623,13 +623,3 @@ def test_status_keeps_waiting_and_archived_delivery_separate_from_open_requests(
     assert [r["id"] for r in got["requests"]] == [open_question["id"]]
     if kind == "full-access":
         assert entry["text"] == "Answer waiting for delivery"
-
-
-def test_sweep_keeps_an_old_question_on_a_held_run(home):
-    from muster import states
-
-    req = question()
-    decisions.update(req["id"], alive=time.time() - 10_000)
-    states.problem(req["run_card"], "differs", "Confirmed mismatch")
-    inbox.sweep()
-    assert decisions.load(req["id"])["status"] == "open"

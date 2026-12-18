@@ -1474,3 +1474,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A dangling record symlink fails stat like an absent file → observe the directory entry with lstat before reading, so a broken target reports an incomplete scan.
 - A saved open pull request is evidence that a run is not yet a merged carrier → preserve that evidence when handling unknown ownership, or an unrelated held run can starve safe releases.
 - A shared test fake that drops new reader arguments breaks every imported state and crash walk → forward the omission collector and scan options to the real reader instead of weakening those assertions.
+
+## muster: remove run hold (2026-12-17)
+
+- Building #389’s stop before its required two weeks without false alarms → an advisory check acquired a broad hold before its evidence existed; restore report-only checking and park #389.
+- Three fix rounds where the hold caused its own failures → stop adding exceptions; Jason chose deletion, preserving the unmerged work on `fix/hold-escapes`.
+
+- Removing a broad hold can also remove a useful existing critical section → retain the cleanup run lock across eligibility and archive, without any mismatch predicate, so recovery cannot restart a run between them.
