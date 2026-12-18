@@ -43,7 +43,7 @@ function build() {
   files.runs.push(run);
   const labels = [["bug"], ["ui", "design"], ["bug", "ui", "paused"]];
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 12 }, (_, i) => issue(i + 1, i === 3 || i === 8 ? LONG : "Issue number " + (i + 1), labels[i % 3])) });
-  return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" }), run };
+  return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", watch: () => ({ sync() {}, stop() {} }), every: () => 0, never() {} }), run }; // GET /events opens, and nothing changes while a page is drawn
 }
 
 // Runs in the page. Returns the broken rules as "<rule>: <element>".
@@ -99,7 +99,7 @@ function inPage(width, label) {
 
 const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The design was saved to docs/decisions.</p></output></div>';
 // Each page's selectors must be present once it has loaded: a 404, a load that timed out or a chat that never filled is "not drawn", not a pass.
-const PAGES = [["home", "/", [".wcard"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .row"]], ["start", "/start?repo=/r/forge", ["form.start"]], ["track design", "/track?repo=/r/forge&path=/w/feat-x&tab=design", [".doc"]],
+const PAGES = [["home", "/", [".wcard"]], ["app home", "/app", [".wcard", ".rq form[action='/answer']", "[data-row]"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .row"]], ["start", "/start?repo=/r/forge", ["form.start"]], ["track design", "/track?repo=/r/forge&path=/w/feat-x&tab=design", [".doc"]],
   ["track plan", "/track?repo=/r/forge&path=/w/feat-x&tab=plan", [".tpane .row .ref"]], ["track pr", "/track?repo=/r/forge&path=/w/feat-x&tab=pr", [".tpane .row .ref"]], ["track issues", "/track?repo=/r/forge&path=/w/feat-x&tab=issues", [".tpane .row .ref"]],
   ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
   ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1"]],
@@ -123,11 +123,11 @@ async function main() {
     ws = new WebSocket(pages.find((p) => p.type === "page").webSocketDebuggerUrl);
     await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error("DevTools socket failed")); });
     let id = 0; const wait = new Map(), events = [];
-    ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { wait.get(d.id)?.(d); wait.delete(d.id); } else events.push(d.method); };
+    ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { wait.get(d.id)?.(d); wait.delete(d.id); } else events.push(d); };
     const send = (method, params = {}) => new Promise((r, j) => { wait.set(++id, (d) => (d.error ? j(new Error(method + ": " + d.error.message)) : r(d.result))); ws.send(JSON.stringify({ id, method, params })); });
     const run = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.value;
     const until = async (cond, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms && !(await run(cond))) await new Promise((r) => setTimeout(r, 50)); };
-    await send("Page.enable");
+    await send("Page.enable"); await send("Log.enable"); await send("Runtime.enable");
     await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__csp=[];addEventListener('securitypolicyviolation',e=>__csp.push(e.violatedDirective+' blocked '+(e.blockedURI||'inline')))" });
     if (shots) mkdirSync(shots, { recursive: true });
     for (const { w: width, h: height } of SIZES) {
@@ -136,14 +136,18 @@ async function main() {
         seeded.run.state = state;
         events.length = 0;
         await send("Page.navigate", { url: (origin === "release" ? releaseBase : base) + path });
-        for (let i = 0; i < 200 && !events.includes("Page.loadEventFired"); i++) await new Promise((r) => setTimeout(r, 50));
+        for (let i = 0; i < 200 && !events.some((e) => e.method === "Page.loadEventFired"); i++) await new Promise((r) => setTimeout(r, 50));
         const present = (sel) => "!!document.querySelector(" + JSON.stringify(sel) + ")";
         await until(must.map(present).join(" && "));
         for (const sel of must) if (!(await run(present(sel)))) lines.push(width + " " + label + ": not drawn: " + sel);
-        if (label === "home") await run("document.body.insertAdjacentHTML('beforeend'," + JSON.stringify(TOAST) + ")");
+        if (label.endsWith("home")) await run("document.body.insertAdjacentHTML('beforeend'," + JSON.stringify(TOAST) + ")");
         await run("document.documentElement.classList.add('still')");
         await until("document.getAnimations().length === 0");
         for (const l of await run("(" + inPage + ")(" + width + "," + JSON.stringify(label) + ")")) lines.push(width + " " + label + ": " + l);
+        for (const { method, params: p } of events) {
+          if (method === "Runtime.exceptionThrown") lines.push(width + " " + label + ": script: " + [p.exceptionDetails.text, p.exceptionDetails.exception?.description].filter(Boolean).join(" "));
+          if (method === "Log.entryAdded" && p.entry.level === "error" && !p.entry.url?.endsWith("/favicon.ico")) lines.push(width + " " + label + ": script: " + p.entry.text);
+        }
         if (shots) writeFileSync(join(shots, label.replace(" ", "-") + "-" + width + "x" + height + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       }
     }

@@ -9,7 +9,7 @@ import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces, queueToken, CHAT_CSS } from "./chat-page.js";
-import { CSS, esc, link, post, pickMenu, pickRows, homePage, homeTitle, countKnown, withEmpty, laneSays, cardOf, httpsOnly, repoLabel, URL_LABEL, ROW_ICON, confirmPage, releasePage, askUnder, askFor, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
+import { CSS, esc, link, layout, post, pickMenu, pickRows, homePage, homeTitle, countKnown, withEmpty, laneSays, cardOf, httpsOnly, repoLabel, URL_LABEL, ROW_ICON, confirmPage, releasePage, askUnder, askFor, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
 import { toastOf, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
@@ -110,7 +110,7 @@ const CHAT = {
 };
 
 // The app's own files (GET /app/<name>.js): a name outside this list is 404, and a request path is never joined into a file path.
-const APP_FILES = ["icons.js"];
+const APP_FILES = ["icons.js", "logic.js", "views.js", "main.js"];
 export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   const retrying = new Set(); // cards whose Try again runs now
@@ -392,6 +392,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "GET" && path === "/vendor/htm-preact.mjs") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./vendor/htm-preact.mjs", import.meta.url), "utf8") };
     const appFile = method === "GET" ? /^\/app\/([a-z]+\.js)$/.exec(path)?.[1] : undefined;
     if (appFile && APP_FILES.includes(appFile)) return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./app/" + appFile, import.meta.url), "utf8") };
+    if (method === "GET" && ["/app", "/app/backlog", "/app/start"].includes(path)) return { status: 200, body: layout("Home", '<div id="app"></div>', '<script type="module" src="/app/main.js"></script>', true) }; // the app's shell: main.js draws the rest from GET /api/home
     if (method === "GET" && path === "/live.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./live.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/chat.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./chat.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/home.css") return { status: 200, headers: { "content-type": "text/css; charset=utf-8" }, body: CSS };

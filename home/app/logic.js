@@ -1,0 +1,59 @@
+// The app's rules with no DOM: tests import them in node. main.js does what they say.
+
+// Words that the server's page (page.js) and the app both draw.
+export const CODE_CHANGED = "Home is running different code than its checkout. Restart Home on the server machine: run forge restart home (for launchd; the same as launchctl kickstart -k gui/$(id -u)/com.forge.home); for a manually started server, stop and rerun its original command.";
+export const NO_MULTIPLEXER = "No multiplexer answers on this machine. Buttons that start an agent are hidden.";
+
+const PAGES = { "/": "home", "/backlog": "backlog", "/start": "start" }, SELF = "http://home.invalid";
+
+// An address of this server (a path and query) as the app's route, or null: the browser loads it. base: where the app lives. params: name -> value; label is a list.
+export function routeOf(url, base = "") {
+  let u;
+  try { u = new URL(url, SELF); } catch { return null; }
+  if (u.origin !== SELF) return null;
+  const path = !base ? u.pathname : u.pathname === base ? "/" : u.pathname.startsWith(base + "/") ? u.pathname.slice(base.length) : null;
+  if (path === null || !Object.hasOwn(PAGES, path)) return null;
+  const params = {};
+  for (const [k, v] of u.searchParams) { if (k === "label") (params.label ??= []).push(v); else params[k] = v; }
+  return { page: PAGES[path], params };
+}
+
+// A param with no value (null, undefined) is left out.
+export function hrefOf({ page, params = {} }, base = "") {
+  const path = page === "home" ? "" : "/" + page;
+  const q = Object.entries(params).flatMap(([k, v]) => [v].flat().filter((x) => x != null).map((x) => `${k}=${encodeURIComponent(x)}`)).join("&");
+  return (base + path || "/") + (q ? "?" + q : "");
+}
+
+// Home's keys. rows: the rows drawn, top to bottom, as { key, lane }; cur: the selected row's key.
+// Gives { cur } for a move, { act } for an act ("run", "open", "refresh", "toast"), {} for a key that is taken and does nothing, null for a key that is not Home's.
+export function homeKey(key, rows, cur, { held = false, toast = false } = {}) {
+  if (key === "Escape") return toast ? { act: "toast" } : null;
+  if (key === "r") return held ? {} : { act: "refresh" };
+  if (!rows.length) return null;
+  const i = Math.max(0, rows.findIndex((r) => r.key === cur)), to = (n) => ({ cur: rows[Math.max(0, Math.min(rows.length - 1, n))].key });
+  const step = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 }[key];
+  if (step) return to(i + step);
+  if (!["Home", "End", "Enter", "o"].includes(key)) return null;
+  if (held) return {}; // a held key only moves: it never runs an action twice
+  if (key === "Home") return to(0);
+  if (key === "End") return to(rows.length - 1);
+  if (!rows.some((r) => r.key === cur)) return null;
+  if (key === "o") return { act: "open" };
+  return rows[i].lane === "done" ? {} : { act: "run" }; // never "Remove worktree" from the keyboard
+}
+
+// True while new data must wait: a field has the focus or holds text, or a menu or a Reply is open. fields: { type, value, hidden, focused }.
+export const busy = ({ fields = [], openMenus = 0 }) => openMenus > 0 || fields.some((f) => f.focused || (!!f.value && !["hidden", "radio", "checkbox", "submit"].includes(f.type) && !f.hidden));
+
+// What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, leave?: an address the browser loads, reload }. route: where the app is now, whose repository stays when the answer names none.
+export function afterPost({ ok, toast, confirm, location }, route) {
+  const out = { reload: false, ...(toast ? { toast } : {}) };
+  if (confirm) return { ...out, confirm };
+  if (!ok) return out;
+  out.reload = true;
+  const to = location ? routeOf(location) : null, repo = route?.params.repo;
+  if (to) out.go = { ...to, params: { ...(repo ? { repo } : {}), ...to.params } };
+  else if (/^\/track(\?|$)/.test(location ?? "")) return { ...out, leave: location, reload: false };
+  return out;
+}

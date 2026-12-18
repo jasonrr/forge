@@ -4,6 +4,7 @@ import { markdown, markdownLines } from "./markdown.js";
 import { cssVars } from "./design.js";
 import { chatTab, CHAT_CSS } from "./chat-page.js";
 import { ICONS, SVG_ATTRS } from "./app/icons.js";
+import { CODE_CHANGED, NO_MULTIPLEXER } from "./app/logic.js";
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
@@ -80,7 +81,7 @@ ${BY_SLOT}
 form.start:has(input[name=way][value=sandboxed]:checked) :is(.mdraft,.msand){display:block}
 form.start:has(input[name=way][value=sandboxed]:checked):has(.mdraft) .mcol .seg{opacity:.45;pointer-events:none}
 .sect{display:flex;flex-direction:column;gap:6px;flex:none;padding:10px 16px;border-top:1px solid var(--border)}.sect h2{margin:0;font-size:13px;font-weight:500}.sect.line{flex-direction:row;padding:12px 16px}.hint{font-size:12px;color:var(--muted)}
-.back{position:fixed;inset:0;width:100%;height:100%;border:0;pointer-events:none}.shade{position:fixed;inset:0;background:#0008}
+.back{position:fixed;inset:0;width:100%;height:100%;border:0;pointer-events:none}.shade{position:fixed;inset:0;background:#0008}.shade,.dlg{z-index:4}
 .dlg{position:fixed;left:calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right)) / 2);top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;width:min(720px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));max-width:calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));overflow:hidden;border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:0 20px 60px #0008;transition:opacity .15s,translate .15s}
 @starting-style{.dlg{opacity:0;translate:0 8px}}.dlg .list,.dlg .doc{overscroll-behavior:contain}
 .dlg.wide{width:min(980px,calc(100vw - 24px));height:min(820px,calc(100dvh - 24px))}.dlg.small{width:min(440px,calc(100vw - 24px));height:auto;max-height:calc(100dvh - 24px);overflow-y:auto}.dlg .chips{flex:none}.dlg .bar{position:static;flex:none;padding:8px 12px;background:none}.dlg .bar h1{font-size:14px}.dlg input[type=text],.dlg input[type=search],.dlg textarea{background:var(--bg)}
@@ -382,7 +383,7 @@ export const homeTitle = (view) => {
   const n = countKnown(view) ? view.lanes.find((l) => l.key === "needs")?.rows.length ?? 0 : 0, name = view.here ? view.here.root.split("/").pop() : "";
   return `${n ? `(${n}) ` : ""}Home${name ? ` · ${name}` : ""}`;
 };
-const codeWarning = (changed) => `<div data-code-warning${changed ? "" : " hidden"}>${note("Home is running different code than its checkout. Restart Home on the server machine: run forge restart home (for launchd; the same as launchctl kickstart -k gui/$(id -u)/com.forge.home); for a manually started server, stop and rerun its original command.")}</div>`;
+const codeWarning = (changed) => `<div data-code-warning${changed ? "" : " hidden"}>${note(CODE_CHANGED)}</div>`;
 
 export function homePage(view) {
   const { here, repos = [], said } = view, warns = [...view.errs, ...view.musterErrs];
@@ -394,7 +395,7 @@ export function homePage(view) {
     "<main data-home>", // home.js installs Home's keys on this marker: Backlog and Track pages lack it
     view.refreshing ? '<i id="loading" hidden></i>' : "",
     codeWarning(view.codeChanged),
-    view.up ? "" : note("No multiplexer answers on this machine. Buttons that start an agent are hidden."),
+    view.up ? "" : note(NO_MULTIPLEXER),
     ...withEmpty(view).map((lane) => laneHtml(view, lane)),
     "</main>",
     saidToast(said),
