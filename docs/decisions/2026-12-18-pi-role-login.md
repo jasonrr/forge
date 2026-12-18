@@ -40,7 +40,7 @@ At a role start, outside the lock, in `pi.write`, when the provider's entry is a
 
 `need_credential` no longer refuses a pi login, so `check_role` passes it; `PI_LOGIN_ISSUE` and its message go. A
 failed `pi auth print-bearer-token` (signed out, no network) is a `LaunchError` that names only its status (`exit 1`,
-`no answer in 30 s`) and `pi auth login <head>`, never what pi printed, as `omp_run` does for omp.
+`no answer in 60 s`) and `pi auth login <head>`, never what pi printed, as `omp_run` does for omp.
 
 Cut test for the whole: without it a person whose pi holds only logins cannot start a run with pi. What goes inside the
 lock is an access token that runs out and no refresh token, so the role can never renew it or sign the person out.
