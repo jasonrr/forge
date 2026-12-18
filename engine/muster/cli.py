@@ -95,6 +95,8 @@ def setup(parser):
     p = sub.add_parser("reply", help="send the human's text to the agent of a Full access run")
     p.add_argument("card")
     p.add_argument("--text", required=True)
+    p.add_argument("--image", action="append", default=[], metavar="PATH",
+                   help="a picture file to name in the message (PNG, JPEG, GIF or WebP, at most 4)")
     binding = p.add_mutually_exclusive_group()
     binding.add_argument("--expect-ask", help="send only when the question matches this id (empty means no displayed question)")
     binding.add_argument("--session", help="send only when the session that takes the Reply has this id")
@@ -136,6 +138,8 @@ def setup(parser):
             p.add_argument("--idle", action="store_true", help="restart a running relay too, when it is idle; refused with: not idle")
         if name == "send":
             p.add_argument("--text", required=True, help="write --text=<words> when they start with -")
+            p.add_argument("--image", action="append", default=[], metavar="PATH",
+                           help="a picture file to send with the message (PNG, JPEG, GIF or WebP, at most 4)")
         if name == "answer":
             p.add_argument("--request", required=True)
             how = p.add_mutually_exclusive_group(required=True)

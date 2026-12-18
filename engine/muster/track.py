@@ -11,7 +11,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import carries, core, launcher, pulls, redact, runs
+from . import carries, core, launcher, pictures, pulls, redact, runs
 
 KIND = "full-access"
 UNAVAILABLE = "Worktree unavailable — run retained. Restore the folder or mount, or explicitly archive this run."
@@ -551,7 +551,13 @@ def reply(args):
     if core.agent_calling():  # as approve and muster relay send: the person's words, never an agent's (#744)
         return say("Not sent: an agent cannot send a message for the person")
     text = one_line(args.text)
-    if not text:
+    images = getattr(args, "image", None) or []
+    if images:
+        try:
+            pictures.checked(images)
+        except pictures.Refused as refusal:
+            return say(f"Not sent: {refusal}")
+    if not text and not images:
         return say("Not sent: the message is empty")
     try:
         run = runs.load(args.card)
@@ -578,8 +584,12 @@ def reply(args):
         return say("Not sent: the agent has a dialog open, or its session has no terminal to type into")
     pane = target["address"]["pane"]
 
-    if (target["address"]["multiplexer"], target.get("agent")) in chat.LINES:
+    lines = (target["address"]["multiplexer"], target.get("agent")) in chat.LINES
+    if lines:
         text = many_lines(args.text)
+    relay_target = target["address"]["multiplexer"] == "relay"
+    if not relay_target:
+        text = pictures.named(text, images, lines)
     if not alive(target.get("pid"), target.get("started")):  # the session's agent exited: an agent in that pane now is another one (#465)
         return say("Not sent: the agent's session is gone")
     try:
@@ -601,7 +611,13 @@ def reply(args):
             return say(f"Not sent. {why}")
         if not session_owns_track(run["card"], target):
             return say("Not sent: the agent changed tracks")
-        binding = {"expected_track": run["worktree"]} if target["address"]["multiplexer"] == "relay" else {}
+        binding = {"expected_track": run["worktree"]} if relay_target else {}
+        if relay_target and images:
+            from . import relay
+
+            if why := relay.old_for_pictures(pane):
+                return say(f"Not sent: {why}")
+            binding["images"] = images
         if now.get("agent_status") == "working":  # the multiplexer's, not the session file's: a crash leaves no Stop (#463)
             mux.queue(pane, text, **binding)
             return say("Sent to the agent. It works now and takes the message when its turn ends.", 0)
