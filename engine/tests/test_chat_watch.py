@@ -309,3 +309,145 @@ def test_a_native_terminal_move_closes_before_reading_its_new_lines(run, monkeyp
     got = go(card, path, rounds=1, steps=[move])
     assert "private" not in str(got)
     assert got[-1]["state"] == "gone" and got[-1]["changed"] is True
+
+
+ALL = frozenset({"claude", "codex", "pi", "omp"})
+
+
+def _child_row(tid, name="Bash", cmd="ls"):
+    block = {"type": "tool_use", "id": tid, "name": name, "input": {"command": cmd}}
+    return json.dumps({"type": "assistant", "isSidechain": True, "message": {"role": "assistant", "content": [block]}}) + "\n"
+
+
+def _child_result(tid):
+    block = {"type": "tool_result", "tool_use_id": tid}
+    return json.dumps({"type": "user", "isSidechain": True, "message": {"role": "user", "content": [block]}}) + "\n"
+
+
+def _child_file(path, name="agent-a1"):
+    return path.with_suffix("") / "subagents" / f"{name}.jsonl"
+
+
+def _write_child(path, rows, desc="Review task 4", name="agent-a1", old=False):
+    def write():
+        p = _child_file(path, name)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if desc is not None:
+            p.with_suffix(".meta.json").write_text(json.dumps({"description": desc}))
+        p.write_text("".join(rows))
+        if old:
+            stale = time.time() - 600
+            os.utime(p, (stale, stale))
+    return write
+
+
+def _calls(got):
+    return [e["update"] for e in got if e["kind"] == "update" and e["update"]["sessionUpdate"] in ("tool_call", "tool_call_update")]
+
+
+def test_a_child_that_appears_sends_its_tool_call(run, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    card, path = run
+    path.write_text(user("hi"))
+    got = go(card, path, rounds=1, steps=[_write_child(path, [_child_row("t1")])])
+    kinds = [e["kind"] for e in got]
+    ev = next(e for e in got if e["kind"] == "update")
+    assert ev["update"] == {"sessionUpdate": "tool_call", "toolCallId": "agent-a1:t1", "title": "Review task 4 › Bash ls",
+                            "kind": "other", "status": "pending"}
+    assert "n" in ev and "at" in ev
+    assert kinds.index("said") < kinds.index("update")
+
+
+def test_a_child_result_completes_its_call(run, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    card, path = run
+    path.write_text(user("hi"))
+    got = go(card, path, rounds=1, steps=[_write_child(path, [_child_row("t1"), _child_result("t1")])])
+    assert [(u["sessionUpdate"], u["toolCallId"], u["status"]) for u in _calls(got)] == [
+        ("tool_call", "agent-a1:t1", "pending"), ("tool_call_update", "agent-a1:t1", "completed")]
+
+
+def test_a_child_text_and_prompt_send_nothing(run, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    card, path = run
+    path.write_text(user("hi"))
+    text = json.dumps({"type": "assistant", "isSidechain": True, "message": {"content": [{"type": "text", "text": "hello"}]}}) + "\n"
+    prompt = json.dumps({"type": "user", "isSidechain": True, "message": {"role": "user", "content": "do it"}}) + "\n"
+    got = go(card, path, rounds=1, steps=[_write_child(path, [prompt, text, _child_row("t1")])])
+    assert [e["text"] for e in got if e["kind"] == "said"] == ["hi"]
+    assert not any(e["kind"] in ("said", "text") or e.get("update", {}).get("sessionUpdate") == "agent_message_chunk" for e in got[2:])
+    assert len(_calls(got)) == 1
+    assert not any("q" in e for e in got if e["kind"] == "update")
+
+
+def test_a_working_child_at_the_start_keeps_its_last_twenty_calls(run, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    card, path = run
+    path.write_text(user("hi"))
+    rows = [r for i in range(1, 26) for r in (_child_row(f"t{i}"), _child_result(f"t{i}"))]
+    _write_child(path, rows)()
+    got = go(card, path)
+    calls = [u for u in _calls(got) if u["sessionUpdate"] == "tool_call"]
+    assert [u["toolCallId"] for u in calls] == [f"agent-a1:t{i}" for i in range(6, 26)]
+    assert len([u for u in _calls(got) if u["sessionUpdate"] == "tool_call_update"]) == 20
+    assert not any(e["kind"] == "notice" for e in got)
+
+
+def test_a_child_of_the_past_sends_only_what_it_writes_later(run, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    card, path = run
+    path.write_text(user("hi"))
+    _write_child(path, [_child_row("t1"), _child_result("t1")], old=True)()
+
+    def more():
+        with _child_file(path).open("a") as f:
+            f.write(_child_row("t2"))
+
+    got = go(card, path, rounds=1, steps=[more])
+    assert [u["toolCallId"] for u in _calls(got)] == ["agent-a1:t2"]
+
+
+def test_a_child_name_is_redacted_then_cut(run, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    card, path = run
+    path.write_text(user("hi"))
+    got = go(card, path, rounds=1, steps=[_write_child(path, [_child_row("t1")], desc="x" * 80)])
+    assert _calls(got)[0]["title"].startswith("x" * 40 + " › Bash")
+    assert not _calls(got)[0]["title"].startswith("x" * 41)
+    secret = "https://u:SuperSecretPassw0rd123@host"
+    got = go(card, path, rounds=1, steps=[_write_child(path, [_child_row("t1")], desc=secret, name="agent-a2")])
+    assert "SuperSecretPassw0rd123" not in str(got)
+
+
+def test_an_agent_with_no_proof_of_children_says_so_once(run, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", frozenset())
+    card, path = run
+    path.write_text(user("hi"))
+    got = go(card, path, rounds=2, steps=[_write_child(path, [_child_row("t1")])])
+    assert not _calls(got)
+    notices = [e for e in got if e["kind"] == "notice"]
+    assert [e["text"] for e in notices] == ["This agent's child agents work out of view."]
+    kinds = [e["kind"] for e in got]
+    assert kinds.index("notice") == kinds.index("said") + 1 and kinds.index("notice") < kinds.index("state")
+
+
+def test_a_result_with_no_call_sent_is_not_sent(run, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    card, path = run
+    path.write_text(user("hi"))
+    _write_child(path, [_child_row("t1")], old=True)()
+
+    def result():
+        with _child_file(path).open("a") as f:
+            f.write(_child_result("t1"))
+
+    got = go(card, path, rounds=1, steps=[result])
+    assert _calls(got) == []
+
+
+def test_a_child_call_with_no_id_sends_nothing(run, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    card, path = run
+    path.write_text(user("hi"))
+    got = go(card, path, rounds=1, steps=[_write_child(path, [_child_row(None)])])
+    assert _calls(got) == []

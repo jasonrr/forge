@@ -41,6 +41,9 @@ _TITLE_KEYS = ("command", "file_path", "path", "pattern", "description", "query"
 _STOP = {"kind": "turn", "stop": "cancelled"}
 TAIL = 2 * 1024 * 1024  # bytes of a session file the first read looks at
 FIRST = 200  # events the first read keeps
+CHILD_STEPS = 20  # tool calls of a working child the first read keeps
+CHILD_FRESH = 120  # seconds: a child file changed this recently at the start is of a child that works
+OUT_OF_VIEW = "This agent's child agents work out of view."
 GONE = {"kind": "state", "state": "gone", "why": "The agent's session has ended."}
 
 
@@ -326,8 +329,8 @@ def state_of(run, now, presence=None, session=None):
 class _Tail:
     """What a watch has read of one session file: the byte offset, the bytes after the last newline, the said counter."""
 
-    def __init__(self, kind):
-        self.kind, self.offset, self.rest, self.q, self.first = kind, 0, b"", 0, True
+    def __init__(self, kind, child=False):
+        self.kind, self.offset, self.rest, self.q, self.first, self.child = kind, 0, b"", 0, True, child
 
     def read(self, path):
         """The events of the new complete lines, numbered, with the notice of the first read when it cut."""
@@ -355,6 +358,8 @@ class _Tail:
                 row = json.loads(line)
             except ValueError:
                 continue
+            if self.child and isinstance(row, dict):
+                row = {**row, "isSidechain": False}  # Claude marks every line of a child's file
             found += events(self.kind, row)
         notice = []
         if self.first and (cut or len(found) > FIRST):
@@ -366,6 +371,59 @@ class _Tail:
                 self.q += 1
                 e["q"] = self.q
         return notice + found
+
+
+def _step(event, cid, label):
+    """A child's chat event as the parent's chat shows it: a tool call or its result, or None."""
+    update = event.get("update") if event.get("kind") == "update" else None
+    if not isinstance(update, dict) or update.get("sessionUpdate") not in ("tool_call", "tool_call_update"):
+        return None
+    if not isinstance(update.get("toolCallId"), str) or not update["toolCallId"]:
+        return None
+    update = {**update, "toolCallId": f"{cid}:{update['toolCallId']}"}
+    if "title" in update:
+        update["title"] = f"{label} › {update['title']}"
+    return {"kind": "update", "update": update}
+
+
+class _Children:
+    """What a watch has read of the child agents' files of one session."""
+
+    def __init__(self, kind, session_id, home=None):
+        self.kind, self.sid, self.home = kind, session_id, home
+        self.tails, self.judged, self.sent, self.first = {}, {}, set(), True
+
+    def read(self, path, now=None):
+        """The tool calls of the children's new lines, each with the child's id in its id and its name in its title."""
+        now = time.time() if now is None else now
+        out = []
+        for cid, name, p in children(self.kind, self.sid, path, self.home, self.judged):
+            tail = self.tails.get(p)
+            new = tail is None
+            if new:
+                try:
+                    stat = p.stat()
+                except OSError:
+                    continue  # no tail kept: the next round meets it as new again
+                tail = self.tails[p] = _Tail(self.kind, child=True)
+                if self.first and now - stat.st_mtime > CHILD_FRESH:
+                    tail.offset, tail.first = stat.st_size, False  # a child of the past: only what it writes from now
+            # redacted before the cut, as _call does
+            label = redact.secrets(" ".join(str(name).split()))[:40]
+            steps = [s for s in (_step(e, cid, label) for e in tail.read(p)) if s]
+            if new and self.first:
+                calls = [s["update"]["toolCallId"] for s in steps if s["update"]["sessionUpdate"] == "tool_call"]
+                keep = set(calls[-CHILD_STEPS:])
+                steps = [s for s in steps if s["update"]["toolCallId"] in keep]
+            for s in steps:
+                if s["update"]["sessionUpdate"] == "tool_call":
+                    self.sent.add(s["update"]["toolCallId"])
+                    out.append(s)
+                elif s["update"]["toolCallId"] in self.sent:  # a result whose call was never sent draws an empty row
+                    out.append(s)
+        if path is not None:
+            self.first = False
+        return out
 
 
 def _state(card, session):
@@ -404,9 +462,10 @@ def watch(card, emit, sleep=time.sleep, rounds=None, home=None, want=None):
         return 0
     initial = session
     sid, tail = initial["session"], _Tail(initial.get("agent"))
+    kids = _Children(tail.kind, sid, home)
 
     def batch(path):
-        events = tail.read(path) if path else []
+        events = tail.read(path) + kids.read(path) if path else []
         if not track.session_owns_track(card, initial):
             out({**GONE, "changed": True})
             return False
@@ -419,6 +478,8 @@ def watch(card, emit, sleep=time.sleep, rounds=None, home=None, want=None):
         out({"kind": "notice", "text": "No session file was found for this agent. The chat shows nothing, and Send and Stop still work."})
     elif not batch(path):
         return 0
+    if tail.kind in _ROOTS and tail.kind not in CHILDREN:
+        out({"kind": "notice", "text": OUT_OF_VIEW})
     last = _state(card, sid)
     if last:
         out({"kind": "state", "state": last, "why": None})
