@@ -79,3 +79,4 @@ provider.
 
 - T1 commit adb915af — deviation: the coder ran the tests once, after the code, not first to see them fail; a reviewer's p3 on the openrouter sentence of `carried`'s docstring is fixed in the next commit — not fixed: none
 - T2 commit cdbeda53 — deviation: none — not fixed: none
+- T3 commits 61f89b13, cadaed30 — deviation: two commits, because the first put the after-run check in another test's function (ruff caught it) and the second moved it; T2 and T3 had no reviewer of their own, the whole-branch review reads them — not fixed: none

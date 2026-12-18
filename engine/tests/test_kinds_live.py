@@ -178,10 +178,10 @@ def walled_pi_run(tmp_path, kind, monkeypatch):
     """A real pi or omp in print mode inside the srt lock its adapter compiles for a coder (pi.write, omp.write), with
     the role's env pairs (adhoc.role_env) on a clean environment, in a linked worktree that ships project config
     (MCP servers, extensions, hooks) which must not run; returns probe.out. The credential is copied from the harness's
-    own store, as for a role (a pi or omp login as its access token, renewed first with pi auth print-bearer-token or omp token). For pi only, when that
-    store has no openai API key and this test process has OPENAI_API_KEY, the test writes that variable into a scratch
-    store under tmp_path for this test alone (PI_CODING_AGENT_DIR); muster itself never reads a key from the
-    environment."""
+    own store, as for a role (a pi or omp login as its access token, renewed first with pi auth print-bearer-token or
+    omp token). For pi only, when that store has no openai API key and this test process has OPENAI_API_KEY, the test
+    writes that variable into a scratch store under tmp_path for this test alone (PI_CODING_AGENT_DIR); muster itself
+    never reads a key from the environment."""
     from muster import adhoc, config, pi, roles, runs
 
     assert shutil.which(kind) and shutil.which("srt"), f"{kind} and srt must be on PATH: KINDS_LIVE=1 checks every kind"

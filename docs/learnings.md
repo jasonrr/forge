@@ -1504,3 +1504,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - An invalid saved issue is not a valid publication destination → use the own-repository new-issue path at the shared publisher, including legacy frozen targets, and reject nonpositive issue numbers before launch.
 - Counting only publication failures leaves local completion retrying forever → apply the existing failure records and TRIES cap around the whole fallback action, and derive both paths’ words through recording().
 - A request’s selected facts may fail to save before a retry is counted → recognize the existing failure counter for projection and Recover instead of requiring the later publication record.
+
+## pi-role-login (PR #774, 2026-12-18)
+
+- A plan step said "after the `print(f\"--- {kind} exit ...\")` line" in a file where two functions have that line → the coder put the block in the wrong function and two live runs passed without the new check. Name the function and quote a line that is in it only once.
+- muster: pi stops using a login's access token 5 minutes before it runs out, and a session entry with an empty `refresh` cannot renew → a minimum taken from omp (10 minutes) would have promised a role 5 minutes. Read the harness's own cut-off before you reuse another harness's number.
+
