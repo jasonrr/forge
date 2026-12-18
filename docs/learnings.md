@@ -1515,3 +1515,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: a filter that runs on every stored event at each read (the relay watch redacted 20 MB of events on every connect, at about 1 MB a second, and 17 MB of it was tool output that Home never draws) → each page load and each reconnect emptied the chat and took 20 to 30 s to draw it again, so sent messages looked dropped. Before making slow work faster, check who reads its result: dropping what no reader draws took the replay from 20 s to 2 s. Measure a replay of a long real chat.
 - A post that takes seconds with no change on the page reads as "not sent" → show the wait at the tap (`#posting` in `home/chat.js`), whatever the server's speed.
 - muster: slow CPU work moved into the relay's process, first under its lock and then in a watcher's thread (redaction: 38 s for 1 MB of base64) → both stall a send, a hook and an answer, because Python runs one thread at a time; a hook gives up after 2 s. Keep such work in the reader's own process, and time the worst input before it goes anywhere requests wait.
+
+## delivered-answer-lines (PR #785, 2026-12-18)
+
+- A status list that keeps "the latest outcome per scope" where each standalone question is its own scope → the list grows by one entry with each answer for the life of the run; list only the outcomes that ask the person to act.

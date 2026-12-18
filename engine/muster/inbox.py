@@ -52,7 +52,8 @@ def requests(presences=None):
 
 
 def deliveries(card):
-    """Unresolved answers, then the latest terminal answer in each revision scope."""
+    """Unresolved answers, then the latest failed answer in each revision scope. A delivered answer gives no line (it
+    asks nothing of the person) but still replaces an older failure of its scope."""
     def order(req):
         return req.get("created_at", 0), req["id"]
 
@@ -71,7 +72,7 @@ def deliveries(card):
     return [{"id": req["id"], "phase": req["delivery"]["phase"],
              "reason": core.display(req["delivery"].get("reason") or ""),
              "action": core.display(req["delivery"].get("action") or "")}
-            for req in pending + sorted(latest.values(), key=order)]
+            for req in pending + sorted((r for r in latest.values() if r["delivery"]["phase"] == "failed"), key=order)]
 
 
 def masked(q):

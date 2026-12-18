@@ -563,10 +563,10 @@ send requires inspecting the original session before sending anything again. A h
 its output, while the agent's acceptance remains unconfirmed. Approval with changes calls for a revision and fresh
 explicit approval before building.
 
-`muster status --json` includes `deliveries` on a run with recorded answer outcomes. Each entry carries
-`id`, `phase`, `reason` and `action`. Waiting, sending and uncertain outcomes appear first. The latest delivered or
-failed outcome for each proposal, pull request or standalone question follows. Home shows these outcomes on the
-run alongside any new questions.
+`muster status --json` includes `deliveries` on a run with an answer that is unresolved or failed. Each entry carries
+`id`, `phase`, `reason` and `action`. Waiting, sending and uncertain outcomes appear first. The latest failed
+outcome for each proposal, pull request or standalone question follows, unless a later answer of that scope was
+delivered. A delivered answer has no entry. Home shows these outcomes on the run alongside any new questions.
 
 `list --json` prints one object:
 

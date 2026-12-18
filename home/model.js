@@ -247,8 +247,7 @@ const DELIVERY_LABELS = new Map([
   ["waiting", "Answer waiting for delivery"],
   ["sending", "Sending answer"],
   ["uncertain", "Answer delivery unconfirmed"],
-  ["failed", "Answer delivery failed"],
-  ["delivered", "Answer delivered"],
+  ["failed", "Answer delivery failed"], // a delivered answer gets no line: an older engine still lists one
 ]);
 
 export function deliveryLines(run) {
