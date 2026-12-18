@@ -55,3 +55,5 @@ Jason chose to preserve existing availability: Archive on already-merged Not liv
 Jason chose to open a new issue in the run’s own repository when the saved target is invalid. Valid targets stay frozen; the shared publisher also handles invalid targets frozen by older versions. New launches reject nonpositive issue numbers before reading GitHub or starting a run.
 
 The Not live fallback uses the existing failed-command records and the same `TRIES` cap as the Root cause move. Both paths use `recording()` for the human’s recovery/archive line. Recover clears the existing failure record and replays the same saved request; Archive retains its existing release-request behavior. This includes direct Full access completion and adds no run lifecycle or retry mechanism.
+
+Review correction e09889b1: a counted failure can precede saving the selected facts. Status and Recover recognize that existing counter even when the request has no publication record; no additional marker or state is needed.
