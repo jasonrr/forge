@@ -353,12 +353,29 @@ def test_a_second_new_role_shell_can_launch_beside_a_live_agent(w):
 def test_unsafe_terminal_launch_refusal_is_not_sent(w, monkeypatch):
     rec = new_rec(w)
     original = orca.owned_agent
-    checks = iter([True, False])
+    checks = iter([True, True, False])
     monkeypatch.setattr(orca, "owned_agent", lambda *args: original(*args) and next(checks, False))
     with pytest.raises(launcher.LaunchFailure, match="cannot prove agent ownership"):
         ensure(w, rec)
     assert rec["prompt"]["state"] == "not-sent"
     assert w.submitted == []
+
+
+def test_start_timeout_does_not_adopt_unowned_agent(w, monkeypatch):
+    rec = new_rec(w)
+    original = orca.start_agent
+
+    def timeout(*args, **kwargs):
+        original(*args, **kwargs)
+        monkeypatch.setattr(orca, "owned_agent", lambda *_: False)
+        raise core.CommandError("startup timed out")
+
+    monkeypatch.setattr(orca, "start_agent", timeout)
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    with pytest.raises(launcher.LaunchFailure, match="ownership"):
+        launcher.take_agent(rec, lambda r: None, HOOK, [])
+    assert not w.submitted
 
 
 def test_saved_encoded_pane_refuses_replacement_before_first_send(w):
