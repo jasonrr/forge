@@ -1,0 +1,4 @@
+{"type": "session_meta", "payload": {"id": "01a2898a-be5b-72b3-92f4-9f77feda913b", "parent_thread_id": "01a2898a-a721-78e0-a5d6-420afe4e4fcf", "agent_nickname": "Darwin"}}
+{"type": "response_item", "payload": {"type": "custom_tool_call", "call_id": "call_84571ea1c83e49379f35c0a37647c494", "name": "exec", "input": "text(await tools.exec_command({cmd:\"sleep 45\",yield_time_ms:1000,max_output_tokens:100}));\n", "status": "completed"}}
+{"type": "response_item", "payload": {"type": "custom_tool_call_output", "call_id": "call_84571ea1c83e49379f35c0a37647c494"}}
+{"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "done\n\nSkipped: nothing. Risks: none.", "annotations": [], "logprobs": []}], "status": "completed"}}
