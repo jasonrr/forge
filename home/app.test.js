@@ -6,7 +6,7 @@ import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped } from "./app/logic.js";
-import { toasts, askUnder, confirmPage } from "./page.js";
+import { toasts, askUnder, confirmPage, requestBlock, CSS } from "./page.js";
 import { Home, Row, Lane, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start } from "./app/views.js";
 import { html } from "./vendor/htm-preact.mjs";
 
@@ -330,6 +330,9 @@ test("a server-drawn page escapes a toast, asks for an approval by its id, and a
   const ask = askUnder("needs", { approve: { card: "f1", id: "s1", text: "rm <x>" } }, { repo: "/r" });
   for (const part of ['action="/approve"', 'name="card" value="f1"', 'name="expect" value="s1"', 'name="act" value="allow">Allow', 'name="act" value="deny">Deny', "<code>rm &lt;x&gt;</code>"]) assert.ok(ask.includes(part), part);
   assert.ok(!ask.includes("<x>"));
+  const permission = requestBlock({ id: "p1", kind: "permission", questions: [], choices: [[]], card: { command: "rm x" } }, "/r");
+  for (const h of [ask, permission]) assert.ok(h.indexOf('value="deny"') > 0 && h.indexOf('value="deny"') < h.indexOf('value="allow"')); // Enter in the reason box presses the form's first button
+  assert.ok(CSS.includes(".rq button[value=allow]{order:-1}")); // and Allow is still drawn first
   const page = confirmPage({ text: "Archive?", action: "/archive", fields: { track: "/w/x", tab: "design", repo: "/r" }, label: "Archive", back: "/track?repo=%2Fr&path=%2Fw%2Fx" });
   assert.ok(page.includes("Archive?") && !/forge-refresh|http-equiv="refresh"/.test(page));
 });
@@ -369,7 +372,7 @@ test("Ask: each request's forms carry its id and repository; a permission, a typ
     REQ({ id: "k1", caption: "Cleanup", cleanup: { worktree: "/w/kept", workspace: "w1", guidance: "Back it up." } }), REQ({ id: "m1", questions: [multi, multi] })] }} repo="/r" />`).filter((n) => n.props.class === "rq");
   assert.deepEqual(rqs.map((rq) => walk(rq.kids).filter((n) => n.tag === "form").map(hidden)), [[{ id: "p1", repo: "/r" }], [{ id: "t1", repo: "/r" }, { id: "t1", repo: "/r" }], [{ id: "k1", repo: "/r" }], [{ id: "m1", repo: "/r" }]]);
   const of = (i, tag, c) => walk(rqs[i].kids).filter((n) => n.tag === tag && (c === undefined || n.props.class === c));
-  assert.deepEqual([txt(of(0, "code")[0]), of(0, "button").map((n) => [n.props.name, n.props.value])], ["rm x", [["act", "allow"], ["act", "deny"]]]);
+  assert.deepEqual([txt(of(0, "code")[0]), of(0, "button").map((n) => [n.props.name, n.props.value])], ["rm x", [["act", "deny"], ["act", "allow"]]]);
   const note = of(1, "input").find((n) => n.props.type === "text");
   assert.deepEqual([note.props.name, note.props.placeholder, txt(of(1, "button").at(-1))], ["text", "or type a note", "Send note"]);
   assert.deepEqual(of(2, "code").map(txt), ["/w/kept", "w1"]);
@@ -379,7 +382,7 @@ test("Ask: each request's forms carry its id and repository; a permission, a typ
 
 test("Ask: an approval and every Reply form carry what they answer; a multi-question Reply sends option indexes and requires each answer", () => {
   const approve = all(html`<${Ask} ask=${{ approve: { card: "f1", id: "s1", text: "rm <x>" } }} repo="/r" />`);
-  assert.deepEqual([hidden(approve.find((n) => n.tag === "form")), approve.find((n) => n.tag === "code").kids, approve.filter((n) => n.tag === "button").map((n) => [n.props.name, n.props.value])], [{ card: "f1", expect: "s1", repo: "/r" }, ["rm <x>"], [["act", "allow"], ["act", "deny"]]]);
+  assert.deepEqual([hidden(approve.find((n) => n.tag === "form")), approve.find((n) => n.tag === "code").kids, approve.filter((n) => n.tag === "button").map((n) => [n.props.name, n.props.value])], [{ card: "f1", expect: "s1", repo: "/r" }, ["rm <x>"], [["act", "deny"], ["act", "allow"]]]);
   const reply = (questions) => all(html`<${Ask} ask=${{ reply: { card: "c", expectAsk: "a1", questions } }} repo="/r" />`), want = { card: "c", repo: "/r", expectAsk: "a1" };
   assert.deepEqual(reply([]).filter((n) => n.tag === "form").map(hidden), [want]);
   const multi = reply([{ text: "A?", options: ["x", "y"] }, { text: "B?", options: [] }]);

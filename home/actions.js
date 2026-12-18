@@ -55,9 +55,10 @@ export const engineActions = (A) => ({
           const of = (mm.runs ?? []).find((r) => r.card === q.run_card) ?? null; // the request's run, for its base branch
           const label = [input.picks[0] ?? []].flat().find((v) => confirmOf(q, q.choices[0].indexOf(v), of)); // confirmOf reads question 0's choices and actions, so only its picks can ask
           const j = label == null ? -1 : q.choices[0].indexOf(label), checks = isMerge(q, j) && q.checks ? ` Checks: ${q.checks}.` : "";
-          const text = label == null ? null : confirmOf(q, j, of) + checks;
-          const token = (A.digest ?? ((s) => s))(JSON.stringify([text, label ?? null, q.questions, q.choices, q.release ?? null, ...(q.kind === "cleanup" ? [q.worktree, q.workspace] : [])])); // the pick too: a yes for one choice is never a yes for another
           const moves = !!q.release && input.picks.flat().some((p) => RELEASE_PICKS.includes(p)), ask = moves && !!A.checkCode; // a Release and a roll back both move the deploy branch: each asks for the release code when this surface can check one
+          const name = moves ? "" : `${of?.title ?? q.run_card ?? q.repo ?? q.id}: `; // a confirm can open late, after a tap on another row: it says whose it is. A release text names its branch
+          const text = label == null ? null : name + confirmOf(q, j, of) + checks;
+          const token = (A.digest ?? ((s) => s))(JSON.stringify([text, label ?? null, q.questions, q.choices, q.release ?? null, ...(q.kind === "cleanup" ? [q.worktree, q.workspace] : [])])); // the pick too: a yes for one choice is never a yes for another
           const stop = confirmed !== null && confirmed !== token && text === null ? { refused: "That request changed. Nothing ran. Read it again, then answer." }
             : text !== null && confirmed !== token ? { confirm: { text, token, label, again: confirmed !== null, ...(ask ? { code: true } : {}) } } : null;
           return { token, ask, moves, stop };
@@ -145,9 +146,9 @@ export const engineActions = (A) => ({
       const held = unavailable(of);
       const token = held ? (A.digest ?? ((s) => s))(JSON.stringify([of.card, of.worktree, of.worktreePresence])) : "1";
       if (confirmed !== token) return confirmed !== null ? { refused: "That run changed. Read it again before archiving it." } : {
-        confirm: { token, text: held
+        confirm: { token, text: `${of.title ?? of.card}: ` + (held
           ? "Archive this unavailable run? This ends this run and its local questions permanently. The worktree is retained."
-          : "Archive this run? It leaves Home. Cleanup removes its worktree once no pull request from it is open (unmerged work is kept as a bundle first)." },
+          : "Archive this run? It leaves Home. Cleanup removes its worktree once no pull request from it is open (unmerged work is kept as a bundle first).") },
       };
       const [cmd, args] = musterCmd(archiveArgv(of));
       let done = { text: null, bad: false };

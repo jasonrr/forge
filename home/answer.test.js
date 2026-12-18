@@ -478,7 +478,7 @@ test("a Merge whose checks changed after the confirm page asks again, with the c
   checks = { head: "abc", result: "the check lint did not pass", at: 2 };
   const r = await app(POST("/answer", hidden(ask, "/answer")));
   assert.equal(r.status, 200);
-  assert.ok(r.body.includes("This request changed. Nothing ran yet. Merge now, as it stands? Nothing is deployed. Checks: the check lint did not pass."));
+  assert.ok(r.body.includes("This request changed. Nothing ran yet. c1: Merge now, as it stands? Nothing is deployed. Checks: the check lint did not pass."));
   assert.equal(musters(f).length, 0);
   checks = { ...checks, at: 3 }; // a new reading that says the same is no change
   assert.equal((await app(POST("/answer", hidden(r.body, "/answer")))).status, 303);

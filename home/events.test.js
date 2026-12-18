@@ -51,6 +51,12 @@ test("the first write is a comment line", async () => {
   c.close();
 });
 
+test("a Home stream says changed once it has its first digest: what changed since the page's own read is in no later one", async () => {
+  const s = setup(), c = await open(s.app, HOME());
+  assert.deepEqual(c.out, [": ok\n\n", "event: changed\ndata: {}\n\n"]);
+  c.close();
+});
+
 test("writes nothing when the page did not change", async () => {
   const s = setup(), c = await open(s.app);
   await s.follows[0].onChange();

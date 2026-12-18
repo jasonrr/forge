@@ -62,7 +62,7 @@ input[type=text],input[type=search]{flex:1}textarea{display:block;width:100%;hei
 .toast{--t:var(--done);display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:11px 12px 11px 14px;border:1px solid var(--border);border-left:3px solid var(--t);border-radius:6px;background:var(--surface);box-shadow:0 10px 30px #0006;transition:opacity .25s,translate .25s;transition-delay:calc(sibling-index()*60ms)}
 @starting-style{.toast{opacity:0;translate:0 12px}}
 .toast.t-stop{--t:var(--blocked)}.toast b{font-weight:650}.toast p{margin:0;grid-column:1;font-size:12px;color:var(--muted)}.toast p:empty{display:none}.toast .x{grid-row:1/3;grid-column:2;align-self:start;color:var(--dim);font-size:16px;line-height:1;text-decoration:none}
-.ask,.rq{display:flex;flex-direction:column;gap:6px;min-width:0}.ask{padding:6px 8px 6px 32px}.rq form{flex-wrap:wrap}.rq .note{padding:0;color:var(--muted)}
+.ask,.rq{display:flex;flex-direction:column;gap:6px;min-width:0}.ask{padding:6px 8px 6px 32px}.rq form{flex-wrap:wrap}.rq button[value=allow]{order:-1}.rq .note{padding:0;color:var(--muted)}
 .rq form:has(>.qs){display:block}.qs{display:flex;flex-direction:column;gap:14px}.qb{display:flex;flex-direction:column;gap:6px;min-width:0;margin:0;padding:0;border:0}.qb legend{padding:0;margin-bottom:4px}.qs .opt{align-items:flex-start;padding:4px 6px;border-radius:6px}.qs .opt:hover{background:var(--hover)}.qs .opt input{margin-top:3px}.qs .opt>span{display:flex;flex-direction:column;min-width:0}.qs .opt .hint{flex:none;padding:0}.rq .hints{margin:0;font-size:12px;color:var(--muted)}.rq .hints b{font-weight:500}
 .cap{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted)}.cap b{font-weight:500}code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}.q{overflow-wrap:anywhere}.q>*{margin:0}.q>*+*{margin-top:4px}.q ul,.q ol{padding-left:18px}.q a{color:var(--link)}.q pre,.q table{overflow-x:auto}.q pre{padding:8px;border-radius:6px;background:var(--raised);overflow-wrap:normal}.q table{border-collapse:collapse}.q th,.q td{padding:4px 8px;border:1px solid var(--border);text-align:left}:is(th,td).al-left,:is(.doc,.q) :is(th,td).al-left{text-align:left}:is(th,td).al-center,:is(.doc,.q) :is(th,td).al-center{text-align:center}:is(th,td).al-right,:is(.doc,.q) :is(th,td).al-right{text-align:right}
 .chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--border)}.caps{font-size:10.5px;font-weight:600;color:var(--muted)}
@@ -171,12 +171,13 @@ export function reqOf(q, repo = "", releaseBase = "") {
 }
 
 // One request under its row, as forms. Every answer is POST /answer with the request's id.
+// Deny is the first button of a permission: Enter in the reason box presses the first one. The CSS draws Allow before it.
 export function requestBlock(q, place = {}, releaseBase = "") {
   const r = reqOf(q, place, releaseBase), form = (inner) => `<form method="post" action="/answer">${hid(r.id)}${repoField(place)}${inner}</form>`;
   const title = (c) => (c.hint ? ` title="${esc(c.hint)}"` : "");
   let main;
   if (r.permission) {
-    main = `${r.permission.command ? `<div><code>${esc(r.permission.command)}</code></div>` : ""}${r.permission.why ? `<div>${esc(r.permission.why)}</div>` : ""}${form(`<button class="primary" name="act" value="allow">Allow</button><button class="outline" name="act" value="deny">Deny</button><input type="text" name="message" placeholder="reason, if you deny">`)}`;
+    main = `${r.permission.command ? `<div><code>${esc(r.permission.command)}</code></div>` : ""}${r.permission.why ? `<div>${esc(r.permission.why)}</div>` : ""}${form(`<button class="outline" name="act" value="deny">Deny</button><button class="primary" name="act" value="allow">Allow</button><input type="text" name="message" placeholder="reason, if you deny">`)}`;
   } else if (r.questions.length === 1 && !r.questions[0].multi) {
     const { html, choices } = r.questions[0];
     main = `<div class="q">${html}</div>${form(choices.map((c) => c.href
@@ -233,7 +234,7 @@ export const askFor = (lane, row, repo = "", releaseBase = "") => (row.requests?
   : row.reply ? { reply: { card: row.reply, expectAsk: row.ask?.id ?? "", questions: row.ask?.questions ?? [] } } : null);
 // Native Home opens this block with the row's Answer button. A page with no script shows it open.
 export const askUnder = (lane, row, place, releaseBase = "") => { const { requests, approve, reply } = askFor(lane, row, place, releaseBase) ?? {}; return requests ? `<div class="ask">${row.requests.map((q) => requestBlock(q, place, releaseBase)).join("")}</div>`
-  : approve ? `<div class="ask"><div class="rq"><div class="cap"><b>${esc(CAPTION.permission)}</b></div><div><code>${esc(approve.text)}</code></div><form method="post" action="/approve"><input type="hidden" name="card" value="${esc(approve.card)}"><input type="hidden" name="expect" value="${esc(approve.id)}">${repoField(place)}<button class="primary" name="act" value="allow">Allow</button><button class="outline" name="act" value="deny">Deny</button><input type="text" name="message" placeholder="reason, if you deny"></form></div></div>`
+  : approve ? `<div class="ask"><div class="rq"><div class="cap"><b>${esc(CAPTION.permission)}</b></div><div><code>${esc(approve.text)}</code></div><form method="post" action="/approve"><input type="hidden" name="card" value="${esc(approve.card)}"><input type="hidden" name="expect" value="${esc(approve.id)}">${repoField(place)}<button class="outline" name="act" value="deny">Deny</button><button class="primary" name="act" value="allow">Allow</button><input type="text" name="message" placeholder="reason, if you deny"></form></div></div>`
   : reply?.questions.length ? replyQuestions(reply, place)
   : reply ? `<details class="reply"><summary class="btn">Reply</summary>${replyForm(reply, place, replyText)}</details>` : ""; };
 

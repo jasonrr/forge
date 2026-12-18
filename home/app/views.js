@@ -30,7 +30,8 @@ export const Acts = ({ row, picks = [], repo = "", you = false }) => {
   })}${row.url ? html`<a class="btn icon" href=${row.url} target="_blank" rel="noreferrer" title=${row.urlLabel} aria-label=${row.urlLabel}><${Icon} name="external" /></a>` : null}</span>`;
 };
 
-const AllowDeny = () => html`<button class="primary" name="act" value="allow">Allow</button><button class="outline" name="act" value="deny">Deny</button><input type="text" name="message" placeholder="reason, if you deny" />`;
+// Deny is first: Enter in the reason box presses the form's first button. The CSS (.rq) draws Allow before it.
+const AllowDeny = () => html`<button class="outline" name="act" value="deny">Deny</button><button class="primary" name="act" value="allow">Allow</button><input type="text" name="message" placeholder="reason, if you deny" />`;
 
 // The keys inside hold a picked radio or a typed line to its own question and choice: a new question never inherits them.
 const Request = ({ q, repo }) => {

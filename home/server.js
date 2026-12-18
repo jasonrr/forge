@@ -442,6 +442,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
             } catch { /* that folder is left out */ }
           }
           try { s.last = A.digest(await draw(s)); } catch { s.last = null; }
+          if (at === "home" && pageStreams.has(s)) write("event: changed\ndata: {}\n\n"); // the app read Home before this digest: what changed in between is in no later one, so it reads again
           follower?.sync();
         })();
       } };
@@ -690,8 +691,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (r.refused) return gone(r.refused);
       if (r.done.bad) { said = { text: r.done.text, bad: true }; return home; }
       tapped(tapKey(at.row), label, r.done.opened);
-      said = startedText(r.done.folder);
-      await fresh(here); // it says its own failure (refresh catches it): nothing to catch here
+      await fresh(here);
+      said = startedText(r.done.folder); // after the read: a read that failed says so in `said`, and the agent did start
       return home;
     }, gone);
     // A refused start. The app keeps its form. A form with no script's help (an old page that was left open) goes back to Start with its values in the address, and the app draws them.

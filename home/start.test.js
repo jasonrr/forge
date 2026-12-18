@@ -60,6 +60,14 @@ test("POST /next starts the track's agent once", async () => {
   assert.equal(f.opened.length, 1);
 });
 
+test("POST /next says the agent started, also when the read of Home after it fails", async () => {
+  const { app } = setup({ folders: async () => { throw new Error("boom"); } });
+  const r = await app({ ...POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" }), headers: { accept: "application/json" } });
+  const { ok, toast } = JSON.parse(r.body);
+  assert.equal(ok, true);
+  assert.match(toast.title + toast.text, /Agent started in \/w\/feat-x/);
+});
+
 test("POST /next with an unknown key starts nothing", async () => {
   const { f, app } = setup();
   await app(POST("/next", { key: "t::/nope", repo: "/r/forge" }));

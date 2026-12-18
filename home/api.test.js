@@ -173,10 +173,10 @@ test("a POST that asks first gives its confirm as data, and its fields sent back
   files.runs.push({ card: "s1", backend: "files", kind: "sandboxed", runState: "working", actor: "agent", state: "working", title: "S", repo: "o/forge", clone: "/r/forge", branch: "feat/s", base: "main", canStop: true });
   for (const [path, body, text, label, argv] of [
     ["/answer", "id=rq1&pick=Send+back", null, null, "decisions"],
-    ["/answer", "id=rq1&pick=Merge", /Merge now, as it stands/, "Merge", "decisions"],
-    ["/archive", "card=c2", /Archive this run/, "Archive", "archive"],
+    ["/answer", "id=rq1&pick=Merge", /^Backlog shows every label: Merge now, as it stands/, "Merge", "decisions"],
+    ["/archive", "card=c2", /^Stuck run: Archive this run/, "Archive", "archive"],
     ["/stop", "card=s1&label=Stop", /./, "Stop", "stop"],
-    ["/activated", "card=t_m:activation", /Mark this change as done/, "Done", "activated"],
+    ["/activated", "card=t_m:activation", /^.+: Mark this change as done/, "Done", "activated"],
   ]) {
     f.calls.length = 0;
     let r = await send(app, path, body + "&repo=/r/forge");

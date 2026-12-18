@@ -14,8 +14,10 @@ const here = () => routeOf(location.pathname + location.search);
 // Which Start form an address is: the same one keeps every field (a search changes only its issue list), another one is drawn new.
 const formOf = ({ params: { repo, draft, issue } }) => JSON.stringify([repo, draft, issue]);
 // home: the last data drawn. homeTitle: Home's own title. pending: newer data, held while a person types. backlog, start: that dialog's data (null: loading); dlgFailed: its last fetch failed.
+// unsent: { form, params }: a Start the server refused after the person had left it; the same form opens with it once.
 // said: the line beside the Start button. The listeners read state; draw is App's setter.
-let state = { route: here(), home: null, homeTitle: "Home", pending: null, backlog: null, start: null, dlgFailed: false, said: null, confirm: null, toasts: storedToasts() }, draw = () => {};
+let state = { route: here(), home: null, homeTitle: "Home", pending: null, backlog: null, start: null, dlgFailed: false, said: null, unsent: null, confirm: null, toasts: storedToasts() }, draw = () => {};
+const unsentOf = (route) => (state.unsent?.form === formOf(route) ? state.unsent.params : {});
 // The tab's title is the title of the page on screen.
 const titleOf = ({ route, homeTitle, backlog, start }) => {
   const name = { backlog: backlog?.here.name, start: start?.repo?.name }[route.page];
@@ -105,7 +107,8 @@ const startForm = () => root.querySelector("form.start"), picksNow = (form) => O
 // after: what the line beside the button says already (a refusal); it stays, and a choice that is gone is added to it.
 const loadStart = async (after = "") => {
   const n = ++askedD, form = startForm(), drawn = form && state.start;
-  const params = new URLSearchParams(Object.entries({ ...state.route.params, ...(drawn ? { repo: drawn.repo.root, ...picksNow(form) } : {}) }));
+  const { title: _, brief: __, ...picks } = unsentOf(state.route); // the text stays here: a long brief does not fit in an address
+  const params = new URLSearchParams(Object.entries({ ...state.route.params, ...picks, ...(drawn ? { repo: drawn.repo.root, ...picksNow(form) } : {}) }));
   let r, data;
   try {
     r = await fetch("/api/start?" + params, { headers: JSON_HEAD });
@@ -154,6 +157,8 @@ const closeDialog = () => {
   history.pushState(null, "", hrefOf(to));
   show(to);
 };
+// Escape and the shade are easy to hit by accident: they never throw away a typed title or brief. ✕ and Cancel do.
+const dismiss = () => { if (state.confirm || ![...(startForm()?.querySelectorAll("[name=title], [name=brief]") ?? [])].some((f) => f.value)) closeDialog(); };
 const show = (route) => {
   const prev = state.route, moved = route.params.repo !== prev.params.repo, { page } = route;
   if (page === "backlog") {
@@ -162,7 +167,7 @@ const show = (route) => {
   }
   const dialogStays = page === prev.page && (page !== "start" || formOf(route) === formOf(prev));
   if (dialogStays && (route.params.q ?? "") !== (prev.params.q ?? "")) { const box = root.querySelector(".dlg [name=q]"); if (box) box.value = route.params.q ?? ""; } // another search: the box says it; typing after this stays
-  if (!dialogStays) { askedD++; update({ route, backlog: page === "backlog" ? state.backlog : null, start: null, dlgFailed: false, said: null }); } // the other dialog, or the other form, is closed: no answer for it is drawn
+  if (!dialogStays) { askedD++; update({ route, backlog: page === "backlog" ? state.backlog : null, start: null, dlgFailed: false, said: null, ...(prev.page === "start" && state.unsent?.form === formOf(prev) ? { unsent: null } : {}) }); } // the other dialog, or the other form, is closed: no answer for it is drawn
   if (moved) update({ route, confirm: null, pending: null }); else { update({ route }); closeConfirm(); }
   if (moved || failed) load(); // failed: the same repository again is a retry
   loadDialog();
@@ -193,7 +198,7 @@ const onSubmit = async (e) => {
     history.replaceState(null, "", hrefOf(route));
     return show(route);
   }
-  const form = e.target, start = form === startForm(), focused = document.activeElement, by = e.submitter, body = new URLSearchParams(new FormData(form)), action = form.getAttribute("action"); // getAttribute: a field named "action" would hide form.action
+  const form = e.target, start = form === startForm(), startOf = start && formOf(state.route), focused = document.activeElement, by = e.submitter, body = new URLSearchParams(new FormData(form)), action = form.getAttribute("action"); // getAttribute: a field named "action" would hide form.action
   e.preventDefault();
   if (by?.name) body.append(by.name, by.value);
   const at = { page: state.route.page, repo: repoNow() }, from = at.repo, confirm = form.closest(".dlg") ? state.confirm : null, request = confirm ? confirm.request : form.closest(".rq");
@@ -218,6 +223,7 @@ const onSubmit = async (e) => {
     if (request) for (const f of fieldsOf(request)) if (!kept.includes(f)) left.set(f, f.value);
   }
   const away = (start && !form.isConnected) || leftPlace(at, { page: state.route.page, repo: repoNow() }), next = afterPost(result, state.route, away);
+  if (start && away && !result.ok) update({ unsent: { form: startOf, params: Object.fromEntries(body) } });
   if (next.confirm) update({ confirm: { ...next.confirm, request } });
   else if (confirm && state.confirm === confirm) update({ confirm: null });
   if (start && !away && !result.ok) { // the form stays as it is and says why; its choices are read again, because the refusal can be about one that changed
@@ -244,7 +250,7 @@ const onClick = (e) => {
   const a = e.target.closest("a");
   if (!a || a.target || a.origin !== location.origin) return;
   if (a.matches(".toast .x")) { e.preventDefault(); return closeToast(state.toasts.find((t) => t.key === a.closest(".toast").dataset.key)); }
-  if (a.hasAttribute("data-close")) { e.preventDefault(); return closeDialog(); }
+  if (a.hasAttribute("data-close")) { e.preventDefault(); return a.matches(".shade") ? dismiss() : closeDialog(); }
   const route = routeOf(a.pathname + a.search);
   if (!route) return;
   e.preventDefault();
@@ -266,7 +272,7 @@ const mark = (key, moved = false) => { // moved: the person moved the selection;
 };
 const onKey = (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (state.confirm || state.route.page !== "home") { if (e.key === "Escape") { e.preventDefault(); closeDialog(); } return; }
+  if (state.confirm || state.route.page !== "home") { if (e.key === "Escape") { e.preventDefault(); dismiss(); } return; }
   if (isBusy("details.reply[open], details.menu[open]")) return;
   if (e.key !== "Escape" && e.target.closest?.("a, button, summary, select, [contenteditable]")) return; // a control that has the focus keeps its own Enter and its own keys
   const cur = root.querySelector(".cur"), toast = state.toasts.at(-1);
@@ -280,7 +286,13 @@ const onKey = (e) => {
   if (r.act === "toast") closeToast(toast);
 };
 
-let live = null; // the open stream, or null
+let live = null; // the stream, or null before Home has loaded once
+// The server says "changed" on each stream once it has its first digest, also after a break: what changed before it is read then.
+const follow = (repo) => {
+  live?.close();
+  live = new EventSource("/events?" + (repo ? "repo=" + encodeURIComponent(repo) + "&" : "") + "at=home");
+  live.addEventListener("changed", () => load(true));
+};
 
 function App() {
   const [{ route, home, pending, backlog, start, dlgFailed, said, confirm, toasts }, set] = useState(state);
@@ -294,19 +306,15 @@ function App() {
     addEventListener("popstate", () => { const to = here(); if (to) show(to); else location.reload(); });
     root.addEventListener("input", (e) => { if (e.target.matches(".bsearch [name=q]")) filterBacklog(); });
     root.addEventListener("change", syncStart);
-    setInterval(() => { if (failed || live?.readyState !== EventSource.OPEN) load(true); }, 60000);
+    setInterval(() => {
+      if (failed || live?.readyState !== EventSource.OPEN) load(true);
+      if (live?.readyState === EventSource.CLOSED) follow(state.home.here?.root ?? ""); // one bad answer closes it for good
+    }, 60000);
     for (const t of state.toasts) if (!t.sticky) setTimeout(() => closeToast(t), 6000);
     load();
     loadDialog();
   }, []);
-  useEffect(() => {
-    if (repo === null) return;
-    const es = live = new EventSource("/events?" + (repo ? "repo=" + encodeURIComponent(repo) + "&" : "") + "at=home");
-    let opened = false;
-    es.addEventListener("open", () => { if (opened) load(true); opened = true; }); // again after a break: what changed meanwhile was not said
-    es.addEventListener("changed", () => load(true));
-    return () => es.close();
-  }, [repo]);
+  useEffect(() => { if (repo !== null) follow(repo); }, [repo]);
   useEffect(() => { if (home) mark(read(CUR)); }); // each draw can bring, drop or repaint the row
   useEffect(() => { if (route.page === "backlog") filterBacklog(); if (route.page === "start") syncStart(); });
   const dialog = !!confirm || route.page !== "home", filled = !!(backlog || start);
@@ -318,7 +326,7 @@ function App() {
   // #home stays the same element when Home's first data replaces Loading: else Preact moves the dialog after it, and a field that is moved loses the focus.
   return html`<div id="home">${home ? html`<${Home} home=${home} />` : html`<header class="bar"><h1>Forge</h1></header><main data-home><p class="note">Loading…</p></main>`}</div>
     <${Toasts} list=${toasts} />${pending && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ home: state.pending, pending: null })}>New data</button>` : null}
-    ${route.page === "backlog" ? html`<${Backlog} data=${backlog} failed=${dlgFailed} retry=${hrefOf(route)} />` : null}${route.page === "start" ? html`<${Start} data=${start} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${formOf(route)} params=${route.params} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}`;
+    ${route.page === "backlog" ? html`<${Backlog} data=${backlog} failed=${dlgFailed} retry=${hrefOf(route)} />` : null}${route.page === "start" ? html`<${Start} data=${start} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${formOf(route)} params=${{ ...route.params, ...unsentOf(route) }} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}`;
 }
 
 if (state.route) { update({}); render(html`<${App} />`, root); } // update: the title

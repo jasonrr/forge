@@ -490,20 +490,20 @@ test("answer: a request that is gone and a pick that is not a choice run nothing
 });
 
 test("answer: Merge, Release now, Roll back and Back up and remove ask first, with the words Home shows", async () => {
-  const ask = async (q, pick) => { const e = engineOf([q], [c1]); return { ...(await e.L.answer(q.id, { picks: [pick] }, { ...e.o, release: ["Release now", "Roll back"].includes(pick) })), sent: e.sent() }; };
+  const ask = async (q, pick) => { const e = engineOf([q], [{ ...c1, title: "ALPHA" }]); return { ...(await e.L.answer(q.id, { picks: [pick] }, { ...e.o, release: ["Release now", "Roll back"].includes(pick) })), sent: e.sent() }; };
   const asks = async (q, pick, text) => { const r = await ask(q, pick); assert.equal(r.confirm.text, text); assert.equal(r.confirm.label, pick); assert.equal(r.confirm.again, false); assert.deepEqual(r.sent, []); };
   const runs = async (q, pick) => { const r = await ask(q, pick); assert.ok(r.done, pick); assert.equal(r.sent.length, 1); };
-  await asks(build(), "Merge PR #7", "Merge now, as it stands? Nothing is deployed.");
+  await asks(build(), "Merge PR #7", "ALPHA: Merge now, as it stands? Nothing is deployed.");
   await runs(build(), "Send back");
   await runs(build({ actions: ["send-back", "merge", "nothing"] }), "Merge PR #7"); // the action decides, not the label
-  await asks(build({ release: { ask: "merge", branch: "main" } }), "Merge PR #7", "Merge now, as it stands? main deploys: the deploy starts.");
-  await asks(build({ release: { ask: "merge", branch: "production" } }), "Merge PR #7", "Merge now, as it stands? Nothing is deployed until it is released to production.");
-  await asks(build({ checks: "passed" }), "Merge PR #7", "Merge now, as it stands? Nothing is deployed. Checks: passed.");
+  await asks(build({ release: { ask: "merge", branch: "main" } }), "Merge PR #7", "ALPHA: Merge now, as it stands? main deploys: the deploy starts.");
+  await asks(build({ release: { ask: "merge", branch: "production" } }), "Merge PR #7", "ALPHA: Merge now, as it stands? Nothing is deployed until it is released to production.");
+  await asks(build({ checks: "passed" }), "Merge PR #7", "ALPHA: Merge now, as it stands? Nothing is deployed. Checks: passed.");
   const rel = { id: "r1", kind: "question", actions: null, questions: [{ text: "Release?" }], choices: [["Release now", "Don't release"]], release: { ask: "release", branch: "production", changes: [{}, {}, {}] }, checks: "passed" };
   await asks(rel, "Release now", "Release now? This moves production and starts the deploy. It releases 3 changes."); // checks are named for a Merge only
   await runs(rel, "Don't release");
   await asks({ id: "r2", kind: "question", actions: null, questions: [{ text: "Not live." }], choices: [["Roll back", "Fix it", "Leave it"]], release: { ask: "not-live", branch: "production" } }, "Roll back", "Roll back now? What that release carried is reverted, and production moves again.");
-  await asks({ id: "k1", kind: "cleanup", run_card: "c1", questions: [{ text: "2 files" }], choices: [["Back up and remove", "Keep it"]] }, "Back up and remove", "Back up and remove? The run is archived, and its workspace is removed after a backup.");
+  await asks({ id: "k1", kind: "cleanup", run_card: "c1", questions: [{ text: "2 files" }], choices: [["Back up and remove", "Keep it"]] }, "Back up and remove", "ALPHA: Back up and remove? The run is archived, and its workspace is removed after a backup.");
   await runs({ id: "q9", kind: "question", actions: null, questions: [{ text: "?" }], choices: [["Retry", "Skip"]], release: null }, "Retry");
 });
 
@@ -551,11 +551,11 @@ test("answer: a yes counts only for the request as it was shown", async () => {
   const pick = { picks: ["Merge PR #7"] }, set = (e, q) => { e.f.store.get("forge.muster.").files.requests = [q]; };
   let e = engineOf([build({ checks: "passed" })], [c1]);
   const first = await e.L.answer("b1", pick, e.o); assert.equal(e.reads(), 0); // no read before the first ask
-  assert.equal(first.confirm.token, JSON.stringify(["Merge now, as it stands? Nothing is deployed. Checks: passed.", "Merge PR #7", [{ text: "Merge?" }], [["Merge PR #7", "Send back", "Leave PR open"]], null]));
+  assert.equal(first.confirm.token, JSON.stringify(["c1: Merge now, as it stands? Nothing is deployed. Checks: passed.", "Merge PR #7", [{ text: "Merge?" }], [["Merge PR #7", "Send back", "Leave PR open"]], null]));
   set(e, build({ checks: "the check lint did not pass" }));
   const second = await e.L.answer("b1", pick, { ...e.o, confirmed: first.confirm.token });
   assert.equal(e.reads(), 1); // a yes reads the engine first
-  assert.deepEqual({ text: second.confirm.text, again: second.confirm.again, label: second.confirm.label }, { text: "Merge now, as it stands? Nothing is deployed. Checks: the check lint did not pass.", again: true, label: "Merge PR #7" });
+  assert.deepEqual({ text: second.confirm.text, again: second.confirm.again, label: second.confirm.label }, { text: "c1: Merge now, as it stands? Nothing is deployed. Checks: the check lint did not pass.", again: true, label: "Merge PR #7" });
   assert.deepEqual(e.sent(), []);
   assert.deepEqual(await e.L.answer("b1", pick, { ...e.o, confirmed: second.confirm.token }), { done: { text: "Answered: Merge PR #7", bad: false } });
   assert.deepEqual(e.sent(), [["decisions", "answer", "b1", "--choice=Merge PR #7"]]);
