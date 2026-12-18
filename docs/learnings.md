@@ -1531,3 +1531,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - muster: a test that removes a request's file with no lock, while `bridge.poll` runs → poll's `decisions.update` (read, then write, under the lock) read it just before and writes it back, and the loop never ends (two CI runs on main cut off at 12 min) → a test removes a record under `decisions.locked`, as `decisions.save` does.
 - muster: a test that counts open descriptors before and after a call → an earlier test's unreachable open files close when the collector happens to run inside the call, and the count drops (`assert 14 == 16`) → `gc.collect()` before the first count.
+
+## forge-restart (PR #787, 2026-12-18)
+
+- muster: a test that writes a live relay's registry file with `core.save_json` races the relay's own save (both use `<id>.json.tmp`, so one `os.replace` fails with FileNotFoundError) → to test what a reader does with a changed record, patch `relay.registry` in the test and leave the file alone
+- muster: a Claude session that never had a message has no file, so `session/load` answers "Resource not found" → anything that ends and reloads a relay must start a new session for one with no message yet (the registry's `blank`); `turns` cannot say it, because it starts at 0 again after each restart. The fake agent loads any session, so only a probe with the real adapter found it
+- muster: a relay's socket answers before its session is loaded → a command that reports a restart must wait for the load (`launch(settle=True)`), or it reports a dead agent as restarted
+- muster: `muster serve` keeps the environment of the shell that started it and gives it to every agent → a new command that starts the server from an agent's shell must not pass on that session's own variables (`SESSION_VARS`)
+- muster: a relay agent that reads `idle` can still have background work → a plan that ends idle agents must say what it does with that work (#788)

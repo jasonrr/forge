@@ -132,6 +132,8 @@ def setup(parser):
         p = relay.add_parser(name, help=text)
         p.add_argument("id")
         p.add_argument("--track", help="refuse if the relay no longer owns this checkout")
+        if name == "restart":
+            p.add_argument("--idle", action="store_true", help="restart a running relay too, when it is idle; refused with: not idle")
         if name == "send":
             p.add_argument("--text", required=True, help="write --text=<words> when they start with -")
         if name == "answer":
@@ -147,7 +149,8 @@ def setup(parser):
     p = chat.add_parser("watch", help="print the chat of a Full access run's terminal agent as JSON lines, then follow it")
     p.add_argument("card")
     p.add_argument("--session", help="print it only when the run's chat is of the session with this id")
-    sub.add_parser("serve", help="the process that starts relays and carries requests to them")
+    sub.add_parser("serve", help="the process that starts relays and carries requests to them").add_argument(
+        "--restart", action="store_true", help="end the running server and start a new one; relays keep running")
     p = sub.add_parser("open", help="open an analysis workspace muster owns")
     p.add_argument("--cwd", required=True)
     p.add_argument("--label", required=True)

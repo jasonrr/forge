@@ -196,6 +196,107 @@ def test_start_passes_the_model_and_restart_keeps_it(world, repo):
     assert argv[argv.index("--load") + 1] == "old" and argv[argv.index("--model") + 1] == "opus"
 
 
+def test_restart_idle_restarts_a_running_idle_relay_and_keeps_its_record(world, repo):
+    id = started(repo)
+    wait_state(id, "idle")
+    assert relay.call({"op": "restart", "id": id, "idle": True}, timeout=30) == {"ok": True, "id": id}
+    wait_state(id, "idle")
+    assert len(world.argvs) == 2
+    argv = world.argvs[-1]
+    assert argv[argv.index("--id") + 1] == id and "--load" not in argv  # no message yet: its session holds no chat, so a new one starts
+    assert relay.registry(id) is not None
+
+
+def test_restart_idle_of_a_relay_with_a_turn_loads_its_session_each_time(world, repo):
+    id = started(repo)
+    assert relay.call({"op": "send", "id": id, "text": "hi"})["ok"]
+    end = time.time() + 5
+    while relay.registry(id)["turns"] != 1 and time.time() < end:
+        time.sleep(0.02)
+    wait_state(id, "idle")
+    session = relay.registry(id)["session"]
+    for count in (2, 3):  # the second restart has turns 0 and still loads
+        assert relay.call({"op": "restart", "id": id, "idle": True}, timeout=30) == {"ok": True, "id": id}
+        wait_state(id, "idle")
+        argv = world.argvs[-1]
+        assert len(world.argvs) == count and argv[argv.index("--load") + 1] == session
+
+
+def test_restart_idle_refuses_a_record_with_no_blank_key_and_no_turns(world, repo, monkeypatch):
+    id = started(repo)
+    entry, real = relay.registry(id), relay.registry
+    entry.pop("blank", None)
+    monkeypatch.setattr(relay, "registry", lambda i: {**entry, "turns": 0} if i == id else real(i))
+    answer = relay.call({"op": "restart", "id": id, "idle": True})
+    assert answer["ok"] is False and "send it a message first" in answer["why"]
+    assert len(world.argvs) == 1
+    assert relay.call({"op": "send", "id": id, "text": "more"})["ok"]  # still running
+
+
+def test_restart_idle_says_why_when_the_agent_cannot_load_the_session(world, repo, monkeypatch):
+    id = started(repo)
+    assert relay.call({"op": "send", "id": id, "text": "hi"})["ok"]
+    wait_state(id, "idle")
+    entry, real = relay.registry(id), relay.registry
+    monkeypatch.setattr(relay, "registry", lambda i: {**entry, "blank": False, "session": "bad"} if i == id else real(i))
+    launch = serve.launch
+
+    def launch_after_the_end(*args, **kw):  # the new relay's own file must be read again
+        monkeypatch.setattr(relay, "registry", real)
+        return launch(*args, **kw)
+
+    monkeypatch.setattr(serve, "launch", launch_after_the_end)
+    answer = relay.call({"op": "restart", "id": id, "idle": True}, timeout=60)
+    assert answer["ok"] is False and "no such session" in answer["why"], answer
+
+
+def test_restart_server_waits_while_an_idle_restart_holds_the_lock(world, repo, monkeypatch):
+    id = started(repo)
+    seen, release = threading.Event(), threading.Event()
+    real = serve.end_idle
+
+    def slow(entry, expected_track=None):
+        seen.set()
+        release.wait(5)
+        return real(entry, expected_track)
+
+    monkeypatch.setattr(serve, "end_idle", slow)
+    monkeypatch.setattr(relay, "stop_server", world.stop_server)
+    answers = []
+    mover = threading.Thread(target=lambda: answers.append(relay.call({"op": "restart", "id": id, "idle": True}, timeout=30)))
+    mover.start()
+    assert seen.wait(5)
+    done = []
+    restarter = threading.Thread(target=lambda: done.append(relay.restart_server()))
+    restarter.start()
+    restarter.join(0.5)
+    assert restarter.is_alive()  # the server is not stopped between the end and the start again
+    release.set()
+    mover.join(15)
+    restarter.join(15)
+    assert answers == [{"ok": True, "id": id}] and done == [0]
+
+
+def test_restart_idle_refuses_a_relay_in_a_turn_and_leaves_it_running(world, repo):
+    id = started(repo)
+    assert relay.call({"op": "send", "id": id, "text": "ASK"})["ok"]
+    wait_state(id, "blocked")
+    assert relay.call({"op": "restart", "id": id, "idle": True}) == {"ok": False, "why": "not idle"}
+    assert len(world.argvs) == 1
+    assert relay.registry(id)["state"] == "blocked"
+    assert relay.call({"op": "send", "id": id, "text": "more"})["ok"]  # it did not set ending
+
+
+def test_restart_idle_refuses_from_the_record_before_it_asks_the_relay(world, repo, monkeypatch):
+    id = started(repo)
+    entry, real = relay.registry(id), relay.registry
+    for change in ({"state": "working"}, {"state": "idle", "queued": 1}):
+        monkeypatch.setattr(relay, "registry", lambda i, change=change: {**entry, **change} if i == id else real(i))  # the record, not the live relay
+        assert relay.call({"op": "restart", "id": id, "idle": True}) == {"ok": False, "why": "not idle"}
+        assert len(world.argvs) == 1
+        assert relay.call({"op": "send", "id": id, "text": "more"})["ok"]
+
+
 def test_two_restarts_at_once_leave_one_relay(world, repo):
     dead_entry("r2", repo)
     relay.call({"op": "ping"})
@@ -320,6 +421,28 @@ def test_a_restarted_server_answers_for_a_relay_started_before(world, repo):
     id = started(repo)
     world.stop_server()
     assert relay.call({"op": "send", "id": id, "text": "hi"})["ok"]
+    assert len(world.server) == 1
+
+
+def test_serve_restart_stops_the_server_and_starts_a_new_one(world, monkeypatch):
+    relay.call({"op": "ping"})
+    old = world.server[0]
+    monkeypatch.setattr(relay, "stop_server", world.stop_server)
+    assert relay.restart_server() == 0
+    assert len(world.server) == 1 and world.server[0] is not old
+    assert relay.call({"op": "ping"}) == {"ok": True}
+
+
+def test_serve_restart_with_no_server_starts_one(world):
+    assert relay.restart_server() == 0
+    assert relay.call({"op": "ping"}) == {"ok": True}
+
+
+def test_serve_restart_says_why_when_the_old_server_stays(world, monkeypatch, capsys):
+    relay.call({"op": "ping"})
+    monkeypatch.setattr(relay, "stop_server", lambda: (_ for _ in ()).throw(core.CommandError("process 1 did not stop")))
+    assert relay.restart_server() == 1
+    assert "did not stop" in capsys.readouterr().out
     assert len(world.server) == 1
 
 

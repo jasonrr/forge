@@ -328,7 +328,7 @@ export const homeTitle = (view) => {
   const n = countKnown(view) ? view.lanes.find((l) => l.key === "needs")?.rows.length ?? 0 : 0, name = view.here ? view.here.root.split("/").pop() : "";
   return `${n ? `(${n}) ` : ""}Home${name ? ` · ${name}` : ""}`;
 };
-const codeWarning = (changed) => `<div data-code-warning${changed ? "" : " hidden"}>${note("Home is running different code than its checkout. Restart Home on the server machine: for launchd run launchctl kickstart -k gui/$(id -u)/com.forge.home; for a manually started server, stop and rerun its original command.")}</div>`;
+const codeWarning = (changed) => `<div data-code-warning${changed ? "" : " hidden"}>${note("Home is running different code than its checkout. Restart Home on the server machine: run forge restart home (for launchd; the same as launchctl kickstart -k gui/$(id -u)/com.forge.home); for a manually started server, stop and rerun its original command.")}</div>`;
 
 export function homePage(view) {
   const { here, repos = [], said } = view, warns = [...view.errs, ...view.musterErrs];

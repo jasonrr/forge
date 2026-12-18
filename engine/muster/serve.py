@@ -203,7 +203,33 @@ def ours(pgid, at):
     return began <= at + 1
 
 
-def restart(entry, expected_track=None):
+def end_idle(entry, expected_track=None):
+    """End a running relay that is idle and keep its registry file, for restart. None, or why it still runs. The
+    recorded state is read first: a relay with code from before the idle check ends whatever it is doing."""
+    id = entry["id"]
+    if entry.get("state") != "idle" or entry.get("queued"):  # the only guard for a relay with older code
+        return relay.NOT_IDLE
+    if "blank" not in entry and not entry.get("turns"):  # a relay with older code: it may have no chat to load
+        return "it may have no chat to load: send it a message first, or end it and start a new one"
+    request = {"op": "end", "idle": True}
+    if expected_track is not None:
+        request["expected_track"] = expected_track
+    try:
+        answer = relay.ask(sock(id), request)
+    except core.CommandError as error:
+        return str(error)
+    if not answer.get("ok"):
+        return answer.get("why") or "the relay refused to end"
+    stop = clock() + END_WAIT + 5  # the relay kills a deaf agent only after 5 s, then ends
+    while track.alive(entry.get("pid"), entry.get("started")) and sock(id).exists():  # as end() waits: the file is written before the socket goes
+        if clock() >= stop:
+            return "the relay did not end"
+        reap()  # a relay that is our child stays a zombie, and so alive, until it is polled
+        sleep(0.05)
+    return None
+
+
+def restart(entry, expected_track=None, idle=False):
     lock = os.open(core.lock_path("relay-restart-" + entry["id"]), os.O_CREAT | os.O_RDWR, 0o600)
     try:
         try:
@@ -211,7 +237,8 @@ def restart(entry, expected_track=None):
         except OSError:
             return no("a restart of this relay is already running")
         entry = relay.registry(entry["id"]) or entry
-        if track.alive(entry.get("pid"), entry.get("started")):
+        running = track.alive(entry.get("pid"), entry.get("started"))
+        if running and not idle:
             return no("still running: end it first")
         why = check_folder(entry.get("kind"), entry.get("cwd"))
         if why:
@@ -224,17 +251,29 @@ def restart(entry, expected_track=None):
         folder, refused = folder_lock(top)
         if refused:
             return refused
+        hold = None
         try:
             why = folder_busy(top, entry["id"])
             if why:
                 return no(why)
+            if running:  # last: every refusal above leaves the relay running
+                core.lock_path("serve-restart").parent.mkdir(parents=True, exist_ok=True)
+                hold = os.open(core.lock_path("serve-restart"), os.O_CREAT | os.O_RDWR, 0o600)
+                fcntl.flock(hold, fcntl.LOCK_SH)  # restart_server waits: no server stop between the end and the start again
+                why = end_idle(entry, expected_track)
+                if why:
+                    return no(why)
+                entry = relay.registry(entry["id"]) or entry  # the session the relay saved as it ended
             if ours(entry.get("agent_pgid"), entry.get("at")):
                 try:
                     os.killpg(entry["agent_pgid"], signal.SIGTERM)
                 except (ProcessLookupError, PermissionError):
                     pass
-            return launch(entry["id"], entry["kind"], entry["cwd"], entry.get("session"), model=entry.get("model"), bound_track=top)
+            session = None if entry.get("blank") else entry.get("session")  # no message yet: the session holds no chat to load
+            return launch(entry["id"], entry["kind"], entry["cwd"], session, model=entry.get("model"), settle=running, bound_track=top)
         finally:
+            if hold is not None:
+                os.close(hold)
             os.close(folder)
     finally:
         os.close(lock)
@@ -309,7 +348,7 @@ class Handler(socketserver.StreamRequestHandler):
         if op == "watch":
             return pipe(self.connection, id, request)
         if op == "restart":
-            return self.reply(restart(entry, request.get("expected_track")))
+            return self.reply(restart(entry, request.get("expected_track"), bool(request.get("idle"))))
         if op == "end":
             return self.reply(end(entry, request.get("expected_track")))
         try:
@@ -333,6 +372,8 @@ def serve(args=None):
     """Serve until stopped; 0 at once when another server holds the lock. Sets no signal handler: SIG_IGN for SIGCHLD
     would be inherited by every agent and break their exit codes."""
     global current
+    if getattr(args, "restart", False):
+        return relay.restart_server()
     core.lock_path("serve").parent.mkdir(parents=True, exist_ok=True)
     lock = os.open(core.lock_path("serve"), os.O_CREAT | os.O_RDWR, 0o600)
     try:
