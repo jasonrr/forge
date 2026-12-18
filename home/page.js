@@ -24,7 +24,15 @@ export const matchQ = (issue, q) => {
 };
 
 // The kit's rhythm (ui.js): 13px body, 12px secondary, 11px captions, radius 6, 28px controls, color only for state. A touch screen gets bigger controls.
-const CSS = `:root{${cssVars()};color-scheme:light dark;--bg:#fff;--fg:#18181b;--muted:#71717a;--dim:#a1a1aa;--border:#e4e4e7;--input:#d4d4d8;--raised:#f4f4f5;--hover:#f4f4f5;--sel:#e4e4e7;--primary:#18181b;--primary-fg:#fafafa;--you:light-dark(#a16207,#f5c542);--blocked:#dc2626;--working:#b45309;--done:#16a34a;--link:#2563eb;--surface:#fafafa}
+// The Start form's rules by position, so no page needs a <style> of its own (style-src 'self'): the Nth choice of a .seg shows the Nth hint,
+// and the Nth agent kind shows the Nth model block. ponytail: 8 positions; a ninth choice or agent kind shows no hint and no model block, raise SLOTS then.
+const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8];
+const NTH = (n) => `:nth-child(${n} of :is(.mk,.mnone))`, AG = (n) => `form.start:has(.seg.agents label:nth-child(${n}) input:checked)`;
+const BY_SLOT = SLOTS.map((n) => `.seg:has(label:nth-child(${n}) input:checked) ~ .seg-hint:nth-child(${n} of .seg-hint){display:block}`
+  + `${AG(n)}:has(input[name=custom][value="1"]:checked) .mcol>.mk${NTH(n)}{display:block}`
+  + `${AG(n)} .mcol>.mnone${NTH(n)}{display:block}`
+  + `${AG(n)} .mcol:has(>.mnone${NTH(n)})>.seg{opacity:.45;pointer-events:none}`).join("");
+export const CSS = `:root{${cssVars()};color-scheme:light dark;--bg:#fff;--fg:#18181b;--muted:#71717a;--dim:#a1a1aa;--border:#e4e4e7;--input:#d4d4d8;--raised:#f4f4f5;--hover:#f4f4f5;--sel:#e4e4e7;--primary:#18181b;--primary-fg:#fafafa;--you:light-dark(#a16207,#f5c542);--blocked:#dc2626;--working:#b45309;--done:#16a34a;--link:#2563eb;--surface:#fafafa}
 @media(prefers-color-scheme:dark){:root{--bg:#161618;--fg:#e4e4e7;--muted:#a1a1aa;--dim:#71717a;--border:#2a2a2e;--input:#3f3f46;--raised:#27272a;--hover:#222226;--sel:#303036;--primary:#fafafa;--primary-fg:#18181b;--blocked:#f87171;--working:#e5c07b;--done:#86d38a;--link:#7ab7ff;--surface:#1e1e21}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.4 system-ui,-apple-system,sans-serif}
 a{color:inherit}.grow{flex:1;min-width:0}.i{width:14px;height:14px;flex:none}.spin{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
@@ -68,6 +76,8 @@ input[type=text],input[type=search]{flex:1}textarea{display:block;width:100%;hei
 .seg-hint{display:none;margin:0;font-size:12px;color:var(--muted)}
 .sect.two{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px}.sect.two>div{display:flex;flex-direction:column;gap:6px;min-width:0}
 .mk,.mnone,.mdraft,.msand{display:none}.mnone,.mdraft,.msand{margin:0;font-size:12px;color:var(--muted)}
+${BY_SLOT}
+.sect.nob{border:0}.said.nop{padding:0}#bl{padding-top:8px}
 form.start:has(input[name=way][value=sandboxed]:checked) :is(.mdraft,.msand){display:block}
 form.start:has(input[name=way][value=sandboxed]:checked):has(.mdraft) .mcol .seg{opacity:.45;pointer-events:none}
 .sect{display:flex;flex-direction:column;gap:6px;flex:none;padding:10px 16px;border-top:1px solid var(--border)}.sect h2{margin:0;font-size:13px;font-weight:500}.sect.line{flex-direction:row;padding:12px 16px}.hint{font-size:12px;color:var(--muted)}
@@ -124,7 +134,7 @@ button.you,.btn.you,.wcard.t-you .rec{background:var(--you);color:#161618}button
 const live = (url) => ({ head: `<meta name="forge-events" content="${esc(url)}"><script src="/live.js" defer></script>`, foot: '<button type="button" id="newdata" class="pill" hidden>New data</button>' });
 const again = (url = "") => { const c = `60${url ? `;url=${esc(url)}` : ""}`; return `<noscript><meta http-equiv="refresh" content="${c}"></noscript><meta name="forge-refresh" content="${c}">`; };
 export const layout = (title, body, head = "", framed = false) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${framed ? "" : '<script type="module" src="/home.js"></script>'}${head}<title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">${framed ? "" : '<script type="module" src="/home.js"></script>'}${head}<title>${esc(title)}</title><link rel="stylesheet" href="/home.css"></head><body>${body}</body></html>`;
 // The bar at the top of every page: the title, a small line beside it, and its buttons at the right (right is HTML).
 const bar = (title, sub, right = "", left = "") => `<header class="bar">${left}<h1>${esc(title)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${right}</header>`;
 const note = (text) => `<p class="note">${esc(text)}</p>`;
@@ -266,7 +276,7 @@ const radio = (name, value, checked, label) => `<label class="opt"><input type="
 export const toasts = (list) => `<div class="toasts" id="toasts" aria-live="polite">${list.map((t) => `<output class="toast t-${t.tone === "stop" ? "stop" : "done"}" data-sticky="${t.sticky ? 1 : 0}" data-key="${esc(t.title + t.text)}"><b>${esc(t.title)}</b><p>${esc(t.text)}</p><a class="x" href="" aria-label="Close">×</a></output>`).join("")}</div>`;
 const saidToast = (said) => toasts([toastOf(said)].filter(Boolean));
 // One question as segments: the radios keep their names, and CSS shows only the picked answer's hint.
-const segs = (list, name, on) => `<div class="seg">${list.map(([k, label]) => `<label><input type="radio" name="${esc(name)}" value="${esc(k)}"${k === on ? " checked" : ""}><span>${esc(label)}</span></label>`).join("")}</div>${list.map(([k, , text]) => `<p class="seg-hint" data-for="${esc(k)}">${esc(text)}</p>`).join("")}<style>${list.map(([k]) => `.seg:has(input[value="${esc(k)}"]:checked) ~ .seg-hint[data-for="${esc(k)}"]{display:block}`).join("")}</style>`;
+const segs = (list, name, on, cls = "") => `<div class="seg${cls ? " " + cls : ""}">${list.map(([k, label]) => `<label><input type="radio" name="${esc(name)}" value="${esc(k)}"${k === on ? " checked" : ""}><span>${esc(label)}</span></label>`).join("")}</div>${list.map(([k, , text]) => `<p class="seg-hint" data-for="${esc(k)}">${esc(text)}</p>`).join("")}`;
 
 // Start work as a page with one POST form. No repo: the list of repositories to pick from.
 // The ▾ of a step and of Pause: a row per installed agent kind and a button per model it offers (rows: [{ key, name, models: [{ name, label }] }]).
@@ -279,7 +289,7 @@ export function startPage(view) {
   if (!repo) return dialog("Start work", "Start work", "pick a repo", "/", `<div class="list fill"><p class="note">Start work in…</p>${repos.map((r) => `<a class="opt" href="${esc("/start?repo=" + encodeURIComponent(r.root))}"><b>${esc(r.root.split("/").pop())}</b><span class="meta">${esc(r.root)}</span></a>`).join("")}</div>${saidToast(said)}`);
   const name = repo.root.split("/").pop(), hid = (k, v) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`, back = "/?repo=" + encodeURIComponent(repo.root);
   let what, search = "";
-  if (draft) what = `<div class="sect fill" style="border:0"><h2>${esc(humanize(draft.slug))}</h2><span class="hint">${esc(sandboxedLine({ draft }))}</span>${hid("draft", draft.slug)}</div>`;
+  if (draft) what = `<div class="sect fill nob"><h2>${esc(humanize(draft.slug))}</h2><span class="hint">${esc(sandboxedLine({ draft }))}</span>${hid("draft", draft.slug)}</div>`;
   else {
     // The search is its own GET form: its field and button sit inside the POST form and name it with form="sf".
     search = `<form id="sf" method="get" action="/start">${hid("repo", repo.root)}</form>`;
@@ -288,7 +298,7 @@ export function startPage(view) {
     const list = issues === null ? note("gh unavailable — the backlog may be stale") : !issues.length ? note("no open issues") : issues.map((i) => radio("issue", i.number, i.number === picked, `<span class="ref">#${esc(i.number)}</span><span class="t"><b>${esc(i.title)}</b></span><span class="meta">${esc(backlogRow(i, now).meta)}</span>`)).join("");
     what = `${tab("issue", fromIssue)}${tab("scratch", !fromIssue)}<div class="tabs"><label for="from-issue">From an issue</label><label for="from-scratch">From scratch</label></div>
 <div class="p-issue fill"><div class="line pad2"><input type="text" name="q" form="sf" value="${esc(q)}" placeholder="search issues"><button class="secondary" form="sf">Search</button></div><div class="list fill">${list}</div></div>
-<div class="p-scratch fill sect" style="border:0"><span class="hint">What is it? One line — this becomes the slug</span><div class="line"><input type="text" name="title" value="${esc(typed.title)}"></div><span class="hint">Anything the agent should know (optional)</span><textarea name="brief" rows="5">\n${esc(typed.brief)}</textarea>
+<div class="p-scratch fill sect nob"><span class="hint">What is it? One line — this becomes the slug</span><div class="line"><input type="text" name="title" value="${esc(typed.title)}"></div><span class="hint">Anything the agent should know (optional)</span><textarea name="brief" rows="5">\n${esc(typed.brief)}</textarea>
 <label class="opt"><input type="checkbox" name="also"${typed.also === "on" ? " checked" : ""}> Also open an issue so it shows in the backlog if this stalls</label></div>`;
   }
   const ways = segs(WAYS.filter(([k]) => k !== "sandboxed" || offer), "way", way), modes = segs(MODES, "mode", mode);
@@ -299,9 +309,8 @@ export function startPage(view) {
     const on = list.find((m) => m.name === pick) ?? list.find((m) => m.name === build) ?? list[0];
     return `<div class="mk" data-k="${K(a)}">${segs(list.map((m) => [pickValue(m), m.label, ""]), "model." + a.key, pickValue(on))}</div>`;
   }).join("");
-  const mrules = kinds.map((a) => `form.start:has(input[name=agent][value="${K(a)}"]:checked):has(input[name=custom][value="1"]:checked) .mk[data-k="${K(a)}"]{display:block}form.start:has(input[name=agent][value="${K(a)}"]:checked) .mnone[data-k="${K(a)}"]{display:block}${offers(a).length ? "" : `form.start:has(input[name=agent][value="${K(a)}"]:checked) .mcol>.seg{opacity:.45;pointer-events:none}`}`).join("");
-  const pickers = `<div class="sect two"><div><h2>Run with</h2>${segs(kinds.map((a) => [a.key, a.name, ""]), "agent", def.key)}</div><div class="mcol"><h2>Model</h2>${segs([["", "Default", ""], ["1", "Custom", ""]], "custom", typed.custom === "1" ? "1" : "")}${mcol}${draft ? `<p class="mdraft">A Sandboxed run from a draft uses the engine's model.</p>` : `<p class="msand">This model is for the agent that opens. The Sandboxed run it starts uses the engine's model.</p>`}</div></div><style>${mrules}</style>`;
-  return dialog(`Start work · ${name}`, "Start work", name, back, `${search}<form method="post" action="/start" class="start">${hid("repo", repo.root)}${what}<div class="sect"><h2>${esc(WHERE)}</h2>${ways}</div><div class="sect"><h2>${esc(MODE_Q)}</h2>${modes}</div>${pickers}<div class="sect line"><span class="grow said${said?.bad ? " bad" : ""}" style="padding:0">${esc(said?.text ?? "")}</span>${link(back, "Cancel", "btn secondary")}<button class="primary">Start</button></div></form>`);
+  const pickers = `<div class="sect two"><div><h2>Run with</h2>${segs(kinds.map((a) => [a.key, a.name, ""]), "agent", def.key, "agents")}</div><div class="mcol"><h2>Model</h2>${segs([["", "Default", ""], ["1", "Custom", ""]], "custom", typed.custom === "1" ? "1" : "")}${mcol}${draft ? `<p class="mdraft">A Sandboxed run from a draft uses the engine's model.</p>` : `<p class="msand">This model is for the agent that opens. The Sandboxed run it starts uses the engine's model.</p>`}</div></div>`;
+  return dialog(`Start work · ${name}`, "Start work", name, back, `${search}<form method="post" action="/start" class="start">${hid("repo", repo.root)}${what}<div class="sect"><h2>${esc(WHERE)}</h2>${ways}</div><div class="sect"><h2>${esc(MODE_Q)}</h2>${modes}</div>${pickers}<div class="sect line"><span class="grow said nop${said?.bad ? " bad" : ""}">${esc(said?.text ?? "")}</span>${link(back, "Cancel", "btn secondary")}<button class="primary">Start</button></div></form>`);
 }
 
 // The Backlog view: every open issue of one repository, with search, filters, label chips and Start.
@@ -323,7 +332,7 @@ export function backlogPage({ here, issues, shown, picked, q, by = "all", me = n
   const search = `<form method="get" action="/backlog" class="bsearch">${hid("repo", here.root)}${by !== "all" ? hid("by", by) : ""}${picked.map((l) => hid("label", l)).join("")}<input type="search" name="q" value="${esc(q)}" placeholder="Search issues" data-filter="#bl"><button class="secondary">Search</button></form>`;
   const menu = repoMenu(here, repos, (root) => "/backlog?repo=" + encodeURIComponent(root));
   return dialog(`Backlog · ${name}`, "Backlog", menu ? { html: menu } : name, "/?repo=" + encodeURIComponent(here.root), `
-<div class="chips"><span class="caps">SHOW</span>${filters}</div>${chips ? `<div class="chips"><span class="caps">LABELS</span>${chips}</div>` : ""}<main id="bl" class="bl list fill" style="padding-top:8px">${stale ? note("gh unavailable — the backlog may be stale") : ""}${header}${rows}${invite}</main>`, search, "wide");
+<div class="chips"><span class="caps">SHOW</span>${filters}</div>${chips ? `<div class="chips"><span class="caps">LABELS</span>${chips}</div>` : ""}<main id="bl" class="bl list fill">${stale ? note("gh unavailable — the backlog may be stale") : ""}${header}${rows}${invite}</main>`, search, "wide");
 }
 
 // Home's title: the Needs-you count, then the repository. No count when it is zero or not known (a failed source, or nothing loaded yet).
@@ -401,5 +410,5 @@ export function trackPage({ place, row, detail, acts, under, framed, refreshing,
     saidToast(said),
   ].join("");
   const l = framed || !liveOn ? { head: "", foot: "" } : live(`/events?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(track)}&tab=${tab}&at=track`);
-  return layout(row.title, html + l.foot, l.head + (tab === "chat" ? `<style>${CHAT_CSS}</style>` : "") + (framed || typing(html) ? "" : again(trackHref(repo, track, tab) + "&auto=1")), framed);
+  return layout(row.title, html + l.foot, l.head + (tab === "chat" ? `<link rel="stylesheet" href="/chat.css">` : "") + (framed || typing(html) ? "" : again(trackHref(repo, track, tab) + "&auto=1")), framed);
 }

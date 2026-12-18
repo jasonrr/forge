@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createApp, actOf } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { REFUSED } from "./model.js";
+import { CSS } from "./page.js";
 
 const here = { root: "/r/forge", on: null };
 const setup = (over = {}, run) => {
@@ -252,7 +253,7 @@ test("Where and How much are segments, each with one hint that the picked segmen
   assert.ok(b.includes('<div class="seg"><label><input type="radio" name="way" value="full-access" checked><span>Full access</span></label>'));
   assert.ok(b.includes('<div class="seg"><label><input type="radio" name="mode" value="ask" checked><span>Ask</span></label>'));
   assert.ok(b.includes('<p class="seg-hint" data-for="yolo">It also merges when the tests and the review pass.</p>'));
-  assert.ok(b.includes('.seg:has(input[value="yolo"]:checked) ~ .seg-hint[data-for="yolo"]{display:block}'));
+  assert.ok(!b.includes("<style") && !b.includes(' style="'));
   assert.ok(!b.includes('class="lb"'));
   assert.ok(b.includes('<button class="primary">Start</button>'));
   const c = setup({}, withLoop(LOOP));
@@ -275,7 +276,7 @@ test("a draft shows why a Sandboxed run takes no model", async () => {
   const plain = (await app(GET("/start", { repo: "/r/forge" }))).body; // #733: an issue or a brief keeps the model, and says whose it is
   assert.ok(!plain.includes("A Sandboxed run from a draft"));
   assert.ok(plain.includes(`<p class="msand">This model is for the agent that opens. The Sandboxed run it starts uses the engine's model.</p>`));
-  assert.ok(plain.includes("form.start:has(input[name=way][value=sandboxed]:checked) :is(.mdraft,.msand){display:block}"));
+  assert.ok(CSS.includes("form.start:has(input[name=way][value=sandboxed]:checked) :is(.mdraft,.msand){display:block}"));
 });
 
 test("a Sandboxed start from a draft sends no model to muster launch", async () => {
@@ -371,7 +372,7 @@ test("a failed read of the dev-loop file is read again at the next draw, and the
 // #738: on a phone the row menu keeps its 12 px margin (.pop.down.r alone would win with right:0).
 test("the phone rule of the model menu is as specific as the rule that opens it to the right", async () => {
   const { app } = setup();
-  assert.ok((await page(app)).includes(".pop.grid,.pop.grid.down.r{position:fixed;left:12px;right:12px;"));
+  assert.ok(CSS.includes(".pop.grid,.pop.grid.down.r{position:fixed;left:12px;right:12px;"));
 });
 
 test("POST /start refuses an agent kind that is not installed now, and starts no other kind in its place", async () => {
@@ -380,4 +381,16 @@ test("POST /start refuses an agent kind that is not installed now, and starts no
   assert.equal(f.opened.length, 0);
   const b = (await app(rq({ path: "/start", query: new URL(r.headers.location, "http://x").searchParams }))).body;
   assert.ok(b.includes("That agent is not installed now. Pick again."));
+});
+
+test("the Start form's rules go by position: the agent seg is .agents and .mcol holds a model block for each kind in order", async () => {
+  const b = (await setup({}, withLoop(LOOP)).app(GET("/start", { repo: "/r/forge", from: "scratch" }))).body;
+  assert.ok(b.includes('<div class="seg agents">'));
+  const mcol = b.slice(b.indexOf('<div class="mcol">')), blocks = [...mcol.matchAll(/class="(mk|mnone)" data-k="([^"]+)"/g)].map((m) => m[1] + ":" + m[2]);
+  assert.ok(blocks.length >= 2, String(blocks));
+  assert.ok(mcol.indexOf('name="custom"') < mcol.indexOf('class="' + blocks[0].split(":")[0] + '"'));
+  const kinds = [...b.matchAll(/name="agent" value="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(blocks.map((x) => x.split(":")[1]), kinds);
+  assert.ok(CSS.includes(".seg:has(label:nth-child(2) input:checked) ~ .seg-hint:nth-child(2 of .seg-hint){display:block}"));
+  assert.ok(CSS.includes("form.start:has(.seg.agents label:nth-child(2) input:checked) .mcol>.mnone:nth-child(2 of :is(.mk,.mnone)){display:block}"));
 });
