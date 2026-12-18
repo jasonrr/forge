@@ -1574,3 +1574,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## web-home-client-app-5 (PR #796, 2026-12-18)
 
 - "Open once, then `fstat`" hangs on a named pipe, because `open` itself waits for a writer → open a path that a person gives with `O_NONBLOCK` beside `O_NOFOLLOW`, and test it with `os.mkfifo`.
+- "The bytes go only into the request" was not enough: Claude's ACP adapter sends each earlier picture back on `session/load` → when a plan keeps data out of an event, also read what the real adapter replays (`sdk-to-acp.js`), because the fake agent replays only text.
