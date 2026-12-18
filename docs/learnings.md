@@ -1587,3 +1587,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - "The bytes go only into the request" was not enough: Claude's ACP adapter sends each earlier picture back on `session/load` → when a plan keeps data out of an event, also read what the real adapter replays (`sdk-to-acp.js`), because the fake agent replays only text.
 - A new key in a request to a relay is ignored by a relay that started before it, which answers ok; relays stay up for days → a plan that adds a key to the socket request also adds a key to the registry file, and `relay.call` refuses when it is missing, as `track_version` does.
 - A check that lists bad characters one range at a time missed direction marks, zero-width characters and lone surrogates → `str.isprintable()` is the whole list; check it before the text is put in a message.
+
+## web-home-client-app-6 (PR #800, 2026-12-18)
+
+- the plan said "a new chat id mounts a new chat" after Restart, but a relay that is restarted keeps its id → a plan that hangs a refresh on an id that changes must check, in the engine's own design, that the id does change
+- the old page's stream had no first `changed`, so a change between the page's fetch and the stream's first digest was missed until the next one → a view that fetches and then opens a stream needs one `changed` at the first digest
+- the plan's rules for a sent message had "ok" and "refused" but no "the answer was lost" → a rule set for a POST names three outcomes: it ran, it was refused, nobody knows
