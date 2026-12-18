@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import core, decisions, inbox, progress, runs, track
+from . import config, core, decisions, inbox, progress, runs, track
 
 LASTING = ("failing", "orphan", "open-agent")  # kinds still shown for a run that ended for good
 OWN_WAIT = 5  # seconds the git call of worktree_own may take: Home polls status, so a hung worktree must not stall it
@@ -326,6 +326,18 @@ def run_problems():
     return problems
 
 
+def is_clone(path):
+    try:
+        return path.is_dir()
+    except OSError:  # no permission, a broken mount: not listed, and the status still prints
+        return False
+
+
+def clones():
+    """Each configured repository whose clone folder exists, for a surface that lists repositories."""
+    return [{"repo": slug, "path": str(clone)} for slug, (clone, _, _) in config.repos().items() if is_clone(clone)]
+
+
 def snapshot(now=None):
     from . import release, states  # lazy: states imports status
 
@@ -368,7 +380,7 @@ def snapshot(now=None):
                 run["worktree_own"] = own  # the last key, after problems
     return {"api": core.API, "backend": "files", "runs": found, "complete": not omitted, "omitted": omitted,
             "releases": release.archived({card for card, _, _ in active}),
-            "requests": inbox.requests(presences), "reviews": inbox.reviews(), "blocked": inbox.blocked(), "problems": run_problems()}
+            "requests": inbox.requests(presences), "reviews": inbox.reviews(), "blocked": inbox.blocked(), "problems": run_problems(), "repos": clones()}
 
 
 def main(args):
