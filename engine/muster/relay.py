@@ -345,7 +345,6 @@ class Relay:
         self.lock = threading.Lock()  # every field below but proc and pending
         self.out = queue.Queue(maxsize=256)  # lines for the adapter's stdin; only the writer thread writes them
         self.events = []
-        self.safe = set()  # the n of each event that shown() has redacted
         self.watchers = []
         self.queue = []  # (q, text) of messages that wait for the turn to end
         self.open = {}  # token -> {"rpc", "allow", "deny", "tool"}
@@ -375,23 +374,13 @@ class Relay:
                 except OSError:
                     pass
 
-    def shown(self, event):
-        """The event with its secrets redacted, worked out once and kept in place of the raw one. Never under the lock:
-        a big event takes seconds (1 MB of base64 took 38 s), and a send, a hook and an answer all wait for the lock.
-        A watch that redacted every stored event again took 20 s to replay a long chat, on each connect."""
-        n = event["n"]
-        if n not in self.safe:
-            self.events[n - 1] = redacted(event)
-            self.safe.add(n)
-        return self.events[n - 1]
-
     def save(self):
         core.save_json(folder() / (self.id + ".json"), {
             "id": self.id, "pid": os.getpid(), "started": self.started, "kind": self.kind, "cwd": self.cwd,
             "session": self.session or self.load, "state": self.state, "why": self.why, "seq": len(self.events),
             "turns": self.turns, "queued": len(self.queue), "agent_info": self.agent_info, "at": time.time(),
             "agent_pgid": self.proc.pid if self.proc else None, "model": self.model,
-            "track": self.track, "track_version": 1, "hook_owner": self.owner, "redacted": True})
+            "track": self.track, "track_version": 1, "hook_owner": self.owner})
 
     def refresh(self):
         if self.state == "gone":
@@ -763,7 +752,7 @@ class Relay:
                 conn.sendall((json.dumps({"kind": "track", "track": current_track}) + "\n").encode())
                 return
             for index in range(replay):
-                event = self.shown(self.events[index])
+                event = self.events[index]
                 event = {**event, "replay": True} if event["kind"] == "track" else event
                 conn.sendall((json.dumps(event) + "\n").encode())
             while True:
@@ -775,7 +764,7 @@ class Relay:
                     continue
                 if event is None:
                     return
-                conn.sendall((json.dumps(self.shown(event)) + "\n").encode())
+                conn.sendall((json.dumps(event) + "\n").encode())
         except OSError:
             return
         finally:
@@ -944,17 +933,29 @@ def redacted(value):
     return value
 
 
+TOOL_KEYS = ("sessionUpdate", "toolCallId", "title", "kind", "status")
+
+
+def slim(event):
+    """A tool call keeps only what Home draws. Its output and input were 17 MB of a 20 MB chat, and redacting them took
+    20 s on every connect, while the page drew the chat from nothing: sent messages looked dropped. The whole call is in
+    the agent's own session file."""
+    update = event.get("update")
+    if isinstance(update, dict) and str(update.get("sessionUpdate")).startswith("tool_call"):
+        return {**event, "update": {key: update[key] for key in TOOL_KEYS if key in update}}
+    return event
+
+
 def watch_command(args):
     call({"op": "ping"})
     request = {"op": "watch", "id": args.id}
     if args.track is not None:
         request["expected_track"] = str(Path(args.track).resolve())
-    safe = (registry(args.id) or {}).get("redacted") is True  # that relay's own watch redacts (shown); one started before that does not
     for event in watch(sockets() / "serve.sock", request):
         if event.get("ok") is False:
             print(event.get("why"))
             return 1
-        print(json.dumps(event if safe else redacted(event)), flush=True)
+        print(json.dumps(redacted(slim(event))), flush=True)
     return 0
 
 
@@ -1040,7 +1041,6 @@ def list_command(args):
     for entry in entries:
         entry.pop("track_version", None)
         entry.pop("hook_owner", None)
-        entry.pop("redacted", None)
     print(json.dumps({"relays": redacted(entries)}))
     return 0
 

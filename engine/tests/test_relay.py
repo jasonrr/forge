@@ -838,43 +838,17 @@ def test_track_mismatch_write_does_not_hold_relay_lock(tmp_path):
         thread.join(2)
 
 
-def test_a_watch_redacts_an_event_once_and_never_under_the_lock(tmp_path, monkeypatch, capsys):
-    # every watch redacted every stored event again: a long chat took 20 s to replay each time a page connected
-    instance = relay.Relay("test", "fake", str(tmp_path), [], None, ())
-    instance.emit("update", text="token ghp_abc123 here")
-    real, times = relay.redacted, []
-
-    def counted(value):
-        if isinstance(value, dict) and "kind" in value:
-            times.append(instance.lock.locked())
-        return real(value)
-
-    monkeypatch.setattr(relay, "redacted", counted)
-    for _ in range(2):  # the second watch is a replay of the same stored event
-        server, client = socket.socketpair()
-        thread = threading.Thread(target=instance.watch, args=(server,), daemon=True)
-        thread.start()
-        stream = client.makefile("rb")
-        try:
-            assert json.loads(stream.readline())["text"] == "token [redacted] here"
-        finally:
-            client.close()
-            stream.close()
-            thread.join(3)
-            server.close()
-    assert times == [False]
-    instance.save()
-    assert relay.registry("test")["redacted"] is True
+def test_the_watch_command_drops_what_home_does_not_draw_of_a_tool_call_and_redacts_the_rest(monkeypatch, capsys):
+    # a tool's output and input were 17 MB of a 20 MB chat: redacting them took 20 s each time a page connected
+    tool = {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "title": "curl -H ghp_abc123", "kind": "execute", "status": "completed",
+            "content": [{"text": "x" * 1000}], "rawInput": {"command": "x"}, "rawOutput": "x" * 1000, "_meta": {"big": "x" * 1000}}
+    said = {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "token ghp_abc123 here"}}
+    seen = [{"n": 1, "kind": "update", "update": tool}, {"n": 2, "kind": "update", "update": said}, {"n": 3, "kind": "said", "q": "1", "text": "hi"}]
     monkeypatch.setattr(relay, "call", lambda request, timeout=10: {"ok": True})
-    monkeypatch.setattr(relay, "watch", lambda path, request=None: iter([instance.shown(instance.events[0])]))
-    monkeypatch.setattr(relay, "redacted", lambda value: pytest.fail("the watch command redacted a second time"))
+    monkeypatch.setattr(relay, "watch", lambda path, request=None: iter(seen))
     assert relay.watch_command(argparse.Namespace(id="test", track=None)) == 0
-    assert "token [redacted] here" in capsys.readouterr().out
-
-
-def test_a_watch_still_redacts_for_a_relay_that_does_not(tmp_path, monkeypatch, capsys):
-    core.save_json(relay.folder() / "old.json", {"id": "old", "state": "idle"})  # a relay started before the change
-    monkeypatch.setattr(relay, "call", lambda request, timeout=10: {"ok": True})
-    monkeypatch.setattr(relay, "watch", lambda path, request=None: iter([{"kind": "update", "text": "token ghp_abc123 here"}]))
-    assert relay.watch_command(argparse.Namespace(id="old", track=None)) == 0
-    assert "token [redacted] here" in capsys.readouterr().out
+    out = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert out[0]["update"] == {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "title": "curl -H [redacted]", "kind": "execute", "status": "completed"}
+    assert out[1]["update"]["content"]["text"] == "token [redacted] here"
+    assert out[2] == seen[2]
+    assert "content" in tool  # the relay's own event is not changed
