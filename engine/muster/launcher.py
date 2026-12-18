@@ -347,6 +347,8 @@ def take_worktree(rec, save, known):
     ours = ours or (owner is None and rec["path"] == rec["planned"] and rec.get("step") == "worktree"
                     and not rec.get("workspace"))
     if not ours:
+        if multiplexer.NAME == "orca" and rec.get("workspace") and here.get("open_workspace_id") != rec["workspace"]:
+            raise LaunchFailure("refused", "Orca checkout identity changed")
         prior = None if owner else (known(git_dir) if known else None)
         if not (rec.get("adopt") or prior):
             whose = f"launch {owner.get('owner')}" if owner else "no launcher record"
@@ -369,7 +371,13 @@ def take_worktree(rec, save, known):
         save(rec)
         workspace = multiplexer.open_worktree(rec["clone"], rec["path"], rec["label"])
     if workspace != rec.get("workspace"):
-        rec["workspace"], rec["pane"] = workspace, (rec["pane"] if rec.get("workspace") == workspace else None)
+        if multiplexer.NAME == "orca" and rec.get("workspace"):
+            if not multiplexer.re_registered(rec["workspace"], workspace, clone=clone, branch=branch,
+                                             owner=rec["owner"], pane=rec.get("pane")):
+                raise LaunchFailure("refused", "Orca checkout identity changed")
+        else:
+            rec["pane"] = None
+        rec["workspace"] = workspace
     save(rec)
     return git_dir
 

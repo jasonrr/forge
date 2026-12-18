@@ -131,6 +131,8 @@ class OrcaWorld(World):
         def opt(flag):
             return args[args.index(flag) + 1]
         verb = args[:2]
+        if verb == ["repo", "list"]:
+            return ok({"repos": [{"id": rid, "path": path} for path, rid in self.repos.items()]})
         if verb == ["repo", "show"]:
             path = opt("--repo").removeprefix("path:")
             if path not in self.repos:
@@ -156,7 +158,10 @@ class OrcaWorld(World):
             self.terminal(self.wid(path), path, None)  # Orca opens one plain shell with the worktree
             return ok({"worktree": {"id": self.wid(path), "path": path, "branch": f"refs/heads/{branch}"}})
         if verb == ["worktree", "rm"]:
-            path = opt("--worktree").removeprefix("path:")
+            workspace = opt("--worktree").removeprefix("id:")
+            path = next((p for p in self.worktrees if self.wid(p) == workspace), None)
+            if path is None:
+                fail(argv, "selector_not_found")
             del self.worktrees[path]
             for h in [h for h, t in self.terminals.items() if t["worktreePath"] == path]:
                 self.close(h)
@@ -194,7 +199,7 @@ class OrcaWorld(World):
                              "title": t.get("title") if t["late"] <= 0 else None,
                              **{k: t[k] for k in ("worktreeId", "worktreePath", "tabId", "leafId", "ptyId")}})
                 t["late"] -= 1
-            return ok({"terminals": rows})
+            return ok({"terminals": rows, "truncated": getattr(self, "terminal_truncated", False)})
         if verb == ["terminal", "create"]:
             sel = opt("--worktree")
             if sel.startswith("id:"):

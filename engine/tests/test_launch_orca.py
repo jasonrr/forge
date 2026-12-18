@@ -209,3 +209,68 @@ def test_saved_pane_does_not_adopt_replacement_by_title(w):
     with pytest.raises(launcher.LaunchFailure, match="gone"):
         launcher.take_pane(rec, lambda r: None, [])
     assert rec["pane"] == old
+
+
+def test_repo_reregistration_keeps_saved_pane(w):
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    old = rec['pane']
+    handle = orca.find(old)['handle']
+    w.claude(handle, 'done')
+    w.repos[str(w.clone)] = 'new-repo'
+    for row in w.terminals.values():
+        row['worktreeId'] = w.wid(rec['path'])
+    assert orca.find(old)['handle'] == handle
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    assert orca.find(rec['pane'])['handle'] == handle
+    assert rec['workspace'] == w.wid(rec['path'])
+
+
+@pytest.mark.parametrize("change", ["owner", "branch", "ambiguous"])
+def test_repo_reregistration_refuses_unproven_checkout(w, change):
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    old = rec["pane"]
+    if change == "owner":
+        git_dir, _ = launcher.owner_of(rec["path"])
+        (git_dir / launcher.OWNER_FILE).unlink()
+        rec["adopt"] = True
+    elif change == "branch":
+        w.worktrees[rec["path"]]["branch"] = "different"
+    else:
+        w.repos[str(w.clone) + "/."] = "ambiguous"
+    w.repos[str(w.clone)] = "new-repo"
+    for row in w.terminals.values():
+        row["worktreeId"] = w.wid(rec["path"])
+    with pytest.raises(launcher.LaunchFailure, match="checkout identity changed|different"):
+        launcher.take_worktree(rec, lambda r: None, None)
+    assert rec["pane"] == old
+
+
+def test_reconcile_proves_checkout_after_repo_reregistration(w, monkeypatch):
+    from muster import adhoc, decisions, runs, states, stopping
+
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    w.claude(orca.find(rec["pane"])["handle"], "working")
+    w.repos[str(w.clone)] = "new-repo"
+    for row in w.terminals.values():
+        row["worktreeId"] = w.wid(rec["path"])
+    run = {"card": "t_1", "launched": True, "launch": rec, "clone": rec["clone"],
+           "branch": rec["branch"], "workspace": rec["workspace"], "pane": rec["pane"]}
+    monkeypatch.setattr(stopping, "pending", lambda _: False)
+    monkeypatch.setattr(runs, "owned", lambda _: False)
+    monkeypatch.setattr(decisions, "wait", lambda _: False)
+    monkeypatch.setattr(states, "standing", lambda _: "active")
+    events = []
+    monkeypatch.setattr(runs, "enqueue", lambda *args: events.append(args))
+    adhoc.reconcile(run)
+    assert events == []
+    w.worktrees[rec["path"]]["branch"] = "different"
+    with pytest.raises(core.CommandError, match="checkout identity cannot be confirmed"):
+        adhoc.reconcile(run)
+    assert events == []

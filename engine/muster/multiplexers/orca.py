@@ -111,8 +111,10 @@ def parse(pane):
 
 def terminals(workspace=None):
     """Orca's terminal rows, orphaned ones included."""
-    rows = result("terminal", "list", *(["--worktree", f"id:{workspace}"] if workspace else []))["terminals"]
-    return [t for t in rows if workspace is None or t.get("worktreeId") == workspace]
+    listed = result("terminal", "list", "--limit", "10000", *(["--worktree", f"id:{workspace}"] if workspace else []))
+    if listed.get("truncated"):
+        raise core.CommandError("orca: terminal list is incomplete")
+    return [t for t in listed["terminals"] if workspace is None or t.get("worktreeId") == workspace]
 
 
 def agents(workspace):
@@ -134,14 +136,61 @@ def shown(row):
     return None if row.get("orphaned") else row.get("paneTitle") or row.get("title")
 
 
+def re_registered(old, new, *, clone=None, branch=None, owner=None, pane=None):
+    """Prove a repo ID changed while the linked checkout stayed registered."""
+    if "::" not in old or "::" not in new:
+        return False
+    old_id, old_path = old.split("::", 1)
+    new_id, path = new.split("::", 1)
+    if os.path.realpath(old_path) != os.path.realpath(path):
+        return False
+    repos = result("repo", "list")["repos"]
+    if any(repo["id"] == old_id for repo in repos):
+        return False
+    matches = [repo for repo in repos if repo["id"] == new_id]
+    if len(matches) != 1:
+        return False
+    native_clone = matches[0]["path"]
+    if clone is not None and os.path.realpath(clone) != os.path.realpath(native_clone):
+        return False
+    if sum(os.path.realpath(repo["path"]) == os.path.realpath(native_clone) for repo in repos) != 1:
+        return False
+    entries = [wt for wt in git_worktrees(native_clone)
+               if wt["is_linked_worktree"] and os.path.realpath(wt["path"]) == os.path.realpath(path)
+               and wt["prunable"] is None and (branch is None or wt["branch"] == branch)]
+    if len(entries) != 1:
+        return False
+    if owner is not None:
+        from .. import launcher
+
+        _, marker = launcher.owner_of(path)
+        if not marker or (marker.get("owner"), marker.get("branch")) != (owner, branch):
+            return False
+    if pane:
+        candidates = terminals(new)
+        if pane.startswith("orca:"):
+            _, _, pane_key = parse(pane)
+            candidates = [row for row in candidates if own(row) == pane_key or row.get("recordedPaneKey") == pane_key]
+        else:
+            candidates = [row for row in candidates if row["handle"] == pane]
+        if len(candidates) != 1:
+            return False
+    return True
+
+
 def find(pane):
     """Orca's terminal row for a pane key (orphaned or not) or a terminal handle (a Full access session's address), or None."""
     if not pane.startswith("orca:"):
         rows = [t for t in terminals() if t.get("handle") == pane]
         return rows[0] if rows else None
     workspace, title, pane_key = parse(pane)
-    rows = [t for t in terminals(workspace)
-            if own(t) == pane_key or t.get("recordedPaneKey") == pane_key]
+    rows = [t for t in terminals(workspace) if own(t) == pane_key or t.get("recordedPaneKey") == pane_key]
+    if not rows and "::" in workspace and not any(repo["id"] == workspace.split("::", 1)[0]
+                                                   for repo in result("repo", "list")["repos"]):
+        candidates = [t for t in terminals() if own(t) == pane_key or t.get("recordedPaneKey") == pane_key]
+        rows = [t for t in candidates if re_registered(workspace, t["worktreeId"])]
+        if not rows:
+            raise core.CommandError(f"orca: checkout identity for {pane} cannot be confirmed")
     if len({t["handle"] for t in rows}) > 1:
         raise core.CommandError(f"orca: {len(rows)} terminals in {workspace} match {title}; close the extra one")
     return rows[0] if rows else None
@@ -243,8 +292,7 @@ def agent(target, *, workspace=None):
 def session(rec, *, recheck=False):
     # A resumed conversation keeps its Orca session ID, and a booting process may not have reported yet.
     # shortcut: require the recorded runtime location to be absent until Orca exposes process incarnation.
-    workspace, _, pane_key = parse(rec["pane"])
-    present = any(own(row) == pane_key or row.get("recordedPaneKey") == pane_key for row in terminals(workspace))
+    present = find(rec["pane"]) is not None
     return (None if present else False), None
 
 
@@ -320,7 +368,7 @@ def interrupt(pane_id):
 
 def remove_argv(workspace, path, force):
     """Orca's rm takes Orca-made and git-made checkouts alike, closes their terminals and keeps the branch."""
-    return ["orca", "worktree", "rm", "--worktree", f"path:{path}", *(["--force"] if force else []), "--json"]
+    return ["orca", "worktree", "rm", "--worktree", f"id:{workspace}", *(["--force"] if force else []), "--json"]
 
 
 def cwd_pids(path):

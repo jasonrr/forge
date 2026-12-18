@@ -319,9 +319,9 @@ def test_agent_by_key_keeps_the_keys_title_when_claude_retitles_the_terminal(wor
     assert orca.agent(p)["name"] == "run-x"
 
 
-def test_remove_argv_names_the_checkout_by_path():
+def test_remove_argv_names_the_checkout_by_id():
     assert orca.remove_argv("rid::/p", "/p", True) == [
-        "orca", "worktree", "rm", "--worktree", "path:/p", "--force", "--json"]
+        "orca", "worktree", "rm", "--worktree", "id:rid::/p", "--force", "--json"]
 
 
 def quiet_world(w):
@@ -493,3 +493,10 @@ def test_stale_handle_does_not_match_replacement_title(world):
     replacement = world.terminal(ws, ws.split("::", 1)[1], handle)
     world.claude(replacement, "done")
     assert orca.agent(handle) is None
+
+
+def test_partial_terminal_listing_cannot_prove_pane_absence(world):
+    ws, _ = tab(world)
+    world.terminal_truncated = True
+    with pytest.raises(core.CommandError, match="terminal list is incomplete"):
+        orca.find(orca.key(ws, "run-x", "tab-gone:leaf-gone"))
