@@ -41,7 +41,10 @@ def pytest_collection_modifyitems(config, items):
     part = config.getoption("--part")  # after the other: started first, it does not run on alone at the end
     if not part:
         return
-    k, n = (int(x) for x in part.split("/"))
+    try:
+        k, n = (int(x) for x in part.split("/"))
+    except ValueError:
+        k = n = 0
     if not 1 <= k <= n:
         raise pytest.UsageError(f"--part {part}: want k/n with 1 <= k <= n")
     drop = [i for i in items if zlib.crc32(shard_key(i).encode()) % n != k - 1]
