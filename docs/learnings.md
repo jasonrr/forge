@@ -1553,3 +1553,12 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - `viewport-fit=cover` in the page head holds at every width, but the plan put the side safe-area insets inside `@media(max-width:520px)` → a phone on its side (about 850 px wide) lost the clear space Safari gave it. Put side insets outside a width query.
 - Headless Chrome reports each safe-area inset as 0, but DevTools has `Emulation.setSafeAreaInsetsOverride` → a check can set an inset; it is not only "write with care".
 - A layout check that draws only some tabs passes on the same fault in the others (the Plan tab was still at 8 px) → draw each tab, and give each page a selector that must be there, or a 404 passes.
+
+## web-home-client-app-3 (PR #793, 2026-12-18)
+
+- Setting `url.port` to a number over 65535 does nothing and gives no error → an address made by "the same origin, port plus 2" can come back as the same origin, which removes the separation it was made for. Check the range before you set it.
+- A plan that gives a page's link a new parameter named two callers; a third (the page a refused `POST /doc` draws) kept the old button → list each caller of the drawing function in the plan, the refusal pages too.
+- A page that is opened by a link can be the first request after a server restart → it must read the engine before it says that something is gone.
+- A layout rule that compares the boxes of a form's parts passed on the fault it was written for: a part squeezed to no height still draws its controls over the next part → ask `document.elementFromPoint` what a tap on each control hits, and run the rule once with the fix taken out.
+- A width limit on a rule for low screens left out the larger phones (915 and 932 px held sideways) → a fault of height gets a rule on height only.
+- `gh` prints hint lines on stderr, and a shell helper that merges stderr into stdout put them in the pull request's text → read a body with `2>/dev/null` before you write it back.
