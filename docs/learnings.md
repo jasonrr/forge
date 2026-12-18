@@ -1544,3 +1544,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - Home sorts repositories with `<`, which puts capital letters before small ones → a planned order in a test must follow that (`RC-Data-Tools` comes before `aaa`).
 - A plan step gave an instruction and then withdrew it with "Instead" in the same step → delete the old instruction from the plan, so that a coder cannot follow both.
+- Home got a second source of repositories, so one GitHub repository can be in its list two times (the person's checkout and muster's clone) → a new source needs a test with both copies, because each lookup by `nwo` must say which copy wins.
+- A folder that exists is not a clone: `git rev-parse` in a plain folder inside a repository answers for the outer one → test for `.git` in the folder itself.
