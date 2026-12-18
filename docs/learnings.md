@@ -1540,6 +1540,12 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: `muster serve` keeps the environment of the shell that started it and gives it to every agent → a new command that starts the server from an agent's shell must not pass on that session's own variables (`SESSION_VARS`)
 - muster: a relay agent that reads `idle` can still have background work → a plan that ends idle agents must say what it does with that work (#788)
 
+## multiplexer-adapters-2 (PR #792, 2026-12-18)
+
+- Native workspace ID changes affect direct conflict cleanup as well as quiet cleanup → trace every remove_argv caller before replacing a path selector with an ID selector.
+- A model-pinned worker returned without beginning implementation, and follow-up dispatch reported "aborted before dispatch" → check worker status and retry a fresh default-model worker on a clean worktree.
+- Orca's visible agent list and process census can disagree across panes → aggregate matching counts cannot establish the absence of an agent in one missing pane; pass the native create reply locally for newly made shells.
+- Orca 1.4.312 diagnostics memory reports sessionId (PTY ID), paneKey and login PID → verify the specific terminal's process tree to recover an empty shell even when another pane is live.
 ## web-home-client-app (PR #789, 2026-12-18)
 
 - Home sorts repositories with `<`, which puts capital letters before small ones → a planned order in a test must follow that (`RC-Data-Tools` comes before `aaa`).
@@ -1570,3 +1576,12 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A dialog over a live page in one script → the unit tests and the layout check passed while a real Chrome showed stale filter text, lost focus, and a late answer that pulled the person back. Give the reviewer of such a task a headless Chrome with two repositories and delayed answers, and name these races in the task.
 - `defaultValue` does not change a field the person touched → a plan that says "use defaultValue" must also say, for each move to another address, if the form is a new one (another key) or the same one.
 - Tests that move from drawn HTML to JSON lose the facts of the drawing → when a page becomes data plus views, the plan lists for each old test where its fact goes: the JSON, the view, or both. Break the rule once to prove the new test.
+## orca-delivery-models (PR #797, 2026-12-18)
+
+- Orca CLI and runtime 1.4.312 both support `agent launch --surface terminal --model` for Codex, pi and omp → the adapter can pass the resolved model without constructing an agent command line. Using a disposable worktree of the muster-live scratch repo, each agent answered OK with its selected model: Codex 0.179.0 `gpt-6-luna` (session model and provider `openai`), pi and omp `openai-codex/gpt-6-luna` (assistant records show model and provider, API `openai-codex-responses`). The native worktree removal deleted the scratch branch. No-model and Claude launches were not rerun live; the adapter keeps their existing default and explicit model behavior. Retry and refusal behavior was checked against CLI help and the shell contract, without provoking a lost receipt.
+## web-home-client-app-5 (PR #796, 2026-12-18)
+
+- "Open once, then `fstat`" hangs on a named pipe, because `open` itself waits for a writer → open a path that a person gives with `O_NONBLOCK` beside `O_NOFOLLOW`, and test it with `os.mkfifo`.
+- "The bytes go only into the request" was not enough: Claude's ACP adapter sends each earlier picture back on `session/load` → when a plan keeps data out of an event, also read what the real adapter replays (`sdk-to-acp.js`), because the fake agent replays only text.
+- A new key in a request to a relay is ignored by a relay that started before it, which answers ok; relays stay up for days → a plan that adds a key to the socket request also adds a key to the registry file, and `relay.call` refuses when it is missing, as `track_version` does.
+- A check that lists bad characters one range at a time missed direction marks, zero-width characters and lone surrogates → `str.isprintable()` is the whole list; check it before the text is put in a message.

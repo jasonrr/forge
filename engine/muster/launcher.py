@@ -347,6 +347,8 @@ def take_worktree(rec, save, known):
     ours = ours or (owner is None and rec["path"] == rec["planned"] and rec.get("step") == "worktree"
                     and not rec.get("workspace"))
     if not ours:
+        if multiplexer.NAME == "orca" and rec.get("workspace") and here.get("open_workspace_id") != rec["workspace"]:
+            raise LaunchFailure("refused", "Orca checkout identity changed")
         prior = None if owner else (known(git_dir) if known else None)
         if not (rec.get("adopt") or prior):
             whose = f"launch {owner.get('owner')}" if owner else "no launcher record"
@@ -369,7 +371,13 @@ def take_worktree(rec, save, known):
         save(rec)
         workspace = multiplexer.open_worktree(rec["clone"], rec["path"], rec["label"])
     if workspace != rec.get("workspace"):
-        rec["workspace"], rec["pane"] = workspace, (rec["pane"] if rec.get("workspace") == workspace else None)
+        if multiplexer.NAME == "orca" and rec.get("workspace"):
+            if not multiplexer.re_registered(rec["workspace"], workspace, clone=clone, branch=branch,
+                                             owner=rec["owner"], pane=rec.get("pane")):
+                raise LaunchFailure("refused", "Orca checkout identity changed")
+        else:
+            rec["pane"] = None
+        rec["workspace"] = workspace
     save(rec)
     return git_dir
 
@@ -380,15 +388,26 @@ def take_pane(rec, save, env):
     if rec.get("pane"):
         pane = multiplexer.pane(rec["pane"])
         if pane and pane.get("workspace_id") == rec["workspace"]:
+            if multiplexer.NAME == "orca":
+                row = multiplexer.live(rec["pane"])
+                original = rec.get("terminal") or (rec.get("prompt") or {}).get("terminal")
+                if (original or rec["pane"].startswith("orca:")) and not multiplexer.same_incarnation(
+                        original, multiplexer.terminal_identity(row)):
+                    raise LaunchFailure("refused", f"Orca terminal for {rec['pane']} changed or has no saved incarnation")
             return
+        if multiplexer.NAME == "orca":
+            raise LaunchFailure("refused", f"recorded pane {rec['pane']} is gone; check it before recovering")
         note(rec, f"recorded pane {rec['pane']} is gone; opening a new tab")
         rec["pane"] = None
-    agent = multiplexer.agent(rec["name"])
+    agent = (multiplexer.agent(rec["name"], workspace=rec["workspace"]) if multiplexer.NAME == "orca"
+             else multiplexer.agent(rec["name"]))
     if agent:
         if agent.get("workspace_id") != rec["workspace"]:
             raise LaunchFailure("refused", f"agent name {rec['name']} already runs in pane {agent.get('pane_id')}, "
                                            f"outside this launch's workspace {rec['workspace']}")
         rec["pane"] = agent["pane_id"]
+        if multiplexer.NAME == "orca":
+            rec["terminal"] = agent["terminal"]
         note(rec, f"adopted live agent {rec['name']} in pane {rec['pane']}")
         save(rec)
         return
@@ -396,8 +415,18 @@ def take_pane(rec, save, env):
     save(rec)
     # ponytail: a crash between this create and the save below leaves one empty shell tab behind.
     # A fresh shell tab, not the layout's own claude pane: its start races any scripted exit.
-    rec["pane"] = multiplexer.open_tab(rec["workspace"], rec["path"], rec["tab"], env, rec["name"])
+    creation = {}
+    options = {"creation": creation} if multiplexer.NAME == "orca" else {}
+    rec["pane"] = multiplexer.open_tab(rec["workspace"], rec["path"], rec["tab"], env, rec["name"], **options)
+    if multiplexer.NAME == "orca":
+        if creation:
+            rec["terminal"] = multiplexer.terminal_identity(creation)
+        observed = multiplexer.terminal_identity(multiplexer.live(rec["pane"]))
+        if creation and not multiplexer.same_incarnation(rec["terminal"], observed):
+            raise LaunchFailure("refused", f"Orca terminal for {rec['pane']} changed during creation")
+        rec["terminal"] = observed
     save(rec)
+    return creation or None
 
 
 def is_ours(agent, rec):
@@ -419,7 +448,7 @@ def check_agent(rec, agent):
     raise LaunchFailure("refused", f"agent {rec['name']} runs in {cwd}, not in {rec['path']}")
 
 
-def take_agent(rec, save, hook, env):
+def take_agent(rec, save, hook, env, creation=None):
     """The agent in the pane, ready for its first prompt: started here with no task, or adopted."""
     from . import stopping
 
@@ -427,19 +456,23 @@ def take_agent(rec, save, hook, env):
     kind = core.kind_of(rec)
     adapter = core.adapter(kind)
     rec["phase"] = "agent"
-    agent = multiplexer.agent(rec["pane"])
+    options = {"creation": creation} if creation else {}
+    agent = multiplexer.agent(rec["pane"], **options)
     started = agent is None or agent.get("startup_dialog", False)
     if started:
-        elsewhere = multiplexer.agent(rec["name"]) if agent is None else None
+        elsewhere = (multiplexer.agent(rec["name"], workspace=rec["workspace"], **options) if multiplexer.NAME == "orca"
+                     else multiplexer.agent(rec["name"])) if agent is None else None
         if elsewhere:
             raise LaunchFailure("refused", f"agent name {rec['name']} already runs in pane {elsewhere.get('pane_id')}")
         rec["step"] = "agent"
         save(rec)
         stopping.check(rec["owner"])
+        if multiplexer.NAME == "orca":
+            options["expected_terminal"] = rec.get("terminal") or (rec.get("prompt") or {}).get("terminal")
         try:
             multiplexer.start_agent(rec["name"], kind, rec["pane"],
                              adapter.command(rec["model"], hook, rec["settings"], rec.get("tools"), cwd=rec["path"]), env,
-                             clean=rec.get("tools") is not None)
+                             clean=rec.get("tools") is not None, **options)
         except core.CommandError as error:
             note(rec, f"agent start: {error}")
             save(rec)
@@ -472,6 +505,10 @@ def delivered(rec, directory):
     """What the evidence says happened to a prompt whose sending was not confirmed: a delivered state, or None."""
     agent = multiplexers.of(rec).agent(rec["pane"])
     status = agent.get("agent_status") if agent else None
+    if rec["prompt"].get("terminal") and not multiplexers.of(rec).same_incarnation(
+            rec["prompt"]["terminal"], (agent or {}).get("terminal")):
+        # An unbound hook receipt can belong to the replacement session, so it cannot settle the old attempt.
+        return None
     if status in ("working", "blocked"):
         return status
     completion = agent.get("completion_seq") if agent else None
@@ -501,16 +538,30 @@ def send_prompt(rec, save, directory, agent):
             raise LaunchFailure("delivery-unknown", f"the brief may or may not have reached {name} in pane {rec['pane']}. "
                                                     f"Look at the pane: if it shows no brief, recover with --resend")
         note(rec, "resending: a person chose --resend")
+    multiplexer = multiplexers.of(rec)
+    if multiplexer.NAME == "orca":
+        original = rec.get("terminal") or prompt.get("terminal")
+        if (original or rec["pane"].startswith("orca:")) and not multiplexer.same_incarnation(
+                original, (agent or {}).get("terminal")):
+            raise LaunchFailure("refused", f"Orca terminal for {rec['pane']} changed or has no saved incarnation")
     rec.pop("resend", None)
     rec["step"] = "prompt"
     rec["prompt"] = {"state": "sending", "at": time.time(), "seq": agent.get("state_change_seq")}
+    binding = {}
+    if multiplexer.NAME == "orca":
+        rec["prompt"]["terminal"] = agent.get("terminal")
+        binding = {"expected_agent": agent}
     save(rec)
-    multiplexer = multiplexers.of(rec)
     stopping.check(rec["owner"])
     try:
-        state = multiplexer.prompt(rec["pane"], rec["text"])
+        state = multiplexer.prompt(rec["pane"], rec["text"], **binding)
         if state not in ("working", "blocked"):
             raise core.CommandError(f"{multiplexer.NAME} agent prompt: matched {state}")
+    except multiplexers.Refused as error:
+        note(rec, f"agent prompt: {error}")
+        rec["prompt"] = {**rec["prompt"], "state": "not-sent"}
+        save(rec)
+        raise LaunchFailure("readiness", str(error)) from None
     except multiplexers.Blocked as error:  # refused before any input was sent
         note(rec, f"agent prompt: {error}")
         rec["prompt"] = {**rec["prompt"], "state": "not-sent"}
@@ -556,7 +607,7 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
     stopping.check(card)
     git_dir = take_worktree(rec, save, known)
     stopping.check(card)
-    take_pane(rec, save, env)
+    creation = take_pane(rec, save, env)
     stopping.check(card)
     text = prepare(rec, git_dir)  # rewrites the caller's files (links name the pane) every attempt
     if not rec.get("text"):  # fixed once: a retry sends, and checks evidence against, the same bytes
@@ -569,12 +620,12 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
         if agent:
             check_agent(rec, agent)
         elif rec.get("resend"):
-            agent = take_agent(rec, save, hook, env)
+            agent = take_agent(rec, save, hook, env, creation)
         else:
             raise LaunchFailure("delivery-unknown", f"pane {rec['pane']} has no agent, and the brief may have been "
                                                     f"sent before. Look at the pane, then recover with --resend")
     else:
-        agent = take_agent(rec, save, hook, env)
+        agent = take_agent(rec, save, hook, env, creation)
     stopping.check(card)
     progress.activity(rec["owner"]).mkdir(parents=True, exist_ok=True)  # a turn can end before send_prompt returns
     stopping.check(card)

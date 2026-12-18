@@ -55,7 +55,7 @@ def world(tmp_path, monkeypatch):
 
 def test_a_merged_quiet_orca_worktree_is_removed_after_the_window(world):
     window(world)
-    assert orca_removes(world) == [["orca", "worktree", "rm", "--worktree", f"path:{world.path}", "--json"]]
+    assert orca_removes(world) == [["orca", "worktree", "rm", "--worktree", f"id:{world.wid}", "--json"]]
 
 
 def test_a_busy_orca_worktree_is_kept(world, capsys):
@@ -113,3 +113,76 @@ def test_a_herdr_worktree_is_still_cleaned_when_orca_is_down(world, monkeypatch)
     window(world)
     assert [c for c in world.calls if c[:3] == ["herdr", "worktree", "remove"]] == [
         ["herdr", "worktree", "remove", "--workspace", "wR"]]
+
+
+def reregister(world, rid):
+    world.orca.repos[str(world.clone)] = rid
+    for row in world.orca.terminals.values():
+        row["worktreeId"] = world.orca.wid(world.path)
+
+
+def establish_owner(world):
+    from muster import launcher
+    from muster.multiplexers import orca
+
+    owner = "launch-owner"
+    (world.git_dir / launcher.OWNER_FILE).write_text(json.dumps({"owner": owner, "branch": world.branch}))
+    world.card["launch"] = {"owner": owner, "multiplexer": "orca"}
+    world.card["pane"] = orca.key(world.wid, "run-15", world.orca.pane_key(world.handle))
+    world._write_card()
+
+
+def test_reregistered_checkout_restarts_quiet_window(world):
+    establish_owner(world)
+    tick(world, 0)
+    reregister(world, "repo2")
+    tick(world, 1)
+    assert not orca_removes(world)
+    window(world)
+    assert orca_removes(world) == [["orca", "worktree", "rm", "--worktree", f"id:repo2::{world.path}", "--json"]]
+
+
+@pytest.mark.parametrize("change", ["branch", "owner", "ambiguous"])
+def test_reregistered_checkout_without_ownership_is_kept(world, change):
+    from muster import launcher
+
+    establish_owner(world)
+    reregister(world, "repo2")
+    if change == "branch":
+        world.orca.worktrees[world.path]["branch"] = "other"
+    elif change == "owner":
+        (world.git_dir / launcher.OWNER_FILE).unlink()
+    else:
+        world.orca.repos[str(world.clone) + "/."] = "other-repo"
+    window(world)
+    assert not orca_removes(world)
+
+
+def test_repo_id_changes_again_during_locked_recheck(world, monkeypatch):
+    from muster.multiplexers import orca
+
+    establish_owner(world)
+    reregister(world, "repo2")
+    window(world, runs=5)
+    quiet = orca.quiet
+
+    def change(workspace):
+        evidence = quiet(workspace)
+        if workspace.startswith("repo2::"):
+            reregister(world, "repo3")
+        return evidence
+
+    monkeypatch.setattr(orca, "quiet", change)
+    tick(world, 5)
+    assert not orca_removes(world)
+    window(world)
+    assert orca_removes(world) == [["orca", "worktree", "rm", "--worktree", f"id:repo3::{world.path}", "--json"]]
+
+
+def test_reregistered_checkout_with_replacement_terminal_is_kept(world):
+    establish_owner(world)
+    reregister(world, "repo2")
+    world.orca.close(world.handle)
+    world.orca.terminal(world.orca.wid(world.path), world.path, "run-15")
+    window(world)
+    assert not orca_removes(world)

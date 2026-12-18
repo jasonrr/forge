@@ -123,10 +123,10 @@ muster open --cwd <dir> --label "<short label>"
 ```
 
 It prints the record as JSON (`workspace`, `pane`, `terminal`). Start the agent in that `pane`. On herdr, start it the way you always
-have. On Orca the record has `"multiplexer": "orca"`. Its `pane` is `orca:<workspace>#<title>#<tab id>:<leaf id>`.
-Find the terminal in `orca terminal list --worktree id:<workspace> --json`: the row whose `<tabId>:<leafId>` (or
-`recordedPaneKey`) is the last part, or whose `paneTitle` is `<title>`. Then type the agent's command line into it
-with `orca terminal send --terminal <handle> --text "claude" --enter --json`. On herdr-core the record has
+have. On Orca the record has `"multiplexer": "orca"`. Run `muster analysis-start <terminal>` with its
+`terminal` field. It proves that the recorded terminal still has an empty shell and replaces the shell with Claude.
+If the command fails, tell the human what it said; never retry a start whose delivery is uncertain.
+On herdr-core the record has
 `"multiplexer": "herdr-core"`. Its `pane` is the hc terminal's name. Type the agent's command line into it with
 `hc send --json -- <pane> "claude"`. The record
 lets cleanup close the workspace after 30 minutes with every pane quiet; no file is deleted. Never open
@@ -136,8 +136,7 @@ one with `herdr workspace create` or `orca terminal create` yourself: without th
 
 When the human explicitly asks you to send a clarification, a scope addition or an instruction to an agent
 that is already running, their request authorizes delivery: no approval request, second confirmation or new run is
-needed. Muster has no mid-run command because the multiplexer already delivers; a saved note is not
-delivery.
+needed. A saved note is not delivery.
 
 On a herdr run (`multiplexer` absent or `herdr` in the row):
 
@@ -160,20 +159,12 @@ On a herdr run (`multiplexer` absent or `herdr` in the row):
 
 On an Orca run (`"multiplexer": "orca"` in the row):
 
-1. The row's `pane` is `orca:<worktree id>#<title>#<tab id>:<leaf id>`. Find the terminal as in the analysis
-   workspace steps above. `orca worktree ps --json` must show an agent for that worktree whose `paneKey` is
-   `<tabId>:<leafId>`, and the row's `worktreePath` must be the run's worktree. If the row is `orphaned`, tell the
-   human that Orca must show the workspace first. If no row matches, tell the human what you found; never pick
-   another target.
-2. Encode the message exactly as in the herdr steps, then:
-
-   ```bash
-   orca terminal send --terminal <handle> --text "<the same envelope>" --enter --wait-submit 30 --json
-   ```
-
-3. `"turn_started"` in `result.send.prompt.stages` means Orca submitted it, nothing more. Tell the human that.
-4. `agent_prompt_blocked` is the blocker: the agent waits on a question. Report any other result as Orca gave it.
-   Never send keys, interrupt or relaunch.
+1. Find the exact run's `card` in the row and write the human's words to a file, as in the herdr steps.
+2. Deliver it once with `muster message <run> --file <message file>`. The command encodes the same envelope,
+   checks the recorded checkout and terminal incarnation, and sends only to an agent-owned terminal.
+3. Exit 0 means the agent's turn started. A refusal means nothing was sent. If delivery could not be confirmed,
+   tell the human to check the agent's terminal. Never retry an uncertain delivery, send keys, interrupt or
+   relaunch to force it.
 
 On a herdr-core run (`"multiplexer": "herdr-core"` in the row):
 

@@ -2,6 +2,7 @@
 import os
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 
@@ -21,14 +22,14 @@ class Fake:
     def agent(self, pane):
         return {"pane": pane, "agent_status": self.status} if self.alive else None
 
-    def prompt(self, pane, text):
+    def prompt(self, pane, text, **more):
         self.env = os.environ.get("HC_TERMINAL_ID")
-        self.calls.append(("prompt", pane, text))
+        self.calls.append(("prompt", pane, text, more) if more else ("prompt", pane, text))
         if self.raises:
             raise self.raises
 
-    def queue(self, pane, text):
-        self.calls.append(("queue", pane, text))
+    def queue(self, pane, text, **more):
+        self.calls.append(("queue", pane, text, more) if more else ("queue", pane, text))
 
 
 @pytest.fixture
@@ -70,6 +71,80 @@ def test_waiting_takes_a_prompt(card, fake, monkeypatch, capsys):
     assert capsys.readouterr().out.strip() == "Sent to the agent."
     assert snap(card)["reply"] is True and list(snap(card))[-3:] == ["reply", "problems", "worktree_own"]
     assert snap(card)["approve"] is None
+
+
+def png(tmp_path, name="p.png"):
+    path = tmp_path / name
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"rest")
+    return str(path)
+
+
+def send_image(card, text, *images):
+    return cli.standalone(["reply", card["card"], "--text", text] + [a for i in images for a in ("--image", i)])
+
+
+def test_a_picture_is_named_after_the_words(card, fake, monkeypatch, tmp_path):
+    p = png(tmp_path)
+    waiting(monkeypatch, card, address=ADDRESS)
+    assert send_image(card, "look", p) == 0
+    assert fake.calls == [("prompt", "t1", "look Picture: " + p)]
+
+
+def test_a_picture_is_named_on_its_own_line_where_lines_are_kept(card, fake, monkeypatch, tmp_path):
+    p = png(tmp_path)
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "claude")}))
+    waiting(monkeypatch, card, address=HERD, agent="claude")
+    assert send_image(card, "look", p) == 0
+    assert fake.calls == [("prompt", "t1", "look\n\nPicture: " + p)]
+
+
+def test_a_picture_alone_is_a_message(card, fake, monkeypatch, tmp_path):
+    p = png(tmp_path)
+    waiting(monkeypatch, card, address=ADDRESS)
+    assert send_image(card, "", p) == 0
+    assert fake.calls == [("prompt", "t1", "Picture: " + p)]
+
+
+def test_a_file_that_is_no_picture_sends_nothing(card, fake, monkeypatch, tmp_path, capsys):
+    bad = tmp_path / "x.png"
+    bad.write_text("hello")
+    waiting(monkeypatch, card, address=ADDRESS)
+    assert send_image(card, "look", str(bad)) == 1
+    assert capsys.readouterr().out.strip() == f"Not sent: not a PNG, JPEG, GIF or WebP picture: {bad}"
+    assert fake.calls == []
+
+
+def test_five_pictures_are_refused(card, fake, monkeypatch, tmp_path, capsys):
+    p = png(tmp_path)
+    waiting(monkeypatch, card, address=ADDRESS)
+    assert send_image(card, "look", *[p] * 5) == 1
+    assert capsys.readouterr().out.strip() == "Not sent: at most 4 pictures in one message"
+    assert fake.calls == []
+
+
+def test_a_relay_gets_the_paths_not_the_named_text(card, fake, monkeypatch, tmp_path):
+    from muster import relay
+
+    p = png(tmp_path)
+    relay_address = {"multiplexer": "relay", "pane": "r1"}
+    monkeypatch.setattr(relay, "registry", lambda _: {"track": str(Path(card["cwd"]).resolve()), "track_version": 1, "images": True})
+    track.hooked(runs.load(card["card"]), "stop", {"session_id": "s1", "address": relay_address, "agent": "claude"})
+    assert send_image(card, "look", p) == 0
+    assert send(card) == 0
+    assert fake.calls == [("prompt", "r1", "look", {"expected_track": fake.calls[0][3]["expected_track"], "images": [p]}),
+                          ("prompt", "r1", "go on", {"expected_track": fake.calls[0][3]["expected_track"]})]
+
+
+def test_a_relay_of_older_code_is_not_sent_pictures(card, fake, monkeypatch, tmp_path, capsys):
+    from muster import relay
+
+    p = png(tmp_path)
+    monkeypatch.setattr(relay, "registry", lambda _: {"track": str(Path(card["cwd"]).resolve()), "track_version": 1})
+    track.hooked(runs.load(card["card"]), "stop", {"session_id": "s1", "address": {"multiplexer": "relay", "pane": "r1"}, "agent": "claude"})
+    assert send_image(card, "look", p) == 1
+    assert capsys.readouterr().out.strip() == "Not sent: this relay runs older code and would drop the pictures. Restart it, then send again"
+    assert fake.calls == []
+    assert send(card) == 0
 
 
 def test_working_queues(card, fake, monkeypatch, capsys):
@@ -521,3 +596,17 @@ def test_moved_native_terminal_leaves_its_previous_run_without_chat_or_reply(car
     assert chat.session_of(card["card"]) is None
     assert target(card) is None
     assert send(card) == 1 and fake.calls == []
+
+
+def test_orca_reply_refusal_is_distinct_from_unknown_delivery(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card, address={"multiplexer": "orca", "pane": "term_original"})
+    observed = {"agent_status": "idle", "terminal": {"handle": "term_original"}}
+    monkeypatch.setattr(fake, "agent", lambda pane: observed)
+
+    def refuse(pane, text, *, expected_agent):
+        assert expected_agent is observed
+        raise multiplexers.Refused("cannot prove agent ownership; use the terminal")
+
+    monkeypatch.setattr(fake, "prompt", refuse)
+    assert send(card) == 1
+    assert capsys.readouterr().out.strip() == "Not sent: cannot prove agent ownership; use the terminal"

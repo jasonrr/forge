@@ -23,4 +23,10 @@ for pair in "${pairs[@]+"${pairs[@]}"}"; do
   [ -f "$dst" ] && [ ! -L "$dst" ] || { echo "standards.test.sh: $dst must be a regular copy" >&2; exit 1; }
   cmp -s "$dst" "$src" || { echo "standards.test.sh: $dst differs from $src: run cp $src $dst" >&2; exit 1; }
 done
+# Coordinator messages must never bypass the run-addressed guard.
+if grep -q 'orca terminal send' engine/skills/coordinate/SKILL.md; then
+  echo "standards.test.sh: coordinator bypasses Orca delivery guard" >&2
+  exit 1
+fi
+grep -q 'muster message <run>' engine/skills/coordinate/SKILL.md
 echo "standards.test.sh: OK"

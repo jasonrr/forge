@@ -559,3 +559,63 @@ def test_cleanup_leaves_a_full_access_run(home, monkeypatch):
     make(CARD, wt)
     cleanup.run_once(dry=False)
     assert wt.is_dir() and (runs.run_dir(CARD) / "run.json").is_file() and "retired" not in runs.load(CARD)
+
+
+def test_expected_unknown_session_observations_preserve_state_without_log_spam(run, monkeypatch):
+    address = {"multiplexer": "orca", "pane": "term_old"}
+    session("a", "stopped", 5000, address, pid=4242, started="then")
+    logs = []
+    monkeypatch.setattr(runs, "log", logs.append)
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: True)
+
+    class UnknownMux(Mux):
+        def agent(self, pane):
+            raise multiplexers.Unknown("orca: hidden")
+
+    for _ in range(3):
+        sweep_with(monkeypatch, UnknownMux())
+        assert track.sessions(CARD)[0]["gone"] is False
+    assert not any("session check" in log for log in logs)
+    sweep_with(monkeypatch, Mux(fail=True))
+    assert any("session check" in log for log in logs)
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    assert track.sessions(CARD)[0]["gone"] is False
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: False)
+    sweep_with(monkeypatch, Mux({"agent": "claude"}))
+    assert track.sessions(CARD)[0]["gone"] is True
+    sweep_with(monkeypatch, UnknownMux())
+    assert track.sessions(CARD)[0]["gone"] is True
+
+
+def test_raw_orca_handle_can_change_while_the_original_process_survives(run, monkeypatch):
+    address = {"multiplexer": "orca", "pane": "term_old"}
+    session("a", "stopped", 5000, address, pid=4242, started="then")
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: True)
+    sweep_with(monkeypatch, Mux(None))
+    assert track.sessions(CARD)[0]["gone"] is False
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: False)
+    sweep_with(monkeypatch, Mux(None))
+    assert track.sessions(CARD)[0]["gone"] is True
+
+
+@pytest.mark.parametrize("state", ["working", "asking"])
+def test_live_raw_orca_session_survives_restart_and_reattachment(run, tmp_path, monkeypatch, state):
+    from tests.fake_orca import OrcaWorld
+
+    world = OrcaWorld(tmp_path)
+    handle = world.terminal(f"repo::{tmp_path}", str(tmp_path), "run-x")
+    world.claude(handle, "working")
+    pid = world.terminals[handle]["agent_pid"]
+    session("a", state, 5000, {"multiplexer": "orca", "pane": handle}, pid=pid, started="then")
+    monkeypatch.setattr(core, "run", lambda argv, **kw: world.handle(argv))
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: pid in world.procs and started == "then")
+    path = track.session_dir(CARD) / "a.json"
+    world.restart()
+    track.gone(CARD, path, NOW)
+    assert not track.sessions(CARD)[0]["gone"]
+    world.adopt()
+    track.gone(CARD, path, NOW)
+    assert not track.sessions(CARD)[0]["gone"]
+    world.close(next(iter(world.terminals)))
+    track.gone(CARD, path, NOW)
+    assert track.sessions(CARD)[0]["gone"]

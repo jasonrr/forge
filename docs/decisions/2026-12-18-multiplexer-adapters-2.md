@@ -1,0 +1,44 @@
+# Multiplexer adapters for Orca, Herdr, tmux and Rex
+
+Approved by Jason on 2026-12-18.
+
+## Problem
+
+A checkout survives a change of Orca repo ID. A terminal can outlive its agent. An agent can outlive a window. Conflating them can deliver a prompt to a shell, hide a live run or prevent cleanup.
+
+## Chosen approach
+
+Keep standalone skills, muster modules and Web Home adapters. Share behavioral tests and examples. Deliver in eight PRs.
+
+1. **Identity and observation** (#89, #91, #665). Separate machine, Git checkout, terminal and agent invocation. Resolve changed workspace IDs only after proving checkout ownership. Use titles only for launch recovery. Distinguish present, absent and unknown. Preserve state on unknown, withhold unsafe actions and suppress repeated identical diagnostics.
+2. **Delivery and models** (#87, #211). Pass mapped models to Orca. Cover prompt, queue and coordinator instructions. Require agent-directed delivery or a verified agent-owned terminal that cannot return to a shell. Test exit and replacement during delivery.
+3. **Launch and conformance** (#104, #105). Separate native launch from exact argv with clean environment and sandbox wrapper. Prove detection and behavior per multiplexer, kind and mode. Extend the chat gate precedent with recorded fixtures and live checks distinguishing pass, fail and untested.
+4. **Track binding** (#671). Resolve checkout in hooks and Home, validate the same process across shell visits and release on explicit return. Prefer native metadata and existing run records.
+5. **tmux**. Use Git worktrees, socket and pane ID, direct argv, hooks and native metadata. Test server restart, pane reuse and process exit in an isolated server.
+6. **Web Home** (#338). Compose adapters including Orca and Herdr TUI. Qualify addresses by machine and adapter. Route actions and events to their owner. Test simultaneous adapters.
+7. **Rex**. Verify server, execution host and block identity, direct launch with --shell=none and native Program Status Protocol alongside hooks.
+8. **Multiple machines** (#636). Aggregate remote work in Web Home. Prove isolation with identical terminal IDs on different machines.
+
+Follow docs/learnings.md on Orca version skew, the 2026-11-12 Orca host, 2026-12-02 multiplexer adapters and 2026-12-17 terminal chat decisions. Keep capabilities independent, including focus, events, interrupt, screen, approvals and queue.
+
+## Cut and why
+
+Existing modules and records suffice. Skip a universal service, plugin registry, new config language and identity database. Standalone skills must work without muster.
+
+## Open questions
+
+Live checks must establish Orca delivery guarantees, wrapped agent detection and Rex process identity. Choose remote transport in step 8.
+
+## Deviations
+
+- T1 commit 6561eb00 — deviation: none — not fixed: none
+- T2 commit 6c380133 — deviation: approved conflict cleanup caller and regression tests to prevent forced Git removal after a stale native address; require saved run ownership for targeted lookup after re-registration — not fixed: none
+- T3 commit 399e0d82 — deviation: approved launcher change passes native terminal-creation evidence for fresh multi-pane startup; missing agent observation in a mixed workspace without exact process evidence remains unknown — not fixed: none
+- review commit 61dcf3c4 — deviation: native diagnostics memory ties each recovered terminal to its login PID, replacing the ambiguous checkout shell census and preserving mixed-pane crash recovery — not fixed: none
+
+## PR 2 deviations (#797)
+
+- T1 commit 6db3a4dc — deviation: none — not fixed: none
+- T2 commits ab6f7833, b2d3ae1b — deviation: use exec env to bypass Orca shell functions and establish direct process ownership; quiet now recognizes direct agent roots while refusing their running shell children. CLI/runtime 1.4.312 live scratch proved exec PID/start continuity, closure after exit and failed exec, refusal of writes to the old handle, distinct replacement handle and configured Codex/Claude/pi/omp detection. Native same-pane respawn was unavailable; same-title replacement was checked. Scoped suite 120 passed, 3 skipped; live suite 3 passed — not fixed: none
+- T3 commits 2123dbd7, 4be2f0c3, dce1b454 — deviation: pipeline caller carries the original role terminal incarnation; launcher saves it at creation/adoption and verifies it through recovery. Unsafe nested agents and legacy encoded panes without proof refuse before typing. Native direct Claude prompt delivery returned input_accepted/provider unsupported, so only accepted queue and hook-proven turn start can settle delivery; mismatched terminal with unbound hook receipt stays uncertain. Live scratch queue delivered multiline text, exit/replacement at write refused canary, bare-shell mail queued without notice, senderless mail refused. Native turn_started receipt covered by fake. Scoped 369 passed before final launch guard, re-review 135 passed/4 skipped; live 4 passed — not fixed: none
+- T4 commit d729bc4a — deviation: add minimal run-addressed muster message and recorded raw-handle analysis-start commands because the prior coordinator bypassed the guard for prompts and analysis startup. Existing standalone native reports remain available; earlier scratch mail proof observed no bare-shell notice. Manual and agent instructions updated. Scoped 193 passed and both hook checks passed — not fixed: none

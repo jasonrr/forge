@@ -334,7 +334,18 @@ def reconcile(run):
         return
     if states.standing(card) != "active":
         return
-    agent = multiplexers.of(run.get("launch")).agent(run["pane"])  # a multiplexer failure raises: unknown, try at the next flush
+    multiplexer = multiplexers.of(run.get("launch"))
+    try:
+        agent = multiplexer.agent(run["pane"])
+        pane = (agent or multiplexer.pane(run["pane"])) if multiplexer.NAME == "orca" else None
+    except multiplexers.Unknown:
+        return  # expected transient uncertainty, try at the next flush
+    if multiplexer.NAME == "orca":
+        if pane and pane["workspace_id"] != run["workspace"]:
+            owner = (run.get("launch") or {}).get("owner")
+            if not owner or not multiplexer.re_registered(run["workspace"], pane["workspace_id"], clone=run["clone"],
+                                                          branch=run["branch"], owner=owner, pane=run["pane"]):
+                raise core.CommandError("Orca checkout identity cannot be confirmed")
     if stopping.pending(card):
         return stopping.advance(card)
     kind = core.kind_of(run.get("launch"))

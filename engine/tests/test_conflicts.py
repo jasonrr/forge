@@ -620,3 +620,62 @@ def test_conflict_branch_refuses_unknown_clone_owner(w, owner_clone):
     before = git(w["here"], "rev-parse", name)
     assert conflicts.start(run, {"headRefOid": w["head"], "url": URL}, name) == "The conflict branch owner has no usable clone"
     assert git(w["here"], "rev-parse", name) == before
+
+
+@pytest.mark.parametrize("change,removed", [
+    ("same-id-closed", True), ("new-id-live", True), ("new-id-closed", True),
+    ("new-id-owner", False), ("new-id-branch", False), ("native-failed", False), ("missing-repo", False),
+])
+def test_orca_conflict_removal_requires_current_workspace(tmp_path, monkeypatch, change, removed):
+    from tests.fake_orca import OrcaWorld
+
+    world = OrcaWorld(tmp_path)
+    clone = str(tmp_path / "clone")
+    Path(clone).mkdir()
+    owner, branch = "t_conflict", "fix/conflict-test"
+    tree, git_dir = world.worktree(clone, branch, str(tmp_path / "tree"), owner=owner)
+    world.repos[clone] = "old-repo"
+    workspace = world.wid(tree)
+    handle = world.terminal(workspace, tree, "run-conflict")
+    world.claude(handle, "done")
+    if change.startswith("new-id"):
+        world.repos[clone] = "new-repo"
+        world.terminals[handle]["worktreeId"] = world.wid(tree)
+    if change.endswith("closed"):
+        world.close(handle)
+    elif change == "new-id-owner":
+        (git_dir / "muster-launch-owner.json").unlink()
+    elif change == "new-id-branch":
+        world.worktrees[tree]["branch"] = "fix/other"
+    elif change == "missing-repo":
+        del world.repos[clone]
+    run = {"card": owner, "clone": clone, "branch": branch, "worktree": tree, "workspace": workspace,
+           "launch": {"multiplexer": "orca", "owner": owner}}
+    calls = []
+
+    def command(argv, env=None, timeout=300):
+        calls.append(argv)
+        if argv[:3] == ["orca", "worktree", "rm"] and change == "native-failed":
+            raise core.CommandError("orca: removal failed")
+        if argv[3:5] == ["worktree", "remove"] and argv[0] == "git":
+            if tree not in world.worktrees:
+                raise core.CommandError("git: worktree already removed")
+            del world.worktrees[tree]  # the former unsafe fallback left live terminals behind
+            return ""
+        if argv[3:5] == ["branch", "-D"] and argv[0] == "git":
+            assert tree not in world.worktrees, "branch removal attempted without removing its checkout"
+            return ""
+        return world.handle(argv)
+
+    monkeypatch.setattr(core, "run", command)
+    conflicts.remove(run)
+    assert (tree not in world.worktrees) is removed
+    assert not any(argv[0] == "git" and argv[3:5] == ["worktree", "remove"] for argv in calls)
+    if removed:
+        assert handle not in world.terminals
+        rid = "new-repo" if change.startswith("new-id") else "old-repo"
+        assert ["orca", "worktree", "rm", "--worktree", f"id:{rid}::{tree}", "--force", "--json"] in calls
+        assert ["git", "-C", clone, "branch", "-D", branch] in calls
+    else:
+        assert handle in world.terminals
+        assert not any(argv[0] == "git" and argv[3:5] == ["branch", "-D"] for argv in calls)

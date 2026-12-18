@@ -5,6 +5,7 @@ one agent. `muster relay run` is that process. Design: docs/decisions/2026-12-14
 muster/serve.py speak the socket protocol; every other client runs `muster relay <verb>`.
 """
 
+import base64
 import fcntl
 import hashlib
 import itertools
@@ -27,7 +28,7 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-from . import config, core, redact, track
+from . import config, core, pictures, redact, track
 
 # omp's --auto-approve: in ACP mode omp asks before each shell command, though in a terminal it never asks
 ADAPTERS = {"claude": ["claude-agent-acp"], "codex": ["codex-acp"], "pi": ["pi-acp"], "omp": ["omp", "--mode", "acp", "--auto-approve"]}
@@ -201,6 +202,14 @@ def watch(path, request=None):
         conn.close()
 
 
+def old_for_pictures(id):
+    """Why a relay cannot take pictures, or None: one that started before the feature ignores `images` and answers ok."""
+    entry = registry(id)
+    if entry and entry.get("images") is not True and entry.get("state") != "gone":
+        return "this relay runs older code and would drop the pictures. Restart it, then send again"
+    return None
+
+
 def call(request, timeout=10):
     """One request to the server, which is started first when it is not up."""
     from . import serve
@@ -209,6 +218,8 @@ def call(request, timeout=10):
     if op in ("track", "send", "answer", "cancel") and (entry := registry(request.get("id"))):
         if entry.get("track_version") != 1 and entry.get("state") != "gone":
             return no("Restart this relay to enable explicit track ownership")
+    if op == "send" and request.get("images") and (why := old_for_pictures(request.get("id"))):
+        return no(f"Not sent: {why}")
     path = sockets() / "serve.sock"
     try:
         return ask(path, request, timeout)
@@ -371,7 +382,8 @@ class Relay:
         self.out = queue.Queue(maxsize=256)  # lines for the adapter's stdin; only the writer thread writes them
         self.events = []
         self.watchers = []
-        self.queue = []  # (q, text) of messages that wait for the turn to end
+        self.queue = []  # (q, text, images) of messages that wait for the turn to end
+        self.takes_images = False
         self.open = {}  # token -> {"rpc", "allow", "deny", "tool"}
         self.pending = {}  # JSON-RPC id -> callback(message or None)
         self.ids = itertools.count(1)
@@ -405,7 +417,7 @@ class Relay:
             "session": self.session or self.load, "state": self.state, "why": self.why, "seq": len(self.events),
             "turns": self.turns, "blank": self.load is None and not self.turn and not self.turns, "queued": len(self.queue), "agent_info": self.agent_info, "at": time.time(),
             "agent_pgid": self.proc.pid if self.proc else None, "model": self.model,
-            "track": self.track, "track_version": 1, "hook_owner": self.owner})
+            "track": self.track, "track_version": 1, "images": True, "hook_owner": self.owner})
 
     def refresh(self):
         if self.state == "gone":
@@ -421,7 +433,7 @@ class Relay:
             if self.state == "gone":
                 return
             self.end_requests("elsewhere")
-            for q, _ in self.queue:
+            for q, *_ in self.queue:
                 self.emit("unqueued", q=q)
             self.queue.clear()
             self.state, self.why = "gone", why
@@ -520,6 +532,9 @@ class Relay:
 
     def updated(self, update):
         with self.lock:
+            content = update.get("content")
+            if isinstance(content, dict) and isinstance(content.get("data"), str):  # a replayed or answered picture: its base64 must not sit in the events, nor reach the watch's redaction
+                update = {**update, "content": {k: v for k, v in content.items() if k != "data"}}
             self.emit("update", update=update)
             done = update.get("toolCallId")
             if done and update.get("status") in ("completed", "failed"):
@@ -539,8 +554,26 @@ class Relay:
                 {"name": o["name"] if isinstance(o.get("name"), str) else "", "kind": o.get("kind")} for o in options])
             self.refresh()
 
-    def start_turn(self, text):  # lock held
-        if not self.call("session/prompt", {"sessionId": self.session, "prompt": [{"type": "text", "text": text}]}, self.turn_ended):
+    def start_turn(self, text, images=()):  # lock held
+        blocks, gone = [], []
+        for path in images:
+            try:
+                # ponytail: read under the lock (about 0.1 s for 40 MiB); read in op_send and keep the bytes on the queue entry if a relay ever stalls here
+                mime, data = pictures.read(path, whole=self.takes_images)
+            except pictures.Refused:
+                gone.append(path)
+                continue
+            blocks.append({"type": "image", "mimeType": mime, "data": base64.b64encode(data).decode("ascii")})
+        # the pictures keep their order among the lines; a gone one is a line, never a block
+        lines = [f"Picture: {p} (the file is gone)" if p in gone else f"Picture: {p}" for p in images
+                 if p in gone or not self.takes_images]
+        if lines:
+            text = "\n".join(([text, ""] if text else []) + lines)
+        if not self.takes_images:
+            blocks = []
+        if images and not text:
+            text = "Picture."
+        if not self.call("session/prompt", {"sessionId": self.session, "prompt": [{"type": "text", "text": text}, *blocks]}, self.turn_ended):
             return False
         self.turn = True
         return True
@@ -561,8 +594,8 @@ class Relay:
 
     def next_queued(self):  # lock held
         if self.queue and self.session and not self.turn and self.state != "gone" and not self.branch_refusal():
-            q, text = self.queue[0]
-            if self.start_turn(text):
+            q, text, images = self.queue[0]
+            if self.start_turn(text, images):
                 self.queue.pop(0)
                 self.emit("sent", q=q)
 
@@ -670,7 +703,7 @@ class Relay:
                     self.track, self.queue = previous, waiting
                     return no(f"the track could not be saved: {error}")
                 self.emit("track", track=self.track)
-                for q, _ in waiting:
+                for q, *_ in waiting:
                     self.emit("unqueued", q=q)
                 if waiting:
                     self.emit("notice", text="Queued messages were withdrawn because the relay changed tracks.")
@@ -678,7 +711,7 @@ class Relay:
             if op in ("send", "cancel", "answer") and (why := self.branch_refusal()):
                 return no(why)
             if op == "send":
-                return self.op_send(request.get("text"))
+                return self.op_send(request.get("text"), request.get("images"))
             if op == "cancel":
                 if not self.turn:
                     return no("no turn is running")
@@ -691,7 +724,7 @@ class Relay:
                     return no(self.gone_why)
                 return {"ok": True}
             if op == "unqueue":
-                for i, (q, _) in enumerate(self.queue):
+                for i, (q, *_) in enumerate(self.queue):
                     if q == request.get("q"):
                         del self.queue[i]
                         self.emit("unqueued", q=q)
@@ -702,9 +735,17 @@ class Relay:
                 return self.op_answer(request.get("request"), request)
         return no(f"unknown op {op!r}")
 
-    def op_send(self, text):  # lock held
+    def op_send(self, text, images=None):  # lock held
         text = clean(text) if isinstance(text, str) else ""
-        if not text.strip():
+        if images is None:
+            images = []
+        if not isinstance(images, list) or not all(isinstance(p, str) for p in images):
+            return no("images must be a list of paths")
+        try:
+            pictures.checked(images)  # the relay does not trust its caller
+        except pictures.Refused as refusal:
+            return no(str(refusal))
+        if not text.strip() and not images:
             return no("a message needs some text")
         if not os.path.isdir(self.track or self.cwd):
             self.gone_why = "its folder is gone"
@@ -715,15 +756,15 @@ class Relay:
             if self.gone_why:
                 return no(self.gone_why)
         free = self.state == "idle" and not self.queue and not self.turn
-        if free and not self.start_turn(text):
+        if free and not self.start_turn(text, images):
             return no(self.gone_why)
         self.messages += 1
         token = f"{self.epoch}-{self.messages}"
-        self.emit("said", q=token, text=text, queued=not free)
+        self.emit("said", q=token, text=text, queued=not free, **({"images": images} if images else {}))
         if free:
             self.refresh()
             return {"ok": True, "state": "working"}
-        self.queue.append((token, text))
+        self.queue.append((token, text, images))
         self.next_queued()
         self.refresh()
         self.save()
@@ -834,6 +875,8 @@ class Relay:
             command = os.path.basename(self.argv[0])
             with self.lock:
                 self.agent_info = info
+                self.takes_images = ((((init.get("result") or {}).get("agentCapabilities") or {}).get("promptCapabilities") or {})
+                                     .get("image") is True)
                 if PINNED.get(command) and info.get("version") != PINNED[command]:
                     self.emit("notice", text=f"{command} is {info.get('version')}; forge was tested with {PINNED[command]}")
             params = {"cwd": self.cwd, "mcpServers": []}
@@ -944,7 +987,7 @@ def run(args):
             "id": args.id, "pid": os.getpid(), "started": track.start_time(os.getpid()), "kind": args.kind, "cwd": args.cwd,
             "session": None, "state": "gone", "why": why, "seq": 0, "turns": 0, "queued": 0, "agent_info": None,
             "at": time.time(), "agent_pgid": None, "model": args.model,
-            "track": args.track or worktree(args.cwd), "track_version": 1})
+            "track": args.track or worktree(args.cwd), "track_version": 1, "images": True})
         print(f"muster relay: {why}")
         return 1
     return serve_one(args.id, args.kind, args.cwd, argv, args.load, STRIP.get(args.kind, ()), model=args.model, bound_track=args.track)
@@ -1047,7 +1090,14 @@ def verb(args):
         request["idle"] = True
     if command == "send":
         request["text"] = clean(args.text)
-        if not request["text"].strip():
+        try:
+            images = [path for path, _ in pictures.checked(args.image)]
+        except pictures.Refused as refusal:
+            print(refusal)
+            return 1
+        if images:
+            request["images"] = images
+        if not request["text"].strip() and not images:
             print("a message needs some text")
             return 1
     elif command == "answer":
@@ -1072,6 +1122,7 @@ def list_command(args):
     entries = listing()
     for entry in entries:
         entry.pop("track_version", None)
+        entry.pop("images", None)
         entry.pop("hook_owner", None)
         entry.pop("blank", None)
     print(json.dumps({"relays": redacted(entries)}))

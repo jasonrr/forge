@@ -15,19 +15,21 @@ shapes and fills only the fields it really has. A record made before this seam n
 - `panes(workspace) -> [{"pane_id", "workspace_id", "terminal_id", "agent"}]`: agent is the kind, or None.
 - `pane(pane) -> {"pane_id", "workspace_id"} | None`: None only when the pane is gone.
 - `open_tab(workspace, path, label, env, title) -> pane`: a shell tab in the checkout; title names the agent.
-- `session(rec) -> (present, identity)`: native incarnation evidence for Stop. False presence requires native absence.
+- `session(rec) -> (present, identity)`: native incarnation evidence for Stop. False presence requires native absence; None means uncertainty.
 - `close_tab(pane)`: end and remove one pane muster opened (open_tab); one already gone counts as closed.
 - `agent(target) -> {"agent", "name", "cwd", "foreground_cwd", "agent_status", "state_change_seq",
   "completion_seq", "pane_id", "workspace_id"} | None`: target is a pane or an agent name. None only when there is
-  none; raises core.CommandError when the multiplexer cannot tell (try again later). agent_status is idle, working,
+  none; raises Unknown on expected transient uncertainty, or core.CommandError on other failures. Orca title
+  recovery requires an explicit workspace; saved pane/handle lookup is exact. agent_status is idle, working,
   blocked or done; anything else is neither ready nor delivered. A multiplexer that can say why its agent waits adds
   "reason" (herdr-core: hc's status kind and msg, "auth: Login reached its time limit · Please run /login").
 - `start_agent(name, kind, pane, argv, env, clean=False)`: start the agent's whole command line (the adapter's
   command, muster/<kind>.py) in the pane, returning once it is ready or shows a dialog; raises core.CommandError otherwise (the caller then reads `agent(pane)` itself). clean (a
   role run): the agent starts with nothing inherited from the pane's shell but `clean_env`'s names, then env's pairs.
 - `prompt(pane, text) -> agent_status`: send one prompt; raises Blocked when refused before anything was sent,
-  core.CommandError when delivery is unproven.
-- `queue(pane, text)`: type one prompt and do not wait for a turn (the agent works now and takes it later); raises Blocked when refused before anything was sent, core.CommandError when there is no agent or the command failed.
+  Refused when safety cannot be proven before the write, core.CommandError when delivery is unproven. Orca
+  accepts expected_agent from the caller's agent observation, so an encoded pane cannot silently retarget a write.
+- `queue(pane, text)`: type one prompt and do not wait for a turn (the agent works now and takes it later); raises Blocked for a dialog, Refused for a safety refusal, core.CommandError for an unproven write.
 - `screen(pane) -> text`: optional; what the pane shows now. A multiplexer without it is never asked.
 - `interrupt(pane)`: optional. Presses the agent's stop key; raises `core.CommandError` when it could not. herdr-core also waits until it saw the turn stop; herdr and orca only press the key. Only `muster interrupt` calls it.
 - `press(pane, key)`: optional; presses one named key (`y`, `n`) and pastes nothing. Only `muster approve` calls it, after it read `screen`. herdr-core and herdr have it; a multiplexer without it is never asked.
@@ -74,6 +76,14 @@ HELPER = re.compile(r"mcp|.+-mcp|mcp-.+|.*langserver.*|.+-language-server|.+-lsp
 
 class NotReady(Exception):
     """A check failed; the message says which."""
+
+
+class Unknown(core.CommandError):
+    """Native observation cannot establish absence or readiness yet."""
+
+
+class Refused(core.CommandError):
+    """The multiplexer could not prove safe delivery and sent nothing."""
 
 
 class Blocked(core.CommandError):

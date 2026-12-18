@@ -38,6 +38,8 @@ def parse(argv):
         ["status", "--json"],
         ["chat", "watch", "c1"],
         ["reply", "c1", "--text", "x", "--session", "s1"],
+        ["message", "c1", "--file", "message.txt"],
+        ["analysis-start", "term_1"],
         ["interrupt", "c1"],
         ["interrupt", "c1", "--session", "s1"],
         ["recommend", "t_1", "--pr", "u", "--head", "h", "--choice", "send-back", "--review", "r", "--feedback", "f",
@@ -99,7 +101,7 @@ WIRED = {"release": "release.reopen", "tick": "intake.tick", "recover": "intake.
          "recommend": "decisions.recommend",
          "decisions": "inbox.main", "card": "inbox.card_cmd", "archive": "inbox.archive", "stop": "stopping.stop",
          "activated": "decisions.activated", "plan": "pipeline.check", "release-code": "release_code.check",
-         "status": "status.main", "track": "track.track", "reply": "track.reply", "interrupt": "track.interrupt", "approve": "track.approve",
+         "status": "status.main", "track": "track.track", "reply": "track.reply", "message": "track.message", "analysis-start": "track.analysis_start", "interrupt": "track.interrupt", "approve": "track.approve",
          "relay": "relay.main", "chat": "chat.command", "serve": "serve.serve"}
 
 
