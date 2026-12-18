@@ -43,7 +43,7 @@ const onTrack = () => state.route.page === "track";
 
 // A field of an answered request -> the text left in it, which holds no new data back; the person who goes back into the field takes it up again (focusin).
 const left = new WeakMap();
-// menus: which open menus count. New data waits for a Reply and an agent menu (as in live.js); for the keys, any open menu has the keyboard.
+// menus: which open menus count. New data waits for a Reply and an agent menu; for the keys, any open menu has the keyboard.
 // A field inside a dialog holds Home's data back no more: Home is inert behind it. On a Track page only the rail's fields count: new data never draws the chat box or the editor again.
 const isBusy = (menus) => busy({
   fields: [...root.querySelectorAll(onTrack() ? "aside.rail :is(input, textarea)" : "input, textarea")].filter((f) => !f.closest(".dlg")).map((f) => ({ type: f.type, value: f.value, hidden: f.hasAttribute("hidden"), focused: f === document.activeElement, left: left.get(f) })),

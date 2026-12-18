@@ -79,7 +79,7 @@ export function dropped(on, was, now) {
   return out.join(" ");
 }
 
-// The document editor's save (home.js has the same rule for the server's page). Each text is at most 1 MiB UTF-8 with its line ends as \n, the way the server counts.
+// The document editor's save. Each text is at most 1 MiB UTF-8 with its line ends as \n, the way the server counts.
 const MIB = 1048576, bytes = (s) => new TextEncoder().encode(String(s ?? "").replaceAll("\r\n", "\n")).length;
 export const docTooBig = (text, base) => bytes(text) > MIB || bytes(base) > MIB;
 
