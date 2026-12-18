@@ -8,15 +8,15 @@
         "mode": "native"
       },
       "plain": {
-        "result": "fail",
+        "result": "not-run",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Interactive adapter launch proved ownership; guarded prompt was accepted without observed turn start, and no matching prompt with completed hooks appeared within 120 seconds.",
+        "observation": "Earlier probe used inherited or real agent state; a scratch-home probe is required to reproduce its result.",
         "mode": "plain"
       },
       "role": {
-        "result": "pass",
+        "result": "not-run",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Exact role argv and clean environment produced matching prompt and session receipt, prompt/tool/stop hooks, and a scratch write-boundary probe: inside allowed and outside denied. Standalone role probe also checked broader restrictions.",
+        "observation": "Earlier probe used inherited or real agent state; a scratch-home probe is required to reproduce its result.",
         "mode": "role"
       }
     },
@@ -28,15 +28,15 @@
         "mode": "native"
       },
       "plain": {
-        "result": "fail",
+        "result": "not-run",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Interactive openai/gpt-5.4-nano adapter launch proved ownership. Guarded prompt was accepted without observed turn start; no matching prompt and completed hook evidence within 120 seconds.",
+        "observation": "Earlier probe used inherited or real agent state; a scratch-home probe is required to reproduce its result.",
         "mode": "plain"
       },
       "role": {
-        "result": "fail",
+        "result": "not-run",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Exact openai/gpt-5.4-nano role argv started and ownership was proven. Guarded prompt accepted without observed turn start; no matching prompt and completed hook evidence within 120 seconds.",
+        "observation": "Earlier probe used inherited or real agent state; a scratch-home probe is required to reproduce its result.",
         "mode": "role"
       }
     },
@@ -48,15 +48,15 @@
         "mode": "native"
       },
       "plain": {
-        "result": "fail",
+        "result": "not-run",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Interactive openai-codex/gpt-6.1-terra adapter launch proved ownership. Guarded prompt was accepted without observed turn start; no matching prompt and completed hook evidence within 120 seconds.",
+        "observation": "Earlier probe used inherited or real agent state; a scratch-home probe is required to reproduce its result.",
         "mode": "plain"
       },
       "role": {
-        "result": "fail",
+        "result": "not-run",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Exact openai-codex/gpt-6.1-terra role argv started and ownership was proven. Guarded prompt accepted without observed turn start; no matching prompt and completed hook evidence within 120 seconds.",
+        "observation": "Earlier probe used inherited or real agent state; a scratch-home probe is required to reproduce its result.",
         "mode": "role"
       }
     }

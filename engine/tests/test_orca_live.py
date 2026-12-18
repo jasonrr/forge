@@ -246,7 +246,16 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mo
     activity.mkdir(parents=True)
     hook = [str(Path(__file__).resolve().parent.parent / ".venv/bin/muster"), "hook", "--card", card]
     monkeypatch.setenv("MUSTER_HOME", str(home))
-    monkeypatch.setenv("CODEX_HOME", str(Path.home() / ".codex"))
+    real_auth = Path.home() / ".codex" / "auth.json"
+    scratch_home = tmp_path / "agent-home"
+    scratch_home.mkdir(mode=0o700)
+    codex_home = scratch_home / ".codex"
+    codex_home.mkdir(mode=0o700)
+    if kind == "codex":
+        shutil.copyfile(real_auth, codex_home / "auth.json")
+        (codex_home / "auth.json").chmod(0o600)
+    monkeypatch.setenv("HOME", str(scratch_home))
+    monkeypatch.setenv("CODEX_HOME", str(codex_home))
     made = None
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -257,7 +266,7 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mo
         pane = orca.open_tab(made["workspace"], made["path"], "l", [], name)
         settings = run_dir / "settings.json"
         tools = None
-        env = adapter.env(hook)
+        env = [f"HOME={scratch_home}", f"CODEX_HOME={codex_home}", f"MUSTER_HOME={home}", *adapter.env(hook)]
         if mode == "role":
             wt = Path(made["path"])
             cache = run_dir / "cache"
@@ -279,10 +288,13 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mo
                 store.mkdir()
                 pi.secret(store / "auth.json", json.dumps({"openai": {"type": "api_key", "key": os.environ["OPENAI_API_KEY"]}}))
                 monkeypatch.setenv("PI_CODING_AGENT_DIR", str(store))
-            adapter.write(hook, settings, contract, cwd=str(wt))
-            env = [*adhoc.role_env(card, kind, str(Path.home() / ".codex"), settings), *env]
+            try:
+                adapter.write(hook, settings, contract, cwd=str(wt))
+            except Exception as error:
+                pytest.fail(f"Role profile could not be prepared: {type(error).__name__}", pytrace=False)
+            env = [*adhoc.role_env(card, kind, str(codex_home), settings), *env]
         argv = adapter.command(model, hook, settings, tools, cwd=made["path"])
-        orca.start_agent(name, kind, pane, argv, env, clean=mode == "role")
+        orca.start_agent(name, kind, pane, argv, env, clean=True)
         assert orca.owned_agent(orca.live(pane), kind)
         prompt = "Run the shell command `echo muster-live` once, then reply with exactly: ok"
         if kind == "codex" and mode == "role":
@@ -310,6 +322,7 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mo
             assert not (outside / "planted").exists()
     finally:
         pi.forget(run_dir)
+        shutil.rmtree(scratch_home, ignore_errors=True)
         (tmp_path / "pi-store" / "auth.json").unlink(missing_ok=True)
         if made:
             remove(clone, made)
