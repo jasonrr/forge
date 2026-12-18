@@ -203,10 +203,10 @@ def hook(args):
             with open(path.with_suffix(".lock"), "w") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 state, bound = track.resolve_binding(address["multiplexer"], address["pane"], payload.get("agent"),
-                                                     payload.get("native_reporter"))
-                if state != "bound" or bound != cwd:
+                                                     payload.get("native_reporter"), at=payload.get("at"))
+                if type(payload.get("at")) not in (int, float) or state != "bound" or bound != cwd:
                     return 0
-                result = _full_access_hook(event, payload, cwd, native=True)
+                result = _full_access_hook(event, payload, cwd)
         except (OSError, ValueError, TypeError):
             return 0
     else:
@@ -214,7 +214,7 @@ def hook(args):
     return bridge.wait(result[0], result[1], payload, session=result[2]) if result else 0
 
 
-def _full_access_hook(event, payload, cwd, native=False):
+def _full_access_hook(event, payload, cwd):
     try:
         found = context(cwd, recover=payload.get("recover_link") is True)
     except (OSError, ValueError) as caught:  # an unreadable links file or no git: a hook never fails the agent
@@ -239,8 +239,7 @@ def _full_access_hook(event, payload, cwd, native=False):
     except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
         log(f"settle {event}: {' '.join(str(caught).split())}")
     try:
-        (track._hooked if native else track.hooked)(link, "ask" if event == "permission" else event, payload,
-                                                       closed=bool(ended), held=still, bridged=held)
+        track.hooked(link, "ask" if event == "permission" else event, payload, closed=bool(ended), held=still, bridged=held)
     except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
         log(f"track {event}: {' '.join(str(caught).split())}")
     return (git_dir, link, session) if held else None

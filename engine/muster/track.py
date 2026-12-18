@@ -920,25 +920,6 @@ def skill_entry(payload):
 
 
 def hooked(link, event, payload, closed=False, held=False, bridged=False):
-    if payload.get("native_track") is True and (payload.get("address") or {}).get("multiplexer") in ("orca", "herdr"):
-        address = payload["address"]
-        if payload.get("agent_id") or not isinstance(address.get("pane"), str):
-            return 0
-        path = binding_path(address["multiplexer"], address["pane"])
-        try:
-            with open(path.with_suffix(".lock"), "w") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
-                state, top = resolve_binding(address["multiplexer"], address["pane"], payload.get("agent"),
-                                             payload.get("native_reporter"))
-                if state != "bound" or top != link.get("worktree"):
-                    return 0
-                return _hooked(link, event, payload, closed, held, bridged)
-        except (OSError, ValueError, TypeError):
-            return 0
-    return _hooked(link, event, payload, closed, held, bridged)
-
-
-def _hooked(link, event, payload, closed=False, held=False, bridged=False):
     """Record one hook event of one session of the run; always 0. closed: this event ended the session's held dialog
     (bridge.settle). held: a held dialog of the session is still open after it. bridged: this ask is held as a request
     (bridge.wait), so the request says whether its dialog is still open."""
@@ -1154,10 +1135,10 @@ def native_owner(multiplexer, pane, kind, reporter):
 
 def binding_path(multiplexer, pane):
     key = hashlib.sha256(json.dumps([multiplexer, pane]).encode()).hexdigest()
-    return runs.runs_dir() / "bindings" / (key + ".json")
+    return runs.runs_dir().parent / "track-bindings" / (key + ".json")
 
 
-def resolve_binding(multiplexer, pane, kind, reporter):
+def resolve_binding(multiplexer, pane, kind, reporter, at=None):
     try:
         owner = native_owner(multiplexer, pane, kind, reporter)
         if not owner:
@@ -1167,6 +1148,8 @@ def resolve_binding(multiplexer, pane, kind, reporter):
             return "absent", None
         saved = json.loads(path.read_text())
         if saved["owner"] != owner:
+            return "absent", None
+        if at is not None and (type(at) not in (int, float) or at < saved["at"]):
             return "invalid", None
         top = str(git_path(saved["track"], "--show-toplevel").resolve())
         if top != saved["track"]:
