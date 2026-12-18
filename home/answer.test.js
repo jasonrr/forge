@@ -413,7 +413,7 @@ test("Home displays delivery evidence independently from a new question", async 
   assert.match(html, /&lt;unsafe&gt;/);
   assert.match(html, /Inspect the original session before sending anything again/);
   assert.match(html, /obtain a fresh request for the current revision/);
-  assert.match(html, /agent acceptance unconfirmed/);
+  assert.doesNotMatch(html, /agent acceptance unconfirmed|Answer delivered/);
   assert.doesNotMatch(html, /<unsafe>|name="id" value="old"/);
   assert.match(html, new RegExp('name="id" value="' + req.id + '"'));
   setReq(f, { ...req, id: "unrelated" });

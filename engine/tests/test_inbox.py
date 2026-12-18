@@ -592,7 +592,7 @@ def test_delivery_summary_preserves_unresolved_and_latest_terminal_by_scope(home
     add("waiting", "waiting", {"kind": "question"}, 7)
     open_question = question()
     assert [r["id"] for r in inbox.requests()] == [open_question["id"]]
-    assert [d["id"] for d in inbox.deliveries("t_1")] == ["late", "waiting", "v3", "other", "ready"]
+    assert [d["id"] for d in inbox.deliveries("t_1")] == ["late", "waiting", "other"]  # a delivered answer hides its scope's older failure and shows no line
     assert all(d["reason"] == "[redacted]" for d in inbox.deliveries("t_1"))
 
 

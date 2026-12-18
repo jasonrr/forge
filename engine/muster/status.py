@@ -138,7 +138,7 @@ def ours(card, rec, file, now, presence=None):
     deliveries = inbox.deliveries(card)
     replying = track.reply_to(rec, now, presence)
     ask = track.reply_ask(replying)
-    if deliveries and a["state"] == "asking":
+    if a["state"] == "asking":
         asking = next((s for s in sessions if not s.get("gone") and s.get("state") == "asking"), {})
         if asking.get("session") and (asking.get("ask") or {}).get("held"):
             session = track.session_name({"session_id": asking["session"]})

@@ -1591,10 +1591,10 @@ test("a worktree whose HEAD left the run's branch is still that run's track: one
   assert.doesNotMatch(removeTask({ path, branch: "feat/x", run: mine }), /HEAD is not on/);
 });
 
-test("runs preserves each answer delivery phase", () => {
-  const phases = ["waiting", "sending", "uncertain", "failed", "delivered"];
+test("runs keeps each answer delivery phase that needs a line, and drops a delivered answer", () => {
+  const phases = ["waiting", "sending", "uncertain", "failed"];
   const deliveries = phases.map((phase) => ({ id: phase, phase, reason: "Evidence", action: "Inspect" }));
-  const got = runs({ api: 3, runs: [{ card: "t1", branch: "fix/x", deliveries }] }, "files");
+  const got = runs({ api: 3, runs: [{ card: "t1", branch: "fix/x", deliveries: [...deliveries, { id: "d", phase: "delivered", reason: "Sent", action: "" }] }] }, "files");
   assert.deepEqual(got.runs[0].deliveries, deliveries);
 });
 
