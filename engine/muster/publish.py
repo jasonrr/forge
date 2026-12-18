@@ -451,11 +451,9 @@ def record_check(run, record):
     marker = record["marker"]
     if not isinstance(marker, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", marker):
         raise core.LaunchError("Invalid publication marker")
-    target = record.get("issue")
+    target = check_link(run["repo"], record.get("issue"), issue_only=True)
     if target is not None:
-        url = check_link(run["repo"], target, issue_only=True)
-        if not url:
-            raise core.LaunchError("Invalid issue URL")
+        url = target
         issue_comment(run, url, body, marker)
     else:
         url, holds = open_issue(run, title, body, marker, record["since"])

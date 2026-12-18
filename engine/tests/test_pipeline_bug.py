@@ -668,14 +668,8 @@ def test_legacy_record_keeps_missing_receipt_unknown(bug, monkeypatch):
     assert observed == [dict.fromkeys(("check", "at", "received_at", "exit_code", "run_id", "link"))]
 
 
-@pytest.mark.parametrize("invalid", ["target", "result"])
-def test_invalid_issue_url_leaves_record_pending(bug, monkeypatch, invalid):
-    if invalid == "target":
-        states.keep(bug["card"], "issue", "https://evil.test/o/r/issues/99")
-        monkeypatch.setattr(publish, "open_issue", lambda *args: pytest.fail("invalid target must not open issue"))
-        monkeypatch.setattr(publish, "issue_comment", lambda *args: pytest.fail("invalid target must not comment"))
-    else:
-        monkeypatch.setattr(publish, "open_issue", lambda *args: ("https://evil.test/o/r/issues/99", True))
+def test_invalid_returned_issue_url_leaves_record_pending(bug, monkeypatch):
+    monkeypatch.setattr(publish, "open_issue", lambda *args: ("https://evil.test/o/r/issues/99", True))
     asked(bug)
     rid = answer(bug, "Record it")
     advance(bug)
@@ -845,3 +839,22 @@ def test_answer_completion_move_retry_and_recovery_status(bug, monkeypatch, valu
     assert adhoc.recover(bug["card"]) == 0
     advance(bug)
     assert states.name_of(bug["card"]) == target
+
+
+@pytest.mark.parametrize("issue", [0, -1])
+def test_launch_refuses_nonpositive_issue_before_starting(env, issue):
+    with pytest.raises(core.LaunchError, match="positive"):
+        adhoc.launch_run(env["clone"]["path"], "fix/invalid", "Fix the crash", None, bug="A bug", issue=issue)
+
+
+@pytest.mark.parametrize("issue", [0, -1, "https://github.com/foreign/repo/issues/4"])
+def test_root_record_with_invalid_saved_issue_finishes(bug, monkeypatch, issue):
+    states.keep(bug["card"], "issue", issue)
+    posts = []
+    monkeypatch.setattr(publish, "open_issue", lambda owner, *args: posts.append(owner) or
+                        ("https://github.com/o/r/issues/99", True))
+    asked(bug)
+    answer(bug, "Record it")
+    advance(bug)
+    assert states.name_of(bug["card"]) == "recorded"
+    assert posts == [{"repo": "o/r"}]
