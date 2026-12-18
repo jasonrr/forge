@@ -1,15 +1,14 @@
 // Web Home's HTML: the loader core's lanes as one server-made page that fits a phone. Scripts: home/home.js on every page (toasts) and home/chat.js on the Chat tab: every button is still a form.
-import { readFileSync } from "node:fs";
 import { RELEASE_PICKS, pickValue, toastOf, rowCard, HOME_GROUPS, trackState, tabStep, EMPTY, WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, backlogCells, BACKLOG_FILTERS, labelCounts, pausedBranch, planTasks, ownsTree, deliveryLines, unavailable } from "./model.js";
 import { markdown, markdownLines } from "./markdown.js";
 import { cssVars } from "./design.js";
 import { chatTab, CHAT_CSS } from "./chat-page.js";
+import { ICONS, SVG_ATTRS } from "./app/icons.js";
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
-const ICONS = {};
-// An icon from ./icons/, inline. The name is ours, never a value from a form.
-const icon = (name, cls = "") => (ICONS[name] ??= readFileSync(new URL("./icons/" + name + ".svg", import.meta.url), "utf8").trim()).replace("<svg ", '<svg class="i' + (cls ? " " + cls : "") + '" aria-hidden="true" ');
+// An icon from ./app/icons.js, inline. The name is ours, never a value from a form.
+const icon = (name, cls = "") => `<svg class="i${cls ? " " + cls : ""}" aria-hidden="true" ${SVG_ATTRS}>${ICONS[name]}</svg>`;
 
 export const link = (href, label, cls = "") => `<a href="${esc(href)}"${cls ? ` class="${esc(cls)}"` : ""}>${esc(label)}</a>`;
 
