@@ -551,11 +551,63 @@ def test_known_empty_shell_after_agent_exit(world):
     assert orca.agent(p) is None
 
 
+def test_unrelated_login_shell_does_not_prove_hidden_agent_absent(world):
+    ws, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    row = orca.find(p)
+    terminal = world.terminals[row["handle"]]
+    world.hidden = {row["handle"]}
+    world.cwds[terminal["shell"]] = "/elsewhere"
+    world.cwds[terminal["agent_pid"]] = "/elsewhere"
+    world.procs[9001] = (1, "/usr/bin/login")
+    world.procs[9002] = (9001, "-/bin/zsh -l")
+    world.cwds[9002] = ws.split("::", 1)[1]
+    with pytest.raises(multiplexers.Unknown):
+        orca.agent(p)
+
+
+@pytest.mark.parametrize("change", ["missing", "wrong_pane", "duplicate"])
+def test_memory_census_requires_exact_unambiguous_terminal(world, monkeypatch, change):
+    _, p = tab(world)
+    original = orca.result
+    target = orca.find(p)
+
+    def result(*args):
+        data = original(*args)
+        if args == ("diagnostics", "memory"):
+            sessions = data["worktrees"][0]["sessions"]
+            match = next(s for s in sessions if s["sessionId"] == target["ptyId"])
+            if change == "missing":
+                sessions.remove(match)
+            elif change == "wrong_pane":
+                match["paneKey"] = "other"
+            else:
+                sessions.append(dict(match))
+        return data
+
+    monkeypatch.setattr(orca, "result", result)
+    with pytest.raises(multiplexers.Unknown):
+        orca.agent(p)
+    with pytest.raises(multiplexers.Unknown):
+        orca.start_agent("run-x", "claude", p, ["claude"], [])
+    assert not world.typed
+
+
+def test_memory_census_proves_empty_recovered_pane_beside_live_agent(world):
+    ws, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    recovered = world.terminal(ws, ws.split("::", 1)[1], "run-y")
+    target = orca.key(ws, "run-y", world.pane_key(recovered))
+    assert orca.agent(target) is None
+    orca.start_agent("run-y", "claude", target, ["claude"], [])
+    assert len(world.typed) == 2
+
+
 def test_hidden_agent_is_not_a_free_pane_for_adoption(world):
     ws, p = tab(world)
     orca.start_agent("run-x", "claude", p, ["claude"], [])
     world.hidden = {orca.find(p)["handle"]}
-    assert orca.panes(ws)[0]["agent"] == "unknown"
+    assert next(row["agent"] for row in orca.panes(ws) if row["pane_id"] == p) == "unknown"
 
 
 def test_booting_agent_waits_through_incomplete_observation(world, monkeypatch):
@@ -579,7 +631,7 @@ def test_aggregate_agent_counts_do_not_prove_a_missing_agent_absent(world):
     world.hidden = {handle}
     with pytest.raises(multiplexers.Unknown):
         orca.agent(p)
-    assert orca.panes(ws)[0]["agent"] == "unknown"
+    assert next(row["agent"] for row in orca.panes(ws) if row["pane_id"] == p) == "unknown"
 
 
 @pytest.mark.parametrize("change", ["agent", "replacement", "replacement_agent", "pid_reused"])

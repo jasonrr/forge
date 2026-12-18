@@ -191,6 +191,12 @@ class OrcaWorld(World):
                                           "state": a["state"], "stateStartedAt": a["stateStartedAt"]})
             return ok({"worktrees": [] if getattr(self, "ps_missing", False) else list(rows.values()),
                        "truncated": getattr(self, "ps_truncated", False)})
+        if verb == ["diagnostics", "memory"]:
+            worktrees = {}
+            for h, t in self.terminals.items():
+                row = worktrees.setdefault(t["worktreeId"], {"worktreeId": t["worktreeId"], "sessions": []})
+                row["sessions"].append({"sessionId": t["ptyId"], "paneKey": self.pane_key(h), "pid": t["login"]})
+            return ok({"worktrees": list(worktrees.values())})
         if verb == ["terminal", "list"]:
             wanted = opt("--worktree").removeprefix("id:") if "--worktree" in args else None
             rows = []

@@ -253,13 +253,13 @@ def panes(workspace):
         return []
     try:
         showing = agents(workspace)
-        accounted = empty_agent_inventory(workspace, showing) if any(own(t) not in showing for t in rows) else True
+        empty = observed_empty_shells(workspace, [t for t in rows if own(t) not in showing])
     except Unknown:
-        showing, accounted = {}, False
+        showing, empty = {}, set()
     return [{"pane_id": key(workspace, shown(t) or t["handle"], own(t)), "workspace_id": workspace,
              "terminal_id": t["ptyId"],
              "agent": (showing.get(own(t)) or {}).get("agentType") or
-             ("unknown" if not accounted or t.get("orphaned") or t.get("connected") is False else None)}
+             ("unknown" if own(t) not in empty or t.get("orphaned") or t.get("connected") is False else None)}
             for t in rows]
 
 
@@ -336,7 +336,9 @@ def agent(target, *, workspace=None, creation=None):
         raise
     found = showing.get(own(row))
     if not found:
-        if not fresh_shell(row, creation) and not empty_agent_inventory(row["worktreeId"], showing):
+        empty = (fresh_shell(row, creation) if creation else
+                 own(row) in observed_empty_shells(row["worktreeId"], [row]))
+        if not empty:
             raise Unknown(f"orca: agent visibility in {target} is uncertain")
         return None
     state = found.get("state")
@@ -365,8 +367,10 @@ def start_agent(name, kind, pane_id, argv, env, clean=False, *, creation=None):
     # again, into Claude this time; it then reads busy and a person recovers. Check the shell's children first if
     # that ever happens.
     row = live(pane_id)
-    if creation and not fresh_shell(row, creation):
-        raise Unknown(f"orca: the new shell for {pane_id} can no longer be confirmed empty")
+    empty = (fresh_shell(row, creation) if creation else
+             own(row) in observed_empty_shells(row["worktreeId"], [row]))
+    if not empty:
+        raise Unknown(f"orca: the shell for {pane_id} can no longer be confirmed empty")
     line = " ".join(shlex.quote(a) for a in argv)
     if clean:
         line = clean_env(env) + " " + line
@@ -472,23 +476,27 @@ def fresh_shell(row, creation):
             and program(children[0][2]) in SHELLS)
 
 
-def empty_agent_inventory(workspace, showing):
-    """Without per-pane process evidence, all shells must be empty to prove absence."""
-    if showing:
-        return False
-    rows = terminals(workspace)
-    path = workspace.split("::", 1)[1]
-    table, inside = processes(), cwd_pids(path)
-    roots = [p for p in inside if p in table and table[p][0] not in inside]
-    if len(roots) != len(rows) or any(t.get("orphaned") or t.get("connected") is False for t in rows):
-        return False
-    for shell in roots:
-        if program(table[shell][1]) not in QUIET or program(table.get(table[shell][0], (0, ""))[1]) != "login":
-            return False
-        for _, depth, command in under(shell, table):
-            if not (depth == 1 and program(command) in QUIET) and not helper(command):
-                return False
-    return True
+def observed_empty_shells(workspace, rows):
+    """Orca's native memory census identifies each terminal's login PID by its PTY and pane key."""
+    if not rows:
+        return set()
+    from .. import track
+
+    snapshot = result("diagnostics", "memory")
+    sessions = [session for worktree in snapshot["worktrees"] if worktree["worktreeId"] == workspace
+                for session in worktree["sessions"]]
+    empty = set()
+    for row in rows:
+        if row.get("orphaned") or row.get("connected") is False:
+            continue
+        matches = [s for s in sessions if s.get("sessionId") == row.get("ptyId") and s.get("paneKey") == own(row)]
+        if len(matches) != 1 or not isinstance(matches[0].get("pid"), int):
+            continue
+        pid = matches[0]["pid"]
+        proof = {**row, "processId": pid, "started": track.start_time(pid)}
+        if fresh_shell(row, proof):
+            empty.add(own(row))
+    return empty
 
 
 # ponytail: an analysis folder's own terminals (not only muster's) count too, so a folder the human works in stays
