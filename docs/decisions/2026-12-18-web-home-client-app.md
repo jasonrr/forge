@@ -47,3 +47,4 @@ None.
 ## Deviations
 
 - T1 commit a8a1fe64 — deviation: the test of an unreadable folder checks `status.is_clone`, the fallback the plan names — not fixed: none
+- T2 commit 970aa3df and the one after it — deviation: the ordering test expects `RC-Data-Tools` before `aaa`, because the sort puts capitals first; the clones are asked about all at once, not one by one; one existing test waits one tick more, because the engine is read first — not fixed: none
