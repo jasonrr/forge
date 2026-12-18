@@ -40,6 +40,10 @@ STRIP = {  # a provider key in the environment would put the agent on metered bi
 }
 TERMINAL_VARS = ("HC_TERMINAL_ID", "HERDR_ENV", "HERDR_PANE_ID", "ORCA_TERMINAL_HANDLE", "ORCA_PANE_KEY",
                  "ORCA_AGENT_HOOK_ROOT", "ORCA_AGENT_HOOK_PORT", "MUSTER_PANE")
+SESSION_VARS = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_CODE_CHILD_NOTES_DIR",  # the Claude session that started the server, not the agent's
+                "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_MESSAGING_SOCKET",
+                "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_SESSION_ID",
+                "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS")
 EVENT_KINDS = ("state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice")
 START_WAIT = 60  # seconds initialize and the session call may take together
 MODEL_WAIT = 10  # seconds the model call may take; a model that is not set ends a new relay, and is a notice on a loaded session
@@ -399,7 +403,7 @@ class Relay:
         core.save_json(folder() / (self.id + ".json"), {
             "id": self.id, "pid": os.getpid(), "started": self.started, "kind": self.kind, "cwd": self.cwd,
             "session": self.session or self.load, "state": self.state, "why": self.why, "seq": len(self.events),
-            "turns": self.turns, "queued": len(self.queue), "agent_info": self.agent_info, "at": time.time(),
+            "turns": self.turns, "blank": self.load is None and not self.turn and not self.turns, "queued": len(self.queue), "agent_info": self.agent_info, "at": time.time(),
             "agent_pgid": self.proc.pid if self.proc else None, "model": self.model,
             "track": self.track, "track_version": 1, "hook_owner": self.owner})
 
@@ -797,7 +801,7 @@ class Relay:
 
     # life
     def start(self, log):
-        env = {k: v for k, v in os.environ.items() if k not in TERMINAL_VARS and k not in self.strip}
+        env = {k: v for k, v in os.environ.items() if k not in TERMINAL_VARS and k not in SESSION_VARS and k not in self.strip}
         env["MUSTER_RELAY"] = self.id
         if self.kind == "claude" and shutil.which("claude"):
             env["CLAUDE_CODE_EXECUTABLE"] = shutil.which("claude")
@@ -1050,7 +1054,7 @@ def verb(args):
         request.update(request=args.request, **({"choice": args.choice} if args.choice is not None else {"allow": args.allow}))
     elif command == "unqueue":
         request["q"] = args.q
-    answer = call(request, timeout=30)
+    answer = call(request, timeout=60 if command == "restart" and args.idle else 30)  # an idle restart waits for the end, then for the load
     if command == "start" and (why := old_server(answer, args.model)):
         answer = start_again(request, args.model) if why is True else why
         if isinstance(answer, str):
@@ -1069,6 +1073,7 @@ def list_command(args):
     for entry in entries:
         entry.pop("track_version", None)
         entry.pop("hook_owner", None)
+        entry.pop("blank", None)
     print(json.dumps({"relays": redacted(entries)}))
     return 0
 

@@ -39,7 +39,7 @@ UV_PIP_SELECTORS = {
 USAGE = ("usage: forge update [--check]\n"
          "       forge restart [home|relay] [--agents]\n"
          "  restart: web Home (home) and muster serve (relay), or the one named; relay agents keep running.\n"
-         "  --agents: also restart each relay agent that is idle; one that is not idle is skipped.")
+         "  --agents: also restart each relay agent that is idle; one that is not idle is skipped. Work an idle agent has in the background is stopped.")
 NATIVE_GIT_ACTIONS = {
     "claude": {tuple(CLAUDE_UPDATE[0][1:]), (*CLAUDE_UPDATE[1][1:], "--scope", "user")},
     "codex": {("plugin", "marketplace", "upgrade", "forge")},
@@ -1843,8 +1843,9 @@ def restart_agents(m, muster, out):
         if not isinstance(relay, dict) or relay.get("state") == "gone" or not isinstance(relay.get("id"), str):
             continue
         id = relay["id"]
-        folder = Path(str(relay.get("track") or relay.get("cwd") or "")).name
-        name = f"relay {id} ({relay.get('kind')}, {folder}"
+        folder = "".join(c for c in Path(str(relay.get("track") or relay.get("cwd") or "")).name if c.isprintable())
+        kind = "".join(c for c in str(relay.get("kind")) if c.isprintable())
+        name = f"relay {id} ({kind}, {folder}"
         skipped = f"skipped: {name}; not idle, run again when it is idle)"
         if relay.get("state") != "idle":
             out(skipped)

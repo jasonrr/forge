@@ -1682,6 +1682,12 @@ def restart_agents():
             assert u.main(["restart", "relay", "--agents"], machine(listing=listing), rows.append) == 1
             assert rows == ["restarted: muster serve",
                             "failed: relay agents (muster relay list --json could not be read)"], rows
+        odd = [relay("f6", "cl\naude", "idle", "/w/bad\nname\x1b[31m", "/w")]
+        m = machine(listing=(0, json.dumps({"relays": odd})))
+        m.runs[("/bin/muster", "relay", "restart", "f6", "--idle")] = (0, "")
+        rows = []
+        assert u.main(["restart", "relay", "--agents"], m, rows.append) == 0
+        assert rows[1] == "restarted: relay f6 (claude, badname[31m)", rows
         m = machine()
         m.runs[("/bin/muster", "serve", "--restart")] = (1, "no\n")
         assert u.main(["restart", "relay", "--agents"], m, lambda _: None) == 1

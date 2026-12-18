@@ -77,6 +77,9 @@ def prompt(message):
         done("completed")
     if "MODEL" in text:
         chunk(json.dumps(last_model_call) if last_model_call else "none")
+    elif "SESSIONENV" in text:
+        chunk(" ".join(f"{name}={os.environ.get(name)}" for name in
+                       ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_USE_BEDROCK")))
     elif "ENV" in text:
         chunk(" ".join(f"{name}={os.environ.get(name)}" for name in
                        ("MUSTER_RELAY", "HC_TERMINAL_ID", "MUSTER_PANE", "ANTHROPIC_API_KEY")))

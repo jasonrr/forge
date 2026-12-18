@@ -209,6 +209,8 @@ def end_idle(entry, expected_track=None):
     id = entry["id"]
     if entry.get("state") != "idle" or entry.get("queued"):  # the only guard for a relay with older code
         return relay.NOT_IDLE
+    if "blank" not in entry and not entry.get("turns"):  # a relay with older code: it may have no chat to load
+        return "it may have no chat to load: send it a message first, or end it and start a new one"
     request = {"op": "end", "idle": True}
     if expected_track is not None:
         request["expected_track"] = expected_track
@@ -218,7 +220,7 @@ def end_idle(entry, expected_track=None):
         return str(error)
     if not answer.get("ok"):
         return answer.get("why") or "the relay refused to end"
-    stop = clock() + END_WAIT
+    stop = clock() + END_WAIT + 5  # the relay kills a deaf agent only after 5 s, then ends
     while track.alive(entry.get("pid"), entry.get("started")) and sock(id).exists():  # as end() waits: the file is written before the socket goes
         if clock() >= stop:
             return "the relay did not end"
@@ -249,11 +251,15 @@ def restart(entry, expected_track=None, idle=False):
         folder, refused = folder_lock(top)
         if refused:
             return refused
+        hold = None
         try:
             why = folder_busy(top, entry["id"])
             if why:
                 return no(why)
             if running:  # last: every refusal above leaves the relay running
+                core.lock_path("serve-restart").parent.mkdir(parents=True, exist_ok=True)
+                hold = os.open(core.lock_path("serve-restart"), os.O_CREAT | os.O_RDWR, 0o600)
+                fcntl.flock(hold, fcntl.LOCK_SH)  # restart_server waits: no server stop between the end and the start again
                 why = end_idle(entry, expected_track)
                 if why:
                     return no(why)
@@ -263,8 +269,11 @@ def restart(entry, expected_track=None, idle=False):
                     os.killpg(entry["agent_pgid"], signal.SIGTERM)
                 except (ProcessLookupError, PermissionError):
                     pass
-            return launch(entry["id"], entry["kind"], entry["cwd"], entry.get("session"), model=entry.get("model"), bound_track=top)
+            session = None if entry.get("blank") else entry.get("session")  # no message yet: the session holds no chat to load
+            return launch(entry["id"], entry["kind"], entry["cwd"], session, model=entry.get("model"), settle=running, bound_track=top)
         finally:
+            if hold is not None:
+                os.close(hold)
             os.close(folder)
     finally:
         os.close(lock)

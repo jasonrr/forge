@@ -240,6 +240,17 @@ def test_the_adapter_environment(start, monkeypatch):
     assert "ANTHROPIC_API_KEY=k" in texts(events(other, turn_done))
 
 
+def test_the_adapter_gets_no_session_variable_of_the_shell_that_started_the_server(start, monkeypatch):
+    for name in relay.SESSION_VARS:
+        monkeypatch.setenv(name, "x")
+    monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", "1")
+    run = idle(start)
+    run.ask(op="send", text="SESSIONENV")
+    seen = texts(events(run, turn_done))
+    assert "CLAUDE_CODE_USE_BEDROCK=1" in seen and "CLAUDECODE=None" in seen and "CLAUDE_CODE_SESSION_ID=None" in seen
+    assert "=x" not in seen
+
+
 def test_load_replays_the_old_session(start):
     run = idle(start, load="s9")
     seen = events(run, lambda e: e["kind"] == "state" and e["state"] == "idle")
