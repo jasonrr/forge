@@ -1540,6 +1540,12 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: `muster serve` keeps the environment of the shell that started it and gives it to every agent → a new command that starts the server from an agent's shell must not pass on that session's own variables (`SESSION_VARS`)
 - muster: a relay agent that reads `idle` can still have background work → a plan that ends idle agents must say what it does with that work (#788)
 
+## multiplexer-adapters-2 (PR #792, 2026-12-18)
+
+- Native workspace ID changes affect direct conflict cleanup as well as quiet cleanup → trace every remove_argv caller before replacing a path selector with an ID selector.
+- A model-pinned worker returned without beginning implementation, and follow-up dispatch reported "aborted before dispatch" → check worker status and retry a fresh default-model worker on a clean worktree.
+- Orca's visible agent list and process census can disagree across panes → aggregate matching counts cannot establish the absence of an agent in one missing pane; pass the native create reply locally for newly made shells.
+- Orca 1.4.312 diagnostics memory reports sessionId (PTY ID), paneKey and login PID → verify the specific terminal's process tree to recover an empty shell even when another pane is live.
 ## web-home-client-app (PR #789, 2026-12-18)
 
 - Home sorts repositories with `<`, which puts capital letters before small ones → a planned order in a test must follow that (`RC-Data-Tools` comes before `aaa`).

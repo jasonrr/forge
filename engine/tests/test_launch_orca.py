@@ -62,7 +62,7 @@ def test_a_launch_on_a_headless_orca_serve_runs_on_the_tab_title(w):
     assert ensure(w, rec) == "working"
     assert w.submitted == [rec["text"]]
     assert not calls(w, "orca", "terminal", "set-pane-title")
-    assert orca.agent(rec["name"])["pane_id"] == rec["pane"]
+    assert orca.agent(rec["name"], workspace=rec["workspace"])["pane_id"] == rec["pane"]
 
 
 def test_a_crash_after_tab_create_on_a_headless_orca_reuses_the_terminal(w):
@@ -166,3 +166,185 @@ def test_orca_runtime_without_process_incarnation_requires_manual_stop(w, monkey
         stopping.close_session(rec)
     monkeypatch.setattr(orca, "terminals", lambda *_: [])
     assert stopping.same_session(rec, None) is False
+
+
+def test_take_pane_recovers_only_in_its_checkout(w):
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    other = str(w.clone / "other")
+    w.worktree(w.clone, "other", other)
+    handle = w.terminal(w.wid(other), other, rec["name"])
+    w.claude(handle, "done")
+    launcher.take_pane(rec, lambda r: None, [])
+    assert orca.find(rec["pane"])["worktreeId"] == rec["workspace"]
+
+
+def test_take_pane_does_not_reuse_a_disconnected_terminal(w):
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    old = w.terminal(rec["workspace"], rec["path"], rec["name"])
+    w.terminals[old]["connected"] = False
+    launcher.take_pane(rec, lambda r: None, [])
+    assert orca.find(rec["pane"])["handle"] != old
+
+
+def test_launch_ignores_same_title_agent_in_another_checkout(w):
+    rec = new_rec(w)
+    orca.repo_id(w.clone)
+    other = str(w.clone / "other")
+    w.worktree(w.clone, "other", other)
+    handle = w.terminal(w.wid(other), other, rec["name"])
+    w.claude(handle, "done")
+    assert ensure(w, rec) == "working"
+
+
+def test_saved_pane_does_not_adopt_replacement_by_title(w):
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    old = rec["pane"]
+    w.close(orca.find(old)["handle"])
+    replacement = w.terminal(rec["workspace"], rec["path"], rec["name"])
+    w.claude(replacement, "done")
+    with pytest.raises(launcher.LaunchFailure, match="gone"):
+        launcher.take_pane(rec, lambda r: None, [])
+    assert rec["pane"] == old
+
+
+@pytest.mark.parametrize("recorded_at", ["launch", "sessions", "orchestrator"])
+def test_repo_reregistration_keeps_saved_pane(w, recorded_at):
+    from muster import runs
+
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    old = rec["pane"]
+    run = {"card": rec["owner"], "clone": rec["clone"], "branch": rec["branch"]}
+    if recorded_at == "launch":
+        run["launch"] = rec
+    else:
+        run["pipeline_state"] = {recorded_at: [rec] if recorded_at == "sessions" else rec}
+    core.save_json(runs.run_dir(rec["owner"]) / "run.json", run)
+    handle = orca.find(old)["handle"]
+    w.claude(handle, 'done')
+    w.repos[str(w.clone)] = 'new-repo'
+    for row in w.terminals.values():
+        row['worktreeId'] = w.wid(rec['path'])
+    assert orca.find(old)['handle'] == handle
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    assert orca.find(rec['pane'])['handle'] == handle
+    assert rec['workspace'] == w.wid(rec['path'])
+
+
+@pytest.mark.parametrize("change", ["owner", "branch", "ambiguous"])
+def test_repo_reregistration_refuses_unproven_checkout(w, change):
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    old = rec["pane"]
+    if change == "owner":
+        git_dir, _ = launcher.owner_of(rec["path"])
+        (git_dir / launcher.OWNER_FILE).unlink()
+        rec["adopt"] = True
+    elif change == "branch":
+        w.worktrees[rec["path"]]["branch"] = "different"
+    else:
+        w.repos[str(w.clone) + "/."] = "ambiguous"
+    w.repos[str(w.clone)] = "new-repo"
+    for row in w.terminals.values():
+        row["worktreeId"] = w.wid(rec["path"])
+    with pytest.raises(launcher.LaunchFailure, match="checkout identity changed|different"):
+        launcher.take_worktree(rec, lambda r: None, None)
+    assert rec["pane"] == old
+
+
+def test_reconcile_proves_checkout_after_repo_reregistration(w, monkeypatch):
+    from muster import adhoc, decisions, runs, states, stopping
+
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    w.claude(orca.find(rec["pane"])["handle"], "working")
+    w.repos[str(w.clone)] = "new-repo"
+    for row in w.terminals.values():
+        row["worktreeId"] = w.wid(rec["path"])
+    run = {"card": rec["owner"], "launched": True, "launch": rec, "clone": rec["clone"],
+           "branch": rec["branch"], "workspace": rec["workspace"], "pane": rec["pane"]}
+    core.save_json(runs.run_dir(rec["owner"]) / "run.json", run)
+    monkeypatch.setattr(stopping, "pending", lambda _: False)
+    monkeypatch.setattr(runs, "owned", lambda _: False)
+    monkeypatch.setattr(decisions, "wait", lambda _: False)
+    monkeypatch.setattr(states, "standing", lambda _: "active")
+    events = []
+    monkeypatch.setattr(runs, "enqueue", lambda *args: events.append(args))
+    adhoc.reconcile(run)
+    assert events == []
+    w.worktrees[rec["path"]]["branch"] = "different"
+    with pytest.raises(core.CommandError, match="checkout identity.*cannot be confirmed"):
+        adhoc.reconcile(run)
+    assert events == []
+
+
+@pytest.mark.parametrize("change", ["branch", "owner", "record"])
+def test_targeted_reregistration_refuses_unproven_checkout(w, change):
+    from muster import runs
+
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    old = rec["pane"]
+    w.claude(orca.find(old)["handle"], "done")
+    if change != "record":
+        core.save_json(runs.run_dir(rec["owner"]) / "run.json",
+                       {"card": rec["owner"], "clone": rec["clone"], "branch": rec["branch"], "launch": rec})
+    w.repos[str(w.clone)] = "new-repo"
+    for row in w.terminals.values():
+        row["worktreeId"] = w.wid(rec["path"])
+    if change == "branch":
+        w.worktrees[rec["path"]]["branch"] = "different"
+    elif change == "owner":
+        git_dir, _ = launcher.owner_of(rec["path"])
+        (git_dir / launcher.OWNER_FILE).unlink()
+    for action in (lambda: orca.find(old), lambda: orca.agent(old), lambda: orca.close_argv({"pane": old}),
+                   lambda: orca.prompt(old, "do not send")):
+        with pytest.raises(core.CommandError, match="checkout identity.*cannot be confirmed"):
+            action()
+    assert not w.submitted
+    assert not calls(w, "orca", "terminal", "close")
+
+
+def test_reconcile_hidden_agent_waits_then_real_exit_ends_session(w, monkeypatch):
+    from muster import adhoc, decisions, runs, states, stopping
+
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    handle = orca.find(rec["pane"])["handle"]
+    w.claude(handle, "working")
+    run = {"card": rec["owner"], "launched": True, "launch": rec, "clone": rec["clone"],
+           "branch": rec["branch"], "workspace": rec["workspace"], "pane": rec["pane"]}
+    monkeypatch.setattr(stopping, "pending", lambda _: False)
+    monkeypatch.setattr(runs, "owned", lambda _: False)
+    monkeypatch.setattr(decisions, "wait", lambda _: False)
+    monkeypatch.setattr(states, "standing", lambda _: "active")
+    events = []
+    monkeypatch.setattr(runs, "enqueue", lambda *args: events.append(args))
+    w.hidden = {handle}
+    for _ in range(3):
+        adhoc.reconcile(run)
+    w.hidden.clear()
+    adhoc.reconcile(run)
+    assert not events
+    w.close(handle)
+    adhoc.reconcile(run)
+    assert events == [(rec["owner"], "session-end", "the pane's agent is gone")]
+
+
+def test_a_second_new_role_shell_can_launch_beside_a_live_agent(w):
+    first, second = new_rec(w), new_rec(w, name="run-y")
+    assert ensure(w, first) == "working"
+    assert ensure(w, second) == "working"
+    assert first["workspace"] == second["workspace"]
+    assert first["pane"] != second["pane"]
+    assert len(w.typed) == 2

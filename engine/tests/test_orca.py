@@ -196,34 +196,38 @@ def test_after_a_restart_the_pane_is_unknown_not_gone(world):
     assert orca.agent(p)["agent_status"] == "done"
 
 
-def test_a_pane_key_with_a_stale_tab_and_leaf_is_found_by_its_title_in_the_workspace(world):
+def test_a_pane_key_with_a_stale_tab_and_leaf_does_not_match_its_title(world):
     ws, p = tab(world)
     stale = orca.key(ws, "run-x", "tab-gone:leaf-gone")
-    assert orca.pane(stale) == {"pane_id": stale, "workspace_id": ws}
+    assert orca.pane(stale) is None
+    with pytest.raises(core.CommandError):
+        orca.queue(stale, "do not send")
+    orca.close_tab(stale)
+    assert orca.pane(p) is not None
     assert orca.pane(orca.key(ws, "run-other", "tab-gone:leaf-gone")) is None
 
 
-def test_two_terminals_with_one_title_in_a_workspace_are_an_error_for_a_pane_key(world):
+def test_two_terminals_with_one_title_do_not_confuse_a_pane_key(world):
     ws, p = tab(world)
     world.terminal(ws, ws.split("::", 1)[1], "run-x")
-    with pytest.raises(core.CommandError, match="match run-x; close the extra one"):
-        orca.pane(p)
+    assert orca.pane(p)["pane_id"] == p
+    with pytest.raises(core.CommandError, match="close the extra one"):
+        orca.open_tab(ws, "/unused", "l", [], "run-x")
 
 
-def test_an_agent_is_found_by_name_anywhere(world):
-    _, p = tab(world)
+def test_an_agent_is_found_by_name_in_its_workspace(world):
+    ws, p = tab(world)
     orca.start_agent("run-x", "claude", p, ["claude"], [])
-    assert orca.agent("run-x")["pane_id"] == p
+    assert orca.agent("run-x", workspace=ws)["pane_id"] == p
 
 
 def test_two_terminals_with_one_title_is_an_error(world):
     _, p = tab(world)
     orca.start_agent("run-x", "claude", p, ["claude"], [])
-    other = orca.worktree_path(world.clone, "muster/8")
-    world.worktree(world.clone, "muster/8", other)
-    world.terminal(world.wid(other), other, "run-x")
+    ws = orca.parse(p)[0]
+    world.terminal(ws, ws.split("::", 1)[1], "run-x")
     with pytest.raises(core.CommandError, match="close the extra one"):
-        orca.agent("run-x")
+        orca.agent("run-x", workspace=ws)
 
 
 def test_an_unknown_orca_state_is_neither_ready_nor_delivered(world):
@@ -239,7 +243,7 @@ def test_an_orphan_elsewhere_does_not_stall_a_name_lookup(world):
     _, p = tab(world)
     orca.start_agent("run-x", "claude", p, ["claude"], [])
     world.restart()
-    assert orca.agent("run-y") is None
+    assert orca.agent("run-y", workspace=orca.parse(p)[0]) is None
 
 
 def test_a_delivered_prompt_stays_delivered_if_the_state_read_fails(world, monkeypatch):
@@ -295,7 +299,7 @@ def test_a_terminal_handle_is_an_address(world):
     assert orca.find(handle)["handle"] == handle
     assert orca.find("term_nope") is None
     assert orca.agent(handle)["agent"] == "claude"
-    assert orca.agent("run-x")["agent"] == "claude"  # a title and a pane key behave as before
+    assert orca.agent("run-x", workspace=orca.parse(p)[0])["agent"] == "claude"
     assert orca.agent(p)["agent"] == "claude"
     orca.prompt(handle, "x")
     orca.queue(handle, "y")
@@ -315,9 +319,9 @@ def test_agent_by_key_keeps_the_keys_title_when_claude_retitles_the_terminal(wor
     assert orca.agent(p)["name"] == "run-x"
 
 
-def test_remove_argv_names_the_checkout_by_path():
+def test_remove_argv_names_the_checkout_by_id():
     assert orca.remove_argv("rid::/p", "/p", True) == [
-        "orca", "worktree", "rm", "--worktree", "path:/p", "--force", "--json"]
+        "orca", "worktree", "rm", "--worktree", "id:rid::/p", "--force", "--json"]
 
 
 def quiet_world(w):
@@ -465,3 +469,191 @@ def test_close_tab_closes_the_terminal_and_a_second_close_runs_no_command(world)
     world.calls.clear()
     orca.close_tab(p)
     assert not calls(world, "orca", "terminal", "close")
+
+
+def test_recovery_ignores_disconnected_same_title(world):
+    ws, old = tab(world)
+    world.terminals[orca.find(old)["handle"]]["connected"] = False
+    new = world.terminal(ws, ws.split("::", 1)[1], "run-x")
+    assert orca.find(orca.open_tab(ws, "/unused", "l", [], "run-x"))["handle"] == new
+
+
+def test_handle_wins_over_another_terminal_title(world):
+    ws, p = tab(world)
+    handle = orca.find(p)["handle"]
+    world.terminal(ws, ws.split("::", 1)[1], handle)
+    world.claude(handle, "done")
+    assert orca.agent(handle)["pane_id"] == p
+
+
+def test_stale_handle_does_not_match_replacement_title(world):
+    ws, p = tab(world)
+    handle = orca.find(p)["handle"]
+    world.close(handle)
+    replacement = world.terminal(ws, ws.split("::", 1)[1], handle)
+    world.claude(replacement, "done")
+    assert orca.agent(handle) is None
+
+
+def test_partial_terminal_listing_cannot_prove_pane_absence(world):
+    ws, _ = tab(world)
+    world.terminal_truncated = True
+    with pytest.raises(core.CommandError, match="terminal list is incomplete"):
+        orca.find(orca.key(ws, "run-x", "tab-gone:leaf-gone"))
+
+
+@pytest.mark.parametrize("raw", [False, True])
+@pytest.mark.parametrize("visibility", ["hidden", "ps_missing", "ps_truncated", "disconnected", "orphaned"])
+def test_live_agent_observation_is_unknown_until_recovered(world, raw, visibility):
+    _, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    handle = orca.find(p)["handle"]
+    target = handle if raw else p
+    if visibility == "hidden":
+        world.hidden = {handle}
+    elif visibility == "disconnected":
+        world.terminals[handle]["connected"] = False
+    elif visibility == "orphaned":
+        world.terminals[handle]["orphaned"] = True
+    else:
+        setattr(world, visibility, True)
+    for _ in range(2):
+        with pytest.raises(core.CommandError):
+            orca.agent(target)
+        assert orca.session({"pane": target}) == (None, None)
+    world.hidden = set()
+    world.ps_missing = world.ps_truncated = False
+    world.terminals[handle].update(connected=True, orphaned=False)
+    assert orca.agent(target)["agent"] == "claude"
+    world.close(handle)
+    assert orca.agent(target) is None
+    assert orca.session({"pane": target}) == (False, None)
+
+
+def test_stale_raw_handle_after_restart_is_unknown(world):
+    _, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    handle = orca.find(p)["handle"]
+    world.restart()
+    with pytest.raises(core.CommandError):
+        orca.agent(handle)
+    assert orca.session({"pane": p}) == (None, None)
+
+
+def test_known_empty_shell_after_agent_exit(world):
+    _, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    handle = orca.find(p)["handle"]
+    world.orca_agents.pop(handle)
+    pid = world.terminals[handle]["agent_pid"]
+    world.procs.pop(pid)
+    world.cwds.pop(pid)
+    assert orca.agent(p) is None
+
+
+def test_unrelated_login_shell_does_not_prove_hidden_agent_absent(world):
+    ws, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    row = orca.find(p)
+    terminal = world.terminals[row["handle"]]
+    world.hidden = {row["handle"]}
+    world.cwds[terminal["shell"]] = "/elsewhere"
+    world.cwds[terminal["agent_pid"]] = "/elsewhere"
+    world.procs[9001] = (1, "/usr/bin/login")
+    world.procs[9002] = (9001, "-/bin/zsh -l")
+    world.cwds[9002] = ws.split("::", 1)[1]
+    with pytest.raises(multiplexers.Unknown):
+        orca.agent(p)
+
+
+@pytest.mark.parametrize("change", ["missing", "wrong_pane", "duplicate"])
+def test_memory_census_requires_exact_unambiguous_terminal(world, monkeypatch, change):
+    _, p = tab(world)
+    original = orca.result
+    target = orca.find(p)
+
+    def result(*args):
+        data = original(*args)
+        if args == ("diagnostics", "memory"):
+            sessions = data["worktrees"][0]["sessions"]
+            match = next(s for s in sessions if s["sessionId"] == target["ptyId"])
+            if change == "missing":
+                sessions.remove(match)
+            elif change == "wrong_pane":
+                match["paneKey"] = "other"
+            else:
+                sessions.append(dict(match))
+        return data
+
+    monkeypatch.setattr(orca, "result", result)
+    with pytest.raises(multiplexers.Unknown):
+        orca.agent(p)
+    with pytest.raises(multiplexers.Unknown):
+        orca.start_agent("run-x", "claude", p, ["claude"], [])
+    assert not world.typed
+
+
+def test_memory_census_proves_empty_recovered_pane_beside_live_agent(world):
+    ws, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    recovered = world.terminal(ws, ws.split("::", 1)[1], "run-y")
+    target = orca.key(ws, "run-y", world.pane_key(recovered))
+    assert orca.agent(target) is None
+    orca.start_agent("run-y", "claude", target, ["claude"], [])
+    assert len(world.typed) == 2
+
+
+def test_hidden_agent_is_not_a_free_pane_for_adoption(world):
+    ws, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    world.hidden = {orca.find(p)["handle"]}
+    assert next(row["agent"] for row in orca.panes(ws) if row["pane_id"] == p) == "unknown"
+
+
+def test_booting_agent_waits_through_incomplete_observation(world, monkeypatch):
+    _, p = tab(world)
+    world.ps_truncated = True
+    monkeypatch.setattr(orca, "sleep", lambda _: setattr(world, "ps_truncated", False))
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    assert orca.agent(p)["agent_status"] == "done"
+    assert len(world.typed) == 1
+
+
+def test_aggregate_agent_counts_do_not_prove_a_missing_agent_absent(world):
+    ws, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    handle = orca.find(p)["handle"]
+    other = world.terminal(ws, ws.split("::", 1)[1], "run-y")
+    world.claude(other, "done")
+    pid = world.terminals[other]["agent_pid"]
+    world.procs.pop(pid)
+    world.cwds.pop(pid)
+    world.hidden = {handle}
+    with pytest.raises(multiplexers.Unknown):
+        orca.agent(p)
+    assert next(row["agent"] for row in orca.panes(ws) if row["pane_id"] == p) == "unknown"
+
+
+@pytest.mark.parametrize("change", ["agent", "replacement", "replacement_agent", "pid_reused"])
+def test_native_creation_proof_cannot_start_into_a_changed_shell(world, change):
+    ws, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    creation = {}
+    target = orca.open_tab(ws, ws.split("::", 1)[1], "l", [], "run-y", creation=creation)
+    row = orca.find(target)
+    if change == "agent":
+        world.claude(row["handle"], "working")
+        world.hidden = {row["handle"]}
+    elif change.startswith("replacement"):
+        world.close(row["handle"])
+        replacement = world.terminal(ws, row["worktreePath"], "run-y")
+        world.terminals[replacement].update(tabId=row["tabId"], leafId=row["leafId"])
+        if change == "replacement_agent":
+            world.claude(replacement, "working")
+    else:
+        world.started = {creation["processId"]: "reused"}
+    with pytest.raises(multiplexers.Unknown):
+        orca.agent(target, creation=creation)
+    with pytest.raises(multiplexers.Unknown):
+        orca.start_agent("run-y", "claude", target, ["claude"], [], creation=creation)
+    assert len(world.typed) == 1

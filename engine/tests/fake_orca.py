@@ -62,7 +62,7 @@ class OrcaWorld(World):
                                   "paneTitle": None if self.headless else title,
                                   "tabId": self.next_id("tab"), "leafId": self.next_id("leaf"),
                                   "ptyId": f"{wid}@@{handle}", "shell": shell, "login": login,
-                                  "late": self.title_late, "orphaned": False, "recordedPaneKey": None}
+                                  "late": self.title_late, "orphaned": False, "recordedPaneKey": None, "connected": True}
         return handle
 
     def pane_key(self, handle):
@@ -105,6 +105,9 @@ class OrcaWorld(World):
             return self.orca(argv)
         if argv == ["lsof", "-a", "-d", "cwd", "-Fpn"]:
             return "".join(f"p{pid}\nn{cwd}\n" for pid, cwd in self.cwds.items())
+        if argv[:4] == ["ps", "-o", "lstart=", "-p"]:
+            pid = int(argv[4])
+            return getattr(self, "started", {}).get(pid, f"start {pid}") if pid in self.procs else ""
         if argv == ["ps", "-A", "-o", "pid=,ppid=,command="]:
             return "".join(f"{pid} {ppid} {cmd}\n" for pid, (ppid, cmd) in self.procs.items())
         return super().dispatch(argv)
@@ -131,6 +134,8 @@ class OrcaWorld(World):
         def opt(flag):
             return args[args.index(flag) + 1]
         verb = args[:2]
+        if verb == ["repo", "list"]:
+            return ok({"repos": [{"id": rid, "path": path} for path, rid in self.repos.items()]})
         if verb == ["repo", "show"]:
             path = opt("--repo").removeprefix("path:")
             if path not in self.repos:
@@ -156,7 +161,10 @@ class OrcaWorld(World):
             self.terminal(self.wid(path), path, None)  # Orca opens one plain shell with the worktree
             return ok({"worktree": {"id": self.wid(path), "path": path, "branch": f"refs/heads/{branch}"}})
         if verb == ["worktree", "rm"]:
-            path = opt("--worktree").removeprefix("path:")
+            workspace = opt("--worktree").removeprefix("id:")
+            path = next((p for p in self.worktrees if self.wid(p) == workspace), None)
+            if path is None:
+                fail(argv, "selector_not_found")
             del self.worktrees[path]
             for h in [h for h, t in self.terminals.items() if t["worktreePath"] == path]:
                 self.close(h)
@@ -177,24 +185,31 @@ class OrcaWorld(World):
             for h, t in self.terminals.items():
                 row = rows.setdefault(t["worktreeId"], {"worktreeId": t["worktreeId"], "path": t["worktreePath"],
                                                         "agents": []})
-                if h in self.orca_agents:
+                if h in self.orca_agents and h not in getattr(self, "hidden", set()):
                     a = self.orca_agents[h]
                     row["agents"].append({"paneKey": self.pane_key(h), "agentType": a["agentType"],
                                           "state": a["state"], "stateStartedAt": a["stateStartedAt"]})
-            return ok({"worktrees": list(rows.values()), "truncated": False})
+            return ok({"worktrees": [] if getattr(self, "ps_missing", False) else list(rows.values()),
+                       "truncated": getattr(self, "ps_truncated", False)})
+        if verb == ["diagnostics", "memory"]:
+            worktrees = {}
+            for h, t in self.terminals.items():
+                row = worktrees.setdefault(t["worktreeId"], {"worktreeId": t["worktreeId"], "sessions": []})
+                row["sessions"].append({"sessionId": t["ptyId"], "paneKey": self.pane_key(h), "pid": t["login"]})
+            return ok({"worktrees": list(worktrees.values())})
         if verb == ["terminal", "list"]:
             wanted = opt("--worktree").removeprefix("id:") if "--worktree" in args else None
             rows = []
             for h, t in self.terminals.items():
                 if wanted and t["worktreeId"] != wanted:
                     continue
-                rows.append({"handle": h, "connected": True, "orphaned": t["orphaned"],
+                rows.append({"handle": h, "connected": t["connected"], "orphaned": t["orphaned"],
                              "recordedPaneKey": t["recordedPaneKey"],
                              "paneTitle": t["paneTitle"] if t["late"] <= 0 else None,
                              "title": t.get("title") if t["late"] <= 0 else None,
                              **{k: t[k] for k in ("worktreeId", "worktreePath", "tabId", "leafId", "ptyId")}})
                 t["late"] -= 1
-            return ok({"terminals": rows})
+            return ok({"terminals": rows, "truncated": getattr(self, "terminal_truncated", False)})
         if verb == ["terminal", "create"]:
             sel = opt("--worktree")
             if sel.startswith("id:"):

@@ -1103,6 +1103,16 @@ def coding_target(name, clone, path, link, record=None, run_card=None, *, multip
         if reason is not None:  # git refuses to remove it: never back it up or end its terminals first
             raise NotReady(f"git has the worktree locked{f' ({reason})' if reason else ''}; "
                            f"run `git worktree unlock` on it to let cleanup remove it")
+        workspace = wt.get("open_workspace_id")
+        if multiplexer.NAME == "orca" and workspace and workspace != link["workspace"]:
+            rec = runs.load(run_card) if run_card else json.loads(record.read_text())
+            owner = (rec.get("launch") or {}).get("owner")
+            if not owner or not multiplexer.re_registered(link["workspace"], workspace, clone=clone,
+                                                          branch=link["branch"], owner=owner, pane=rec.get("pane")):
+                raise NotReady("Orca checkout identity cannot be confirmed")
+            held["workspace"] = workspace
+        else:
+            held["workspace"] = link["workspace"]
         fingerprint, warning, gate, copies[:], keep[0] = coding(held, wt, now, clone, run_card, multiplexer=multiplexer)
         if gate is None and warning is None and not keep[0]:
             refused = submodules(path)
