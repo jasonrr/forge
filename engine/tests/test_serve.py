@@ -184,6 +184,18 @@ def test_restart_loads_the_old_session_and_ends_a_live_agent_group(world, repo):
     assert relay.call({"op": "restart", "id": "r1"}) == {"ok": False, "why": "still running: end it first"}
 
 
+def test_a_restart_keeps_the_agents_pictures_and_an_end_removes_them(world, repo):
+    dead_entry("r1", repo)
+    pictures = relay.folder() / "pictures-r1"
+    pictures.mkdir()
+    (pictures / "a.png").write_bytes(b"x")
+    assert relay.call({"op": "restart", "id": "r1"})["ok"]
+    wait_state("r1", "idle")
+    assert relay.registry("r1")["pictures"] == str(pictures) and (pictures / "a.png").exists()
+    assert relay.call({"op": "end", "id": "r1"}) == {"ok": True}
+    assert relay.registry("r1") is None and not pictures.exists()
+
+
 def test_start_passes_the_model_and_restart_keeps_it(world, repo):
     id = relay.call({"op": "start", "kind": "claude", "cwd": repo, "model": "opus"})["id"]
     argv = world.argvs[0]

@@ -487,6 +487,11 @@ def take_agent(rec, save, hook, env, creation=None):
     else:
         note(rec, f"adopted the agent already in pane {rec['pane']} ({agent.get('agent_status')})")
     check_agent(rec, agent)
+    if multiplexer.NAME == "orca":
+        row = multiplexer.live(rec["pane"])
+        if (not multiplexer.same_incarnation(rec.get("terminal"), multiplexer.terminal_identity(row))
+                or not multiplexer.owned_agent(row, kind)):
+            raise LaunchFailure("readiness", f"cannot prove agent ownership of {rec['pane']}")
     if started:
         rec["identity"] = stopping.session_identity(rec)
         save(rec)
