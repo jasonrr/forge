@@ -757,3 +757,75 @@ def test_answer_queued_before_a_move_is_applying(bug, monkeypatch, value, saved)
     assert row["run_state"] == "asking" and row["can_stop"]
     assert row["actor"] == "engine"
     assert row["why"] == "applying the answer" and row["text"] == "Applying the answer"
+
+
+@pytest.mark.parametrize("value,target", [("Fix it", "working"), ("Dismiss it", "dismissed")])
+@pytest.mark.parametrize("cut", ["first effect", "commit state"])
+def test_answer_completion_move_crash_status(bug, monkeypatch, value, target, cut):
+    from muster import effects, status
+
+    asked(bug)
+    rid = answer(bug, value)
+    with monkeypatch.context() as patch:
+        def crash(*args, **kwargs):
+            raise KeyboardInterrupt()
+        if cut == "first effect":
+            effect = "close_wait" if value == "Fix it" else "close_sessions"
+            patch.setitem(effects.EFFECTS, effect, ("checked", crash))
+        else:
+            real = states.write_state
+
+            def write_state(card, **fields):
+                if fields.get("name") == target and "next" in fields and fields["next"] is None:
+                    crash()
+                return real(card, **fields)
+
+            patch.setattr(states, "write_state", write_state)
+        with pytest.raises(KeyboardInterrupt):
+            advance(bug)
+    whole = states.stored(bug["card"])
+    journal = whole["next"]
+    assert whole["name"] == "asking" and journal["to"] == target and journal["tries"] == 0
+    assert (len(journal["done"]) == len(journal["effects"])) == (cut == "commit state")
+    got = status.snapshot()
+    assert not any(r["id"] == rid for r in got["requests"])
+    row = next(r for r in got["runs"] if r["card"] == bug["card"])
+    assert row["actor"] == "engine"
+    assert row["why"] == "finishing the request" and row["text"] == "Finishing the request"
+    assert adhoc.recover(bug["card"]) == 0
+    advance(bug)
+    assert states.name_of(bug["card"]) == target
+
+
+@pytest.mark.parametrize("value,target", [("Fix it", "working"), ("Dismiss it", "dismissed")])
+@pytest.mark.parametrize("effect", ["close_wait", "save_step"])
+def test_answer_completion_move_retry_and_recovery_status(bug, monkeypatch, value, target, effect):
+    from muster import effects, status
+
+    asked(bug)
+    rid = answer(bug, value)
+    original = effects.EFFECTS[effect]
+
+    def failure(*args):
+        raise core.CommandError("outage")
+
+    monkeypatch.setitem(effects.EFFECTS, effect, ("checked", failure))
+    for n in range(1, states.TRIES + 1):
+        advance(bug)
+        journal = states.stored(bug["card"])["next"]
+        assert journal["to"] == target and journal["tries"] == n
+        got = status.snapshot()
+        assert not any(r["id"] == rid for r in got["requests"])
+        row = next(r for r in got["runs"] if r["card"] == bug["card"])
+        assert row["can_stop"]
+        if n < states.TRIES:
+            assert row["actor"] == "engine"
+            assert row["why"] == "finishing the request" and row["text"] == "Finishing the request"
+        else:
+            assert row["actor"] == "human"
+            assert row["why"] == "could not finish the request: recover it or archive it"
+            assert row["text"] == "Could not finish the request: recover it or archive it"
+    monkeypatch.setitem(effects.EFFECTS, effect, original)
+    assert adhoc.recover(bug["card"]) == 0
+    advance(bug)
+    assert states.name_of(bug["card"]) == target

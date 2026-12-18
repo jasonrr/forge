@@ -535,7 +535,15 @@ def recording(whole):
 
 
 def applying_answer(whole, rec):
-    if whole.get("name") != "asking" or whole.get("next"):
+    if whole.get("name") != "asking":
+        return None
+    if pending := whole.get("next"):
+        patch = (pending.get("args") or {}).get("patch") or {}
+        # answered() clears both keys when its move ends the request.
+        if "request" in patch and "decision" in patch and patch["request"] is None and patch["decision"] is None:
+            if pending["tries"] >= TRIES:
+                return "human", "could not finish the request: recover it or archive it"
+            return "engine", "finishing the request"
         return None
     pj = rec["pipeline"] or {}
     rid = pj.get("request")
