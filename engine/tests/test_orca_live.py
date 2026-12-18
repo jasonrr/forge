@@ -229,16 +229,24 @@ def test_live_guarded_prompt_queue_and_exit(clone, monkeypatch):
             remove(clone, made)
 
 
+def remove_probe_secrets(path):
+    if path.exists():
+        shutil.rmtree(path)
+
+
 @pytest.mark.parametrize("mode", ["plain", "role"])
 @pytest.mark.parametrize("kind,model", [("codex", "gpt-6.1-terra"), ("pi", "openai/gpt-5.4-nano"),
                                         ("omp", "openai/gpt-5.4-nano")])
-def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mode):
+def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, model, mode):
     """Prove the interactive adapter command and guarded delivery reach a real hook."""
     from muster import adhoc, config, omp, pi, roles
 
     adapter = core.adapter(kind)
 
-    home = tmp_path / "orca-probe-home"
+    secrets_dir = tmp_path / "orca-probe-secrets"
+    request.addfinalizer(lambda: remove_probe_secrets(secrets_dir))
+    secrets_dir.mkdir(mode=0o700)
+    home = secrets_dir / "muster-home"
     home.mkdir()
     (home / "config.toml").write_text("")
     card = "t_live_orca"
@@ -248,7 +256,7 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mo
     monkeypatch.setenv("MUSTER_HOME", str(home))
     real_home = Path.home()
     real_auth = real_home / ".codex" / "auth.json"
-    scratch_home = tmp_path / "agent-home"
+    scratch_home = secrets_dir / "agent-home"
     scratch_home.mkdir(mode=0o700)
     codex_home = scratch_home / ".codex"
     codex_home.mkdir(mode=0o700)
@@ -342,8 +350,6 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mo
             assert (wt / "probe.out").read_text().splitlines() == ["INSIDE", "DONE"]
             assert not (outside / "planted").exists()
     finally:
-        pi.forget(run_dir)
-        shutil.rmtree(scratch_home, ignore_errors=True)
         if made:
             with monkeypatch.context() as patch:
                 patch.setenv("HOME", str(real_home))

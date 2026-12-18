@@ -43,3 +43,22 @@ def test_bad_evidence_is_rejected(damage):
         modes["role"] = copy.deepcopy(modes["native"])
     with pytest.raises(AssertionError):
         validate(gate)
+
+
+def test_probe_secret_cleanup_removes_files_and_reports_errors(tmp_path, monkeypatch):
+    from tests import test_orca_live
+
+    secret_dir = tmp_path / "secrets"
+    secret_dir.mkdir()
+    (secret_dir / "auth.json").write_text("scratch")
+    test_orca_live.remove_probe_secrets(secret_dir)
+    assert not secret_dir.exists()
+    secret_dir.mkdir()
+
+    def refused(_path):
+        raise PermissionError("cleanup refused")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(test_orca_live.shutil, "rmtree", refused)
+        with pytest.raises(PermissionError, match="cleanup refused"):
+            test_orca_live.remove_probe_secrets(secret_dir)
