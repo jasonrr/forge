@@ -56,3 +56,4 @@ None.
 
 - T1 commit 4cd1d3c1 — deviation: none — not fixed: none
 - T2 commit 444ac4c0 — deviation: the record test patches `relay.registry` and does not rewrite the registry file, because the live relay writes the same temporary file and the two race — not fixed: none
+- T3 commit f93146c7 — deviation: none — not fixed: none
