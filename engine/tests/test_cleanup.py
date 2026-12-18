@@ -2691,3 +2691,42 @@ def test_cleanup_archive_exposes_retained_drafts(world):
     [notice] = [p for p in status.run_problems() if p["kind"] == "drafts"]
     assert str(runs.run_dir("t_1") / "plan.md") in notice["text"]
     assert str(runs.run_dir("t_1") / "design.md") in notice["text"]
+
+
+def test_cleanup_answer_cannot_archive_a_concurrent_recovery(world, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    standing(world, "finished")
+    unfinished(world)
+    window(world)
+    [req] = cleanup_requests()
+    checked, recovered = Event(), Event()
+    resumed = []
+    holds = states.holds_worktree
+
+    def recover():
+        assert checked.wait(5)
+        try:
+            with cleanup.run_card_lock("t_1"):
+                assert states.move("t_1", "revising")
+                resumed.append(True)
+        except cleanup.launcher.LaunchFailure:
+            pass
+        finally:
+            recovered.set()
+
+    def eligibility(card):
+        result = holds(card)
+        if card == "t_1" and not checked.is_set():
+            checked.set()
+            assert recovered.wait(5)
+        return result
+
+    monkeypatch.setattr(states, "holds_worktree", eligibility)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        worker = pool.submit(recover)
+        result = tap(req["id"], "Back up and remove")
+        worker.result(timeout=5)
+    assert result["status"] == "done"
+    assert not resumed, "recovery must not enter between cleanup eligibility and archive"

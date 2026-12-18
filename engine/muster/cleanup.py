@@ -659,9 +659,14 @@ def answered(rid):
         return req
     if (req.get("answer") or {}).get("action") != "remove":
         return decisions.transition(rid, ("answered",), "done", outcome=KEPT)[0]
-    if states.holds_worktree(req["run_card"]):
-        return decisions.transition(rid, ("answered",), "stale", outcome=LIVE)[0]
-    why = inbox.end_run(req["run_card"])
+    card = req["run_card"]
+    try:
+        with run_card_lock(card):
+            if states.holds_worktree(card):
+                return decisions.transition(rid, ("answered",), "stale", outcome=LIVE)[0]
+            why = inbox.end_run(card)
+    except launcher.LaunchFailure:
+        why = f"{card}: a launch, a recover or a flush holds the run; try again"
     if why:
         return decisions.transition(rid, ("answered",), "answered",  # another caller may have ended it meanwhile
                                     outcome=f"Not removed yet: {why}. The next cleanup pass tries again.")[0]
