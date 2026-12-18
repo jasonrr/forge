@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import net from "node:net";
+import http from "node:http";
 import { readFileSync } from "node:fs";
-import { createApp, gate, serve, muxes, linksOf, agentOf } from "./server.js";
+import { createApp, gate, serve, muxes, linksOf, agentOf, otherOrigin, CSP, RELEASE_CSP } from "./server.js";
 import { esc, link, post, matchQ, requestBlock, confirmPage, homePage, homeTitle, trackPage, backlogPage } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
 import { tracks, homeRow, EMPTY } from "./model.js";
@@ -231,7 +232,8 @@ const app = async (req) => (req.path === "/nope" ? { status: 404, body: "no" } :
 test("serve: one server on 127.0.0.1 behind the lock", portless, async () => {
   const s = await serve({ port: 0, allow: [], origin: "", app });
   try {
-    assert.equal(s.servers.length, 1);
+    assert.equal(s.servers.length, 2);
+    assert.equal(s.release.length, 1);
     assert.equal(s.servers[0].address().address, "127.0.0.1");
     const p = s.servers[0].address().port;
     assert.equal((await fetch(`http://127.0.0.1:${p}/nope`)).status, 404);
@@ -246,11 +248,55 @@ test("serve: one server on 127.0.0.1 behind the lock", portless, async () => {
 test("serve: a tailnet port that needs a login from the allow list", portless, async () => {
   const s = await serve({ port: 0, allow: ["Me@Example.com"], origin: "https://m.example.ts.net:8802", app });
   try {
-    assert.equal(s.servers.length, 2);
+    assert.equal(s.servers.length, 4);
+    assert.equal(s.release.length, 2);
     for (const x of s.servers) assert.equal(x.address().address, "127.0.0.1");
     const p = s.servers[1].address().port;
     assert.equal((await fetch(`http://127.0.0.1:${p}/`)).status, 403);
     assert.equal((await fetch(`http://127.0.0.1:${p}/`, { headers: { "Tailscale-User-Login": "me@example.com" } })).status, 200);
+  } finally { await s.close(); }
+});
+
+// One request with any headers (fetch may not set Host).
+const ask = (port, { method = "GET", headers = {} } = {}) => new Promise((resolve, reject) => {
+  const r = http.request({ host: "127.0.0.1", port, method, path: "/", headers }, (res) => { let body = ""; res.on("data", (c) => (body += c)); res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body })); });
+  r.on("error", reject); r.end();
+});
+const seen = async (req) => ({ status: 200, body: JSON.stringify({ release: req.release, other: req.other }) });
+
+test("otherOrigin moves the port and needs one", () => {
+  assert.equal(otherOrigin("https://m.example.ts.net:8802", 2), "https://m.example.ts.net:8804");
+  assert.equal(otherOrigin("https://m.example.ts.net:8804", -2), "https://m.example.ts.net:8802");
+  assert.throws(() => otherOrigin("https://m.example.ts.net", 2), /--origin needs a port/);
+});
+
+test("serve: the release origin on its own ports tells the app which origin a request came on", portless, async () => {
+  const one = await serve({ port: 0, app: seen });
+  try { assert.equal(one.servers.length, 2); assert.equal(one.release.length, 1); } finally { await one.close(); }
+  const s = await serve({ port: 0, allow: ["Me@Example.com"], origin: "https://m.example.ts.net:8802", app: seen });
+  try {
+    const [a, , r] = s.servers.map((x) => x.address().port), login = { "tailscale-user-login": "me@example.com" };
+    assert.equal(s.release[0], s.servers[2]);
+    assert.equal(s.release[1], s.servers[3]);
+    const get = async (port, headers) => { const x = await ask(port, { headers }); return { ...x, json: x.status === 200 ? JSON.parse(x.body) : null }; };
+    let x = await get(a, { host: `127.0.0.1:${a}` });
+    assert.deepEqual(x.json, { release: false, other: `http://127.0.0.1:${r}` });
+    assert.equal(x.headers["content-security-policy"], CSP);
+    assert.deepEqual((await get(a, { host: `localhost:${a}` })).json, { release: false, other: `http://localhost:${r}` });
+    x = await get(r, { host: `127.0.0.1:${r}` });
+    assert.deepEqual(x.json, { release: true, other: `http://127.0.0.1:${a}` });
+    assert.equal(x.headers["content-security-policy"], RELEASE_CSP);
+    assert.equal(RELEASE_CSP, "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+    assert.equal((await get(r, { host: `127.0.0.1:${a}` })).status, 403);
+    assert.equal((await ask(r, { method: "POST", headers: { host: `127.0.0.1:${r}`, origin: `http://127.0.0.1:${a}` } })).status, 403);
+    assert.equal((await ask(r, { method: "POST", headers: { host: `127.0.0.1:${r}`, origin: `http://127.0.0.1:${r}` } })).status, 200);
+    const ta = s.servers[1].address().port, tr = s.release[1].address().port;
+    assert.deepEqual((await get(ta, login)).json, { release: false, other: "https://m.example.ts.net:8804" });
+    assert.equal((await get(tr, {})).status, 403);
+    assert.equal((await ask(tr, { method: "POST", headers: { ...login, origin: "https://m.example.ts.net:8802" } })).status, 403);
+    x = await ask(tr, { method: "POST", headers: { ...login, origin: "https://m.example.ts.net:8804" } });
+    assert.equal(x.status, 200);
+    assert.deepEqual(JSON.parse(x.body), { release: true, other: "https://m.example.ts.net:8802" });
   } finally { await s.close(); }
 });
 

@@ -33,7 +33,11 @@ export function gate(req, { tailnet, allow, origins, names }) {
 // Every answer's policy. default-src 'none' blocks anything not named below; script-src and style-src 'self' let only Home's own scripts and styles run (no inline script or style anywhere);
 // img-src 'self' blob: loads only Home's own pictures; connect-src and form-action 'self' let a script fetch and post only to Home; base-uri 'none' stops an injected <base>;
 // frame-ancestors 'self' stops every other site framing Home; frame-src 'self' stays while a dialog draws Home behind it in a frame.
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'self'; frame-ancestors 'self'";
+export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'self'; frame-ancestors 'self'";
+// The release page (Release now, Roll back) runs no script, loads only Home's own CSS, posts only to itself and is framed by nobody.
+export const RELEASE_CSP = "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+// The address of the other origin: the same address with the port moved by `by` (the release origin is the app's ports plus 2).
+export const otherOrigin = (origin, by) => { const u = new URL(origin); if (!u.port) throw new Error("--origin needs a port"); u.port = String(Number(u.port) + by); return u.origin; };
 
 // tapKey: what a tap on a row is remembered by. A track's is its worktree, never the row's key, which changes when an engine run for its branch appears.
 const tapKey = (row) => (row.item.path ? `track:${row.item.path}` : row.key);
@@ -639,12 +643,15 @@ const MAX_BODY = 64 * 1024, MAX_DOC_BODY = 20 * 1024 * 1024;
 
 function handler(app, opts) {
   return async (request, response) => {
-    const send = (status, headers, body) => { response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers, "cache-control": "no-store", "content-security-policy": CSP }); response.end(body); };
+    const csp = opts.release ? RELEASE_CSP : CSP;
+    const send = (status, headers, body) => { response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers, "cache-control": "no-store", "content-security-policy": csp }); response.end(body); };
     let url;
     try { url = new URL(request.url, "http://x"); } catch { return send(400, { "content-type": "text/plain; charset=utf-8" }, "Bad address."); }
-    const req = { method: request.method, path: url.pathname, query: url.searchParams, form: new URLSearchParams(""), headers: request.headers };
+    const req = { method: request.method, path: url.pathname, query: url.searchParams, form: new URLSearchParams(""), headers: request.headers, release: opts.release === true };
     const no = gate(req, opts);
     if (no) return send(no.status, { "content-type": "text/plain; charset=utf-8" }, no.body);
+    // a local server's gate has checked that the host is its own name: 127.0.0.1 or localhost
+    req.other = opts.tailnet ? opts.other : `http://${String(request.headers.host ?? "").split(":")[0]}:${opts.otherPort}`;
     if (req.method === "POST") {
       const chunks = []; let size = 0;
       try {
@@ -659,7 +666,7 @@ function handler(app, opts) {
     try {
       const r = await app(req);
       if (r.stream) {
-        response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", "content-security-policy": CSP });
+        response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", "content-security-policy": csp });
         response.flushHeaders();
         const closers = [], closeAll = () => closers.splice(0).forEach((fn) => fn());
         response.on("close", closeAll);
@@ -701,31 +708,47 @@ export async function serve({ port, allow = [], origin, app, multiplexer, links 
     const A = nodeAdapter(muxes(multiplexer, run, process.env)); const core = createLoader(A);
     app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, events: A.events }), links });
   }
-  const local = { tailnet: false, allow: [], names: [], origins: [] };
+  const local = { tailnet: false, allow: [], names: [], origins: [], release: false };
   const servers = [http.createServer(handler(app, local))];
   const p = await listen(servers[0], port);
   local.names.push(`127.0.0.1:${p}`, `localhost:${p}`);
   local.origins.push(`http://127.0.0.1:${p}`, `http://localhost:${p}`);
+  const list = allow.map((x) => x.trim().toLowerCase());
   if (allow.length) {
-    const s = http.createServer(handler(app, { tailnet: true, allow: allow.map((x) => x.trim().toLowerCase()), names: [], origins: [origin] }));
+    const s = http.createServer(handler(app, { tailnet: true, allow: list, names: [], origins: [origin], other: otherOrigin(origin, 2) }));
     servers.push(s);
     await listen(s, port === 0 ? 0 : port + 1);
   }
+  // Task 3 deletes this: until then a release server answers every route like an app server, only with RELEASE_CSP.
+  const rel = { tailnet: false, allow: [], names: [], origins: [], release: true, otherPort: p };
+  const release = [http.createServer(handler(app, rel))];
+  const rp = await listen(release[0], port === 0 ? 0 : port + 2);
+  rel.names.push(`127.0.0.1:${rp}`, `localhost:${rp}`);
+  rel.origins.push(`http://127.0.0.1:${rp}`, `http://localhost:${rp}`);
+  local.otherPort = rp;
+  if (allow.length) {
+    const s = http.createServer(handler(app, { tailnet: true, allow: list, names: [], origins: [otherOrigin(origin, 2)], release: true, other: origin }));
+    release.push(s);
+    await listen(s, port === 0 ? 0 : port + 3);
+  }
+  servers.push(...release);
   const close = () => Promise.all(servers.map((s) => new Promise((r) => { s.close(() => r()); s.closeAllConnections?.(); })));
-  return { servers, close };
+  return { servers, release, close };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const argv = process.argv.slice(2), arg = (name) => { const i = argv.indexOf(name); return i < 0 ? undefined : argv[i + 1]; };
   const fail = (text) => { process.stderr.write(text + "\n"); process.exit(2); };
   const portText = arg("--port") ?? "8801", port = Number(portText);
-  if (!/^\d+$/.test(portText) || port < 1 || port > 65534) fail("--port must be 1 to 65534");
+  if (!/^\d+$/.test(portText) || port < 1 || port > 65532) fail("--port must be 1 to 65532");
   const allow = (arg("--allow") ?? "").split(",").map((s) => s.trim()).filter(Boolean), origin = arg("--origin");
   if (allow.length && !origin) fail("--origin is required with --allow");
+  if (allow.length) try { otherOrigin(origin, 2); } catch (e) { fail(e.message); }
   const multiplexer = arg("--multiplexer");
   try { muxes(multiplexer, run, process.env); } catch (e) { fail(e.message); }
   let links;
   try { links = linksOf(argv); } catch (e) { fail(e.message); }
-  const s = await serve({ port, allow, origin, multiplexer, links });
-  process.stdout.write(`Web Home on http://127.0.0.1:${s.servers[0].address().port}${allow.length ? ` and the tailnet port ${s.servers[1].address().port}` : ""}\n`);
+  let s;
+  try { s = await serve({ port, allow, origin, multiplexer, links }); } catch (e) { fail("web Home could not listen: " + e.message); }
+  process.stdout.write(`Web Home on http://127.0.0.1:${s.servers[0].address().port}${allow.length ? ` and the tailnet port ${s.servers[1].address().port}` : ""}; Release and Roll back on port ${s.release[0].address().port}${allow.length ? ` and the tailnet port ${s.release[1].address().port}` : ""}\n`);
 }
