@@ -146,7 +146,7 @@ export function createLoader(A) {
         ...Object.values(remote).map((gs) => oneByOne(gs.map((g) => () => first(g)))),
       ]);
       const own = new Set(seen.keys()); // named by the adapter's folders: these stay first
-      for (const p of A.cache.get(MUSTER)?.files?.clones ?? []) await add(p, null); // the engine's configured repositories that have a clone on this computer
+      await Promise.all((A.cache.get(MUSTER)?.files?.clones ?? []).map((p) => add(p, null))); // the engine's configured repositories that have a clone on this computer
       const name = (r) => `${r.root.split("/").pop()}\n${r.root}\n${r.on ?? ""}`; // a stable order, whatever answered first
       const late = (r) => (own.has(`${r.on ?? ""}\n${r.root}`) ? 0 : 1);
       return { repos: [...seen.values()].sort((a, b) => late(a) - late(b) || (name(a) < name(b) ? -1 : 1)), unreachable, machines, ready };
