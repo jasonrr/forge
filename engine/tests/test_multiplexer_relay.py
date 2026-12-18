@@ -68,6 +68,18 @@ def test_prompt_and_queue(monkeypatch):
         mux.queue("r1", "hi")
 
 
+def test_pictures_go_in_the_request_only_when_there_are_some(monkeypatch):
+    sent = []
+    monkeypatch.setattr(mux.process, "call", lambda request: sent.append(request) or {"ok": True})
+    mux.prompt("r1", "hi", images=["/a.png"])
+    mux.queue("r1", "hi", images=["/a.png", "/b.png"])
+    mux.prompt("r1", "hi", images=[])
+    mux.queue("r1", "hi")
+    assert sent == [{"op": "send", "id": "r1", "text": "hi", "images": ["/a.png"]},
+                    {"op": "send", "id": "r1", "text": "hi", "images": ["/a.png", "/b.png"]},
+                    {"op": "send", "id": "r1", "text": "hi"}, {"op": "send", "id": "r1", "text": "hi"}]
+
+
 def test_quiet(regs):
     with pytest.raises(NotReady):
         mux.quiet("/w")
