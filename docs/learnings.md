@@ -1570,3 +1570,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - `gh` prints hint lines on stderr, and a shell helper that merges stderr into stdout put them in the pull request's text → read a body with `2>/dev/null` before you write it back.
 - A page that shows a result itself, and not through the app's one-time line, loses that result on a double tap: the browser draws only the last answer → the same form sent again while it runs must get the first one's result, not "busy".
 - A page whose address carries a label must check the label against the known ones before it draws it as a title → `esc` stops code, not a false instruction.
+
+## web-home-client-app-5 (PR #796, 2026-12-18)
+
+- "Open once, then `fstat`" hangs on a named pipe, because `open` itself waits for a writer → open a path that a person gives with `O_NONBLOCK` beside `O_NOFOLLOW`, and test it with `os.mkfifo`.
