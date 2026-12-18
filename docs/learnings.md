@@ -1535,3 +1535,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## forge-restart (PR #787, 2026-12-18)
 
 - muster: a test that writes a live relay's registry file with `core.save_json` races the relay's own save (both use `<id>.json.tmp`, so one `os.replace` fails with FileNotFoundError) → to test what a reader does with a changed record, patch `relay.registry` in the test and leave the file alone
+- muster: a Claude session that never had a message has no file, so `session/load` answers "Resource not found" → anything that ends and reloads a relay must start a new session for one with no message yet (the registry's `blank`); `turns` cannot say it, because it starts at 0 again after each restart. The fake agent loads any session, so only a probe with the real adapter found it
+- muster: a relay's socket answers before its session is loaded → a command that reports a restart must wait for the load (`launch(settle=True)`), or it reports a dead agent as restarted
+- muster: `muster serve` keeps the environment of the shell that started it and gives it to every agent → a new command that starts the server from an agent's shell must not pass on that session's own variables (`SESSION_VARS`)
+- muster: a relay agent that reads `idle` can still have background work → a plan that ends idle agents must say what it does with that work (#788)

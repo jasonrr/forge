@@ -58,3 +58,4 @@ None.
 - T2 commit 444ac4c0 — deviation: the record test patches `relay.registry` and does not rewrite the registry file, because the live relay writes the same temporary file and the two race — not fixed: none
 - T3 commit f93146c7 — deviation: none — not fixed: none
 - T4 commit d81ddf62 — deviation: none — not fixed: none
+- review commit 0c37ec2e — deviation: a relay with no message yet restarts with a new session (registry field `blank`), and one of older code that cannot say so is refused; an idle restart waits for the session load and reports its failure; it holds the `serve-restart` lock shared, so a server restart waits; agents no longer get the variables of the Claude session that started the server; the usage text and docs say that background work of an idle agent is stopped — not fixed: https://github.com/jasonrr/forge/issues/788
