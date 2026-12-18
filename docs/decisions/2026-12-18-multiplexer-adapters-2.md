@@ -32,3 +32,4 @@ Live checks must establish Orca delivery guarantees, wrapped agent detection and
 ## Deviations
 
 - T1 commit 6561eb00 — deviation: none — not fixed: none
+- T2 commit 6c380133 — deviation: approved conflict cleanup caller and regression tests to prevent forced Git removal after a stale native address; require saved run ownership for targeted lookup after re-registration — not fixed: none

@@ -1539,3 +1539,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: a relay's socket answers before its session is loaded → a command that reports a restart must wait for the load (`launch(settle=True)`), or it reports a dead agent as restarted
 - muster: `muster serve` keeps the environment of the shell that started it and gives it to every agent → a new command that starts the server from an agent's shell must not pass on that session's own variables (`SESSION_VARS`)
 - muster: a relay agent that reads `idle` can still have background work → a plan that ends idle agents must say what it does with that work (#788)
+
+## multiplexer-adapters-2 (PR #792, 2026-12-18)
+
+- Native workspace ID changes affect direct conflict cleanup as well as quiet cleanup → trace every remove_argv caller before replacing a path selector with an ID selector.
+- A model-pinned worker returned without beginning implementation, and follow-up dispatch reported "aborted before dispatch" → check worker status and retry a fresh default-model worker on a clean worktree.
