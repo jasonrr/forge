@@ -1,6 +1,7 @@
 """The one check of a picture file, shared by `muster reply --image` and a chat's send: both refuse the same files
 with the same words."""
 import base64
+import contextlib
 import errno
 import hashlib
 import os
@@ -89,7 +90,8 @@ def kept(data_b64, folder, cap=None):
             f.write(data)
         os.replace(part, path)  # a reader never sees half a file
     except OSError:  # a full disk must not end the relay's reader, and with it the chat
-        part.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            part.unlink()
         return None
     return str(path)
 

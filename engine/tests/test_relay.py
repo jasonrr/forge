@@ -1082,3 +1082,29 @@ def test_forgetting_a_relay_removes_its_pictures(start):
     run.end()
     relay.forget(run.id)
     assert not os.path.exists(folder) and relay.registry(run.id) is None
+
+
+def test_a_record_that_cannot_be_written_does_not_end_the_chat(start, monkeypatch):
+    run = idle(start)
+    real, failed = relay.Relay.save, []
+
+    def full(self):
+        if self.pictures and not failed:
+            failed.append(1)
+            raise OSError(28, "No space left on device")
+        real(self)
+
+    monkeypatch.setattr(relay.Relay, "save", full)
+    first = [e for e in sent(run, "PICTURE") if e["kind"] == "update"][0]["update"]["content"]
+    assert failed and os.path.exists(first["path"])
+    sent(run, "PICTURE")
+    assert relay.registry(run.id)["pictures"] == os.path.dirname(first["path"])
+
+
+def test_forgetting_a_relay_also_removes_pictures_that_lost_their_record(start):
+    run = idle(start)
+    sent(run, "PICTURE")
+    left = relay.folder() / "pictures-old"
+    left.mkdir()
+    relay.forget("other")
+    assert not left.exists() and os.path.exists(relay.registry(run.id)["pictures"])

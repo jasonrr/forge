@@ -161,3 +161,8 @@ def test_kept_is_none_when_the_file_cannot_be_written(tmp_path, monkeypatch):
     monkeypatch.setattr(pictures.os, "replace", full)
     assert pictures.kept(b64(PNG), tmp_path / "k") is None
     assert list((tmp_path / "k").iterdir()) == []
+
+
+def test_kept_is_none_when_its_folder_is_a_file(tmp_path):
+    (tmp_path / "k").write_text("x")
+    assert pictures.kept(b64(PNG), tmp_path / "k") is None

@@ -50,6 +50,9 @@ test("uploadsDir: off for a planted symlink, a file in its place, a path with a 
   await mkdir(spaced);
   assert.deepEqual(await uploadsDir(spaced), { off: `Pictures are off: Home's temporary folder has a space in its path (${join(spaced, "forge-chat-pictures")}).` });
   assert.deepEqual(await readdir(spaced), []);
+  const accent = join(tmp, "café");
+  await mkdir(accent);
+  assert.ok((await uploadsDir(accent)).dir); // the engine takes this path
   assert.match((await uploadsDir(join(tmp, "missing"))).off, /^Pictures are off: /);
 });
 

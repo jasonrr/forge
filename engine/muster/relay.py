@@ -143,9 +143,12 @@ def hook_track(id, payload, *, retry=False):
 
 
 def forget(id):
-    """Remove a relay's registry record, and the pictures its agent sent."""
+    """Remove a relay's registry record, and each pictures folder that has no record (its own, and one that an older
+    muster serve left when it removed only the record)."""
     (folder() / (id + ".json")).unlink(missing_ok=True)
-    shutil.rmtree(folder() / f"pictures-{id}", ignore_errors=True)
+    for place in folder().glob("pictures-*"):
+        if not (folder() / (place.name.removeprefix("pictures-") + ".json")).exists():
+            shutil.rmtree(place, ignore_errors=True)
 
 
 def listing():
@@ -566,7 +569,10 @@ class Relay:
                 and item["content"].get("type") == "image" else item for item in content]}
         with self.lock:
             if self.pictures != had:
-                self.save()  # before the event: who reads its path finds the folder in the record
+                try:
+                    self.save()  # before the event: who reads its path finds the folder in the record
+                except OSError:  # a full disk must not end the reader; the next picture tries again
+                    self.pictures = had
             self.emit("update", update=update, **({"pictures": kept} if kept else {}))
             done = update.get("toolCallId")
             if done and update.get("status") in ("completed", "failed"):

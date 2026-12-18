@@ -25,8 +25,8 @@ export async function uploadsDir(tmp = tmpdir()) {
   let dir = join(tmp, "forge-chat-pictures");
   try {
     dir = join(await fs.realpath(tmp), "forge-chat-pictures");
-    // the engine refuses such a path
-    if (/[^\x21-\x7e]/.test(dir)) return { off: `Pictures are off: Home's temporary folder has a space in its path (${dir}).` };
+    // the engine refuses such a path (`checked` in engine/muster/pictures.py: white space, or a character that does not print)
+    if (/[\p{C}\p{Z}]/u.test(dir)) return { off: `Pictures are off: Home's temporary folder has a space in its path (${dir}).` };
     await fs.mkdir(dir, { mode: 0o700 }).catch((e) => { if (e.code !== "EEXIST") throw e; });
     const info = await fs.lstat(dir);
     if (info.isDirectory() && info.uid === process.getuid()) {
