@@ -1484,6 +1484,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## record-facts-only (PR #772, 2026-12-17)
 
+- A release answer may publish successfully before local completion → make the existing completion journal durable before acknowledgment; direct owners retain their existing request outcome before acknowledgment.
+- Shared deployment identity includes branch as well as commit → update branch-specific test targets and exercise every caller, golden card and derived Full access row in the full suite.
+
 - Pending answer projection before the existing state comparison can hide a real mismatch → retain advisory comparison precedence and project actor/reason together from the same snapshot.
 - Completion can clear a request before the final run save → derive finishing activity from the existing completion journal as well as the request, with no extra saved flag.
 
