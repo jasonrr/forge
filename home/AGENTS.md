@@ -6,7 +6,7 @@ Paths are from the repository root. The root `AGENTS.md` applies too.
 
 The lock, each control with the threat it stops. Do not remove one without a new design:
 
-- All four ports listen on `127.0.0.1` only. Threat: anyone on the local network taps Release now.
+- Every port (two, or four with `--allow`) listens on `127.0.0.1` only. Threat: anyone on the local network taps Release now.
 - The tailnet ports (the local port plus one, and plus three for the release page) are the only ones `tailscale serve` points at, and every request on it must carry a `Tailscale-User-Login` from the `--allow` list. Threat: the tailnet's second user, or a tagged device.
 - On the local port the `Host` must be that port's own name. Threat: a page points its own name at 127.0.0.1 (DNS rebinding) and reads Home.
 - Every POST must have an `Origin` that is one of that port's own addresses. Threat: a web page open in the person's browser posts to this server.

@@ -14,7 +14,7 @@ import { toastOf, RELEASE_ONLY, archivable, retryable, stoppable, RETRY, ACTIVAT
   MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT, unavailable } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
-// - all four ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
+// - every port listens on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
 // - tailnet ports: the request must carry a Tailscale-User-Login from the allow list. Threat: the tailnet's second user, or a tagged device, merges or releases.
 //   Tailscale Serve strips this header from what a client sends, and the port listens on 127.0.0.1 only, so only Serve can set it.
 // - any POST: its Origin must be one of this port's own addresses. Threat: a web page open in the person's browser posts to this server.
