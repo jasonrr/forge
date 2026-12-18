@@ -30,8 +30,7 @@ const CSS = `:root{${cssVars()};color-scheme:light dark;--bg:#fff;--fg:#18181b;-
 a{color:inherit}.grow{flex:1;min-width:0}.i{width:14px;height:14px;flex:none}.spin{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 body:has(#loading) .rf svg{animation:spin .9s linear infinite}
 .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 20px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:1}
-.bar h1{font-size:15px;font-weight:600;margin:0}.sub{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}
-.also{font-size:12px;color:var(--muted)}.also a{color:var(--link)}
+.bar h1{font-size:15px;font-weight:600;margin:0}.sub{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}.also{font-size:12px;color:var(--muted)}.also a{color:var(--link)}
 .warn{display:flex;align-items:center;gap:6px;min-width:0;font-size:11px;color:var(--working)}
 main{display:flex;flex-direction:column;gap:2px;padding:0 12px 12px}
 form{display:inline-flex;align-items:center;gap:6px;margin:0}
@@ -166,7 +165,7 @@ export function requestBlock(q, repo = "") {
 }
 
 // A window over Home: Home sits behind it in a frame that takes no clicks, and a click beside the window goes back.
-const dialog = (title, head, sub, back, inner, right = "", cls = "", meta = "") => layout(title, `<iframe class="back" src="${esc(back + (back.includes("?") ? "&" : "?") + "frame=1")}" tabindex="-1" aria-hidden="true"></iframe><a class="shade" href="${esc(back)}" aria-label="Cancel"></a><div class="dlg${cls ? " " + cls : ""}"><header class="bar"><h1>${esc(head)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${right}${link(back, "✕", "btn secondary")}</header>${inner}</div>`, meta);
+const dialog = (title, head, sub, back, inner, right = "", cls = "", meta = "") => layout(title, `<iframe class="back" src="${esc(back + (back.includes("?") ? "&" : "?") + "frame=1")}" tabindex="-1" aria-hidden="true"></iframe><a class="shade" href="${esc(back)}" aria-label="Cancel"></a><div class="dlg${cls ? " " + cls : ""}"><header class="bar"><h1>${esc(head)}</h1>${sub?.html ?? (sub ? `<span class="sub">${esc(sub)}</span>` : "")}<span class="grow"></span>${right}${link(back, "✕", "btn secondary")}</header>${inner}</div>`, meta);
 
 // The page that asks before an answer that cannot be taken back. Nothing has run when it is drawn.
 export const confirmPage = ({ text, action, fields, label, back, code = false }) => {
@@ -236,15 +235,19 @@ const withEmpty = (view) => {
   return lanes;
 };
 
+// The repository as a menu: picking another one shows that repository's backlog. hrefOf(root) is the link of one repository. "" with one repository or none.
+export const repoMenu = (here, repos, hrefOf) => {
+  const last = (r, n) => r.root.split("/").slice(-n).join("/"), short = (r) => { let n = 1; while (n < r.root.split("/").length && repos.some((o) => o !== r && last(o, n) === last(r, n))) n++; return last(r, n); }; // two folders with one name: as many of the last segments as tell them apart
+  return (repos ?? []).length > 1 ? `<details class="menu"><summary class="btn" title="Show another repository's backlog">${esc(short(repos.find((r) => r.root === here.root) ?? here))}${icon("chevron-down")}</summary><div class="pop down">${repos.map((r) => link(hrefOf(r.root), short(r), r.root === here.root ? "opt on" : "opt")).join("")}</div></details>` : "";
+};
+
 function laneHtml(view, lane) {
   const backlog = lane.key === "backlog", done = lane.key === "done";
   const count = backlog && lane.loading ? "" : `<span class="n">${esc(lane.count)}</span>`;
   const right = backlog && view.here ? `<span class="grow"></span>${link("/backlog?repo=" + encodeURIComponent(view.here.root), "Open backlog", "btn")}` : done ? `<span class="grow"></span>${icon("chevron-right", "chev")}` : "";
   // The backlog's line names its repository as a menu: picking another one shows that repository's backlog on Home.
-  const others = backlog && view.here ? (view.repos ?? []) : [], short = (r) => r.root.split("/").pop();
-  const title = others.length > 1
-    ? `<span>Backlog ·</span><details class="menu"><summary class="btn" title="Show another repository's backlog">${esc(short(view.here))}${icon("chevron-down")}</summary><div class="pop down">${others.map((r) => link("/?repo=" + encodeURIComponent(r.root), short(r), r.root === view.here.root ? "opt on" : "opt")).join("")}</div></details>`
-    : `<span>${esc(lane.title)}</span>`;
+  const menu = backlog && view.here ? repoMenu(view.here, view.repos, (root) => "/?repo=" + encodeURIComponent(root)) : "";
+  const title = menu ? `<span>Backlog ·</span>${menu}` : `<span>${esc(lane.title)}</span>`;
   const head = `<${done ? "summary" : "div"} class="sec">${title}${count}${right}</${done ? "summary" : "div"}>`, rows = [];
   if (!lane.rows.length) {
     if (lane.key === "needs") rows.push(note(!view.loaded ? "Loading…" : view.errs.length ? `Can't tell: ${view.errs[0]}` : EMPTY.needs));
@@ -303,7 +306,7 @@ export function startPage(view) {
 
 // The Backlog view: every open issue of one repository, with search, filters, label chips and Start.
 // The search box is always in the page, so this page has no reload tag (typing() sees it): new issues show after a search, a filter tap or a reload by hand.
-export function backlogPage({ here, issues, shown, picked, q, by = "all", me = null, up, now, stale = false }) {
+export function backlogPage({ here, issues, shown, picked, q, by = "all", me = null, up, now, stale = false, repos = [] }) {
   const name = here.root.split("/").pop(), hid = (k, v) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`;
   const href = (labels, b = by, query = q) => "/backlog?" + [["repo", here.root], ...(query ? [["q", query]] : []), ...(b !== "all" ? [["by", b]] : []), ...labels.map((l) => ["label", l])].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
   const chips = labelCounts(issues).map(([n, c]) => { const on = picked.includes(n); return `<a href="${esc(href(on ? picked.filter((x) => x !== n) : [...picked, n]))}" class="chip${on ? " on" : ""}"${on ? ' aria-current="true"' : ""}>${esc(`${n} ${c}`)}</a>`; }).join(" ");
@@ -318,7 +321,8 @@ export function backlogPage({ here, issues, shown, picked, q, by = "all", me = n
   const header = `<div class="bh"><span class="ref">Issue</span><span class="t">Title</span><span class="c-labels">Labels</span><span class="c-from">From</span><span class="c-by">By</span><span class="c-age">Age</span><span class="acts"></span></div>`;
   const invite = issues.length ? `<div class="invite"${shown.length ? " hidden" : ""}><h3>${esc(EMPTY.backlog(q, picked.join(" + ")))}</h3><p>${link(href([], by, ""), "Clear the search")}${up ? " · " + link("/start?repo=" + encodeURIComponent(here.root), "Start from a brief") : ""}</p></div>` : note("No open issues.");
   const search = `<form method="get" action="/backlog" class="bsearch">${hid("repo", here.root)}${by !== "all" ? hid("by", by) : ""}${picked.map((l) => hid("label", l)).join("")}<input type="search" name="q" value="${esc(q)}" placeholder="Search issues" data-filter="#bl"><button class="secondary">Search</button></form>`;
-  return dialog(`Backlog · ${name}`, "Backlog", name, "/?repo=" + encodeURIComponent(here.root), `
+  const menu = repoMenu(here, repos, (root) => "/backlog?repo=" + encodeURIComponent(root));
+  return dialog(`Backlog · ${name}`, "Backlog", menu ? { html: menu } : name, "/?repo=" + encodeURIComponent(here.root), `
 <div class="chips"><span class="caps">SHOW</span>${filters}</div>${chips ? `<div class="chips"><span class="caps">LABELS</span>${chips}</div>` : ""}<main id="bl" class="bl list fill" style="padding-top:8px">${stale ? note("gh unavailable — the backlog may be stale") : ""}${header}${rows}${invite}</main>`, search, "wide");
 }
 

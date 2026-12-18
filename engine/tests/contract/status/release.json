@@ -331,5 +331,11 @@
   "reviews": [],
   "blocked": [],
   "problems": [],
-  "releases": []
+  "releases": [],
+  "repos": [
+    {"repo": "Radical-Candor-LLC/radicalcandorai", "path": "/clones/radicalcandorai"},
+    {"repo": "Radical-Candor-LLC/radicalcandorwebsite", "path": "/clones/radicalcandorwebsite"},
+    {"repo": "Radical-Candor-LLC/RC-Data-Tools", "path": "/clones/RC-Data-Tools"},
+    {"repo": "Radical-Candor-LLC/hermes-rc-engineering-intake", "path": "/clones/hermes-rc-engineering-intake"}
+  ]
 }

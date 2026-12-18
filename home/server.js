@@ -544,7 +544,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (all === undefined) { await core.loadIssues(here.root, null); all = A.cache.get(core.issuesKey(null, here.root))?.data; }
       const issues = all ?? [], picked = query.getAll("label"), q = query.get("q") ?? "";
       const me = core.snap(here.root, null)?.data?.me ?? null, asked = query.get("by"), by = BACKLOG_FILTERS.some(([k]) => k === asked) && (asked !== "yours" || me) ? asked : "all";
-      const body = backlogPage({ here, issues, shown: withLabels(issues.filter((i) => backlogPass(i, by, me)), picked).filter((i) => matchQ(i, q)), picked, q, by, me, up: A.up(), now: Date.now(), stale: !all });
+      const body = backlogPage({ here, issues, shown: withLabels(issues.filter((i) => backlogPass(i, by, me)), picked).filter((i) => matchQ(i, q)), picked, q, by, me, up: A.up(), now: Date.now(), stale: !all, repos: core.repos });
       return { status: 200, body };
     }
     if (method === "GET" && path === "/start") {

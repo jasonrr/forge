@@ -152,6 +152,14 @@ test("the first button of a card whose tone is you is yellow, and no other card'
   assert.ok(!html("flight").includes('class="you"'));
 });
 
+test("Home's Backlog line has the repository menu only with more than one repository", () => {
+  const home = (repos) => homePage({ lanes: [{ key: "backlog", title: "Backlog · forge", count: 0, rows: [] }], errs: [], musterErrs: [], repos, here: { root: "/r/forge", on: null }, loaded: true, refreshing: false, up: true, said: null, actions: () => "" });
+  const two = home([{ root: "/r/forge", on: null }, { root: "/c/rcai", on: null }]);
+  assert.ok(two.includes('title="Show another repository\'s backlog"') && two.includes('href="/?repo=%2Fc%2Frcai"'));
+  const one = home([{ root: "/r/forge", on: null }]);
+  assert.ok(!one.includes('title="Show another repository\'s backlog"') && one.includes("Backlog · forge"));
+});
+
 test("Home with only Reply cards still reloads; an open request stops the reload", async () => {
   const f = fakeCore(); seed(f);
   f.store.get("forge.muster.").files.requests = [];
