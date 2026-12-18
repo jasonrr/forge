@@ -139,7 +139,7 @@ async function main() {
     proc?.kill();
     if (server) { server.servers.forEach((s) => s.closeAllConnections?.()); await server.close(); }
     await new Promise((r) => setTimeout(r, 300));
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // Chrome can still write there for a moment
   }
   for (const l of new Set(lines)) console.log(l);
   return lines.length ? 1 : 0;
