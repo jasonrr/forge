@@ -98,7 +98,7 @@ def test_the_root_cause_question_is_plain(bug):
 def test_a_release_that_can_roll_back_picks_roll_back(deployed):
     asked(deployed)
     [req] = requests(deployed)
-    assert req["choices"] == [["Roll back", "Fix it", "Leave it"]]
+    assert req["choices"] == [["Fix it", "Record it", "Dismiss it", "Roll back"]]
     assert "Muster would pick Roll back: " in req["questions"][0]["text"]
 
 

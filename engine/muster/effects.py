@@ -53,6 +53,20 @@ EFFECTS["set_card"] = EFFECTS["set_blocked"]
 
 
 @effect("checked")
+def record_check(card, args, n):
+    """Publish only the selected engine facts. The publisher checks its marker on every retry."""
+    from . import core, publish, release, stopping
+
+    stopping.check(card)
+    owner = args["record_owner"]
+    url = publish.record_check(owner, args["record"])
+    if not publish.check_link(owner["repo"], url, issue_only=True):
+        raise core.LaunchError("Invalid issue URL")
+    if args["record_deploy"]:
+        release.ended(args["record_deploy"], "left")
+
+
+@effect("checked")
 def end_request(card, args, n):
     """Each [rid, froms, to, fields] of args["end"]: the request moved to `to` with fields, only from one of froms
     (decisions.transition), so a replay finds it moved and leaves it."""
@@ -213,6 +227,8 @@ def close_sessions(card, args, n):
         pi.forget(runs.run_dir(card))
         return
     state = pipeline.load(card)
+    if args.get("close_orchestrator"):
+        pipeline.close_orchestrator(runs.load(card), state)
     if state["sessions"]:
         pipeline.close_tabs(runs.load(card), state["sessions"], stopping_sensitive=True)
         with stopping.locked(card):

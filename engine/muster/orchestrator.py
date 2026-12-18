@@ -10,7 +10,7 @@ PIPELINE = ("Retry", "Skip", "Stop the pipeline")
 TABLE = {  # (the question's ask, decisions.HEADERS, and its class: a Pipeline stop's is pipeline.STOPS' klass) -> {mode: the choices the orchestrator may give}
     ("pipeline", "stuck"): {"auto": PIPELINE, "yolo": PIPELINE},
     ("pipeline", "plan"): {"yolo": PIPELINE},
-    ("root-cause", None): {"yolo": ("Fix it", "Leave it")},  # never Roll back
+    ("root-cause", None): {"yolo": ("Fix it", "Record it")},  # never Dismiss it or Roll back
     ("build", None): {"yolo": ("merge", "send-back", "nothing")},
 }
 

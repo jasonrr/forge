@@ -55,10 +55,7 @@ pytestmark = pytest.mark.xdist_group("state_walk")  # one worker runs this modul
 WALKED = {}  # (a, b) -> the test whose walk ends in b, as the table says
 DIFFERS = {}  # (a, b) -> the issue: the code makes this move to another state; differs() registers the walk, xfail
 DIFFERS_TEST = {}  # (a, b) -> the name of that walk
-NOT_WALKED = {
-    ("asking", "recorded"): "the answer Record it does not exist yet, issue #385",
-    ("recorded", "gone"): "no run reaches recorded yet, issue #385",
-}
+NOT_WALKED = {}
 
 
 def walks(a, b):
@@ -512,6 +509,19 @@ def test_deciding_merge_to_finished(yb):
     assert state_of(yb["card"]) == "finished" and states.blocked(yb["card"]) is None
 
 
+@walks("asking", "recorded")
+def test_asking_to_recorded(bug, monkeypatch):
+    from muster import publish
+
+    monkeypatch.setattr(publish, "record_check", lambda *args: "https://github.com/o/r/issues/99")
+    root_asked(bug)
+    assert state_of(bug["card"]) == "asking"
+    answer(bug, "Record it")
+    advance(bug)
+    assert state_of(bug["card"]) == "recorded" and state(bug)["step"] is None
+    assert states.blocked(bug["card"]) is None
+
+
 @walks("asking", "dismissed")
 def test_asking_to_dismissed(bug):
     root_asked(bug)
@@ -546,7 +556,7 @@ def github(br, monkeypatch):
     fake.facts = []  # the run's facts inside each merge call
     other = core.run
 
-    def run_(argv, env=None, timeout=300):
+    def run_(argv, env=None, timeout=300, **kwargs):
         if argv[:3] == ["gh", "pr", "merge"] and argv[3] == PR:
             fake.observed.append(state_of(br["card"], moving=True))
             fake.facts.append(states.facts(states.read(br["card"])))
@@ -555,7 +565,7 @@ def github(br, monkeypatch):
             fake.merge(1, "Build it")
             return ""
         if argv[0] in ("gh", "/bin/sh") or (argv[0] == "git" and fake.reverting):
-            return fake(argv, env=env)
+            return fake(argv, env=env, **kwargs)
         return other(argv, env=env)
     monkeypatch.setattr(core, "run", run_)
     monkeypatch.setattr(decisions, "human_gh_env", lambda: {})
@@ -1485,6 +1495,17 @@ def test_stopped_to_gone(stopped, monkeypatch):
     assert kept(sweep) == {"stopped"}  # its pull request is open
     gh["pr"] = "merged"
     quiet_then_gone(stopped, sweep)
+
+
+@walks("recorded", "gone")
+def test_recorded_to_gone(bug, monkeypatch):
+    test_asking_to_recorded(bug, monkeypatch)
+    gh, sweep = cleaner(bug, monkeypatch, None)
+    assert kept(sweep) == {"recorded"}
+    r = run(bug)
+    core.run(herdr.remove_argv(r["workspace"], r["worktree"], False))
+    assert sweep() == "gone"
+    assert runs.load(bug["card"])["retired"]["archived"] is True
 
 
 @walks("dismissed", "gone")

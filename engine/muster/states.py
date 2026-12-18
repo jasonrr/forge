@@ -53,7 +53,7 @@ STATES = [
                                 "build": tuple(b for b in FACTS["build"] if b != "merged")},
         {"kind": PIPE, "step": ("stopped",),
                                 "build": tuple(b for b in FACTS["build"] if b != "merged")}),
-    row("recorded", None, None, unbuilt=385),
+    row("recorded", None, None, {"kind": ("P", "D"), "step": AFTER}),
     row("dismissed", None, None, {"kind": ("P", "D"), "step": AFTER}),
     row("deciding-merge", "agent", 600,
         {"kind": ("P", "D"), "launched": ("yes",), "step": ("deciding-merge",),
@@ -103,9 +103,9 @@ MOVES = [
     ("asking", "working", "The answer is Retry, Skip, Wait, Restart or the human's own words, or the quiet session moved on. "
                           "After: the request has ended, the wait is closed, and request, why, code and decision are cleared."),
     ("asking", "stopped", "The answer is Stop. After: sessions are closed."),
-    ("asking", "recorded", "Root cause question, answer Record it (issue #385). After: the root cause is on the run's "
+    ("asking", "recorded", "Root cause question, answer Record it. After: engine check facts are on the run's "
                            "issue, or on a new issue."),
-    ("asking", "dismissed", "Root cause question, answer Dismiss it (issue #385; the code's Leave it). After: nothing "
+    ("asking", "dismissed", "Root cause question, answer Dismiss it. After: nothing "
                             "is built and nothing is recorded."),
     ("launch-failed", "stopped", "Stop closes the sessions retained by the partial launch."),
     ("launching", "stopped", "The human stops the run (issue #386). After, as for the answer Stop."),
