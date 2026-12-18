@@ -2097,7 +2097,7 @@ def record_root(run, state):
                 record_deploy={key: deploy[key] for key in ("repo", "branch", "sha")} if deploy else None,
                 end=[[state["request"], ["answered"], "done", {"outcome": ROOT_OUTCOMES["record"]}]],
                 patch={"step": None}, close_orchestrator=True)
-    answered(run, state, "recorded", args, ["record_check", "end_request", "close_sessions", *names])
+    answered(run, state, "recorded", args, ["record_check", "end_failed_release", "end_request", "close_sessions", *names])
 
 
 def leave(run, state):

@@ -235,15 +235,19 @@
           "multi": false,
           "options": [
             {
-              "label": "Roll back",
-              "description": ""
-            },
-            {
               "label": "Fix it",
               "description": ""
             },
             {
-              "label": "Leave it",
+              "label": "Record it",
+              "description": ""
+            },
+            {
+              "label": "Dismiss it",
+              "description": ""
+            },
+            {
+              "label": "Roll back",
               "description": ""
             }
           ]
@@ -251,9 +255,10 @@
       ],
       "choices": [
         [
-          "Roll back",
           "Fix it",
-          "Leave it"
+          "Record it",
+          "Dismiss it",
+          "Roll back"
         ]
       ],
       "actions": null,
@@ -267,6 +272,58 @@
         "repo": "o/r",
         "branch": "production",
         "sha": "c9",
+        "changes": []
+      }
+    },
+    {
+      "id": "f50bacd85a65d921",
+      "kind": "question",
+      "run_card": "t_fallback",
+      "run": {
+        "repo": "o/r",
+        "pane": null,
+        "kind": "adhoc",
+        "branch": "feat/export"
+      },
+      "questions": [
+        {
+          "text": "No root cause was found.",
+          "header": "Not live",
+          "multi": false,
+          "options": [
+            {
+              "label": "Roll back",
+              "description": ""
+            },
+            {
+              "label": "Record it",
+              "description": ""
+            },
+            {
+              "label": "Dismiss it",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "choices": [
+        [
+          "Roll back",
+          "Record it",
+          "Dismiss it"
+        ]
+      ],
+      "actions": null,
+      "recommended": null,
+      "card": null,
+      "unready": null,
+      "tool": null,
+      "checks": null,
+      "release": {
+        "ask": "not-live",
+        "repo": "o/r",
+        "branch": "production",
+        "sha": "c10",
         "changes": []
       }
     }

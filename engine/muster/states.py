@@ -53,8 +53,8 @@ STATES = [
                                 "build": tuple(b for b in FACTS["build"] if b != "merged")},
         {"kind": PIPE, "step": ("stopped",),
                                 "build": tuple(b for b in FACTS["build"] if b != "merged")}),
-    row("recorded", None, None, {"kind": ("P", "D"), "step": AFTER}),
-    row("dismissed", None, None, {"kind": ("P", "D"), "step": AFTER}),
+    row("recorded", None, None, {"step": AFTER}),
+    row("dismissed", None, None, {"step": AFTER}),
     row("deciding-merge", "agent", 600,
         {"kind": ("P", "D"), "launched": ("yes",), "step": ("deciding-merge",),
          "build": ("none", "open", "waiting", "sent-back"), "change": ("none",)}),
@@ -149,7 +149,9 @@ MOVES = [
     ("releasing", "not-live", "The deploy run failed, or the live check failed three times over five minutes."),
     ("not-live", "merged", "A roll back deployed. After: the change is rolled-back and waits to be released again."),
     ("not-live", "live", "A fix from another run deployed, and the live check passed."),
-    ("not-live", "gone", "The human answered Dismiss it (issue #385; the code's Leave it), and the cleanup pass ran."),
+    ("not-live", "recorded", "The fallback answer Record it: engine check facts are on an issue."),
+    ("not-live", "dismissed", "The fallback answer Dismiss it: no issue is posted."),
+    ("not-live", "gone", "The failed deploy was settled and the cleanup pass ran."),
     ("not-released", "gone", "The cleanup pass's own rules."),
     ("live", "gone", "The cleanup pass's own rules."),
     ("finished", "merged", MERGED_OUTSIDE),
@@ -522,9 +524,9 @@ WHY = {
 def recording(whole):
     """Who acts and why while a saved Record it move is unfinished."""
     pending = (whole or {}).get("next") or {}
-    if pending.get("to") != "recorded" or "record_check" not in pending.get("effects", ()):
+    if pending.get("to") != "recorded":
         return None
-    if "record_check" in pending["done"]:
+    if "record_check" not in pending["effects"] or "record_check" in pending["done"]:
         if pending["tries"] >= TRIES:
             return "human", "could not finish Record it: recover it or archive it"
         return "engine", "finishing Record it"
@@ -532,6 +534,16 @@ def recording(whole):
         return "human", "recording engine check facts failed: recover it or archive it"
     return "engine", ("retrying publication of engine check facts" if pending["tries"]
                       else "recording engine check facts")
+
+
+def fallback_recording(requests, change):
+    """The answered fallback's frozen publication is still due."""
+    deploy = (change or {}).get("deploy") or {}
+    if deploy.get("state") == "failed":
+        for req in requests:
+            if req["id"] == deploy.get("request") and req["status"] == "answered" and req.get("record"):
+                return "engine", ("finishing Record it" if req.get("outcome") else "retrying publication of engine check facts")
+    return None
 
 
 def applying_answer(whole, rec):
@@ -634,7 +646,8 @@ def check(card, now, requests=None, confirm=True):
     elif problem == "stuck" and actor == "session":
         if confirm and key(card, state, problem) not in told(card) and live(rec["run"], rec["pipeline"], True):
             problem = None  # an agent works, or the multiplexer could not say: unknown is never stuck
-    if problem is None and (pending := recording(whole) or applying_answer(whole, rec)):
+    if problem is None and (pending := recording(whole) or applying_answer(whole, rec)
+                            or (state == "not-live" and fallback_recording(rec["requests"], rec["change"]))):
         return state, pending[0], None, found, age, pending[1]
     return state, actor, problem, found, age, None
 

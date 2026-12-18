@@ -448,6 +448,8 @@ older and held changes. Their requests close as `Out of date`, and a tap on a cl
 | | | `Record it` | Publishes selected engine check facts, with explicit unknowns; starts no fix |
 | | | `Dismiss it` | Posts nothing. A roll back already started goes on |
 
+A failed publication leaves the answered Not live request pending and the next release pass retries with the original facts and issue target. A stored run ends as `recorded` or `dismissed`. Its later release facts can still change. Full access keeps its release result and gains no stored run state.
+
 ## Run ids
 
 Each run's id is drawn by the engine: `t_` and 8 hex characters (`runs.new_id`), under `runs/launch.lock` for a launch and a Full access run and under the tick lock for a label event. An older muster's card files stay under `<data dir>/cards/`, are read once by the carries (`muster/carries.py`), and are written by nothing. Nothing on an old card file tells or asks anyone. What waits on a person is a row in `muster status --json` or `muster decisions list --json`:

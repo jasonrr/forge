@@ -55,13 +55,20 @@ EFFECTS["set_card"] = EFFECTS["set_blocked"]
 @effect("checked")
 def record_check(card, args, n):
     """Publish only the selected engine facts. The publisher checks its marker on every retry."""
-    from . import core, publish, release, stopping
+    from . import core, publish, stopping
 
     stopping.check(card)
     owner = args["record_owner"]
     url = publish.record_check(owner, args["record"])
     if not publish.check_link(owner["repo"], url, issue_only=True):
         raise core.LaunchError("Invalid issue URL")
+
+
+@effect("checked")
+def end_failed_release(card, args, n):
+    """Acknowledge only the frozen failed deployment, after the journal is durable."""
+    from . import release
+
     if args["record_deploy"]:
         release.ended(args["record_deploy"], "left")
 
