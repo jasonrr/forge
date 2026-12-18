@@ -47,7 +47,11 @@ ENV_REFERENCE = re.compile(r"[A-Z][A-Z0-9_]*")  # a key pi reads from that env v
 # are a literal $ and ! (pi's dist/core/resolve-config-value.js).
 INTERPOLATION = re.compile(r"\$[$!]|\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))", re.ASCII)
 MIN_LEFT = 60 * 60  # seconds a login's access token must still have at a start: pi stops using it 5 minutes before it runs out
-PI_TIMEOUT = 30  # seconds for pi auth print-bearer-token: pi gives a refresh 15 s of its own (measured: 0.14 s with nothing to renew)
+# Seconds for pi auth print-bearer-token. Longer than pi can take by itself, so muster never kills it between a
+# provider's answer and pi's save of auth.json, which would lose a refresh token the provider just replaced: pi waits
+# at most 30 s for its store lock and gives a refresh 15 s (auth-storage.js, pi-ai's auth/resolve.js, pi 1.10).
+# Measured: 0.14 s with nothing to renew.
+PI_TIMEOUT = 60
 # The fields of a pi login a role's pi may get, each only when present; "refresh" is added empty. A request reads
 # only access and enterpriseUrl (pi-ai's dist/auth/oauth/*.js toAuth, pi 1.10); clientId, scopes and dpopKey are
 # read only by a refresh, which a role never does.
@@ -204,7 +208,8 @@ def carried(exe, head, entry):
                                f"{again}") from None
     entry = credentials().get(head)
     if not entry or entry.get("type") != "oauth":
-        raise core.LaunchError(f"pi's store no longer holds the {head} login: start again")
+        raise core.LaunchError(f"pi's store no longer holds the {head} login, or pi was writing it just then: "
+                               f"start again")
     if not isinstance(entry.get("access"), str) or not entry["access"]:
         raise core.LaunchError(f"pi's {head} login has no access token: {again}")
     if expires(entry) - time.time() < MIN_LEFT:

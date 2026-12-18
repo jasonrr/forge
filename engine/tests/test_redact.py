@@ -60,6 +60,11 @@ def test_a_key_is_hidden_wherever_a_sentence_puts_it(name, around):
 @pytest.mark.parametrize("text, shown", [
     ("postgres://app:hunter2@db.example/x", "postgres://app:[redacted]@db.example/x"),
     ("token ghp_abc123 here", "token [redacted] here"),  # GitHub's shapes at any length
+    ('{"access": "sk-ant-' + 'oat01-aB3_dE5-gH7", "refresh": "sk-ant-' + 'ort01-x9"}',  # an Anthropic login's tokens
+     '{"access": "[redacted]", "refresh": "[redacted]"}'),
+    ("echo\\nsk-ant-" + "oat01-aB3_dE5 done", "echo\\n[redacted] done"),  # after an escape a repr writes
+    ("x_sk-ant-" + "oat01-aB3;ls", "x_[redacted];ls"),  # glued to a word, and a command after it stays
+    ("refresh rt." + "aB3-dE5_" * 6 + " ok, and rt.jar stays", "refresh [redacted] ok, and rt.jar stays"),
 ])
 def test_the_shapes_gitleaks_lacks(text, shown):
     assert redact.secrets(text) == shown
