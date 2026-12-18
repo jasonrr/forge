@@ -401,7 +401,8 @@ class Relay:
         self.gone_why = None
         self.done = threading.Event()
         self.proc = None
-        self.pictures = None  # the folder of the agent's pictures, once it holds one
+        place = folder() / f"pictures-{id}"
+        self.pictures = place if place.is_dir() else None  # the folder of the agent's pictures, once it holds one; a Restart finds it again
         self.started = track.start_time(os.getpid())
 
     # events and the registry file; callers hold the lock
@@ -542,15 +543,11 @@ class Relay:
         """An image block as an event may carry it: a file path, never bytes (its base64 must not sit in the events, nor reach the watch's redaction)."""
         place = folder() / f"pictures-{self.id}"
         path = pictures.kept(block.get("data"), place) if len(kept) < pictures.MAX_COUNT else None
-        try:
-            mime = pictures.read(path)[0] if path else None
-        except pictures.Refused:
-            mime = None
-        if mime is None:
+        if path is None:
             return {"type": "image", "dropped": True}
         kept.append(path)
         self.pictures = place
-        return {"type": "image", "mimeType": mime, "path": path}
+        return {"type": "image", "mimeType": pictures.MIME[Path(path).suffix], "path": path}
 
     def updated(self, update):
         kept, kind = [], update.get("sessionUpdate")

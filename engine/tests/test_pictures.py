@@ -153,3 +153,11 @@ def test_kept_stops_at_the_cap_but_still_finds_a_kept_picture(tmp_path):
     first = pictures.kept(b64(PNG), tmp_path / "k", cap=1)
     assert pictures.kept(b64(other), tmp_path / "k", cap=1) is None
     assert pictures.kept(b64(PNG), tmp_path / "k", cap=1) == first
+
+
+def test_kept_is_none_when_the_file_cannot_be_written(tmp_path, monkeypatch):
+    def full(*a):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(pictures.os, "replace", full)
+    assert pictures.kept(b64(PNG), tmp_path / "k") is None
+    assert list((tmp_path / "k").iterdir()) == []

@@ -10,6 +10,7 @@ MAX_COUNT = 4
 MAX_BYTES = 10 * 1024 * 1024
 KEPT_MAX = 50  # files in one relay's folder of the agent's pictures
 EXTENSION = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
+MIME = {extension: mime for mime, extension in EXTENSION.items()}
 
 
 class Refused(Exception):
@@ -64,7 +65,8 @@ def read(path, whole=False):
 
 def kept(data_b64, folder, cap=None):
     """The path (a string) of a picture the agent sent as base64, written under `folder`, or None when it is not a picture, is too
-    large, or would be a new file in a folder that already holds `cap`. The name is the hash of the bytes: the same picture is the same file."""
+    large, cannot be written, or would be a new file in a folder that already holds `cap`. The name is the hash of the bytes: the
+    same picture is the same file."""
     cap = KEPT_MAX if cap is None else cap
     if not isinstance(data_b64, str) or len(data_b64) > MAX_BYTES * 4 // 3 + 4:  # never decode a block that is too large
         return None
@@ -75,17 +77,20 @@ def kept(data_b64, folder, cap=None):
     mime = kind(data[:16])
     if mime is None or len(data) > MAX_BYTES:
         return None
-    folder.mkdir(mode=0o700, exist_ok=True)
     path = folder / (hashlib.sha256(data).hexdigest()[:32] + EXTENSION[mime])
-    if path.exists():
-        return str(path)
-    if sum(1 for _ in folder.iterdir()) >= cap:
-        return None
     part = path.with_suffix(".part")
-    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
-    os.replace(part, path)  # a reader never sees half a file
+    try:
+        folder.mkdir(mode=0o700, exist_ok=True)
+        if path.exists():
+            return str(path)
+        if sum(1 for _ in folder.iterdir()) >= cap:
+            return None
+        with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+            f.write(data)
+        os.replace(part, path)  # a reader never sees half a file
+    except OSError:  # a full disk must not end the relay's reader, and with it the chat
+        part.unlink(missing_ok=True)
+        return None
     return str(path)
 
 
