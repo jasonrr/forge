@@ -58,8 +58,9 @@ def test_readback_failure_stays_pending(monkeypatch):
         publish.record_check({"repo": "o/r"}, {"facts": {}, "issue": None, "marker": "safe", "since": "2020"})
 
 
-def test_workflow_link_must_match_observed_id():
-    _, body = publish.check_facts("a/b", {"check": "deploy workflow", "run_id": 123,
+@pytest.mark.parametrize("check", ["deploy workflow", None, "invalid"])
+def test_workflow_link_must_match_observed_id(check):
+    _, body = publish.check_facts("a/b", {"check": check, "run_id": 123,
                                         "link": "https://github.com/a/b/actions/runs/999"})
     assert "Link: not observed" in body
 
@@ -126,3 +127,10 @@ def test_lost_publication_response_replays_without_duplicates(monkeypatch, lost)
     assert sum(argv[:3] == ["gh", "issue", "comment"] for argv in calls) == (1 if lost == "comment" else 0)
     assert len(comments) == (1 if lost == "comment" else 0)
     assert all(value not in arg for value in forbidden.values() for argv in calls for arg in argv)
+
+
+@pytest.mark.parametrize("kind", ["pull", "issues"])
+def test_associated_link_without_check_is_preserved(kind):
+    url = f"https://github.com/a/b/{kind}/5"
+    _, body = publish.check_facts("a/b", {"link": url})
+    assert f"Link: {url}" in body
