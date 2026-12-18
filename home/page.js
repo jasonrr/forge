@@ -237,7 +237,7 @@ const withEmpty = (view) => {
 
 // The repository as a menu: picking another one shows that repository's backlog. hrefOf(root) is the link of one repository. "" with one repository or none.
 export const repoMenu = (here, repos, hrefOf) => {
-  const last = (r, n) => r.root.split("/").slice(-n).join("/"), short = (r) => (repos.some((o) => o !== r && last(o, 1) === last(r, 1)) ? last(r, 2) : last(r, 1)); // two folders with one name: the last two segments
+  const last = (r, n) => r.root.split("/").slice(-n).join("/"), short = (r) => { let n = 1; while (n < r.root.split("/").length && repos.some((o) => o !== r && last(o, n) === last(r, n))) n++; return last(r, n); }; // two folders with one name: as many of the last segments as tell them apart
   return (repos ?? []).length > 1 ? `<details class="menu"><summary class="btn" title="Show another repository's backlog">${esc(short(repos.find((r) => r.root === here.root) ?? here))}${icon("chevron-down")}</summary><div class="pop down">${repos.map((r) => link(hrefOf(r.root), short(r), r.root === here.root ? "opt on" : "opt")).join("")}</div></details>` : "";
 };
 

@@ -47,6 +47,9 @@ test("two repositories whose folders share a name: the menu labels them with two
   const b = (await app(GET("repo=/h/Code/forge"))).body;
   assert.ok(b.includes(">Code/forge<") && b.includes(">clones/forge<") && b.includes(">rcai<"));
   assert.ok(/<summary[^>]*>Code\/forge/.test(b));
+  f.core.repos = [repoOf("/a/Code/forge", "forge"), repoOf("/b/Code/forge", "forge")];
+  const same = (await app(GET("repo=/a/Code/forge"))).body;
+  assert.ok(same.includes(">a/Code/forge<") && same.includes(">b/Code/forge<"));
 });
 
 test("two repositories: the Backlog page has the repository menu", async () => {
