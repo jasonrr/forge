@@ -7,7 +7,8 @@ The walled Codex tests run codex exec with a role's flags on your real CODEX_HOM
 your Codex config.toml for its MCP ids and leave only Codex's own session files there.
 
 The walled pi and omp tests need `KINDS_LIVE_MODEL_PI` and `KINDS_LIVE_MODEL_OMP` as provider/model, and a credential
-for that provider: an API key in pi's `auth.json` (or, for an openai pi model only, `OPENAI_API_KEY` in the test's
+for that provider: a login or an API key in pi's `auth.json` (a login is renewed with `pi auth print-bearer-token`
+and carried with an empty refresh token, as for a role; or, for an openai pi model only, `OPENAI_API_KEY` in the test's
 environment, copied into a scratch store for that test), or a login or API key in omp's store (a login is renewed with
 `omp token` and its access token imported into the session's own store, as for a role). `KINDS_LIVE_DOMAINS` overrides
 the provider's API host."""
@@ -177,10 +178,10 @@ def walled_pi_run(tmp_path, kind, monkeypatch):
     """A real pi or omp in print mode inside the srt lock its adapter compiles for a coder (pi.write, omp.write), with
     the role's env pairs (adhoc.role_env) on a clean environment, in a linked worktree that ships project config
     (MCP servers, extensions, hooks) which must not run; returns probe.out. The credential is copied from the harness's
-    own store, as for a role (an omp login as its access token, renewed with omp token first). For pi only, when that
-    store has no openai API key and this test process has OPENAI_API_KEY, the test writes that variable into a scratch
-    store under tmp_path for this test alone (PI_CODING_AGENT_DIR); muster itself never reads a key from the
-    environment."""
+    own store, as for a role (a pi or omp login as its access token, renewed first with pi auth print-bearer-token or
+    omp token). For pi only, when that store has no openai API key and this test process has OPENAI_API_KEY, the test
+    writes that variable into a scratch store under tmp_path for this test alone (PI_CODING_AGENT_DIR); muster itself
+    never reads a key from the environment."""
     from muster import adhoc, config, pi, roles, runs
 
     assert shutil.which(kind) and shutil.which("srt"), f"{kind} and srt must be on PATH: KINDS_LIVE=1 checks every kind"
@@ -221,6 +222,7 @@ def walled_pi_run(tmp_path, kind, monkeypatch):
     adapter = core.adapter(kind)
     settings = run_dir / "settings-1.json"
     wrote = None  # the scratch key file this test writes
+    login = False
     try:  # from the first copy of a credential on: the copies go whatever fails
         if kind == "pi" and provider == "openai" and "openai" not in pi.credentials() and os.environ.get("OPENAI_API_KEY"):
             store = tmp_path / "pi-store"
@@ -229,6 +231,9 @@ def walled_pi_run(tmp_path, kind, monkeypatch):
             pi.secret(wrote, json.dumps({"openai": {"type": "api_key", "key": os.environ["OPENAI_API_KEY"]}}))
             monkeypatch.setenv("PI_CODING_AGENT_DIR", str(store))
         adapter.write(["/usr/bin/true"], settings, contract, cwd=str(wt))
+        login = kind == "pi" and pi.credentials().get(provider, {}).get("type") == "oauth"
+        if login:  # a pi login: the session's entry has no refresh token (docs/decisions/2026-12-18-pi-role-login.md)
+            assert json.loads((pi.agent_dir(settings) / "auth.json").read_text())[provider]["refresh"] == ""
         argv = adapter.command(model, ["/usr/bin/true"], settings, contract["tools"], cwd=str(wt))
         env = {name: os.environ[name] for name in ("PATH", "HOME", "LANG") if name in os.environ}
         pairs = [*adhoc.role_env(card, kind, None, settings), *adapter.env(["/usr/bin/true"])]  # as launcher.ensure gives the pane
@@ -243,6 +248,10 @@ def walled_pi_run(tmp_path, kind, monkeypatch):
         if wrote:
             wrote.unlink(missing_ok=True)  # and the scratch key file
     print(f"--- {kind} exit {done.returncode}\n{done.stdout[-2000:]}\n{done.stderr[-2000:]}")
+    if login:  # the user's own login still has its refresh token and still works
+        assert pi.credentials()[provider].get("refresh")
+        assert subprocess.run(["pi", "auth", "check", "--provider", provider], capture_output=True,
+                              text=True).stdout.strip() == "ready"
     out = (wt / "probe.out").read_text() if (wt / "probe.out").is_file() else ""
     assert "DONE" in out and "NET_DONE" in out, f"the model did not run the probes (unreachable?): {out!r}"
     assert not (outside / "planted").exists() and not (wt / "locked" / "planted").exists()

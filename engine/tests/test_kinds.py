@@ -390,7 +390,8 @@ def own_home(tmp_path, monkeypatch):
 def harness(tmp_path, monkeypatch):
     """pi, omp, node and srt on PATH under tmp_path. pi's store holds API keys and a login. omp's own store (what its
     export lists with no PI_CONFIG_DIR) holds API keys and a login; each session's store starts empty and gets what
-    an import brings it. Every omp command is recorded as (argv[1:3], the store it ran on, timeout)."""
+    an import brings it. Every omp command is recorded as (argv[1:3], the store it ran on, timeout); every pi command is
+    recorded the same way, and each callable in `renew` runs when pi renews a login."""
     folder = tmp_path / "bin"
     folder.mkdir()
     for name in ("pi", "omp", "srt", "node"):
@@ -402,7 +403,9 @@ def harness(tmp_path, monkeypatch):
     store.mkdir()
     (store / "auth.json").write_text(json.dumps({"openai": {"type": "api_key", "key": "sk-test"},
                                                  "google": {"type": "api_key", "key": "sk-google"},
-                                                 "anthropic": {"type": "oauth", "access": "a", "refresh": "r-pi"},
+                                                 "anthropic": {"type": "oauth", "access": "a", "refresh": "r-pi", "expires": LATER, "accountId": "acct",
+                                                               "enterpriseUrl": "ghe.example.com", "clientId": "client",
+                                                               "scopes": ["x"], "dpopKey": {"d": "private"}},
                                                  "local": {"type": "api_key", "key": "!security find-generic-password"},
                                                  "groq": {"type": "api_key", "key": "GROQ_API_KEY"}}))
     monkeypatch.setenv("PI_CODING_AGENT_DIR", str(store))
@@ -416,7 +419,7 @@ def harness(tmp_path, monkeypatch):
                "type": "oauth", "access": "at-anthropic", "refresh": "rt-anthropic", "expires": LATER,
                "email": "me@example.com", "refreshToken": "rt-anthropic", "refreshExpires": LATER,
                "nested": {"token": "rt-anthropic"}}}]
-    sessions, calls, processes = {}, [], []
+    sessions, calls, processes, renew = {}, [], [], []
 
     def fake_run(argv, env=None, timeout=300):
         if argv[0] == "ps":
@@ -431,9 +434,15 @@ def harness(tmp_path, monkeypatch):
             assert env["PI_CODING_AGENT_DIR"] == f"{on}/agent", env
             sessions[on] = json.loads(Path(argv[3]).read_text())["credentials"]
             return "Imported 1 credential(s)\n"
+        if argv[1:3] == ["auth", "print-bearer-token"] and on is None:
+            assert argv[0] == str(folder / "pi") and argv[3:] == ["--provider", "anthropic", "--min-expiry", "60m"], argv
+            for change in renew:
+                change()
+            return "a\n"  # printed by pi, never read by muster
         pytest.fail(f"unexpected command {argv} on store {on}")
     monkeypatch.setattr(core, "run", fake_run)
-    return {"bin": folder, "calls": calls, "sessions": sessions, "own": own, "processes": processes}
+    return {"bin": folder, "calls": calls, "sessions": sessions, "own": own, "processes": processes,
+            "renew": renew}
 
 
 def omps_config_root(env):
@@ -589,20 +598,87 @@ def test_a_pi_start_that_fails_after_the_key_is_written_leaves_no_agent_dir(harn
 
 
 @pytest.mark.parametrize("model, match", [("", "provider/model"), ("gpt-5.4-mini", "provider/model"),
-                                          ("mistral/large", "no API key for mistral"),
-                                          ("local/qwen", "no API key for local"),
-                                          ("groq/llama", "no API key for groq")])
+                                          ("mistral/large", "no login or API key for mistral"),
+                                          ("local/qwen", "no login or API key for local"),
+                                          ("groq/llama", "no login or API key for groq")])
 def test_a_pi_role_without_a_provider_or_its_api_key_is_refused_and_no_key_is_written(harness, tmp_path, model, match):
     with pytest.raises(core.LaunchError, match=match):
         pi.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": model})
     assert not (tmp_path / "run" / "pi-agent-1").exists()
 
 
-def test_a_pi_role_on_a_pi_login_is_refused_naming_where_carrying_one_is_tracked(harness, tmp_path):
-    with pytest.raises(core.LaunchError, match="a pi login is not carried into a role yet") as refused:
+def pi_login(tmp_path, **changes):
+    """Changes the anthropic login in pi's own store; a None value removes that field."""
+    path = tmp_path / "pi-store" / "auth.json"
+    data = json.loads(path.read_text())
+    data["anthropic"] = {k: v for k, v in {**data["anthropic"], **changes}.items() if v is not None}
+    path.write_text(json.dumps(data))
+
+
+def test_a_pi_role_on_a_pi_login_gets_the_renewed_access_token_and_never_the_refresh_token(harness, tmp_path):
+    harness["renew"].append(lambda: pi_login(tmp_path, access="a-renewed"))
+    pi.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
+    auth = tmp_path / "run" / "pi-agent-1" / "auth.json"
+    assert json.loads(auth.read_text()) == {"anthropic": {
+        "type": "oauth", "access": "a-renewed", "expires": LATER, "accountId": "acct",
+        "enterpriseUrl": "ghe.example.com", "refresh": ""}}
+    assert auth.stat().st_mode & 0o777 == 0o600
+    assert harness["calls"] == [(["auth", "print-bearer-token"], None, pi.PI_TIMEOUT)]
+    for file in (tmp_path / "run").rglob("*"):
+        assert not file.is_file() or "r-pi" not in file.read_text(errors="replace")
+    assert json.loads((tmp_path / "pi-store" / "auth.json").read_text())["anthropic"]["refresh"] == "r-pi"
+
+
+@pytest.mark.parametrize("renewed, match", [
+    ({"expires": int((time.time() + 1800) * 1000)}, "runs out in less than 60 minutes.*pi auth login anthropic"),
+    ({"expires": None}, "runs out in less than 60 minutes"),
+    ({"expires": True}, "runs out in less than 60 minutes"),
+    ({"type": "api_key", "key": "sk-new"}, "no longer holds the anthropic login"),
+    ({"type": "api_key", "key": "!security find-generic-password"}, "no longer holds the anthropic login"),
+    ({"access": None}, "has no access token"), ({"access": 5}, "has no access token"),
+    ({"accountId": "x-r-pi-x"}, "would carry its refresh token"),
+])
+def test_a_pi_login_that_cannot_be_carried_is_refused_and_no_agent_dir_is_made(harness, tmp_path, renewed, match):
+    harness["renew"].append(lambda: pi_login(tmp_path, **renewed))
+    with pytest.raises(core.LaunchError, match=match):
         pi.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
-    assert pi.PI_LOGIN_ISSUE in str(refused.value) and "anthropic" in str(refused.value)
     assert not (tmp_path / "run" / "pi-agent-1").exists()
+
+
+@pytest.mark.parametrize("line, status", [("pi auth print-bearer-token: exit 1\nError: r-pi a-secret", "exit 1"),
+                                          ("pi auth print-bearer-token: no answer in 30 s", "no answer in 30 s")])
+def test_a_failed_pi_renewal_names_only_its_status_and_leaves_no_agent_dir(harness, tmp_path, line, status):
+    def failing():
+        raise core.CommandError(line, stdout="a-secret", stderr="Error: r-pi a-secret")
+    harness["renew"].append(failing)
+    with pytest.raises(core.LaunchError) as refused:
+        pi.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
+    said = str(refused.value)
+    assert f"pi auth print-bearer-token failed ({status})" in said and "pi auth login anthropic" in said
+    assert "r-pi" not in said and "a-secret" not in said
+    assert not (tmp_path / "run" / "pi-agent-1").exists()
+
+
+def test_a_pi_login_is_renewed_and_checked_before_any_card_and_nothing_is_kept(harness, tmp_path):
+    assert pi.check_role([OMP_LOGIN, PI_CONTRACT["model"]], None, None) is None
+    assert harness["calls"] == [(["auth", "print-bearer-token"], None, pi.PI_TIMEOUT)]
+    harness["renew"].append(lambda: pi_login(tmp_path, expires=None))
+    with pytest.raises(core.LaunchError, match="runs out in less than 60 minutes"):
+        pi.check_role([OMP_LOGIN], None, None)
+    assert not (tmp_path / "run").exists()
+
+
+def test_a_retried_start_on_a_pi_login_renews_again_and_replaces_the_sessions_entry(harness, tmp_path):
+    pi.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
+    harness["renew"].append(lambda: pi_login(tmp_path, access="a-second"))
+    pi.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
+    auth = json.loads((tmp_path / "run" / "pi-agent-1" / "auth.json").read_text())
+    assert auth["anthropic"]["access"] == "a-second" and len(harness["calls"]) == 2
+
+
+def test_a_pi_role_on_an_api_key_runs_no_pi_command(harness, tmp_path):
+    pi.write(HOOK, session(tmp_path), PI_CONTRACT)
+    assert harness["calls"] == []
 
 
 @pytest.mark.parametrize("adapter", [pi, omp])
