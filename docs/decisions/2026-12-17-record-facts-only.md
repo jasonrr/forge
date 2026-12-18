@@ -40,3 +40,7 @@ None. Jason approved this design as written, including the dialog mockup and exp
 ## Deviations
 
 - T1 commits cb18c81b, 106801ab, e59a82ea, 94ada518 — deviation: none. Structured subprocess status, engine observations and selected-fact publication use existing records/helpers. Review fixed inconsistent workflow links and malformed snapshots; real-helper lost-response tests and repository-path collision tests are permanent. Parent verification: 498 scoped tests passed; final scoped review clean — not fixed: none.
+
+### Existing controls clarified
+
+Jason chose to preserve existing availability: Archive on already-merged Not live runs, and Stop/Archive on pre-merge debugger runs. This work adds no post-merge Stop behavior. Existing request-retention and supersession rules still apply.
