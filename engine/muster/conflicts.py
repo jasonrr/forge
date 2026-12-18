@@ -248,13 +248,35 @@ def remove(run, state=None):
     the run's folder; a copy that cannot be saved stays."""
     card, tree, git = run["card"], run.get("worktree"), ["git", "-C", run["clone"]]
     try:
+        multiplexer = multiplexers.of(run.get("launch"))
         if tree and Path(tree).is_dir():
+            workspace = run.get("workspace")
+            if multiplexer.NAME == "orca":
+                entries = [wt for wt in multiplexer.worktrees(run["clone"]) if wt["path"] == tree
+                           and wt["is_linked_worktree"] and wt["branch"] == run["branch"] and wt["prunable"] is None]
+                current = entries[0]["open_workspace_id"] if len(entries) == 1 else None
+                owner = (run.get("launch") or {}).get("owner")
+                if not current or not workspace or owner != card:
+                    raise core.CommandError("Orca conflict checkout identity cannot be confirmed")
+                if current == workspace:
+                    _, marker = launcher.owner_of(tree)
+                    verified = marker and (marker.get("owner"), marker.get("branch")) == (owner, run["branch"])
+                else:
+                    verified = multiplexer.re_registered(workspace, current, clone=run["clone"],
+                                                         branch=run["branch"], owner=owner)
+                if not verified:
+                    raise core.CommandError("Orca conflict checkout identity cannot be confirmed")
+                workspace = current
             if state and (runs.run_dir(card) / "prepared").exists():  # else no agent has worked in it
                 publish.set_aside(run, state["tasks"][0]["base"] or "HEAD")
-            with contextlib.suppress(*runs.ERRORS):  # a workspace closed by hand: git removes the rest
-                core.run(multiplexers.of(run["launch"]).remove_argv(run["workspace"], tree, True))
-        with contextlib.suppress(core.CommandError):  # the multiplexer removed it
-            core.run([*git, "worktree", "remove", "--force", tree or "-"])
+            if multiplexer.NAME == "orca":
+                core.run(multiplexer.remove_argv(workspace, tree, True))
+            else:
+                with contextlib.suppress(*runs.ERRORS):  # a workspace closed by hand: git removes the rest
+                    core.run(multiplexer.remove_argv(workspace, tree, True))
+        if multiplexer.NAME != "orca":
+            with contextlib.suppress(core.CommandError):  # the multiplexer removed it
+                core.run([*git, "worktree", "remove", "--force", tree or "-"])
         core.run([*git, "branch", "-D", run["branch"]])  # refused while a worktree still has it
     except runs.ERRORS as error:
         runs.log(f"{card} conflicts: its copy is left to cleanup: {error}")
