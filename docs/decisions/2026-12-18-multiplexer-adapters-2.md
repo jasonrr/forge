@@ -28,3 +28,7 @@ Existing modules and records suffice. Skip a universal service, plugin registry,
 ## Open questions
 
 Live checks must establish Orca delivery guarantees, wrapped agent detection and Rex process identity. Choose remote transport in step 8.
+
+## Deviations
+
+- T1 commit 6561eb00 — deviation: none — not fixed: none
