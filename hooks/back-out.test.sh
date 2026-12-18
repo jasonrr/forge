@@ -40,6 +40,10 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/back-out.XXXXXX"); trap 'rm -rf "$tmp"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 git init -q --bare -b main "$tmp/origin.git"
 git clone -q "$tmp/origin.git" "$tmp/main" 2>/dev/null
+mkdir -p "$tmp/main/.claude"
+printf 'routing: on\n' > "$tmp/main/.claude/dev-loop.md"
+reader="$(cd "$(dirname "$REPO/skills/plan/SKILL.md")/../.." && pwd -P)/hooks/dev-loop.sh"
+(cd "$tmp/main" && bash "$reader" | grep -qx 'routing: on') || fail "scratch: absolute Forge routing reader did not read checkout"
 git -C "$tmp/main" commit -q --allow-empty -m A && git -C "$tmp/main" push -q origin main
 git clone -q "$tmp/origin.git" "$tmp/other"
 git -C "$tmp/other" commit -q --allow-empty -m B && git -C "$tmp/other" push -q origin main

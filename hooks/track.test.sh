@@ -20,6 +20,7 @@ fi
 if [ "$1" = track ]; then
   if [ "$2" = --resolve ]; then
     [ -z "${INVALID_TRACK:-}" ] || exit 2
+    [ -z "${EMPTY_TRACK:-}" ] || exit 0
     [ -n "${BOUND_TRACK:-}" ] || exit 1
     printf '%s\n' "$BOUND_TRACK"
     exit 0
@@ -50,7 +51,9 @@ none() { : > "$log"; local out rc; out="$(printf '%s' "$2" | bash "$here/track.s
 wt feat-bound
 BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h fire Stop "{\"cwd\":\"$main\",\"agent\":\"pi\",\"pid\":$$}"
 grep -q '^hook stop$' "$log" || bad "native binding did not route main checkout event"
+! grep -q '^track --cwd' "$log" || bad "bound hook attempted legacy track write"
 grep -q '"native_track":true' "$log" || bad "native binding proof missing"
+EMPTY_TRACK=1 ORCA_TERMINAL_HANDLE=h none Stop "{\"cwd\":\"$t/feat-bound\",\"agent\":\"pi\",\"pid\":$$}" "empty native resolution"
 BOUND_TRACK="$t/feat-bound" HERDR_ENV=1 HERDR_PANE_ID=p1 held PermissionRequest "{\"cwd\":\"$main\",\"agent\":\"pi\",\"pid\":$$}"
 [ "$held_out" = '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}' ] || bad "bound Herdr permission lost answer"
 grep -q '"native_reporter":' "$log" || bad "bound Herdr reporter missing"
@@ -145,6 +148,8 @@ else
 fi
 EOF
 chmod +x "$t/bin/ps"; export OWNER_PID="$owner_pid" REAL_PS="$real_ps"
+BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h fire Stop "{\"cwd\":\"$main\",\"agent\":\"codex\",\"turn_id\":\"owner\"}"
+grep -q '"native_reporter":' "$log" || bad "Codex native wrapper did not preserve reporter"
 HCGET="$moved" HC_TERMINAL_ID=t9 fire Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",\"turn_id\":\"owner\"}"
 sed -n 2p "$log" | jq -e --argjson pid "$owner_pid" '.pid == $pid' >/dev/null || bad "Codex shell wrapper did not prove its owner"
 HCGET="$moved" HC_TERMINAL_ID=t9 HOOK_PARENT=codex none Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",\"turn_id\":\"nested\"}" "unproven Codex hook"

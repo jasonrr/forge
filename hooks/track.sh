@@ -44,7 +44,7 @@ if [ -z "${MUSTER_RELAY:-}" ] && [ -z "${HC_TERMINAL_ID:-}" ] && { [ "${HERDR_EN
   foreground_reporter "$native_reporter" || exit 0
 fi
 report() {
-  local cwd gd common no to pid info proof started reporter mux pane kind rc
+  local cwd gd common no to pid info proof started reporter mux pane kind rc bound=0
   cwd="$(jq -r '.cwd // empty' <<<"$payload")"; [ -n "$cwd" ] || cwd="$PWD"
   if [ -n "${MUSTER_RELAY:-}" ]; then
     cwd="$(muster relay route <<<"$payload")" && [ -n "$cwd" ] || return 0
@@ -91,7 +91,9 @@ report() {
       [ -z "$(jq -r '.agent_id // empty' <<<"$payload")" ] || return 0
       to="$(muster track --resolve --multiplexer "$mux" --pane "$pane" --agent "$kind" --reporter "$native_reporter")"; rc=$?
       [ "$rc" = 0 ] || [ "$rc" = 1 ] || return 0
+      [ "$rc" != 0 ] || [ -n "$to" ] || return 0
       if [ "$rc" = 0 ] && [ -n "$to" ]; then
+        bound=1
         cwd="$to"
         payload="$(jq -c --arg cwd "$cwd" --argjson reporter "$native_reporter" '.cwd = $cwd | .native_track = true | .native_reporter = $reporter' <<<"$payload")"
       fi
@@ -103,7 +105,7 @@ report() {
   no="${TMPDIR:-/tmp}/forge-no-track-$(printf %s "$gd" | cksum | cut -d' ' -f1)"  # outside the repository: no opt-in, no write there
   [ -z "$(find "$no" -mmin -10 2>/dev/null)" ] || return 0
   (cd "$cwd" && bash "$here/dev-loop.sh" 2>/dev/null) | grep -q '^routing: on$' || { : > "$no"; return 0; }
-  if [ ! -f "$gd/muster-card.json" ]; then
+  if [ ! -f "$gd/muster-card.json" ] && [ "$bound" != 1 ]; then
     muster track --cwd "$cwd" >/dev/null 2>&1
     [ -f "$gd/muster-card.json" ] || { : > "$no"; return 0; }
   fi
