@@ -46,7 +46,7 @@ None.
 
 ## Deviations
 
-- T1 commit a8a1fe64 — deviation: the test of an unreadable folder checks `status.is_clone`, the fallback the plan names — not fixed: none
+- stage 4 T1 commit a8a1fe64 — deviation: the test of an unreadable folder checks `status.is_clone`, the fallback the plan names — not fixed: none
 - T2 commit 970aa3df and the one after it — deviation: the ordering test expects `RC-Data-Tools` before `aaa`, because the sort puts capitals first; the clones are asked about all at once, not one by one; one existing test waits one tick more, because the engine is read first — not fixed: none
 - T3 commit a1fdf49e and the one after it — deviation: the menu is not inside the `.sub` text of the dialog's bar, so it has the same letters as Home's menu and needs no CSS rule; picture check done at 1280 and 390 px: every repository name shows whole — not fixed: none
 - review commit 60709181 and 0bc9c10c — deviation: with two copies of one GitHub repository, the first in Home's list wins in Up next (the person's checkout, not muster's clone); the menu adds parent folders to two equal names; `repos` lists only a folder that has its own `.git` — not fixed: none
@@ -59,4 +59,5 @@ None.
 - stage 3 T4 commit 1e8b836e — deviation: the lock list says two ports, or four with `--allow`; after an update the new tailnet port answers only when web Home restarts, which Home's own "code changed" warning and the pull request say — not fixed: none
 - stage 3 T5 commit fe7d295b and 2bfa4fbf — deviation: the low-screen rule has no width limit (the plan's 900 px left out phones of 915 and 932 px held sideways, and a low desktop window had the same fault); rule h taps the middle of each control, because the boxes of the form's parts never overlapped in #791; the check also draws 1280 x 500 — not fixed: none
 - stage 3 review commit 27d3a7a1 — deviation: the same answer sent again while it runs gets the first one's result, because neither the browser nor Home would show it (the plan had it refused as busy); the release page's title is only ever one of the two choices or "Release"; `RELEASE_PICKS` in `model.js` names the two choices once; the small dialog scrolls — not fixed: https://github.com/jasonrr/forge/issues/794
-- T1 commit 1395fab5 — deviation: `home/model.test.js` also changed (its icon test read the deleted `home/icons/`) — not fixed: none
+- stage 4 T1 commit 1395fab5 — deviation: `home/model.test.js` also changed (its icon test read the deleted `home/icons/`) — not fixed: none
+- stage 4 T2 commits 954f7f15 and 56ef5d7d — deviation: `reqOf` and `askFor` live in `page.js` and the HTML draws from them; a JSON answer carries only the message of its own tap (the plan sent whatever message waited, so a Refresh that worked could show an older refusal) — not fixed: none
