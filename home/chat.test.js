@@ -257,3 +257,13 @@ test("a send says Sending… at once and holds the box and the button until the 
   await p.listeners.submit({ target: form, preventDefault() {} });
   assert.deepEqual([sign.hidden, box.readOnly, btn.disabled, box.value], [true, false, false, "again"]); // a refusal gives the box back with its text
 });
+
+test("a status piece that comes during a send does not turn the button on again", async () => {
+  const p = page();
+  p.byId.set("status", { id: "status", dataset: { sendOff: "" }, outerHTML: "" });
+  const sent = p.listeners.submit({ target: Object.assign(p.form, { action: "http://h/chat/send", fields: [] }), preventDefault() {} });
+  p.send({ id: "status", html: '<div id="status" data-send-off=""></div>' });
+  assert.equal(p.form.btn.disabled, true);
+  await sent;
+  assert.equal(p.form.btn.disabled, false);
+});

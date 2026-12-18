@@ -15,7 +15,7 @@
 
 - The socket protocol is private to `muster/relay.py` and `muster/serve.py`. Every other caller uses `relay.call` or a `muster relay` command.
 - Sockets live in `relay.sockets()`, a short folder of its own under `/tmp` (never `TMPDIR`: every shell must find the same folder; its owner, mode and type are checked), because a Unix socket path is at most 104 bytes on macOS and a data dir can be longer. Registry files stay in the data dir.
-- The relay redacts each event once, when it makes it (`emit`), and its registry file says so (`redacted`). `muster relay watch` redacts only for a relay whose file does not say it. Never redact stored events again on a replay: a long chat then takes 20 s to draw on each connect.
+- The relay's watch redacts each event once (`shown`), in the watcher's thread and never under the relay's lock, and keeps the result. Its registry file says so (`redacted`). `muster relay watch` redacts only for a relay whose file does not say it. Never redact stored events again on a replay (a long chat then takes 20 s to draw on each connect), and never redact under the lock (1 MB of base64 takes 38 s, and a send, a hook and an answer wait for the lock).
 - The session lives in the relay's memory, and on disk only in the agent's own session file. Design: `docs/decisions/2026-12-14-acp-relay.md`.
 
 ## Tests inside a sandbox

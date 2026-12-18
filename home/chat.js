@@ -24,10 +24,11 @@ function sendOff() {
   if (!box) return;
   box.dataset.ph ??= box.placeholder;
   box.disabled = !!off;
-  if (btn) btn.disabled = !!off;
+  if (btn) btn.disabled = !!off || held; // a post on its way keeps the button off, whatever the status says
   box.placeholder = off || box.dataset.ph;
 }
 
+let held = false; // a send's post is on its way (hold, below)
 const q = new URLSearchParams(location.search);
 q.set("chat", chat.dataset.chat); // the relay this page was drawn for: a newer one in the same worktree is not this chat
 const events = new EventSource("/chat/events?" + q);
@@ -59,6 +60,7 @@ const sending = new WeakSet(); // the forms with a post on its way: Enter again 
 const posting = document.getElementById("posting");
 function hold(form, on) {
   if (!form.action.endsWith("/chat/send")) return;
+  held = on;
   const box = form.querySelector("textarea"), btn = form.querySelector("button.round");
   if (posting) posting.hidden = !on;
   if (box) box.readOnly = on;

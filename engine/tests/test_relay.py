@@ -838,16 +838,36 @@ def test_track_mismatch_write_does_not_hold_relay_lock(tmp_path):
         thread.join(2)
 
 
-def test_an_event_is_redacted_once_when_it_is_made(tmp_path, monkeypatch, capsys):
+def test_a_watch_redacts_an_event_once_and_never_under_the_lock(tmp_path, monkeypatch, capsys):
     # every watch redacted every stored event again: a long chat took 20 s to replay each time a page connected
     instance = relay.Relay("test", "fake", str(tmp_path), [], None, ())
     instance.emit("update", text="token ghp_abc123 here")
-    assert instance.events[0]["text"] == "token [redacted] here"
+    real, times = relay.redacted, []
+
+    def counted(value):
+        if isinstance(value, dict) and "kind" in value:
+            times.append(instance.lock.locked())
+        return real(value)
+
+    monkeypatch.setattr(relay, "redacted", counted)
+    for _ in range(2):  # the second watch is a replay of the same stored event
+        server, client = socket.socketpair()
+        thread = threading.Thread(target=instance.watch, args=(server,), daemon=True)
+        thread.start()
+        stream = client.makefile("rb")
+        try:
+            assert json.loads(stream.readline())["text"] == "token [redacted] here"
+        finally:
+            client.close()
+            stream.close()
+            thread.join(3)
+            server.close()
+    assert times == [False]
     instance.save()
     assert relay.registry("test")["redacted"] is True
     monkeypatch.setattr(relay, "call", lambda request, timeout=10: {"ok": True})
-    monkeypatch.setattr(relay, "watch", lambda path, request=None: iter(instance.events))
-    monkeypatch.setattr(relay, "redacted", lambda value: pytest.fail("redacted a second time"))
+    monkeypatch.setattr(relay, "watch", lambda path, request=None: iter([instance.shown(instance.events[0])]))
+    monkeypatch.setattr(relay, "redacted", lambda value: pytest.fail("the watch command redacted a second time"))
     assert relay.watch_command(argparse.Namespace(id="test", track=None)) == 0
     assert "token [redacted] here" in capsys.readouterr().out
 

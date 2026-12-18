@@ -345,6 +345,7 @@ class Relay:
         self.lock = threading.Lock()  # every field below but proc and pending
         self.out = queue.Queue(maxsize=256)  # lines for the adapter's stdin; only the writer thread writes them
         self.events = []
+        self.safe = set()  # the n of each event that shown() has redacted
         self.watchers = []
         self.queue = []  # (q, text) of messages that wait for the turn to end
         self.open = {}  # token -> {"rpc", "allow", "deny", "tool"}
@@ -362,9 +363,7 @@ class Relay:
 
     # events and the registry file; callers hold the lock
     def emit(self, kind, **fields):
-        # Redacted here, once: a watch that redacted every stored event took 20 s to replay a long chat, on each connect.
-        # ponytail: under the lock, about 1 s for each MB of event text. Redact in the reader thread if a big tool output holds a send up.
-        event = redacted({"n": len(self.events) + 1, "at": time.time(), "kind": kind, **fields})
+        event = {"n": len(self.events) + 1, "at": time.time(), "kind": kind, **fields}
         self.events.append(event)
         for watcher, conn in self.watchers[:]:
             try:
@@ -375,6 +374,16 @@ class Relay:
                     conn.shutdown(socket.SHUT_RDWR)
                 except OSError:
                     pass
+
+    def shown(self, event):
+        """The event with its secrets redacted, worked out once and kept in place of the raw one. Never under the lock:
+        a big event takes seconds (1 MB of base64 took 38 s), and a send, a hook and an answer all wait for the lock.
+        A watch that redacted every stored event again took 20 s to replay a long chat, on each connect."""
+        n = event["n"]
+        if n not in self.safe:
+            self.events[n - 1] = redacted(event)
+            self.safe.add(n)
+        return self.events[n - 1]
 
     def save(self):
         core.save_json(folder() / (self.id + ".json"), {
@@ -754,7 +763,7 @@ class Relay:
                 conn.sendall((json.dumps({"kind": "track", "track": current_track}) + "\n").encode())
                 return
             for index in range(replay):
-                event = self.events[index]
+                event = self.shown(self.events[index])
                 event = {**event, "replay": True} if event["kind"] == "track" else event
                 conn.sendall((json.dumps(event) + "\n").encode())
             while True:
@@ -766,7 +775,7 @@ class Relay:
                     continue
                 if event is None:
                     return
-                conn.sendall((json.dumps(event) + "\n").encode())
+                conn.sendall((json.dumps(self.shown(event)) + "\n").encode())
         except OSError:
             return
         finally:
@@ -940,7 +949,7 @@ def watch_command(args):
     request = {"op": "watch", "id": args.id}
     if args.track is not None:
         request["expected_track"] = str(Path(args.track).resolve())
-    safe = (registry(args.id) or {}).get("redacted") is True  # that relay redacted each event when it made it; one started before that did not
+    safe = (registry(args.id) or {}).get("redacted") is True  # that relay's own watch redacts (shown); one started before that does not
     for event in watch(sockets() / "serve.sock", request):
         if event.get("ok") is False:
             print(event.get("why"))
