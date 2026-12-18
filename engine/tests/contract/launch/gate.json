@@ -76,9 +76,9 @@
         "mode": "plain"
       },
       "role": {
-        "result": "not-run",
+        "result": "fail",
         "version": "Herdr 0.9.5",
-        "observation": "Multiplexer launch not run. Standalone pi 1.10.0 clean-env srt 0.0.83 role probe passed with hooks and restrictions.",
+        "observation": "Herdr 0.9.5 pi 1.10.0: exact srt role argv reached ready, but foreground process-info listed two processes; single-process identity guard could not prove ownership. No prompt sent.",
         "mode": "role"
       }
     },
@@ -96,9 +96,9 @@
         "mode": "plain"
       },
       "role": {
-        "result": "not-run",
+        "result": "fail",
         "version": "Herdr 0.9.5",
-        "observation": "Multiplexer launch not run. Standalone omp 19.7.1 clean-env srt 0.0.83 role probe failed before turn: no openai-codex credential in role store.",
+        "observation": "Herdr 0.9.5 omp 19.7.1: exact srt role argv submitted in isolated session; Herdr did not detect a ready agent within 30 seconds. No prompt sent.",
         "mode": "role"
       }
     }

@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import secrets
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -57,10 +58,10 @@ def test_named_session_direct_exec(tmp_path):
 
 
 @pytest.mark.parametrize("kind", ["pi", "omp"])
-@pytest.mark.parametrize("mode", ["native", "plain"])
-def test_interactive_launch(tmp_path, kind, mode, request):
+@pytest.mark.parametrize("mode", ["native", "plain", "role"])
+def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
     """Observe native readiness and, for muster commands, a hook-proven turn."""
-    from muster import core, omp, pi
+    from muster import adhoc, config, core, multiplexers, omp, pi, roles, runs
 
     model = os.environ.get(f"KINDS_LIVE_MODEL_{kind.upper()}")
     assert model and "/" in model, f"set KINDS_LIVE_MODEL_{kind.upper()} to provider/model"
@@ -92,6 +93,20 @@ def test_interactive_launch(tmp_path, kind, mode, request):
     env = {k: v for k, v in os.environ.items() if k not in ("OMP_PROFILE", "PI_PROFILE")}
     env.update(HOME=session_home, HERDR_CONFIG_PATH=str(tmp_path / "config.toml"), MUSTER_HOME=str(home), **isolated)
     env.update(dict(pair.split("=", 1) for pair in adapter.env(hook)))
+    if mode == "role":
+        monkeypatch.setenv("MUSTER_HOME", str(home))
+        monkeypatch.setitem(config.settings, "role_agent_domains", ["chatgpt.com"])
+        run_dir = runs.run_dir(card)
+        cache = run_dir / "cache"
+        (cache / "tmp").mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+        contract = {"prompt": "role-coder", "tools": ["Bash", "Read", "Edit", "Write", "Glob", "Grep"],
+                    "model": model, "hidden": roles.hidden(), "reads": [str(tmp_path), str(cache)],
+                    "writes": [str(tmp_path), str(cache)], "locked": [], "network": [], "loopback": False}
+        settings = run_dir / "settings.json"
+        adapter.write(hook, settings, contract, cwd=str(tmp_path))
+        request.addfinalizer(lambda: pi.forget(run_dir))
+        role_pairs = [*adhoc.role_env(card, kind, None, settings), *adapter.env(hook)]
     prefix = ["herdr", "--session", session]
     server = subprocess.Popen([*prefix, "server"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
@@ -116,8 +131,27 @@ def test_interactive_launch(tmp_path, kind, mode, request):
         assert f"/sessions/{session}/herdr.sock" in status.stdout
         made = json.loads(command("workspace", "create", "--cwd", str(tmp_path), "--no-focus"))
         pane = made["result"]["root_pane"]["pane_id"]
-        argv = [kind, "--model", model] if mode == "native" else adapter.command(model, hook, tmp_path / "settings.json")
-        command("agent", "start", f"proof-{kind}", "--kind", kind, "--pane", pane, "--timeout", "120000", "--", *argv[1:])
+        argv = ([kind, "--model", model] if mode == "native" else
+                adapter.command(model, hook, settings if mode == "role" else tmp_path / "settings.json",
+                                contract["tools"] if mode == "role" else None))
+        if mode == "role":
+            for _ in range(50):
+                info = json.loads(command("pane", "process-info", "--pane", pane))["result"]["process_info"]
+                if len(info["foreground_processes"]) == 1 and info["foreground_processes"][0]["pid"] == info["shell_pid"]:
+                    break
+                time.sleep(0.1)
+            else:
+                pytest.fail("shell did not settle")
+            command("pane", "run", pane, f"exec {multiplexers.clean_env(role_pairs)} {shlex.join(argv)}")
+            for _ in range(300):
+                result = subprocess.run([*prefix, "agent", "get", pane], env=env, capture_output=True, text=True)
+                if result.returncode == 0 and json.loads(result.stdout)["result"]["agent"]["agent_status"] in {"idle", "done"}:
+                    break
+                time.sleep(0.1)
+            else:
+                pytest.fail("Herdr did not detect a ready wrapped role")
+        else:
+            command("agent", "start", f"proof-{kind}", "--kind", kind, "--pane", pane, "--timeout", "120000", "--", *argv[1:])
         agent = json.loads(command("agent", "get", pane))["result"]["agent"]
         assert agent["agent_status"] in {"idle", "done"}
         process = json.loads(command("pane", "process-info", "--pane", pane))["result"]["process_info"]
