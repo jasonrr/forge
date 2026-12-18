@@ -44,3 +44,5 @@ Deferred: the brief-size rule (an issue is opened at approval).
 ## Deviations
 
 - T1 commit 87246751 — deviation: none (all four kinds passed live; Codex child calls are `custom_tool_call` rows, which `_codex` already reads) — not fixed: none
+- T2 commit 1552d32e, review fix dda1650a — deviation: `_json` also catches `RecursionError` (a first line of very deep JSON raised out of `children`; found in review) — not fixed: none
+- T3 commit a8196d62 — deviation: none — not fixed: none
