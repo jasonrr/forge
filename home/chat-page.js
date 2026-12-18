@@ -27,6 +27,7 @@ const HOW = ["allowed", "denied", "elsewhere"];
 // chat: the relay the page was drawn for. The server only compares it with its own find (#603).
 const fields = (place, more = {}) => ({ repo: place.repo, track: place.track, tab: "chat", chat: place.chat, ...more });
 const piece = (id, html) => ({ id, html });
+const mine = (id, html, said) => ({ id, html, said }); // a person's message: its text too, so the app can match it to what it sent
 const row = (id, html, cls = "") => piece(id, `<div class="row2${cls}" id="${id}">${html}</div>`);
 
 const metaPiece = (s) => piece("meta", `<span class="mono" id="meta">${esc([s.model, s.pct == null ? null : s.pct + "% of context"].filter(Boolean).join(" · "))}</span>`);
@@ -110,16 +111,16 @@ export function pieces(s, event, place) {
     case "said": {
       if (q === null) return [];
       const text = str(ev.text);
-      if (ev.queued !== true) return [piece("u-" + q, bubble(q, text))];
+      if (ev.queued !== true) return [mine("u-" + q, bubble(q, text), text)];
       s.queued.set(q, text);
       const remove = queueToken(q) ? post("/chat/unqueue", fields(place, { q }), "Remove", "gh", I.x) : "";
-      return [piece("q-" + q, `<div class="qit" id="q-${q}"><span class="mono">${String(q).split("-").at(-1)}</span><span class="t1">${esc(text)}</span>${remove}</div>`)];
+      return [mine("q-" + q, `<div class="qit" id="q-${q}"><span class="mono">${String(q).split("-").at(-1)}</span><span class="t1">${esc(text)}</span>${remove}</div>`, text)];
     }
     case "sent": {
       if (q === null) return [];
       const text = s.queued.get(q);
       s.queued.delete(q);
-      return [piece("q-" + q, ""), ...(text === undefined ? [] : [piece("u-" + q, bubble(q, text))])];
+      return [piece("q-" + q, ""), ...(text === undefined ? [] : [mine("u-" + q, bubble(q, text), text)])];
     }
     case "unqueued": if (q === null) return []; s.queued.delete(q); return [piece("q-" + q, "")];
     case "state": {
@@ -140,7 +141,7 @@ const bubble = (q, text) => `<div class="user" id="u-${q}"><div>${esc(text)}</di
 function update(s, u, kind) {
   switch (kind) {
     case "agent_message_chunk": return [grow(s, "msg", str(obj(u.content).text), (m) => piece(m.id, `<div class="asst" id="${m.id}">${markdown(m.text)}</div>`))];
-    case "user_message_chunk": return [grow(s, "user", str(obj(u.content).text), (m) => piece(m.id, `<div class="user" id="${m.id}"><div>${esc(m.text)}</div></div>`))];
+    case "user_message_chunk": return [grow(s, "user", str(obj(u.content).text), (m) => mine(m.id, `<div class="user" id="${m.id}"><div>${esc(m.text)}</div></div>`, m.text))];
     case "agent_thought_chunk": return [grow(s, "thought", str(obj(u.content).text), (m) => piece(m.id, `<details class="reason" id="${m.id}"><summary>${I.think}<span>Reasoning</span></summary><div>${esc(m.text)}</div></details>`))];
     case "plan": {
       const es = (Array.isArray(u.entries) ? u.entries : []).filter((e) => e && typeof e === "object" && !Array.isArray(e)), done = es.filter((e) => e.status === "completed").length;

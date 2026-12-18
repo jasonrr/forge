@@ -459,6 +459,7 @@ test("a piece of an id is sent at once, a quick second one is held, only the new
   c.close();
 });
 
+const refused = (text) => ({ ok: false, said: text, toast: { tone: "stop", title: "That did not run", text, sticky: true } }); // a chat post's JSON refusal
 const CHAT = (path, body, over = {}) => rq({ method: "POST", path, form: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "chat", chat: "ab12cd34", ...body }), ...over });
 const LOCATION = "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat";
 
@@ -544,13 +545,20 @@ test("End session asks first; the chat routes do not use the busy flag; JSON for
   assert.ok(ask.body.includes('action="/chat/end"') && ask.body.includes('name="confirmed"'));
   assert.equal(f.calls.filter((c) => c.cmd === "muster").length, 0);
   const json = { headers: { accept: "application/json" } };
+  const data = await app(CHAT("/chat/end", {}, json));
+  assert.deepEqual([data.status, data.headers["content-type"], JSON.parse(data.body)], [200, "application/json", { ok: false, confirm: { text: "End this session? The agent stops and its chat is closed.", action: "/chat/end",
+    fields: { repo: "/r/forge", track: "/w/feat-x", tab: "chat", chat: "ab12cd34", confirmed: "1" }, label: "End session" } }]);
+  assert.equal(f.calls.filter((c) => c.cmd === "muster").length, 0);
+  const ended = chatSetup();
+  assert.deepEqual(JSON.parse((await ended.app(CHAT("/chat/end", JSON.parse(data.body).confirm.fields, json))).body), { ok: true });
+  assert.deepEqual(ended.f.calls.filter((c) => c.cmd === "muster").map((c) => c.args), [["relay", "end", "ab12cd34", "--track", "/w/feat-x"]]);
   const ok = await app(CHAT("/chat/send", { text: "hi" }, json));
   assert.equal(ok.status, 200);
   assert.deepEqual(JSON.parse(ok.body), { ok: true });
   const empty = await app(CHAT("/chat/send", { text: "" }, json));
-  assert.deepEqual(JSON.parse(empty.body), { ok: false, said: "Not sent: the message is empty" });
+  assert.deepEqual(JSON.parse(empty.body), refused("Not sent: the message is empty"));
   const failing = chatSetup({ run: () => ({ code: 1, stdout: "No.", stderr: "" }) });
-  assert.deepEqual(JSON.parse((await failing.app(CHAT("/chat/stop", {}, json))).body), { ok: false, said: "No." });
+  assert.deepEqual(JSON.parse((await failing.app(CHAT("/chat/stop", {}, json))).body), refused("No."));
   // a slow Start work holds the busy flag; an Allow tap still runs
   let release; const held = new Promise((r) => { release = r; });
   const s = chatSetup({ run: (cmd, args) => (args[1] === "start" ? held.then(() => ({ code: 0 })) : { code: 0, stdout: "" }) });
@@ -806,7 +814,7 @@ test("a terminal chat: send keeps newlines and names the session; stop interrupt
   const a = termSetup();
   await a.f.core.loadMuster(null, { changed() {} }, true);
   assert.deepEqual(await (async () => { const r = await a.app(TPOST("/chat/send", { text: "one\ntwo" })); return JSON.parse(r.body); })(), { ok: true });
-  assert.deepEqual((await a.app(TPOST("/chat/send", { text: " " }))).body, JSON.stringify({ ok: false, said: "Not sent: the message is empty" }));
+  assert.deepEqual(JSON.parse((await a.app(TPOST("/chat/send", { text: " " }))).body), refused("Not sent: the message is empty"));
   await a.app(TPOST("/chat/stop"));
   assert.deepEqual(mus(a.f), [["reply", "f1", "--text=one\ntwo", "--session=s1"], ["interrupt", "f1", "--session=s1"]]);
   const e = await a.app(TPOST("/chat/end"));
@@ -823,7 +831,7 @@ test("a terminal chat: the engine's chat state decides Send, so a nowait ask lea
   const a = termSetup({ chat: { ...TCHAT, reply: false } }); // the run takes a Reply (another session), this chat's session does not
   await a.f.core.loadMuster(null, { changed() {} }, true);
   assert.ok((await TRACK(a.app)).body.includes("A message cannot be sent to this agent now."));
-  assert.deepEqual(JSON.parse((await a.app(TPOST("/chat/send", { text: "go" }))).body), { ok: false, said: "A reply cannot be sent to that run now." });
+  assert.deepEqual(JSON.parse((await a.app(TPOST("/chat/send", { text: "go" }))).body), refused("A reply cannot be sent to that run now."));
   const b = termSetup({ chat: { ...TCHAT, reply: true } }); // and the other way: another session's dialog does not stop this chat's Send
   b.f.store.get("forge.muster.").files.runs.at(-1).reply = false;
   await b.f.core.loadMuster(null, { changed() {} }, true);
@@ -834,7 +842,7 @@ test("a terminal chat: a send that is still on its way is not sent again (#743)"
   const a = termSetup();
   await a.f.core.loadMuster(null, { changed() {} }, true);
   const [one, two] = (await Promise.all([a.app(TPOST("/chat/send", { text: "go" })), a.app(TPOST("/chat/send", { text: "go" }))])).map((r) => JSON.parse(r.body));
-  assert.deepEqual([one, two], [{ ok: true }, { ok: false, said: "Not sent: the message before it is still being sent." }]);
+  assert.deepEqual([one, two], [{ ok: true }, refused("Not sent: the message before it is still being sent.")]);
   assert.deepEqual(mus(a.f), [["reply", "f1", "--text=go", "--session=s1"]]);
   assert.deepEqual(JSON.parse((await a.app(TPOST("/chat/send", { text: "go" }))).body), { ok: true }); // the first one ended
 });

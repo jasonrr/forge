@@ -189,6 +189,15 @@ test("said is a user bubble, queued is a form to remove it, sent moves it, unque
   assert.ok(!pieces(s, { kind: "said", q: 2, text: "older relay", queued: true }, place)[0].html.includes("/chat/unqueue"));
 });
 
+test("each piece with a person's message carries its text as said, and no other piece does", () => {
+  const s = chatState(), text = "<b>hi</b>\nthere", said = (e) => pieces(s, e, place).map((p) => [p.id, p.said]);
+  assert.deepEqual(said({ kind: "said", q: 1, text, queued: false }), [["u-1", text]]);
+  assert.deepEqual(said({ kind: "said", q: "741-2", text, queued: true }), [["q-741-2", text]]);
+  assert.deepEqual(said({ kind: "sent", q: "741-2" }), [["q-741-2", undefined], ["u-741-2", text]]);
+  assert.deepEqual([...said(chunk("a ", "user_message_chunk")), ...said(chunk("b", "user_message_chunk"))].map((x) => x[1]), ["a ", "a b"]);
+  assert.ok(!Object.hasOwn(pieces(s, chunk("agent"), place)[0], "said"));
+});
+
 test("state draws the status piece, and gone ends every open request", () => {
   const s = chatState(), st = (state, why = null) => pieces(s, { kind: "state", state, why }, place);
   const w = st("working")[0];

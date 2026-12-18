@@ -256,46 +256,58 @@ export const docRecoveryPage = (place, edit) => layout("Recover document", `<mai
 
 // The Track page. place: { repo, track, tab }. acts, under: HTML, as on its Home row.
 export const TABS = ["chat", "design", "plan", "pr", "issues"];
+// What the Track page shows, as data: trackPage draws it, and GET /api/track sends it. pane.html is markdown's output; edit is the document form's fields, or null when the text is shown.
+export function trackParts({ place, row, detail, relay = null, step, edit = null, live = true }) {
+  const tab = place.tab === "chat" && !relay ? "design" : place.tab, it = row.item, done = it.progress?.total ? ` ${it.progress.done}/${it.progress.total}` : "";
+  const label = { design: "Design", plan: "Plan" + done, pr: it.pr ? `PR #${it.pr.number}${it.pr.isDraft ? " (draft)" : ""}` : "PR", chat: "Chat", issues: `Issues (${tab === "issues" ? detail.issues.length : it.issues.length})` }; // a number can be a pull request: known only when the tab has loaded them
+  const editable = !it.worktreeUnavailable && !unavailable(it.run) && !ownsTree(it.run, it.merged) && detail.text !== null && (tab === "design" || tab === "plan") && !!it[tab] && !detail.text.includes("\r");
+  const tasks = tab === "plan" ? planTasks(detail.text, it.pr?.body) : null, html = detail.text === null ? null : markdown(detail.text);
+  // An empty tab: what it waits for, and whether the step's own form stands there, when that step is what fills it.
+  const invite = (filled) => (filled ? null : { title: EMPTY.tab[tab][0], text: EMPTY.tab[tab][1], step: !!tabStep(it, tab, step) });
+  const doc = () => {
+    const form = edit && (!live || editable) ? edit : null; // not live: the form is drawn even when the file is gone now, so a refused save never loses the text
+    return { kind: "doc", html: form ? null : html, editable, edit: form, tasks: tasks ?? [], invite: invite(it[tab] || edit) };
+  };
+  const pane = {
+    design: doc, plan: doc, chat: () => ({ kind: "chat" }),
+    pr: () => ({ kind: "pr", row: it.pr ? { ref: `#${it.pr.number}`, title: it.pr.title, meta: it.merged ? "merged" : String(it.pr.state ?? "").toLowerCase(), url: httpsOnly(it.pr.url) } : null, html, invite: invite(it.pr) }),
+    issues: () => ({ kind: "issues", rows: detail.issues.map((i) => ({ ref: `#${i.number}`, title: i.failed ? "couldn't load" : i.title, meta: String(i.state ?? "").toLowerCase(), url: httpsOnly(i.url) })), invite: invite(detail.issues.length) }),
+  }[tab]();
+  return { title: row.title, sub: `${it.repo} · ${it.branch}`, tab, tabs: TABS.filter((k) => k !== "chat" || relay).map((key) => ({ key, label: label[key], on: key === tab })), error: detail.error, pane,
+    state: trackState(it, { log: detail.log, step, tasks }), deliveries: deliveryLines(it.run) };
+}
+
 // relay: the registry entry of the track's relay (id, state, why, kind, cwd), or null: with none there is no Chat tab, and tab=chat is the design.
 export function trackPage({ place, row, detail, acts, under, refreshing, said, relay = null, stepForm = "", step, edit = null, live: liveOn = true, codeChanged = false }) {
-  const { repo, track } = place, tab = place.tab === "chat" && !relay ? "design" : place.tab, it = row.item, done = it.progress?.total ? ` ${it.progress.done}/${it.progress.total}` : "";
-  const label = { design: "Design", plan: "Plan" + done, pr: it.pr ? `PR #${it.pr.number}${it.pr.isDraft ? " (draft)" : ""}` : "PR", chat: "Chat", issues: `Issues (${tab === "issues" ? detail.issues.length : it.issues.length})` }; // a number can be a pull request: known only when the tab has loaded them
-  const doc = tab === "design" || tab === "plan", editable = !it.worktreeUnavailable && !unavailable(it.run) && !ownsTree(it.run, it.merged) && detail.text !== null && doc && it[tab] && !detail.text.includes("\r"), here = trackHref(repo, track, tab);
-  const text = doc && edit && (!liveOn || editable) ? // edit is given: the form is drawn even when the file is gone now, so a refused save never loses the text
-    docForm(place, edit, here)
-    : detail.text === null ? "" : (editable ? `<div class="row">${link(here + "&edit=1", "Edit", "btn secondary")}</div>` : "") + `<div class="doc">${markdown(detail.text)}</div>`;
+  const { title, sub, tab, tabs, error, pane, state: s, deliveries } = trackParts({ place, row, detail, relay, step, edit, live: liveOn }), { repo, track } = place, here = trackHref(repo, track, tab);
   const line = (ref, title, meta, right = "") => `<div class="row dense"><span class="ref">${esc(ref)}</span><span class="t">${esc(title)}</span><span class="meta">${esc(meta)}</span>${right}</div>`;
-  // An empty tab: what it waits for, and the step's own form when that step is what fills it.
-  const invite = () => `<div class="invite"><h3>${esc(EMPTY.tab[tab][0])}</h3><p>${esc(EMPTY.tab[tab][1])}</p>${tabStep(it, tab, step) ? stepForm : ""}</div>`;
-  const tasks = tab === "plan" ? planTasks(detail.text, it.pr?.body) : null;
-  const shown = {
-    design: () => (it.design || edit ? text : invite()),
-    plan: () => (it.plan || edit ? tasks.map((k) => line(`${k.done ? "✓" : "○"} T${k.n}`, k.title, "")).join("") + text : invite()),
-    pr: () => (it.pr ? line(`#${it.pr.number}`, it.pr.title, it.merged ? "merged" : String(it.pr.state ?? "").toLowerCase(), out(it.pr.url, "Open on GitHub")) + text : invite()),
+  const linked = (r) => line(r.ref, r.title, r.meta, out(r.url, "Open on GitHub")), text = pane.html == null ? "" : `<div class="doc">${pane.html}</div>`;
+  const shown = pane.invite ? `<div class="invite"><h3>${esc(pane.invite.title)}</h3><p>${esc(pane.invite.text)}</p>${pane.invite.step ? stepForm : ""}</div>` : {
+    doc: () => pane.tasks.map((k) => line(`${k.done ? "✓" : "○"} T${k.n}`, k.title, "")).join("") + (pane.edit ? docForm(place, pane.edit, here) : (pane.editable ? `<div class="row">${link(here + "&edit=1", "Edit", "btn secondary")}</div>` : "") + text),
+    pr: () => linked(pane.row) + text,
     chat: () => chatTab({ place: { ...place, chat: relay.id }, relay }),
-    issues: () => detail.issues.map((i) => line(`#${i.number}`, i.failed ? "couldn't load" : i.title, String(i.state ?? "").toLowerCase(), out(i.url, "Open on GitHub"))).join("") || invite(),
-  }[tab]();
+    issues: () => pane.rows.map(linked).join(""),
+  }[pane.kind]();
   // The rail: the state of the track, drawn from trackState.
-  const s = trackState(it, { log: detail.log, step, tasks });
   const none = (t) => `<p class="rnone">${esc(t)}</p>`, sec = (title, html) => `<section><h3>${title}</h3>${html}</section>`;
   const kv = (k, v) => (v == null ? "" : `<dt>${k}</dt><dd>${v}</dd>`);
   const c = s.pr.checks, checks = c && [c.passed > 0 ? `<span class="t-done">${esc(c.passed)} passed</span>` : "", c.failed > 0 ? `<span class="t-stop">${esc(c.failed)} failed</span>` : "", c.running > 0 ? `<span class="t-work">${esc(c.running)} running</span>` : ""].filter(Boolean).join(", ");
   const pl = s.plan, segs = pl.empty ? "" : Array.from({ length: pl.total }, (_, i) => `<i${i < pl.done ? ' class="d"' : i === pl.done ? ' class="n"' : ""}></i>`).join("");
-  const rail = `<aside class="rail">${refreshing ? '<i id="loading" hidden></i>' : ""}${codeWarning(codeChanged)}<section class="rstate"><span class="rtone t-${s.tone}">${esc(s.label)}</span>${s.phase ? ` <span class="meta">${esc(s.phase)}</span>` : ""}<h2>${esc(s.headline)}</h2><p>${esc(s.text)}</p>${s.since ? `<p class="meta">${esc(s.since)}</p>` : ""}${deliveryLines(it.run).map(note).join("")}${under ?? ""}${acts ? `<div class="acts">${acts}</div>` : ""}</section>`
+  const rail = `<aside class="rail">${refreshing ? '<i id="loading" hidden></i>' : ""}${codeWarning(codeChanged)}<section class="rstate"><span class="rtone t-${s.tone}">${esc(s.label)}</span>${s.phase ? ` <span class="meta">${esc(s.phase)}</span>` : ""}<h2>${esc(s.headline)}</h2><p>${esc(s.text)}</p>${s.since ? `<p class="meta">${esc(s.since)}</p>` : ""}${deliveries.map(note).join("")}${under ?? ""}${acts ? `<div class="acts">${acts}</div>` : ""}</section>`
     + sec("Plan", pl.empty ? none(pl.empty) : `<div class="rsegs">${segs}</div>` + (pl.current ? `<p>${esc(pl.done + 1)}. ${esc(pl.current)}</p>` : ""))
     + sec("Pull request", s.pr.empty ? none(s.pr.empty) : `<dl class="rkv">${kv("#" + esc(s.pr.number), esc(s.pr.state) + (typeof s.pr.ahead === "number" ? `, ${esc(s.pr.ahead)} commits ahead of main` : ""))}${kv("Checks", checks || null)}${kv("Review", s.pr.review && esc(s.pr.review))}</dl>`)
     + sec("Agents", s.agents.map((a) => `<p><span class="rtone t-${a.tone}"></span> <b>${esc(a.address)}</b> ${esc(a.status)}</p>`).join("") || none(s.emptyAgents))
     + sec("Latest commit", s.commit.empty ? none(s.commit.empty) : `<p>${esc(s.commit.subject)}</p><p class="meta">${esc(s.commit.when)}, <code>${esc(s.commit.hash)}</code></p>${s.commit.more ? `<details><summary>All ${esc(s.commit.more + 1)} commits</summary>${detail.log.slice(1).map((x) => line(x.hash, x.subject, x.when)).join("")}</details>` : ""}`)
     + "</aside>";
   const html = [
-    bar(row.title, `${it.repo} · ${it.branch}`, post("/refresh", place, "Refresh", "icon rf", icon("refresh-cw")), link("/?repo=" + encodeURIComponent(repo), "← Home", "btn secondary")),
+    bar(title, sub, post("/refresh", place, "Refresh", "icon rf", icon("refresh-cw")), link("/?repo=" + encodeURIComponent(repo), "← Home", "btn secondary")),
     '<main class="track"><div class="split"><div class="twork">',
-    `<nav class="tabs">${TABS.filter((k) => k !== "chat" || relay).map((k) => link(trackHref(repo, track, k), label[k], k === tab ? "on" : "")).join("")}</nav>`,
+    `<nav class="tabs">${tabs.map((t) => link(trackHref(repo, track, t.key), t.label, t.on ? "on" : "")).join("")}</nav>`,
     '<div class="tpane">',
-    detail.error ? note(detail.error) : "", shown,
+    error ? note(error) : "", shown,
     "</div></div>", rail, "</div></main>",
     saidToast(said),
   ].join("");
   const l = !liveOn ? { head: "", foot: "" } : live(`/events?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(track)}&tab=${tab}&at=track`);
-  return layout(row.title, html + l.foot, HOME_JS + l.head + (tab === "chat" ? `<link rel="stylesheet" href="/chat.css">` : "") + (typing(html) ? "" : again(trackHref(repo, track, tab) + "&auto=1")));
+  return layout(title, html + l.foot, HOME_JS + l.head + (tab === "chat" ? `<link rel="stylesheet" href="/chat.css">` : "") + (typing(html) ? "" : again(trackHref(repo, track, tab) + "&auto=1")));
 }
