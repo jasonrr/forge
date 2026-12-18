@@ -11,7 +11,7 @@ import { relayMux } from "./relay.js";
 import { chatState, pieces, queueToken, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, post, pickMenu, pickRows, homePage, homeTitle, countKnown, withEmpty, laneSays, cardOf, httpsOnly, repoLabel, URL_LABEL, ROW_ICON, confirmPage, releasePage, askUnder, askFor, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
 import { toastOf, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, labelCounts, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
+  MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, WHERE, MODE_Q, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - every port listens on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -285,7 +285,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
 
   const startedText = (folder) => ({ text: `Agent started in ${folder}. It runs in the multiplexer on this machine. Talk to it there.`, bad: false });
   const kindsNow = () => { const k = (core.agentList(null) ?? []).filter((a) => a.installed); if (!k.length) k.push(CLAUDE); return k; };
-  const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (core.repos.length === 1 ? core.repos[0] : null);
+  // The repository a Start form or address names. With no name, the only one; a name that is not known is never another one.
+  const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (!params.get("repo") && core.repos.length === 1 ? core.repos[0] : null);
   // What the Backlog page and GET /api/backlog both draw from: null when no repository is known.
   const backlogOf = async (query) => {
     const here = hereOf(query);
@@ -296,6 +297,45 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const me = core.snap(here.root, null)?.data?.me ?? null, asked = query.get("by"), by = BACKLOG_FILTERS.some(([k]) => k === asked) && (asked !== "yours" || me) ? asked : "all";
     return { here, issues, shown: withLabels(issues.filter((i) => backlogPass(i, by, me)), picked).filter((i) => matchQ(i, q)), picked, q, by, me, stale: !all };
   };
+  // What the Start page and GET /api/start both draw from: { repos } when no repository is picked, { gone } for a draft that is gone, else startPage's view.
+  // A value in the address that is not a choice gives the default.
+  const startOf = async (query) => {
+    const repo = repoOf(query);
+    if (!repo) return { repos: core.repos };
+    const sent = Object.fromEntries(query), one = (list, v) => (list.some(([k]) => k === v) ? v : null);
+    const kinds = kindsNow(), def = kinds.find((a) => a.key === sent.agent) ?? pickAgent(kinds) ?? CLAUDE;
+    const dl = await core.devLoop(repo.root, null, script);
+    const muster = !!core.musterOf(null)?.starts, offer = kinds.some((a) => canStartRun({ muster, kind: kindFor(a.key) }));
+    let draft = null, issues = null;
+    const q = query.get("q") ?? "";
+    if (query.get("draft")) { draft = draftOf(repo, query.get("draft")); if (!draft) return { gone: true }; }
+    else {
+      let all = A.cache.get(core.issuesKey(null, repo.root))?.data;
+      if (all === undefined) all = await core.loadIssues(repo.root, null);
+      issues = all ? all.filter((i) => matchQ(i, q)).slice(0, 50) : null;
+      const mine = all?.find((i) => i.number === Number(sent.issue)); // an issue picked after a search can be past the first 50
+      if (mine && issues && !issues.includes(mine)) issues.unshift(mine);
+    }
+    const text = dl?.text ?? null, models = Object.fromEntries(kinds.map((a) => [a.key, modelsOf(a, text)])), none = Object.fromEntries(kinds.map((a) => [a.key, noModels(a, text)]));
+    return { repo, repos: core.repos, draft, issues, q, picked: Number(sent.issue) || null, kinds, def, offer, typed: sent, models, none, build: buildModel(text),
+      way: offer ? wayOf(one(WAYS, sent.way), dl?.buildWith ?? null) : "full-access", mode: modeFor(one(MODES, sent.mode), dl?.fileMode ?? null) };
+  };
+  // That view as data: the defaults are startPage's own (which tab, which model of each kind).
+  const startData = (v) => {
+    const repos = v.repos.map((r) => ({ root: r.root, label: repoLabel(r, v.repos) })), now = Date.now();
+    if (!v.repo) return { repo: null, repos };
+    return { repo: { root: v.repo.root, name: v.repo.root.split("/").pop() }, repos, draft: v.draft && { slug: v.draft.slug, title: humanize(v.draft.slug), line: sandboxedLine({ draft: v.draft }) },
+      issues: v.issues && v.issues.map((i) => ({ number: i.number, title: i.title, meta: backlogRow(i, now).meta })), q: v.q, picked: v.picked,
+      fromIssue: v.typed.from ? v.typed.from === "issue" : !!v.picked || !!v.issues?.length || !!v.q,
+      kinds: v.kinds.map((a) => {
+        const list = v.models[a.key], pick = (v.typed["model." + a.key] ?? "").split(":")[0], on = list.find((m) => m.name === pick) ?? list.find((m) => m.name === v.build) ?? list[0];
+        return { key: a.key, name: a.name, on: a.key === v.def.key, none: list.length ? null : v.none[a.key] ?? "", models: list.map((m) => ({ value: pickValue(m), label: m.label, on: m === on })) };
+      }),
+      agent: v.def.key, ways: WAYS.filter(([k]) => k !== "sandboxed" || v.offer), way: v.way, modes: MODES, mode: v.mode, where: WHERE, modeQ: MODE_Q,
+      sandNote: v.draft ? "A Sandboxed run from a draft uses the engine's model." : "This model is for the agent that opens. The Sandboxed run it starts uses the engine's model." };
+  };
+  // An API's answer for what is not there. While the first load still runs nobody knows, so it is not a 404: the app offers Try again.
+  const missing = (error, status = 404) => { const known = core.loaded; return { status: known ? status : 503, headers: JSON_HEAD, body: JSON.stringify({ error: known ? error : "Home is still loading." }) }; };
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
   let releasing = null; // the release answer that runs now: { key, page }
   // The release origin: the release page and its stylesheet, nothing else. Every outcome is a 200 page of its own and never the server's `said`, so the app origin shows no toast for it.
@@ -358,7 +398,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "GET" && path === "/api/backlog") {
       await (core.loaded ? A.look() : open(query)); // before the first load has ended the repositories are not known yet: wait for it as Home does
       const b = core.repos.some((r) => r.root === query.get("repo")) || !query.has("repo") ? await backlogOf(query) : null;
-      if (!b) return { status: 404, headers: JSON_HEAD, body: JSON.stringify({ error: "No such repository." }) };
+      if (!b) return missing("No such repository.");
       const { here, issues, shown, picked, q, by, me, stale } = b, now = Date.now(), up = A.up();
       const rows = shown.map((i) => {
         const c = backlogCells(i, { me, now });
@@ -370,6 +410,14 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         filters: BACKLOG_FILTERS.filter(([k]) => k !== "yours" || me).map(([key, label]) => ({ key, label, on: key === by })),
         labels: labelCounts(issues).map(([name, count]) => ({ name, count, on: picked.includes(name) })), total: issues.length,
         invite: issues.length ? EMPTY.backlog(q, picked.join(" + ")) : null, rows }) };
+    }
+    // The Start form as data: what startPage draws. A repository that is named and unknown is a 404, a draft that is gone a 410 (its repository is still there).
+    if (method === "GET" && path === "/api/start") {
+      await (core.loaded ? A.look() : open(query));
+      const v = await startOf(query);
+      if (v.gone) return missing("That draft is gone.", 410);
+      if (!v.repo && (query.get("repo") || !core.loaded)) return missing("No such repository.");
+      return { status: 200, headers: JSON_HEAD, body: JSON.stringify(startData(v)) };
     }
     if (method === "GET" && path === "/") {
       const here = await open(query);
@@ -665,26 +713,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       return { status: 200, body: backlogPage({ ...b, up: A.up(), now: Date.now(), repos: core.repos }) };
     }
     if (method === "GET" && path === "/start") {
-      const repo = repoOf(query);
-      if (!repo) { const body = startPage({ repos: core.repos, said }); said = null; return { status: 200, body }; }
-      // A start that failed comes back here with what the person typed and picked (POST /start's back). A value that is not a choice gives the default.
-      const sent = Object.fromEntries(query), one = (list, v) => (list.some(([k]) => k === v) ? v : null);
-      const kinds = kindsNow(), def = kinds.find((a) => a.key === sent.agent) ?? pickAgent(kinds) ?? CLAUDE;
-      const dl = await core.devLoop(repo.root, null, script);
-      const muster = !!core.musterOf(null)?.starts, offer = kinds.some((a) => canStartRun({ muster, kind: kindFor(a.key) }));
-      let draft = null, issues = null;
-      const q = query.get("q") ?? "";
-      if (query.get("draft")) { draft = draftOf(repo, query.get("draft")); if (!draft) return gone("That draft is gone."); }
-      else {
-        let all = A.cache.get(core.issuesKey(null, repo.root))?.data;
-        if (all === undefined) all = await core.loadIssues(repo.root, null);
-        issues = all ? all.filter((i) => matchQ(i, q)).slice(0, 50) : null;
-        const mine = all?.find((i) => i.number === Number(sent.issue)); // an issue picked after a search can be past the first 50
-        if (mine && issues && !issues.includes(mine)) issues.unshift(mine);
-      }
-      const text = dl?.text ?? null, models = Object.fromEntries(kinds.map((a) => [a.key, modelsOf(a, text)])), none = Object.fromEntries(kinds.map((a) => [a.key, noModels(a, text)]));
-      const body = startPage({ repo, draft, issues, q, picked: Number(sent.issue) || null, kinds, def, offer, typed: sent, models, none, build: buildModel(text),
-        way: offer ? wayOf(one(WAYS, sent.way), dl?.buildWith ?? null) : "full-access", mode: modeFor(one(MODES, sent.mode), dl?.fileMode ?? null), said });
+      const v = await startOf(query); // a start that failed comes back here with what the person typed and picked (POST /start's back)
+      if (v.gone) return gone("That draft is gone.");
+      const body = startPage({ ...v, said });
       said = null;
       return { status: 200, body };
     }
@@ -695,14 +726,15 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const r = go("/start", Object.fromEntries(form));
       return r.headers.location.length > MAX_LINK ? route({ ...req, method: "GET", query: form }) : r;
     };
+    const no = json ? back : gone; // a refusal that leads the page Home: the app's form gets the reason
     if (method === "POST" && path === "/start") return act(async () => {
       try {
         await A.look();
         const repo = repoOf(form);
-        if (!repo) return go("/start");
+        if (!repo) return json ? back("That repository is not known now. Nothing started.") : go("/start");
         const slug = form.get("draft"), from = form.get("from");
         const key = slug ? `draft:${repo.root}:${slug}` : from === "issue" ? `issue:${repo.root}#${Number(form.get("issue"))}` : `scratch:${repo.root}:${slugify((form.get("title") ?? "").trim()) || (form.get("title") ?? "").trim()}`;
-        if (key && started(key)) return gone("That was started already.");
+        if (key && started(key)) return no("That was started already.");
         const kinds = kindsNow(), agent = kinds.find((a) => a.key === form.get("agent")) ?? (form.get("agent") ? null : pickAgent(kinds) ?? CLAUDE);
         if (!agent) return back("That agent is not installed now. Pick again."); // never another kind in its place: the model radio the form sent is the other kind's
         const dl = await core.devLoop(repo.root, null, script);
@@ -714,16 +746,16 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         const model = pm.name;
         if (sandboxed && !canStartRun({ muster: !!core.musterOf(null)?.starts, kind: kindFor(agent.key) })) return back(REFUSED);
         const done = async (text, opened) => {
-          said = { text, bad: false };
           if (key) tapped(key, "", key.startsWith("scratch:") ? null : opened); // the same title later can be other work
           await fresh({ root: repo.root, on: null });
+          said = { text, bad: false }; // after the read: a read that failed says so in `said`, and the agent did start
           return go("/", { repo: repo.root });
         };
         if (slug) {
           const draft = draftOf(repo, slug);
-          if (!draft) return gone("That draft is gone.");
-          const no = await core.checkDraft({ root: repo.root, on: null, draft, call });
-          if (no) return back(no);
+          if (!draft) return no("That draft is gone.");
+          const bad = await core.checkDraft({ root: repo.root, on: null, draft, call });
+          if (bad) return back(bad);
           if (!sandboxed) { const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null, model, script, loop }); return done(startedText(repo.root).text, opened); }
           const r = await core.draftRun({ root: repo.root, on: null, draft, agent, mode, say() {}, call });
           if (r.ok === false) return back(r.message);

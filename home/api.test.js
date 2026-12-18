@@ -328,3 +328,97 @@ test("GET /api/backlog: Yours with a login, no data, no multiplexer, two reposit
   const r = await app(rq({ path: "/api/backlog", query: new URLSearchParams("repo=/nope") }));
   assert.deepEqual([r.status, r.headers["content-type"], JSON.parse(r.body)], [404, JSON_TYPE, { error: "No such repository." }]);
 });
+
+test("GET /api/backlog and /api/start: a first load that has not ended is a 503, not an unknown repository", async () => {
+  const f = fakeCore();
+  f.core.repos = [];
+  f.core.loaded = false;
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
+  for (const path of ["/api/backlog", "/api/start"]) for (const q of ["repo=/r/forge", ""]) {
+    const r = await app(rq({ path, query: new URLSearchParams(q) }));
+    assert.deepEqual([r.status, r.headers["content-type"], JSON.parse(r.body)], [503, JSON_TYPE, { error: "Home is still loading." }], path + "?" + q);
+  }
+});
+
+// GET /api/start: what startPage draws, as data. The setups are start.test.js's.
+const LOOP = "build-model: opus\ncodex-models: haiku=gpt-6-luna opus=gpt-6.2-sol\n";
+const gitOk = (cmd, args) => (cmd === "git" ? { code: args.includes("show-ref") ? 1 : args.includes("ls-remote") ? 2 : 0 } : {});
+const withLoop = (text, run = () => ({})) => (cmd, args, opts) => (cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? { code: 0, stdout: text } : run(cmd, args, opts));
+const start = async (app, q = "repo=/r/forge", status = 200) => {
+  const r = await app(rq({ path: "/api/start", query: new URLSearchParams(q) }));
+  assert.equal(r.status, status);
+  assert.equal(r.headers["content-type"], JSON_TYPE);
+  return JSON.parse(r.body);
+};
+
+test("GET /api/start: the issues, both questions, the agent kinds and their models", async () => {
+  const d = await start(setup({ run: withLoop(LOOP) }).app);
+  assert.deepEqual([d.repo, d.repos, d.draft, d.q, d.picked, d.fromIssue, d.way, d.mode, d.agent], [{ root: "/r/forge", name: "forge" }, [{ root: "/r/forge", label: "forge" }], null, "", null, true, "full-access", "ask", "claude"]);
+  assert.deepEqual(d.issues.map((i) => [i.number, i.title, typeof i.meta]), [[7, "Seven", "string"]]);
+  assert.deepEqual([d.where, d.modeQ], ["Where does it work?", "How much may it decide without you?"]);
+  assert.deepEqual([d.ways.map((w) => w[0]), d.modes.map((m) => m[0])], [["full-access", "sandboxed"], ["ask", "auto", "yolo"]]);
+  assert.ok([...d.ways, ...d.modes].every((x) => x.length === 3 && x[2]));
+  assert.match(d.sandNote, /^This model is for the agent that opens\./);
+  assert.deepEqual(d.kinds.map((k) => [k.key, k.name, k.on]), [["claude", "Claude Code", true], ["codex", "Codex", false]]);
+  assert.deepEqual(d.kinds[1].models, [{ value: "haiku:gpt-6-luna", label: d.kinds[1].models[0].label, on: false }, { value: "opus:gpt-6.2-sol", label: d.kinds[1].models[1].label, on: true }]);
+  assert.equal(d.kinds[1].none, null);
+});
+
+test("GET /api/start: a kind with no models says why; picks that were sent come back as the defaults", async () => {
+  const { app } = setup({ run: withLoop("build-model: opus\n") });
+  const codex = (await start(app)).kinds.find((k) => k.key === "codex");
+  assert.deepEqual([codex.models, codex.none], [[], "Codex has no codex-models line in .claude/dev-loop.md."]);
+  const d = await start(setup({ run: withLoop(LOOP) }).app, "repo=/r/forge&from=scratch&way=sandboxed&mode=yolo&agent=codex&model.codex=haiku:gone");
+  assert.deepEqual([d.fromIssue, d.way, d.mode, d.agent, d.kinds[1].models.map((m) => m.on)], [false, "sandboxed", "yolo", "codex", [true, false]]);
+});
+
+test("GET /api/start: a picked issue, a search with no match, a draft, no engine", async () => {
+  const { f, app } = setup();
+  assert.deepEqual([(await start(app, "repo=/r/forge&issue=7")).picked, (await start(app, "repo=/r/forge&issue=7&q=zzz")).issues.map((i) => i.number)], [7, [7]]); // the picked issue stays in the list
+  const none = await start(app, "repo=/r/forge&q=zzz");
+  assert.deepEqual([none.issues, none.q, none.fromIssue], [[], "zzz", true]);
+  const d = await start(app, "repo=/r/forge&draft=web-home");
+  assert.deepEqual([d.draft.slug, d.draft.title, d.issues], ["web-home", "Web home", null]);
+  assert.match(d.draft.line, /It starts from the approved design docs\/decisions\/2026-12-06-web-home\.md\./);
+  assert.equal(d.sandNote, "A Sandboxed run from a draft uses the engine's model.");
+  assert.deepEqual(await start(app, "repo=/r/forge&draft=gone", 410), { error: "That draft is gone." });
+  f.store.delete("forge.muster.");
+  assert.deepEqual((await start(app)).ways.map((w) => w[0]), ["full-access"]);
+});
+
+test("GET /api/start: no repository named gives the list, or the only one; an unknown one is a 404, also when there is only one", async () => {
+  const { f, app } = setup();
+  assert.equal((await start(app, "")).repo.root, "/r/forge");
+  assert.deepEqual(await start(app, "repo=/nope", 404), { error: "No such repository." });
+  f.core.repos.push({ ...f.core.repos[0], root: "/q/forge" });
+  assert.deepEqual(await start(app, ""), { repo: null, repos: [{ root: "/r/forge", label: "r/forge" }, { root: "/q/forge", label: "q/forge" }] });
+  assert.deepEqual(await start(app, "repo=/nope", 404), { error: "No such repository." });
+});
+
+const SCRATCH = { repo: "/r/forge", from: "scratch", title: "Fix the thing", way: "full-access", mode: "auto", agent: "codex" };
+
+test("POST /start as JSON: a start that works says so and leads Home", async () => {
+  const { f, app } = setup({ run: gitOk }), r = await send(app, "/start", { ...SCRATCH, brief: "x".repeat(9000) });
+  assert.equal(f.opened.length, 1);
+  assert.deepEqual([r.ok, r.toast.tone, r.location], [true, "done", "/?repo=%2Fr%2Fforge"]);
+  assert.match(r.toast.title, /^Agent started in /);
+  seed(f); // the fake's read of Home's data found nothing
+  assert.deepEqual(await send(app, "/start", SCRATCH), { ok: false, toast: { tone: "stop", title: "That failed", text: "That was started already.", sticky: true } });
+});
+
+test("POST /start as JSON: a start that worked is ok, also when the read of Home's data after it failed", async () => {
+  const { f, app } = setup({ run: gitOk });
+  f.core.refreshHome = async () => { throw new Error("gh down"); };
+  const r = await send(app, "/start", SCRATCH);
+  assert.equal(f.opened.length, 1);
+  assert.deepEqual([r.ok, r.toast.tone], [true, "done"]);
+});
+
+test("POST /start as JSON: every refusal is its reason alone, and nothing starts", async () => {
+  for (const [over, why] of [[{ agent: "omp" }, "That agent is not installed now. Pick again."], [{ title: "" }, "Pick an issue or type a title."], [{ repo: "/nope" }, "That repository is not known now. Nothing started."],
+    [{ draft: "gone" }, "That draft is gone."], [{ custom: "1", "model.codex": "haiku:gpt-old" }, "haiku is now gpt-6-luna for Codex, not the model the page showed. Nothing started. Pick again."]]) {
+    const { f, app } = setup({ run: withLoop(LOOP, gitOk) });
+    assert.deepEqual(await send(app, "/start", { ...SCRATCH, ...over }), { ok: false, toast: { tone: "stop", title: "That failed", text: why, sticky: true } });
+    assert.equal(f.opened.length, 0, why);
+  }
+});

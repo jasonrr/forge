@@ -28,6 +28,9 @@ export function hrefOf({ page, params = {} }, base = "") {
 // True when every word of q (lower case, split on spaces) is in text; an empty q matches all. A leading # on a word is dropped: a row's data-text holds the bare number.
 export const matches = (text, q) => String(q ?? "").toLowerCase().split(" ").map((w) => w.replace(/^#/, "")).filter(Boolean).every((w) => String(text).includes(w));
 
+// The Start button's words: it names the issue picked on the issue tab.
+export const startLabel = (issue) => (issue ? "Start on #" + issue : "Start");
+
 // Home's keys. rows: the rows drawn, top to bottom, as { key, lane }; cur: the selected row's key.
 // Gives { cur } for a move, { act } for an act ("run", "open", "refresh", "toast"), {} for a key that is taken and does nothing, null for a key that is not Home's.
 export function homeKey(key, rows, cur, { held = false, toast = false } = {}) {
@@ -50,11 +53,11 @@ export function homeKey(key, rows, cur, { held = false, toast = false } = {}) {
 // left: what the field held when its request was answered; with that same text it holds nothing back.
 export const busy = ({ fields = [], openMenus = 0 }) => openMenus > 0 || fields.some((f) => f.value !== f.left && (f.focused || (!!f.value && !["hidden", "radio", "checkbox", "submit"].includes(f.type) && !f.hidden)));
 
-// What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, leave?: an address the browser loads, reload }. route: where the app is now, whose repository stays when the answer names none.
-// moved: the person went to another repository while the POST ran, so the answer only says what happened.
 // The person left the page or the repository a form was sent from: its answer then only says what happened. at, now: { page, repo }.
 export const leftPlace = (at, now) => at.page !== now.page || at.repo !== now.repo;
 
+// What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, leave?: an address the browser loads, reload }. route: where the app is now, whose repository stays when the answer names none.
+// moved: the person went to another repository while the POST ran, so the answer only says what happened.
 export function afterPost({ ok, toast, confirm, location }, route, moved = false) {
   const out = { reload: false, ...(toast ? { toast } : {}) };
   if (moved) return confirm ? { ...out, toast: { tone: "stop", title: "Not done: it asks first.", text: "Go back to where you tapped and tap again.", sticky: true } } : out;
