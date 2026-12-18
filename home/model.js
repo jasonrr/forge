@@ -404,6 +404,9 @@ export const RELEASE_CODE = {
   locked: "Release and roll back are stopped for 15 minutes after 5 wrong codes. Nothing ran.",
   failed: "Could not check the release code. Nothing ran.",
 }; // the same words for a Release and a roll back: both ask for the code
+// Release now and Roll back are answered on the release origin only (the loader core is told by `release`).
+export const RELEASE_ELSEWHERE = "Release now and Roll back are answered on the release page. Nothing ran.";
+export const RELEASE_ONLY = "Only Release now and Roll back are answered on the release page. Nothing ran.";
 // Merge is the one answer that cannot be taken back: Home asks before it runs.
 export const isMerge = (req, j) => req.kind === "build" && req.actions?.[j] === "merge";
 

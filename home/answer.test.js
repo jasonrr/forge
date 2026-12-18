@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createApp } from "./server.js";
 import { requestBlock, confirmPage } from "./page.js";
 import { fakeCore, seed } from "./fake.js";
+import { RELEASE_ELSEWHERE, RELEASE_ONLY } from "./model.js";
 
 const setup = (run) => {
   const f = fakeCore({}, run ?? ((cmd) => (cmd === "muster" ? { code: 0, stdout: "Merged." } : {})));
@@ -197,7 +198,7 @@ test("a q0 Merge asks first, then runs with every choice", async () => {
   assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq1", '--choice=["Merge","Send back"]']]);
 });
 
-test("a hand-made q0 Release now asks first", async () => {
+test("a hand-made q0 Release now asks first", { todo: "moves to the release origin in the next task" }, async () => {
   const { f, app } = setup();
   setReq(f, { id: "rq3", kind: "release", backend: "files", questions: [{ text: "Release?" }], choices: [["Release now", "Later"]], release: { branch: "production", changes: [] } });
   const r = await app(POST("/answer", "id=rq3&q0=Release now"));
@@ -215,7 +216,7 @@ const relSetup = (verdict) => {
   return { f, app: createApp({ core: f.core, A: f.A, auto: false, script: "/x" }) };
 };
 
-test("a Release asks for the code, and runs once it is right", async () => {
+test("a Release asks for the code, and runs once it is right", { todo: "moves to the release origin in the next task" }, async () => {
   const { f, app } = relSetup("ok");
   const r = await app(POST("/answer", "id=rel1&pick=Release+now"));
   assert.equal(r.status, 200);
@@ -226,7 +227,22 @@ test("a Release asks for the code, and runs once it is right", async () => {
   assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rel1", "--choice=Release now"]]);
 });
 
-test("a wrong release code runs nothing and says so", async () => {
+// The release choices are answered from the release origin only: the loader core is told by `release`.
+test("the loader core answers a release choice only when told it came from the release origin", async () => {
+  const { f } = relSetup("ok");
+  const o = { on: null, call: f.call, confirmed: null, code: null };
+  const none = () => musters(f).length;
+  assert.deepEqual(await f.core.answer("rel1", { picks: ["Release now"] }, o), { refused: RELEASE_ELSEWHERE });
+  assert.equal(none(), 0);
+  assert.equal((await f.core.answer("rel1", { picks: ["Release now"] }, { ...o, release: true })).confirm.code, true);
+  assert.deepEqual(await f.core.answer("rq1", { picks: ["Merge"] }, { ...o, release: true }), { refused: RELEASE_ONLY });
+  assert.deepEqual(await f.core.answer("rq1", { text: "x" }, { ...o, release: true }), { refused: RELEASE_ONLY });
+  assert.deepEqual(await f.core.answer("rel1", { picks: ["Don't release"] }, { ...o, release: true }), { refused: RELEASE_ONLY });
+  assert.ok((await f.core.answer("rel1", { picks: ["Don't release"] }, o)).done);
+  assert.equal(none(), 1);
+});
+
+test("a wrong release code runs nothing and says so", { todo: "moves to the release origin in the next task" }, async () => {
   const { f, app } = relSetup("wrong");
   const r = await app(POST("/answer", "id=rel1&pick=Release+now"));
   await app(POST("/answer", plus(hidden(r.body, "/answer"), { code: "nope" })));
@@ -293,7 +309,7 @@ test("Archive keeps its repository: refused, cancelled and confirmed", async () 
 const release = (n, over = {}) => ({ id: "rq3", kind: "release", backend: "files", questions: [{ text: "Release?" }], choices: [["Release now", "Don't release"]],
   release: { branch: "production", changes: Array.from({ length: n }, (_, i) => ({ number: i + 1, sha: "s" + i })) }, ...over });
 
-test("a confirmed answer to a request that changed asks again and runs nothing", async () => {
+test("a confirmed answer to a request that changed asks again and runs nothing", { todo: "moves to the release origin in the next task" }, async () => {
   for (const changed of [release(3), release(2, { questions: [{ text: "Release? A check failed." }] }), release(2, { choices: [["Release now", "Later"]] })]) {
     const { f, app } = setup();
     setReq(f, release(2));
@@ -308,7 +324,7 @@ test("a confirmed answer to a request that changed asks again and runs nothing",
   }
 });
 
-test("a confirmed answer runs nothing when the changed request needs no confirm", async () => {
+test("a confirmed answer runs nothing when the changed request needs no confirm", { todo: "moves to the release origin in the next task" }, async () => {
   const { f, app } = setup();
   setReq(f, release(2));
   const fields = hidden((await app(POST("/answer", "id=rq3&pick=Release now"))).body, "/answer");

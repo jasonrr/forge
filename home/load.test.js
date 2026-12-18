@@ -490,7 +490,7 @@ test("answer: a request that is gone and a pick that is not a choice run nothing
 });
 
 test("answer: Merge, Release now, Roll back and Back up and remove ask first, with the words Home shows", async () => {
-  const ask = async (q, pick) => { const e = engineOf([q], [c1]); return { ...(await e.L.answer(q.id, { picks: [pick] }, e.o)), sent: e.sent() }; };
+  const ask = async (q, pick) => { const e = engineOf([q], [c1]); return { ...(await e.L.answer(q.id, { picks: [pick] }, { ...e.o, release: ["Release now", "Roll back"].includes(pick) })), sent: e.sent() }; };
   const asks = async (q, pick, text) => { const r = await ask(q, pick); assert.equal(r.confirm.text, text); assert.equal(r.confirm.label, pick); assert.equal(r.confirm.again, false); assert.deepEqual(r.sent, []); };
   const runs = async (q, pick) => { const r = await ask(q, pick); assert.ok(r.done, pick); assert.equal(r.sent.length, 1); };
   await asks(build(), "Merge PR #7", "Merge now, as it stands? Nothing is deployed.");
@@ -509,19 +509,19 @@ test("answer: Merge, Release now, Roll back and Back up and remove ask first, wi
 
 test("answer: a Release asks for the code when the adapter can check one", async () => {
   const rel = (over = {}) => ({ id: "rel1", kind: "question", run_card: "c1", questions: [{ text: "Release?" }], choices: [["Release now", "Don't release"]], release: { ask: "waiting", branch: "production", changes: [] }, ...over });
-  const pick = { picks: ["Release now"] };
+  const pick = { picks: ["Release now"] }, rel_ = { release: true };
   let e = engineOf([rel()], [c1]);
-  const first = await e.L.answer("rel1", pick, e.o); assert.equal(first.confirm.code, undefined);
-  assert.deepEqual(await e.L.answer("rel1", pick, { ...e.o, confirmed: first.confirm.token }), { done: { text: "Answered: Release now", bad: false } });
+  const first = await e.L.answer("rel1", pick, { ...e.o, ...rel_ }); assert.equal(first.confirm.code, undefined);
+  assert.deepEqual(await e.L.answer("rel1", pick, { ...e.o, ...rel_, confirmed: first.confirm.token }), { done: { text: "Answered: Release now", bad: false } });
   let got = [], verdict = "ok";
   const check = async (code) => { got.push(code); return verdict; };
   e = engineOf([rel()], [c1], undefined, { checkCode: check });
-  const t = (await e.L.answer("rel1", pick, e.o)).confirm; assert.equal(t.code, true); assert.deepEqual(got, []);
-  assert.deepEqual(await e.L.answer("rel1", pick, { ...e.o, confirmed: t.token, code: "orchid-7" }), { done: { text: "Answered: Release now", bad: false } });
+  const t = (await e.L.answer("rel1", pick, { ...e.o, ...rel_ })).confirm; assert.equal(t.code, true); assert.deepEqual(got, []);
+  assert.deepEqual(await e.L.answer("rel1", pick, { ...e.o, ...rel_, confirmed: t.token, code: "orchid-7" }), { done: { text: "Answered: Release now", bad: false } });
   assert.deepEqual(got, ["orchid-7"]); assert.equal(e.sent().length, 1);
   for (const v of ["wrong", "unset", "locked", "failed"]) {
     verdict = v; e = engineOf([rel()], [c1], undefined, { checkCode: check });
-    assert.deepEqual(await e.L.answer("rel1", pick, { ...e.o, confirmed: t.token, code: "x" }), { refused: model.RELEASE_CODE[v] }); assert.deepEqual(e.sent(), []);
+    assert.deepEqual(await e.L.answer("rel1", pick, { ...e.o, ...rel_, confirmed: t.token, code: "x" }), { refused: model.RELEASE_CODE[v] }); assert.deepEqual(e.sent(), []);
   }
   assert.match(model.RELEASE_CODE.wrong, /^Wrong release code/);
   got = []; verdict = "ok"; e = engineOf([rel()], [c1], undefined, { checkCode: check });
@@ -533,18 +533,18 @@ test("answer: a Release asks for the code when the adapter can check one", async
   // #629: a roll back moves the deploy branch too, so it asks for the code like a Release
   const back = { id: "nl1", kind: "question", run_card: "c1", questions: [{ text: "Not live." }], choices: [["Roll back", "Leave it"]], release: { ask: "not-live", branch: "production" } };
   verdict = "ok"; got = []; e = engineOf([back], [c1], undefined, { checkCode: check });
-  const bt = (await e.L.answer("nl1", { picks: ["Roll back"] }, e.o)).confirm; assert.equal(bt.code, true);
-  verdict = "wrong"; assert.deepEqual(await e.L.answer("nl1", { picks: ["Roll back"] }, { ...e.o, confirmed: bt.token, code: "x" }), { refused: model.RELEASE_CODE.wrong }); assert.deepEqual(e.sent(), []);
-  verdict = "ok"; assert.ok((await e.L.answer("nl1", { picks: ["Roll back"] }, { ...e.o, confirmed: bt.token, code: "orchid-7" })).done); assert.equal(e.sent().length, 1);
+  const bt = (await e.L.answer("nl1", { picks: ["Roll back"] }, { ...e.o, ...rel_ })).confirm; assert.equal(bt.code, true);
+  verdict = "wrong"; assert.deepEqual(await e.L.answer("nl1", { picks: ["Roll back"] }, { ...e.o, ...rel_, confirmed: bt.token, code: "x" }), { refused: model.RELEASE_CODE.wrong }); assert.deepEqual(e.sent(), []);
+  verdict = "ok"; assert.ok((await e.L.answer("nl1", { picks: ["Roll back"] }, { ...e.o, ...rel_, confirmed: bt.token, code: "orchid-7" })).done); assert.equal(e.sent().length, 1);
   e = engineOf([back], [c1], undefined, { checkCode: check }); got = []; assert.ok((await e.L.answer("nl1", { picks: ["Leave it"] }, e.o)).done); assert.deepEqual(got, []);
   e = engineOf([build()], [c1], undefined, { checkCode: check });
   assert.equal((await e.L.answer("b1", { picks: ["Merge PR #7"] }, e.o)).confirm.code, undefined); got = [];
   assert.ok((await e.L.answer("b1", { picks: ["Merge PR #7"] }, { ...e.o, confirmed: (await e.L.answer("b1", { picks: ["Merge PR #7"] }, e.o)).confirm.token })).done); assert.deepEqual(got, []); // a Merge never asks
   e = engineOf([rel()], [c1], undefined, { checkCode: check }); got = [];
-  assert.equal((await e.L.answer("rel1", pick, { ...e.o, confirmed: "stale", code: "x" })).confirm.again, true); assert.deepEqual(got, []); // a changed request: no check
+  assert.equal((await e.L.answer("rel1", pick, { ...e.o, ...rel_, confirmed: "stale", code: "x" })).confirm.again, true); assert.deepEqual(got, []); // a changed request: no check
   let e2; e2 = engineOf([rel()], [c1], undefined, { checkCode: async () => { e2.f.store.get("forge.muster.").files.requests = [rel({ release: { ask: "waiting", branch: "production", changes: [{}] } })]; return "ok"; } });
-  const t2 = (await e2.L.answer("rel1", pick, e2.o)).confirm;
-  const r2 = await e2.L.answer("rel1", pick, { ...e2.o, confirmed: t2.token, code: "x" }); assert.equal(r2.confirm.again, true); assert.deepEqual(e2.sent(), []); // changed while the check ran
+  const t2 = (await e2.L.answer("rel1", pick, { ...e2.o, ...rel_ })).confirm;
+  const r2 = await e2.L.answer("rel1", pick, { ...e2.o, ...rel_, confirmed: t2.token, code: "x" }); assert.equal(r2.confirm.again, true); assert.deepEqual(e2.sent(), []); // changed while the check ran
 });
 
 test("answer: a yes counts only for the request as it was shown", async () => {

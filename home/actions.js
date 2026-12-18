@@ -2,7 +2,7 @@
 // Each action does the whole thing: its checks, the command, the printed line, the read of the engine after. Each gives exactly one of
 // { done: { text, bad } } (it ran: the line to show), { confirm: { text, token, label, again } } (ask first, then send token back as confirmed) and
 // { refused: text } (nothing ran). A Home gives the input and draws the result. It runs none of these commands by itself.
-import { musterCmd, answerArgv, answeredLine, replyArgv, interruptArgv, approveArgv, archiveArgv, activatedArgv, ACTIVATED, archivable, retryable, retryArgv, RETRY, stopLabel, stopArgv, asks, confirmOf, notNow, isMerge, RELEASE_CODE, rowAction, pausable, unavailable, WORKTREE_UNAVAILABLE, branchFor } from "./model.js";
+import { musterCmd, answerArgv, answeredLine, replyArgv, interruptArgv, approveArgv, archiveArgv, activatedArgv, ACTIVATED, archivable, retryable, retryArgv, RETRY, stopLabel, stopArgv, asks, confirmOf, notNow, isMerge, RELEASE_CODE, RELEASE_ELSEWHERE, RELEASE_ONLY, rowAction, pausable, unavailable, WORKTREE_UNAVAILABLE, branchFor } from "./model.js";
 
 // The line an engine command printed, as Home shows it. what: "answer", "reply" or "approval".
 const printed = (r, what) => ({ text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || (r.code === 0 && what === "answer" ? "" : `the ${what} command exited ${r.code}`), bad: r.code !== 0 });
@@ -31,7 +31,7 @@ export const engineActions = (A) => ({
     // the engine has it now (web Home reads its form by that request's questions). confirmed: the token of the confirm the person said yes to, or null.
     // A pick must be one of its question's choices. A pick that confirmOf asks about gives confirm first; a yes counts only when the token is that of the
     // request as it is now (the engine is read first: a confirm can be open for long). The token covers the words shown, the pick, the questions, the choices and the release.
-    async answer(id, input, { on = null, call, confirmed = null, code = null } = {}) {
+    async answer(id, input, { on = null, call, confirmed = null, code = null, release = false } = {}) {
       let m = this.musterOf(on), q = (m?.requests ?? []).find((x) => x.id === id);
       if (confirmed !== null || m?.runs.some((r) => r.card === q?.run_card && r.worktreePresence)) {
         const no = this.unread(on, await this.loadMuster(on, call, true));
@@ -43,6 +43,7 @@ export const engineActions = (A) => ({
       const run = m.runs.find((r) => r.card === q.run_card);
       if (unavailable(run) && (!q.release || q.release.ask === "merge")) return { refused: WORKTREE_UNAVAILABLE };
       if (typeof input === "function") input = input(q);
+      if (release && !input.picks) return { refused: RELEASE_ONLY };
       if (q.unready && [...(input.picks ?? []).flat(), input.text?.trim()].includes(q.unready.label)) return { refused: notNow(q) };
       if (q.release && input.text != null) return { refused: "A release request takes a choice, not a note." }; // a note equal to a choice's label counts as that choice and skips the confirm and the code
       if (input.picks) {
@@ -54,12 +55,13 @@ export const engineActions = (A) => ({
           const j = label == null ? -1 : q.choices[0].indexOf(label), checks = isMerge(q, j) && q.checks ? ` Checks: ${q.checks}.` : "";
           const text = label == null ? null : confirmOf(q, j, of) + checks;
           const token = (A.digest ?? ((s) => s))(JSON.stringify([text, label ?? null, q.questions, q.choices, q.release ?? null, ...(q.kind === "cleanup" ? [q.worktree, q.workspace] : [])])); // the pick too: a yes for one choice is never a yes for another
-          const ask = !!(q.release && (label === "Release now" || label === "Roll back") && A.checkCode); // a Release and a roll back both move the deploy branch: each asks for the release code when this surface can check one
+          const moves = !!(q.release && (label === "Release now" || label === "Roll back")), ask = moves && !!A.checkCode; // a Release and a roll back both move the deploy branch: each asks for the release code when this surface can check one
           const stop = confirmed !== null && confirmed !== token && text === null ? { refused: "That request changed. Nothing ran. Read it again, then answer." }
             : text !== null && confirmed !== token ? { confirm: { text, token, label, again: confirmed !== null, ...(ask ? { code: true } : {}) } } : null;
-          return { token, ask, stop };
+          return { token, ask, moves, stop };
         };
         const first = look(q, m);
+        if (first.moves !== !!release) return { refused: first.moves ? RELEASE_ELSEWHERE : RELEASE_ONLY };
         if (first.stop) return first.stop;
         if (first.ask) {
           const c = await A.checkCode(code);
