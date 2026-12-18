@@ -522,6 +522,9 @@ class Relay:
 
     def updated(self, update):
         with self.lock:
+            content = update.get("content")
+            if isinstance(content, dict) and isinstance(content.get("data"), str):  # a replayed or answered picture: its base64 must not sit in the events, nor reach the watch's redaction
+                update = {**update, "content": {k: v for k, v in content.items() if k != "data"}}
             self.emit("update", update=update)
             done = update.get("toolCallId")
             if done and update.get("status") in ("completed", "failed"):

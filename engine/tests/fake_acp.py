@@ -115,6 +115,8 @@ def main():
                 send({"id": message["id"], "error": {"code": -32602, "message": "no such session"}})
                 continue
             chunk("earlier")
+            if "--takes-images" in sys.argv:
+                update({"sessionUpdate": "user_message_chunk", "content": {"type": "image", "data": "REPLAYEDBYTES", "mimeType": "image/png"}})
             send({"id": message["id"], "result": {}})
         elif method == "session/set_mode":
             send({"id": message["id"], "result": {}})

@@ -373,6 +373,15 @@ def test_load_replays_the_old_session(start):
     assert relay.registry(run.id)["session"] == "s9"
 
 
+def test_a_picture_the_agent_replays_keeps_no_bytes_in_an_event(start):
+    run = idle(start, load="s9", argv=IMAGES)
+    seen = events(run, lambda e: e["kind"] == "state" and e["state"] == "idle")
+    [image] = [e for e in seen if e["kind"] == "update" and e["update"]["sessionUpdate"] == "user_message_chunk"]
+    assert image["update"]["content"] == {"type": "image", "mimeType": "image/png"}
+    assert "REPLAYEDBYTES" not in json.dumps(seen)
+    assert texts(seen) == "earlier"
+
+
 def model_asked(run):
     run.ask(op="send", text="MODEL")
     return texts(events(run, turn_done)).removesuffix("MODEL")
