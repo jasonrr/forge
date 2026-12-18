@@ -268,6 +268,7 @@ test("otherOrigin moves the port and needs one", () => {
   assert.equal(otherOrigin("https://m.example.ts.net:8802", 2), "https://m.example.ts.net:8804");
   assert.equal(otherOrigin("https://m.example.ts.net:8804", -2), "https://m.example.ts.net:8802");
   assert.throws(() => otherOrigin("https://m.example.ts.net", 2), /--origin needs a port/);
+  assert.throws(() => otherOrigin("https://m.example.ts.net:65534", 2), /65533 or lower/); // never the same origin back
 });
 
 test("serve: the release origin on its own ports tells the app which origin a request came on", portless, async () => {
@@ -298,6 +299,15 @@ test("serve: the release origin on its own ports tells the app which origin a re
     assert.equal(x.status, 200);
     assert.deepEqual(JSON.parse(x.body), { release: true, other: "https://m.example.ts.net:8802" });
   } finally { await s.close(); }
+});
+
+test("serve: a given port puts the release ports at plus 2 and plus 3", portless, async () => {
+  for (let i = 0; ; i++) { // another program can hold one of the four ports: try again elsewhere
+    const p = 20000 + Math.floor(Math.random() * 20000);
+    let s; try { s = await serve({ port: p, allow: ["me@example.com"], origin: `https://m.example.ts.net:${p + 1}`, app: seen }); } catch (e) { if (i < 9 && e.code === "EADDRINUSE") continue; throw e; }
+    try { assert.deepEqual(s.servers.map((x) => x.address().port), [p, p + 1, p + 2, p + 3]); } finally { await s.close(); }
+    return;
+  }
 });
 
 test("serve: a target that is not a URL answers 400 and the server stays up", portless, async () => {

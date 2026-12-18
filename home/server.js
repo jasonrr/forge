@@ -37,7 +37,7 @@ export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img
 // The release page (Release now, Roll back) runs no script, loads only Home's own CSS, posts only to itself and is framed by nobody.
 export const RELEASE_CSP = "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 // The address of the other origin: the same address with the port moved by `by` (the release origin is the app's ports plus 2).
-export const otherOrigin = (origin, by) => { const u = new URL(origin); if (!u.port) throw new Error("--origin needs a port"); u.port = String(Number(u.port) + by); return u.origin; };
+export const otherOrigin = (origin, by) => { const u = new URL(origin); const port = Number(u.port) + by; if (!u.port) throw new Error("--origin needs a port"); if (port < 1 || port > 65535) throw new Error("--origin needs a port of 65533 or lower"); u.port = String(port); return u.origin; }; // a port out of range is ignored by URL, which would give the app's own origin back
 
 // tapKey: what a tap on a row is remembered by. A track's is its worktree, never the row's key, which changes when an engine run for its branch appears.
 const tapKey = (row) => (row.item.path ? `track:${row.item.path}` : row.key);
@@ -710,28 +710,29 @@ export async function serve({ port, allow = [], origin, app, multiplexer, links 
   }
   const local = { tailnet: false, allow: [], names: [], origins: [], release: false };
   const servers = [http.createServer(handler(app, local))];
-  const p = await listen(servers[0], port);
+  const up = (s, at) => listen(s, at).catch((e) => { servers.forEach((x) => x.close()); throw e; }); // one port in use: none stays open
+  const p = await up(servers[0], port);
   local.names.push(`127.0.0.1:${p}`, `localhost:${p}`);
   local.origins.push(`http://127.0.0.1:${p}`, `http://localhost:${p}`);
   const list = allow.map((x) => x.trim().toLowerCase());
   if (allow.length) {
     const s = http.createServer(handler(app, { tailnet: true, allow: list, names: [], origins: [origin], other: otherOrigin(origin, 2) }));
     servers.push(s);
-    await listen(s, port === 0 ? 0 : port + 1);
+    await up(s, port === 0 ? 0 : port + 1);
   }
   // Task 3 deletes this: until then a release server answers every route like an app server, only with RELEASE_CSP.
   const rel = { tailnet: false, allow: [], names: [], origins: [], release: true, otherPort: p };
   const release = [http.createServer(handler(app, rel))];
-  const rp = await listen(release[0], port === 0 ? 0 : port + 2);
+  servers.push(release[0]);
+  const rp = await up(release[0], port === 0 ? 0 : port + 2);
   rel.names.push(`127.0.0.1:${rp}`, `localhost:${rp}`);
   rel.origins.push(`http://127.0.0.1:${rp}`, `http://localhost:${rp}`);
   local.otherPort = rp;
   if (allow.length) {
     const s = http.createServer(handler(app, { tailnet: true, allow: list, names: [], origins: [otherOrigin(origin, 2)], release: true, other: origin }));
-    release.push(s);
-    await listen(s, port === 0 ? 0 : port + 3);
+    release.push(s); servers.push(s);
+    await up(s, port === 0 ? 0 : port + 3);
   }
-  servers.push(...release);
   const close = () => Promise.all(servers.map((s) => new Promise((r) => { s.close(() => r()); s.closeAllConnections?.(); })));
   return { servers, release, close };
 }
