@@ -1802,3 +1802,12 @@ test("incomplete run list warns without disabling starts and clears on recovery"
   const recovered = musterEntry(`@@files 0\n${JSON.stringify({ ...status, complete: true, omitted: [] })}\n`, entry);
   assert.deepEqual(musterErrors(recovered), []);
 });
+
+test("every icon the model or the page names has a file in icons/", () => {
+  const src = readFileSync(new URL("./model.js", import.meta.url), "utf8") + readFileSync(new URL("./page.js", import.meta.url), "utf8");
+  // Each place that names an icon: icon("x"), row("tone", "x") and icon: <any choice of names>.
+  const places = src.match(/\bicon\("[a-z-]+"|\brow\("[a-z]+", "[a-z-]+"|\bicon: [^,}]*/g);
+  const names = new Set(places.flatMap((p) => [...p.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]).slice(p.startsWith("row") ? 1 : 0)));
+  assert.ok(names.has("git-pull-request") && names.size > 8, "the scan found the names");
+  for (const n of names) assert.doesNotThrow(() => readFileSync(new URL("./icons/" + n + ".svg", import.meta.url)), n);
+});
