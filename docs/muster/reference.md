@@ -35,6 +35,8 @@ You run few of these by hand. Your timer runs `tick`, `cleanup` and `flush`; the
 | `muster tick [--dry-run]` | timer, every minute | Starts newly approved issues. `--dry-run` checks the setup and launches nothing. |
 | `muster launch --cwd <dir> [--branch <type>/<name>] --title "<title>" --brief <file> [--base <branch>] [--model <model>] [--agent claude|codex|pi|omp] [--role coder|debugger] [--verify "<command>"] [--plan <file> | --design <file> | --bug <file>] [--issue <n>] [--mode ask|auto|yolo]` | coordinator agent | Starts an [ad-hoc run](#ad-hoc-runs). `--brief`, `--plan`, `--design` and `--bug` are alternatives: give one of the four. `--brief` needs `--role coder --verify "<command>"` or `--role debugger`: a `--brief` with no `--role` is refused. `--branch` may be left out only with `--issue`. `--mode` goes with `--plan`, `--design` or `--bug`. |
 | `muster open --cwd <dir> --label "<label>"` | coordinator agent | Opens an [analysis workspace](#analysis-workspaces). |
+| `muster analysis-start <terminal>` | coordinator agent | Starts Claude in the verified empty shell of an Orca analysis terminal opened by `muster open`, replacing that shell. The original raw terminal handle must still match its recorded workspace and folder. |
+| `muster message <run> --file <message file>` | coordinator agent | Sends the human's message once when explicitly requested. For an Orca run, verifies its recorded worktree and agent-owned terminal and encodes the coordinator envelope. Exit 0 proves a turn started, a refusal sends nothing, and an uncertain outcome requires checking the terminal before another send. |
 | `muster recover <card> [--resend] [--adopt] [--state <name>]` | you | Retries a failed launch of a run that has a run record (`runs/<card>/run.json`). `--state <name>` sets the stored state of a run whose records do not fit the stored one, or that has none, to a name its records fit; the run's block follows the name (a state that is always blocked gets one if it has none, a name that says the run goes on or has ended loses it, any other keeps it). See [recovery](#recovery). |
 | `muster stop <run>` | you, Home's Stop and Retry stop buttons | Requests Stop for an eligible Sandboxed run. See [stopping a run](#stopping-a-run). |
 | `muster archive <run>` | you, Home's Archive button | Ends a run for good: a Sandboxed run moves to gone, its sessions close, and its wait and its open requests end. A pipeline run's orchestrator closes too. A Full access run and a record of the old builder get `"retired"` in run.json, and the intake records of an id that is no run are removed; an id with none of these fails. `muster card archive <id>` is another name, which an installed Home sends. |
@@ -313,7 +315,8 @@ For research that ends in no pull request, the coordinator agent runs
 `muster open --cwd <dir> --label "<short label>"`. It opens a herdr workspace that Muster records
 and prints `workspace`, `pane` and `terminal` as JSON. No run tracks it. Cleanup closes it after every
 pane has been quiet for 30 minutes; closing deletes no file. On Orca, `open` adds the folder to Orca and
-opens a terminal titled `muster-…` in it, then prints the same three fields. Closing closes only that terminal;
+opens a terminal titled `muster-…` in it, then prints the same three fields. Run `muster analysis-start <terminal>`
+with the returned raw handle to start Claude in its verified empty shell. Closing closes only that terminal;
 Orca's CLI cannot remove a folder project, so the folder stays listed in Orca.
 
 ## During a run

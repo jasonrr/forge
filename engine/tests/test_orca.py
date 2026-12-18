@@ -774,3 +774,81 @@ def test_queue_unknown_receipt_is_not_replayed(world, monkeypatch):
         orca.queue(pane, "one\nmessage")
     assert type(error.value) is core.CommandError
     assert world.submitted == ["one\nmessage"]
+
+
+@pytest.mark.parametrize("change", ["none", "replacement", "nested", "wrong_checkout", "wrong_branch", "unknown", "blocked", "legacy_encoded", "legacy_raw", "shut_in"])
+def test_coordinator_message_binds_the_run_and_sends_once(world, monkeypatch, tmp_path, capsys, change):
+    from muster import cli, runs, status, track
+
+    ws, pane = tab(world)
+    orca.start_agent("run-x", "claude", pane, ["claude"], [])
+    original = orca.find(pane)
+    launch = {"pane": pane, "multiplexer": "orca", "kind": "claude",
+              "path": original["worktreePath"], "owner": "t_1",
+              "prompt": {"terminal": orca.terminal_identity(original), "state": "working"}}
+    run = {"card": "t_1", "branch": "muster/7", "role": "coder", "pane": pane,
+           "worktree": launch["path"], "launch": launch}
+    monkeypatch.setattr(runs, "load", lambda card: run)
+    monkeypatch.setattr(status, "worktree_own", lambda card, path: change != "wrong_checkout")
+    monkeypatch.setattr(track, "branch_refusal", lambda record: "wrong branch" if change == "wrong_branch" else None)
+    from muster import stopping
+    monkeypatch.setattr(stopping, "cancelled", lambda card: False)
+    monkeypatch.delenv("MUSTER_PANE", raising=False)
+    if change in ("replacement", "nested"):
+        world.close(original["handle"])
+        handle = world.terminal(ws, original["worktreePath"], "run-x")
+        world.terminals[handle].update(tabId=original["tabId"], leafId=original["leafId"])
+        if change == "replacement":
+            orca.start_agent("run-x", "claude", pane, ["claude"], [])
+        else:
+            world.claude(handle, "done")
+            launch["prompt"]["terminal"] = orca.agent(pane)["terminal"]
+    elif change in ("legacy_encoded", "legacy_raw"):
+        launch["prompt"].pop("terminal")
+        if change == "legacy_raw":
+            run["pane"] = launch["pane"] = original["handle"]
+    elif change == "shut_in":
+        monkeypatch.setenv("MUSTER_PANE", "one")
+    elif change == "unknown":
+        world.send_mode = "accepted"
+    elif change == "blocked":
+        world.send_mode = "blocked"
+    message = tmp_path / "message.txt"
+    message.write_text('first line\nsecond line $(echo no)')
+    import argparse
+    parser = argparse.ArgumentParser()
+    cli.setup(parser)
+    code = track.message(parser.parse_args(["message", "t_1", "--file", str(message)]))
+    envelope = "Message from the human, sent at their request. Decode the JSON string and do it: " + json.dumps(message.read_text())
+    if change in ("none", "unknown", "legacy_raw"):
+        assert world.submitted == [envelope]
+    else:
+        assert world.submitted == []
+    assert code == (0 if change in ("none", "legacy_raw") else 1)
+    assert ("could not be confirmed" in capsys.readouterr().out) == (change == "unknown")
+
+
+@pytest.mark.parametrize("replace", [False, True])
+def test_analysis_start_uses_recorded_raw_handle(world, monkeypatch, tmp_path, capsys, replace):
+    from argparse import Namespace
+
+    from muster import cleanup, track
+
+    ws, pane = tab(world)
+    original = orca.find(pane)
+    handle = original["handle"]
+    monkeypatch.setattr(cleanup, "owned_dir", lambda: tmp_path)
+    monkeypatch.delenv("MUSTER_PANE", raising=False)
+    (tmp_path / f"{handle}.json").write_text(json.dumps({
+        "kind": "analysis", "multiplexer": "orca", "workspace": ws, "terminal": handle,
+        "pane": pane, "cwd": original["worktreePath"],
+    }))
+    if replace:
+        world.close(handle)
+        new = world.terminal(ws, original["worktreePath"], "run-x")
+        world.terminals[new].update(tabId=original["tabId"], leafId=original["leafId"])
+    assert track.analysis_start(Namespace(terminal=handle)) == int(replace)
+    assert world.typed == ([] if replace else ["exec env claude"])
+    if not replace:
+        assert orca.owned_agent(orca.live(handle), "claude")
+    capsys.readouterr()

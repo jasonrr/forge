@@ -618,6 +618,86 @@ def reply(args):
         return say("Delivery could not be confirmed: look at the agent's terminal")
 
 
+def message(args):
+    """Deliver the coordinator's one-shot envelope to the Orca run's recorded agent."""
+    from . import multiplexers, status, stopping
+    from .multiplexers import orca
+
+    def refuse(reason):
+        print(f"Not sent: {reason}")
+        return 1
+
+    if os.environ.get("MUSTER_PANE"):
+        return refuse("a shut-in agent cannot send a coordinator message")
+    try:
+        if not args.card.startswith("t_") or Path(args.card).name != args.card:
+            return refuse("invalid run id")
+        text = Path(args.file).read_text().strip()
+        if not text:
+            return refuse("the message is empty")
+        run = runs.load(args.card)
+        launch = run.get("launch") or {}
+        pane = launch.get("pane")
+        path = launch.get("path")
+        if (run.get("card") != args.card or is_ours(run) or run.get("retired") or
+                launch.get("multiplexer") != "orca" or launch.get("owner") != args.card or not pane or
+                run.get("pane") != pane or run.get("worktree") != path or
+                (launch.get("prompt") or {}).get("state") not in multiplexers.DELIVERED):
+            return refuse("this is not the recorded Orca run's running agent")
+        if not status.worktree_own(args.card, path):
+            return refuse("the worktree is no longer owned by this run")
+        if why := branch_refusal(run):
+            return refuse(why)
+        if stopping.cancelled(args.card):
+            return refuse("the run is stopping")
+        now = orca.agent(pane)
+        if not now or now.get("agent") != core.kind_of(launch) or now.get("cwd") != path:
+            return refuse("the recorded agent is gone or in another checkout")
+        original = (launch.get("prompt") or {}).get("terminal")
+        if (original or pane.startswith("orca:")) and not orca.same_incarnation(original, now.get("terminal")):
+            return refuse("the original Orca terminal changed or has no saved incarnation. Use the agent's terminal.")
+        if runs.load(args.card).get("launch") != launch:
+            return refuse("the run's agent changed")
+    except runs.ERRORS as error:
+        return refuse(error)
+    envelope = "Message from the human, sent at their request. Decode the JSON string and do it: " + json.dumps(text)
+    try:
+        orca.prompt(pane, envelope, expected_agent=now)
+    except multiplexers.Refused as error:
+        return refuse(error)
+    except multiplexers.Blocked:
+        return refuse("a dialog is open in the agent's terminal")
+    except core.CommandError:
+        print("Delivery could not be confirmed: look at the agent's terminal")
+        return 1
+    print("Sent to the agent.")
+    return 0
+
+
+def analysis_start(args):
+    """Start Claude only in the exact raw handle of a recorded Orca analysis workspace."""
+    from . import cleanup
+    from .multiplexers import orca
+
+    handle = args.terminal
+    try:
+        if os.environ.get("MUSTER_PANE") or not handle or Path(handle).name != handle or handle.startswith("orca:"):
+            raise core.CommandError("invalid analysis terminal")
+        record = json.loads((cleanup.owned_dir() / f"{handle}.json").read_text())
+        row = orca.live(handle)
+        if (record.get("kind") != "analysis" or record.get("multiplexer") != "orca" or
+                record.get("terminal") != handle or record.get("workspace") != row["worktreeId"] or
+                record.get("cwd") != row["worktreePath"]):
+            raise core.CommandError("the terminal does not match its analysis record")
+        orca.start_agent(record["pane"], "claude", handle, ["claude"], [],
+                         expected_terminal=orca.terminal_identity(row))
+    except runs.ERRORS as error:
+        print(f"Analysis start could not be confirmed: {error}")
+        return 1
+    print("Claude started in the analysis terminal.")
+    return 0
+
+
 def interrupt_to(run, now, presence=None, session=None, proven=True):
     """The session whose turn a Stop may end, or None. Only a working session with no dialog open: Esc in a dialog
     denies it and ends the whole turn (docs/learnings.md, "A denied Claude approval"). Working is the session's own
