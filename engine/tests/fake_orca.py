@@ -182,11 +182,12 @@ class OrcaWorld(World):
             for h, t in self.terminals.items():
                 row = rows.setdefault(t["worktreeId"], {"worktreeId": t["worktreeId"], "path": t["worktreePath"],
                                                         "agents": []})
-                if h in self.orca_agents:
+                if h in self.orca_agents and h not in getattr(self, "hidden", set()):
                     a = self.orca_agents[h]
                     row["agents"].append({"paneKey": self.pane_key(h), "agentType": a["agentType"],
                                           "state": a["state"], "stateStartedAt": a["stateStartedAt"]})
-            return ok({"worktrees": list(rows.values()), "truncated": False})
+            return ok({"worktrees": [] if getattr(self, "ps_missing", False) else list(rows.values()),
+                       "truncated": getattr(self, "ps_truncated", False)})
         if verb == ["terminal", "list"]:
             wanted = opt("--worktree").removeprefix("id:") if "--worktree" in args else None
             rows = []

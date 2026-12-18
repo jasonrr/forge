@@ -312,3 +312,30 @@ def test_targeted_reregistration_refuses_unproven_checkout(w, change):
             action()
     assert not w.submitted
     assert not calls(w, "orca", "terminal", "close")
+
+
+def test_reconcile_hidden_agent_waits_then_real_exit_ends_session(w, monkeypatch):
+    from muster import adhoc, decisions, runs, states, stopping
+
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    handle = orca.find(rec["pane"])["handle"]
+    w.claude(handle, "working")
+    run = {"card": rec["owner"], "launched": True, "launch": rec, "clone": rec["clone"],
+           "branch": rec["branch"], "workspace": rec["workspace"], "pane": rec["pane"]}
+    monkeypatch.setattr(stopping, "pending", lambda _: False)
+    monkeypatch.setattr(runs, "owned", lambda _: False)
+    monkeypatch.setattr(decisions, "wait", lambda _: False)
+    monkeypatch.setattr(states, "standing", lambda _: "active")
+    events = []
+    monkeypatch.setattr(runs, "enqueue", lambda *args: events.append(args))
+    w.hidden = {handle}
+    for _ in range(3):
+        adhoc.reconcile(run)
+    w.hidden.clear()
+    adhoc.reconcile(run)
+    assert not events
+    w.close(handle)
+    adhoc.reconcile(run)
+    assert events == [(rec["owner"], "session-end", "the pane's agent is gone")]

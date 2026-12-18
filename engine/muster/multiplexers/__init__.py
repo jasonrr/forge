@@ -15,11 +15,12 @@ shapes and fills only the fields it really has. A record made before this seam n
 - `panes(workspace) -> [{"pane_id", "workspace_id", "terminal_id", "agent"}]`: agent is the kind, or None.
 - `pane(pane) -> {"pane_id", "workspace_id"} | None`: None only when the pane is gone.
 - `open_tab(workspace, path, label, env, title) -> pane`: a shell tab in the checkout; title names the agent.
-- `session(rec) -> (present, identity)`: native incarnation evidence for Stop. False presence requires native absence.
+- `session(rec) -> (present, identity)`: native incarnation evidence for Stop. False presence requires native absence; None means uncertainty.
 - `close_tab(pane)`: end and remove one pane muster opened (open_tab); one already gone counts as closed.
 - `agent(target) -> {"agent", "name", "cwd", "foreground_cwd", "agent_status", "state_change_seq",
   "completion_seq", "pane_id", "workspace_id"} | None`: target is a pane or an agent name. None only when there is
-  none; raises core.CommandError when the multiplexer cannot tell (try again later). agent_status is idle, working,
+  none; raises Unknown on expected transient uncertainty, or core.CommandError on other failures. Orca title
+  recovery requires an explicit workspace; saved pane/handle lookup is exact. agent_status is idle, working,
   blocked or done; anything else is neither ready nor delivered. A multiplexer that can say why its agent waits adds
   "reason" (herdr-core: hc's status kind and msg, "auth: Login reached its time limit · Please run /login").
 - `start_agent(name, kind, pane, argv, env, clean=False)`: start the agent's whole command line (the adapter's
@@ -74,6 +75,10 @@ HELPER = re.compile(r"mcp|.+-mcp|mcp-.+|.*langserver.*|.+-language-server|.+-lsp
 
 class NotReady(Exception):
     """A check failed; the message says which."""
+
+
+class Unknown(core.CommandError):
+    """Native observation cannot establish absence or readiness yet."""
 
 
 class Blocked(core.CommandError):

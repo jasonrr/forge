@@ -500,3 +500,68 @@ def test_partial_terminal_listing_cannot_prove_pane_absence(world):
     world.terminal_truncated = True
     with pytest.raises(core.CommandError, match="terminal list is incomplete"):
         orca.find(orca.key(ws, "run-x", "tab-gone:leaf-gone"))
+
+
+@pytest.mark.parametrize("raw", [False, True])
+@pytest.mark.parametrize("visibility", ["hidden", "ps_missing", "ps_truncated", "disconnected", "orphaned"])
+def test_live_agent_observation_is_unknown_until_recovered(world, raw, visibility):
+    _, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    handle = orca.find(p)["handle"]
+    target = handle if raw else p
+    if visibility == "hidden":
+        world.hidden = {handle}
+    elif visibility == "disconnected":
+        world.terminals[handle]["connected"] = False
+    elif visibility == "orphaned":
+        world.terminals[handle]["orphaned"] = True
+    else:
+        setattr(world, visibility, True)
+    for _ in range(2):
+        with pytest.raises(core.CommandError):
+            orca.agent(target)
+        assert orca.session({"pane": target}) == (None, None)
+    world.hidden = set()
+    world.ps_missing = world.ps_truncated = False
+    world.terminals[handle].update(connected=True, orphaned=False)
+    assert orca.agent(target)["agent"] == "claude"
+    world.close(handle)
+    assert orca.agent(target) is None
+    assert orca.session({"pane": target}) == (False, None)
+
+
+def test_stale_raw_handle_after_restart_is_unknown(world):
+    _, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    handle = orca.find(p)["handle"]
+    world.restart()
+    with pytest.raises(core.CommandError):
+        orca.agent(handle)
+    assert orca.session({"pane": p}) == (None, None)
+
+
+def test_known_empty_shell_after_agent_exit(world):
+    _, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    handle = orca.find(p)["handle"]
+    world.orca_agents.pop(handle)
+    pid = world.terminals[handle]["agent_pid"]
+    world.procs.pop(pid)
+    world.cwds.pop(pid)
+    assert orca.agent(p) is None
+
+
+def test_hidden_agent_is_not_a_free_pane_for_adoption(world):
+    ws, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    world.hidden = {orca.find(p)["handle"]}
+    assert orca.panes(ws)[0]["agent"] == "unknown"
+
+
+def test_booting_agent_waits_through_incomplete_observation(world, monkeypatch):
+    _, p = tab(world)
+    world.ps_truncated = True
+    monkeypatch.setattr(orca, "sleep", lambda _: setattr(world, "ps_truncated", False))
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    assert orca.agent(p)["agent_status"] == "done"
+    assert len(world.typed) == 1

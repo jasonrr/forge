@@ -24,6 +24,7 @@ from . import (
     READY,
     Blocked,
     NotReady,
+    Unknown,
     clean_env,
     git_worktrees,
     helper,
@@ -113,16 +114,19 @@ def terminals(workspace=None):
     """Orca's terminal rows, orphaned ones included."""
     listed = result("terminal", "list", "--limit", "10000", *(["--worktree", f"id:{workspace}"] if workspace else []))
     if listed.get("truncated"):
-        raise core.CommandError("orca: terminal list is incomplete")
+        raise Unknown("orca: terminal list is incomplete")
     return [t for t in listed["terminals"] if workspace is None or t.get("worktreeId") == workspace]
 
 
 def agents(workspace):
     """tab:leaf -> Orca's agent row, for the workspace's agents that a window shows."""
-    for w in result("worktree", "ps", "--limit", "10000")["worktrees"]:
+    listed = result("worktree", "ps", "--limit", "10000")
+    if listed.get("truncated"):
+        raise Unknown("orca: agent list is incomplete")
+    for w in listed["worktrees"]:
         if w.get("worktreeId") == workspace:
             return {a["paneKey"]: a for a in w.get("agents") or [] if a.get("paneKey")}
-    return {}
+    raise Unknown(f"orca: workspace {workspace} missing from agent list")
 
 
 def own(row):
@@ -204,7 +208,10 @@ def recorded_owner(pane, path):
 def find(pane):
     """Orca's terminal row for a pane key (orphaned or not) or a terminal handle (a Full access session's address), or None."""
     if not pane.startswith("orca:"):
-        rows = [t for t in terminals() if t.get("handle") == pane]
+        listed = terminals()
+        rows = [t for t in listed if t.get("handle") == pane]
+        if not rows and any(t.get("orphaned") for t in listed):
+            raise Unknown("orca: a detached terminal may have replaced the old handle")
         return rows[0] if rows else None
     workspace, title, pane_key = parse(pane)
     rows = [t for t in terminals(workspace) if own(t) == pane_key or t.get("recordedPaneKey") == pane_key]
@@ -227,8 +234,10 @@ def live(pane):
     if row is None:
         raise core.CommandError(f"orca: no terminal for {pane}")
     if row.get("orphaned"):
-        raise core.CommandError(f"orca: the terminal for {pane} is detached from Orca's window (Orca restarted?); "
+        raise Unknown(f"orca: the terminal for {pane} is detached from Orca's window (Orca restarted?); "
                                 f"open its workspace in Orca")
+    if row.get("connected") is False:
+        raise Unknown(f"orca: the terminal for {pane} is disconnected")
     return row
 
 
@@ -238,11 +247,19 @@ def pane(pane_id):
 
 
 def panes(workspace):
-    showing = agents(workspace)
+    rows = terminals(workspace)
+    if not rows:
+        return []
+    try:
+        showing = agents(workspace)
+        accounted = empty_agent_inventory(workspace, showing) if any(own(t) not in showing for t in rows) else True
+    except Unknown:
+        showing, accounted = {}, False
     return [{"pane_id": key(workspace, shown(t) or t["handle"], own(t)), "workspace_id": workspace,
              "terminal_id": t["ptyId"],
-             "agent": (showing.get(own(t)) or {}).get("agentType") or ("unknown" if t.get("orphaned") else None)}
-            for t in terminals(workspace)]
+             "agent": (showing.get(own(t)) or {}).get("agentType") or
+             ("unknown" if not accounted or t.get("orphaned") or t.get("connected") is False else None)}
+            for t in rows]
 
 
 def open_tab(workspace, path, label, env, title):
@@ -300,10 +317,13 @@ def agent(target, *, workspace=None):
         row = rows[0] if rows else None
     if row is None:
         return None
-    if row.get("orphaned"):
-        live(target)  # raises: unknown
-    found = agents(row["worktreeId"]).get(own(row))
+    if row.get("orphaned") or row.get("connected") is False:
+        raise Unknown(f"orca: the terminal for {target} is detached or disconnected")
+    showing = agents(row["worktreeId"])
+    found = showing.get(own(row))
     if not found:
+        if not empty_agent_inventory(row["worktreeId"], showing):
+            raise Unknown(f"orca: agent visibility in {target} is uncertain")
         return None
     state = found.get("state")
     workspace = row["worktreeId"]
@@ -317,7 +337,10 @@ def agent(target, *, workspace=None):
 def session(rec, *, recheck=False):
     # A resumed conversation keeps its Orca session ID, and a booting process may not have reported yet.
     # shortcut: require the recorded runtime location to be absent until Orca exposes process incarnation.
-    present = find(rec["pane"]) is not None
+    try:
+        present = find(rec["pane"]) is not None
+    except Unknown:
+        return None, None
     return (None if present else False), None
 
 
@@ -336,7 +359,10 @@ def start_agent(name, kind, pane_id, argv, env, clean=False):
     result("terminal", "send", "--terminal", row["handle"], "--text", line, "--enter")
     deadline = clock() + START_WAIT
     while clock() < deadline:
-        now = agent(pane_id)
+        try:
+            now = agent(pane_id)
+        except Unknown:
+            now = None
         if now and now["agent_status"] in (*READY, "blocked"):
             return
         sleep(1)
@@ -407,6 +433,27 @@ def cwd_pids(path):
     return found
 
 
+def empty_agent_inventory(workspace, showing):
+    """An unlisted agent is absent only when the checkout's shell census accounts for every agent."""
+    rows = terminals(workspace)
+    path = workspace.split("::", 1)[1]
+    table, inside = processes(), cwd_pids(path)
+    roots = [p for p in inside if p in table and table[p][0] not in inside]
+    if len(roots) != len(rows) or any(t.get("orphaned") or t.get("connected") is False for t in rows):
+        return False
+    agents_running = 0
+    for shell in roots:
+        if program(table[shell][1]) not in QUIET or program(table.get(table[shell][0], (0, ""))[1]) != "login":
+            return False
+        for _, depth, command in under(shell, table):
+            if depth == 1 and any(runs(command.split(), kind) for kind in config.KINDS):
+                agents_running += 1
+            elif not (depth == 1 and program(command) in QUIET) and not helper(command):
+                return False
+    # shortcut: Orca does not expose shell PIDs per pane; compare counts until native per-pane process evidence exists.
+    return agents_running == len(showing) and set(showing) <= {own(t) for t in rows}
+
+
 # ponytail: an analysis folder's own terminals (not only muster's) count too, so a folder the human works in stays
 # open; scope to muster's terminal if that bites.
 def quiet(workspace):
@@ -419,9 +466,13 @@ def quiet(workspace):
     rows = terminals(workspace)
     if not rows:
         raise NotReady(f"workspace {workspace} lists no terminals")
-    showing, seen = agents(workspace), []
+    try:
+        showing = agents(workspace)
+    except Unknown as error:
+        raise NotReady(str(error)) from None
+    seen = []
     for t in sorted(rows, key=lambda t: t["ptyId"]):
-        if t.get("orphaned"):
+        if t.get("orphaned") or t.get("connected") is False:
             raise NotReady(f"terminal {t['ptyId']} is detached from Orca's window; its agent cannot be seen")
         a = showing.get(own(t))
         status = STATE.get(a.get("state"), a.get("state")) if a else None

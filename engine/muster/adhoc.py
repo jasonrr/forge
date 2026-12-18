@@ -335,9 +335,12 @@ def reconcile(run):
     if states.standing(card) != "active":
         return
     multiplexer = multiplexers.of(run.get("launch"))
-    agent = multiplexer.agent(run["pane"])  # a multiplexer failure raises: unknown, try at the next flush
+    try:
+        agent = multiplexer.agent(run["pane"])
+        pane = (agent or multiplexer.pane(run["pane"])) if multiplexer.NAME == "orca" else None
+    except multiplexers.Unknown:
+        return  # expected transient uncertainty, try at the next flush
     if multiplexer.NAME == "orca":
-        pane = agent or multiplexer.pane(run["pane"])
         if pane and pane["workspace_id"] != run["workspace"]:
             owner = (run.get("launch") or {}).get("owner")
             if not owner or not multiplexer.re_registered(run["workspace"], pane["workspace_id"], clone=run["clone"],

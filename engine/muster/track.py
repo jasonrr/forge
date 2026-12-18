@@ -1182,13 +1182,19 @@ def gone(card, path, now):
         if not stopped and now - (saved.get("at") or 0) < QUIET:
             return
         try:
-            there = (session_owns_track(card, saved)
-                     and multiplexers.get(address["multiplexer"]).agent(address["pane"]) is not None)
+            owns_track = session_owns_track(card, saved)
+            there = owns_track and multiplexers.get(address["multiplexer"]).agent(address["pane"]) is not None
+        except multiplexers.Unknown:
+            return
         except Exception as error:  # noqa: BLE001 - an adapter that cannot tell (orca) is "no change"
             runs.log(f"{card} session check: {error}")
             return
         if stopped and own:
-            there = there and alive(pid, saved.get("started"))
+            still_alive = alive(pid, saved.get("started"))
+            if (address["multiplexer"] == "orca" and not there and still_alive
+                    and not address["pane"].startswith("orca:") and owns_track):
+                return  # the native raw handle may have changed while the original process survived
+            there = there and still_alive
         if bool(saved.get("gone")) == (not there):
             return
         saved["gone"] = not there
