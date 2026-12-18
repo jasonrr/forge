@@ -5,9 +5,10 @@ import { fakeCore, seed } from "./fake.js";
 
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const mk = (f) => createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
-const GET = (q) => rq({ path: "/track", query: new URLSearchParams({ repo: "/r/forge", path: "/w/feat-x", tab: "design", ...q }) });
+const GET = (q) => rq({ path: "/api/track", query: new URLSearchParams({ repo: "/r/forge", path: "/w/feat-x", tab: "design", ...q }) });
 const POST = (body) => rq({ method: "POST", path: "/doc", form: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "design", branch: "feat/x", file: "docs/decisions/d.md", text: "# d\nnew\n", base: "# d\n", ...body }) });
 const P = "/w/feat-x/docs/decisions/d.md";
+const track = async (app, q) => JSON.parse((await app(GET(q))).body); // GET /api/track
 // The seeded track /w/feat-x with the design docs/decisions/d.md.
 const setup = (text = "# d\n", run) => {
   const f = fakeCore({}, run);
@@ -18,32 +19,21 @@ const setup = (text = "# d\n", run) => {
 };
 
 test("the design tab has an Edit link and no form", async () => {
-  const { app } = setup();
-  const b = (await app(GET())).body;
-  assert.ok(b.includes("&amp;edit=1") && b.includes(">Edit</a>"));
-  assert.ok(!b.includes('<textarea name="text"'));
+  const { app } = setup(), { pane } = await track(app);
+  assert.deepEqual([pane.editable, pane.edit], [true, null]);
 });
 
-test("edit=1 draws the form with the text escaped, the place, and no reload tag", async () => {
+test("edit=1 gives the file as read with its place, and the text is not escaped in the data", async () => {
   const { app } = setup('<b>&"\n');
-  const b = (await app(GET({ edit: "1" }))).body;
-  assert.ok(b.includes('action="/doc"'));
-  assert.ok(b.includes('<textarea name="text" rows="30" spellcheck="false">\n&lt;b&gt;&amp;&quot;\n</textarea>'));
-  assert.ok(b.includes('<textarea name="base" hidden>\n&lt;b&gt;&amp;&quot;\n</textarea>'));
-  for (const s of ['name="repo" value="/r/forge"', 'name="track" value="/w/feat-x"', 'name="tab" value="design"']) assert.ok(b.includes(s), s);
-  assert.ok(!b.includes("forge-refresh") && !b.includes('http-equiv="refresh"'));
+  const d = await track(app, { edit: "1" });
+  assert.deepEqual(d.pane.edit, { text: '<b>&"\n', base: '<b>&"\n', file: "docs/decisions/d.md", branch: "feat/x" });
+  assert.deepEqual([d.place.repo, d.place.track, d.place.tab], ["/r/forge", "/w/feat-x", "design"]);
 });
 
-test("the edit form has Cancel and Save in a bar above the text", async () => {
-  const { app } = setup();
-  const b = (await app(GET({ edit: "1" }))).body;
-  const at = ['action="/doc"', '<div class="line dbar">', ">Cancel</a>", '<button class="primary">Save</button>', '<textarea name="base" hidden>', '<textarea name="text"'].map((s) => b.indexOf(s));
-  assert.ok(at.every((i) => i >= 0) && at.every((v, i) => !i || v > at[i - 1]), at.join());
-});
 
 test("edit=1 on a tab that is not a design or a plan draws no form", async () => {
   const { app } = setup();
-  assert.ok(!(await app(GET({ edit: "1", tab: "pr" }))).body.includes('action="/doc"'));
+  assert.equal((await track(app, { edit: "1", tab: "pr" })).pane.edit, undefined);
 });
 
 test("a Save with a matching base writes the file, answers 303 to the tab, and the next page says Saved.", async () => {
@@ -52,8 +42,8 @@ test("a Save with a matching base writes the file, answers 303 to the tab, and t
   assert.equal(r.status, 303);
   assert.equal(r.headers.location, "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=design");
   assert.equal(f.files.get(P), "# d\nnew\n");
-  const b = (await app(GET())).body;
-  assert.ok(b.includes("Saved.") && b.includes("new"));
+  const t = await track(app);
+  assert.ok(JSON.stringify(t.toasts).includes("Saved.") && t.pane.html.includes("new"));
 });
 
 test("a browser's CRLF reaches writeText as LF", async () => {
@@ -105,14 +95,13 @@ test("a refused save answers 200 with the person's text still in the box, and no
 
 test("a file with CRLF line ends gets no Edit link and no form", async () => {
   const { app } = setup("# d\r\n");
-  assert.ok(!(await app(GET())).body.includes("&amp;edit=1"));
-  assert.ok(!(await app(GET({ edit: "1" }))).body.includes('action="/doc"'));
+  assert.equal((await track(app)).pane.editable, false);
+  assert.equal((await track(app, { edit: "1" })).pane.edit, null);
 });
 
 test("a file that starts with an empty line keeps it: one newline follows the textarea tag", async () => {
   const { app } = setup("\n# d\n");
-  const b = (await app(GET({ edit: "1" }))).body;
-  assert.ok(b.includes('name="text" rows="30" spellcheck="false">\n\n# d\n</textarea>'));
+  assert.equal((await track(app, { edit: "1" })).pane.edit.text, "\n# d\n"); // the app's textarea draws it with one newline before it
 });
 
 test("a Save with a forged tab is refused with a page, not a 500", async () => {
@@ -134,7 +123,7 @@ test("a refused Save keeps the text in the box even when the file is gone now", 
 
 test("file identity stays bound to the editor across refusals", async () => {
   const { f, app } = setup();
-  assert.match((await app(GET({ edit: "1" }))).body, /name="file" value="docs\/decisions\/d.md"/);
+  assert.equal((await track(app, { edit: "1" })).pane.edit.file, "docs/decisions/d.md");
   for (const file of ["", "forged.md"]) {
     const r = await app(POST({ file }));
     assert.match(r.body, /Nothing was saved/);
@@ -145,7 +134,7 @@ test("file identity stays bound to the editor across refusals", async () => {
 
 test("a renamed track document refuses repeated saves with the original identity", async () => {
   const { f, app } = setup();
-  await app(GET({ edit: "1" }));
+  await track(app, { edit: "1" });
   f.core.repos[0].data.docs["/w/feat-x"].design = "replacement.md";
   f.files.set("/w/feat-x/replacement.md", "replacement");
   for (let i = 0; i < 2; i++) {
@@ -167,9 +156,8 @@ test("edit identity and text come from the same item across an await", async () 
     assert.equal(item.design, before);
     return original(item, tab);
   };
-  const body = (await app(GET({ edit: "1" }))).body;
-  assert.match(body, /name="file" value="docs\/decisions\/d.md"/);
-  assert.match(body, /# d\n<\/textarea>/);
+  const { edit } = (await track(app, { edit: "1" })).pane;
+  assert.deepEqual([edit.file, edit.text], ["docs/decisions/d.md", "# d\n"]);
 });
 
 test("refusals retain the editor when design or plan metadata disappears", async () => {
@@ -208,8 +196,7 @@ test("JSON saves report a server track location and preserve completed warnings"
 
 test("an editor from an earlier branch refuses and retains its text", async () => {
   const { f, app } = setup();
-  const page = (await app(GET({ edit: "1" }))).body;
-  assert.match(page, /name="branch" value="feat\/x"/);
+  assert.equal((await track(app, { edit: "1" })).pane.edit.branch, "feat/x");
   const tree = f.core.repos[0].data.worktrees.find((w) => w.path === "/w/feat-x");
   tree.branch = "feat/other";
   const response = await app(POST({ branch: "feat/x", text: "my text" }));
@@ -222,10 +209,9 @@ test("an owned track shows its document but no editor, even with edit=1", async 
   const { f, app } = setup();
   f.store.get("forge.muster.").files.runs.push({ card: "owned", backend: "files", state: "waiting", repo: "o/forge", clone: "/r/forge", branch: "feat/x" });
   for (const query of [{}, { edit: "1" }]) {
-    const body = (await app(GET(query))).body;
-    assert.ok(body.includes("<h1>d</h1>"));
-    assert.ok(!body.includes(">Edit</a>"));
-    assert.ok(!body.includes('action="/doc"'));
+    const { pane } = await track(app, query);
+    assert.ok(pane.html.includes("<h1>d</h1>"));
+    assert.deepEqual([pane.editable, pane.edit], [false, null]);
   }
 });
 

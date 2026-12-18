@@ -110,11 +110,8 @@ test("Home and Track bind every question choice and free text to the shown ask",
   const { app, f } = setup({ ask: { id: "ask-id", questions: [{ text: "<Color?>", options: ["Blue & green"] }, { text: "Size?", options: ["Small"] }] } });
   f.core.repos[0].data.worktrees.push({ path: "/w/full-x", branch: "feat/full-x", main: false });
   assert.deepEqual(await askOf(app), { card: "f1", expectAsk: "ask-id", questions: [{ text: "<Color?>", options: ["Blue & green"] }, { text: "Size?", options: ["Small"] }] });
-  const { body } = await app(rq({ path: "/track", query: new URLSearchParams("repo=/r/forge&path=/w/full-x") }));
-  assert.ok(body.includes("&lt;Color?&gt;"));
-  assert.ok(body.includes('name="q0" value="0" required><span>Blue &amp; green</span>'));
-  assert.ok(body.includes('name="q1" value="0" required><span>Small</span>'));
-  assert.equal((body.match(/name="expectAsk" value="ask-id"/g) ?? []).length, 2);
+  const track = JSON.parse((await app(rq({ path: "/api/track", query: new URLSearchParams("repo=/r/forge&path=/w/full-x") }))).body);
+  assert.deepEqual(track.rail.ask.reply, await askOf(app)); // the Track page's form is the one of the row
   for (const token of ["old", ""]) await app(POST("/reply", `card=f1&text=Small&expectAsk=${token}`));
   assert.equal(musters(f).length, 0);
   await app(POST("/reply", "card=f1&text=Size%3F+Small&expectAsk=ask-id"));

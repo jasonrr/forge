@@ -110,11 +110,8 @@ function inPage(width, label) {
 const BUBBLES = '<div class="user pend"><div>One side margin, also here.</div><span class="mono">Sending…</span></div><div class="user failed"><div>And the same in the editor.</div><span class="mono">Not sent: the worktree is on another branch than the page showed, /w/feat-x/a/long/path/that/has/no/space/to/wrap/at</span></div>';
 const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The design was saved to docs/decisions.</p></output></div>';
 // Each page's selectors must be present once it has loaded: a 404, a load that timed out or a chat that never filled is "not drawn", not a pass.
-const PAGES = [["home", "/", [".wcard", ".rq form[action='/answer']", "[data-row]"]], ["backlog", "/backlog?repo=/r/forge", [".dlg.wide", "#bl .row", ".wcard"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".wcard"]], ["track design", "/track?repo=/r/forge&path=/w/feat-x&tab=design", [".doc"]],
-  ["track plan", "/track?repo=/r/forge&path=/w/feat-x&tab=plan", [".tpane .row .ref"]], ["track pr", "/track?repo=/r/forge&path=/w/feat-x&tab=pr", [".tpane .row .ref"]], ["track issues", "/track?repo=/r/forge&path=/w/feat-x&tab=issues", [".tpane .row .ref"]],
-  ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
-  ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1"]],
-  ...[["design", ".doc"], ["plan", ".tpane .row .ref"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["app track " + tab, "/app/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["app track chat", "/app/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1", ".compose form[action='/chat/send']"]], // the app's own, beside the page the server draws
+const PAGES = [["home", "/", [".wcard", ".rq form[action='/answer']", "[data-row]"]], ["backlog", "/backlog?repo=/r/forge", [".dlg.wide", "#bl .row", ".wcard"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".wcard"]], ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
+  ...[["design", ".doc"], ["plan", ".tpane .row .ref"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1", ".compose form[action='/chat/send']"]],
   // The fifth field "release": drawn from the release server's own port.
   ["release", "/release?id=rel1&repo=/r/forge&pick=Release+now", ["form .danger", '[name="code"]'], "working", "release"]];
 
@@ -153,8 +150,8 @@ async function main() {
         await until(must.map(present).join(" && "));
         for (const sel of must) if (!(await run(present(sel)))) lines.push(width + " " + label + ": not drawn: " + sel);
         if (label.endsWith("home")) await run("document.body.insertAdjacentHTML('beforeend'," + JSON.stringify(TOAST) + ")");
-        if (label === "app track chat") await run("document.querySelector('#chat').insertAdjacentHTML('beforeend'," + JSON.stringify(BUBBLES) + ")");
-        if (label === "app track design") {
+        if (label === "track chat") await run("document.querySelector('#chat').insertAdjacentHTML('beforeend'," + JSON.stringify(BUBBLES) + ")");
+        if (label === "track design") {
           await until(present("#chat"));
           const high = await run("document.querySelector('#chat')?.closest('.tpane').getBoundingClientRect().height");
           if (high !== 0) lines.push(width + " " + label + ": the chat of the other tab is " + (high === undefined ? "not there" : high + " px high"));
@@ -169,6 +166,29 @@ async function main() {
         if (shots) writeFileSync(join(shots, label.replaceAll(" ", "-") + "-" + width + "x" + height + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       }
     }
+    // No page load: from Home into a track, over its tabs and back, one document the whole way.
+    seeded.run.state = "working";
+    await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    events.length = 0;
+    await send("Page.navigate", { url: base + "/" });
+    for (let i = 0; i < 200 && !events.some((e) => e.method === "Page.loadEventFired"); i++) await new Promise((r) => setTimeout(r, 50));
+    const click = (sel, text = "") => run("(() => { const e = [...document.querySelectorAll(" + JSON.stringify(sel) + ")].find((x) => x.textContent.includes(" + JSON.stringify(text) + ")); e?.click(); return !!e; })()");
+    const step = async (what, sel, ready) => {
+      if (!(await click(sel[0], sel[1]))) return lines.push("walk: nothing to tap for " + what);
+      await until(ready);
+      if (!(await run(ready))) lines.push("walk: " + what + " did not draw " + ready);
+    };
+    await until("!!document.querySelector('.wcard')");
+    await run("window.__same = 1");
+    await step("the row", ["a.t[href^='/track']"], "!!document.querySelector('main.track')");
+    await step("Plan", ["nav.tabs a", "Plan"], "!!document.querySelector('.tpane .row .ref')");
+    await step("Chat", ["nav.tabs a", "Chat"], "!!document.querySelector('.chat .user')");
+    await run("window.__chat = document.querySelector('#chat')");
+    await step("Plan again", ["nav.tabs a", "Plan"], "!!document.querySelector('.tpane .row .ref')");
+    await step("Chat again", ["nav.tabs a", "Chat"], "!!document.querySelector('.chat .user')");
+    if (!(await run("document.querySelector('#chat') === window.__chat"))) lines.push("walk: the chat was drawn again after a tab");
+    await step("← Home", ["header a.btn", "Home"], "!!document.querySelector('.wcard')");
+    if ((await run("window.__same")) !== 1) lines.push("walk: the page loaded again");
   } finally {
     try { ws?.close(); } catch {}
     proc?.kill();

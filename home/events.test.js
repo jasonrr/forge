@@ -57,19 +57,28 @@ test("a Home stream says changed once it has its first digest: what changed sinc
   c.close();
 });
 
-test("a track stream says changed at its first digest only when the app asks: the old page would show New data over a document being edited", async () => {
-  const s = setup(), app = await open(s.app, Q("at=track&first=1")), page = await open(s.app);
-  assert.deepEqual([app.out, page.out], [[": ok\n\n", "event: changed\ndata: {}\n\n"], [": ok\n\n"]]);
+test("a track stream says changed at its first digest, as Home's does", async () => {
+  const s = setup(), app = await open(s.app);
+  assert.deepEqual(app.out, [": ok\n\n", "event: changed\ndata: {}\n\n"]);
   await s.follows[0].onChange();
   assert.equal(changes(app), 1);
-  app.close(); page.close();
+  app.close();
+});
+
+test("two reads of a track with nothing changed give one digest: the clock, toasts and the refreshing flag do not move it", async () => {
+  const s = setup(), c = await open(s.app), real = Date.now;
+  s.f.core.refreshing = true;
+  Date.now = () => real() + 3 * 3600000;
+  try { await s.follows[0].onChange(); await s.timers[0].fn(); } finally { Date.now = real; }
+  assert.equal(changes(c), 1);
+  c.close();
 });
 
 test("writes nothing when the page did not change", async () => {
   const s = setup(), c = await open(s.app);
   await s.follows[0].onChange();
   await s.timers[0].fn(); await s.timers[1].fn();
-  assert.deepEqual(c.out, [": ok\n\n"]);
+  assert.deepEqual(c.out, [": ok\n\n", "event: changed\ndata: {}\n\n"]); // the one of the first digest
   c.close();
 });
 
@@ -77,10 +86,10 @@ test("a change of what the page shows gives exactly one changed", async () => {
   const s = setup(), c = await open(s.app);
   s.files.design = "# Two";
   await s.follows[0].onChange();
-  assert.equal(changes(c), 1);
+  assert.equal(changes(c), 2); // the first digest's and this one
   assert.equal(c.out.at(-1), "event: changed\ndata: {}\n\n");
   await s.follows[0].onChange();
-  assert.equal(changes(c), 1);
+  assert.equal(changes(c), 2);
   c.close();
 });
 
@@ -142,7 +151,7 @@ test("a draw that throws writes nothing and does not end the stream", async () =
   s.f.A.readText = async () => { throw new Error("boom"); };
   s.f.core.trackDetail = async () => { throw new Error("boom"); };
   await s.follows[0].onChange();
-  assert.deepEqual(c.out, [": ok\n\n"]);
+  assert.deepEqual(c.out, [": ok\n\n", "event: changed\ndata: {}\n\n"]);
   assert.equal(s.follows[0].stopped, false);
   c.close();
 });
@@ -152,7 +161,7 @@ test("a track stream whose row left gets one changed", async () => {
   s.f.core.repos[0].data.worktrees = s.f.core.repos[0].data.worktrees.filter((w) => w.main);
   await s.follows[0].onChange();
   await s.follows[0].onChange();
-  assert.equal(changes(c), 1);
+  assert.equal(changes(c), 2); // the first digest's and the row's leaving
   c.close();
 });
 
@@ -180,11 +189,10 @@ test("code changes reach open Home and Track streams and render restart guidance
   await s.timers[0].fn();
   assert.equal(changes(h), beforeH + 1); assert.equal(changes(t), beforeT + 1);
   assert.equal(JSON.parse((await s.app(rq({ path: "/api/home", query: new URLSearchParams("repo=/r/forge") }))).body).codeChanged, true);
-  for (const body of [CODE_CHANGED, (await s.app(rq({ path: "/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x") }))).body]) {
-    assert.match(body, /launchctl kickstart -k gui\/\$\(id -u\)\/com.forge.home/);
-    assert.match(body, /forge restart home/);
-    assert.match(body, /stop and rerun its original command/);
-  }
+  assert.equal(JSON.parse((await s.app(rq({ path: "/api/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x") }))).body).codeChanged, true);
+  assert.match(CODE_CHANGED, /launchctl kickstart -k gui\/\$\(id -u\)\/com.forge.home/);
+  assert.match(CODE_CHANGED, /forge restart home/);
+  assert.match(CODE_CHANGED, /stop and rerun its original command/);
   h.close(); t.close();
 });
 

@@ -74,7 +74,7 @@ test("routeOf and hrefOf: the app's addresses, there and back", () => {
 });
 
 test("routeOf leaves any other address to the browser", () => {
-  for (const u of ["/track?repo=/r&path=/w", "/release", "/api/home", "/app", "/toString", "https://evil.example/", "//evil.example/", "/\\evil.example/", "http://"]) assert.equal(routeOf(u), null, u);
+  for (const u of ["/release", "/api/home", "/app", "/toString", "https://evil.example/", "//evil.example/", "/\\evil.example/", "http://"]) assert.equal(routeOf(u), null, u);
 });
 
 test("homeKey: moves, acts, and keys that are not Home's", () => {
@@ -106,7 +106,7 @@ test("afterPost: what the app does with a POST's answer", () => {
   const at = { page: "home", params: { repo: "/q" } }, toast = { tone: "done", title: "Done." }, home = { page: "home", params: { repo: "/r" } };
   assert.deepEqual(afterPost({ ok: true, toast, location: "/?repo=/r" }, at), { toast, go: home, reload: true });
   assert.deepEqual(afterPost({ ok: true, toast: null, location: "/" }, at), { go: at, reload: true });
-  assert.deepEqual(afterPost({ ok: true, toast: null, location: "/track?repo=%2Fr&path=%2Fw" }, at), { leave: "/track?repo=%2Fr&path=%2Fw", reload: false });
+  assert.deepEqual(afterPost({ ok: true, toast: null, location: "/track?repo=%2Fr&path=%2Fw" }, at), { go: { page: "track", params: { repo: "/r", path: "/w" } }, reload: true });
   const confirm = { text: "Sure?", action: "/answer", fields: {}, label: "Merge" };
   assert.deepEqual(afterPost({ ok: false, confirm }, at), { confirm, reload: false });
   assert.deepEqual(afterPost({ ok: false, toast, location: "/?repo=/r" }, at), { toast, reload: false });

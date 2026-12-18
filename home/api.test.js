@@ -448,9 +448,9 @@ test("GET /, /backlog and /start answer the app's shell with the page's title; /
 
 test("a message that waits for Home (a track that is gone) shows as a toast in the first GET /api/home, once", async () => {
   const { app } = setup();
-  const lost = await app(rq({ path: "/track", query: new URLSearchParams("repo=/r/forge&path=/w/nope") }));
-  assert.equal(lost.status, 303);
-  const to = new URL(lost.headers.location, "http://x");
+  const lost = await app(rq({ path: "/api/track", query: new URLSearchParams("repo=/r/forge&path=/w/nope") }));
+  assert.equal(lost.status, 404);
+  const to = new URL(JSON.parse(lost.body).location, "http://x");
   const first = await home(app, to.searchParams.toString());
   assert.equal(first.toasts.length, 1);
   assert.match(first.toasts[0].title, /gone/);
@@ -477,7 +477,6 @@ const track = async (app, q = {}, status = 200) => {
   assert.equal(r.headers["content-type"], JSON_TYPE);
   return JSON.parse(r.body);
 };
-const trackHtml = async (app, q = {}) => (await app(rq({ path: "/track", query: new URLSearchParams({ repo: "/r/forge", path: "/w/feat-x", auto: "1", ...q }) }))).body;
 const FULL = { card: "f1", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", reply: true, state: "running", worktree: "/w/feat-x" };
 const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
 const MERGE = { id: "rq9", kind: "build", backend: "files", run_card: "c9", questions: [{ text: "Merge it?" }], choices: [["Merge", "Send back"]], actions: ["merge", "send-back"], recommended: "merge" };
@@ -539,7 +538,7 @@ test("GET /api/track: the chat is there on every tab, the same one; with none, t
   assert.equal(none.rail.acts[0].fields.tab, "design");
 });
 
-test("GET /api/track: the buttons are the rows' own list and Pause, each with the track's place, as the HTML draws them", async () => {
+test("GET /api/track: the buttons are the rows' own list and Pause, each with the track's place", async () => {
   const { f, app } = trackSetup(), d = await track(app, { tab: "plan" }), here = { root: "/r/forge", on: null };
   const [lane, row] = f.core.homeLanes(here).lanes.flatMap((l) => l.rows.map((r) => [l, r])).find(([, r]) => r.item?.path === "/w/feat-x");
   const place = { ...PLACE, tab: "plan" };
@@ -547,8 +546,6 @@ test("GET /api/track: the buttons are the rows' own list and Pause, each with th
     { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: "feat/x" }, pick: true }])));
   assert.equal(d.rail.acts.length, 2);
   for (const a of d.rail.acts) for (const [k, v] of Object.entries(place)) assert.equal(a.fields[k], v, a.label + " " + k);
-  const b = await trackHtml(app, { tab: "plan" }), acts = /<div class="acts">(.*?)<\/div><\/section>/s.exec(b)[1];
-  assert.deepEqual([...acts.matchAll(/action="([^"]+)"/g)].map((m) => m[1]), d.rail.acts.map((a) => a.post));
   assert.equal((await send(app, "/pause", d.rail.acts[1].fields)).location, TRACK_AT("plan"));
   assert.deepEqual((await track(app)).rail.acts, [{ label: "Started", done: true }]);
   assert.deepEqual((await track(trackSetup({ up: false }).app)).rail.acts, []);

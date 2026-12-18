@@ -3,7 +3,7 @@
 // What a warning about changed code says. The app and the Track page (page.js) both draw it.
 export const CODE_CHANGED = "Home is running different code than its checkout. Restart Home on the server machine: run forge restart home (for launchd; the same as launchctl kickstart -k gui/$(id -u)/com.forge.home); for a manually started server, stop and rerun its original command.";
 
-export const TRACK_PATH = "/app/track"; // the Track page's address in the app; /track is still the page the server draws
+export const TRACK_PATH = "/track";
 const PAGES = { "/": "home", "/backlog": "backlog", "/start": "start", [TRACK_PATH]: "track" }, SELF = "http://home.invalid";
 
 // An address of this server (a path and query) as the app's route, or null: the browser loads it. params: name -> value; label is a list.
@@ -111,7 +111,7 @@ export function settle(pending, { piece, open, refused, lost }) {
   return pending.state === "sent" || (!pending.replay && norm(piece.said) === norm(pending.text)) ? null : pending; // sent: a terminal chat can rewrite the text
 }
 
-// What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, leave?: an address the browser loads, reload }. route: where the app is now, whose repository stays when the answer names none.
+// What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, reload }. route: where the app is now, whose repository stays when the answer names none.
 // moved: the person went to another repository while the POST ran, so the answer only says what happened.
 export function afterPost({ ok, toast, confirm, location }, route, moved = false) {
   const out = { reload: false, ...(toast ? { toast } : {}) };
@@ -120,7 +120,5 @@ export function afterPost({ ok, toast, confirm, location }, route, moved = false
   if (!ok) return out;
   out.reload = true;
   const to = location ? routeOf(location) : null, repo = route?.params.repo;
-  if (to) out.go = { ...to, params: { ...(repo ? { repo } : {}), ...to.params } };
-  else if (/^\/track(\?|$)/.test(location ?? "")) return { ...out, leave: location, reload: false };
-  return out;
+  if (to) out.go = { ...to, params: { ...(repo ? { repo } : {}), ...to.params } };  return out;
 }

@@ -526,7 +526,7 @@ test("the event stream of a page drawn for another relay is refused, and a watch
   assert.deepEqual(e.out.at(-1), ['event: gone\ndata: {"changed":true}\n\n', true]);
 });
 
-const GET_TRACK = () => rq({ path: "/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat") });
+const GET_TRACK = () => rq({ path: "/api/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat") });
 
 test("a command that fails puts its first line in the one-time line; a track with no relay runs nothing", async () => {
   const { app } = chatSetup({ run: () => ({ code: 1, stdout: "That request has ended.\nmore", stderr: "" }) });
@@ -659,8 +659,8 @@ test("Stop in the Track rail confirms the run and preserves the repo, track and 
     runState: "working", actor: "agent", canStop: true, title: "<Stop me>" };
   cache.runs.push(run);
   const app = mk(f), query = new URLSearchParams({ repo: "/r/forge", path: "/w/feat-x", tab: "plan" });
-  const { body } = await app(rq({ path: "/track", query }));
-  assert.match(body, /action="\/stop".*class="[^"]*nokey/);
+  const stop = JSON.parse((await app(rq({ path: "/api/track", query }))).body).rail.acts.find((a) => a.post === "/stop");
+  assert.ok(stop?.nokey);
   const fields = { repo: "/r/forge", track: "/w/feat-x", tab: "plan", card: run.card, label: "Stop" };
   const send = (fields) => app(rq({ method: "POST", path: "/stop", form: new URLSearchParams(fields) }));
   const confirm = await send(fields);
@@ -713,9 +713,9 @@ test("unavailable Full access run stays visible and refuses stale local actions,
   assert.ok(unavailable.card.text.includes("mount <here>."));
   assert.equal(unavailable.ask, null); // no reply form, no approve button and no request to merge
   assert.ok(!rowsOf(homeD).some((r) => r.ask));
-  const track = (await get("/track", "repo=/r/forge&path=/w/feat-x")).body;
-  assert.match(track, /Worktree unavailable/);
-  assert.doesNotMatch(track, /action="\/(pause|next|reply|approve)"/);
+  const track = JSON.parse((await get("/api/track", "repo=/r/forge&path=/w/feat-x")).body);
+  assert.match(JSON.stringify(track), /Worktree unavailable/);
+  assert.deepEqual(track.rail.acts.map((a) => a.post).filter((p) => ["/pause", "/next", "/reply", "/approve"].includes(p)), []);
   await submit("/reply", { card: run.card, text: "go" });
   await submit("/approve", { card: run.card, expect: "token", act: "allow" });
   await submit("/answer", { id: "rq1", pick: "Merge" });
@@ -774,14 +774,14 @@ const termSetup = ({ chat = TCHAT, relays = [], state = "waiting", lines = [] } 
 };
 const TEQ = (chat = "s1") => rq({ path: "/chat/events", query: new URLSearchParams(`repo=/r/forge&path=/w/feat-x&tab=chat&chat=${chat}`) });
 const TPOST = (path, extra = {}) => rq({ method: "POST", path, form: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "chat", chat: "s1", ...extra }), headers: { accept: "application/json" } });
-const TRACK = (app) => app(rq({ path: "/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat") }));
+const TRACK = (app) => app(rq({ path: "/api/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat") }));
 const mus = (f) => f.calls.filter((c) => c.cmd === "muster").map((c) => c.args);
 
 test("a terminal chat: the Chat tab, the stream of muster chat watch, and a wrong chat id", async () => {
   const a = termSetup({ lines: [said(1, "hi")] });
   await a.f.core.loadMuster(null, { changed() {} }, true);
-  const b = (await TRACK(a.app)).body;
-  assert.ok(b.includes("tab=chat") && b.includes('name="chat" value="s1"'));
+  const b = JSON.parse((await TRACK(a.app)).body);
+  assert.ok(b.tabs[0].key === "chat" && b.chat.id === "s1" && b.chat.html.includes('name="chat" value="s1"'));
   assert.equal((await a.app(TEQ("zz"))).status, 404);
   const c = await open(a.app, TEQ());
   await wait(30);
@@ -825,12 +825,12 @@ test("a terminal chat: send keeps newlines and names the session; stop interrupt
 });
 
 test("a terminal chat: the engine's chat state decides Send, so a nowait ask leaves it on (#740)", async () => {
-  const body = async (state) => { const a = termSetup({ state: "asking", chat: { ...TCHAT, state } }); await a.f.core.loadMuster(null, { changed() {} }, true); return (await TRACK(a.app)).body; };
+  const body = async (state) => { const a = termSetup({ state: "asking", chat: { ...TCHAT, state } }); await a.f.core.loadMuster(null, { changed() {} }, true); return JSON.parse((await TRACK(a.app)).body).chat.html; };
   assert.ok((await body("blocked")).includes('data-send-off="A dialog is open in the terminal. Answer it first."'));
   assert.ok((await body("idle")).includes('data-send-off=""')); // asking, but nothing waits in the terminal
   const a = termSetup({ chat: { ...TCHAT, reply: false } }); // the run takes a Reply (another session), this chat's session does not
   await a.f.core.loadMuster(null, { changed() {} }, true);
-  assert.ok((await TRACK(a.app)).body.includes("A message cannot be sent to this agent now."));
+  assert.ok(JSON.parse((await TRACK(a.app)).body).chat.html.includes("A message cannot be sent to this agent now."));
   assert.deepEqual(JSON.parse((await a.app(TPOST("/chat/send", { text: "go" }))).body), refused("A reply cannot be sent to that run now."));
   const b = termSetup({ chat: { ...TCHAT, reply: true } }); // and the other way: another session's dialog does not stop this chat's Send
   b.f.store.get("forge.muster.").files.runs.at(-1).reply = false;

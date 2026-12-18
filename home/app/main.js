@@ -302,7 +302,6 @@ const onSubmit = async (e) => {
     return;
   }
   if (next.toast) say(next.toast);
-  if (next.leave) return location.assign(next.leave);
   // The repository or the track on screen needs no new address, only new data.
   if (next.go && leftPlace(placeNow(), { page: next.go.page, repo: next.go.params.repo ?? repoNow(), path: next.go.params.path })) {
     const moves = isElsewhere(next.go); // then show loads the data
@@ -358,11 +357,11 @@ const onKey = (e) => {
 // The address of the stream of the page on screen, or null before its data has loaded once.
 const streamOf = ({ route, home, track }) => {
   const { repo, track: path, tab } = track?.place ?? {}, root = home?.here?.root;
-  if (route.page === "track") return track && "/events?" + new URLSearchParams({ repo, path, tab, at: "track", first: "1" });
+  if (route.page === "track") return track && "/events?" + new URLSearchParams({ repo, path, tab, at: "track" });
   return home && "/events?" + (root ? "repo=" + encodeURIComponent(root) + "&" : "") + "at=home";
 };
 let live = null;
-// The server says "changed" on each stream once it has its first digest (a track's only with first=1), also after a break: what changed before it is read then.
+// The server says "changed" on each stream once it has its first digest, also after a break: what changed before it is read then.
 const follow = (url) => {
   live?.close();
   live = url && new EventSource(url);

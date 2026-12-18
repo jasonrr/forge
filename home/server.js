@@ -110,7 +110,7 @@ const CHAT = {
 };
 
 // The app's own files (GET /app/<name>.js): a name outside this list is 404, and a request path is never joined into a file path.
-const SHELL = { "/": "Home", "/backlog": "Backlog", "/start": "Start work", "/app/track": "Track" }; // the app's shell: one page for each address, with its title
+const SHELL = { "/": "Home", "/backlog": "Backlog", "/start": "Start work", "/track": "Track" }; // the app's shell: one page for each address, with its title
 const APP_FILES = ["icons.js", "logic.js", "chat.js", "views.js", "main.js"];
 export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
@@ -255,7 +255,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const here = hereOf(s.query);
     if (s.at === "home") return JSON.stringify(await homeData(here, s.query, { quiet: true, issues: false }));
     const found = trackOf(here, s.query.get("path"));
-    return found ? (await trackView(here, found, tabOf(s.query), { quiet: true })).body : "gone";
+    // what a read changes with no change of the track leaves out: toasts, the refreshing flag, and the texts that count time ("Last change 5m ago", a commit's age)
+    return found ? JSON.stringify(await trackData(here, found, tabOf(s.query), { quiet: true }), (k, v) => (["toasts", "refreshing", "since", "when"].includes(k) ? undefined : v)) : "gone";
   };
   const check = async () => {
     if (checking) { again = true; return; }
@@ -458,19 +459,19 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
             } catch { /* that folder is left out */ }
           }
           try { s.last = A.digest(await draw(s)); } catch { s.last = null; }
-          if ((at === "home" || query.get("first") === "1") && pageStreams.has(s)) write("event: changed\ndata: {}\n\n"); // the app (first=1 on a track's stream; live.js would offer New data over a document being edited) read its data before this digest: what changed in between is in no later one, so it reads again
+          if (pageStreams.has(s)) write("event: changed\ndata: {}\n\n"); // the app read its data before this digest: what changed in between is in no later one, so it reads again
           follower?.sync();
         })();
       } };
     }
-    if (method === "GET" && (path === "/track" || path === "/api/track")) {
-      const here = await open(query), found = trackOf(here, query.get("path")), data = path === "/api/track";
+    if (method === "GET" && path === "/api/track") {
+      const here = await open(query), found = trackOf(here, query.get("path"));
       if (!found) {
         const away = go("/", { repo: query.get("repo"), auto: query.get("auto"), gone: "1" }); // auto: maybe nobody reads Home either
-        return data ? missing("That track is gone (paused, merged or removed).", 404, { location: away.headers.location }) : away;
+        return missing("That track is gone (paused, merged or removed).", 404, { location: away.headers.location });
       }
       const tab = tabOf(query), o = { quiet: query.get("auto") === "1", releaseBase: other, edit: query.get("edit") === "1" && (tab === "design" || tab === "plan") };
-      return data ? { status: 200, headers: JSON_HEAD, body: JSON.stringify(await trackData(here, found, tab, o)) } : trackView(here, found, tab, o);
+      return { status: 200, headers: JSON_HEAD, body: JSON.stringify(await trackData(here, found, tab, o)) };
     }
     if (method === "GET" && path === "/home.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./home.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/vendor/htm-preact.mjs") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./vendor/htm-preact.mjs", import.meta.url), "utf8") };
