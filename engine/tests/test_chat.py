@@ -217,3 +217,130 @@ def test_shapes():
     for kind in KINDS:
         for e in run(kind):
             assert set(e) in allowed
+
+
+# --- children ---
+
+ALL = frozenset({"claude", "codex", "pi", "omp"})
+CODEX_DIR = ".codex/sessions/2026/12/18"
+
+
+def _put(path, text="{}"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def _meta(cid, parent="S", nick=None):
+    p = {"id": cid, "parent_thread_id": parent}
+    if nick:
+        p["agent_nickname"] = nick
+    return json.dumps({"type": "session_meta", "payload": p}) + "\n"
+
+
+def test_children_claude(tmp_path, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    parent = _put(tmp_path / ".claude/projects/p/S.jsonl")
+    d = tmp_path / ".claude/projects/p/S/subagents"
+    b = _put(d / "agent-b2.jsonl")
+    a = _put(d / "agent-a1.jsonl")
+    _put(d / "agent-a1.meta.json", json.dumps({"description": "Review task 4"}))
+    assert chat.children("claude", "S", parent, home=tmp_path) == [
+        ("agent-a1", "Review task 4", a), ("agent-b2", "child", b)]
+
+
+def test_children_codex(tmp_path, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    parent = _put(tmp_path / CODEX_DIR / "rollout-2026-12-18T10-00-00-S.jsonl")
+    c1 = _put(tmp_path / CODEX_DIR / "rollout-2026-12-18T10-05-00-C1.jsonl", _meta("C1", nick="Ada"))
+    _put(tmp_path / CODEX_DIR / "rollout-2026-12-18T10-06-00-C2.jsonl", _meta("C2", parent="other"))
+    _put(tmp_path / CODEX_DIR / "rollout-2026-12-18T09-00-00-C3.jsonl", _meta("C3"))
+    judged = {}
+    assert chat.children("codex", "S", parent, home=tmp_path, judged=judged) == [("C1", "Ada", c1)]
+    c1.write_text('{"type":"x"}\n')  # a judged file is not opened again
+    assert chat.children("codex", "S", parent, home=tmp_path, judged=judged) == [("C1", "Ada", c1)]
+
+
+def test_children_codex_not_written_yet(tmp_path, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    parent = _put(tmp_path / CODEX_DIR / "rollout-2026-12-18T10-00-00-S.jsonl")
+    c = _put(tmp_path / CODEX_DIR / "rollout-2026-12-18T10-05-00-C1.jsonl", "")
+    judged = {}
+    assert chat.children("codex", "S", parent, home=tmp_path, judged=judged) == []
+    c.write_text(_meta("C1").rstrip("\n"))  # no newline: not complete
+    assert chat.children("codex", "S", parent, home=tmp_path, judged=judged) == []
+    c.write_text(_meta("C1"))
+    assert chat.children("codex", "S", parent, home=tmp_path, judged=judged) == [("C1", "child", c)]
+
+
+def test_children_pi(tmp_path, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    parent = _put(tmp_path / ".pi/agent/sessions/p/T_S.jsonl")
+    f = _put(tmp_path / ".pi/agent/sessions/p/T_S/R1abcdefgh/run-0/session.jsonl")
+    assert chat.children("pi", "S", parent, home=tmp_path) == [("R1abcdefgh-run-0", "child R1abcdef", f)]
+    _put(tmp_path / ".pi/agent/sessions/p/subagent-artifacts/R1abcdefgh_worker_meta.json", '{"agent": "worker"}')
+    assert chat.children("pi", "S", parent, home=tmp_path) == [("R1abcdefgh-run-0", "worker", f)]
+
+
+def test_children_omp(tmp_path, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    parent = _put(tmp_path / ".omp/agent/sessions/p/T_S.jsonl")
+    f = _put(tmp_path / ".omp/agent/sessions/p/T_S/ReviewT2.jsonl")
+    _put(tmp_path / ".omp/agent/sessions/p/T_S/ReviewT2.md")
+    assert chat.children("omp", "S", parent, home=tmp_path) == [("ReviewT2", "ReviewT2", f)]
+
+
+CHILD_FILES = {
+    "claude": (".claude/projects/p/S.jsonl", ".claude/projects/p/S/subagents/agent-a1.jsonl", "{}"),
+    "codex": (CODEX_DIR + "/rollout-2026-12-18T10-00-00-S.jsonl", CODEX_DIR + "/rollout-2026-12-18T10-05-00-C1.jsonl",
+              _meta("C1")),
+    "pi": (".pi/agent/sessions/p/T_S.jsonl", ".pi/agent/sessions/p/T_S/R1/run-0/session.jsonl", "{}"),
+    "omp": (".omp/agent/sessions/p/T_S.jsonl", ".omp/agent/sessions/p/T_S/Rev.jsonl", "{}"),
+}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_children_symlink_out(tmp_path, monkeypatch, kind):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    parent_rel, child_rel, text = CHILD_FILES[kind]
+    parent = _put(tmp_path / parent_rel)
+    outside = _put(tmp_path / "o.jsonl", text)
+    child = tmp_path / child_rel
+    child.parent.mkdir(parents=True, exist_ok=True)
+    child.symlink_to(outside)
+    assert chat.children(kind, "S", parent, home=tmp_path) == []
+
+
+def test_children_meta_symlink(tmp_path, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    parent = _put(tmp_path / ".claude/projects/p/S.jsonl")
+    d = tmp_path / ".claude/projects/p/S/subagents"
+    a = _put(d / "agent-a1.jsonl")
+    outside = _put(tmp_path / "o.json", '{"description": "leak"}')
+    (d / "agent-a1.meta.json").symlink_to(outside)
+    assert chat.children("claude", "S", parent, home=tmp_path) == [("agent-a1", "child", a)]
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_children_bad_input(tmp_path, monkeypatch, kind):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    parent = _put(tmp_path / CHILD_FILES[kind][0])
+    assert chat.children("nope", "S", parent, home=tmp_path) == []
+    assert chat.children(kind, "../x", parent, home=tmp_path) == []
+    assert chat.children(kind, "S", None, home=tmp_path) == []
+    monkeypatch.setattr(chat, "CHILDREN", frozenset())
+    _put(tmp_path / CHILD_FILES[kind][1], CHILD_FILES[kind][2])
+    assert chat.children(kind, "S", parent, home=tmp_path) == []
+
+
+def test_children_gate_matches():
+    assert chat.CHILDREN == {k for k, v in GATE["children"].items() if v == "pass"}
+
+
+@pytest.mark.parametrize("kind", sorted(chat.CHILDREN))
+def test_child_samples(kind):
+    lines = [json.loads(x) for x in (DIR / f"{kind}-child.jsonl").read_text().splitlines() if x.strip()]
+    out = [e for r in lines for e in chat.events(kind, {**r, "isSidechain": False})]
+    for r in lines:
+        chat.events(kind, r)
+    assert any(e["kind"] == "update" and e["update"]["sessionUpdate"] == "tool_call" for e in out)

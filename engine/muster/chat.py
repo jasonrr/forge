@@ -4,6 +4,7 @@ Each agent writes its own file format; Web Home draws only the relay's events
 (design docs/decisions/2026-12-17-terminal-chat.md).
 """
 
+import glob
 import json
 import os
 import pathlib
@@ -62,6 +63,87 @@ def find(kind, session_id, home=None):
         except OSError:
             continue
     return max(hits, key=lambda h: h[0])[1] if hits else None
+
+
+# engine/tests/contract/chat/gate.json key "children" holds the proofs; tests/test_chat.py holds this equal to it
+CHILDREN = frozenset({"claude", "codex", "pi", "omp"})
+
+
+def _json(path, real, whole=False, limit=1 << 20):
+    """A JSON file (whole) or its first line, as a dict; {} when it is JSON of another shape. None when it is not a
+    plain file inside real, cannot be read, or is not complete yet (a first line with no newline at its end)."""
+    # ponytail: a first line over 1 MiB reads as not complete for ever; raise limit if an agent writes one
+    try:
+        if not (path.is_file() and path.resolve().is_relative_to(real)):  # never a symlink out, never a pipe
+            return None
+        with open(path, "rb") as f:
+            data = f.read(limit) if whole else f.readline(limit)
+        if not whole and not data.endswith(b"\n"):
+            return None
+        row = json.loads(data)
+    except (OSError, ValueError):
+        return None
+    return row if isinstance(row, dict) else {}
+
+
+def _text(value):
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def children(kind, session_id, path, home=None, judged=None):
+    """The child agents of the session whose main file is path: (child id, name, file), by file. Only files inside
+    the agent's sessions folder. judged: Codex files already read, kept by the caller, {file: (id, name) or None}."""
+    if kind not in CHILDREN or kind not in _ROOTS or not ok_id(session_id) or path is None:
+        return []
+    path = pathlib.Path(path)
+    root = (pathlib.Path(home) if home else pathlib.Path.home()) / _ROOTS[kind][0]
+    real = root.resolve()
+    base = path.with_suffix("")
+    found = []
+    try:
+        if kind == "claude":
+            for p in (base / "subagents").glob("agent-*.jsonl"):
+                meta = _json(p.with_suffix(".meta.json"), real, whole=True) or {}
+                found.append((p.stem, _text(meta.get("description")), p))
+        elif kind == "omp":
+            for p in base.glob("*.jsonl"):
+                found.append((p.stem, p.stem, p))
+        elif kind == "pi":
+            for p in base.glob("*/run-*/session.jsonl"):
+                run = p.parent.parent.name
+                metas = sorted((path.parent / "subagent-artifacts").glob(f"{glob.escape(run)}_*_meta.json"))
+                meta = (_json(metas[0], real, whole=True) if metas else None) or {}
+                found.append((f"{run}-{p.parent.name}", _text(meta.get("agent")) or f"child {run[:8]}", p))
+        elif kind == "codex":
+            judged = {} if judged is None else judged
+            mine = path.relative_to(root)
+            day = mine.parent.as_posix()
+            for folder in root.glob("*/*/*"):  # YYYY/MM/DD: a child starts on its parent's day or later
+                if folder.relative_to(root).as_posix() < day:
+                    continue
+                for p in folder.glob("rollout-*.jsonl"):
+                    if p == path or p.relative_to(root).as_posix() < mine.as_posix():
+                        continue
+                    if p not in judged:
+                        row = _json(p, real)
+                        if row is None:  # not written yet: look again in the next round
+                            continue
+                        meta = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+                        is_child = meta.get("parent_thread_id") == session_id and ok_id(meta.get("id"))
+                        judged[p] = ((meta["id"], _text(meta.get("agent_nickname")) or _text(meta.get("agent_role")))
+                                     if is_child else None)
+                    if judged[p]:
+                        found.append((*judged[p], p))
+    except (OSError, ValueError):  # ValueError: path is not under root
+        return []
+    out = []
+    for cid, name, p in found:
+        try:
+            if p.is_file() and p.resolve().is_relative_to(real):
+                out.append((cid, name or "child", p))
+        except OSError:
+            continue
+    return sorted(out, key=lambda c: str(c[2]))
 
 
 def _said(text):
