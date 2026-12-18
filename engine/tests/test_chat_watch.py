@@ -451,3 +451,47 @@ def test_a_child_call_with_no_id_sends_nothing(run, monkeypatch):
     path.write_text(user("hi"))
     got = go(card, path, rounds=1, steps=[_write_child(path, [_child_row(None)])])
     assert _calls(got) == []
+
+
+def _parent_row(tid, cmd="ls"):
+    block = {"type": "tool_use", "id": tid, "name": "Bash", "input": {"command": cmd}}
+    return json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [block]}}) + "\n"
+
+
+def test_a_child_file_that_copies_its_parents_lines_shows_only_its_own(run, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    card, path = run
+    path.write_text(user("hi") + _parent_row("p1"))
+    rows = [_child_row("p1"), _child_result("p1"), _child_row("t2")]
+    ids = [u["toolCallId"] for u in _calls(go(card, path, rounds=1, steps=[_write_child(path, rows)]))]
+    assert ids == ["p1", "agent-a1:t2"]
+
+
+def test_the_parents_events_come_before_the_childs_in_one_round(run, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    card, path = run
+    path.write_text(user("hi"))
+
+    def both():
+        with open(path, "a") as f:
+            f.write(_parent_row("p1"))
+        _write_child(path, [_child_row("t1")])()
+
+    assert [u["toolCallId"] for u in _calls(go(card, path, rounds=1, steps=[both]))] == ["p1", "agent-a1:t1"]
+
+
+def test_a_deeply_nested_line_in_a_child_file_is_skipped(run, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    card, path = run
+    path.write_text(user("hi"))
+    got = go(card, path, rounds=1, steps=[_write_child(path, ["[" * 200000 + "\n", _child_row("t1")])])
+    assert [u["toolCallId"] for u in _calls(got)] == ["agent-a1:t1"]
+
+
+def test_a_secret_across_the_cut_of_a_child_name_is_redacted(run, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    card, path = run
+    path.write_text(user("hi"))
+    desc = "review the retry change at https://u:SuperSecretPassw0rd123@host"  # the cut at 40 is inside the secret
+    got = go(card, path, rounds=1, steps=[_write_child(path, [_child_row("t1")], desc=desc)])
+    assert "SuperSecret" not in str(got)

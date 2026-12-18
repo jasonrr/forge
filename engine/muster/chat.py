@@ -356,7 +356,7 @@ class _Tail:
         for line in lines:
             try:
                 row = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):  # RecursionError: a line of 200 000 "[" is not a ValueError
                 continue
             if self.child and isinstance(row, dict):
                 row = {**row, "isSidechain": False}  # Claude marks every line of a child's file
@@ -391,10 +391,14 @@ class _Children:
 
     def __init__(self, kind, session_id, home=None):
         self.kind, self.sid, self.home = kind, session_id, home
-        self.tails, self.judged, self.sent, self.first = {}, {}, set(), True
+        self.tails, self.judged, self.sent, self.parent, self.first = {}, {}, set(), set(), True
 
-    def read(self, path, now=None):
-        """The tool calls of the children's new lines, each with the child's id in its id and its name in its title."""
+    def read(self, path, now=None, parent=()):
+        """The tool calls of the children's new lines, each with the child's id in its id and its name in its title.
+        parent: the events just read from the main file. A forked child's file (Codex) starts with a copy of its
+        parent's lines, so a call the main file already showed is not shown again under the child's name."""
+        self.parent.update(e["update"].get("toolCallId") for e in parent
+                           if e.get("kind") == "update" and isinstance(e.get("update"), dict))
         now = time.time() if now is None else now
         out = []
         for cid, name, p in children(self.kind, self.sid, path, self.home, self.judged):
@@ -410,8 +414,9 @@ class _Children:
                     tail.offset, tail.first = stat.st_size, False  # a child of the past: only what it writes from now
             # redacted before the cut, as _call does
             label = redact.secrets(" ".join(str(name).split()))[:40]
-            steps = [s for s in (_step(e, cid, label) for e in tail.read(p)) if s]
-            if new and self.first:
+            own = [e for e in tail.read(p) if (e.get("update") or {}).get("toolCallId") not in self.parent]
+            steps = [s for s in (_step(e, cid, label) for e in own) if s]
+            if new:  # also a child met in a later round: a forked child's copy of old parent lines stays short
                 calls = [s["update"]["toolCallId"] for s in steps if s["update"]["sessionUpdate"] == "tool_call"]
                 keep = set(calls[-CHILD_STEPS:])
                 steps = [s for s in steps if s["update"]["toolCallId"] in keep]
@@ -465,7 +470,8 @@ def watch(card, emit, sleep=time.sleep, rounds=None, home=None, want=None):
     kids = _Children(tail.kind, sid, home)
 
     def batch(path):
-        events = tail.read(path) + kids.read(path) if path else []
+        events = tail.read(path) if path else []
+        events += kids.read(path, parent=events) if path else []
         if not track.session_owns_track(card, initial):
             out({**GONE, "changed": True})
             return False
