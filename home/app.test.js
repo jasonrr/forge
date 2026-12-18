@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped, TRACK_PATH } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped, elsewhere, TRACK_PATH } from "./app/logic.js";
 import { toasts, askUnder, confirmPage, requestBlock, CSS } from "./page.js";
 import { Home, Row, Lane, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start, Track } from "./app/views.js";
 import { html } from "./vendor/htm-preact.mjs";
@@ -122,6 +122,13 @@ test("leftPlace: another track is a move; another tab of the same track is not",
   const place = (url) => { const { page, params } = routeOf(TRACK_PATH + url); return { page, repo: params.repo, path: params.path }; }, at = place("?repo=/r&path=/w/a&tab=design");
   assert.equal(leftPlace(at, place("?repo=/r&path=/w/a&tab=plan")), false);
   assert.equal(leftPlace(at, place("?repo=/r&path=/w/b&tab=design")), true);
+});
+
+test("elsewhere: an address that names no repository is the one the server shows first; a tab and a dialog are the same place", () => {
+  const r = (url) => routeOf(url.replace("/track", TRACK_PATH)), is = (a, b, first) => elsewhere(r(a), r(b), first);
+  for (const [a, b] of [["/track?path=/w/a&tab=design", "/track?repo=/r&path=/w/a&tab=plan"], ["/", "/?repo=/r"], ["/?repo=/r", "/backlog?repo=/r"]]) { assert.equal(is(a, b, "/r"), false, a); assert.equal(is(b, a, "/r"), false, b); }
+  for (const [a, b] of [["/track?path=/w/a", "/track?repo=/q&path=/w/a"], ["/track?repo=/r&path=/w/a", "/track?repo=/r&path=/w/b"], ["/?repo=/r", "/track?repo=/r&path=/w/a"], ["/track?repo=/r", "/?repo=/r"], ["/", "/?repo=/q"]]) assert.equal(is(a, b, "/r"), true, a + " " + b);
+  assert.equal(is("/", "/?repo=/r", undefined), true); // not known yet
 });
 
 test("afterPost: a person who moved to another repository stays there, and a confirm for the old one says nothing ran", () => {

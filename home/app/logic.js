@@ -59,6 +59,10 @@ export const busy = ({ fields = [], openMenus = 0 }) => openMenus > 0 || fields.
 // The person left the page, the repository or the track a form was sent from: its answer then only says what happened. at, now: { page, repo, path }; path is a track's. Another tab of it is the same place.
 export const leftPlace = (at, now) => at.page !== now.page || at.repo !== now.repo || at.path !== now.path;
 
+// Two routes with other data under them: another repository, another track, or one of them is a Track page. A dialog over Home, or another tab of a track, is the same.
+// first: the repository the server shows for an address that names none.
+export const elsewhere = (a, b, first) => { const place = ({ page, params }) => ({ page: page === "track", repo: params.repo ?? first, path: params.path }); return leftPlace(place(a), place(b)); };
+
 // What a POST that got no JSON answer says. The server refuses a text that is too long (413) before it runs anything. Else the network cannot tell a POST that never left from one
 // whose answer was lost (lost). status: undefined when nothing answered.
 export const UNREACHED = "Could not reach web Home.";

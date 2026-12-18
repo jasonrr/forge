@@ -57,6 +57,14 @@ test("a Home stream says changed once it has its first digest: what changed sinc
   c.close();
 });
 
+test("a track stream says changed at its first digest only when the app asks: the old page would show New data over a document being edited", async () => {
+  const s = setup(), app = await open(s.app, Q("at=track&first=1")), page = await open(s.app);
+  assert.deepEqual([app.out, page.out], [[": ok\n\n", "event: changed\ndata: {}\n\n"], [": ok\n\n"]]);
+  await s.follows[0].onChange();
+  assert.equal(changes(app), 1);
+  app.close(); page.close();
+});
+
 test("writes nothing when the page did not change", async () => {
   const s = setup(), c = await open(s.app);
   await s.follows[0].onChange();

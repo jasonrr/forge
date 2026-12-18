@@ -458,7 +458,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
             } catch { /* that folder is left out */ }
           }
           try { s.last = A.digest(await draw(s)); } catch { s.last = null; }
-          if (at === "home" && pageStreams.has(s)) write("event: changed\ndata: {}\n\n"); // the app read Home before this digest: what changed in between is in no later one, so it reads again
+          if ((at === "home" || query.get("first") === "1") && pageStreams.has(s)) write("event: changed\ndata: {}\n\n"); // the app (first=1 on a track's stream; live.js would offer New data over a document being edited) read its data before this digest: what changed in between is in no later one, so it reads again
           follower?.sync();
         })();
       } };

@@ -1,6 +1,6 @@
 // The app in the browser: it draws Home from GET /api/home and a track from GET /api/track, and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, dropped, unanswered, UNREACHED } from "./logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, dropped, elsewhere, unanswered, UNREACHED } from "./logic.js";
 import { Home, Toasts, Confirm, Backlog, Start, Track } from "./views.js";
 
 const root = document.getElementById("app");
@@ -40,8 +40,6 @@ const say = (t) => {
 };
 
 const onTrack = () => state.route.page === "track";
-// Two routes with other data under them: another repository, another track, or one of them is a Track page. A dialog over Home, or another tab of a track, is the same.
-const elsewhere = (a, b) => a.params.repo !== b.params.repo || a.params.path !== b.params.path || (a.page === "track") !== (b.page === "track");
 
 // A field of an answered request -> the text left in it, which holds no new data back; the person who goes back into the field takes it up again (focusin).
 const left = new WeakMap();
@@ -55,6 +53,7 @@ const isBusy = (menus) => busy({
 // Every fetch takes the next number, and an answer older than the one applied last is dropped. auto: nobody asked for it, so the server keeps its one-time message.
 let asked = 0, applied = 0, failed = false, first; // first: the repository the server shows for an address that names none
 const repoNow = () => state.route.params.repo ?? first;
+const isElsewhere = (route) => elsewhere(route, state.route, first);
 const placeNow = () => ({ page: state.route.page, repo: repoNow(), path: state.route.params.path });
 const load = (auto = false) => (onTrack() ? loadTrack(auto) : loadHome(auto));
 const loadHome = async (auto) => {
@@ -65,11 +64,11 @@ const loadHome = async (auto) => {
     if (r.status !== 200) throw new Error(r.status);
     home = await r.json();
   } catch {
-    if (n > applied && !elsewhere(at, state.route)) { failed = true; say({ tone: "stop", title: UNREACHED }); }
+    if (n > applied && !isElsewhere(at)) { failed = true; say({ tone: "stop", title: UNREACHED }); }
     return;
   }
   home.toasts.forEach(say); // also from an answer that is dropped: the server gives each message once
-  if (n < applied || elsewhere(at, state.route)) return;
+  if (n < applied || isElsewhere(at)) return;
   applied = n; failed = false;
   if (!repo) first = home.here?.root;
   const same = state.home && state.home.here?.root === home.here?.root;
@@ -194,7 +193,7 @@ const closeDialog = () => {
 // Escape and the shade are easy to hit by accident: they never throw away a typed title or brief. ✕ and Cancel do.
 const dismiss = () => { if (state.confirm || ![...(startForm()?.querySelectorAll("[name=title], [name=brief]") ?? [])].some((f) => f.value)) closeDialog(); };
 const show = (route) => {
-  const prev = state.route, moved = elsewhere(prev, route), { page } = route;
+  const prev = state.route, moved = isElsewhere(route), { page } = route;
   if (page === "backlog") {
     const repo = route.params.repo ?? first, drawn = state.backlog?.here.root;
     if (drawn && repo !== undefined && repo !== drawn) update({ backlog: null, dlgFailed: false }); // another repository's rows (and Start links) are never drawn: Loading, or the failure
@@ -202,7 +201,7 @@ const show = (route) => {
   const dialogStays = page === prev.page && (page !== "start" || formOf(route) === formOf(prev));
   if (dialogStays && (route.params.q ?? "") !== (prev.params.q ?? "")) { const box = root.querySelector(".dlg [name=q]"); if (box) box.value = route.params.q ?? ""; } // another search: the box says it; typing after this stays
   if (!dialogStays) { askedD++; update({ route, backlog: page === "backlog" ? state.backlog : null, start: null, dlgFailed: false, said: null, ...(prev.page === "start" && state.unsent?.form === formOf(prev) ? { unsent: null } : {}) }); } // the other dialog, or the other form, is closed: no answer for it is drawn
-  if (moved) update({ route, confirm: null, pending: null, track: null, dlgFailed: false }); else { update({ route }); closeConfirm(); }
+  if (moved) update({ route, confirm: null, pending: null, track: null, dlgFailed: false }); else { update({ route, ...(page === "track" ? { pending: null } : {}) }); closeConfirm(); } // a track's held data is the tab's it was read for: the load below brings this tab's, and the rail's
   if (moved || failed || page === "track") load(); // failed: the same repository again is a retry. track: another tab, or the same one again
   loadDialog();
 };
@@ -271,7 +270,7 @@ const onSubmit = async (e) => {
   if (next.leave) return location.assign(next.leave);
   // The repository or the track on screen needs no new address, only new data.
   if (next.go && leftPlace(placeNow(), { page: next.go.page, repo: next.go.params.repo ?? repoNow(), path: next.go.params.path })) {
-    const moves = elsewhere(next.go, state.route); // then show loads the data
+    const moves = isElsewhere(next.go); // then show loads the data
     go(next.go);
     if (!moves) load();
     return;
@@ -324,17 +323,15 @@ const onKey = (e) => {
 // The address of the stream of the page on screen, or null before its data has loaded once.
 const streamOf = ({ route, home, track }) => {
   const { repo, track: path, tab } = track?.place ?? {}, root = home?.here?.root;
-  if (route.page === "track") return track && "/events?" + new URLSearchParams({ repo, path, tab, at: "track" });
+  if (route.page === "track") return track && "/events?" + new URLSearchParams({ repo, path, tab, at: "track", first: "1" });
   return home && "/events?" + (root ? "repo=" + encodeURIComponent(root) + "&" : "") + "at=home";
 };
 let live = null;
-// The server says "changed" on each stream of Home once it has its first digest, also after a break: what changed before it is read then. A track's stream does not, so one that opens again reads the track.
+// The server says "changed" on each stream once it has its first digest (a track's only with first=1), also after a break: what changed before it is read then.
 const follow = (url) => {
   live?.close();
   live = url && new EventSource(url);
   live?.addEventListener("changed", () => load(true));
-  let opened = false;
-  if (onTrack()) live?.addEventListener("open", () => { if (opened) load(true); opened = true; });
 };
 
 function App() {
