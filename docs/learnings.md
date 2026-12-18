@@ -1575,3 +1575,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - "Open once, then `fstat`" hangs on a named pipe, because `open` itself waits for a writer → open a path that a person gives with `O_NONBLOCK` beside `O_NOFOLLOW`, and test it with `os.mkfifo`.
 - "The bytes go only into the request" was not enough: Claude's ACP adapter sends each earlier picture back on `session/load` → when a plan keeps data out of an event, also read what the real adapter replays (`sdk-to-acp.js`), because the fake agent replays only text.
+- A new key in a request to a relay is ignored by a relay that started before it, which answers ok; relays stay up for days → a plan that adds a key to the socket request also adds a key to the registry file, and `relay.call` refuses when it is missing, as `track_version` does.
+- A check that lists bad characters one range at a time missed direction marks, zero-width characters and lone surrogates → `str.isprintable()` is the whole list; check it before the text is put in a message.
