@@ -344,3 +344,15 @@ def test_child_samples(kind):
     for r in lines:
         chat.events(kind, r)
     assert any(e["kind"] == "update" and e["update"]["sessionUpdate"] == "tool_call" for e in out)
+
+
+def test_children_a_deeply_nested_first_line_is_not_a_child(tmp_path, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", frozenset({"claude", "codex", "pi", "omp"}))
+    day = tmp_path / ".codex/sessions/2026/12/18"
+    day.mkdir(parents=True)
+    parent = day / "rollout-2026-12-18T10-00-00-S.jsonl"
+    parent.write_text("{}\n")
+    (day / "rollout-2026-12-18T10-05-00-C1.jsonl").write_bytes(b"[" * 200000 + b"\n")
+    judged = {}
+    assert chat.children("codex", "S", parent, home=tmp_path, judged=judged) == []
+    assert judged == {}

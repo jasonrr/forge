@@ -84,7 +84,7 @@ def _json(path, real, whole=False, limit=1 << 20):
         if not whole and not data.endswith(b"\n"):
             return None
         row = json.loads(data)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):  # RecursionError: a line of 200 000 "[" is not a ValueError
         return None
     return row if isinstance(row, dict) else {}
 
