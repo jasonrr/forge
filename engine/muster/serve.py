@@ -203,7 +203,31 @@ def ours(pgid, at):
     return began <= at + 1
 
 
-def restart(entry, expected_track=None):
+def end_idle(entry, expected_track=None):
+    """End a running relay that is idle and keep its registry file, for restart. None, or why it still runs. The
+    recorded state is read first: a relay with code from before the idle check ends whatever it is doing."""
+    id = entry["id"]
+    if entry.get("state") != "idle" or entry.get("queued"):  # the only guard for a relay with older code
+        return relay.NOT_IDLE
+    request = {"op": "end", "idle": True}
+    if expected_track is not None:
+        request["expected_track"] = expected_track
+    try:
+        answer = relay.ask(sock(id), request)
+    except core.CommandError as error:
+        return str(error)
+    if not answer.get("ok"):
+        return answer.get("why") or "the relay refused to end"
+    stop = clock() + END_WAIT
+    while track.alive(entry.get("pid"), entry.get("started")) and sock(id).exists():  # as end() waits: the file is written before the socket goes
+        if clock() >= stop:
+            return "the relay did not end"
+        reap()  # a relay that is our child stays a zombie, and so alive, until it is polled
+        sleep(0.05)
+    return None
+
+
+def restart(entry, expected_track=None, idle=False):
     lock = os.open(core.lock_path("relay-restart-" + entry["id"]), os.O_CREAT | os.O_RDWR, 0o600)
     try:
         try:
@@ -211,7 +235,8 @@ def restart(entry, expected_track=None):
         except OSError:
             return no("a restart of this relay is already running")
         entry = relay.registry(entry["id"]) or entry
-        if track.alive(entry.get("pid"), entry.get("started")):
+        running = track.alive(entry.get("pid"), entry.get("started"))
+        if running and not idle:
             return no("still running: end it first")
         why = check_folder(entry.get("kind"), entry.get("cwd"))
         if why:
@@ -228,6 +253,11 @@ def restart(entry, expected_track=None):
             why = folder_busy(top, entry["id"])
             if why:
                 return no(why)
+            if running:  # last: every refusal above leaves the relay running
+                why = end_idle(entry, expected_track)
+                if why:
+                    return no(why)
+                entry = relay.registry(entry["id"]) or entry  # the session the relay saved as it ended
             if ours(entry.get("agent_pgid"), entry.get("at")):
                 try:
                     os.killpg(entry["agent_pgid"], signal.SIGTERM)
@@ -309,7 +339,7 @@ class Handler(socketserver.StreamRequestHandler):
         if op == "watch":
             return pipe(self.connection, id, request)
         if op == "restart":
-            return self.reply(restart(entry, request.get("expected_track")))
+            return self.reply(restart(entry, request.get("expected_track"), bool(request.get("idle"))))
         if op == "end":
             return self.reply(end(entry, request.get("expected_track")))
         try:

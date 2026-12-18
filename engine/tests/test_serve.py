@@ -196,6 +196,38 @@ def test_start_passes_the_model_and_restart_keeps_it(world, repo):
     assert argv[argv.index("--load") + 1] == "old" and argv[argv.index("--model") + 1] == "opus"
 
 
+def test_restart_idle_restarts_a_running_idle_relay_and_keeps_its_record(world, repo):
+    id = started(repo)
+    wait_state(id, "idle")
+    before = relay.registry(id)
+    assert relay.call({"op": "restart", "id": id, "idle": True}, timeout=30) == {"ok": True, "id": id}
+    wait_state(id, "idle")
+    assert len(world.argvs) == 2
+    argv = world.argvs[-1]
+    assert argv[argv.index("--id") + 1] == id and argv[argv.index("--load") + 1] == before["session"]
+    assert relay.registry(id) is not None
+
+
+def test_restart_idle_refuses_a_relay_in_a_turn_and_leaves_it_running(world, repo):
+    id = started(repo)
+    assert relay.call({"op": "send", "id": id, "text": "ASK"})["ok"]
+    wait_state(id, "blocked")
+    assert relay.call({"op": "restart", "id": id, "idle": True}) == {"ok": False, "why": "not idle"}
+    assert len(world.argvs) == 1
+    assert relay.registry(id)["state"] == "blocked"
+    assert relay.call({"op": "send", "id": id, "text": "more"})["ok"]  # it did not set ending
+
+
+def test_restart_idle_refuses_from_the_record_before_it_asks_the_relay(world, repo, monkeypatch):
+    id = started(repo)
+    entry, real = relay.registry(id), relay.registry
+    for change in ({"state": "working"}, {"state": "idle", "queued": 1}):
+        monkeypatch.setattr(relay, "registry", lambda i, change=change: {**entry, **change} if i == id else real(i))  # the record, not the live relay
+        assert relay.call({"op": "restart", "id": id, "idle": True}) == {"ok": False, "why": "not idle"}
+        assert len(world.argvs) == 1
+        assert relay.call({"op": "send", "id": id, "text": "more"})["ok"]
+
+
 def test_two_restarts_at_once_leave_one_relay(world, repo):
     dead_entry("r2", repo)
     relay.call({"op": "ping"})

@@ -317,6 +317,7 @@ def restart_server(args=None):
 
 
 TRACK_CHANGED = "This relay changed tracks. Load the track again."
+NOT_IDLE = "not idle"
 OLD_SERVER_SAYS = "this muster serve runs older code than the command that asked"
 
 
@@ -639,6 +640,8 @@ class Relay:
             if self.ending:
                 return no("the relay is ending")
             if op == "end":
+                if request.get("idle") and (self.state != "idle" or self.queue):
+                    return no(NOT_IDLE)
                 self.ending = True
                 return {"ok": True}
             if self.state is None and op != "route":
@@ -1036,6 +1039,8 @@ def verb(args):
         request["cwd"] = str(Path(args.cwd).expanduser().absolute())
     if command in ("send", "answer", "cancel", "end", "unqueue", "restart") and args.track is not None:
         request["expected_track"] = str(Path(args.track).resolve())
+    if command == "restart" and args.idle:
+        request["idle"] = True
     if command == "send":
         request["text"] = clean(args.text)
         if not request["text"].strip():
