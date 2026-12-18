@@ -22,7 +22,7 @@ const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind
 const upd = (n, update) => JSON.stringify({ n, at: 1, kind: "update", update });
 const tool = (n, id, title, sessionUpdate = "tool_call", status = "completed") => upd(n, { sessionUpdate, toolCallId: id, title, kind: "read", status });
 const CHAT = [
-  JSON.stringify({ n: 1, at: 1, kind: "said", q: "1", text: "Please make the phone layout use one side margin everywhere.", queued: false }),
+  JSON.stringify({ n: 1, at: 1, kind: "said", q: 1, text: "Please make the phone layout use one side margin everywhere.", queued: false }),
   upd(2, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "I read the stylesheet first.\n\n- the bar uses 12 px\n- the chat uses 4 px\n\n" + "```js\nconst margin = 16;\n```\n" } }),
   tool(3, "a", "Read home/page.js"), tool(4, "b", "Read home/chat-page.js"), tool(5, "c", "Edit home/page.js"),
 ];
@@ -62,6 +62,13 @@ function inPage(width) {
     for (const n of t) { r.selectNodeContents(n); for (const q of r.getClientRects()) { l = Math.min(l, q.left); rt = Math.max(rt, q.right); } }
     if (l < 15.5 || rt > cw - 15.5) out.push("c: text " + Math.round(l) + " px from the left and " + Math.round(cw - rt) + " px from the right: " + name(e));
   }
+  if (width < 600) for (const sel of [".chat .asst p", ".chat .tools .t1"]) { // the chat's own text has the same 16 px as every page: rule c alone lets 24 pass
+    const n = document.querySelector(sel);
+    if (!n || !visible(n)) continue;
+    const r = document.createRange(); r.selectNodeContents(n);
+    const l = r.getBoundingClientRect().left;
+    if (Math.abs(l - 16) > 0.5) out.push("c: chat text starts " + Math.round(l * 10) / 10 + " px from the left, not 16: " + name(n));
+  }
   for (const body of document.querySelectorAll(".wcard .wbody")) {
     const top = body.closest(".wtop");
     if (!top || getComputedStyle(top).flexDirection !== "column" || !visible(body)) continue;
@@ -79,7 +86,9 @@ function inPage(width) {
 }
 
 const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The design was saved to docs/decisions.</p></output></div>';
-const PAGES = [["home", "/"], ["backlog", "/backlog?repo=/r/forge"], ["start", "/start?repo=/r/forge"], ["track design", "/track?repo=/r/forge&path=/w/feat-x&tab=design"], ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat"]];
+// Each page's selectors must be present once it has loaded: a 404, a load that timed out or a chat that never filled is "not drawn", not a pass.
+const PAGES = [["home", "/", [".wcard"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .row"]], ["start", "/start?repo=/r/forge", ["form.start"]], ["track design", "/track?repo=/r/forge&path=/w/feat-x&tab=design", [".doc"]],
+  ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1"]]];
 
 async function main() {
   const chrome = findChrome();
@@ -91,7 +100,7 @@ async function main() {
     const base = "http://127.0.0.1:" + server.servers[0].address().port;
     proc = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + dir, "--no-first-run", "--no-sandbox", "--disable-gpu", "about:blank"], { stdio: "ignore" });
     let port;
-    for (let i = 0; i < 100 && !port; i++) { await new Promise((r) => setTimeout(r, 100)); try { port = readFileSync(join(dir, "DevToolsActivePort"), "utf8").split("\n")[0]; } catch {} }
+    for (let i = 0; i < 300 && !port; i++) { await new Promise((r) => setTimeout(r, 100)); try { port = readFileSync(join(dir, "DevToolsActivePort"), "utf8").split("\n")[0]; } catch {} }
     if (!port) throw new Error("Chrome did not start");
     const pages = await (await fetch("http://127.0.0.1:" + port + "/json")).json();
     ws = new WebSocket(pages.find((p) => p.type === "page").webSocketDebuggerUrl);
@@ -106,11 +115,13 @@ async function main() {
     if (shots) mkdirSync(shots, { recursive: true });
     for (const width of WIDTHS) {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 600 });
-      for (const [label, path] of PAGES) {
+      for (const [label, path, must] of PAGES) {
         events.length = 0;
         await send("Page.navigate", { url: base + path });
         for (let i = 0; i < 200 && !events.includes("Page.loadEventFired"); i++) await new Promise((r) => setTimeout(r, 50));
-        if (label === "track chat") await until("document.querySelectorAll('#chat > *').length >= 3");
+        const present = (sel) => "!!document.querySelector(" + JSON.stringify(sel) + ")";
+        await until(must.map(present).join(" && "));
+        for (const sel of must) if (!(await run(present(sel)))) lines.push(width + " " + label + ": not drawn: " + sel);
         if (label === "home") await run("document.body.insertAdjacentHTML('beforeend'," + JSON.stringify(TOAST) + ")");
         await run("document.documentElement.classList.add('still')");
         await until("document.getAnimations().length === 0");
