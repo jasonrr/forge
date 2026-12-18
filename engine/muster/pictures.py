@@ -1,11 +1,17 @@
 """The one check of a picture file, shared by `muster reply --image` and a chat's send: both refuse the same files
 with the same words."""
+import base64
+import contextlib
 import errno
+import hashlib
 import os
 import stat
 
 MAX_COUNT = 4
 MAX_BYTES = 10 * 1024 * 1024
+KEPT_MAX = 50  # files in one relay's folder of the agent's pictures
+EXTENSION = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
+MIME = {extension: mime for mime, extension in EXTENSION.items()}
 
 
 class Refused(Exception):
@@ -56,6 +62,38 @@ def read(path, whole=False):
         raise Refused(f"cannot read the picture: {path}") from None
     finally:
         os.close(fd)
+
+
+def kept(data_b64, folder, cap=None):
+    """The path (a string) of a picture the agent sent as base64, written under `folder`, or None when it is not a picture, is too
+    large, cannot be written, or would be a new file in a folder that already holds `cap`. The name is the hash of the bytes: the
+    same picture is the same file."""
+    cap = KEPT_MAX if cap is None else cap
+    if not isinstance(data_b64, str) or len(data_b64) > MAX_BYTES * 4 // 3 + 4:  # never decode a block that is too large
+        return None
+    try:
+        data = base64.b64decode(data_b64, validate=True)
+    except ValueError:
+        return None
+    mime = kind(data[:16])
+    if mime is None or len(data) > MAX_BYTES:
+        return None
+    path = folder / (hashlib.sha256(data).hexdigest()[:32] + EXTENSION[mime])
+    part = path.with_suffix(".part")
+    try:
+        folder.mkdir(mode=0o700, exist_ok=True)
+        if path.exists():
+            return str(path)
+        if sum(1 for _ in folder.iterdir()) >= cap:
+            return None
+        with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+            f.write(data)
+        os.replace(part, path)  # a reader never sees half a file
+    except OSError:  # a full disk must not end the relay's reader, and with it the chat
+        with contextlib.suppress(OSError):
+            part.unlink()
+        return None
+    return str(path)
 
 
 def checked(paths):

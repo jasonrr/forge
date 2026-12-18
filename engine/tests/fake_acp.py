@@ -1,5 +1,6 @@
 """A fake ACP agent on stdio, so relay tests need no real agent (tests/test_relay.py)."""
 
+import base64
 import json
 import os
 import sys
@@ -58,6 +59,29 @@ def done(status, option=None):
 
 
 last_model_call = None
+PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"fake picture one").decode()
+PNG2 = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"fake picture two").decode()
+
+
+def image(data):
+    return {"type": "image", "mimeType": "image/png", "data": data}
+
+
+def picture(text):
+    """The answers that carry a picture, each in place of the usual one."""
+    if text in ("PICTURE", "PICTURE2"):
+        chunk_image = image(PNG if text == "PICTURE" else PNG2)
+        update({"sessionUpdate": "agent_message_chunk", "content": chunk_image})
+    elif text == "BADPICTURE":
+        update({"sessionUpdate": "agent_message_chunk", "content": image(base64.b64encode(b"just text").decode())})
+    elif text == "TOOLPICTURE":
+        update({"sessionUpdate": "tool_call", "toolCallId": "t2", "title": "screenshot", "kind": "execute", "status": "pending"})
+        update({"sessionUpdate": "tool_call_update", "toolCallId": "t2", "status": "completed", "content": [
+            {"type": "content", "content": {"type": "text", "text": "shot"}},
+            {"type": "content", "content": image(PNG)}]})
+    else:
+        return False
+    return True
 
 
 def prompt(message):
@@ -65,6 +89,9 @@ def prompt(message):
     text = blocks[0]["text"]
     if "DIE" in text:
         sys.exit(3)
+    if picture(text):
+        send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        return
     for word, options in (("ASK", PLAIN), ("CHOOSE", QUESTION)):
         if word in text:
             ask(100, options)
