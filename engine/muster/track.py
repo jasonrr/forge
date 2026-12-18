@@ -1177,6 +1177,8 @@ def resolve_binding(multiplexer, pane, kind, reporter, at=None, owner=None):
             return "absent", None
         if at is not None and (type(at) not in (int, float) or at < saved["at"]):
             return "invalid", None
+        if saved.get("released"):
+            return "invalid", None
         top = str(git_path(saved["track"], "--show-toplevel").resolve())
         if top != saved["track"]:
             return "invalid", None
@@ -1187,7 +1189,7 @@ def resolve_binding(multiplexer, pane, kind, reporter, at=None, owner=None):
         return "invalid", None
 
 
-def bind_native(multiplexer, pane, kind, reporter, cwd):
+def bind_native(multiplexer, pane, kind, reporter, cwd, release=False):
     at = time.time()
     owner = native_owner(multiplexer, pane, kind, reporter)
     if not owner:
@@ -1207,19 +1209,19 @@ def bind_native(multiplexer, pane, kind, reporter, cwd):
             previous = {}
         if previous.get("owner") == owner and previous.get("at", 0) > at:
             return False
-        card = make(top) if git_dir != common else None
-        if git_dir != common and not card:
+        card = make(top) if git_dir != common and not release else None
+        if git_dir != common and not card and not release:
             return False
         if native_owner(multiplexer, pane, kind, reporter) != owner:
             return False
-        core.save_json(path, {"owner": owner, "track": top, "card": card, "at": at})
+        core.save_json(path, {"owner": owner, "track": top, "card": card, "at": at, "released": release})
     return True
 
 
 def track(args):
     """The hook's entry: print the run's id; never fail the agent."""
     try:
-        if getattr(args, "bind", False) or getattr(args, "resolve", False):
+        if getattr(args, "bind", False) or getattr(args, "resolve", False) or getattr(args, "release", False):
             if not all((args.multiplexer, args.pane, args.agent, args.reporter)):
                 return 2
             if args.resolve:
@@ -1229,7 +1231,8 @@ def track(args):
                 return {"bound": 0, "absent": 1, "invalid": 2}[state]
             if not args.cwd:
                 return 2
-            return 0 if bind_native(args.multiplexer, args.pane, args.agent, args.reporter, args.cwd) else 2
+            return 0 if bind_native(args.multiplexer, args.pane, args.agent, args.reporter, args.cwd,
+                                    release=getattr(args, "release", False)) else 2
         if not args.cwd:
             return 2
         card = make(args.cwd)
@@ -1237,7 +1240,7 @@ def track(args):
             print(card)
     except Exception as error:  # noqa: BLE001 - a hook must exit 0 and never block the agent
         core.log("track", f"{args.cwd}: {error}")
-        if getattr(args, "bind", False) or getattr(args, "resolve", False):
+        if getattr(args, "bind", False) or getattr(args, "resolve", False) or getattr(args, "release", False):
             return 2
     return 0
 

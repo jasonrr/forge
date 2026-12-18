@@ -96,6 +96,7 @@ def setup(parser):
     p.add_argument("--cwd")
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--bind", action="store_true")
+    mode.add_argument("--release", action="store_true")
     mode.add_argument("--resolve", action="store_true")
     p.add_argument("--multiplexer", choices=("orca", "herdr"))
     p.add_argument("--pane")

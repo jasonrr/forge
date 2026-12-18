@@ -218,5 +218,7 @@ def test_track_binding_cli_contract(monkeypatch, capsys):
     assert track.track(parse(["track", "--resolve", *identity])) == 1
     monkeypatch.setattr(track, "resolve_binding", lambda *args: ("invalid", None))
     assert track.track(parse(["track", "--resolve", *identity])) == 2
-    monkeypatch.setattr(track, "bind_native", lambda *args: True)
+    monkeypatch.setattr(track, "bind_native", lambda *args, **kwargs: True)
     assert track.track(parse(["track", "--bind", "--cwd", "/checkout", *identity])) == 0
+    monkeypatch.setattr(track, "bind_native", lambda *args, **kwargs: kwargs.get("release") is True)
+    assert track.track(parse(["track", "--release", "--cwd", "/checkout", *identity])) == 0

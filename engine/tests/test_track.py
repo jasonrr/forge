@@ -456,3 +456,24 @@ def test_unbound_hook_rejects_owner_change_during_validation(machine, tree, monk
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
     events.hook(argparse.Namespace(card=None, event="prompt"))
     assert not list(runs.runs_dir().glob("*/run.json"))
+
+
+@pytest.mark.parametrize("mux", ["orca", "herdr"])
+def test_native_release_suppresses_linked_checkout(machine, tree, monkeypatch, mux):
+    owner = {"multiplexer": mux, "pane": "p", "pid": 42, "started": "start"}
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    assert track.bind_native(mux, "p", "codex", 42, tree["main"])
+    assert track.bind_native(mux, "p", "codex", 42, tree["wt"], release=True)
+    assert track.resolve_binding(mux, "p", "codex", 42) == ("invalid", None)
+    assert not (track.git_path(tree["wt"], "--absolute-git-dir") / core.CARD_FILE).exists()
+    assert track.bind_native(mux, "p", "codex", 42, tree["wt"])
+    assert track.resolve_binding(mux, "p", "codex", 42) == ("bound", str(tree["wt"]))
+
+
+def test_return_to_separate_git_dir_main(machine, tree, tmp_path, monkeypatch):
+    main = tmp_path / "separate main"
+    sh("git", "init", "--separate-git-dir", str(tmp_path / "other git"), str(main))
+    monkeypatch.setattr(track, "native_owner", lambda *args: {"pid": 42})
+    assert track.bind_native("orca", "p", "codex", 42, tree["wt"])
+    assert track.bind_native("orca", "p", "codex", 42, main)
+    assert track.resolve_binding("orca", "p", "codex", 42) == ("bound", str(main.resolve()))

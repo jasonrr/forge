@@ -52,9 +52,9 @@ A Monitor on the pane's agent status.
 
 ## Track
 
-After moving into a worktree, resolve `../../hooks/dev-loop.sh` relative to this skill's `SKILL.md` to an absolute path. From the chosen checkout, run that absolute script path with bash and require an exact `routing: on` line (`grep -qx 'routing: on'`). If it does, run `muster track --bind --multiplexer herdr --pane "$HERDR_PANE_ID" --agent <your-agent-kind> --reporter "$$" --cwd "$(git rev-parse --show-toplevel)"`. Use `claude`, `codex`, `pi`, or `omp` for your agent kind. If muster is absent, continue without binding. If binding fails, tell the person which checkout could not be bound and stop the move.
+After moving into a worktree, resolve `../../hooks/dev-loop.sh` relative to this skill's `SKILL.md` to an absolute path. From the chosen checkout, run that absolute script path with bash. If muster is installed, use `--bind` when its output contains an exact `routing: on` line (`grep -qx 'routing: on'`), otherwise use `--release`. Run `muster track <mode> --multiplexer herdr --pane "$HERDR_PANE_ID" --agent <your-agent-kind> --reporter "$$" --cwd "$(git rev-parse --show-toplevel)"`. Use `claude`, `codex`, `pi`, or `omp` for your agent kind. If muster is absent, continue without binding. If the command fails, tell the person which checkout could not be bound or released and stop the move.
 
-On explicit return, check routing in the main checkout with the same reader. If routing is on and muster is installed, run `common=$(git rev-parse --path-format=absolute --git-common-dir) && ROOT=$(dirname "$common") && muster track --bind --multiplexer herdr --pane "$HERDR_PANE_ID" --agent <your-agent-kind> --reporter "$$" --cwd "$ROOT"`. If the bind fails, tell the person the main checkout could not be bound and why. A shell visit does not move the binding.
+On explicit return, from the main checkout verify `git rev-parse --absolute-git-dir` equals `git rev-parse --path-format=absolute --git-common-dir`, then set `ROOT=$(git rev-parse --show-toplevel)`. If the check fails, stop and tell the person. Run the same reader from `"$ROOT"` and select `--bind` or `--release` as above, using `--cwd "$ROOT"`. If the command fails, tell the person why. A shell visit does not move the binding.
 
 ## Reviewers
 

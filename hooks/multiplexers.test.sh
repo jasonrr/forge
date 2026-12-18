@@ -55,8 +55,8 @@ herdr_track=$(sed -n '/^## Track$/,/^## /p' multiplexers/herdr-app.md)
 relay_track=$(sed -n '/^## Track$/,/^## /p' multiplexers/relay.md)
 for name in herdr orca; do
   native_track=$(sed -n '/^## Track$/,/^## /p' "multiplexers/$name.md")
-  grep -qF -- 'muster track --bind' <<<"$native_track" || fail "$name: missing native bind"
-  grep -qF -- 'ROOT=$(dirname "$common")' <<<"$native_track" || fail "$name: missing main return"
+  grep -qF -- '`--bind`' <<<"$native_track" || fail "$name: missing native bind"
+  grep -qF -- 'git rev-parse --show-toplevel' <<<"$native_track" || fail "$name: missing main return"
 done
 return_root='common=$(git rev-parse --path-format=absolute --git-common-dir) && ROOT=$(dirname "$common") &&'
 grep -qF -- "$return_root "'path="$ROOT"' <<<"$herdr_track" || fail "multiplexers/herdr-app.md: Track return does not resolve the main checkout"
