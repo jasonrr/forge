@@ -467,6 +467,8 @@ def take_agent(rec, save, hook, env, creation=None):
         rec["step"] = "agent"
         save(rec)
         stopping.check(rec["owner"])
+        if multiplexer.NAME == "orca":
+            options["expected_terminal"] = rec.get("terminal") or (rec.get("prompt") or {}).get("terminal")
         try:
             multiplexer.start_agent(rec["name"], kind, rec["pane"],
                              adapter.command(rec["model"], hook, rec["settings"], rec.get("tools"), cwd=rec["path"]), env,

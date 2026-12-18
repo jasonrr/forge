@@ -422,3 +422,22 @@ def test_created_terminal_refuses_replacement_before_record(w, monkeypatch):
     with pytest.raises(launcher.LaunchFailure, match="terminal.*changed"):
         ensure(w, last(w))
     assert not w.typed and not w.submitted
+
+
+def test_recovery_refuses_replacement_at_agent_launch_boundary(w, monkeypatch):
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    original = orca.start_agent
+
+    def replace(name, kind, pane, *args, **kwargs):
+        row = orca.find(pane)
+        w.close(row["handle"])
+        new = w.terminal(row["worktreeId"], row["worktreePath"], rec["name"])
+        w.terminals[new].update(tabId=row["tabId"], leafId=row["leafId"])
+        return original(name, kind, pane, *args, **kwargs)
+
+    monkeypatch.setattr(orca, "start_agent", replace)
+    with pytest.raises((core.CommandError, launcher.LaunchFailure), match="terminal.*changed"):
+        ensure(w, rec)
+    assert not w.typed and not w.submitted

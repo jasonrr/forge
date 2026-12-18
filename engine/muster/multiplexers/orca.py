@@ -364,10 +364,12 @@ def session(rec, *, recheck=False):
     return (None if present else False), None
 
 
-def start_agent(name, kind, pane_id, argv, env, clean=False, *, creation=None):
+def start_agent(name, kind, pane_id, argv, env, clean=False, *, creation=None, expected_terminal=None):
     """Replace the pane's shell with the agent, using clean_env for a clean launch,
     then wait until the agent is ready or shows a dialog (herdr's start contract)."""
     row = live(pane_id)
+    if expected_terminal is not None and not same_incarnation(expected_terminal, terminal_identity(row)):
+        raise Unknown(f"orca: the terminal for {pane_id} changed before agent start")
     empty = (fresh_shell(row, creation) if creation else
              own(row) in observed_empty_shells(row["worktreeId"], [row]))
     if not empty:
@@ -384,7 +386,7 @@ def start_agent(name, kind, pane_id, argv, env, clean=False, *, creation=None):
     deadline = clock() + START_WAIT
     while clock() < deadline:
         try:
-            now = agent(pane_id)
+            now = agent(row["handle"])
         except Unknown:
             now = None
         if now and now["agent_status"] in (*READY, "blocked"):
