@@ -1479,3 +1479,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - Building #389’s stop before its required two weeks without false alarms → an advisory check acquired a broad hold before its evidence existed; restore report-only checking and park #389.
 - Three fix rounds where the hold caused its own failures → stop adding exceptions; Jason chose deletion, preserving the unmerged work on `fix/hold-escapes`.
+
+- Removing a broad hold can also remove a useful existing critical section → retain the cleanup run lock across eligibility and archive, without any mismatch predicate, so recovery cannot restart a run between them.
