@@ -1040,3 +1040,24 @@ def test_dangling_run_record_is_incomplete(home, capsys):
     result = json.loads(capsys.readouterr().out)
     assert result["complete"] is False
     assert len(result["omitted"]) == 1
+
+
+def test_native_phase_follows_a_move(home, tmp_path, monkeypatch):
+    _, first, _ = recorded_worktree(tmp_path, FULL)
+    other = "t_native_other"
+    _, second, _ = recorded_worktree(tmp_path / "second", other)
+    owner = {"pid": 123, "started": "start"}
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    address = {"multiplexer": "orca", "pane": "term"}
+    path = track.binding_path("orca", "term")
+    def enter(card, checkout, phase, at):
+        core.save_json(path, {"owner": owner, "card": card, "track": str(checkout), "at": at})
+        track.hooked({"card": card}, "prompt", {"session_id": "s", "agent": "claude", "address": address,
+                     "native_track": True, "native_reporter": 123, "at": at + 1,
+                     "hook_event_name": "UserPromptSubmit", "prompt": "/forge:" + phase})
+
+    enter(FULL, first, "plan", 1)
+    assert one(FULL)["phase"] == "plan"
+    enter(other, second, "build", 3)
+    assert "phase" not in one(FULL)
+    assert one(other)["phase"] == "build"

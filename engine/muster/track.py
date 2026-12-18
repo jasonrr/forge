@@ -45,10 +45,14 @@ def session_owns_track(card, session, *, unknown_raises=False):
             try:
                 binding = json.loads(path.read_text())
             except FileNotFoundError:
-                return not session.get("native_track")
+                owner = session.get("native_owner")
+                return bool(not session.get("native_track") and (not owner or
+                            native_owner(mux, address["pane"], session.get("agent"), owner.get("pid")) == owner))
             owner = session.get("native_owner")
-            return bool(isinstance(owner, dict) and binding.get("owner") == owner and binding.get("card") == card
-                        and session.get("native_binding_at") == binding["at"]
+            return bool(isinstance(owner, dict)
+                        and ((session.get("native_track") and binding.get("owner") == owner
+                              and binding.get("card") == card and session.get("native_binding_at") == binding["at"])
+                             or (not session.get("native_track") and binding.get("owner") != owner))
                         and native_owner(mux, address["pane"], session.get("agent"), owner.get("pid")) == owner)
         if mux == "relay":
             from . import relay
@@ -971,6 +975,9 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         if moved:
             saved["first"] = at  # in another terminal now: a session that was resumed there starts again, as one that had ended
         saved["address"] = payload.get("address") or saved["address"]
+        if payload.get("native_owner"):
+            saved["native_owner"] = payload["native_owner"]
+            saved["native_track"] = payload.get("native_track") is True
         if payload.get("native_track") is True:
             saved["native_track"] = True
             address = saved["address"]
@@ -1157,9 +1164,9 @@ def binding_path(multiplexer, pane):
     return runs.runs_dir().parent / "track-bindings" / (key + ".json")
 
 
-def resolve_binding(multiplexer, pane, kind, reporter, at=None):
+def resolve_binding(multiplexer, pane, kind, reporter, at=None, owner=None):
     try:
-        owner = native_owner(multiplexer, pane, kind, reporter)
+        owner = owner or native_owner(multiplexer, pane, kind, reporter)
         if not owner:
             return "invalid", None
         path = binding_path(multiplexer, pane)

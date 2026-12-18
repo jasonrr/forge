@@ -399,3 +399,30 @@ def test_native_hook_saves_owner_proof(card, monkeypatch):
     track.hooked(card, "prompt", {"session_id": "s1", "agent": "codex", "native_track": True,
                                    "native_reporter": 123, "address": {"multiplexer": "orca", "pane": "pane1"}})
     assert saved(card)["native_owner"] == owner
+
+
+def test_unbound_session_with_proof_does_not_survive_replacement(card, monkeypatch):
+    owner = {"pid": 123, "started": "first"}
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner.copy())
+    session = {"address": {"multiplexer": "orca", "pane": "pane"}, "agent": "codex", "native_owner": owner.copy()}
+    assert track.session_owns_track(card["card"], session)
+    owner["started"] = "second"
+    assert not track.session_owns_track(card["card"], session)
+
+
+def test_native_move_withholds_chat_and_held_answer(card, monkeypatch):
+    from muster import chat, core
+
+    owner = {"pid": 123, "started": "start"}
+    address = {"multiplexer": "herdr", "pane": "pane"}
+    path = track.binding_path("herdr", "pane")
+    core.save_json(path, {"owner": owner, "card": card["card"], "track": card["cwd"], "at": 1})
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    track.hooked(card, "prompt", {"session_id": "s1", "agent": "claude", "address": address,
+                                  "native_track": True, "native_reporter": 123})
+    assert chat.session_of(card["card"])["session"] == "s1"
+    req = {"run": {"kind": "full-access"}, "run_card": card["card"], "session": "s1"}
+    assert bridge.held_refusal(req) is None
+    core.save_json(path, {"owner": owner, "card": None, "track": "/main", "at": time.time()})
+    assert chat.session_of(card["card"]) is None
+    assert "changed tracks" in bridge.held_refusal(req)

@@ -189,3 +189,20 @@ def test_stop_rechecks_branch_after_reading_the_terminal(card, fake, monkeypatch
     assert stop(card) == 1 and fake.calls == []
     assert "detached HEAD" in capsys.readouterr().out
     assert track.interrupt_to(runs.load(card["card"]), time.time()) is None
+
+
+def test_native_move_during_interrupt_selection_presses_nothing(card, fake, monkeypatch):
+    owner = {"pid": 123, "started": "start"}
+    address = {"multiplexer": "orca", "pane": "pane"}
+    path = track.binding_path("orca", "pane")
+    core.save_json(path, {"owner": owner, "card": card["card"], "track": card["cwd"], "at": 1})
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    track.hooked(card, "prompt", {"session_id": "s1", "agent": "claude", "address": address,
+                                  "native_track": True, "native_reporter": 123})
+    monkeypatch.setattr(chat, "INTERRUPT", frozenset({("orca", "claude")}))
+    def moved(pane):
+        core.save_json(path, {"owner": owner, "card": None, "track": "/main", "at": time.time()})
+        return {"pane": pane, "agent_status": "working"}
+    monkeypatch.setattr(fake, "agent", moved)
+    assert stop(card) == 1
+    assert fake.calls == []

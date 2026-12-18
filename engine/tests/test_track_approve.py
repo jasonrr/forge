@@ -378,3 +378,22 @@ def test_approval_rechecks_branch_after_reading_the_screen(card, mux, monkeypatc
     assert tap(card, "--allow") == 1 and mux.pressed == []
     assert "feat/other" in capsys.readouterr().out
     assert of(card) is None
+
+
+def test_native_move_during_approval_screen_read_presses_nothing(card, mux, monkeypatch):
+    owner = {"pid": 123, "started": "start"}
+    address = {"multiplexer": "herdr", "pane": "pane"}
+    path = track.binding_path("herdr", "pane")
+    core.save_json(path, {"owner": owner, "card": card["card"], "track": card["cwd"], "at": 1})
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    payload = {"session_id": "s1", "agent": "codex", "address": address, "native_track": True,
+               "native_reporter": 123, "at": time.time(), "hook_event_name": "PermissionRequest",
+               "tool_name": "Bash", "tool_input": {"command": "touch x"}}
+    track.hooked(card, "ask", payload)
+    expect = of(card)["ask"]["sha"]
+    def moved(pane):
+        core.save_json(path, {"owner": owner, "card": None, "track": "/main", "at": time.time()})
+        return DIALOG.format(command="touch x")
+    monkeypatch.setattr(mux, "screen", moved)
+    assert tap(card, "--allow", expect=expect) == 1
+    assert mux.pressed == []

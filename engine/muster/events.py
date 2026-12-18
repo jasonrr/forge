@@ -194,20 +194,34 @@ def hook(args):
     elif isinstance(address, dict) and address.get("multiplexer") == "relay":
         return 0
     address = payload.get("address") or {}
-    native = payload.get("native_track") is True and address.get("multiplexer") in ("orca", "herdr")
+    payload.pop("native_owner", None)
+    native = (payload.get("native_reporter") is not None or payload.get("native_track") is True) and address.get("multiplexer") in ("orca", "herdr")
     if native:
         if payload.get("agent_id") or not isinstance(address.get("pane"), str):
             return 0
         path = track.binding_path(address["multiplexer"], address["pane"])
         try:
+            path.parent.mkdir(parents=True, exist_ok=True)
             with open(path.with_suffix(".lock"), "w") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
-                state, bound = track.resolve_binding(address["multiplexer"], address["pane"], payload.get("agent"),
-                                                     payload.get("native_reporter"), at=payload.get("at"))
-                if type(payload.get("at")) not in (int, float) or state != "bound" or bound != cwd:
+                owner = track.native_owner(address["multiplexer"], address["pane"], payload.get("agent"),
+                                           payload.get("native_reporter"))
+                if not owner:
                     return 0
+                state, bound = track.resolve_binding(address["multiplexer"], address["pane"], payload.get("agent"),
+                                                     payload.get("native_reporter"), at=payload.get("at"), owner=owner)
+                expected = "bound" if payload.get("native_track") is True else "absent"
+                if (type(payload.get("at")) not in (int, float) or state != expected
+                        or (state == "bound" and bound != cwd)):
+                    return 0
+                payload["native_owner"] = track.native_owner(address["multiplexer"], address["pane"],
+                                                             payload.get("agent"), payload.get("native_reporter"))
+                if payload["native_owner"] != owner:
+                    return 0
+                if state == "absent" and payload.get("recover_link") is True:
+                    track.make(cwd)
                 result = _full_access_hook(event, payload, cwd)
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, core.CommandError):
             return 0
     else:
         result = _full_access_hook(event, payload, cwd)

@@ -388,3 +388,71 @@ def test_binding_is_outside_run_scans(machine, tree, monkeypatch):
     found = list(status.records(omitted))
     assert len(found) == 1 and not omitted
     assert not (runs.runs_dir() / "bindings").exists()
+
+
+def test_replacement_unbound_hook_owns_its_session_until_it_binds(machine, tree, monkeypatch):
+    import argparse
+    import io
+    import sys
+
+    from muster import events
+
+    owner = {"multiplexer": "orca", "pane": "p", "pid": 42, "started": "old"}
+    monkeypatch.setattr(track, "native_owner", lambda mux, pane, kind, reporter: owner.copy() if reporter == owner["pid"] else None)
+    monkeypatch.delenv("MUSTER_RELAY", raising=False)
+    assert track.bind_native("orca", "p", "codex", 42, tree["wt"])
+    card = track.make(tree["wt"])
+    old = {"cwd": str(tree["wt"]), "address": {"multiplexer": "orca", "pane": "p"}, "agent": "codex",
+           "native_track": True, "native_reporter": 42, "session_id": "old", "at": time.time() + 1}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(old)))
+    events.hook(argparse.Namespace(card=None, event="prompt"))
+    old_session = track.sessions(card)[0]
+    owner.update(pid=43, started="new")
+    payload = {**old, "native_track": False, "native_reporter": 43, "session_id": "new", "at": time.time() + 2}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    events.hook(argparse.Namespace(card=None, event="prompt"))
+    new_session = next(s for s in track.sessions(card) if s["session"] == "new")
+    assert not track.session_owns_track(card, old_session)
+    assert track.session_owns_track(card, new_session)
+    assert track.bind_native("orca", "p", "codex", 43, tree["main"])
+    assert not track.session_owns_track(card, new_session)
+    monkeypatch.setattr(track, "make", lambda *_: pytest.fail("stale hook created a run"))
+    payload["recover_link"] = True
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    events.hook(argparse.Namespace(card=None, event="stop"))
+    assert next(s for s in track.sessions(card) if s["session"] == "new")["state"] == "working"
+
+
+def test_unbound_hook_creates_its_run_only_after_native_validation(machine, tree, monkeypatch):
+    import argparse
+    import io
+    import sys
+
+    from muster import events
+
+    owner = {"multiplexer": "orca", "pane": "p", "pid": 42, "started": "start"}
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    monkeypatch.delenv("MUSTER_RELAY", raising=False)
+    payload = {"cwd": str(tree["wt"]), "address": {"multiplexer": "orca", "pane": "p"}, "agent": "codex",
+               "native_reporter": 42, "session_id": "session", "at": time.time(), "recover_link": True}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    events.hook(argparse.Namespace(card=None, event="prompt"))
+    card = track.make(tree["wt"])
+    assert track.sessions(card)[0]["native_owner"] == owner
+
+
+def test_unbound_hook_rejects_owner_change_during_validation(machine, tree, monkeypatch):
+    import argparse
+    import io
+    import sys
+
+    from muster import events
+
+    identities = iter([{"pid": 42, "started": "old"}, {"pid": 42, "started": "new"}])
+    monkeypatch.setattr(track, "native_owner", lambda *args: next(identities))
+    monkeypatch.delenv("MUSTER_RELAY", raising=False)
+    payload = {"cwd": str(tree["wt"]), "address": {"multiplexer": "orca", "pane": "p"}, "agent": "codex",
+               "native_reporter": 42, "session_id": "session", "at": time.time(), "recover_link": True}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    events.hook(argparse.Namespace(card=None, event="prompt"))
+    assert not list(runs.runs_dir().glob("*/run.json"))
