@@ -540,8 +540,10 @@ def fallback_recording(requests, change, run):
     """The answered fallback's frozen publication is still due."""
     deploy = (change or {}).get("deploy") or {}
     for req in requests:
-        if req["id"] == deploy.get("request") and req["status"] == "answered" and req.get("record"):
+        if req["id"] == deploy.get("request") and req["status"] == "answered":
             tries = (run.get("tries") or {}).get(f"record_check:{req['id']}", {}).get("n", 0)
+            if not req.get("record") and not tries:
+                continue
             return recording({"next": {"to": "recorded", "effects": ["record_check"],
                                        "done": ["record_check"] if req.get("outcome") else [], "tries": tries}})
     return None

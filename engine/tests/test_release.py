@@ -4475,3 +4475,41 @@ def test_fallback_record_completion_uses_same_cap_and_recovery(deploying, not_li
     monkeypatch.setattr(release, stage, original)
     assert adhoc.recover(card) == 0
     assert decisions.load(req["id"])["status"] == "done"
+
+
+@pytest.mark.parametrize("full_access", [False, True])
+def test_fallback_record_save_failure_recovers_same_request(deploying, not_live, monkeypatch, full_access):
+    req = fallback(deploying, not_live)
+    card = req["run_card"]
+    if full_access:
+        owner = runs.load(card)
+        owner.update(kind="full-access", role=None, state=None)
+        core.save_json(runs.run_dir(card) / "run.json", owner)
+    original = decisions.transition
+    attempts, posts = [], []
+    def unavailable(*args, **kwargs):
+        if args[0] == req["id"] and "record" in kwargs:
+            attempts.append(1)
+            raise OSError("save unavailable")
+        return original(*args, **kwargs)
+    monkeypatch.setattr(decisions, "transition", unavailable)
+    monkeypatch.setattr(publish, "record_check", lambda *args: posts.append(args) or "https://github.com/o/r/issues/99")
+    answer(req["id"], "Record it")
+    for _ in range(states.TRIES + 2):
+        release.rollbacks()
+    assert len(attempts) == states.TRIES
+    assert not posts
+    assert not decisions.load(req["id"]).get("record")
+    if full_access:
+        got = track.released({**runs.load(card), "card": card}, {"state": "merged", "number": 7})
+        actor, why = got["actor"], got["why"]
+    else:
+        got = states.check(card, T0, confirm=False)
+        actor, why = got[1], got[5]
+    assert (actor, why) == ("human", "recording engine check facts failed: recover it or archive it")
+    launches = len(deploying.launches)
+    monkeypatch.setattr(decisions, "transition", original)
+    assert adhoc.recover(card) == 0
+    assert decisions.load(req["id"])["status"] == "done"
+    assert len(posts) == 1
+    assert len(deploying.launches) == launches

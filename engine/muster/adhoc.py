@@ -1186,7 +1186,7 @@ def recover(card, resend=False, adopt=False, state=None):
             if state is None:
                 for req in decisions.for_run_card(card, "question"):
                     what = f"record_check:{req['id']}"
-                    if (req["status"] == "answered" and req.get("record") and req.get("release", {}).get("ask") == "not-live"
+                    if (req["status"] == "answered" and req.get("release", {}).get("ask") == "not-live"
                             and (run.get("tries") or {}).get(what, {}).get("n", 0) >= states.TRIES):
                         from . import release  # lazy: release imports adhoc
 
