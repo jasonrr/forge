@@ -153,9 +153,10 @@ def test_recover_state_keeps_the_block_an_always_blocked_state_has(named):
     assert states.blocked(named)["text"] == "mine"
 
 
-def test_recover_state_clears_the_block_of_a_state_that_is_never_blocked(named):
+@pytest.mark.parametrize("name", ["finished", "recorded", "dismissed"])
+def test_recover_state_clears_the_block_of_a_state_that_is_never_blocked(named, name):
     states.block(named, {"kind": "needs_input", "text": "old"})
-    assert adhoc.recover(named, state="finished") == 0
+    assert adhoc.recover(named, state=name) == 0
     assert states.blocked(named) is None and states.standing(named) == "ended"
 
 

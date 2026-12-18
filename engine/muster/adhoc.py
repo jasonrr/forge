@@ -1203,7 +1203,7 @@ def recover(card, resend=False, adopt=False, state=None):
                     if not states.blocked(card):
                         states.block(card, {"kind": "capability" if state == "launch-failed" else "needs_input",
                                             "text": f"A person named this state: {state}"})
-                elif state in ("launching", "working", "deciding-merge", "finished", "revising", "dismissed"):  # it goes on, or ended
+                elif state in ("launching", "working", "deciding-merge", "finished", "revising", "recorded", "dismissed"):  # it goes on, or ended
                     states.block(card, None)
                 states.clear(card, "differs")
                 states.clear(card, "unread")

@@ -262,6 +262,12 @@ def test_told_gives_each_state_its_own_words(monkeypatch):
         assert key.startswith(s["name"]) and text and "no question open" not in text and final in (True, False)
 
 
+def test_recorded_words_name_the_facts_published(monkeypatch):
+    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [])
+    assert states.why("recorded", None) == "engine check facts recorded, no change made"
+    assert told(("recorded", None, None, {}, 0.0))[1] == "Engine check facts recorded · no change made"
+
+
 def test_who_acts_names_the_human_when_an_open_request_waits(monkeypatch):
     monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [])
     waits = [(1000.0, "permission")]

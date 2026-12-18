@@ -498,7 +498,7 @@ WHY = {
     ("revising", "human"): "a request waits for you",
     ("finished", "human"): "a request waits for you",
     ("stopped", None): "stopped, nobody acts",
-    ("recorded", None): "root cause recorded, no change made",
+    ("recorded", None): "engine check facts recorded, no change made",
     ("dismissed", None): "dismissed, no change made",
     ("deciding-merge", "agent"): "the run's own agent decides the merge",
     ("finished", "coordinator"): "the coordinator is reviewing the pull request",
@@ -517,6 +517,21 @@ WHY = {
     ("live", "cleanup"): "live",
     ("not-live", "human"): "not live: your decision",
 }
+
+
+def recording(whole):
+    """Who acts and why while a saved Record it move is unfinished."""
+    pending = (whole or {}).get("next") or {}
+    if pending.get("to") != "recorded" or "record_check" not in pending.get("effects", ()):
+        return None
+    if "record_check" in pending["done"]:
+        if pending["tries"] >= TRIES:
+            return "human", "could not finish Record it: recover it or archive it"
+        return "engine", "finishing Record it"
+    if pending["tries"] >= TRIES:
+        return "human", "recording engine check facts failed: recover it or archive it"
+    return "engine", ("retrying publication of engine check facts" if pending["tries"]
+                      else "recording engine check facts")
 
 
 def why(state, actor):
@@ -587,6 +602,8 @@ def check(card, now, requests=None, confirm=True):
     found = facts(rec)
     whole = stored(card) or {}
     state = whole.get("name")
+    if pending := recording(whole):
+        return state, pending[0], None, found, age
     actor, problem = placed(state, found, age)
     if state == "gone":
         if confirm:

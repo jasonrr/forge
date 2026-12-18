@@ -240,6 +240,8 @@ def why_line(state, actor, run_card, now):
     build request, the same words told() puts in the text. None for a pair the table lacks."""
     from . import states  # lazy: states imports this module's neighbours
 
+    if pending := states.recording(states.stored(run_card)):
+        return pending[1]
     line = states.why(state, actor)
     if line is None or state != "recommended":
         return line
@@ -270,6 +272,9 @@ def told(got, run_card, now, waits, m, read, rel, who):
     )
 
     state = got[0]
+    if pending := states.recording(states.stored(run_card)):
+        line = pending[1]
+        return f"{state}:recording:{pending[0]}", line[:1].upper() + line[1:], False
     actor = who_acts(got, waits, run_card)
     pr = pr_name(read("review")) if "review" in m else "the pull request"
     rel_words = release.words(rel) if rel else None
@@ -307,7 +312,7 @@ def told(got, run_card, now, waits, m, read, rel, who):
                                           else "🟡 Your decision: a question waits for you"), False
     if state == "asking" and actor == "agent":
         return "asking:agent", "The run's own agent is answering a question", False
-    fixed = {("stopped", None): "Stopped · nobody acts", ("recorded", None): "Root cause recorded · no change made",
+    fixed = {("stopped", None): "Stopped · nobody acts", ("recorded", None): "Engine check facts recorded · no change made",
              ("dismissed", None): "Dismissed · no change made",
              ("deciding-merge", "agent"): f"The run's own agent decides the merge of {pr}",
              ("finished-skipped", "human"): "🟡 Your decision: ended with work skipped or the last step not finished",
@@ -353,6 +358,8 @@ def who_acts(got, waits, run_card):
         states,  # lazy: states imports this module's neighbours
     )
 
+    if pending := states.recording(states.stored(run_card)):
+        return pending[0]
     state, actor = got[0], states.acts(got[0], got[1], got[3])
     if waits and state in HELD_BY_OTHERS and actor in ("session", "coordinator", None):
         return "human"  # a permission, a role's question, a send-back retry: open requests the table does not read

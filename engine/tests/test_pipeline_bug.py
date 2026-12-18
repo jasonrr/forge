@@ -666,3 +666,35 @@ def test_invalid_issue_url_leaves_record_pending(bug, monkeypatch, invalid):
     assert states.name_of(bug["card"]) == "asking"
     assert pipeline.decisions.load(rid)["status"] == "answered"
     assert states.stored(bug["card"])["next"]["error"] == "record_check: Invalid issue URL"
+
+
+def test_record_publication_retry_and_recovery_status(bug, monkeypatch):
+    from muster import status
+
+    def fail(*args):
+        raise core.CommandError("outage")
+
+    monkeypatch.setattr(publish, "record_check", fail)
+    asked(bug)
+    rid = answer(bug, "Record it")
+    advance(bug)
+
+    def row():
+        snap = status.snapshot()
+        assert not any(r["id"] == rid for r in snap["requests"])
+        return next(r for r in snap["runs"] if r["card"] == bug["card"])
+
+    got = row()
+    assert got["run_state"] == "asking" and got["can_stop"]
+    assert got["actor"] == "engine"
+    assert got["why"] == "retrying publication of engine check facts"
+    assert got["text"] == "Retrying publication of engine check facts"
+    assert states.check(bug["card"], time.time(), confirm=False)[1] == "engine"
+    for _ in range(states.TRIES - 1):
+        advance(bug)
+    got = row()
+    assert got["run_state"] == "asking" and got["can_stop"]
+    assert got["actor"] == "human"
+    assert got["why"] == "recording engine check facts failed: recover it or archive it"
+    assert got["text"] == "Recording engine check facts failed: recover it or archive it"
+    assert states.check(bug["card"], time.time(), confirm=False)[1] == "human"
