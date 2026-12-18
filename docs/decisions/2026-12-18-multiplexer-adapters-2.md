@@ -39,3 +39,4 @@ Live checks must establish Orca delivery guarantees, wrapped agent detection and
 ## PR 2 deviations (#797)
 
 - T1 commit 6db3a4dc — deviation: none — not fixed: none
+- T2 commits ab6f7833, b2d3ae1b — deviation: use exec env to bypass Orca shell functions and establish direct process ownership; quiet now recognizes direct agent roots while refusing their running shell children. CLI/runtime 1.4.312 live scratch proved exec PID/start continuity, closure after exit and failed exec, refusal of writes to the old handle, distinct replacement handle and configured Codex/Claude/pi/omp detection. Native same-pane respawn was unavailable; same-title replacement was checked. Scoped suite 120 passed, 3 skipped; live suite 3 passed — not fixed: none
