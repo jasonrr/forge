@@ -31,6 +31,21 @@ def test_launch_evidence():
     validate(json.loads((DIR / "gate.json").read_text()))
 
 
+def test_role_policy_matches_recorded_evidence(monkeypatch):
+    from muster import config, roles
+
+    gate = json.loads((DIR / "gate.json").read_text())
+    for mux, kinds in gate.items():
+        monkeypatch.setitem(config.settings, "multiplexer", mux)
+        for kind, modes in kinds.items():
+            assert (roles.multiplexer_refusal(kind) is None) == (modes["role"]["result"] == "pass"), (mux, kind)
+    for kind in ("codex", "pi", "omp"):
+        monkeypatch.setitem(config.settings, "multiplexer", "herdr-core")
+        assert roles.multiplexer_refusal(kind) is None
+        monkeypatch.setitem(config.settings, "multiplexer", "relay")
+        assert roles.multiplexer_refusal(kind) is not None
+
+
 @pytest.mark.parametrize("damage", ["missing", "malformed", "copied"])
 def test_bad_evidence_is_rejected(damage):
     gate = json.loads((DIR / "gate.json").read_text())
