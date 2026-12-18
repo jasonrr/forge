@@ -27,8 +27,9 @@ shapes and fills only the fields it really has. A record made before this seam n
   command, muster/<kind>.py) in the pane, returning once it is ready or shows a dialog; raises core.CommandError otherwise (the caller then reads `agent(pane)` itself). clean (a
   role run): the agent starts with nothing inherited from the pane's shell but `clean_env`'s names, then env's pairs.
 - `prompt(pane, text) -> agent_status`: send one prompt; raises Blocked when refused before anything was sent,
-  core.CommandError when delivery is unproven.
-- `queue(pane, text)`: type one prompt and do not wait for a turn (the agent works now and takes it later); raises Blocked when refused before anything was sent, core.CommandError when there is no agent or the command failed.
+  Refused when safety cannot be proven before the write, core.CommandError when delivery is unproven. Orca
+  accepts expected_agent from the caller's agent observation, so an encoded pane cannot silently retarget a write.
+- `queue(pane, text)`: type one prompt and do not wait for a turn (the agent works now and takes it later); raises Blocked for a dialog, Refused for a safety refusal, core.CommandError for an unproven write.
 - `screen(pane) -> text`: optional; what the pane shows now. A multiplexer without it is never asked.
 - `interrupt(pane)`: optional. Presses the agent's stop key; raises `core.CommandError` when it could not. herdr-core also waits until it saw the turn stop; herdr and orca only press the key. Only `muster interrupt` calls it.
 - `press(pane, key)`: optional; presses one named key (`y`, `n`) and pastes nothing. Only `muster approve` calls it, after it read `screen`. herdr-core and herdr have it; a multiplexer without it is never asked.
@@ -79,6 +80,10 @@ class NotReady(Exception):
 
 class Unknown(core.CommandError):
     """Native observation cannot establish absence or readiness yet."""
+
+
+class Refused(core.CommandError):
+    """The multiplexer could not prove safe delivery and sent nothing."""
 
 
 class Blocked(core.CommandError):

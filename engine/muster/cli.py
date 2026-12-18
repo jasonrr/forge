@@ -25,6 +25,8 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "status": ("status", "main"),
     "track": ("track", "track"),
     "reply": ("track", "reply"),
+    "message": ("track", "message"),
+    "analysis-start": ("track", "analysis_start"),
     "interrupt": ("track", "interrupt"),
     "stop": ("stopping", "stop"),
     "approve": ("track", "approve"),
@@ -100,6 +102,10 @@ def setup(parser):
     binding = p.add_mutually_exclusive_group()
     binding.add_argument("--expect-ask", help="send only when the question matches this id (empty means no displayed question)")
     binding.add_argument("--session", help="send only when the session that takes the Reply has this id")
+    p = sub.add_parser("message", help="deliver a coordinator's message to a recorded Orca run")
+    p.add_argument("card")
+    p.add_argument("--file", required=True)
+    sub.add_parser("analysis-start", help="start Claude in a recorded Orca analysis terminal").add_argument("terminal")
     p = sub.add_parser("interrupt", help="press the stop key of a Full access run's working agent")
     p.add_argument("card")
     p.add_argument("--session", help="stop only when the session that takes the Stop has this id")

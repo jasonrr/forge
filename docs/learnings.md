@@ -1571,6 +1571,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A page that shows a result itself, and not through the app's one-time line, loses that result on a double tap: the browser draws only the last answer → the same form sent again while it runs must get the first one's result, not "busy".
 - A page whose address carries a label must check the label against the known ones before it draws it as a title → `esc` stops code, not a false instruction.
 
+## orca-delivery-models (PR #797, 2026-12-18)
+
+- Orca CLI and runtime 1.4.312 both support `agent launch --surface terminal --model` for Codex, pi and omp → the adapter can pass the resolved model without constructing an agent command line. Using a disposable worktree of the muster-live scratch repo, each agent answered OK with its selected model: Codex 0.179.0 `gpt-6-luna` (session model and provider `openai`), pi and omp `openai-codex/gpt-6-luna` (assistant records show model and provider, API `openai-codex-responses`). The native worktree removal deleted the scratch branch. No-model and Claude launches were not rerun live; the adapter keeps their existing default and explicit model behavior. Retry and refusal behavior was checked against CLI help and the shell contract, without provoking a lost receipt.
 ## web-home-client-app-5 (PR #796, 2026-12-18)
 
 - "Open once, then `fstat`" hangs on a named pipe, because `open` itself waits for a writer → open a path that a person gives with `O_NONBLOCK` beside `O_NOFOLLOW`, and test it with `os.mkfifo`.

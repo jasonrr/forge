@@ -20,11 +20,13 @@ from pathlib import Path
 
 from .. import config, core
 from . import (
+    INTERPRETERS,
     QUIET,
     READY,
     SHELLS,
     Blocked,
     NotReady,
+    Refused,
     Unknown,
     clean_env,
     git_worktrees,
@@ -33,6 +35,7 @@ from . import (
     program,
     runs,
     under,
+    wrapped,
 )
 
 NAME = "orca"
@@ -347,7 +350,8 @@ def agent(target, *, workspace=None, creation=None):
     return {"agent": found.get("agentType"), "name": parse(pane_id)[1], "cwd": row.get("worktreePath"),
             "foreground_cwd": None, "agent_status": STATE.get(state, f"orca-{state}"),
             "state_change_seq": found.get("stateStartedAt"), "completion_seq": None,
-            "pane_id": pane_id, "workspace_id": workspace}
+            "pane_id": pane_id, "workspace_id": workspace,
+            "terminal": terminal_identity(row)}
 
 
 def session(rec, *, recheck=False):
@@ -360,27 +364,29 @@ def session(rec, *, recheck=False):
     return (None if present else False), None
 
 
-def start_agent(name, kind, pane_id, argv, env, clean=False, *, creation=None):
-    """Type `export <env>; <argv>` into the pane's shell, or `env -i … <argv>` when clean (multiplexers.clean_env),
+def start_agent(name, kind, pane_id, argv, env, clean=False, *, creation=None, expected_terminal=None):
+    """Replace the pane's shell with the agent, using clean_env for a clean launch,
     then wait until the agent is ready or shows a dialog (herdr's start contract)."""
-    # ponytail: a crash after typing and before the agent shows (up to START_WAIT) leaves recovery typing the line
-    # again, into Claude this time; it then reads busy and a person recovers. Check the shell's children first if
-    # that ever happens.
     row = live(pane_id)
+    if expected_terminal is not None and not same_incarnation(expected_terminal, terminal_identity(row)):
+        raise Unknown(f"orca: the terminal for {pane_id} changed before agent start")
     empty = (fresh_shell(row, creation) if creation else
              own(row) in observed_empty_shells(row["worktreeId"], [row]))
     if not empty:
         raise Unknown(f"orca: the shell for {pane_id} can no longer be confirmed empty")
     line = " ".join(shlex.quote(a) for a in argv)
     if clean:
-        line = clean_env(env) + " " + line
-    elif env:
-        line = "export " + " ".join(shlex.quote(pair) for pair in env) + "; " + line
+        line = "exec " + clean_env(env) + " " + line
+    else:
+        # env bypasses Orca shell functions, which keep the interactive zsh process alive.
+        line = "exec env " + line
+        if env:
+            line = "export " + " ".join(shlex.quote(pair) for pair in env) + "; " + line
     result("terminal", "send", "--terminal", row["handle"], "--text", line, "--enter")
     deadline = clock() + START_WAIT
     while clock() < deadline:
         try:
-            now = agent(pane_id)
+            now = agent(row["handle"])
         except Unknown:
             now = None
         if now and now["agent_status"] in (*READY, "blocked"):
@@ -389,21 +395,61 @@ def start_agent(name, kind, pane_id, argv, env, clean=False, *, creation=None):
     raise core.CommandError(f"orca: {kind} was not ready in {pane_id} within {START_WAIT} s")
 
 
-def prompt(pane_id, text):
-    """One prompt with Orca's proof: `turn_started` is delivered (working, or blocked when a dialog is already up);
-    agent_prompt_blocked sent nothing; anything else is unproven. A pane with no agent (Claude exited, a bare
-    shell) gets nothing typed. Once the turn is proven, a failed state read does not undo the delivery."""
-    row = live(pane_id)
-    if agent(pane_id) is None:
-        raise core.CommandError(f"orca: no agent in {pane_id}; nothing sent")
+def terminal_identity(row):
+    return {field: row.get(field) for field in ("handle", "incarnationId", "ptyId", "worktreeId", "tabId", "leafId")}
+
+
+def same_incarnation(saved, current):
+    """A native incarnation can regain a handle or workspace address after reconnection."""
+    return bool(saved and current and all(saved.get(field) and saved[field] == current.get(field)
+                                          for field in ("incarnationId", "ptyId")))
+
+
+def guarded_send(pane_id, text, *, wait=False, expected_agent=None):
+    """Send only to the observed incarnation of an agent-owned terminal."""
     try:
-        sent = result("terminal", "send", "--terminal", row["handle"], "--text", text, "--enter",
-                      "--wait-submit", "30")["send"]
+        now = agent(pane_id)
+        if now is None:
+            raise Refused(f"orca: no agent in {pane_id}; nothing sent")
+        identity = now["terminal"]
+        if expected_agent is not None and expected_agent.get("terminal") != identity:
+            raise Refused(f"orca: the agent terminal changed in {pane_id}; nothing sent")
+        row = live(identity["handle"])
+        if (not all(identity.values()) or terminal_identity(row) != identity or row.get("writable") is not True
+                or not owned_agent(row, now["agent"])):
+            raise Refused(f"orca: cannot prove agent ownership of {pane_id}; nothing sent. "
+                          "Send in the agent's terminal, or restart it with an agent-owned terminal")
+        if now["agent_status"] == "blocked":
+            raise Blocked(f"orca: a dialog is open in {pane_id}")
+    except (Refused, Blocked):
+        raise
+    except core.CommandError as error:
+        raise Refused(f"{error}; nothing sent") from None
+    try:
+        sent = result("terminal", "send", "--terminal", identity["handle"], "--text", text, "--enter",
+                      *(["--wait-submit", "30"] if wait else []))["send"]
     except core.CommandError as error:
         if "agent_prompt_blocked" in str(error):
             raise Blocked(str(error)) from None
+        # Only a native refusal with explicit no-effects proof establishes non-delivery.
+        try:
+            failure = json.loads(error.stdout).get("error", {})
+        except ValueError:
+            failure = {}
+        if (failure.get("data") or {}).get("effectsApplied") is False and failure.get("code") in ("terminal_not_writable", "terminal_handle_stale"):
+            raise Refused(f"orca: terminal exited or changed; nothing sent ({pane_id})") from None
         raise
-    if "turn_started" not in ((sent.get("prompt") or {}).get("stages") or []):
+    proof = sent.get("prompt") or {}
+    if (sent.get("accepted") is not True or proof.get("processIncarnation") != identity["incarnationId"]
+            or "input_accepted" not in (proof.get("stages") or [])):
+        raise core.CommandError(f"orca: delivery to {pane_id} could not be confirmed")
+    return proof
+
+
+def prompt(pane_id, text, *, expected_agent=None):
+    """A proven turn start is delivered even when the subsequent state read fails."""
+    proof = guarded_send(pane_id, text, wait=True, expected_agent=expected_agent)
+    if "turn_started" not in (proof.get("stages") or []):
         raise core.CommandError(f"orca: the prompt to {pane_id} was accepted; no turn start was seen in 30 s")
     try:
         now = agent(pane_id)
@@ -412,17 +458,9 @@ def prompt(pane_id, text):
     return "blocked" if now and now["agent_status"] == "blocked" else "working"
 
 
-def queue(pane_id, text):
-    """One prompt with no wait for a turn start. A pane with no agent gets nothing typed."""
-    row = live(pane_id)
-    if agent(pane_id) is None:
-        raise core.CommandError(f"orca: no agent in {pane_id}; nothing sent")
-    try:
-        result("terminal", "send", "--terminal", row["handle"], "--text", text, "--enter")
-    except core.CommandError as error:
-        if "agent_prompt_blocked" in str(error):
-            raise Blocked(str(error)) from None
-        raise
+def queue(pane_id, text, *, expected_agent=None):
+    """An accepted queue receipt is enough; never retry an uncertain write."""
+    guarded_send(pane_id, text, expected_agent=expected_agent)
 
 
 def interrupt(pane_id):
@@ -476,16 +514,13 @@ def fresh_shell(row, creation):
             and program(children[0][2]) in SHELLS)
 
 
-def observed_empty_shells(workspace, rows):
-    """Orca's native memory census identifies each terminal's login PID by its PTY and pane key."""
-    if not rows:
-        return set()
+def terminal_processes(workspace, rows):
+    """Map exact live PTY and pane keys to the login's current process tree."""
     from .. import track
 
     snapshot = result("diagnostics", "memory")
     sessions = [session for worktree in snapshot["worktrees"] if worktree["worktreeId"] == workspace
                 for session in worktree["sessions"]]
-    empty = set()
     for row in rows:
         if row.get("orphaned") or row.get("connected") is False:
             continue
@@ -493,10 +528,49 @@ def observed_empty_shells(workspace, rows):
         if len(matches) != 1 or not isinstance(matches[0].get("pid"), int):
             continue
         pid = matches[0]["pid"]
-        proof = {**row, "processId": pid, "started": track.start_time(pid)}
-        if fresh_shell(row, proof):
+        started = track.start_time(pid)
+        if not started:
+            continue
+        table = processes()
+        if program(table.get(pid, (0, ""))[1]) == "login" and track.start_time(pid) == started:
+            yield row, pid, table
+
+
+def observed_empty_shells(workspace, rows):
+    """Orca's native memory census identifies each terminal's login PID by its PTY and pane key."""
+    if not rows:
+        return set()
+    empty = set()
+    for row, pid, table in terminal_processes(workspace, rows):
+        children = under(pid, table)
+        if len(children) == 1 and children[0][1] == 1 and program(children[0][2]) in SHELLS:
             empty.add(own(row))
     return empty
+
+
+def owned_agent(row, kind):
+    """The login has replaced its only direct child with the agent or its known sandbox wrapper."""
+    for _, pid, table in terminal_processes(row["worktreeId"], [row]):
+        children = [(p, command) for p, depth, command in under(pid, table) if depth == 1]
+        if len(children) != 1:
+            continue
+        argv = children[0][1].split()
+        if not argv:
+            continue
+        head = program(argv[0])
+        interpreter = INTERPRETERS.fullmatch(head)
+        if head == kind or (interpreter and len(argv) > 1 and program(argv[1]).split(".", 1)[0] == kind):
+            return True
+        # Only the known sandbox-runtime entry point can establish wrapper ownership.
+        if interpreter and len(argv) > 1 and (program(argv[1]) == "srt"
+                or argv[1].endswith("/@anthropic-ai/sandbox-runtime/dist/cli.js")):
+            argv = argv[1:]
+            head = "srt"
+        if head == "srt" and argv[1:2] == ["--settings"] and "--" in argv[3:]:
+            rest = argv[argv.index("--", 3) + 1:]
+            if rest and wrapped(rest, kind):
+                return True
+    return False
 
 
 # ponytail: an analysis folder's own terminals (not only muster's) count too, so a folder the human works in stays
@@ -531,7 +605,8 @@ def quiet(workspace):
     # An Orca terminal's shell is a child of a /usr/bin/login wrapper (live check); ps shows it, lsof does not.
     # ponytail: an Orca shell that left and an outside login shell in the checkout at the same moment balance out;
     # attributing shells to terminals needs a shell pid from Orca's terminal list.
-    odd = [p for p in roots if program(table[p][1]) not in QUIET or program(table.get(table[p][0], (0, ""))[1]) != "login"]
+    odd = [p for p in roots if (program(table[p][1]) not in QUIET and not any(runs(table[p][1].split(), kind) for kind in config.KINDS))
+           or program(table.get(table[p][0], (0, ""))[1]) != "login"]
     if odd:
         raise NotReady(f"{path}: {table[odd[0]][1][:80]} runs outside any terminal's shell")
     if len(roots) < len(rows):
@@ -541,11 +616,14 @@ def quiet(workspace):
     agents_running = 0
     for shell in roots:
         tree = under(shell, table)
+        root_agent = any(runs(table[shell][1].split(), kind) for kind in config.KINDS)
+        if root_agent:
+            agents_running += 1
         for _, depth, command in tree:
             # No record here: a workspace runs one run's agent, of whichever kind (multiplexers.runs: pi runs under node).
             if depth == 1 and any(runs(command.split(), kind) for kind in config.KINDS):
                 agents_running += 1  # judged by Orca's state above
-            elif not (depth == 1 and program(command) in QUIET) and not helper(command):
+            elif not (not root_agent and depth == 1 and program(command) in QUIET) and not helper(command):
                 raise NotReady(f"{path}: {command[:80]} is running")
         seen.append([shell, [p for p, _, _ in tree]])
     if agents_running > len(showing):

@@ -388,6 +388,12 @@ def take_pane(rec, save, env):
     if rec.get("pane"):
         pane = multiplexer.pane(rec["pane"])
         if pane and pane.get("workspace_id") == rec["workspace"]:
+            if multiplexer.NAME == "orca":
+                row = multiplexer.live(rec["pane"])
+                original = rec.get("terminal") or (rec.get("prompt") or {}).get("terminal")
+                if (original or rec["pane"].startswith("orca:")) and not multiplexer.same_incarnation(
+                        original, multiplexer.terminal_identity(row)):
+                    raise LaunchFailure("refused", f"Orca terminal for {rec['pane']} changed or has no saved incarnation")
             return
         if multiplexer.NAME == "orca":
             raise LaunchFailure("refused", f"recorded pane {rec['pane']} is gone; check it before recovering")
@@ -400,6 +406,8 @@ def take_pane(rec, save, env):
             raise LaunchFailure("refused", f"agent name {rec['name']} already runs in pane {agent.get('pane_id')}, "
                                            f"outside this launch's workspace {rec['workspace']}")
         rec["pane"] = agent["pane_id"]
+        if multiplexer.NAME == "orca":
+            rec["terminal"] = agent["terminal"]
         note(rec, f"adopted live agent {rec['name']} in pane {rec['pane']}")
         save(rec)
         return
@@ -410,6 +418,13 @@ def take_pane(rec, save, env):
     creation = {}
     options = {"creation": creation} if multiplexer.NAME == "orca" else {}
     rec["pane"] = multiplexer.open_tab(rec["workspace"], rec["path"], rec["tab"], env, rec["name"], **options)
+    if multiplexer.NAME == "orca":
+        if creation:
+            rec["terminal"] = multiplexer.terminal_identity(creation)
+        observed = multiplexer.terminal_identity(multiplexer.live(rec["pane"]))
+        if creation and not multiplexer.same_incarnation(rec["terminal"], observed):
+            raise LaunchFailure("refused", f"Orca terminal for {rec['pane']} changed during creation")
+        rec["terminal"] = observed
     save(rec)
     return creation or None
 
@@ -452,6 +467,8 @@ def take_agent(rec, save, hook, env, creation=None):
         rec["step"] = "agent"
         save(rec)
         stopping.check(rec["owner"])
+        if multiplexer.NAME == "orca":
+            options["expected_terminal"] = rec.get("terminal") or (rec.get("prompt") or {}).get("terminal")
         try:
             multiplexer.start_agent(rec["name"], kind, rec["pane"],
                              adapter.command(rec["model"], hook, rec["settings"], rec.get("tools"), cwd=rec["path"]), env,
@@ -488,6 +505,10 @@ def delivered(rec, directory):
     """What the evidence says happened to a prompt whose sending was not confirmed: a delivered state, or None."""
     agent = multiplexers.of(rec).agent(rec["pane"])
     status = agent.get("agent_status") if agent else None
+    if rec["prompt"].get("terminal") and not multiplexers.of(rec).same_incarnation(
+            rec["prompt"]["terminal"], (agent or {}).get("terminal")):
+        # An unbound hook receipt can belong to the replacement session, so it cannot settle the old attempt.
+        return None
     if status in ("working", "blocked"):
         return status
     completion = agent.get("completion_seq") if agent else None
@@ -517,16 +538,30 @@ def send_prompt(rec, save, directory, agent):
             raise LaunchFailure("delivery-unknown", f"the brief may or may not have reached {name} in pane {rec['pane']}. "
                                                     f"Look at the pane: if it shows no brief, recover with --resend")
         note(rec, "resending: a person chose --resend")
+    multiplexer = multiplexers.of(rec)
+    if multiplexer.NAME == "orca":
+        original = rec.get("terminal") or prompt.get("terminal")
+        if (original or rec["pane"].startswith("orca:")) and not multiplexer.same_incarnation(
+                original, (agent or {}).get("terminal")):
+            raise LaunchFailure("refused", f"Orca terminal for {rec['pane']} changed or has no saved incarnation")
     rec.pop("resend", None)
     rec["step"] = "prompt"
     rec["prompt"] = {"state": "sending", "at": time.time(), "seq": agent.get("state_change_seq")}
+    binding = {}
+    if multiplexer.NAME == "orca":
+        rec["prompt"]["terminal"] = agent.get("terminal")
+        binding = {"expected_agent": agent}
     save(rec)
-    multiplexer = multiplexers.of(rec)
     stopping.check(rec["owner"])
     try:
-        state = multiplexer.prompt(rec["pane"], rec["text"])
+        state = multiplexer.prompt(rec["pane"], rec["text"], **binding)
         if state not in ("working", "blocked"):
             raise core.CommandError(f"{multiplexer.NAME} agent prompt: matched {state}")
+    except multiplexers.Refused as error:
+        note(rec, f"agent prompt: {error}")
+        rec["prompt"] = {**rec["prompt"], "state": "not-sent"}
+        save(rec)
+        raise LaunchFailure("readiness", str(error)) from None
     except multiplexers.Blocked as error:  # refused before any input was sent
         note(rec, f"agent prompt: {error}")
         rec["prompt"] = {**rec["prompt"], "state": "not-sent"}

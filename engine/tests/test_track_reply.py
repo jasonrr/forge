@@ -596,3 +596,17 @@ def test_moved_native_terminal_leaves_its_previous_run_without_chat_or_reply(car
     assert chat.session_of(card["card"]) is None
     assert target(card) is None
     assert send(card) == 1 and fake.calls == []
+
+
+def test_orca_reply_refusal_is_distinct_from_unknown_delivery(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card, address={"multiplexer": "orca", "pane": "term_original"})
+    observed = {"agent_status": "idle", "terminal": {"handle": "term_original"}}
+    monkeypatch.setattr(fake, "agent", lambda pane: observed)
+
+    def refuse(pane, text, *, expected_agent):
+        assert expected_agent is observed
+        raise multiplexers.Refused("cannot prove agent ownership; use the terminal")
+
+    monkeypatch.setattr(fake, "prompt", refuse)
+    assert send(card) == 1
+    assert capsys.readouterr().out.strip() == "Not sent: cannot prove agent ownership; use the terminal"

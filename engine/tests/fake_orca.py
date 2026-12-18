@@ -2,6 +2,7 @@
 (docs/plans/2026-11-12-orca-host.md, "Live check"). Built on fake_herdr.World for git and `gh pr list`."""
 
 import json
+import shlex
 from pathlib import Path
 
 import muster.core as core
@@ -11,7 +12,11 @@ from tests.fake_herdr import AGENTS, World
 
 def fail(argv, code):
     """Orca exits 1 with its JSON error on stdout; core.run keeps it (Task 1)."""
-    raise core.CommandError(f"{' '.join(argv[:3])}: exit 1\n" + json.dumps({"ok": False, "error": {"code": code}}))
+    error = {"code": code}
+    if code in ("terminal_handle_stale", "terminal_not_writable"):
+        error["data"] = {"effectsApplied": False}
+    stdout = json.dumps({"ok": False, "error": error})
+    raise core.CommandError(f"{' '.join(argv[:3])}: exit 1\n" + stdout, stdout=stdout)
 
 
 def ok(result):
@@ -62,7 +67,7 @@ class OrcaWorld(World):
                                   "paneTitle": None if self.headless else title,
                                   "tabId": self.next_id("tab"), "leafId": self.next_id("leaf"),
                                   "ptyId": f"{wid}@@{handle}", "shell": shell, "login": login,
-                                  "late": self.title_late, "orphaned": False, "recordedPaneKey": None, "connected": True}
+                                  "late": self.title_late, "orphaned": False, "recordedPaneKey": None, "connected": True, "incarnationId": self.next_id("inc"), "writable": True}
         return handle
 
     def pane_key(self, handle):
@@ -207,7 +212,7 @@ class OrcaWorld(World):
                              "recordedPaneKey": t["recordedPaneKey"],
                              "paneTitle": t["paneTitle"] if t["late"] <= 0 else None,
                              "title": t.get("title") if t["late"] <= 0 else None,
-                             **{k: t[k] for k in ("worktreeId", "worktreePath", "tabId", "leafId", "ptyId")}})
+                             **{k: t[k] for k in ("worktreeId", "worktreePath", "tabId", "leafId", "ptyId", "incarnationId", "writable")}})
                 t["late"] -= 1
             return ok({"terminals": rows, "truncated": getattr(self, "terminal_truncated", False)})
         if verb == ["terminal", "create"]:
@@ -225,7 +230,8 @@ class OrcaWorld(World):
             handle = self.terminal(wid, path, opt("--title"))
             t = self.terminals[handle]
             return ok({"terminal": {"handle": handle, "processId": t["login"], "worktreeId": wid,
-                                    "paneKey": self.pane_key(handle), "tabId": t["tabId"], "ptyId": t["ptyId"]}})
+                                    "paneKey": self.pane_key(handle), "tabId": t["tabId"], "ptyId": t["ptyId"],
+                                    "incarnationId": t["incarnationId"]}})
         if verb == ["terminal", "set-pane-title"]:
             if self.headless:
                 fail(argv, "terminal_handle_stale")  # live: a headless runtime refuses it, even for a fresh handle
@@ -236,12 +242,28 @@ class OrcaWorld(World):
             handle = opt("--terminal")
             if handle not in self.terminals:
                 fail(argv, "terminal_handle_stale")
+            if not self.terminals[handle]["connected"]:
+                fail(argv, "terminal_not_writable")
             text = opt("--text")
             if handle not in self.orca_agents:  # a shell: muster types Claude's command line
                 assert "--enter" in args and "--wait-submit" not in args
                 self.typed.append(text)
                 if self.agent_start != "none":
                     self.claude(handle, self.boot[0] if self.boot else self.agent_start)
+                    if "exec " in text:
+                        t = self.terminals[handle]
+                        child = t["agent_pid"]
+                        argv = shlex.split(text.split("exec ", 1)[1])
+                        if argv[0] == "env":
+                            argv = argv[1:]
+                        if argv and argv[0] == "-i":
+                            argv = argv[1:]
+                        while argv and "=" in argv[0]:
+                            argv.pop(0)
+                        command = self.procs.pop(child)[1]
+                        self.procs[t["shell"]] = (t["login"], " ".join(argv) if argv else command)
+                        self.cwds.pop(child)
+                        t["agent_pid"] = t["shell"]
                     self.orca_agents[handle]["boot"] = [*self.boot[1:], self.agent_start] if self.boot else []
                 return ok({"send": {"handle": handle, "accepted": True}})
             if self.orca_agents[handle]["state"] == "waiting" or self.send_mode == "blocked":
@@ -255,7 +277,7 @@ class OrcaWorld(World):
                 stages.append("turn_started")
                 self.seq += 1
                 self.orca_agents[handle].update(state=self.after_turn, stateStartedAt=self.seq)
-            return ok({"send": {"handle": handle, "accepted": True, "prompt": {"stages": stages}}})
+            return ok({"send": {"handle": handle, "accepted": True, "prompt": {"stages": stages, "processIncarnation": self.terminals[handle]["incarnationId"]}}})
         if verb == ["terminal", "read"]:
             assert "--screen" in args
             return ok({"terminal": {"tail": [f"screen of {self.terminals[opt('--terminal')]['ptyId']}"]}})

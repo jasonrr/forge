@@ -25,3 +25,7 @@
 ## Status completeness
 
 `muster status --json` keeps API 3 and exits 0 for partial reads. `complete` is false and `omitted` lists redacted diagnostics when a run could not be read or projected; readable rows remain. An empty successful scan is complete. Ownership readers must not infer absence from an explicitly incomplete scan.
+
+## Orca terminal delivery
+
+Orca launches replace a verified empty shell with the agent (or known sandbox wrapper), using `exec env` for an inherited environment and `exec env -i` for a clean one. The saved native PTY and incarnation bind recovery and role prompts to their original terminal. All engine text delivery uses `multiplexers/orca.py`'s guarded send, which requires a connected, writable agent-owned terminal and writes to its exact handle. A native refusal, a dialog, an accepted queue and uncertain prompt delivery are distinct outcomes. Never replay an uncertain send. A Full access agent nested under an interactive shell cannot take engine messages until agent ownership is proven. The coordinator uses `muster message` for a recorded Orca run and `muster analysis-start` for the raw handle returned by `muster open`.

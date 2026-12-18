@@ -175,6 +175,10 @@ The herdr TUI stays the default. Set `multiplexer: orca` to run new work in Orca
 - After Orca restarts, a run's terminal is "detached" until its workspace is open in Orca again. Muster reads it
   as unknown and waits. It never ends or removes the run meanwhile, and it types nothing into a detached
   terminal or one with no agent.
+- Muster replaces the verified launch shell with the agent. Prompt and queue delivery require the exact terminal
+  incarnation and an agent-owned process; agents nested under an interactive shell and legacy encoded pane addresses
+  without saved incarnation proof are refused. Use the agent's terminal in that case. A native input acceptance receipt
+  alone leaves prompt delivery uncertain. An accepted queue is sufficient for a message queued during a turn.
 - Orca's CLI cannot remove a folder project, so a `muster open` folder stays listed in Orca. Closing the
   workspace closes only its muster terminal.
 - After an Orca upgrade, restart Orca's background service (`launchctl kickstart -k gui/$(id -u)/com.stablyai.orca.serve`;

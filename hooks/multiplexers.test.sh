@@ -60,4 +60,12 @@ for name in "${ADAPTERS[@]}"; do
   [ "$(grep -cF -- "From a skill that is already in the track's worktree:" "multiplexers/$name.md" || true)" = 1 ] || fail "multiplexers/$name.md: Checkout needs one paragraph for a worktree that exists"
 done
 grep -qF -- '**Track**, optional,' multiplexers/README.md || fail "multiplexers/README.md does not describe Track"
+# Orca's native launch must take a resolved model for every supported kind, or keep its default.
+orca_agent=$(sed -n '/^### Agent$/,/^## /p' multiplexers/orca.md)
+for kind in claude codex pi omp; do
+  grep -qF -- "\`$kind\`" <<<"$orca_agent" || fail "multiplexers/orca.md: missing model kind $kind"
+done
+grep -qF -- 'add `--model <resolved-model>` for any of the four kinds' <<<"$orca_agent" || fail "multiplexers/orca.md: resolved model must apply to every supported kind"
+grep -qF -- 'with no resolved model, omit `--model`' <<<"$orca_agent" || fail "multiplexers/orca.md: missing unmapped default"
+grep -qF -- 'same model' <<<"$orca_agent" || fail "multiplexers/orca.md: retry must keep model"
 echo "multiplexers.test.sh: OK"

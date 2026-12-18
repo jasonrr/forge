@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from muster import core
-from muster.multiplexers import orca
+from muster.multiplexers import Unknown, orca
 
 ORCA_BIN = "/Applications/Orca.app/Contents/Resources/bin"
 CLONE = Path("~/.cache/muster-orca-live/muster-live").expanduser()  # worktrees: ~/orca/workspaces/muster-live/
@@ -44,8 +44,11 @@ def trust(clone):
         orca.result("terminal", "send", "--terminal", handle, "--text", "claude --model haiku", "--enter")
         deadline = time.time() + orca.START_WAIT
         while time.time() < deadline:
-            if (orca.agent(p) or {}).get("agent_status") in orca.READY:
-                return
+            try:
+                if (orca.agent(p) or {}).get("agent_status") in orca.READY:
+                    return
+            except Unknown:
+                pass  # Agent visibility while its process starts is transient.
             shown = screen(handle)
             if "❯ Yes, I trust this folder" in shown:
                 orca.result("terminal", "send", "--terminal", handle, "--enter")
@@ -102,6 +105,7 @@ def test_live_new_branch_start_and_remove(clone):
         orca.start_agent(name, "claude", p, ["claude", "--model", "haiku"], [])
         # a worktree of a trusted repo: no dialog, Claude starts idle
         assert orca.agent(p)["agent_status"] in orca.READY
+        assert orca.owned_agent(orca.live(p), "claude")
     finally:
         if made:
             remove(clone, made)
@@ -127,6 +131,97 @@ def test_live_existing_branch_keeps_its_name(clone):
         assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=made["path"]) == "muster-live/2"
         # as a launch does next: a terminal in a git-made checkout (open_tab makes it visible to Orca)
         assert orca.agent(orca.open_tab(made["workspace"], made["path"], "l", [], f"muster-live-{secrets.token_hex(3)}")) is None
+    finally:
+        if made:
+            remove(clone, made)
+
+
+def test_live_exec_retires_handle_on_exit_and_failed_exec(clone):
+    made = None
+    try:
+        made = orca.create_worktree(clone, "muster-live/1", "main", orca.worktree_path(clone, "muster-live/1"), "l")
+        creation = {}
+        p = orca.open_tab(made["workspace"], made["path"], "l", [], "owner-proof", creation=creation)
+        row = orca.live(p)
+        handle, login = row["handle"], creation["processId"]
+        from muster import track
+
+        child = next(pid for pid, depth, _ in orca.under(login, orca.processes()) if depth == 1)
+        started = track.start_time(child)
+        orca.result("terminal", "send", "--terminal", handle, "--text", "exec /bin/sleep 4", "--enter")
+        deadline = time.time() + 3
+        while time.time() < deadline and "/bin/sleep 4" not in orca.processes().get(child, (0, ""))[1]:
+            time.sleep(0.1)
+        assert orca.processes()[child][1] == "/bin/sleep 4"
+        assert track.start_time(child) == started
+        assert track.start_time(login) == creation["started"]
+        assert orca.live(p)["ptyId"] == row["ptyId"]
+        deadline = time.time() + 10
+        while time.time() < deadline and track.start_time(login):
+            time.sleep(0.2)
+        assert not track.start_time(login)
+        with pytest.raises(core.CommandError, match="terminal_not_writable|terminal_handle_stale"):
+            orca.result("terminal", "send", "--terminal", handle, "--text", "echo ORCA_LATE_CANARY", "--enter")
+
+        replacement = orca.result("terminal", "create", "--worktree", f"id:{made['workspace']}", "--title",
+                                  "owner-proof")["terminal"]
+        assert replacement["handle"] != handle and replacement["ptyId"] != row["ptyId"]
+        with pytest.raises(core.CommandError, match="terminal_not_writable|terminal_handle_stale"):
+            orca.result("terminal", "send", "--terminal", handle, "--text", "echo ORCA_STALE_CANARY", "--enter")
+        assert "ORCA_STALE_CANARY" not in screen(replacement["handle"])
+        orca.result("terminal", "send", "--terminal", replacement["handle"], "--text",
+                    "exec /no-such-orca-proof-command", "--enter")
+        deadline = time.time() + 10
+        while time.time() < deadline and track.start_time(replacement["processId"]):
+            time.sleep(0.2)
+        assert not track.start_time(replacement["processId"])
+        with pytest.raises(core.CommandError, match="terminal_not_writable|terminal_handle_stale"):
+            orca.result("terminal", "send", "--terminal", replacement["handle"], "--text",
+                        "echo ORCA_FAILED_CANARY", "--enter")
+    finally:
+        if made:
+            remove(clone, made)
+
+
+def test_live_guarded_prompt_queue_and_exit(clone, monkeypatch):
+    made = None
+    try:
+        made = orca.create_worktree(clone, "muster-live/1", "main", orca.worktree_path(clone, "muster-live/1"), "l")
+        p = orca.open_tab(made["workspace"], made["path"], "l", [], "guarded-delivery")
+        orca.start_agent("guarded-delivery", "claude", p, ["claude", "--model", "haiku", "--dangerously-skip-permissions"], [])
+        row = orca.live(p)
+        try:
+            assert orca.prompt(p, "Run the harmless command sleep 15, then reply FIRST.") == "working"
+        except core.CommandError as error:
+            # Direct exec currently reports input_accepted without native turn proof.
+            assert "accepted; no turn start was seen" in str(error)
+        orca.queue(row["handle"], "Reply only QUEUED_PROOF.\nThis is the second line of one message.")
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            shown = screen(row["handle"])
+            if "⏺ QUEUED_PROOF" in shown and (orca.agent(p) or {}).get("agent_status") in orca.READY:
+                break
+            time.sleep(1)
+        else:
+            raise AssertionError("Queued prompt did not reach the agent")
+        original = orca.result
+        replacement = {}
+
+        def exit_at_write(*args):
+            if args[:2] == ("terminal", "send"):
+                original("terminal", "close", "--terminal", row["handle"])
+                replacement.update(original("terminal", "create", "--worktree", f"id:{made['workspace']}",
+                                            "--title", "guarded-delivery")["terminal"])
+            return original(*args)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(orca, "result", exit_at_write)
+            with pytest.raises(core.CommandError):
+                orca.prompt(p, "touch ORCA_GUARDED_CANARY")
+        assert replacement["handle"] != row["handle"]
+        assert replacement["incarnationId"] != row["incarnationId"]
+        assert not Path(made["path"], "ORCA_GUARDED_CANARY").exists()
+        assert "ORCA_GUARDED_CANARY" not in screen(replacement["handle"])
     finally:
         if made:
             remove(clone, made)

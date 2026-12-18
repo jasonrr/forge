@@ -2759,7 +2759,7 @@ def ask_orchestrator(run, state, question=None):
             save(card, state)
             why = decisions.type_prompt(asking.get("request") or card, {
                 "card": card, "evidence_dir": str(runs.run_dir(card)), "pane": rec["pane"],
-                "multiplexer": rec.get("multiplexer")}, text)
+                "multiplexer": rec.get("multiplexer"), "terminal": (rec.get("prompt") or {}).get("terminal")}, text)
     except stopping.Cancelled:
         raise
     except runs.ERRORS as error:
