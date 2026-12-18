@@ -11,8 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from muster import core, relay, track
+from muster import core, pictures, relay, track
 
+PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"fake picture one").decode()  # the fake's own
 FAKE = str(Path(__file__).with_name("fake_acp.py"))
 ARGV = [sys.executable, FAKE]
 CONTRACT = Path(__file__).parent / "contract" / "relay" / "events.jsonl"
@@ -377,7 +378,7 @@ def test_a_picture_the_agent_replays_keeps_no_bytes_in_an_event(start):
     run = idle(start, load="s9", argv=IMAGES)
     seen = events(run, lambda e: e["kind"] == "state" and e["state"] == "idle")
     [image] = [e for e in seen if e["kind"] == "update" and e["update"]["sessionUpdate"] == "user_message_chunk"]
-    assert image["update"]["content"] == {"type": "image", "mimeType": "image/png"}
+    assert image["update"]["content"] == {"type": "image", "mimeType": "image/png", "dropped": True}
     assert "REPLAYEDBYTES" not in json.dumps(seen)
     assert texts(seen) == "earlier"
 
@@ -1017,3 +1018,67 @@ def test_the_watch_command_drops_what_home_does_not_draw_of_a_tool_call_and_reda
     assert out[2] == seen[2]
     assert out[3] == {**ask, "tool": {"toolCallId": "t2", "title": "Write a.txt", "kind": "edit"}}
     assert "content" in tool  # the relay's own event is not changed
+
+
+def sent(run, text):
+    """The events of this send, from its `said` to its turn (a watch replays the earlier ones)."""
+    run.sends = getattr(run, "sends", 0) + 1
+    run.ask(op="send", text=text)
+    seen, turns = [], 0
+
+    def done(event):
+        nonlocal turns
+        turns += event["kind"] == "turn"
+        return turns == run.sends
+
+    seen = events(run, done)
+    return seen[[i for i, e in enumerate(seen) if e["kind"] == "said"][-1]:]
+
+
+def test_an_agent_picture_reaches_watchers_as_a_file(start):
+    run = idle(start)
+    seen = sent(run, "PICTURE")
+    block = [e for e in seen if e["kind"] == "update"][0]["update"]["content"]
+    assert block["mimeType"] == "image/png" and "data" not in block
+    assert open(block["path"], "rb").read() == base64.b64decode(PNG)
+    assert PNG[:24] not in json.dumps(seen)
+    entry = relay.registry(run.id)
+    assert entry["pictures"] == os.path.dirname(block["path"])
+    assert [e["pictures"] for e in relay.listing() if e["id"] == run.id] == [entry["pictures"]]
+    sent(run, "PICTURE")
+    assert len(os.listdir(entry["pictures"])) == 1
+
+
+def test_a_tool_calls_pictures_ride_beside_its_update(start):
+    run = idle(start)
+    seen = sent(run, "TOOLPICTURE")
+    event = [e for e in seen if e.get("pictures")][0]
+    assert len(event["pictures"]) == 1 and open(event["pictures"][0], "rb").read() == base64.b64decode(PNG)
+    assert relay.slim(relay.redacted(event))["pictures"] == event["pictures"]
+    assert PNG[:24] not in json.dumps(seen)
+
+
+def test_a_block_that_is_not_a_picture_is_dropped(start):
+    run = idle(start)
+    seen = sent(run, "BADPICTURE")
+    assert [e for e in seen if e["kind"] == "update"][0]["update"]["content"] == {"type": "image", "dropped": True}
+    assert "pictures" not in relay.registry(run.id)
+
+
+def test_a_full_folder_drops_a_new_picture_and_keeps_the_old(start, monkeypatch):
+    monkeypatch.setattr(pictures, "KEPT_MAX", 1)
+    run = idle(start)
+    first = [e for e in sent(run, "PICTURE") if e["kind"] == "update"][0]["update"]["content"]
+    second = [e for e in sent(run, "PICTURE2") if e["kind"] == "update"][-1]["update"]["content"]
+    assert second == {"type": "image", "dropped": True}
+    again = [e for e in sent(run, "PICTURE") if e["kind"] == "update"][-1]["update"]["content"]
+    assert again["path"] == first["path"]
+
+
+def test_forgetting_a_relay_removes_its_pictures(start):
+    run = idle(start)
+    sent(run, "PICTURE")
+    folder = relay.registry(run.id)["pictures"]
+    run.end()
+    relay.forget(run.id)
+    assert not os.path.exists(folder) and relay.registry(run.id) is None

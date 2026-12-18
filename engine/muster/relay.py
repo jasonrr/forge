@@ -142,6 +142,12 @@ def hook_track(id, payload, *, retry=False):
     return None
 
 
+def forget(id):
+    """Remove a relay's registry record, and the pictures its agent sent."""
+    (folder() / (id + ".json")).unlink(missing_ok=True)
+    shutil.rmtree(folder() / f"pictures-{id}", ignore_errors=True)
+
+
 def listing():
     out = []
     legacy_deadline = time.monotonic() + 2
@@ -395,6 +401,7 @@ class Relay:
         self.gone_why = None
         self.done = threading.Event()
         self.proc = None
+        self.pictures = None  # the folder of the agent's pictures, once it holds one
         self.started = track.start_time(os.getpid())
 
     # events and the registry file; callers hold the lock
@@ -417,7 +424,8 @@ class Relay:
             "session": self.session or self.load, "state": self.state, "why": self.why, "seq": len(self.events),
             "turns": self.turns, "blank": self.load is None and not self.turn and not self.turns, "queued": len(self.queue), "agent_info": self.agent_info, "at": time.time(),
             "agent_pgid": self.proc.pid if self.proc else None, "model": self.model,
-            "track": self.track, "track_version": 1, "images": True, "hook_owner": self.owner})
+            "track": self.track, "track_version": 1, "images": True, "hook_owner": self.owner,
+            **({"pictures": str(self.pictures)} if self.pictures else {})})
 
     def refresh(self):
         if self.state == "gone":
@@ -530,12 +538,39 @@ class Relay:
             if callback:
                 callback(message)
 
+    def keep(self, block, kept):
+        """An image block as an event may carry it: a file path, never bytes (its base64 must not sit in the events, nor reach the watch's redaction)."""
+        place = folder() / f"pictures-{self.id}"
+        path = pictures.kept(block.get("data"), place) if len(kept) < pictures.MAX_COUNT else None
+        try:
+            mime = pictures.read(path)[0] if path else None
+        except pictures.Refused:
+            mime = None
+        if mime is None:
+            return {"type": "image", "dropped": True}
+        kept.append(path)
+        self.pictures = place
+        return {"type": "image", "mimeType": mime, "path": path}
+
     def updated(self, update):
+        kept, kind = [], update.get("sessionUpdate")
+        content = update.get("content")
+        # decoded and written outside the lock: the reader loop is the only caller, and a send must not wait on the disk
+        if isinstance(content, dict) and isinstance(content.get("data"), str):
+            if kind == "agent_message_chunk" and content.get("type") == "image":
+                update = {**update, "content": self.keep(content, kept)}
+            else:  # a replayed or answered picture
+                update = {**update, "content": {**{k: v for k, v in content.items() if k != "data"},
+                                                **({"dropped": True} if kind == "user_message_chunk" else {})}}
+        elif kind in ("tool_call", "tool_call_update") and isinstance(content, list):
+            update = {**update, "content": [
+                {**item, "content": self.keep(item["content"], kept)}
+                if isinstance(item, dict) and item.get("type") == "content" and isinstance(item.get("content"), dict)
+                and item["content"].get("type") == "image" else item for item in content]}
         with self.lock:
-            content = update.get("content")
-            if isinstance(content, dict) and isinstance(content.get("data"), str):  # a replayed or answered picture: its base64 must not sit in the events, nor reach the watch's redaction
-                update = {**update, "content": {k: v for k, v in content.items() if k != "data"}}
-            self.emit("update", update=update)
+            if kept:
+                self.save()
+            self.emit("update", update=update, **({"pictures": kept} if kept else {}))
             done = update.get("toolCallId")
             if done and update.get("status") in ("completed", "failed"):
                 self.end_requests("elsewhere", lambda r: r["tool"] == done)

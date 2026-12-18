@@ -1,4 +1,5 @@
 """pictures: the one check of a picture file that `muster reply --image` and a chat's send share."""
+import base64
 import os
 
 import pytest
@@ -120,3 +121,35 @@ def test_named():
     assert pictures.named("", ["/a"], lines=True) == "Picture: /a"
     assert pictures.named("look", ["/a", "/b"], lines=False) == "look Picture: /a Picture: /b"
     assert pictures.named("", ["/a", "/b"], lines=False) == "Picture: /a Picture: /b"
+
+
+def b64(data):
+    return base64.b64encode(data).decode()
+
+
+def test_kept_writes_a_picture_once_under_its_hash(tmp_path):
+    first = pictures.kept(b64(PNG), tmp_path / "k")
+    assert first.endswith(".png") and open(first, "rb").read() == PNG
+    assert os.stat(first).st_mode & 0o777 == 0o600 and os.stat(tmp_path / "k").st_mode & 0o777 == 0o700
+    assert pictures.kept(b64(PNG), tmp_path / "k") == first
+    assert len(list((tmp_path / "k").iterdir())) == 1
+
+
+def test_kept_refuses_what_is_not_a_picture_or_not_base64(tmp_path):
+    assert pictures.kept(b64(b"just text"), tmp_path / "k") is None
+    assert pictures.kept("not base64!", tmp_path / "k") is None
+    assert pictures.kept(None, tmp_path / "k") is None
+
+
+def test_kept_refuses_a_long_string_without_decoding(tmp_path, monkeypatch):
+    def never(*a, **k):
+        raise AssertionError("decoded")
+    monkeypatch.setattr(pictures.base64, "b64decode", never)
+    assert pictures.kept("!" * (pictures.MAX_BYTES * 4 // 3 + 5), tmp_path / "k") is None
+
+
+def test_kept_stops_at_the_cap_but_still_finds_a_kept_picture(tmp_path):
+    other = PNG + b"2"
+    first = pictures.kept(b64(PNG), tmp_path / "k", cap=1)
+    assert pictures.kept(b64(other), tmp_path / "k", cap=1) is None
+    assert pictures.kept(b64(PNG), tmp_path / "k", cap=1) == first
