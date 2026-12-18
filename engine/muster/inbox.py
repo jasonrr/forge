@@ -229,10 +229,7 @@ def show(args):
 
 def stale(req):
     """Why an open request must not be shown, else None; the request is ended first."""
-    from . import states
 
-    if states.held(req["run_card"]):
-        return None
     if req["kind"] in ("question", "permission") and not req.get("held") and time.time() - req.get("alive", req.get("created_at", 0)) > decisions.ALIVE_MAX:
         decisions.transition(req["id"], decisions.PENDING, "stale", outcome=STALE)
         return STALE
@@ -270,13 +267,10 @@ def sweep():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
-        from . import states
 
         for req in decisions.open_requests():
             rid, kind = req["id"], req["kind"]
             try:
-                if states.held(req["run_card"]):
-                    continue
                 if req["status"] == "executing":  # the snapshot may predate an `answer` command that has since finished
                     req = decisions.load(rid)
                 if req.get("hook_binding") and req["status"] in ("answered", "executing"):

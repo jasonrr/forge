@@ -1155,8 +1155,6 @@ def advance(run):
     card, directory = run["card"], runs.run_dir(run["card"])
     if stopping.pending(card):
         return stopping.advance(card)
-    if states.held(card):
-        return
     if not run.get("launched"):  # the launch command is still at work, or failed and blocked the run
         with contextlib.suppress(launcher.LaunchFailure):  # busy: the next flush
             states.finish(card)  # a cut-off launching > launch-failed
@@ -1171,7 +1169,7 @@ def advance(run):
         run = runs.load(card)  # loaded by the flush before the lock: a recover may have saved a newer one since
         if stopping.pending(card):
             return stopping.advance(card)
-        if states.held(card) or not states.finish(card):  # a move cut off or failing: nothing else until it is done
+        if not states.finish(card):  # a move cut off or failing: nothing else until it is done
             return
         from . import pipeline_quiet
 

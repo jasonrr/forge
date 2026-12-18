@@ -517,3 +517,23 @@ def test_shared_proposal_pin_cannot_be_claimed_by_another_session(tmp_path, caps
             assert saved["delivery"]["revision"]["kind"] == ("question" if req["session"] == "parallel" else "proposal")
         else:
             assert saved["answer"] == {"Which db?": "pg"}
+
+
+def test_native_answer_delivers_despite_reported_mismatch(tmp_path, monkeypatch, capsys):
+    from muster import cli, config, core, runs, states
+
+    card = LINK["card"]
+    core.save_json(runs.run_dir(card) / "run.json", {
+        "role": "coder", "state": {"name": "working"}, "problems": []})
+    states.problem(card, "differs", "Confirmed mismatch")
+    monkeypatch.setattr(bridge.signal, "signal", lambda *_: None)
+    monkeypatch.setattr(bridge, "poll", lambda *_: None)
+    bridge.wait(tmp_path, LINK, ASK)
+    [req] = decisions.open_requests()
+    (config.home() / "config.toml").touch()
+    assert cli.standalone(["decisions", "answer", req["id"], "--choice", "pg"]) == 0
+    capsys.readouterr()
+    bridge.deliver(decisions.load(req["id"]), ASK["tool_input"])
+    assert capsys.readouterr().out
+    assert decisions.load(req["id"])["status"] == "done"
+    assert any(p["kind"] == "differs" for p in states.record(card)["problems"])

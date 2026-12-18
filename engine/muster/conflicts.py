@@ -187,7 +187,7 @@ def land(run, state):
     parent = run["lands"]["card"]
     try:
         with decisions.run_lock(parent):
-            if states.held(parent) or not land_parent(run, state):
+            if not land_parent(run, state):
                 return
     except core.LaunchError as error:
         runs.log(f"{run['card']} conflicts: parent is busy: {error}")
@@ -216,8 +216,6 @@ def land_parent(run, state):
                     [*git, *publish.author(run), "commit-tree", f"{reviewed}^{{tree}}", "-p", lands["head"], "-p",
                      lands["base"], "-m", f"Merge {run['base']} into {lands['branch']}"], env=publish.repo_only_env()).strip()
                 pipeline.save(run["card"], state)
-            if states.held(lands["card"]):
-                return
             core.run([*git, *publish.HELPER, "push", f"--force-with-lease={ref}:{lands['head']}", "origin",
                       f"{state['merge']}:{ref}"], env={**publish.bot_env(), "LC_ALL": "C"})
         except core.CommandError as error:

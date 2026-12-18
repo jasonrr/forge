@@ -376,8 +376,6 @@ def flush(args=None):
                 if stopping.pending(card):
                     stopping.advance(card)
                     continue
-                if states.held(card):
-                    continue
                 if states.name_of(card) is None:  # no stored state: a run from before stored states, or one nobody could name
                     if states.standing(card) == "gone":  # archived with no stored state: its queued events are dropped
                         drain(card)
