@@ -232,3 +232,24 @@ def process_identity(multiplexer, pane, pid):
 
     started = track.start_time(pid) if type(pid) is int and pid > 0 else None
     return {"multiplexer": multiplexer, "pane": pane, "pid": pid, "started": started} if started else None
+
+
+def track_owner(multiplexer, pane, root, table, kind, reporter=None, foreground=None):
+    """Identify one agent invocation under the native terminal and its reporting descendant."""
+    from .. import track
+
+    descendants = [(root, 0, table[root][1])] + under(root, table) if root in table else []
+    candidates = [pid for pid, _, command in descendants
+                  if any(runs(command.split(), name) for name in ("claude", "codex", "pi", "omp"))]
+    if len(candidates) != 1 or not runs(table[candidates[0]][1].split(), kind):
+        return None
+    pid = candidates[0]
+    children = {child for child, _, _ in under(pid, table)}
+    if reporter is not None and reporter != pid and reporter not in children:
+        return None
+    if foreground is not None and (not foreground or any(p != pid and p not in children for p in foreground)):
+        return None
+    started = track.start_time(pid)
+    if not started or track.start_time(pid) != started:
+        return None
+    return {"multiplexer": multiplexer, "pane": pane, "pid": pid, "started": started}
