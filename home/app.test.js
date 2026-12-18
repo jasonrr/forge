@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeKey, busy, afterPost, matches, leftPlace, startLabel } from "./app/logic.js";
+import { routeOf, hrefOf, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped } from "./app/logic.js";
 import { Home, Row, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start } from "./app/views.js";
 import { html } from "./vendor/htm-preact.mjs";
 
@@ -336,4 +336,24 @@ test("Start: the repositories to pick from, loading, a failed load, a failed sea
   assert.ok(list.some((n) => n.props.name === "issue") && list.some((n) => n.kids.includes("Try again")));
   assert.deepEqual(list.filter((n) => /\bsaid\b/.test(n.props.class ?? "")).map((n) => [n.props.class, n.kids]), [["grow said nop bad", ["No."]]]);
   assert.deepEqual([...new Set(list.filter((n) => "data-close" in n.props).map((n) => n.props.href))], ["/app?repo=%2Fr%2Fforge"]);
+});
+
+test("unanswered: a POST with no JSON answer may have run; one that was too long did not", () => {
+  const { toast, lost } = unanswered(413);
+  assert.deepEqual([toast.title, toast.text, !!lost], ["The text is too long. Nothing ran.", "", false]);
+  for (const [status, title] of [[undefined, "Could not reach web Home."], [500, "That failed."]]) assert.deepEqual([unanswered(status).lost, unanswered(status).toast.title, /^It may have run/.test(unanswered(status).toast.text)], [true, title, true]);
+});
+
+test("dropped: says which picked choice is not offered any more, and what is picked now", async () => {
+  const { data: was } = await startBoth("repo=/r/forge"), on = { way: "sandboxed", agent: "codex", custom: "1", "model.codex": "haiku:gpt-6-luna" };
+  assert.equal(dropped(on, was, was), "");
+  const ways = was.ways.slice(0, 1), [claude, codex] = was.kinds, kinds = (models) => [claude, { ...codex, models }];
+  assert.equal(dropped(on, was, { ...was, ways }), "Sandboxed is not offered now: Full access is picked.");
+  assert.equal(dropped({ ...on, way: "full-access" }, was, { ...was, ways }), "");
+  assert.equal(dropped(on, was, { ...was, kinds: [claude] }), "Codex is not offered now: Claude Code is picked.");
+  const opus = codex.models[1];
+  assert.equal(dropped(on, was, { ...was, kinds: kinds([opus]) }), `${codex.models[0].label} is not offered now: ${opus.label} is picked.`);
+  assert.equal(dropped(on, was, { ...was, kinds: kinds([{ ...codex.models[0], value: "haiku:gpt-7" }, opus]) }), ""); // the same name, its new model in the label
+  assert.equal(dropped(on, was, { ...was, kinds: kinds([]) }), `${codex.models[0].label} is not offered now: Codex starts with its own model.`);
+  assert.equal(dropped({ ...on, custom: "" }, was, { ...was, kinds: kinds([opus]) }), "");
 });

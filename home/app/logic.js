@@ -56,6 +56,22 @@ export const busy = ({ fields = [], openMenus = 0 }) => openMenus > 0 || fields.
 // The person left the page or the repository a form was sent from: its answer then only says what happened. at, now: { page, repo }.
 export const leftPlace = (at, now) => at.page !== now.page || at.repo !== now.repo;
 
+// What a POST that got no JSON answer says. The server refuses a text that is too long (413) before it runs anything. Else the network cannot tell a POST that never left from one
+// whose answer was lost (lost). status: undefined when nothing answered.
+export const UNREACHED = "Could not reach web Home.";
+export const unanswered = (status) => (status === 413 ? { ok: false, toast: { tone: "stop", title: "The text is too long. Nothing ran.", text: "", sticky: true } }
+  : { ok: false, lost: true, toast: { tone: "stop", title: status ? "That failed." : UNREACHED, text: "It may have run: look at Home before you try again.", sticky: true } });
+
+// The Start form's picks that its new choices do not have any more, as a line for the person, or "". on: name -> value of the picked radios; was, now: GET /api/start's data.
+export function dropped(on, was, now) {
+  const says = (gone, to) => `${gone} is not offered now: ${to} is picked.`, wayOf = (d, key) => d.ways.find(([k]) => k === key)?.[1], kindOf = (d, key) => d.kinds.find((k) => k.key === key);
+  const out = [], kind = kindOf(now, on.agent), named = (d) => kindOf(d, on.agent)?.models.find((m) => m.value.split(":")[0] === on["model." + on.agent]?.split(":")[0]);
+  if (!wayOf(now, on.way)) out.push(says(wayOf(was, on.way), wayOf(now, now.way)));
+  if (!kind) out.push(says(kindOf(was, on.agent).name, kindOf(now, now.agent).name));
+  else if (on.custom === "1" && named(was) && !named(now)) out.push(kind.models.length ? says(named(was).label, kind.models.find((m) => m.on).label) : `${named(was).label} is not offered now: ${kind.name} starts with its own model.`);
+  return out.join(" ");
+}
+
 // What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, leave?: an address the browser loads, reload }. route: where the app is now, whose repository stays when the answer names none.
 // moved: the person went to another repository while the POST ran, so the answer only says what happened.
 export function afterPost({ ok, toast, confirm, location }, route, moved = false) {

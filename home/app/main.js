@@ -1,11 +1,11 @@
 // The app in the browser: it draws Home from GET /api/home and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
-import { routeOf, hrefOf, homeKey, busy, afterPost, matches, leftPlace, startLabel } from "./logic.js";
+import { routeOf, hrefOf, homeKey, busy, afterPost, matches, leftPlace, startLabel, dropped, unanswered, UNREACHED } from "./logic.js";
 import { Home, Toasts, Confirm, Backlog, Start } from "./views.js";
 
 const root = document.getElementById("app"), base = location.pathname.startsWith("/app") ? "/app" : "";
 const CUR = "forge.cur", TOASTS = "forge.toasts"; // TOASTS is home.js's store too: a sticky toast goes along to a Track page and back until it is closed
-const JSON_HEAD = { accept: "application/json" }, UNREACHED = "Could not reach web Home.", MAY_HAVE_RUN = "It may have run: look at Home before you try again.";
+const JSON_HEAD = { accept: "application/json" };
 const read = (key) => { try { return sessionStorage.getItem(key); } catch { return null; } };
 const store = (key, value) => { try { sessionStorage.setItem(key, value); } catch { /* storage refused: it lasts until the next load */ } };
 const storedToasts = () => { try { return JSON.parse(read(TOASTS)).filter((t) => typeof t?.title === "string"); } catch { return []; } };
@@ -100,25 +100,27 @@ const loadBacklog = async () => {
   update({ backlog: data, dlgFailed: false });
 };
 
-const startForm = () => root.querySelector("form.start"), picksOf = (form) => [...form.querySelectorAll("input[type=radio]:checked")];
+const startForm = () => root.querySelector("form.start"), picksNow = (form) => Object.fromEntries([...form.querySelectorAll("input[type=radio]:checked")].map((f) => [f.name, f.value]));
 // The Start dialog's fetch. With its form on screen this is a search or a retry: the picks go along and come back as the defaults, so new data never moves a pick.
-const loadStart = async () => {
+// after: what the line beside the button says already (a refusal); it stays, and a choice that is gone is added to it.
+const loadStart = async (after = "") => {
   const n = ++askedD, form = startForm(), drawn = form && state.start;
-  const params = new URLSearchParams(Object.entries({ ...state.route.params, ...(drawn ? { repo: drawn.repo.root, ...Object.fromEntries(picksOf(form).map((f) => [f.name, f.value])) } : {}) }));
+  const params = new URLSearchParams(Object.entries({ ...state.route.params, ...(drawn ? { repo: drawn.repo.root, ...picksNow(form) } : {}) }));
   let r, data;
   try {
     r = await fetch("/api/start?" + params, { headers: JSON_HEAD });
     data = await r.json();
-    if (r.status !== 200 && (drawn || ![404, 410].includes(r.status))) throw new Error(r.status); // a form on screen is never taken away with its text
+    if (![200, 404, 410].includes(r.status)) throw new Error(r.status);
   } catch {
     if (n === askedD) { update({ dlgFailed: true }); say({ tone: "stop", title: UNREACHED }); }
     return;
   }
   if (n !== askedD) return;
-  if (r.status !== 200) return notThere(r.status, data);
-  const picked = drawn && form.querySelector("[name=issue]:checked")?.value, row = state.start?.issues?.find((i) => String(i.number) === picked);
+  if (r.status !== 200) return drawn ? update({ said: { text: after || data.error, bad: true }, dlgFailed: false }) : notThere(r.status, data); // a form on screen is never taken away with its text
+  const on = drawn ? picksNow(form) : {}, picked = on.issue, row = state.start?.issues?.find((i) => String(i.number) === picked);
   if (row && data.issues && !data.issues.some((i) => i.number === row.number)) data.issues.unshift(row); // picked while the search ran
-  update({ start: data, dlgFailed: false });
+  const gone = drawn ? dropped(on, state.start, data) : "";
+  update({ start: data, dlgFailed: false, ...(gone ? { said: { text: [after, gone].filter(Boolean).join(" "), bad: true } } : {}) });
 };
 // After each draw and each change: a group whose picked choice is gone falls back to its default, and the button names the picked issue.
 const syncStart = () => {
@@ -128,7 +130,7 @@ const syncStart = () => {
     const radios = [...seg.querySelectorAll("input")];
     if (!radios.some((f) => f.checked)) (radios.find((f) => f.defaultChecked) ?? radios[0]).checked = true;
   }
-  const on = Object.fromEntries(picksOf(form).map((f) => [f.name, f.value]));
+  const on = picksNow(form);
   form.querySelector("button.primary").firstChild.data = startLabel(on.from === "issue" ? on.issue : null); // the text node is Preact's own: it stays
 };
 
@@ -165,22 +167,21 @@ const show = (route) => {
   if (moved || failed) load(); // failed: the same repository again is a retry
   loadDialog();
 };
-const loadDialog = () => ({ backlog: loadBacklog, start: loadStart })[state.route.page]?.();
+const loadDialog = () => ({ backlog: loadBacklog, start: () => loadStart() })[state.route.page]?.();
 const go = (route) => {
   const href = hrefOf(route, base);
   if (href !== hrefOf(state.route, base)) history.pushState(null, "", href);
   show(route);
 };
 
-// The network cannot tell a POST that never left from one whose answer was lost.
 const send = async (action, body) => {
-  let title = UNREACHED;
+  let status;
   try {
     const r = await fetch(action, { method: "POST", headers: JSON_HEAD, body });
-    title = "That failed.";
-    if (r.status === 200 && r.headers.get("content-type")?.startsWith("application/json")) return await r.json();
+    status = r.status;
+    if (status === 200 && r.headers.get("content-type")?.startsWith("application/json")) return await r.json();
   } catch { /* said below */ }
-  return { ok: false, lost: true, toast: { tone: "stop", title, text: MAY_HAVE_RUN, sticky: true } };
+  return unanswered(status);
 };
 
 const fieldsOf = (el) => [...el.querySelectorAll("input:not([type=hidden]), textarea")];
@@ -223,7 +224,7 @@ const onSubmit = async (e) => {
     const { title, text } = result.toast;
     update({ said: { text: result.lost ? title + " " + text : text || title, bad: true } });
     if (document.activeElement === document.body) focused.focus();
-    if (!result.lost) loadStart();
+    if (!result.lost) loadStart(state.said.text);
     return;
   }
   if (next.toast) say(next.toast);
@@ -310,11 +311,12 @@ function App() {
   useEffect(() => { if (route.page === "backlog") filterBacklog(); if (route.page === "start") syncStart(); });
   const dialog = !!confirm || route.page !== "home", filled = !!(backlog || start);
   useEffect(() => { // behind a dialog nothing takes the focus or a tap; the dialog takes the focus when it opens
-    for (const e of root.querySelectorAll(":scope > header, :scope > main")) e.inert = dialog;
+    root.querySelector("#home").inert = dialog;
     if (confirm) root.querySelector(".dlg .line [data-close]").focus();
     else if (dialog && !root.querySelector(".dlg").contains(document.activeElement)) root.querySelector(".dlg [data-close]").focus();
-  }, [confirm, dialog, !!home, route.page, filled, dlgFailed]); // Home's first data replaces the Loading header and main: they are inert too. A link that was tapped in a dialog can go with its part
-  return html`${home ? html`<${Home} home=${home} base=${base} />` : html`<header class="bar"><h1>Forge</h1></header><main data-home><p class="note">Loading…</p></main>`}
+  }, [confirm, dialog, route.page, filled, dlgFailed]); // a link that was tapped in a dialog can go with its part
+  // #home stays the same element when Home's first data replaces Loading: else Preact moves the dialog after it, and a field that is moved loses the focus.
+  return html`<div id="home">${home ? html`<${Home} home=${home} base=${base} />` : html`<header class="bar"><h1>Forge</h1></header><main data-home><p class="note">Loading…</p></main>`}</div>
     <${Toasts} list=${toasts} />${pending && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ home: state.pending, pending: null })}>New data</button>` : null}
     ${route.page === "backlog" ? html`<${Backlog} data=${backlog} failed=${dlgFailed} retry=${hrefOf(route, base)} base=${base} />` : null}${route.page === "start" ? html`<${Start} data=${start} failed=${dlgFailed} retry=${hrefOf(route, base)} said=${said} form=${formOf(route)} base=${base} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route, base)} />` : null}`;
 }
