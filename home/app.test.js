@@ -1,13 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, TRACK_PATH } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH } from "./app/logic.js";
 import { toasts, askUnder, confirmPage, requestBlock, CSS } from "./page.js";
 import { Home, Row, Lane, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start, Track, Doc } from "./app/views.js";
+import { Chat } from "./app/chat.js";
+import { CHAT_CSS } from "./chat-page.js";
 import { html } from "./vendor/htm-preact.mjs";
 
 const VENDOR = new URL("./vendor/htm-preact.mjs", import.meta.url);
@@ -51,11 +53,11 @@ test("the shell: the page's head without home.js, and an empty app", async () =>
     const r = await app()(rq(p));
     assert.equal(r.status, 200, p);
     assert.match(r.body, /^<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">/);
-    assert.ok(r.body.includes('<link rel="stylesheet" href="/home.css">') && r.body.includes('<script type="module" src="/app/main.js"></script>'));
+    assert.ok(r.body.includes('<link rel="stylesheet" href="/home.css">') && r.body.includes('<link rel="stylesheet" href="/chat.css">') && r.body.includes('<script type="module" src="/app/main.js"></script>'));
     assert.ok(r.body.endsWith('<body><div id="app"></div></body></html>'));
     assert.ok(!r.body.includes("home.js"));
   }
-  for (const p of ["/app/logic.js", "/app/views.js", "/app/main.js"]) assert.equal((await app()(rq(p))).headers["content-type"], "text/javascript; charset=utf-8", p);
+  for (const p of ["/app/logic.js", "/app/chat.js", "/app/views.js", "/app/main.js"]) assert.equal((await app()(rq(p))).headers["content-type"], "text/javascript; charset=utf-8", p);
 });
 
 test("routeOf and hrefOf: the app's addresses, there and back", () => {
@@ -138,11 +140,12 @@ test("afterPost: a person who moved to another repository stays there, and a con
   assert.deepEqual(afterPost({ ok: false, confirm: { text: "Sure?" } }, at, true), { toast: { tone: "stop", title: "Not done: it asks first.", text: "Go back to where you tapped and tap again.", sticky: true }, reload: false });
 });
 
-// The components use no hook, so a vnode tree opens with plain calls. Each node: { tag, props, kids }, or a text.
+// The components use no hook (but Chat, which stays closed here: chat.test.js draws it), so a vnode tree opens with plain calls. Each node: { tag, props, kids }, or a text.
 const nodes = (v) => {
   if (v == null || typeof v === "boolean") return [];
   if (Array.isArray(v)) return v.flatMap(nodes);
   if (typeof v !== "object") return [String(v)];
+  if (v.type === Chat) return [{ tag: "chat", key: v.key, props: v.props, kids: [] }];
   if (typeof v.type === "function") { const out = nodes(v.type(v.props)); if (v.type === Icon || v.type === Markdown) for (const n of out) n.html = true; return out; }
   return [{ tag: v.type, key: v.key, props: v.props, kids: nodes(v.props.children) }];
 };
@@ -563,11 +566,13 @@ test("Track: an empty tab says what it waits for, with the row's step and no Pau
   assert.ok(byClass(trackTree(await trackData({}, { change: (d) => { d.docs["/w/feat-x"].design = "no.md"; } })), "note").some((n) => /^can't read no\.md/.test(txt(n))));
 });
 
-test("Track: the Chat tab is a link to the old page; chat draws with no pane of its own yet; no field's state is written", async () => {
+test("Track: the Chat tab is an app link; the chat is drawn on every tab, hidden on the others, keyed by its id; no field's state is written", async () => {
   const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
-  const chat = trackTree(await trackData({ tab: "chat" }, { relays: [RELAY] })), tab = one(chat, "nav", "tabs").kids[0];
-  assert.deepEqual([txt(tab), tab.props.href, tab.props.class], ["Chat", "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat", "on"]);
-  assert.equal(routeOf(tab.props.href), null);
+  const chat = trackTree(await trackData({ tab: "chat" }, { relays: [RELAY] })), tab = one(chat, "nav", "tabs").kids[0], off = trackTree(await trackData({}, { relays: [RELAY] }));
+  assert.deepEqual([txt(tab), tab.props.href, tab.props.class], ["Chat", at("chat"), "on"]);
+  assert.equal(routeOf(tab.props.href).page, "track");
+  assert.deepEqual([chat, off].map((l) => l.filter((n) => n.tag === "chat").map((n) => [n.key, n.props.chat.id, n.props.hidden])), [[["ab12cd34", "ab12cd34", false]], [["ab12cd34", "ab12cd34", true]]]);
+  assert.deepEqual([byClass(chat, "tpane").length, byClass(off, "tpane").length], [0, 1]); // the chat is its own pane
   const data = await trackData({ edit: "1" });
   assert.ok(data.pane.edit);
   assert.equal(byClass(trackTree(data), "doc").length, 0);
@@ -575,6 +580,42 @@ test("Track: the Chat tab is a link to the old page; chat draws with no pane of 
     if (n.tag === "input" && n.props.type === "text") assert.ok(!("value" in n.props));
     if ("dangerouslySetInnerHTML" in n.props) assert.ok(n.html, n.tag);
   }
+});
+
+test("only Icon, Markdown and the chat's script set HTML", () => {
+  const dir = new URL("./app/", import.meta.url), SETS = /innerHTML|outerHTML|dangerouslySetInnerHTML|insertAdjacentHTML/;
+  for (const f of readdirSync(dir)) for (const line of readFileSync(new URL(f, dir), "utf8").split("\n")) if (SETS.test(line) && f !== "chat.js") assert.ok(f === "views.js" && /^export const (Icon|Markdown) = /.test(line), f + ": " + line);
+});
+
+test("the chat's colours, on every page now, set no custom property of Home's", () => {
+  const names = (css) => new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+  const root = names([...CHAT_CSS.slice(0, CHAT_CSS.indexOf("@scope")).matchAll(/:root\{[^}]*\}/g)].join("")), home = names(CSS);
+  assert.ok(root.size > 5 && home.size > 20);
+  assert.deepEqual([...root].filter((n) => home.has(n)), []);
+});
+
+test("norm: runs of white space are one space", () => assert.equal(norm("  a\r\n\tb  c\n"), "a b c"));
+
+test("settle: the message shown at once, from Send to the stream's copy of it", () => {
+  const p = { text: "do  it\n", state: "sending", why: null }, said = (text, more) => ({ piece: { id: "u-1", said: text, ...more } });
+  assert.equal(settle(p, said("do it")), null); // 2: the stream's copy, before the answer
+  assert.equal(settle(p, said("other")), p);
+  assert.equal(settle(p, said("do it", { known: true })), p); // 2: a bubble that was there is drawn again
+  assert.equal(settle(p, { piece: { id: "m-1" } }), p); // the agent's
+  const sent = settle(p, { ok: true });
+  assert.deepEqual(sent, { ...p, state: "sent" });
+  assert.equal(settle(sent, said("rewritten")), null); // 3: the next message of a person, whatever its words
+  assert.equal(settle(sent, said("rewritten", { known: true })), sent);
+  assert.equal(settle(sent, { piece: { id: "m-1" } }), sent); // 6: it waits
+  assert.equal(settle(sent, { open: true }), null); // 4: the replay has it
+  const again = settle(p, { open: true });
+  assert.equal(again.state, "sending");
+  assert.equal(settle(again, said("do it")), again); // 4: an old message of the same words
+  assert.equal(settle(settle(again, { ok: true }), said("do it")), null);
+  const failed = settle(p, { refused: "No pane." });
+  assert.deepEqual(failed, { ...p, state: "failed", why: "No pane." }); // 5
+  for (const e of [said("do it"), { open: true }]) assert.equal(settle(failed, e), failed);
+  for (const e of [said("x"), { open: true }, { ok: true }, { refused: "x" }]) assert.equal(settle(null, e), null);
 });
 
 test("Track: while it loads and when it failed there is still a way Home and a main.track", () => {

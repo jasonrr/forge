@@ -352,15 +352,15 @@ const open = async (app, req = EQ()) => {
 };
 const dataOf = (text) => [...text.matchAll(/^event: piece\ndata: (.*)$/gm)].map((m) => JSON.parse(m[1]));
 
-test("GET /home.css and /chat.css answer the styles, and the page links only /home.css", async () => {
+test("GET /home.css and /chat.css answer the styles, and the app links both", async () => {
   const app = mk(fakeCore());
   const h = await app(rq({ path: "/home.css" })), c = await app(rq({ path: "/chat.css" }));
   for (const r of [h, c]) { assert.equal(r.status, 200); assert.equal(r.headers["content-type"], "text/css; charset=utf-8"); }
   assert.ok(h.body.startsWith(":root{") && h.body.includes("--s-4:16px"));
   assert.ok(c.body.includes("@scope (.chatbox)"));
   const b = (await app(rq())).body;
-  assert.ok(b.includes('<link rel="stylesheet" href="/home.css">'));
-  for (const s of ["<style", ' style="', "/chat.css"]) assert.ok(!b.includes(s), s);
+  for (const css of ["/home.css", "/chat.css"]) assert.ok(b.includes(`<link rel="stylesheet" href="${css}">`), css);
+  for (const s of ["<style", ' style="']) assert.ok(!b.includes(s), s);
 });
 
 test("GET /chat.js answers the script", async () => {

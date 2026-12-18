@@ -257,6 +257,7 @@ const saveDoc = async (e) => {
 
 const fieldsOf = (el) => [...el.querySelectorAll("input:not([type=hidden]), textarea")];
 const onSubmit = async (e) => {
+  if (/^\/chat\/(?!end$)/.test(e.target.getAttribute("action"))) return; // chat.js posts the chat's forms; End session asks first, so it and its confirm are posted here
   if (e.target.matches(".docedit")) return saveDoc(e);
   if (e.target.matches(".bsearch")) { e.preventDefault(); return go(routeOf("/backlog?" + new URLSearchParams(new FormData(e.target)))); } // Enter in the search box: a new route
   if (e.target.id === "sf") { // Start's search: the same form, so the address changes in place and Back does not walk through searches
@@ -399,7 +400,7 @@ function App() {
     else if (dialog && !root.querySelector(".dlg").contains(document.activeElement)) root.querySelector(".dlg [data-close]").focus();
   }, [confirm, dialog, route.page, filled, dlgFailed]); // a link that was tapped in a dialog can go with its part
   // #page stays the same element when Home's first data replaces Loading: else Preact moves the dialog after it, and a field that is moved loses the focus.
-  return html`<div id="page">${route.page === "track" ? html`<${Track} data=${track} repo=${route.params.repo} failed=${dlgFailed} retry=${hrefOf(route)} />` : home ? html`<${Home} home=${home} />` : html`<header class="bar"><h1>Forge</h1></header><main data-home><p class="note">Loading…</p></main>`}</div>
+  return html`<div id="page">${route.page === "track" ? html`<${Track} data=${track} repo=${route.params.repo} failed=${dlgFailed} retry=${hrefOf(route)} onToast=${say} onChanged=${() => load(true)} />` : home ? html`<${Home} home=${home} />` : html`<header class="bar"><h1>Forge</h1></header><main data-home><p class="note">Loading…</p></main>`}</div>
     <${Toasts} list=${toasts} />${pending && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ [onTrack() ? "track" : "home"]: state.pending, pending: null })}>New data</button>` : null}
     ${route.page === "backlog" ? html`<${Backlog} data=${backlog} failed=${dlgFailed} retry=${hrefOf(route)} />` : null}${route.page === "start" ? html`<${Start} data=${start} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${formOf(route)} params=${{ ...route.params, ...unsentOf(route) }} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}`;
 }

@@ -2,7 +2,8 @@
 // A field a person can change gets its first state by defaultChecked or defaultValue, never checked or value: Preact would write those over what the person picked or typed.
 import { html } from "../vendor/htm-preact.mjs";
 import { ICONS, SVG_ATTRS } from "./icons.js";
-import { hrefOf, CODE_CHANGED, TRACK_PATH } from "./logic.js";
+import { hrefOf, CODE_CHANGED } from "./logic.js";
+import { Chat } from "./chat.js";
 
 const NO_MULTIPLEXER = "No multiplexer answers on this machine. Buttons that start an agent are hidden.";
 
@@ -113,8 +114,7 @@ export const Home = ({ home }) => html`<${Bar} home=${home} /><main data-home>${
 
 // The Track page (GET /api/track). place: { repo, track, tab }. The classes are its CSS's: under 820 px the rail is a strip above the tabs.
 const trackHref = (place, more) => hrefOf({ page: "track", params: { repo: place.repo, path: place.track, tab: place.tab, ...more } });
-// The Chat tab is still the page the server draws.
-export const Tabs = ({ tabs, place }) => html`<nav class="tabs">${tabs.map(({ key, label, on }) => html`<a key=${key} href=${key === "chat" ? trackHref(place, { tab: key }).replace(TRACK_PATH, "/track") : trackHref(place, { tab: key })} class=${on ? "on" : null}>${label}</a>`)}</nav>`;
+export const Tabs = ({ tabs, place }) => html`<nav class="tabs">${tabs.map(({ key, label, on }) => html`<a key=${key} href=${trackHref(place, { tab: key })} class=${on ? "on" : null}>${label}</a>`)}</nav>`;
 
 const Line = ({ line: l }) => html`<div class="row dense"><span class="ref">${l.ref}</span><span class="t">${l.title}</span><span class="meta">${l.meta}</span><${Out} url=${l.url} label="Open on GitHub" /></div>`;
 // The document editor. text and base are defaultValue: main.js keeps what is typed, and moves the base only with the sent text (a save with newer typing).
@@ -143,11 +143,12 @@ export const Rail = ({ data: { rail, place, picks, refreshing, codeChanged } }) 
 };
 
 // data: null while it loads. repo: the address's, for the way Home until then. retry: the address of this view, for a failed load.
-export const Track = ({ data: d, repo, failed = false, retry }) => {
+// The chat is a pane of its own beside the tab's, so it stays as it is while another tab shows. onToast, onChanged: mountChat's.
+export const Track = ({ data: d, repo, failed = false, retry, onToast, onChanged }) => {
   const bar = html`<header class="bar"><a href=${hrefOf({ page: "home", params: { repo: d?.place.repo ?? repo } })} class="btn secondary">← Home</a><h1>${d?.title ?? "Track"}</h1>${d ? html`<span class="sub">${d.sub}</span>` : null}<span class="grow"></span>${d ? html`<${Refresh} fields=${d.place} />` : null}</header>`;
   if (!d) return html`${bar}<main class="track">${failed ? html`<p class="note">Could not load the track. <a href=${retry} class="btn">Try again</a></p>` : html`<${Note} text="Loading…" />`}</main>`;
   const steps = d.rail.acts.filter((a, i) => a.post !== "/pause" && !(a.done && i)); // Pause is the last one, and a "Started" after another button is Pause's
-  return html`${bar}<main class="track"><div class="split"><div class="twork"><${Tabs} tabs=${d.tabs} place=${d.place} /><div class="tpane">${d.error ? html`<${Note} text=${d.error} />` : null}<${Pane} pane=${d.pane} place=${d.place} steps=${steps} picks=${d.picks} /></div></div><${Rail} data=${d} /></div></main>`;
+  return html`${bar}<main class="track"><div class="split"><div class="twork"><${Tabs} tabs=${d.tabs} place=${d.place} />${d.pane.kind === "chat" ? null : html`<div class="tpane">${d.error ? html`<${Note} text=${d.error} />` : null}<${Pane} pane=${d.pane} place=${d.place} steps=${steps} picks=${d.picks} /></div>`}${d.chat ? html`<${Chat} key=${d.chat.id} chat=${d.chat} hidden=${d.pane.kind !== "chat"} onToast=${onToast} onChanged=${onChanged} />` : null}</div><${Rail} data=${d} /></div></main>`;
 };
 
 // The Backlog dialog over Home. data: GET /api/backlog's, null while it loads. retry: the address of this view, for a failed load.

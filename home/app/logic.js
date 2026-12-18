@@ -97,6 +97,20 @@ export function afterSave(result, before, now) {
 // because the newer answer has none. data: the new answer; old: the one on screen.
 export const docKeep = (old, data, editing) => (editing && old?.pane?.edit && old.place.track === data.place.track && old.place.tab === data.place.tab ? { ...data, pane: old.pane } : data);
 
+// A message's words, whatever its white space: the stream's copy can have other line ends and edges than the text that was typed.
+export const norm = (text) => text.replace(/\s+/g, " ").trim();
+
+// The chat message shown at once, from Send to the stream's copy of it. pending: { text, state: "sending" | "sent" | "failed", why }, or null. event: { piece: { id, said, known } } (a piece of the stream; said: the text
+// when it is a person's message; known: its id was drawn before), { open: true } (the stream opened, and replays), { ok: true } or { refused: why } (the post's answer). Gives the next pending, the same object when nothing changes.
+export function settle(pending, { piece, open, refused }) {
+  if (!pending || pending.state === "failed") return pending; // a failed one goes on the next send
+  if (refused !== undefined) return { ...pending, state: "failed", why: refused };
+  if (open) return pending.state === "sent" ? null : { ...pending, replay: true }; // the replay has a sent message; while one is on its way, an old message in the replay can have its words
+  if (!piece) return { ...pending, state: "sent" };
+  if (piece.said === undefined || piece.known) return pending;
+  return pending.state === "sent" || (!pending.replay && norm(piece.said) === norm(pending.text)) ? null : pending; // sent: a terminal chat can rewrite the text
+}
+
 // What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, leave?: an address the browser loads, reload }. route: where the app is now, whose repository stays when the answer names none.
 // moved: the person went to another repository while the POST ran, so the answer only says what happened.
 export function afterPost({ ok, toast, confirm, location }, route, moved = false) {
