@@ -1867,7 +1867,10 @@ def type_prompt(rid, run, text, since=0):
         with stopping.locked(card):
             stopping.check(card)
         try:
-            multiplexer.prompt(run["pane"], text)
+            binding = {"expected_agent": agent} if multiplexer.NAME == "orca" else {}
+            multiplexer.prompt(run["pane"], text, **binding)
+        except multiplexers.Refused as caught:
+            return f"Not sent: {caught}"
         except core.CommandError as caught:  # not proof the prompt did not arrive: the hook's evidence decides
             core.log("decisions", f"{rid}: {multiplexer.NAME} prompt: {caught}")
     return None if wait_for_prompt(evidence, sha, since) else "Delivery could not be confirmed"
@@ -1983,7 +1986,12 @@ def _send(req, boot):
             return
         try:
             binding = {"expected_track": run["worktree"]} if target["multiplexer"] == "relay" else {}
+            if target["multiplexer"] == "orca":
+                binding = {"expected_agent": agent}
             mux.prompt(pane, wire, **binding)
+        except multiplexers.Refused as caught:
+            end_delivery(req, "failed", f"Not sent: {caught}")
+            return
         except multiplexers.Blocked:
             end_delivery(req, "failed", "A dialog blocked delivery before the answer was sent.")
             return

@@ -26,6 +26,7 @@ from . import (
     SHELLS,
     Blocked,
     NotReady,
+    Refused,
     Unknown,
     clean_env,
     git_worktrees,
@@ -349,7 +350,8 @@ def agent(target, *, workspace=None, creation=None):
     return {"agent": found.get("agentType"), "name": parse(pane_id)[1], "cwd": row.get("worktreePath"),
             "foreground_cwd": None, "agent_status": STATE.get(state, f"orca-{state}"),
             "state_change_seq": found.get("stateStartedAt"), "completion_seq": None,
-            "pane_id": pane_id, "workspace_id": workspace}
+            "pane_id": pane_id, "workspace_id": workspace,
+            "terminal": terminal_identity(row)}
 
 
 def session(rec, *, recheck=False):
@@ -391,21 +393,55 @@ def start_agent(name, kind, pane_id, argv, env, clean=False, *, creation=None):
     raise core.CommandError(f"orca: {kind} was not ready in {pane_id} within {START_WAIT} s")
 
 
-def prompt(pane_id, text):
-    """One prompt with Orca's proof: `turn_started` is delivered (working, or blocked when a dialog is already up);
-    agent_prompt_blocked sent nothing; anything else is unproven. A pane with no agent (Claude exited, a bare
-    shell) gets nothing typed. Once the turn is proven, a failed state read does not undo the delivery."""
-    row = live(pane_id)
-    if agent(pane_id) is None:
-        raise core.CommandError(f"orca: no agent in {pane_id}; nothing sent")
+def terminal_identity(row):
+    return {field: row.get(field) for field in ("handle", "incarnationId", "ptyId", "worktreeId", "tabId", "leafId")}
+
+
+def guarded_send(pane_id, text, *, wait=False, expected_agent=None):
+    """Send only to the observed incarnation of an agent-owned terminal."""
     try:
-        sent = result("terminal", "send", "--terminal", row["handle"], "--text", text, "--enter",
-                      "--wait-submit", "30")["send"]
+        now = agent(pane_id)
+        if now is None:
+            raise Refused(f"orca: no agent in {pane_id}; nothing sent")
+        identity = now["terminal"]
+        if expected_agent is not None and expected_agent.get("terminal") != identity:
+            raise Refused(f"orca: the agent terminal changed in {pane_id}; nothing sent")
+        row = live(identity["handle"])
+        if (not all(identity.values()) or terminal_identity(row) != identity or row.get("writable") is not True
+                or not owned_agent(row, now["agent"])):
+            raise Refused(f"orca: cannot prove agent ownership of {pane_id}; nothing sent. "
+                          "Send in the agent's terminal, or restart it with an agent-owned terminal")
+        if now["agent_status"] == "blocked":
+            raise Blocked(f"orca: a dialog is open in {pane_id}")
+    except (Refused, Blocked):
+        raise
+    except core.CommandError as error:
+        raise Refused(f"{error}; nothing sent") from None
+    try:
+        sent = result("terminal", "send", "--terminal", identity["handle"], "--text", text, "--enter",
+                      *(["--wait-submit", "30"] if wait else []))["send"]
     except core.CommandError as error:
         if "agent_prompt_blocked" in str(error):
             raise Blocked(str(error)) from None
+        # Only a native refusal with explicit no-effects proof establishes non-delivery.
+        try:
+            failure = json.loads(error.stdout).get("error", {})
+        except ValueError:
+            failure = {}
+        if (failure.get("data") or {}).get("effectsApplied") is False and failure.get("code") in ("terminal_not_writable", "terminal_handle_stale"):
+            raise Refused(f"orca: terminal exited or changed; nothing sent ({pane_id})") from None
         raise
-    if "turn_started" not in ((sent.get("prompt") or {}).get("stages") or []):
+    proof = sent.get("prompt") or {}
+    if (sent.get("accepted") is not True or proof.get("processIncarnation") != identity["incarnationId"]
+            or "input_accepted" not in (proof.get("stages") or [])):
+        raise core.CommandError(f"orca: delivery to {pane_id} could not be confirmed")
+    return proof
+
+
+def prompt(pane_id, text, *, expected_agent=None):
+    """A proven turn start is delivered even when the subsequent state read fails."""
+    proof = guarded_send(pane_id, text, wait=True, expected_agent=expected_agent)
+    if "turn_started" not in (proof.get("stages") or []):
         raise core.CommandError(f"orca: the prompt to {pane_id} was accepted; no turn start was seen in 30 s")
     try:
         now = agent(pane_id)
@@ -414,17 +450,9 @@ def prompt(pane_id, text):
     return "blocked" if now and now["agent_status"] == "blocked" else "working"
 
 
-def queue(pane_id, text):
-    """One prompt with no wait for a turn start. A pane with no agent gets nothing typed."""
-    row = live(pane_id)
-    if agent(pane_id) is None:
-        raise core.CommandError(f"orca: no agent in {pane_id}; nothing sent")
-    try:
-        result("terminal", "send", "--terminal", row["handle"], "--text", text, "--enter")
-    except core.CommandError as error:
-        if "agent_prompt_blocked" in str(error):
-            raise Blocked(str(error)) from None
-        raise
+def queue(pane_id, text, *, expected_agent=None):
+    """An accepted queue receipt is enough; never retry an uncertain write."""
+    guarded_send(pane_id, text, expected_agent=expected_agent)
 
 
 def interrupt(pane_id):

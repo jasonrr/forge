@@ -488,6 +488,8 @@ def delivered(rec, directory):
     """What the evidence says happened to a prompt whose sending was not confirmed: a delivered state, or None."""
     agent = multiplexers.of(rec).agent(rec["pane"])
     status = agent.get("agent_status") if agent else None
+    if rec["prompt"].get("terminal") and (agent or {}).get("terminal") != rec["prompt"]["terminal"]:
+        return None
     if status in ("working", "blocked"):
         return status
     completion = agent.get("completion_seq") if agent else None
@@ -520,13 +522,22 @@ def send_prompt(rec, save, directory, agent):
     rec.pop("resend", None)
     rec["step"] = "prompt"
     rec["prompt"] = {"state": "sending", "at": time.time(), "seq": agent.get("state_change_seq")}
-    save(rec)
     multiplexer = multiplexers.of(rec)
+    binding = {}
+    if multiplexer.NAME == "orca":
+        rec["prompt"]["terminal"] = agent.get("terminal")
+        binding = {"expected_agent": agent}
+    save(rec)
     stopping.check(rec["owner"])
     try:
-        state = multiplexer.prompt(rec["pane"], rec["text"])
+        state = multiplexer.prompt(rec["pane"], rec["text"], **binding)
         if state not in ("working", "blocked"):
             raise core.CommandError(f"{multiplexer.NAME} agent prompt: matched {state}")
+    except multiplexers.Refused as error:
+        note(rec, f"agent prompt: {error}")
+        rec["prompt"] = {**rec["prompt"], "state": "not-sent"}
+        save(rec)
+        raise LaunchFailure("readiness", str(error)) from None
     except multiplexers.Blocked as error:  # refused before any input was sent
         note(rec, f"agent prompt: {error}")
         rec["prompt"] = {**rec["prompt"], "state": "not-sent"}

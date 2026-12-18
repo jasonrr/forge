@@ -602,11 +602,15 @@ def reply(args):
         if not session_owns_track(run["card"], target):
             return say("Not sent: the agent changed tracks")
         binding = {"expected_track": run["worktree"]} if target["address"]["multiplexer"] == "relay" else {}
+        if target["address"]["multiplexer"] == "orca":
+            binding = {"expected_agent": now}
         if now.get("agent_status") == "working":  # the multiplexer's, not the session file's: a crash leaves no Stop (#463)
             mux.queue(pane, text, **binding)
             return say("Sent to the agent. It works now and takes the message when its turn ends.", 0)
         mux.prompt(pane, text, **binding)
         return say("Sent to the agent.", 0)
+    except multiplexers.Refused as error:
+        return say(f"Not sent: {error}")
     except multiplexers.Blocked:
         return say("Not sent: a dialog is open in the agent's terminal")
     except Exception as error:  # noqa: BLE001 - core.CommandError, or a multiplexer name this engine does not know

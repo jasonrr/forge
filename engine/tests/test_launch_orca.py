@@ -348,3 +348,12 @@ def test_a_second_new_role_shell_can_launch_beside_a_live_agent(w):
     assert first["workspace"] == second["workspace"]
     assert first["pane"] != second["pane"]
     assert len(w.typed) == 2
+
+
+def test_unsafe_terminal_launch_refusal_is_not_sent(w, monkeypatch):
+    rec = new_rec(w)
+    monkeypatch.setattr(orca, "owned_agent", lambda *_: False)
+    with pytest.raises(launcher.LaunchFailure, match="cannot prove agent ownership"):
+        ensure(w, rec)
+    assert rec["prompt"]["state"] == "not-sent"
+    assert w.submitted == []
