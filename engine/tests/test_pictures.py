@@ -51,6 +51,15 @@ def test_a_relative_path(tmp_path):
     assert refused(["p.png"]) == "a picture path must be absolute: p.png"
 
 
+def test_a_relative_path_is_not_echoed_with_a_control_character():
+    assert refused(["p\x1b[2J.png"]) == "a picture path must have no white space or control character"
+
+
+@pytest.mark.parametrize("bad", ["a\N{RIGHT-TO-LEFT OVERRIDE}b", "a\N{ZERO WIDTH SPACE}b", "a\N{NO-BREAK SPACE}b"])
+def test_direction_marks_and_invisible_characters(bad):
+    assert refused(["/tmp/" + bad]) == "a picture path must have no white space or control character"
+
+
 @pytest.mark.parametrize("bad", ["a b", "a\tb", "a\nb", "a\x1bb", "a\x03b", "a\x85b", "a\x7fb", "a\N{LINE SEPARATOR}b"])
 def test_white_space_and_control_characters(bad):
     assert refused(["/tmp/" + bad]) == "a picture path must have no white space or control character"

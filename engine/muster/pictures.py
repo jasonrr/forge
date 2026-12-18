@@ -63,11 +63,13 @@ def checked(paths):
     if len(paths) > MAX_COUNT:
         raise Refused(f"at most {MAX_COUNT} pictures in one message")
     for path in paths:
+        # an ESC ends a bracketed paste early and Ctrl-C stops the agent: neither may be typed into a terminal, nor
+        # shown in a message. isprintable is False for control, format (a direction mark, a zero-width character),
+        # surrogate and every separator character but the plain space; this is checked first, before the path is echoed
+        if not path.isprintable() or " " in path:
+            raise Refused("a picture path must have no white space or control character")
         if not os.path.isabs(path):
             raise Refused(f"a picture path must be absolute: {path}")
-        # an ESC ends a bracketed paste early and Ctrl-C stops the agent: neither may be typed into a terminal
-        if any(ch.isspace() or ch < " " or "\x7f" <= ch <= "\x9f" or 0xD800 <= ord(ch) <= 0xDFFF for ch in path):
-            raise Refused("a picture path must have no white space or control character")
     return [(path, read(path)[0]) for path in paths]
 
 

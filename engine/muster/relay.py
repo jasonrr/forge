@@ -202,6 +202,14 @@ def watch(path, request=None):
         conn.close()
 
 
+def old_for_pictures(id):
+    """Why a relay cannot take pictures, or None: one that started before the feature ignores `images` and answers ok."""
+    entry = registry(id)
+    if entry and entry.get("images") is not True and entry.get("state") != "gone":
+        return "this relay runs older code and would drop the pictures. Restart it, then send again"
+    return None
+
+
 def call(request, timeout=10):
     """One request to the server, which is started first when it is not up."""
     from . import serve
@@ -210,6 +218,8 @@ def call(request, timeout=10):
     if op in ("track", "send", "answer", "cancel") and (entry := registry(request.get("id"))):
         if entry.get("track_version") != 1 and entry.get("state") != "gone":
             return no("Restart this relay to enable explicit track ownership")
+    if op == "send" and request.get("images") and (why := old_for_pictures(request.get("id"))):
+        return no(f"Not sent: {why}")
     path = sockets() / "serve.sock"
     try:
         return ask(path, request, timeout)
@@ -407,7 +417,7 @@ class Relay:
             "session": self.session or self.load, "state": self.state, "why": self.why, "seq": len(self.events),
             "turns": self.turns, "blank": self.load is None and not self.turn and not self.turns, "queued": len(self.queue), "agent_info": self.agent_info, "at": time.time(),
             "agent_pgid": self.proc.pid if self.proc else None, "model": self.model,
-            "track": self.track, "track_version": 1, "hook_owner": self.owner})
+            "track": self.track, "track_version": 1, "images": True, "hook_owner": self.owner})
 
     def refresh(self):
         if self.state == "gone":
@@ -977,7 +987,7 @@ def run(args):
             "id": args.id, "pid": os.getpid(), "started": track.start_time(os.getpid()), "kind": args.kind, "cwd": args.cwd,
             "session": None, "state": "gone", "why": why, "seq": 0, "turns": 0, "queued": 0, "agent_info": None,
             "at": time.time(), "agent_pgid": None, "model": args.model,
-            "track": args.track or worktree(args.cwd), "track_version": 1})
+            "track": args.track or worktree(args.cwd), "track_version": 1, "images": True})
         print(f"muster relay: {why}")
         return 1
     return serve_one(args.id, args.kind, args.cwd, argv, args.load, STRIP.get(args.kind, ()), model=args.model, bound_track=args.track)
@@ -1112,6 +1122,7 @@ def list_command(args):
     entries = listing()
     for entry in entries:
         entry.pop("track_version", None)
+        entry.pop("images", None)
         entry.pop("hook_owner", None)
         entry.pop("blank", None)
     print(json.dumps({"relays": redacted(entries)}))

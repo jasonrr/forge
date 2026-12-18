@@ -431,6 +431,7 @@ def test_registry_and_folders(start):
     for key in ("id", "pid", "kind", "cwd", "session", "state", "seq", "turns"):
         assert key in entry
     assert entry["session"] == "s1" and entry["turns"] == 1 and entry["seq"] >= 8
+    assert entry["images"] is True
     assert relay.folder().stat().st_mode & 0o777 == 0o700
     assert relay.sockets().stat().st_mode & 0o777 == 0o700
     assert Path(run.path).stat().st_mode & 0o777 == 0o600
@@ -439,6 +440,33 @@ def test_registry_and_folders(start):
     with pytest.raises(core.CommandError):
         relay.sockets()
     folder.chmod(0o700)
+
+
+def test_a_relay_of_older_code_refuses_pictures_before_any_socket(monkeypatch):
+    entry = {"id": "r1", "track_version": 1, "state": "idle"}
+    monkeypatch.setattr(relay, "registry", lambda _: entry)
+
+    def ask(*args):
+        raise AssertionError("a socket was opened")
+
+    monkeypatch.setattr(relay, "ask", ask)
+    answer = relay.call({"op": "send", "id": "r1", "text": "hi", "images": ["/a.png"]})
+    assert answer == {"ok": False, "why": "Not sent: this relay runs older code and would drop the pictures. Restart it, then send again"}
+    assert relay.old_for_pictures("r1")
+    entry["images"] = True
+    assert relay.old_for_pictures("r1") is None
+    entry.update(images=None, state="gone")
+    assert relay.old_for_pictures("r1") is None
+    monkeypatch.setattr(relay, "ask", lambda *a: {"ok": True})
+    entry.pop("images")
+    entry["state"] = "idle"
+    assert relay.call({"op": "send", "id": "r1", "text": "hi"}) == {"ok": True}
+
+
+def test_relay_list_does_not_print_images(monkeypatch, capsys):
+    monkeypatch.setattr(relay, "listing", lambda: [{"id": "r1", "track_version": 1, "images": True}])
+    assert relay.list_command(None) == 0
+    assert json.loads(capsys.readouterr().out) == {"relays": [{"id": "r1"}]}
 
 
 def test_a_text_loses_its_control_characters(start):

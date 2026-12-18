@@ -613,6 +613,10 @@ def reply(args):
             return say("Not sent: the agent changed tracks")
         binding = {"expected_track": run["worktree"]} if relay_target else {}
         if relay_target and images:
+            from . import relay
+
+            if why := relay.old_for_pictures(pane):
+                return say(f"Not sent: {why}")
             binding["images"] = images
         if now.get("agent_status") == "working":  # the multiplexer's, not the session file's: a crash leaves no Stop (#463)
             mux.queue(pane, text, **binding)

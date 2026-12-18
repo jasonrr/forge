@@ -127,12 +127,24 @@ def test_a_relay_gets_the_paths_not_the_named_text(card, fake, monkeypatch, tmp_
 
     p = png(tmp_path)
     relay_address = {"multiplexer": "relay", "pane": "r1"}
-    monkeypatch.setattr(relay, "registry", lambda _: {"track": str(Path(card["cwd"]).resolve()), "track_version": 1})
+    monkeypatch.setattr(relay, "registry", lambda _: {"track": str(Path(card["cwd"]).resolve()), "track_version": 1, "images": True})
     track.hooked(runs.load(card["card"]), "stop", {"session_id": "s1", "address": relay_address, "agent": "claude"})
     assert send_image(card, "look", p) == 0
     assert send(card) == 0
     assert fake.calls == [("prompt", "r1", "look", {"expected_track": fake.calls[0][3]["expected_track"], "images": [p]}),
                           ("prompt", "r1", "go on", {"expected_track": fake.calls[0][3]["expected_track"]})]
+
+
+def test_a_relay_of_older_code_is_not_sent_pictures(card, fake, monkeypatch, tmp_path, capsys):
+    from muster import relay
+
+    p = png(tmp_path)
+    monkeypatch.setattr(relay, "registry", lambda _: {"track": str(Path(card["cwd"]).resolve()), "track_version": 1})
+    track.hooked(runs.load(card["card"]), "stop", {"session_id": "s1", "address": {"multiplexer": "relay", "pane": "r1"}, "agent": "claude"})
+    assert send_image(card, "look", p) == 1
+    assert capsys.readouterr().out.strip() == "Not sent: this relay runs older code and would drop the pictures. Restart it, then send again"
+    assert fake.calls == []
+    assert send(card) == 0
 
 
 def test_working_queues(card, fake, monkeypatch, capsys):
