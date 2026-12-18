@@ -225,3 +225,35 @@ def test_live_guarded_prompt_queue_and_exit(clone, monkeypatch):
     finally:
         if made:
             remove(clone, made)
+
+
+@pytest.mark.parametrize("kind,model", [("codex", "gpt-6.1-terra")])
+def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model):
+    """Prove the interactive adapter command and guarded delivery reach a real hook."""
+    from muster import codex
+
+    home = tmp_path / "orca-probe-home"
+    home.mkdir()
+    (home / "config.toml").write_text("")
+    card = "t_live_orca"
+    activity = home / "data" / "runs" / card / "activity"
+    activity.mkdir(parents=True)
+    hook = [str(Path(__file__).resolve().parent.parent / ".venv/bin/muster"), "hook", "--card", card]
+    monkeypatch.setenv("MUSTER_HOME", str(home))
+    monkeypatch.setenv("CODEX_HOME", str(Path.home() / ".codex"))
+    made = None
+    try:
+        made = orca.create_worktree(clone, "muster-live/1", "main", orca.worktree_path(clone, "muster-live/1"), "l")
+        name = f"muster-live-{secrets.token_hex(3)}"
+        pane = orca.open_tab(made["workspace"], made["path"], "l", [], name)
+        argv = codex.command(model, hook, tmp_path / "settings.json", cwd=made["path"])
+        orca.start_agent(name, kind, pane, argv, codex.env(hook))
+        assert orca.owned_agent(orca.live(pane), kind)
+        assert orca.prompt(pane, "Run the shell command `echo muster-live` once, then reply with exactly: ok") == "working"
+        deadline = time.time() + 120
+        while time.time() < deadline and not all((activity / event).exists() for event in ("prompt", "tool", "stop")):
+            time.sleep(1)
+        assert all((activity / event).exists() for event in ("prompt", "tool", "stop"))
+    finally:
+        if made:
+            remove(clone, made)

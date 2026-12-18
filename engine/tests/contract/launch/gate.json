@@ -8,9 +8,9 @@
         "mode": "native"
       },
       "plain": {
-        "result": "not-run",
+        "result": "fail",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "No launch evidence recorded.",
+        "observation": "Interactive adapter command started and ownership was proven; guarded prompt was accepted but Orca reported no turn start. Hook completion was not established.",
         "mode": "plain"
       },
       "role": {
