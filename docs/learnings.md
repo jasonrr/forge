@@ -1585,3 +1585,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - muster: Native readiness and an accepted prompt can precede missing turn receipts → require matching hook evidence before calling a live launch successful; keep uncertain sends unreplayed.
 - muster: Orca native runtime cleanup needs the operator's CLI environment while probe agents need isolated state → keep those environments separate and register scratch credential removal before staging.
+
+- muster: Orca CLI and runtime 1.4.312: `ORCA_LIVE=1 bash scripts/test-engine.sh tests/test_orca_live.py` recorded Codex plain and role startup, recovery, hooks and write boundaries; pi prompt delivery was not proved and the omp role probe was interrupted. #104 stays open for pi/omp delivery and the full Codex ensure path.
+- muster: Herdr 0.9.5, pi 1.10.0 and omp 19.7.1: `HERDR_LIVE=1 bash scripts/test-engine.sh tests/test_herdr_live.py` found pi under srt but could not prove ownership or recovery from native process information; omp role readiness was not detected. #105 stays open for safe wrapped role launch and recovery.

@@ -95,8 +95,7 @@ def get(name):
 
 def multiplexer_refusal(kind):
     """Why a role of kind cannot start on the configured multiplexer, or None. A pi or omp role runs inside srt, which only
-    herdr-core types as given: the herdr TUI starts the kind's own executable (https://github.com/jasonrr/forge/issues/105), and Orca's view of an
-    agent under srt is not measured (https://github.com/jasonrr/forge/issues/104). adhoc.launch_run refuses with this; intake.unwalled_reason reads it."""
+    herdr-core types as given: the herdr TUI starts the kind's own executable (https://github.com/jasonrr/forge/issues/105), and Orca role ownership and delivery are not proved (https://github.com/jasonrr/forge/issues/104). adhoc.launch_run refuses with this; intake.unwalled_reason reads it."""
     multiplexer = config.settings["multiplexer"]
     if multiplexer == "relay":
         return ("a Sandboxed run needs a terminal for its sandbox, and the relay multiplexer has none: "
@@ -108,7 +107,7 @@ def multiplexer_refusal(kind):
         return (f"a {kind} role runs inside srt, and the herdr multiplexer starts {kind} itself (herdr agent start --kind), so "
                 f"it cannot wrap it: use multiplexer herdr-core for --role, --plan, --design and --bug on {kind}, or --agent "
                 f"claude (https://github.com/jasonrr/forge/issues/105)")
-    return (f"a {kind} role runs inside srt, and Orca's view of an agent under srt is not measured yet: use multiplexer "
+    return (f"a {kind} role runs inside srt, and Orca role ownership and delivery are not proved: use multiplexer "
             f"herdr-core for --role, --plan, --design and --bug on {kind}, or --agent claude "
             f"(https://github.com/jasonrr/forge/issues/104)")
 

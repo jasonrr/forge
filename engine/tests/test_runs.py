@@ -523,7 +523,7 @@ def test_agent_model_is_the_configured_kinds_and_another_kind_gets_only_model(ma
     assert second[second.index("-m") + 1] == "gpt-x"
 
 
-@pytest.mark.parametrize("multiplexer, match", [("herdr", "herdr multiplexer starts {} itself"), ("orca", "issues/104")])
+@pytest.mark.parametrize("multiplexer, match", [("herdr", "herdr multiplexer starts {} itself"), ("orca", "ownership and delivery are not proved")])
 def test_a_role_on_pi_or_omp_is_refused_on_the_herdr_tui_and_orca_before_any_card(machine, clone, monkeypatch, multiplexer, match):
     monkeypatch.setitem(config.settings, "multiplexer", multiplexer)
     for agent in ("pi", "omp"):
@@ -549,7 +549,9 @@ def test_a_plan_or_design_on_pi_is_refused_on_the_herdr_tui_before_its_file_is_r
 
 @pytest.mark.parametrize("multiplexer, kind, starts", [("herdr-core", "pi", True), ("herdr-core", "omp", True),
                                                 ("herdr", "pi", False), ("orca", "omp", False),
-                                                ("herdr", "codex", True), ("orca", "claude", True)])
+                                                ("herdr", "codex", True), ("orca", "claude", True),
+                                                ("orca", "pi", False), ("herdr", "omp", False),
+                                                ("orca", "codex", True), ("relay", "codex", False)])
 def test_a_labelled_issue_starts_a_sandboxed_run_on_pi_and_omp_only_where_their_roles_run(monkeypatch, multiplexer, kind, starts):
     monkeypatch.setitem(config.settings, "multiplexer", multiplexer)
     monkeypatch.setitem(config.settings, "agent_kind", kind)
