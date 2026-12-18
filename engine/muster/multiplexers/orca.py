@@ -397,6 +397,12 @@ def terminal_identity(row):
     return {field: row.get(field) for field in ("handle", "incarnationId", "ptyId", "worktreeId", "tabId", "leafId")}
 
 
+def same_incarnation(saved, current):
+    """A native incarnation can regain a handle or workspace address after reconnection."""
+    return bool(saved and current and all(saved.get(field) and saved[field] == current.get(field)
+                                          for field in ("incarnationId", "ptyId")))
+
+
 def guarded_send(pane_id, text, *, wait=False, expected_agent=None):
     """Send only to the observed incarnation of an agent-owned terminal."""
     try:

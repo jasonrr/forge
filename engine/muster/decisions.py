@@ -342,10 +342,11 @@ def run_of(run_card):
             return {"repo": run["repo"], "branch": run["branch"], "base": run["base"], "worktree": run["worktree"],
                     "pane": None, "title": run["title"], "evidence_dir": str(run_dir), "kind": "full-access",
                     "card": run_card, "multiplexer": None, "agent_kind": None}
+        terminal = {"terminal": (run["launch"].get("prompt") or {}).get("terminal")} if run["launch"].get("multiplexer") == "orca" else {}
         return {"repo": run["repo"], "branch": run["branch"], "base": run["base"], "worktree": run["launch"]["path"],
                 "pane": run["launch"]["pane"], "title": run["title"], "evidence_dir": str(run_dir),
                 "kind": "adhoc", "card": run_card, "multiplexer": run["launch"].get("multiplexer"),
-                "agent_kind": core.kind_of(run["launch"])}
+                "agent_kind": core.kind_of(run["launch"]), **terminal}
     raise core.CommandError(f"no run found for card {run_card}")
 
 
@@ -1858,6 +1859,11 @@ def type_prompt(rid, run, text, since=0):
             return "Not sent: the multiplexer cannot show the agent's session right now, so Muster did not send it"
         if agent is None:
             return "Not sent: the agent's session is gone, so Muster did not send it"
+        if multiplexer.NAME == "orca":
+            original = run.get("terminal")
+            if (original or run["pane"].startswith("orca:")) and not multiplexer.same_incarnation(
+                    original, agent.get("terminal")):
+                return "Not sent: the original Orca terminal changed or has no saved incarnation. Use the agent's terminal."
         status = agent.get("agent_status")
         if status not in multiplexers.READY:
             if status in multiplexers.DELIVERED:  # at work or at a dialog: "done" is ready, so it is not here

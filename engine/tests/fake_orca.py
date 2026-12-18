@@ -230,7 +230,8 @@ class OrcaWorld(World):
             handle = self.terminal(wid, path, opt("--title"))
             t = self.terminals[handle]
             return ok({"terminal": {"handle": handle, "processId": t["login"], "worktreeId": wid,
-                                    "paneKey": self.pane_key(handle), "tabId": t["tabId"], "ptyId": t["ptyId"]}})
+                                    "paneKey": self.pane_key(handle), "tabId": t["tabId"], "ptyId": t["ptyId"],
+                                    "incarnationId": t["incarnationId"]}})
         if verb == ["terminal", "set-pane-title"]:
             if self.headless:
                 fail(argv, "terminal_handle_stale")  # live: a headless runtime refuses it, even for a fresh handle

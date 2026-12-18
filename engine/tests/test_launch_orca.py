@@ -357,3 +357,68 @@ def test_unsafe_terminal_launch_refusal_is_not_sent(w, monkeypatch):
         ensure(w, rec)
     assert rec["prompt"]["state"] == "not-sent"
     assert w.submitted == []
+
+
+def test_saved_encoded_pane_refuses_replacement_before_first_send(w):
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    row = orca.find(rec["pane"])
+    w.close(row["handle"])
+    new = w.terminal(rec["workspace"], rec["path"], rec["name"])
+    w.terminals[new].update(tabId=row["tabId"], leafId=row["leafId"])
+    with pytest.raises(launcher.LaunchFailure, match="terminal.*changed"):
+        ensure(w, rec)
+    assert not w.typed and not w.submitted
+
+
+@pytest.mark.parametrize("target", ["original", "replacement", "legacy", "legacy-raw"])
+def test_role_prompt_requires_original_incarnation(w, target):
+    from muster import decisions, runs
+
+    rec = new_rec(w)
+    ensure(w, rec)
+    w.orca_agents[orca.find(rec["pane"])["handle"]]["state"] = "done"
+    if target.startswith("legacy"):
+        rec["prompt"].pop("terminal")
+        if target == "legacy-raw":
+            rec["pane"] = orca.find(rec["pane"])["handle"]
+    elif target == "replacement":
+        row = orca.find(rec["pane"])
+        w.close(row["handle"])
+        new = w.terminal(rec["workspace"], rec["path"], rec["name"])
+        w.terminals[new].update(tabId=row["tabId"], leafId=row["leafId"])
+        orca.start_agent(rec["name"], "claude", rec["pane"], ["claude"], [])
+    run = {"card": rec["owner"], "repo": rec["repo"], "branch": rec["branch"], "base": rec["base"],
+           "title": rec["name"], "launch": rec}
+    core.save_json(runs.run_dir(rec["owner"]) / "run.json", run)
+    w.submitted.clear()
+    w.on_submit = lambda text: launcher.prompt_seen(runs.run_dir(rec["owner"]), {"prompt": text, "session_id": "s2"})
+    why = decisions.type_prompt("question", decisions.run_of(rec["owner"]), "do not send")
+    if target in ("original", "legacy-raw"):
+        assert why is None
+        assert w.submitted == ["do not send"]
+    else:
+        assert why.startswith("Not sent:")
+        assert not w.submitted
+
+
+def test_created_terminal_refuses_replacement_before_record(w, monkeypatch):
+    rec = new_rec(w)
+    original = orca.open_tab
+
+    def replace(*args, **kwargs):
+        pane = original(*args, **kwargs)
+        row = orca.find(pane)
+        w.close(row["handle"])
+        new = w.terminal(row["worktreeId"], row["worktreePath"], rec["name"])
+        w.terminals[new].update(tabId=row["tabId"], leafId=row["leafId"])
+        return pane
+
+    monkeypatch.setattr(orca, "open_tab", replace)
+    with pytest.raises(launcher.LaunchFailure, match="terminal.*changed"):
+        ensure(w, rec)
+    monkeypatch.setattr(orca, "open_tab", original)
+    with pytest.raises(launcher.LaunchFailure, match="terminal.*changed"):
+        ensure(w, last(w))
+    assert not w.typed and not w.submitted
