@@ -307,6 +307,27 @@ def test_settle_failed_dies_between_the_left_deploy_and_the_done_request(fallbac
     held(fallback)
 
 
+
+@pytest.mark.parametrize("choice, final", [("Record it", "recorded"), ("Dismiss it", "dismissed")])
+def test_fallback_dies_after_release_acknowledgment_before_request_end(fallback, monkeypatch, choice, final):
+    from muster import publish
+
+    calls = []
+    def post(owner, record):
+        calls.append(record)
+        return "https://github.com/o/r/issues/99"
+    monkeypatch.setattr(publish, "record_check", post)
+    rid = fallback["rid"]
+    decisions.transition(rid, ("open",), "answered", answer={"q": choice})
+    die_once(monkeypatch, decisions, "transition", lambda req, froms, to, **fields: req == rid and to == "done")
+    crash(release.rollbacks)
+    assert release.load("o/r")["deploy"]["state"] == "left"
+    journal = states.stored(fallback["card"])["next"]
+    assert journal["to"] == final and "record_check" not in journal["effects"]
+    held(fallback)
+    assert states.name_of(fallback["card"]) == final and decisions.load(rid)["status"] == "done"
+    assert len(calls) == (1 if choice == "Record it" else 0)
+
 def test_settle_failed_dies_between_the_new_question_and_the_release_record(fallback, monkeypatch):
     decisions.transition(fallback["rid"], ("open",), "answered", answer={"q": "maybe"})
     die_once(monkeypatch, release, "save", lambda rec: (rec["deploy"] or {}).get("request") != fallback["rid"])

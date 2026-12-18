@@ -140,7 +140,7 @@ def limited(seconds):
         LIMIT.reset(token)
 
 
-def run(argv, env=None, timeout=300, cwd=None, *, keep_newlines=False):
+def run(argv, env=None, timeout=300, cwd=None, *, keep_newlines=False, result=None):
     """Run one command and return its stdout. The only subprocess seam; tests replace it.
     `env` replaces the environment when given (the human's own gh login for a merge). `timeout`: seconds. `cwd`: the
     folder the command starts in (default: muster's own). keep_newlines preserves CR in successful stdout."""
@@ -149,6 +149,8 @@ def run(argv, env=None, timeout=300, cwd=None, *, keep_newlines=False):
     # its locks (srt's bash and uv, seen 2026-12-01), and the retry hangs on them.
     # Bytes, decoded below: what a command returns, and the text of its error, stay strict (a caller such as
     # release.read_log handles UnicodeDecodeError); only the output kept on a CommandError is decoded with "replace".
+    if result is not None:
+        result.pop("returncode", None)
     timeout = min(timeout, LIMIT.get() or timeout)
     with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=cwd,
                           start_new_session=True) as proc:
@@ -170,6 +172,8 @@ def run(argv, env=None, timeout=300, cwd=None, *, keep_newlines=False):
             raise CommandError(SECRET.sub("[redacted]", f"{' '.join(argv[:3])}: no answer in {timeout} s"),
                                stdout=SECRET.sub("[redacted]", decoded(out or b"", "replace")),
                                stderr=SECRET.sub("[redacted]", decoded(err or b"", "replace"))) from None
+    if result is not None:
+        result["returncode"] = proc.returncode
     if proc.returncode != 0:
         stderr = decoded(err)  # strict, as before: release.py's live check reports stderr that is not text
         stdout = decoded(out, "replace")  # a failed check's stdout is kept even when it holds a byte that is not text

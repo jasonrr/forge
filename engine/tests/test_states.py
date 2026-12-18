@@ -57,7 +57,7 @@ def test_a_state_that_is_not_an_end_names_who_acts_next():
 
 def test_an_unbuilt_state_has_an_issue_and_no_alternative():
     unbuilt = [s for s in states.STATES if s["unbuilt"]]
-    assert [(s["name"], s["unbuilt"], s["when"]) for s in unbuilt] == [("recorded", 385, [])]
+    assert [(s["name"], s["unbuilt"], s["when"]) for s in unbuilt] == []
     assert all(s["when"] for s in states.STATES if not s["unbuilt"])
 
 

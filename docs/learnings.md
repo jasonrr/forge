@@ -1481,3 +1481,19 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Three fix rounds where the hold caused its own failures → stop adding exceptions; Jason chose deletion, preserving the unmerged work on `fix/hold-escapes`.
 
 - Removing a broad hold can also remove a useful existing critical section → retain the cleanup run lock across eligibility and archive, without any mismatch predicate, so recovery cannot restart a run between them.
+
+## record-facts-only (PR #772, 2026-12-17)
+
+- A CLI help or missing-config refusal does not execute a changed answer path → use the configured fixture-backed CLI walks before accepting a clean review verdict.
+
+- A release answer may publish successfully before local completion → make the existing completion journal durable before acknowledgment; direct owners retain their existing request outcome before acknowledgment.
+- Shared deployment identity includes branch as well as commit → update branch-specific test targets and exercise every caller, golden card and derived Full access row in the full suite.
+
+- Pending answer projection before the existing state comparison can hide a real mismatch → retain advisory comparison precedence and project actor/reason together from the same snapshot.
+- Completion can clear a request before the final run save → derive finishing activity from the existing completion journal as well as the request, with no extra saved flag.
+
+- A canonical same-repository workflow URL can still name the wrong observed run → validate its numeric identity independently of its displayed check label.
+- A URL endpoint substring can also be a repository name → match the endpoint after the canonical repository prefix.
+- Invalid optional observation shapes can block the question before rendering unknowns → normalize their shape at the snapshot boundary too.
+- A failed fake subprocess can make pytest print inherited environment values → give probes harmless environments before inducing failures.
+- Not live fallback belongs to the merged carrier rather than a new debugger → plan and test that owner’s actual kernel moves, not only Root cause’s asking moves.

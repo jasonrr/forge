@@ -854,7 +854,7 @@ test("Start: the two questions, the answer picked first, the line under Sandboxe
   assert.equal(modeFor(null, null), "ask"); assert.equal(modeFor(null, "auto"), "auto"); assert.equal(modeFor("ask", "yolo"), "ask");
   assert.equal(modeFor(null, modeOf("routing: on\nmode: yolo\n")), "yolo"); assert.equal(modeFor(null, modeOf("mode: always\n")), "ask");
   const bug = { number: 184, title: "Orchestrator answers twice", labels: [{ name: "bug" }] }, feat = { number: 179, title: "Show the mode in Home", labels: [] };
-  assert.equal(sandboxedLine({ issue: bug }), "#184 is a bug. It finds the cause, then asks you: fix it, or leave it.");
+  assert.equal(sandboxedLine({ issue: bug }), "#184 is a bug. It finds the cause, then asks you: fix it, record engine check facts, or dismiss it.");
   for (const issue of [feat, null]) assert.equal(sandboxedLine({ issue }), "It writes the design with you in a tab first. After your yes, it builds sandboxed.");
   assert.equal(sandboxedLine({ draft: { slug: "x", plan: "docs/plans/2026-12-01-x.md", design: "docs/decisions/2026-12-01-x.md" } }), "It starts from the plan docs/plans/2026-12-01-x.md.");
   assert.equal(sandboxedLine({ draft: { slug: "x", plan: null, design: "docs/decisions/2026-12-01-x.md" } }), "It starts from the approved design docs/decisions/2026-12-01-x.md.");
@@ -997,7 +997,8 @@ test("release: runs keeps the release of a run and of a request, and null when t
   const st = runs(REL, "files");
   assert.deepEqual(st.runs.map((r) => r.release?.state ?? null), ["held", "deploying", "live", "deploying"]);
   assert.equal(st.runs[1].release.deploy, "https://github.com/o/r/actions/runs/55");
-  assert.deepEqual(st.requests.map((q) => q.release?.ask ?? null), ["waiting", "not-live"]);
+  assert.deepEqual(st.requests.map((q) => q.release?.ask ?? null), ["waiting", "not-live", "not-live"]);
+  assert.deepEqual(st.requests.at(-1).choices, [["Roll back", "Record it", "Dismiss it"]]);
   assert.equal(runs({ api: 3, runs: [{ ...REL.runs[0], release: undefined }], requests: [] }, "files").runs[0].release, null);
 });
 test("release: a Full access run's merged pull request is drawn by its release, in the engine's words", () => {

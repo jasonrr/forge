@@ -12,6 +12,7 @@ import muster.core as core
 import muster.events as events
 import muster.intake as intake
 import muster.pipeline as pipeline
+import muster.publish as publish
 import muster.release as release
 import muster.runs as runs
 import muster.states as states
@@ -89,7 +90,7 @@ def test_a_root_cause_opens_one_request_and_never_a_second(bug):
     advance(p)
     assert state(p)["step"] == "root-cause" and len(requests(p)) == 1
     [req] = requests(p)
-    assert req["questions"][0]["header"] == "Root cause" and req["choices"] == [["Fix it", "Leave it"]]
+    assert req["questions"][0]["header"] == "Root cause" and req["choices"] == [["Fix it", "Record it", "Dismiss it"]]
     assert CAUSE in req["questions"][0]["text"]
     assert (runs.run_dir(p["card"]) / "root-cause.md").read_text() == CAUSE
     assert stored.waits(p["card"]) == ["open"]
@@ -122,8 +123,9 @@ def test_leave_it_ends_the_run_as_a_debugger_run_does(bug):
 
 
 @pytest.mark.parametrize("typed", ["Leave it.", "leave it!", "  LEAVE  ", "Stop", "stop.", "Skip",
-                                   "Stop the pipeline", "stop the pipeline."])
-def test_a_typed_refusal_leaves_it_and_builds_nothing(bug, typed):
+                                   "Stop the pipeline", "stop the pipeline.", "Dismiss it", "dismiss!", "DISMISS IT."])
+def test_a_typed_refusal_leaves_it_and_builds_nothing(bug, monkeypatch, typed):
+    monkeypatch.setattr(publish, "record_check", lambda *args: pytest.fail("dismissal must not publish"))
     p = bug
     asked(p)
     answer(p, typed)
@@ -349,21 +351,21 @@ def test_deploy_goes_with_bug(env):
     assert not env["machine"]["made"]
 
 
-def test_a_bug_run_with_no_deploy_keeps_its_two_choices(bug):
+def test_a_bug_run_with_no_deploy_offers_three_choices(bug):
     p = bug
     asked(p)
     [req] = requests(p)
-    assert req["choices"] == [["Fix it", "Leave it"]] and "release" not in req and "deploy" not in run(p)
-    assert [o["label"] for o in req["questions"][0]["options"]] == ["Fix it", "Leave it"]
+    assert req["choices"] == [["Fix it", "Record it", "Dismiss it"]] and "release" not in req and "deploy" not in run(p)
+    assert [o["label"] for o in req["questions"][0]["options"]] == ["Fix it", "Record it", "Dismiss it"]
 
 
-def test_a_failed_release_offers_roll_back_first(deployed, monkeypatch):
+def test_a_failed_release_offers_roll_back_last(deployed, monkeypatch):
     p = deployed
     asked(p)
     [req] = requests(p)
     q = req["questions"][0]
-    assert req["choices"] == [["Roll back", "Fix it", "Leave it"]]
-    assert [o["label"] for o in q["options"]] == ["Roll back", "Fix it", "Leave it"]
+    assert req["choices"] == [["Fix it", "Record it", "Dismiss it", "Roll back"]]
+    assert [o["label"] for o in q["options"]] == ["Fix it", "Record it", "Dismiss it", "Roll back"]
     assert q["text"].startswith("What you need to decide: should muster fix this?\n\nThe release of o/r to production "
                                "at ccccccc is not live. The agent looking for the reason found it:")
     assert CAUSE in q["text"] and q["text"].rsplit("\n\n", 1)[1].startswith("Muster would pick Roll back: ")
@@ -371,12 +373,12 @@ def test_a_failed_release_offers_roll_back_first(deployed, monkeypatch):
                               "changes": []}
 
 
-def test_a_failed_release_that_cannot_roll_back_offers_two(deployed, monkeypatch):
+def test_a_failed_release_that_cannot_roll_back_offers_three(deployed, monkeypatch):
     p = deployed
     monkeypatch.setattr(release, "can_roll_back", lambda d: False)
     asked(p)
     [req] = requests(p)
-    assert req["choices"] == [["Fix it", "Leave it"]] and req["release"]["ask"] == "not-live"
+    assert req["choices"] == [["Fix it", "Record it", "Dismiss it"]] and req["release"]["ask"] == "not-live"
     assert req["questions"][0]["text"].rsplit("\n\n", 1)[1].startswith("Muster would pick Fix it: ")
 
 
@@ -441,7 +443,7 @@ def test_a_roll_back_that_can_no_longer_be_made_asks_again(deployed, monkeypatch
     monkeypatch.setattr(release, "can_roll_back", lambda d: False)
     advance(p)
     [req] = [r for r in headed(p, "Root cause") if r["status"] == "open"]
-    assert req["id"] != rid and req["choices"] == [["Fix it", "Leave it"]]
+    assert req["id"] != rid and req["choices"] == [["Fix it", "Record it", "Dismiss it"]]
 
 
 @pytest.mark.parametrize("said", ["Stop", "Skip"])
@@ -466,7 +468,7 @@ def test_a_bug_run_with_no_deploy_stops_as_before(bug, monkeypatch):
 @pytest.mark.parametrize("step, value, deploy, want", [
     ("coder", "Retry", None, "retry"), ("coder", "Skip", None, "skip"), ("coder", "Stop the pipeline", None, "stop"),
     ("coder", " stop ", None, "stop"), ("coder", "Retry.", None, "note"), ("coder", "Leave it", None, "note"),
-    ("root-cause", "Fix it", None, "fix"), ("root-cause", "leave.", None, "leave"), ("root-cause", "Skip", None, "leave"),
+    ("root-cause", "Fix it", None, "fix"), ("root-cause", "leave.", None, "dismiss"), ("root-cause", "Skip", None, "dismiss"),
     ("root-cause", "Roll back", None, "note"), ("root-cause", "Roll back", {"repo": "o/r"}, "roll-back"),
     ("root-cause", "rollback!", {"repo": "o/r"}, "roll-back"), ("root-cause", "use the cache", None, "note")])
 def test_choice_of_reads_a_tapped_label_or_typed_words(step, value, deploy, want):
@@ -476,7 +478,7 @@ def test_choice_of_reads_a_tapped_label_or_typed_words(step, value, deploy, want
 def test_a_tapped_option_is_its_choice_whatever_its_words(monkeypatch):
     monkeypatch.setattr(pipeline, "LABELS", {k: f"Other words: {k}" for k in pipeline.LABELS})
     assert pipeline.choice_of({}, {"step": "coder"}, "Other words: stop") == "stop"
-    assert pipeline.choice_of({}, {"step": "root-cause"}, "Other words: leave") == "leave"
+    assert pipeline.choice_of({}, {"step": "root-cause"}, "Other words: dismiss") == "dismiss"
     assert pipeline.choice_of({}, {"step": "coder"}, "Stop the pipeline") == "stop"  # typed words are still read
 
 
@@ -484,7 +486,7 @@ def test_the_steps_record_keeps_the_choice_of_the_answer(bug):
     asked(bug)
     answer(bug, "Leave it")
     advance(bug)
-    assert state(bug)["choice"] == "leave" and state(bug)["step"] is None
+    assert state(bug)["choice"] == "dismiss" and state(bug)["step"] is None
 
 
 def test_debugger_stop_and_skip_explain_following_rollback_choice(deployed):
@@ -494,3 +496,352 @@ def test_debugger_stop_and_skip_explain_following_rollback_choice(deployed):
     for option in options:
         if option["label"] in (pipeline.LABELS["stop"], pipeline.LABELS["skip"]):
             assert "Roll back" in option["description"]
+
+
+@pytest.mark.parametrize("value", ["Record it", "record!", "RECORD IT."])
+def test_record_publishes_only_the_selected_check_facts(bug, monkeypatch, value):
+    calls = []
+    url = "https://github.com/o/r/issues/99"
+    monkeypatch.setattr(publish, "record_check", lambda owner, record: calls.append((owner, record)) or url)
+    states.keep(bug["card"], "issue", 99)
+    asked(bug)
+    req, = requests(bug)
+    assert req["questions"][0]["options"][1] == {"label": "Record it", "description": "Publish engine check facts in an issue."}
+    assert state(bug)["check_facts"]["received_at"] > 0
+    assert state(bug)["check_facts"].get("at") is None
+    rid = req["id"]
+    part = pipeline.decisions.shape(req, 0, value)
+    assert part[1] == ([1] if value == "Record it" else None)
+    pipeline.decisions.answer_part(rid, 0, part, 1, lambda parts: pipeline.decisions.compose(req, parts))
+    advance(bug)
+    assert states.name_of(bug["card"]) == "recorded" and state(bug)["step"] is None
+    assert pipeline.decisions.load(rid)["status"] == "done"
+    owner, selected = calls[0]
+    assert owner["repo"] == "o/r" and selected["issue"] == url
+    assert selected["facts"] == state(bug)["check_facts"]
+    advance(bug)
+    assert len(calls) == 1
+
+
+def legacy_question(p):
+    asked(p)
+    req, = requests(p)
+    q = req["questions"][0]
+    q["options"] = [q["options"][0], {"label": "Leave it", "description": "End here."}]
+    pipeline.decisions.update(req["id"], choices=[["Fix it", "Leave it"]], questions=[q])
+    return req["id"]
+
+
+def test_open_legacy_question_upgrades_in_place(bug):
+    rid = legacy_question(bug)
+    advance(bug)
+    req, = requests(bug)
+    assert req["id"] == rid and req["choices"] == [["Fix it", "Record it", "Dismiss it"]]
+
+
+def test_concurrent_legacy_answer_is_not_overwritten(bug, monkeypatch):
+    rid = legacy_question(bug)
+    transition = pipeline.decisions.transition
+
+    def race(id_, froms, to, **fields):
+        if id_ == rid and to == "open":
+            answer(bug, "Leave it")
+        return transition(id_, froms, to, **fields)
+
+    monkeypatch.setattr(pipeline.decisions, "transition", race)
+    advance(bug)
+    advance(bug)
+    req, = requests(bug)
+    assert req["id"] == rid and req["status"] == "done" and req["choices"] == [["Fix it", "Leave it"]]
+    assert states.name_of(bug["card"]) == "dismissed"
+
+
+def test_saved_internal_leave_replays_as_dismissal(bug, monkeypatch):
+    monkeypatch.setattr(publish, "record_check", lambda *args: pytest.fail("dismissal must not publish"))
+    rid = legacy_question(bug)
+    answer(bug, "Leave it")
+    steps.save(bug["card"], {**state(bug), "decision": "Leave it", "choice": "leave"})
+    advance(bug)
+    assert states.name_of(bug["card"]) == "dismissed"
+    assert pipeline.decisions.load(rid)["choices"] == [["Fix it", "Leave it"]]
+
+
+def test_queued_answer_does_not_hide_a_record_mismatch(bug, monkeypatch):
+    monkeypatch.setattr(pipeline.decisions, "human_gh_env", lambda: {})
+    asked(bug)
+    answer(bug, "Fix it")
+    card, before = bug["card"], state(bug)
+    steps.save(card, {**before, "step": "stopped"})
+    try:
+        now = time.time() + states.SETTLE + 1000
+        assert not runs.pending(card)
+        assert states.placed("asking", states.facts(states.read(card)), 1000)[1] == "differs"
+        got = states.check(card, now, confirm=False)
+        assert got[2] == "differs" and got[5] is None
+    finally:
+        steps.save(card, before)
+
+
+@pytest.mark.parametrize("cancel", [None, "stop", "archive"])
+def test_pending_record_replays_selected_facts_and_target(deployed, monkeypatch, cancel):
+    from argparse import Namespace
+
+    from muster import inbox, stopping
+
+    p = deployed
+    old = {**p["deploy"], "check_facts": {"check": "live check", "at": 1, "exit_code": 5}}
+    states.keep(p["card"], "deploy", old)
+    states.keep(p["card"], "issue", 42)
+    calls = []
+
+    def record(owner, selected):
+        calls.append(selected)
+        if len(calls) == 1:
+            raise core.CommandError("outage")
+        return "https://github.com/o/r/issues/42"
+
+    monkeypatch.setattr(publish, "record_check", record)
+    asked(p)
+    assert state(p)["check_facts"]["at"] == 1
+    assert state(p)["check_facts"]["received_at"] > 1
+    rid = answer(p, "Record it")
+    advance(p)
+    assert states.name_of(p["card"]) == "asking"
+    assert pipeline.decisions.load(rid)["status"] == "answered"
+    pending = states.stored(p["card"])["next"]
+    assert pending["to"] == "recorded"
+    assert pending["args"]["record"] == calls[0]
+    states.keep(p["card"], "issue", 43)
+    states.keep(p["card"], "deploy", {**old, "check_facts": {"at": 99}})
+    steps.save(p["card"], {**state(p), "check_facts": {"at": 100}})
+    if cancel == "stop":
+        stopping.request(p["card"])
+        stopping.advance(p["card"])
+        assert states.name_of(p["card"]) == "stopped"
+    elif cancel == "archive":
+        assert inbox.archive(Namespace(card=p["card"])) == 0
+        assert states.name_of(p["card"]) == "gone"
+    else:
+        advance(p)
+        assert states.name_of(p["card"]) == "recorded"
+        assert calls[0] == calls[1] and calls[1]["issue"].endswith("/42")
+        assert p["released"] == [("ended", p["deploy"], "left")]
+    if cancel:
+        assert len(calls) == 1
+
+
+@pytest.mark.parametrize("cut", ["before", "after"])
+def test_record_crash_replays_checked_publication(bug, monkeypatch, cut):
+    published = set()
+    calls = []
+    def record(owner, selected):
+        calls.append(selected)
+        if len(calls) == 1 and cut == "before":
+            raise KeyboardInterrupt()
+        published.add(selected["marker"])
+        if len(calls) == 1 and cut == "after":
+            raise KeyboardInterrupt()
+        return "https://github.com/o/r/issues/99"
+    monkeypatch.setattr(publish, "record_check", record)
+    asked(bug)
+    answer(bug, "Record it")
+    with pytest.raises(KeyboardInterrupt):
+        advance(bug)
+    assert states.name_of(bug["card"]) == "asking"
+    advance(bug)
+    assert calls[0] == calls[1] and len(published) == 1
+    assert states.name_of(bug["card"]) == "recorded"
+
+
+def test_legacy_record_keeps_missing_receipt_unknown(bug, monkeypatch):
+    rid = legacy_question(bug)
+    s = state(bug)
+    del s["check_facts"]
+    steps.save(bug["card"], s)
+    observed = []
+    monkeypatch.setattr(publish, "record_check",
+                        lambda owner, record: observed.append(record["facts"]) or "https://github.com/o/r/issues/99")
+    advance(bug)
+    assert answer(bug, "Record it") == rid
+    advance(bug)
+    assert states.name_of(bug["card"]) == "recorded"
+    assert observed == [dict.fromkeys(("check", "at", "received_at", "exit_code", "run_id", "link"))]
+
+
+@pytest.mark.parametrize("invalid", ["target", "result"])
+def test_invalid_issue_url_leaves_record_pending(bug, monkeypatch, invalid):
+    if invalid == "target":
+        states.keep(bug["card"], "issue", "https://evil.test/o/r/issues/99")
+        monkeypatch.setattr(publish, "open_issue", lambda *args: pytest.fail("invalid target must not open issue"))
+        monkeypatch.setattr(publish, "issue_comment", lambda *args: pytest.fail("invalid target must not comment"))
+    else:
+        monkeypatch.setattr(publish, "open_issue", lambda *args: ("https://evil.test/o/r/issues/99", True))
+    asked(bug)
+    rid = answer(bug, "Record it")
+    advance(bug)
+    assert states.name_of(bug["card"]) == "asking"
+    assert pipeline.decisions.load(rid)["status"] == "answered"
+    assert states.stored(bug["card"])["next"]["error"] == "record_check: Invalid issue URL"
+
+
+def test_record_publication_retry_and_recovery_status(bug, monkeypatch):
+    from muster import status
+
+    def fail(*args):
+        raise core.CommandError("outage")
+
+    monkeypatch.setattr(publish, "record_check", fail)
+    asked(bug)
+    rid = answer(bug, "Record it")
+    advance(bug)
+
+    def row():
+        snap = status.snapshot()
+        assert not any(r["id"] == rid for r in snap["requests"])
+        return next(r for r in snap["runs"] if r["card"] == bug["card"])
+
+    got = row()
+    assert got["run_state"] == "asking" and got["can_stop"]
+    assert got["actor"] == "engine"
+    assert got["why"] == "retrying publication of engine check facts"
+    assert got["text"] == "Retrying publication of engine check facts"
+    assert states.check(bug["card"], time.time(), confirm=False)[1] == "engine"
+    for _ in range(states.TRIES - 1):
+        advance(bug)
+    got = row()
+    assert got["run_state"] == "asking" and got["can_stop"]
+    assert got["actor"] == "human"
+    assert got["why"] == "recording engine check facts failed: recover it or archive it"
+    assert got["text"] == "Recording engine check facts failed: recover it or archive it"
+    assert states.check(bug["card"], time.time(), confirm=False)[1] == "human"
+
+
+@pytest.mark.parametrize("succeeds", [False, True])
+def test_one_status_row_keeps_its_record_retry_projection(bug, monkeypatch, succeeds):
+    from muster import progress, status
+
+    calls = 0
+
+    def record(*args):
+        nonlocal calls
+        calls += 1
+        if succeeds and calls == states.TRIES:
+            return "https://github.com/o/r/issues/99"
+        raise core.CommandError("outage")
+
+    monkeypatch.setattr(publish, "record_check", record)
+    asked(bug)
+    answer(bug, "Record it")
+    for _ in range(states.TRIES - 1):
+        advance(bug)
+    real = progress.who_acts
+
+    def interleaved(*args, **kwargs):
+        actor = real(*args, **kwargs)
+        if calls == states.TRIES - 1:
+            advance(bug)
+        return actor
+
+    monkeypatch.setattr(progress, "who_acts", interleaved)
+    row = next(r for r in status.snapshot()["runs"] if r["card"] == bug["card"])
+    assert calls == states.TRIES
+    assert row["actor"] == "engine" and row["run_state"] == "asking"
+    assert row["why"] == "retrying publication of engine check facts"
+    assert row["text"] == "Retrying publication of engine check facts"
+    next_row = next(r for r in status.snapshot()["runs"] if r["card"] == bug["card"])
+    assert next_row["actor"] == (None if succeeds else "human")
+    assert next_row["run_state"] == ("recorded" if succeeds else "asking")
+
+
+@pytest.mark.parametrize("value", ["Record it", "Fix it", "Dismiss it"])
+@pytest.mark.parametrize("saved", [False, True])
+def test_answer_queued_before_a_move_is_applying(bug, monkeypatch, value, saved):
+    from muster import status
+
+    asked(bug)
+    rid = answer(bug, value)
+    if saved:
+        def crash(*args):
+            raise KeyboardInterrupt()
+        monkeypatch.setattr(pipeline, "act", crash)
+        with pytest.raises(KeyboardInterrupt):
+            advance(bug)
+    assert states.stored(bug["card"])["next"] is None
+    got = status.snapshot()
+    assert not any(r["id"] == rid for r in got["requests"])
+    row = next(r for r in got["runs"] if r["card"] == bug["card"])
+    assert row["run_state"] == "asking" and row["can_stop"]
+    assert row["actor"] == "engine"
+    assert row["why"] == "applying the answer" and row["text"] == "Applying the answer"
+
+
+@pytest.mark.parametrize("value,target", [("Fix it", "working"), ("Dismiss it", "dismissed")])
+@pytest.mark.parametrize("cut", ["first effect", "commit state"])
+def test_answer_completion_move_crash_status(bug, monkeypatch, value, target, cut):
+    from muster import effects, status
+
+    asked(bug)
+    rid = answer(bug, value)
+    with monkeypatch.context() as patch:
+        def crash(*args, **kwargs):
+            raise KeyboardInterrupt()
+        if cut == "first effect":
+            effect = "close_wait" if value == "Fix it" else "close_sessions"
+            patch.setitem(effects.EFFECTS, effect, ("checked", crash))
+        else:
+            real = states.write_state
+
+            def write_state(card, **fields):
+                if fields.get("name") == target and "next" in fields and fields["next"] is None:
+                    crash()
+                return real(card, **fields)
+
+            patch.setattr(states, "write_state", write_state)
+        with pytest.raises(KeyboardInterrupt):
+            advance(bug)
+    whole = states.stored(bug["card"])
+    journal = whole["next"]
+    assert whole["name"] == "asking" and journal["to"] == target and journal["tries"] == 0
+    assert (len(journal["done"]) == len(journal["effects"])) == (cut == "commit state")
+    got = status.snapshot()
+    assert not any(r["id"] == rid for r in got["requests"])
+    row = next(r for r in got["runs"] if r["card"] == bug["card"])
+    assert row["actor"] == "engine"
+    assert row["why"] == "finishing the request" and row["text"] == "Finishing the request"
+    assert adhoc.recover(bug["card"]) == 0
+    advance(bug)
+    assert states.name_of(bug["card"]) == target
+
+
+@pytest.mark.parametrize("value,target", [("Fix it", "working"), ("Dismiss it", "dismissed")])
+@pytest.mark.parametrize("effect", ["close_wait", "save_step"])
+def test_answer_completion_move_retry_and_recovery_status(bug, monkeypatch, value, target, effect):
+    from muster import effects, status
+
+    asked(bug)
+    rid = answer(bug, value)
+    original = effects.EFFECTS[effect]
+
+    def failure(*args):
+        raise core.CommandError("outage")
+
+    monkeypatch.setitem(effects.EFFECTS, effect, ("checked", failure))
+    for n in range(1, states.TRIES + 1):
+        advance(bug)
+        journal = states.stored(bug["card"])["next"]
+        assert journal["to"] == target and journal["tries"] == n
+        got = status.snapshot()
+        assert not any(r["id"] == rid for r in got["requests"])
+        row = next(r for r in got["runs"] if r["card"] == bug["card"])
+        assert row["can_stop"]
+        if n < states.TRIES:
+            assert row["actor"] == "engine"
+            assert row["why"] == "finishing the request" and row["text"] == "Finishing the request"
+        else:
+            assert row["actor"] == "human"
+            assert row["why"] == "could not finish the request: recover it or archive it"
+            assert row["text"] == "Could not finish the request: recover it or archive it"
+    monkeypatch.setitem(effects.EFFECTS, effect, original)
+    assert adhoc.recover(bug["card"]) == 0
+    advance(bug)
+    assert states.name_of(bug["card"]) == target

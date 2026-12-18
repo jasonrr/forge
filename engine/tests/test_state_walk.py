@@ -55,10 +55,7 @@ pytestmark = pytest.mark.xdist_group("state_walk")  # one worker runs this modul
 WALKED = {}  # (a, b) -> the test whose walk ends in b, as the table says
 DIFFERS = {}  # (a, b) -> the issue: the code makes this move to another state; differs() registers the walk, xfail
 DIFFERS_TEST = {}  # (a, b) -> the name of that walk
-NOT_WALKED = {
-    ("asking", "recorded"): "the answer Record it does not exist yet, issue #385",
-    ("recorded", "gone"): "no run reaches recorded yet, issue #385",
-}
+NOT_WALKED = {}
 
 
 def walks(a, b):
@@ -512,11 +509,24 @@ def test_deciding_merge_to_finished(yb):
     assert state_of(yb["card"]) == "finished" and states.blocked(yb["card"]) is None
 
 
+@walks("asking", "recorded")
+def test_asking_to_recorded(bug, monkeypatch):
+    from muster import publish
+
+    monkeypatch.setattr(publish, "record_check", lambda *args: "https://github.com/o/r/issues/99")
+    root_asked(bug)
+    assert state_of(bug["card"]) == "asking"
+    answer(bug, "Record it")
+    advance(bug)
+    assert state_of(bug["card"]) == "recorded" and state(bug)["step"] is None
+    assert states.blocked(bug["card"]) is None
+
+
 @walks("asking", "dismissed")
 def test_asking_to_dismissed(bug):
     root_asked(bug)
     assert state_of(bug["card"]) == "asking"
-    answer(bug, "Leave it")
+    answer(bug, "Dismiss it")
     advance(bug)
     assert state_of(bug["card"]) == "dismissed" and state(bug)["step"] is None
     assert states.blocked(bug["card"]) is None
@@ -546,7 +556,7 @@ def github(br, monkeypatch):
     fake.facts = []  # the run's facts inside each merge call
     other = core.run
 
-    def run_(argv, env=None, timeout=300):
+    def run_(argv, env=None, timeout=300, **kwargs):
         if argv[:3] == ["gh", "pr", "merge"] and argv[3] == PR:
             fake.observed.append(state_of(br["card"], moving=True))
             fake.facts.append(states.facts(states.read(br["card"])))
@@ -555,7 +565,7 @@ def github(br, monkeypatch):
             fake.merge(1, "Build it")
             return ""
         if argv[0] in ("gh", "/bin/sh") or (argv[0] == "git" and fake.reverting):
-            return fake(argv, env=env)
+            return fake(argv, env=env, **kwargs)
         return other(argv, env=env)
     monkeypatch.setattr(core, "run", run_)
     monkeypatch.setattr(decisions, "human_gh_env", lambda: {})
@@ -1328,6 +1338,60 @@ def not_live(rship, tmp_path, monkeypatch):
     return rship
 
 
+
+def fallback_answer(p, choice):
+    release.unfound(RUN_DEPLOY, "the debugger found no cause")
+    release.rollbacks()
+    rid = release.load("o/r")["deploy"]["request"]
+    req = decisions.load(rid)
+    assert choice in req["choices"][0]
+    decisions.transition(rid, ("open",), "answered", answer={"q": choice})
+    release.rollbacks()
+    return rid
+
+
+@walks("not-live", "recorded")
+def test_not_live_to_recorded(not_live, monkeypatch):
+    from muster import publish
+
+    monkeypatch.setattr(publish, "record_check", lambda *args: "https://github.com/o/r/issues/99")
+    rid = fallback_answer(not_live, "Record it")
+    assert decisions.load(rid)["status"] == "done"
+    assert state_of(not_live["card"]) == "recorded" and state(not_live)["step"] is None
+    assert release.load("o/r")["deploy"]["state"] == "left"
+
+
+@walks("not-live", "dismissed")
+def test_not_live_to_dismissed(not_live, monkeypatch):
+    from muster import publish
+
+    monkeypatch.setattr(publish, "record_check", lambda *args: pytest.fail("Dismiss it published"))
+    rid = fallback_answer(not_live, "Dismiss it")
+    assert decisions.load(rid)["status"] == "done"
+    assert state_of(not_live["card"]) == "dismissed" and state(not_live)["step"] is None
+    assert release.load("o/r")["deploy"]["state"] == "left"
+
+
+def test_pending_fallback_record_can_archive_and_keep_release_request(not_live, monkeypatch):
+    from muster import inbox, publish
+
+    calls = []
+    def post(owner, record):
+        calls.append(record)
+        if len(calls) == 1:
+            raise core.LaunchError("GitHub unavailable")
+        return "https://github.com/o/r/issues/99"
+    monkeypatch.setattr(publish, "record_check", post)
+    rid = fallback_answer(not_live, "Record it")
+    assert decisions.load(rid)["status"] == "answered"
+    card = not_live["card"]
+    assert states.stored(card)["next"] is None
+    assert inbox.archive(argparse.Namespace(card=card)) == 0
+    assert states.name_of(card) == "gone" and decisions.load(rid)["status"] == "answered"
+    release.rollbacks()
+    assert states.name_of(card) == "gone" and decisions.load(rid)["status"] == "done"
+    assert calls[0] == calls[1] and state(not_live)["sessions"] == []
+
 @walks("not-live", "merged")
 def test_not_live_to_merged(rship, tmp_path, monkeypatch):
     not_live_run(rship, tmp_path, monkeypatch)
@@ -1487,10 +1551,21 @@ def test_stopped_to_gone(stopped, monkeypatch):
     quiet_then_gone(stopped, sweep)
 
 
+@walks("recorded", "gone")
+def test_recorded_to_gone(bug, monkeypatch):
+    test_asking_to_recorded(bug, monkeypatch)
+    gh, sweep = cleaner(bug, monkeypatch, None)
+    assert kept(sweep) == {"recorded"}
+    r = run(bug)
+    core.run(herdr.remove_argv(r["workspace"], r["worktree"], False))
+    assert sweep() == "gone"
+    assert runs.load(bug["card"])["retired"]["archived"] is True
+
+
 @walks("dismissed", "gone")
 def test_dismissed_to_gone(bug, monkeypatch):
     root_asked(bug)
-    answer(bug, "Leave it")
+    answer(bug, "Dismiss it")
     advance(bug)
     assert state_of(bug["card"]) == "dismissed"
     gh, sweep = cleaner(bug, monkeypatch, None)  # nothing is built: no pull request
@@ -1548,8 +1623,11 @@ def test_not_live_to_gone_after_fallback_leave_it(not_live, monkeypatch):
     release.save(rec)  # a crash after writing the question, before saving its id
     assert kept(sweep) == {"not-live"}
     request = decisions.load(rid)
-    label = request["choices"][0][-1]
-    assert label == release.LEAVE
+    choices = [[release.BACK, release.LEAVE]]
+    q = request["questions"][0]
+    decisions.transition(rid, ("open",), "open", choices=choices,
+                         questions=[{**q, "options": [{"label": label, "description": ""} for label in choices[0]]}])
+    label = release.LEAVE
     _, accepted = decisions.transition(rid, ("open",), "answered", answer={request["questions"][0]["text"]: label})
     assert accepted
     release.rollbacks()
@@ -1631,7 +1709,7 @@ def test_not_live_to_gone_after_debugger_leave_it(not_live, monkeypatch):
     assert state_of(card) == "working"
     root_asked(p)
     assert state_of(card) == "asking"
-    rid = answer(p, "Leave it")
+    rid = answer(p, "Dismiss it")
     advance(p)
     advance(p)
     assert decisions.load(rid)["status"] == "done"

@@ -18,6 +18,7 @@ import muster.inbox as inbox
 import muster.launcher as launcher
 import muster.pipeline as pipeline
 import muster.progress as progress
+import muster.publish as publish
 import muster.pulls as pulls
 import muster.release as release
 import muster.runs as runs
@@ -115,7 +116,7 @@ class FakeGh:
             shutil.rmtree(command[-1])
         return ""
 
-    def __call__(self, argv, env=None, **_):
+    def __call__(self, argv, env=None, **kwargs):
         self.calls.append((argv, env))
         if argv[0] == "git":
             return self.git(argv)
@@ -136,6 +137,8 @@ class FakeGh:
         if argv[:2] == ["/bin/sh", "-c"]:
             if isinstance(self.check, Exception):
                 raise self.check
+            if kwargs.get("result") is not None:
+                kwargs["result"]["returncode"] = self.check
             if self.check:
                 raise core.CommandError("sh -c: exit 1\nhealth: 503")
             return ""
@@ -2494,8 +2497,7 @@ def test_with_no_debugger_the_request_still_comes(deploying, not_live):
     req = fallback(deploying, not_live)
     q = req["questions"][0]
     assert req["run_card"] == "t_7" and req["held"] is True and q["header"] == "Not live"
-    assert req["choices"] == [["Roll back", "Leave it"]] and [o["label"] for o in q["options"]] == ["Roll back",
-                                                                                                    "Leave it"]
+    assert req["choices"] == [["Roll back", "Record it", "Dismiss it"]] and [o["label"] for o in q["options"]] == ["Roll back", "Record it", "Dismiss it"]
     assert req["release"]["ask"] == "not-live" and req["release"]["sha"] == SHA
     assert req["release"]["changes"] == [{"number": 7, "title": "Change 7", "sha": SHA}]
     assert q["text"].startswith("The release of PR #7 to production is not live: the live check failed after the "
@@ -2504,6 +2506,218 @@ def test_with_no_debugger_the_request_still_comes(deploying, not_live):
     release.rollbacks()
     assert len(opened()) == 1 and len(deploying.launches) == 1
 
+
+
+def test_fallback_record_freezes_facts_and_retries(deploying, not_live, monkeypatch):
+    rec = not_live()
+    facts = {"check": "live check", "at": T0, "exit_code": 1, "link": URL,
+             "diagnosis": "private command"}
+    rec["deploy"]["check_facts"] = facts
+    release.save(rec)
+    deploying.raises.append(core.LaunchError("srt is not on PATH"))
+    release.rollbacks()
+    [req] = opened()
+    calls = []
+
+    def post(owner, record):
+        calls.append((owner, record))
+        if len(calls) == 1:
+            raise core.LaunchError("GitHub unavailable")
+        return "https://github.com/o/r/issues/7"
+
+    monkeypatch.setattr(publish, "record_check", post)
+    answer(req["id"], "Record it")
+    release.rollbacks()
+    pending = decisions.load(req["id"])
+    assert pending["status"] == "answered" and deploy()["state"] == "failed"
+    checked = states.check(req["run_card"], T0, confirm=False)
+    assert checked[1] == "engine" and checked[5] == "retrying publication of engine check facts"
+    assert progress.state(req["run_card"], T0, [], False, got=checked)[1] == "Retrying publication of engine check facts"
+    record = pending["record"]
+    assert record["repo"] == "o/r" and record["issue"] is None
+    assert record["facts"] == {"check": "live check", "at": T0, "received_at": None,
+                               "exit_code": 1, "run_id": None, "link": URL}
+    rec = release.load("o/r")
+    rec["deploy"]["check_facts"] = {"check": "deploy workflow", "run_id": 99}
+    release.save(rec)
+    release.rollbacks()
+    assert calls == [({"repo": "o/r"}, record)] * 2
+    assert decisions.load(req["id"])["status"] == "done"
+    assert deploy()["state"] == "left" and states.name_of(req["run_card"]) == "recorded"
+    finished(deploying, "t_9", 9, "Change 9")
+    deploying.merge(9, "Change 9")
+    release.releases()
+    deploying.runs["c9"] = [deploy_run()]
+    release.deploys()
+    assert changes()[7]["state"] == "released"
+    assert states.name_of(req["run_card"]) == "recorded" and states.fits("recorded", states.facts(states.read(req["run_card"])))
+
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_reask_keeps_the_original_observation(deploying, not_live, legacy):
+    req = fallback(deploying, not_live)
+    original = {"check": "live check", "exit_code": 9}
+    if not legacy:
+        req = decisions.transition(req["id"], ("open",), "open", check_facts=original)[0]
+    answer(req["id"], "maybe")
+    rec = release.load("o/r")
+    rec["deploy"]["check_facts"] = {"check": "deploy workflow", "run_id": 55}
+    release.save(rec)
+    release.rollbacks()
+    [again] = opened()
+    assert ("check_facts" in again) is (not legacy)
+    assert again.get("check_facts") == (None if legacy else original)
+
+
+
+@pytest.mark.parametrize("original", [None, {"check": "live check", "exit_code": 9}])
+def test_adopted_reask_uses_original_snapshot(deploying, not_live, monkeypatch, original):
+    req = fallback(deploying, not_live)
+    if original is not None:
+        req = decisions.transition(req["id"], ("open",), "open", check_facts=original)[0]
+    answer(req["id"], "maybe")
+    # A previous release pass made another question but died before saving its id.
+    again = decisions.create("question", req["run_card"], **{k: req[k] for k in (
+        "held", "wait", "run", "release", "questions", "choices")}, check_facts={"run_id": 55})
+    answer(again["id"], "Record it")
+    calls = []
+    def post(owner, record):
+        calls.append(record)
+        return "https://github.com/o/r/issues/99"
+    monkeypatch.setattr(publish, "record_check", post)
+    release.rollbacks()
+    release.rollbacks()
+    saved = decisions.load(again["id"])
+    assert ("check_facts" in saved) is (original is not None)
+    assert saved.get("check_facts") == original
+    assert calls[0]["facts"]["run_id"] is None
+
+def test_a_legacy_open_fallback_upgrades_in_place(deploying, not_live):
+    req = fallback(deploying, not_live)
+    q = req["questions"][0]
+    decisions.transition(req["id"], ("open",), "open", choices=[[release.BACK, release.LEAVE]],
+                         questions=[{**q, "options": [{"label": release.BACK}, {"label": release.LEAVE}]}])
+    release.rollbacks()
+    [upgraded] = opened()
+    assert upgraded["id"] == req["id"] and upgraded["choices"] == [["Roll back", "Record it", "Dismiss it"]]
+
+
+@pytest.mark.parametrize("choice", ["Record it", "Dismiss it"])
+def test_same_sha_new_branch_cannot_be_settled(deploying, not_live, monkeypatch, choice):
+    req = fallback(deploying, not_live)
+    monkeypatch.setattr(publish, "record_check", lambda *args: pytest.fail("superseded publication"))
+    answer(req["id"], choice)
+    rec = release.load("o/r")
+    rec["deploy"]["branch"] = "main"
+    release.save(rec)
+    release.rollbacks()
+    assert deploy()["state"] == "failed" and states.name_of(req["run_card"]) == "not-live"
+
+
+def test_new_release_cancels_pending_publication(deploying, not_live, monkeypatch):
+    req = fallback(deploying, not_live)
+    calls = []
+    def post(owner, record):
+        calls.append(record)
+        raise core.LaunchError("GitHub unavailable")
+    monkeypatch.setattr(publish, "record_check", post)
+    answer(req["id"], "Record it")
+    release.rollbacks()
+    assert decisions.load(req["id"])["status"] == "answered" and len(calls) == 1
+    finished(deploying, "t_9", 9, "Change 9")
+    deploying.merge(9, "Change 9")
+    release.releases()
+    release.rollbacks()
+    assert decisions.load(req["id"])["status"] == "stale" and len(calls) == 1
+
+
+def test_fallback_full_access_keeps_derived_activity_and_no_state(deploying, not_live, monkeypatch):
+    req = fallback(deploying, not_live)
+    card = req["run_card"]
+    owner = runs.load(card)
+    owner.update(kind="full-access", role=None, state=None, issue=42)
+    core.save_json(runs.run_dir(card) / "run.json", owner)
+    calls = []
+    def post(run, record):
+        calls.append(record)
+        if len(calls) == 1:
+            raise core.LaunchError("GitHub unavailable")
+        return "https://github.com/o/r/issues/42"
+    monkeypatch.setattr(publish, "record_check", post)
+    answer(req["id"], "record it.")
+    release.rollbacks()
+    got = track.released({**owner, "card": card}, {"state": "merged", "number": 7})
+    assert got == {"state": "not-live", "actor": "engine", "why": "retrying publication of engine check facts",
+                   "text": "Retrying publication of engine check facts"}
+    release.rollbacks()
+    assert calls[0] == calls[1] and calls[0]["issue"] == "https://github.com/o/r/issues/42"
+    assert states.stored(card) is None and decisions.load(req["id"])["status"] == "done"
+    assert deploy()["state"] == "left"
+
+
+
+@pytest.mark.parametrize("choice, disposition", [("Record it", "recorded"), ("Dismiss it", "dismissed")])
+def test_conflict_carrier_disposition(deploying, not_live, monkeypatch, choice, disposition):
+    req = fallback(deploying, not_live)
+    card = req["run_card"]
+    states.keep(card, "card", card)
+    states.keep(card, "lands", {"branch": "feat/x"})
+    steps.save(card, {**pipeline.new_state([]), "step": None})
+    monkeypatch.setattr(publish, "record_check", lambda *args: "https://github.com/o/r/issues/99")
+    answer(req["id"], choice)
+    release.rollbacks()
+    found = states.facts(states.read(card))
+    assert found["kind"] == "C" and found["step"] == "none"
+    assert states.name_of(card) == disposition and states.fits(disposition, found), states.stored(card)
+
+
+@pytest.mark.parametrize("wrong_owner", [False, True])
+def test_fallback_invalid_original_issue_stays_pending(deploying, not_live, wrong_owner):
+    req = fallback(deploying, not_live)
+    card = req["run_card"]
+    states.keep(card, "issue", 42 if wrong_owner else "https://github.com/other/repo/issues/42")
+    if wrong_owner:
+        states.keep(card, "repo", "other/repo")
+    answer(req["id"], "Record it")
+    release.rollbacks()
+    pending = decisions.load(req["id"])
+    assert pending["record"]["issue"] == "" and pending["status"] == "answered"
+    states.keep(card, "repo", "o/r")
+    states.keep(card, "issue", 43)
+    release.rollbacks()
+    assert decisions.load(req["id"])["record"] == pending["record"]
+    assert deploy()["state"] == "failed"
+
+@pytest.mark.parametrize("choice,outcome,posts", [("Record it", "Recorded", 1), ("Dismiss it", "Left as it is", 0)])
+def test_full_access_disposition_replays_after_acknowledgment(deploying, not_live, monkeypatch, choice, outcome, posts):
+    monkeypatch.setattr(decisions, "human_gh_env", lambda: {})
+    req = fallback(deploying, not_live)
+    card = req["run_card"]
+    owner = runs.load(card)
+    owner.update(kind="full-access", role=None, state=None)
+    core.save_json(runs.run_dir(card) / "run.json", owner)
+    calls = []
+    def post(run, record):
+        calls.append(record)
+        return "https://github.com/o/r/issues/99"
+    monkeypatch.setattr(publish, "record_check", post)
+    answer(req["id"], choice)
+    with monkeypatch.context() as m:
+        def crash(*args):
+            raise OSError("process died after acknowledgment")
+        m.setattr(release, "end", crash)
+        release.rollbacks()
+    assert deploy()["state"] == "left" and decisions.load(req["id"])["status"] == "answered"
+    release.rollbacks()
+    assert decisions.load(req["id"])["outcome"] == outcome and len(calls) == posts
+    assert states.stored(card) is None
+
+def test_same_sha_on_another_branch_is_not_the_failed_deploy(deploying, not_live):
+    not_live()
+    assert not release.can_roll_back({**RUN_DEPLOY, "branch": "main"})
+    release.ended({**RUN_DEPLOY, "branch": "main"}, "left")
+    assert deploy()["state"] == "failed"
 
 def test_the_fallback_request_keeps_the_error_and_the_options_in_one_message(deploying, not_live):
     deploying.log = "\n".join(f"step {i} " + "w" * 200 for i in range(40)) + "\nError: the real failure"
@@ -2560,7 +2774,7 @@ def test_by_itself_starts_the_roll_back_and_still_finds_the_cause(deploying, not
 
 def test_by_itself_with_no_debugger_asks_only_to_leave_it(deploying, not_live):
     req = fallback(deploying, not_live, rollback_rule=["o/r=by-itself"], live_check=[f"o/r={CHECK}"])
-    assert req["choices"] == [["Leave it"]] and [o["label"] for o in req["questions"][0]["options"]] == ["Leave it"]
+    assert req["choices"] == [["Record it", "Dismiss it"]] and [o["label"] for o in req["questions"][0]["options"]] == ["Record it", "Dismiss it"]
 
 
 def test_leave_it_and_fix_it_end_the_deploy(deploying, not_live):
@@ -2709,7 +2923,7 @@ def test_the_live_check_command_is_not_kept_in_its_output(deploying, released):
 
 def test_once_a_roll_back_started_leave_it_does_not_stop_it(deploying, not_live):
     req = fallback(deploying, not_live, rollback_rule=["o/r=by-itself"], live_check=[f"o/r={CHECK}"])
-    assert "roll back that started goes on" in req["questions"][0]["options"][0]["description"]
+    assert "roll back that started goes on" in req["questions"][0]["options"][-1]["description"]
     release.ended(RUN_DEPLOY, "fixing")
     assert deploy()["state"] == "failed"
     answer(req["id"], "Leave it")
@@ -2727,7 +2941,7 @@ def test_a_debugger_that_found_no_cause_brings_the_fallback(deploying, not_live)
     release.rollbacks()
     release.rollbacks()
     [req] = opened()
-    assert req["run_card"] == "t_7" and req["choices"] == [["Roll back", "Leave it"]]
+    assert req["run_card"] == "t_7" and req["choices"] == [["Roll back", "Record it", "Dismiss it"]]
     assert "No root cause was found: the debugger was stopped before it found one." in req["questions"][0]["text"]
     assert len(deploying.launches) == 1 and deploy()["request"] == req["id"]
 
@@ -3009,7 +3223,7 @@ def test_the_revert_is_not_released_with_commits_no_release_carried(deploying, n
 
 def test_a_change_merged_during_the_roll_back_rides_with_its_deploy(deploying, not_live):
     not_live(deploy_branch=["o/r=main"])
-    release.roll_back(RUN_DEPLOY)
+    release.roll_back({**RUN_DEPLOY, "branch": "main"})
     release.rollbacks()
     finished(deploying, "t_11", 11, "Change 11")
     deploying.merge(11, "Change 11")
@@ -3023,7 +3237,7 @@ def test_a_change_merged_during_the_roll_back_rides_with_its_deploy(deploying, n
 
 def test_a_roll_back_merged_by_a_stuck_one_carries_the_change_as_not_live(deploying, not_live):
     not_live(deploy_branch=["o/r=main"])
-    release.roll_back(RUN_DEPLOY)
+    release.roll_back({**RUN_DEPLOY, "branch": "main"})
     rec = release.load("o/r")
     deploying.branches["main"] += ["c11", "r90"]
     release.begin_deploy("o/r", rec, "r90", ["r90"], cards=rec["deploy"]["cards"], rollback=True)
@@ -3112,7 +3326,7 @@ def test_a_change_that_joined_the_failed_deploy_late_is_reverted_too(deploying, 
     rec = release.load("o/r")
     assert (rec["deploy"]["cards"], rec["deploy"]["commits"]) == (["t_7", "t_5"], ["c5", "c7"])
     release.failed("o/r", rec, "the deploy failed", {"databaseId": 55})
-    release.roll_back(RUN_DEPLOY)
+    release.roll_back({**RUN_DEPLOY, "branch": "main"})
     release.rollbacks()
     [revert] = [c for c in git_calls(deploying) if c[1][:1] == ["revert"]]
     assert revert[1] == ["revert", "-m", "1", "--no-edit", "c7", "c5"]
@@ -3167,7 +3381,7 @@ def test_a_change_the_roll_back_reverted_reads_rolled_back_when_it_is_enrolled_l
 
 def test_a_roll_back_that_failed_is_stopped_before_a_waiting_change_is_released(deploying, not_live):
     not_live(deploy_branch=["o/r=main"])
-    release.roll_back(RUN_DEPLOY)
+    release.roll_back({**RUN_DEPLOY, "branch": "main"})
     while deploy()["sha"] != "r90":
         release.tick()
     finished(deploying, "t_11", 11, "Change 11")
@@ -3184,7 +3398,7 @@ def test_a_roll_back_that_failed_is_stopped_before_a_waiting_change_is_released(
 @pytest.mark.parametrize("branch", ["production", "main"])
 def test_a_revert_merged_at_another_head(deploying, not_live, branch):
     not_live(deploy_branch=[f"o/r={branch}"])
-    release.roll_back(RUN_DEPLOY)
+    release.roll_back({**RUN_DEPLOY, "branch": branch})
     release.rollbacks()
     pr = deploying.prs[REVERT_URL]
     pr.update(headRefOid="h91", state="MERGED", mergeCommit={"oid": "r90"})  # Update branch, then merged by hand
@@ -4084,3 +4298,83 @@ def test_full_access_without_a_saved_pr_keeps_its_carrier_lock(shipped, monkeypa
     full_access(shipped, "t_held", 8, state="ready", launch={})
     (runs.run_dir("t_held") / "pr.json").unlink()
     assert "t_held" in release.carrier_cards("o/r", release.load("o/r"), "c7", ())
+
+
+def test_failed_workflow_records_engine_facts(deploying, released):
+    released(live_check=[f"o/r={CHECK}"])
+    deploying.runs["c7"] = [deploy_run(conclusion="failure", n=2)]
+    release.deploys()
+    facts = deploy()["check_facts"]
+    assert facts["check"] == "deploy workflow"
+    assert facts["run_id"] == 2 and facts["exit_code"] is None
+    assert facts["at"] == T0
+
+
+def test_live_check_records_its_own_result(deploying, released):
+    released(live_check=[f"o/r={CHECK}"])
+    deploying.check, deploying.runs["c7"] = 1, [deploy_run()]
+    release.deploys()
+    release.deploys()
+    facts = deploy()["check_facts"]
+    assert facts["check"] == "live check" and facts["exit_code"] == 1
+    assert facts["run_id"] is None
+
+
+def test_failed_observation_is_copied_to_debugger(deploying, not_live):
+    not_live()
+    rec = release.load("o/r")
+    rec["deploy"]["check_facts"] = {"check": "live check", "exit_code": 9}
+    release.save(rec)
+    release.rollbacks()
+    assert deploying.launches[0]["deploy"]["check_facts"] == {"check": "live check", "exit_code": 9}
+
+
+def test_failed_launch_does_not_reuse_older_observation(deploying, released, monkeypatch):
+    monkeypatch.setattr(release.decisions, "human_gh_env", lambda: {})
+    released(live_check=[f"o/r={CHECK}"])
+    deploying.runs["c7"] = [deploy_run()]
+    release.deploys()
+    rec = release.load("o/r")
+    rec["deploy"]["check_facts"] = {"check": "live check", "exit_code": 5}
+    release.save(rec)
+    deploying.check = OSError("launch failed")
+    release.check("o/r", release.load("o/r"))
+    assert deploy()["check_facts"]["exit_code"] is None
+
+
+def test_passing_workflow_records_observation(deploying, released):
+    released()
+    deploying.runs["c7"] = [deploy_run()]
+    release.deploys()
+    facts = deploy()["check_facts"]
+    assert facts["check"] == "deploy workflow" and facts["exit_code"] is None
+    assert facts["run_id"] == 1
+
+
+def test_workflow_rejects_foreign_observation_link():
+    facts = release.workflow_facts("o/r", {"databaseId": 7, "url": "https://evil.test/secret"})
+    assert facts["run_id"] == 7 and facts["link"] is None
+
+
+def test_fallback_saves_observation_snapshot(deploying, not_live):
+    rec = not_live()
+    rec["deploy"]["check_facts"] = {"check": "live check", "exit_code": 5}
+    req = release.ask_failed("o/r", rec, "no debugger", "")
+    rec["deploy"]["check_facts"]["exit_code"] = 8
+    assert decisions.load(req["id"])["check_facts"]["exit_code"] == 5
+
+
+def test_invalid_fallback_observation_is_unknown(deploying, not_live):
+    rec = not_live()
+    rec["deploy"]["check_facts"] = "invalid observation"
+    req = release.ask_failed("o/r", rec, "no debugger", "")
+    assert decisions.load(req["id"])["check_facts"] == {}
+
+
+def test_invalid_debugger_observation_is_unknown(deploying, not_live):
+    not_live()
+    rec = release.load("o/r")
+    rec["deploy"]["check_facts"] = "invalid observation"
+    release.save(rec)
+    release.rollbacks()
+    assert deploying.launches[0]["deploy"]["check_facts"] == {}

@@ -455,7 +455,7 @@ export const modeFor = (pick, fileMode) => pick ?? fileMode ?? "ask";
 // The line under "Sandboxed": what the agent will do, from what the window can see. The agent reads the text and may route another way.
 export function sandboxedLine({ issue = null, draft = null } = {}) {
   if (draft) return draft.plan ? `It starts from the plan ${draft.plan}.` : `It starts from the approved design ${draft.design}.`;
-  if (issue && kind(issue) === "bug") return `#${issue.number} is a bug. It finds the cause, then asks you: fix it, or leave it.`;
+  if (issue && kind(issue) === "bug") return `#${issue.number} is a bug. It finds the cause, then asks you: fix it, record engine check facts, or dismiss it.`;
   return "It writes the design with you in a tab first. After your yes, it builds sandboxed.";
 }
 // What Start sends to /forge:start (taskFor's args): the issue or the brief, then the flags as the last line. agent: the kind a launch takes

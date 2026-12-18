@@ -70,7 +70,7 @@ IDLE = 86400
 # the first seven are a merged pull request's, by its change in the release record (released); ("merged", "cleanup") is also
 # the row of one with no change there
 ROWS = (("merged", "human"), ("merged", "nobody"), ("merged", "cleanup"), ("not-released", None), ("releasing", "engine"), ("live", "cleanup"),
-        ("not-live", "human"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("ready", "nobody"), ("ready", "human"),
+        ("not-live", "human"), ("not-live", "engine"), ("not-live", None), ("ended", None), ("asking", "human"), ("working", "session"), ("ready", "nobody"), ("ready", "human"),
         ("unavailable", "human"), ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
 ACTORS = dict(ROWS)
 
@@ -208,7 +208,7 @@ def change_of(run, pr):
 def released(run, pr):
     """{state, actor, why, text} of a run whose row shows a change of the release record, by the tables a Sandboxed run
     uses; None with no such change, or one that nothing releases (never, closed)."""
-    from . import progress, release, states  # lazy: see change_of
+    from . import decisions, progress, release, states  # lazy: see change_of
 
     card, change = run["card"], change_of(run, pr)
     state = change and release.AS_STATE.get(states.CHANGE.get(change["state"]))
@@ -216,6 +216,9 @@ def released(run, pr):
         return None
     actor = next(s["actor"] for s in states.STATES if s["name"] == state)
     actor = progress.who_acts((state, actor, None, {}), [], card)  # merged: the human only while a request asks
+    if state == "not-live" and (pending := states.fallback_recording(decisions.for_run_card(card), change)):
+        actor, why = pending
+        return {"state": state, "actor": actor, "why": why, "text": why[:1].upper() + why[1:]}
     if state == "not-live" and not release.owns(card):
         actor = None  # answered (Leave it), or a newer release took its place: nobody acts
     said = release.words(change)  # None while nothing is released

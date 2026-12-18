@@ -84,12 +84,12 @@ Two kinds of work arrive without the human starting them. Code picks the route. 
 
 **A "start needed" row.** A row of kind `start-needed` under `reviews` is a labelled issue that no sandboxed run can take: its `reason` says why (the agent kind cannot be shut in on this multiplexer). Nothing was started. Tell the human the issue and the reason, and that Home has the button "Start it with Full access". Start nothing yourself. When the human asks you to start it, start work on the issue in a conversation with Full access. The row goes when the label is removed, when the issue closes, or when a sandboxed run takes the issue. Home hides it while a pull request that closes the issue is open.
 
-**A bug.** A labelled bug issue, or a bug the human starts a run for, is first given to a debugger that is shut in. It writes a root cause. The human then gets a request headed `Root cause` with the choices "Fix it" and "Leave it" and room for a note.
+**A bug.** A labelled bug issue, or a bug the human starts a run for, is first given to a debugger that is shut in. It writes a root cause. The human then gets a request headed `Root cause` with the choices "Fix it", "Record it" and "Dismiss it" and room for a note.
 
-- Only the human answers that request, except in a run started with `--mode yolo`, where the run's orchestrator may answer Fix it or Leave it first, within the mode the human chose when they started the run. You never answer it. Never recommend an answer unless the human asks what you think.
+- Only the human answers that request, except in a run started with `--mode yolo`, where the run's orchestrator may answer Fix it or Record it first, within the mode the human chose when they started the run. You never answer it. Never recommend an answer unless the human asks what you think.
 - If they ask, read the root cause the request shows and say whether the evidence in it supports the cause. Check its claims against the code. The request names the script the debugger wrote: it is read before anyone runs it.
 - "Fix it" plans and builds the fix from that root cause. The finished pull request reaches you as any finished work does: review it and record `muster recommend`.
-- "Leave it" ends the run. Tell the human where the root cause is and that nothing was built. Do not recommend.
+- "Record it" publishes only selected engine check facts in the run’s issue or a new issue, leaving it open. The diagnosis and script stay local. "Dismiss it" posts nothing. Both end without building a fix. Report the outcome; do not recommend.
 
 ## Merge, release and the live check
 
@@ -105,8 +105,8 @@ Some repositories set rules so that work merges, is released and is checked live
 
 **A release that is not live.** A debugger that is shut in is given the deploy log and the check's output as data, to find a root cause. What the human is asked depends on what happened, so name only the choices the open request lists:
 
-- When the debugger finds a cause, the request shows it, with "Fix it", "Leave it" and room for a note, and "Roll back" too while that release can still be rolled back.
-- When no debugger can start, or it finds no cause, the request says so. Its choices are "Roll back" and "Leave it", or "Leave it" alone when that release cannot be rolled back or a roll back has started. There is no root cause to read.
+- When the debugger finds a cause, the request shows it, with "Fix it", "Record it", "Dismiss it" and room for a note, and "Roll back" too while that release can still be rolled back.
+- When no debugger can start, or it finds no cause, the request says so. Its choices are "Roll back", "Record it" and "Dismiss it"; "Roll back" is absent when that release cannot be rolled back or a roll back has started. There is no root cause to read.
 - In a repository whose rollback rule is "by itself", code starts the roll back with no tap, and the request does not offer "Roll back".
 - A roll back that is not live either gets no debugger and no request. It stops, and the run's row shows `not-live`.
 

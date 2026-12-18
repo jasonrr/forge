@@ -53,8 +53,8 @@ STATES = [
                                 "build": tuple(b for b in FACTS["build"] if b != "merged")},
         {"kind": PIPE, "step": ("stopped",),
                                 "build": tuple(b for b in FACTS["build"] if b != "merged")}),
-    row("recorded", None, None, unbuilt=385),
-    row("dismissed", None, None, {"kind": ("P", "D"), "step": AFTER}),
+    row("recorded", None, None, {"step": AFTER}),
+    row("dismissed", None, None, {"step": AFTER}),
     row("deciding-merge", "agent", 600,
         {"kind": ("P", "D"), "launched": ("yes",), "step": ("deciding-merge",),
          "build": ("none", "open", "waiting", "sent-back"), "change": ("none",)}),
@@ -103,9 +103,9 @@ MOVES = [
     ("asking", "working", "The answer is Retry, Skip, Wait, Restart or the human's own words, or the quiet session moved on. "
                           "After: the request has ended, the wait is closed, and request, why, code and decision are cleared."),
     ("asking", "stopped", "The answer is Stop. After: sessions are closed."),
-    ("asking", "recorded", "Root cause question, answer Record it (issue #385). After: the root cause is on the run's "
+    ("asking", "recorded", "Root cause question, answer Record it. After: engine check facts are on the run's "
                            "issue, or on a new issue."),
-    ("asking", "dismissed", "Root cause question, answer Dismiss it (issue #385; the code's Leave it). After: nothing "
+    ("asking", "dismissed", "Root cause question, answer Dismiss it. After: nothing "
                             "is built and nothing is recorded."),
     ("launch-failed", "stopped", "Stop closes the sessions retained by the partial launch."),
     ("launching", "stopped", "The human stops the run (issue #386). After, as for the answer Stop."),
@@ -149,7 +149,9 @@ MOVES = [
     ("releasing", "not-live", "The deploy run failed, or the live check failed three times over five minutes."),
     ("not-live", "merged", "A roll back deployed. After: the change is rolled-back and waits to be released again."),
     ("not-live", "live", "A fix from another run deployed, and the live check passed."),
-    ("not-live", "gone", "The human answered Dismiss it (issue #385; the code's Leave it), and the cleanup pass ran."),
+    ("not-live", "recorded", "The fallback answer Record it: engine check facts are on an issue."),
+    ("not-live", "dismissed", "The fallback answer Dismiss it: no issue is posted."),
+    ("not-live", "gone", "The failed deploy was settled and the cleanup pass ran."),
     ("not-released", "gone", "The cleanup pass's own rules."),
     ("live", "gone", "The cleanup pass's own rules."),
     ("finished", "merged", MERGED_OUTSIDE),
@@ -498,7 +500,7 @@ WHY = {
     ("revising", "human"): "a request waits for you",
     ("finished", "human"): "a request waits for you",
     ("stopped", None): "stopped, nobody acts",
-    ("recorded", None): "root cause recorded, no change made",
+    ("recorded", None): "engine check facts recorded, no change made",
     ("dismissed", None): "dismissed, no change made",
     ("deciding-merge", "agent"): "the run's own agent decides the merge",
     ("finished", "coordinator"): "the coordinator is reviewing the pull request",
@@ -517,6 +519,49 @@ WHY = {
     ("live", "cleanup"): "live",
     ("not-live", "human"): "not live: your decision",
 }
+
+
+def recording(whole):
+    """Who acts and why while a saved Record it move is unfinished."""
+    pending = (whole or {}).get("next") or {}
+    if pending.get("to") != "recorded":
+        return None
+    if "record_check" not in pending["effects"] or "record_check" in pending["done"]:
+        if pending["tries"] >= TRIES:
+            return "human", "could not finish Record it: recover it or archive it"
+        return "engine", "finishing Record it"
+    if pending["tries"] >= TRIES:
+        return "human", "recording engine check facts failed: recover it or archive it"
+    return "engine", ("retrying publication of engine check facts" if pending["tries"]
+                      else "recording engine check facts")
+
+
+def fallback_recording(requests, change):
+    """The answered fallback's frozen publication is still due."""
+    deploy = (change or {}).get("deploy") or {}
+    if deploy.get("state") == "failed":
+        for req in requests:
+            if req["id"] == deploy.get("request") and req["status"] == "answered" and req.get("record"):
+                return "engine", ("finishing Record it" if req.get("outcome") else "retrying publication of engine check facts")
+    return None
+
+
+def applying_answer(whole, rec):
+    if whole.get("name") != "asking":
+        return None
+    if pending := whole.get("next"):
+        patch = (pending.get("args") or {}).get("patch") or {}
+        # answered() clears both keys when its move ends the request.
+        if "request" in patch and "decision" in patch and patch["request"] is None and patch["decision"] is None:
+            if pending["tries"] >= TRIES:
+                return "human", "could not finish the request: recover it or archive it"
+            return "engine", "finishing the request"
+        return None
+    pj = rec["pipeline"] or {}
+    rid = pj.get("request")
+    if rid and (pj.get("decision") or any(r["id"] == rid and r["status"] == "answered" for r in rec["requests"])):
+        return "engine", "applying the answer"
+    return None
 
 
 def why(state, actor):
@@ -563,13 +608,13 @@ def live(run, pj, unknown):
 
 
 def check(card, now, requests=None, confirm=True):
-    """(state, who acts next, problem, facts, age) for one Sandboxed run, or None for a run this check does not cover:
+    """(state, who acts next, problem, facts, age, activity) for one Sandboxed run, or None for a run this check does not cover:
     one with Full access, or one cleanup retired. state is the stored name: None for a run with no stored state, and
     then nobody acts and no problem is told here (the flush tells unread). problem: None, "differs" (the records do not
     fit the stored state's row, the state was stored SETTLE s ago or more, no move is cut off and no hook event
     waits), "stuck" (the state's limit passed), "orphan" (a pipeline.json with no run.json) or "open-agent" (the run is
     gone and an agent still works). confirm=False reads no multiplexer: a stuck session is then not confirmed, and an
-    open agent is not looked for."""
+    open agent is not looked for. activity is the saved answer or unfinished publication's reason, if one is under way."""
     from . import runs  # lazy: runs.flush calls this module
 
     try:
@@ -583,9 +628,10 @@ def check(card, now, requests=None, confirm=True):
     if rec["run"] is None:
         if not (runs.run_dir(card) / "pipeline.json").is_file():  # left by the old code (#380)
             return None
-        return None, None, "orphan" if age >= SETTLE else None, {}, age
+        return None, None, "orphan" if age >= SETTLE else None, {}, age, None
     found = facts(rec)
-    whole = stored(card) or {}
+    whole = rec["run"].get("state")
+    whole = whole if isinstance(whole, dict) else {}
     state = whole.get("name")
     actor, problem = placed(state, found, age)
     if state == "gone":
@@ -600,7 +646,10 @@ def check(card, now, requests=None, confirm=True):
     elif problem == "stuck" and actor == "session":
         if confirm and key(card, state, problem) not in told(card) and live(rec["run"], rec["pipeline"], True):
             problem = None  # an agent works, or the multiplexer could not say: unknown is never stuck
-    return state, actor, problem, found, age
+    if problem is None and (pending := recording(whole) or applying_answer(whole, rec)
+                            or (state == "not-live" and fallback_recording(rec["requests"], rec["change"]))):
+        return state, pending[0], None, found, age, pending[1]
+    return state, actor, problem, found, age, None
 
 
 def notify(card, run, state, problem, facts, age):

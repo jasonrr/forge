@@ -1,4 +1,4 @@
-"""Bug runs at yolo: the orchestrator answers the root cause, Fix it or Leave it, never Roll back and never for a
+"""Bug runs at yolo: the orchestrator answers the root cause, Fix it or Record it, never Roll back and never for a
 failed release."""
 
 import pytest
@@ -47,20 +47,23 @@ def test_fix_it_with_a_note_plans_with_the_note(yolo):
     assert "keep the old parser" in (runs.run_dir(yolo["card"]) / "design.md").read_text()
 
 
-def test_leave_it_ends_the_run_and_closes_the_orchestrator(yolo):
+def test_record_it_ends_the_run_and_closes_the_orchestrator(yolo, monkeypatch):
+    from muster import publish
+    monkeypatch.setattr(publish, "record_check", lambda *args: "https://github.com/o/r/issues/99")
     asked(yolo)
-    answers(yolo, 1, choice="Leave it")
+    answers(yolo, 1, choice="Record it")
     pane = orch(yolo)["pane"]
     advance(yolo)
     assert state(yolo)["step"] is None
     assert pane in closed(yolo)
 
 
-def test_roll_back_is_never_the_orchestrators(yolo):
+@pytest.mark.parametrize("choice", ["Roll back", "Dismiss it"])
+def test_refusal_is_never_the_orchestrators(yolo, choice):
     asked(yolo)
     [req] = headed(yolo, "Root cause")
-    decisions.update(req["id"], choices=[["Roll back", "Fix it", "Leave it"]])
-    answers(yolo, 1, choice="Roll back")
+    decisions.update(req["id"], choices=[["Fix it", "Record it", "Dismiss it", "Roll back"]])
+    answers(yolo, 1, choice=choice)
     advance(yolo)
     got = decisions.load(req["id"])
     assert got["status"] == "open" and got.get("holder") is None
