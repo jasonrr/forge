@@ -1,0 +1,106 @@
+{
+  "orca": {
+    "codex": {
+      "native": {
+        "result": "pass",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "PR #797: native model launch answered OK; no muster exact command or role proof.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "not-run",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "No launch evidence recorded.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "not-run",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "Multiplexer launch not run. Standalone Codex 0.179.0 role probe passed with restrictions.",
+        "mode": "role"
+      }
+    },
+    "pi": {
+      "native": {
+        "result": "pass",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "PR #797: native model launch answered OK; no muster exact command or role proof.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "not-run",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "No launch evidence recorded.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "not-run",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "Multiplexer launch not run. Standalone pi 1.10.0 clean-env srt 0.0.83 role probe passed with hooks and restrictions.",
+        "mode": "role"
+      }
+    },
+    "omp": {
+      "native": {
+        "result": "pass",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "PR #797: native model launch answered OK; no muster exact command or role proof.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "not-run",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "No launch evidence recorded.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "not-run",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "Multiplexer launch not run. Standalone omp 19.7.1 clean-env srt 0.0.83 role probe failed before turn: no openai-codex credential in role store.",
+        "mode": "role"
+      }
+    }
+  },
+  "herdr": {
+    "pi": {
+      "native": {
+        "result": "not-run",
+        "version": "Herdr 0.9.5",
+        "observation": "No launch evidence recorded.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "not-run",
+        "version": "Herdr 0.9.5",
+        "observation": "No launch evidence recorded.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "not-run",
+        "version": "Herdr 0.9.5",
+        "observation": "Multiplexer launch not run. Standalone pi 1.10.0 clean-env srt 0.0.83 role probe passed with hooks and restrictions.",
+        "mode": "role"
+      }
+    },
+    "omp": {
+      "native": {
+        "result": "not-run",
+        "version": "Herdr 0.9.5",
+        "observation": "No launch evidence recorded.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "not-run",
+        "version": "Herdr 0.9.5",
+        "observation": "No launch evidence recorded.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "not-run",
+        "version": "Herdr 0.9.5",
+        "observation": "Multiplexer launch not run. Standalone omp 19.7.1 clean-env srt 0.0.83 role probe failed before turn: no openai-codex credential in role store.",
+        "mode": "role"
+      }
+    }
+  }
+}
