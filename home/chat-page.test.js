@@ -223,12 +223,12 @@ test("usage and session info change only meta, and the command list draws nothin
   assert.deepEqual(pieces(s, upd({ sessionUpdate: "available_commands_update", availableCommands: [] }), place), []);
 });
 
-test("the tab: send form, empty chat, script tag, noscript, End session, and a reloaded gone relay still offers Restart", () => {
+test("the tab: send form, empty chat, End session, and a reloaded gone relay still offers Restart", () => {
   const relay = { id: "ab12cd34", state: "idle", why: null, kind: "claude", cwd: "/w/feat-x" };
   const h = chatTab({ place, relay });
   assert.ok(h.includes('<form method="post" action="/chat/send">') && h.includes('<textarea name="text"'));
-  assert.ok(h.includes('<div id="chat" class="chat" data-chat="ab12cd34"></div>') && h.includes('<script src="/chat.js" defer></script>'));
-  assert.ok(h.includes("<noscript>") && h.includes("The chat needs the page's script."));
+  assert.ok(h.includes('<div id="chat" class="chat" data-chat="ab12cd34"></div>'));
+  assert.ok(!h.includes("<script") && !h.includes("<noscript>"));
   assert.ok(h.includes('action="/chat/end"') && h.includes('data-chat="ab12cd34"'));
   for (const f of h.split("<form").slice(1)) assert.ok(f.includes('name="chat" value="ab12cd34"'), "every form carries the relay it was drawn for (#603)");
   assert.ok(!/<script(?![^>]*src=)/.test(h) && !/\son\w+=/.test(h));
@@ -236,7 +236,7 @@ test("the tab: send form, empty chat, script tag, noscript, End session, and a r
   const g = chatTab({ place, relay: { ...relay, state: "gone", why: "it exited" } });
   assert.ok(g.includes('action="/chat/restart"') && g.includes("it exited"));
   assert.ok(CHAT_CSS.includes(".chat"));
-  for (const id of ["latest", "reconnecting", "said", "posting"]) assert.ok(h.includes(`id="${id}" `) || h.includes(`id="${id}"`), id);
+  for (const id of ["latest", "reconnecting", "said"]) assert.ok(h.includes(`id="${id}" `) || h.includes(`id="${id}"`), id);
   assert.ok(CHAT_CSS.includes("[hidden]{display:none!important}"));
 });
 

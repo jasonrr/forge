@@ -1,16 +1,9 @@
-// Web Home's HTML: the Track page, its confirm page, the release page, and the CSS that the app uses too. Home, Backlog and Start are the app (home/app/), drawn from server.js's JSON.
-// Every button here is a form. Scripts: home.js (toasts, the document editor), live.js on the Track page and chat.js on its Chat tab.
-import { RELEASE_PICKS, pickValue, toastOf, trackState, tabStep, EMPTY, planTasks, ownsTree, deliveryLines, unavailable } from "./model.js";
+// Web Home's HTML: the app's shell, the confirm page for a form's own POST, the release page, and the CSS that the app uses too. Home, Backlog, Start and the Track page are the app (home/app/), drawn from server.js's JSON.
+import { RELEASE_PICKS, pickValue, trackState, tabStep, EMPTY, planTasks, ownsTree, deliveryLines, unavailable } from "./model.js";
 import { markdown, markdownLines } from "./markdown.js";
 import { cssVars } from "./design.js";
-import { chatTab } from "./chat-page.js";
-import { ICONS, SVG_ATTRS } from "./app/icons.js";
-import { CODE_CHANGED } from "./app/logic.js";
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
-
-// An icon from ./app/icons.js, inline. The name is ours, never a value from a form.
-const icon = (name, cls = "") => `<svg class="i${cls ? " " + cls : ""}" aria-hidden="true" ${SVG_ATTRS}>${ICONS[name]}</svg>`;
 
 export const link = (href, label, cls = "") => `<a href="${esc(href)}"${cls ? ` class="${esc(cls)}"` : ""}>${esc(label)}</a>`;
 
@@ -129,32 +122,13 @@ button.you,.btn.you,.wcard.t-you .rec{background:var(--you);color:#161618}button
 .still *{transition:none!important;animation:none!important}
 @media(min-width:521px){.rail .pop.grid{position:fixed;left:auto;right:max(12px,env(safe-area-inset-right));top:auto;bottom:12px;max-width:calc(100vw - 24px)}}@media(pointer:coarse){body{font-size:15px}button,.btn{height:36px;padding:0 12px;font-size:14px}.icon{width:36px;padding:0}.row.dense{min-height:44px}.meta,.sub,.ref,.cap,code{font-size:12px}.sec,.note,.said,.foot,.opt .hint{font-size:13px}input[type=text],input[type=password],textarea{height:36px;font-size:16px}textarea{height:auto}.pop .opt{padding:9px 10px;font-size:14px}.chip{padding:6px 10px;font-size:13px}.pop.grid button{height:36px;font-size:14px}}`;
 
-// The tag that loads a page again after a minute (no script). A page where the person types or ticks must not have it: the new page is empty.
-// With a script, home.js reloads on its own timer (a meta tag taken out of the page does not cancel a refresh the browser has set); with none, the noscript tag does.
-// The stream of a page that swaps itself (live.js): the tag for the head, the New data pill for the end of the body.
-const live = (url) => ({ head: `<meta name="forge-events" content="${esc(url)}"><script src="/live.js" defer></script>`, foot: '<button type="button" id="newdata" class="pill" hidden>New data</button>' });
-const again = (url = "") => { const c = `60${url ? `;url=${esc(url)}` : ""}`; return `<noscript><meta http-equiv="refresh" content="${c}"></noscript><meta name="forge-refresh" content="${c}">`; };
-const HOME_JS = '<script type="module" src="/home.js"></script>'; // in the head of every page here but the release page (it runs no script); the app's shell has its own
 export const layout = (title, body, head = "") =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">${head}<title>${esc(title)}</title><link rel="stylesheet" href="/home.css"></head><body>${body}</body></html>`;
-// The bar at the top of every page: the title, a small line beside it, and its buttons at the right (right is HTML).
-const bar = (title, sub, right = "", left = "") => `<header class="bar">${left}<h1>${esc(title)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${right}</header>`;
-const note = (text) => `<p class="note">${esc(text)}</p>`;
 export const httpsOnly = (url) => (typeof url === "string" && url.startsWith("https://") ? url : null); // a link that leaves Home
-const out = (url, label) => (httpsOnly(url) ? `<a class="btn icon" href="${esc(url)}" target="_blank" rel="noreferrer" title="${esc(label)}" aria-label="${esc(label)}">${icon("external")}</a>` : "");
-
 const CAPTION = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back", cleanup: "Cleanup" };
-const hid = (id) => `<input type="hidden" name="id" value="${esc(id)}">`;
-// Where a tap on the Track page goes back to, as hidden fields: { repo, track, tab }.
-const repoField = (place) => Object.entries(place).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("");
 export const trackHref = (repo, path, tab = "") => `/track?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(path)}${tab ? `&tab=${tab}` : ""}`;
-// A page with a field to type or tick in must not load itself again (again).
-// A text input inside a details.reply does not count: the Reply form is in the page, closed. home.js reloads on its own timer and skips a tick while one is open or has text (holdReload).
-// With no script (the noscript tag) the reload can still close an open Reply.
-const typing = (html) => /<textarea|<input type="(?:text|search|radio|checkbox)"/.test(html.replace(/<details class="(?:reply|menu pick)">.*?<\/details>/gs, ""));
-
 // A request as data: every text, choice and condition that requestBlock draws. GET /api/home sends it as it is. html is markdownLines' output, the one value that holds markup.
-// repo: the repository Home shows now, or on the Track page its place (repoField). releaseBase: the release origin's address:
+// repo: the repository Home shows now, or on the Track page its place (its { repo, track, tab }). releaseBase: the release origin's address:
 // a release choice is a link (href) to the release page there, never a button: this origin refuses it (RELEASE_ELSEWHERE).
 export function reqOf(q, repo = "", releaseBase = "") {
   const permission = q.kind === "permission", one = q.questions.length === 1, buttons = one && !q.questions[0].multi; // buttons: a tap on a choice answers, so a choice can be recommended, disabled or a link
@@ -171,27 +145,6 @@ export function reqOf(q, repo = "", releaseBase = "") {
   };
 }
 
-// One request under its row, as forms. Every answer is POST /answer with the request's id.
-// Deny is the first button of a permission: Enter in the reason box presses the first one. The CSS draws Allow before it.
-export function requestBlock(q, place = {}, releaseBase = "") {
-  const r = reqOf(q, place, releaseBase), form = (inner) => `<form method="post" action="/answer">${hid(r.id)}${repoField(place)}${inner}</form>`;
-  const title = (c) => (c.hint ? ` title="${esc(c.hint)}"` : "");
-  let main;
-  if (r.permission) {
-    main = `${r.permission.command ? `<div><code>${esc(r.permission.command)}</code></div>` : ""}${r.permission.why ? `<div>${esc(r.permission.why)}</div>` : ""}${form(`<button class="outline" name="act" value="deny">Deny</button><button class="primary" name="act" value="allow">Allow</button><input type="text" name="message" placeholder="reason, if you deny">`)}`;
-  } else if (r.questions.length === 1 && !r.questions[0].multi) {
-    const { html, choices } = r.questions[0];
-    main = `<div class="q">${html}</div>${form(choices.map((c) => c.href
-      ? `<a class="btn ${c.rec ? "rec" : "outline"}" href="${esc(c.href)}"${title(c)}>${esc(c.label)}</a>`
-      : `<button class="${c.rec ? "rec" : "outline"}" name="pick" value="${esc(c.label)}"${title(c)}${c.disabled ? " disabled" : ""}>${esc(c.label)}</button>`).join(""))}${choices.map((c) => c.hint ? `<p class="hints"><b>${esc(c.label)}</b>: ${esc(c.hint)}</p>` : "").join("")}`;
-  } else {
-    main = form(`<div class="qs">${r.questions.map((x, i) => `<fieldset class="qb"><legend class="q">${x.html}</legend>${x.choices.map((c) => `<label class="opt"><input type="${x.multi ? "checkbox" : "radio"}" name="q${i}" value="${esc(c.label)}"><span>${esc(c.label)}${c.hint ? `<small class="hint">${esc(c.hint)}</small>` : ""}</span></label>`).join("")}</fieldset>`).join("")}<div class="line"><span class="grow"></span><button class="primary">Answer</button></div></div>`);
-  }
-  const typed = r.typed ? form(`<input type="text" name="text" placeholder="${r.typed}"><button>Send note</button>`) : "", k = r.cleanup;
-  const location = k ? `${k.worktree ? `<div>Folder: <code>${esc(k.worktree)}</code></div>` : ""}${k.workspace ? `<div>Workspace: <code>${esc(k.workspace)}</code></div>` : ""}<p>${k.guidance}</p>` : "";
-  return `<div class="rq"><div class="cap"><b>${esc(r.caption)}</b>${r.tool ? ` <code>${esc(r.tool)}</code>` : ""}${r.note ? ` ${esc(r.note)}` : ""}</div>${main}${location}${typed}</div>`;
-}
-
 // The form of a confirm: the hidden fields, the text, the release code when asked, Cancel and the button. confirmPage and releasePage both draw it.
 const confirmForm = ({ text, action, fields, label, back, code = false }) => {
   const hiddens = Object.entries(fields).flatMap(([k, v]) => [v].flat().map((x) => `<input type="hidden" name="${esc(k)}" value="${esc(x)}">`)).join("");
@@ -201,64 +154,27 @@ const confirmForm = ({ text, action, fields, label, back, code = false }) => {
   return `<form method="post" action="${esc(action)}">${hiddens}<div class="pad confirm"><p>${esc(text)}</p>${ask}<div class="line"><span class="grow"></span>${link(back, "Cancel", "btn secondary")}<button class="danger">${esc(label)}</button></div></div></form>`;
 };
 // The page that asks before an answer that cannot be taken back. Nothing has run when it is drawn. A click beside the window (the shade) goes back.
-export const confirmPage = (o) => layout("Confirm", `<a class="shade" href="${esc(o.back)}" aria-label="Cancel"></a><div class="dlg small"><header class="bar"><h1>Confirm</h1><span class="grow"></span>${link(o.back, "✕", "btn secondary")}</header>${confirmForm(o)}</div>`, HOME_JS);
+export const confirmPage = (o) => layout("Confirm", `<a class="shade" href="${esc(o.back)}" aria-label="Cancel"></a><div class="dlg small"><header class="bar"><h1>Confirm</h1><span class="grow"></span>${link(o.back, "✕", "btn secondary")}</header>${confirmForm(o)}</div>`);
 
 // The release origin's page: no shade, no script. fields: a confirm; said: { title, text, again } a result or a refusal.
 export const releasePage = ({ title, text, fields, label, back, code = false, said }) => layout(title, `<div class="dlg small"><header class="bar"><h1>${esc(title)}</h1></header>${fields
   ? confirmForm({ text, action: "/answer", fields, label, back, code })
   : `<div class="pad confirm">${said.title ? `<p><b>${esc(said.title)}</b></p>` : ""}${said.text ? `<p>${esc(said.text)}</p>` : ""}<div class="line">${said.again ? link(said.again, "Try again", "btn secondary") : ""}${link(back, "Back to Home", "btn secondary")}</div></div>`}</div>`);
 
-const replyForm = ({ card, expectAsk }, place, inner) => `<form method="post" action="/reply"><input type="hidden" name="card" value="${esc(card)}">${repoField(place)}<input type="hidden" name="expectAsk" value="${esc(expectAsk)}">${inner}</form>`;
-const replyText = '<input type="text" name="text" placeholder="message to the agent"><button>Send</button>';
-const replyQuestions = (reply, place) => {
-  const { questions } = reply, form = (inner) => replyForm(reply, place, inner);
-  const field = (text, controls) => `<fieldset class="qb"><legend class="q">${esc(text)}</legend>${controls}</fieldset>`;
-  let choices;
-  if (questions.length === 1) {
-    const [{ text, options }] = questions;
-    choices = field(text, options.length ? form(options.map((option) => `<button name="text" value="${esc(`${text} ${option}`)}">${esc(option)}</button>`).join("")) : "");
-  } else {
-    const blocks = questions.map(({ text, options }, i) => {
-      const controls = options.length
-        ? options.map((option, j) => `<label class="opt"><input type="radio" name="q${i}" value="${j}" required><span>${esc(option)}</span></label>`).join("")
-        : `<input type="text" name="q${i}" aria-label="${esc(text)}" required>`;
-      return field(text, controls);
-    }).join("");
-    choices = form(`<div class="qs">${blocks}<div class="line"><button class="primary">Send answers</button></div></div>`);
-  }
-  return `<div class="ask"><div class="rq">${choices}${form(replyText)}</div></div>`;
-};
-
 // What a row asks, as data: its open requests, else the command its agent wants approved, else the Reply box (with the agent's questions, when it named them). null: nothing.
 export const askFor = (lane, row, repo = "", releaseBase = "") => (row.requests?.length ? { requests: row.requests.map((q) => reqOf(q, repo, releaseBase)) }
   : row.approve ? { approve: { card: row.approve.card, id: row.approve.id, text: row.approve.text } }
   : row.reply ? { reply: { card: row.reply, expectAsk: row.ask?.id ?? "", questions: row.ask?.questions ?? [] } } : null);
-// Native Home opens this block with the row's Answer button. A page with no script shows it open.
-export const askUnder = (lane, row, place, releaseBase = "") => { const { requests, approve, reply } = askFor(lane, row, place, releaseBase) ?? {}; return requests ? `<div class="ask">${row.requests.map((q) => requestBlock(q, place, releaseBase)).join("")}</div>`
-  : approve ? `<div class="ask"><div class="rq"><div class="cap"><b>${esc(CAPTION.permission)}</b></div><div><code>${esc(approve.text)}</code></div><form method="post" action="/approve"><input type="hidden" name="card" value="${esc(approve.card)}"><input type="hidden" name="expect" value="${esc(approve.id)}">${repoField(place)}<button class="outline" name="act" value="deny">Deny</button><button class="primary" name="act" value="allow">Allow</button><input type="text" name="message" placeholder="reason, if you deny"></form></div></div>`
-  : reply?.questions.length ? replyQuestions(reply, place)
-  : reply ? `<details class="reply"><summary class="btn">Reply</summary>${replyForm(reply, place, replyText)}</details>` : ""; };
-
-// What a tap said, as toasts at the bottom left. The close link loads this page again: the toast was shown once. home.js keeps a sticky one until it is closed.
-export const toasts = (list) => `<div class="toasts" id="toasts" aria-live="polite">${list.map((t) => `<output class="toast t-${t.tone === "stop" ? "stop" : "done"}" data-sticky="${t.sticky ? 1 : 0}" data-key="${esc(t.title + t.text)}"><b>${esc(t.title)}</b><p>${esc(t.text)}</p><a class="x" href="" aria-label="Close">×</a></output>`).join("")}</div>`;
-const saidToast = (said) => toasts([toastOf(said)].filter(Boolean));
 // The ▾ of a step and of Pause: a row per installed agent kind and a button per model it offers (rows: [{ key, name, models: [{ name, label }] }]).
 // Each button starts the step at once with that kind and model; the step's own button starts the default kind. No radios: a form sent by the step
 // button has no pick. No <select> either: each browser draws its own arrow on one.
 // ponytail: the menu opens downward (.pop.down.r); a row at the foot of the page can need a scroll to see it.
 // pickRows: that menu as data. A model's value is what its button sends (pick); the first one is the kind's own model.
 export const pickRows = (rows) => rows.map((a) => ({ key: a.key, name: a.name, why: a.models.length ? "" : a.why, models: [{ name: "", label: "Default" }, ...a.models].map((m) => ({ value: a.key + ":" + (m.name && pickValue(m)), label: m.label })) }));
-export const pickMenu = (rows) => `<details class="menu pick"><summary class="btn icon" title="Run with another agent or model" aria-label="Run with another agent or model">${icon("chevron-down")}</summary><div class="pop down r grid">${pickRows(rows).map((a) => `<b>${esc(a.name)}</b><span>${a.models.map((m) => `<button name="pick" value="${esc(m.value)}">${esc(m.label)}</button>`).join("")}${a.models.length > 1 ? "" : `<i>${esc(a.why)}</i>`}</span>`).join("")}</div></details>`;
-const codeWarning = (changed) => `<div data-code-warning${changed ? "" : " hidden"}>${note(CODE_CHANGED)}</div>`;
-
-const docForm = (place, edit, here) => `<form method="post" action="/doc" class="docedit" data-keep>${repoField(place)}<input type="hidden" name="file" value="${esc(edit.file)}"><input type="hidden" name="branch" value="${esc(edit.branch)}"><div class="line dbar"><span class="grow"></span>${link(here, "Cancel", "btn secondary")}<button class="primary">Save</button></div><p class="meta">The document and its original version are each limited to 1 MiB UTF-8. Without JavaScript, requests over 20 MiB cannot be retained.</p><textarea name="base" hidden>\n${esc(edit.base)}</textarea><textarea name="text" rows="30" spellcheck="false">\n${esc(edit.text)}</textarea></form>`;
-
-export const docRecoveryPage = (place, edit) => layout("Recover document", `<main><h1>Track is gone</h1><p>Nothing was saved. Copy or keep your text; this track is no longer available.</p>${docForm(place, edit, "/?repo=" + encodeURIComponent(place.repo))}</main>`, HOME_JS);
-
 // The Track page. place: { repo, track, tab }. acts, under: HTML, as on its Home row.
 export const TABS = ["chat", "design", "plan", "pr", "issues"];
-// What the Track page shows, as data: trackPage draws it, and GET /api/track sends it. pane.html is markdown's output; edit is the document form's fields, or null when the text is shown.
-export function trackParts({ place, row, detail, relay = null, step, edit = null, live = true }) {
+// What the Track page shows, as data: GET /api/track sends it. pane.html is markdown's output; edit is the document form's fields, or null when the text is shown.
+export function trackParts({ place, row, detail, relay = null, step, edit = null }) {
   const tab = place.tab === "chat" && !relay ? "design" : place.tab, it = row.item, done = it.progress?.total ? ` ${it.progress.done}/${it.progress.total}` : "";
   const label = { design: "Design", plan: "Plan" + done, pr: it.pr ? `PR #${it.pr.number}${it.pr.isDraft ? " (draft)" : ""}` : "PR", chat: "Chat", issues: `Issues (${tab === "issues" ? detail.issues.length : it.issues.length})` }; // a number can be a pull request: known only when the tab has loaded them
   const editable = !it.worktreeUnavailable && !unavailable(it.run) && !ownsTree(it.run, it.merged) && detail.text !== null && (tab === "design" || tab === "plan") && !!it[tab] && !detail.text.includes("\r");
@@ -266,7 +182,7 @@ export function trackParts({ place, row, detail, relay = null, step, edit = null
   // An empty tab: what it waits for, and whether the step's own form stands there, when that step is what fills it.
   const invite = (filled) => (filled ? null : { title: EMPTY.tab[tab][0], text: EMPTY.tab[tab][1], step: !!tabStep(it, tab, step) });
   const doc = () => {
-    const form = edit && (!live || editable) ? edit : null; // not live: the form is drawn even when the file is gone now, so a refused save never loses the text
+    const form = edit && editable ? edit : null;
     return { kind: "doc", html: form ? null : html, editable, edit: form, tasks: tasks ?? [], invite: invite(it[tab] || edit) };
   };
   const pane = {
@@ -276,39 +192,4 @@ export function trackParts({ place, row, detail, relay = null, step, edit = null
   }[tab]();
   return { title: row.title, sub: `${it.repo} · ${it.branch}`, tab, tabs: TABS.filter((k) => k !== "chat" || relay).map((key) => ({ key, label: label[key], on: key === tab })), error: detail.error, pane,
     state: trackState(it, { log: detail.log, step, tasks }), deliveries: deliveryLines(it.run) };
-}
-
-// relay: the registry entry of the track's relay (id, state, why, kind, cwd), or null: with none there is no Chat tab, and tab=chat is the design.
-export function trackPage({ place, row, detail, acts, under, refreshing, said, relay = null, stepForm = "", step, edit = null, live: liveOn = true, codeChanged = false }) {
-  const { title, sub, tab, tabs, error, pane, state: s, deliveries } = trackParts({ place, row, detail, relay, step, edit, live: liveOn }), { repo, track } = place, here = trackHref(repo, track, tab);
-  const line = (ref, title, meta, right = "") => `<div class="row dense"><span class="ref">${esc(ref)}</span><span class="t">${esc(title)}</span><span class="meta">${esc(meta)}</span>${right}</div>`;
-  const linked = (r) => line(r.ref, r.title, r.meta, out(r.url, "Open on GitHub")), text = pane.html == null ? "" : `<div class="doc">${pane.html}</div>`;
-  const shown = pane.invite ? `<div class="invite"><h3>${esc(pane.invite.title)}</h3><p>${esc(pane.invite.text)}</p>${pane.invite.step ? stepForm : ""}</div>` : {
-    doc: () => pane.tasks.map((k) => line(`${k.done ? "✓" : "○"} T${k.n}`, k.title, "")).join("") + (pane.edit ? docForm(place, pane.edit, here) : (pane.editable ? `<div class="row">${link(here + "&edit=1", "Edit", "btn secondary")}</div>` : "") + text),
-    pr: () => linked(pane.row) + text,
-    chat: () => chatTab({ place: { ...place, chat: relay.id }, relay }),
-    issues: () => pane.rows.map(linked).join(""),
-  }[pane.kind]();
-  // The rail: the state of the track, drawn from trackState.
-  const none = (t) => `<p class="rnone">${esc(t)}</p>`, sec = (title, html) => `<section><h3>${title}</h3>${html}</section>`;
-  const kv = (k, v) => (v == null ? "" : `<dt>${k}</dt><dd>${v}</dd>`);
-  const c = s.pr.checks, checks = c && [c.passed > 0 ? `<span class="t-done">${esc(c.passed)} passed</span>` : "", c.failed > 0 ? `<span class="t-stop">${esc(c.failed)} failed</span>` : "", c.running > 0 ? `<span class="t-work">${esc(c.running)} running</span>` : ""].filter(Boolean).join(", ");
-  const pl = s.plan, segs = pl.empty ? "" : Array.from({ length: pl.total }, (_, i) => `<i${i < pl.done ? ' class="d"' : i === pl.done ? ' class="n"' : ""}></i>`).join("");
-  const rail = `<aside class="rail">${refreshing ? '<i id="loading" hidden></i>' : ""}${codeWarning(codeChanged)}<section class="rstate"><span class="rtone t-${s.tone}">${esc(s.label)}</span>${s.phase ? ` <span class="meta">${esc(s.phase)}</span>` : ""}<h2>${esc(s.headline)}</h2><p>${esc(s.text)}</p>${s.since ? `<p class="meta">${esc(s.since)}</p>` : ""}${deliveries.map(note).join("")}${under ?? ""}${acts ? `<div class="acts">${acts}</div>` : ""}</section>`
-    + sec("Plan", pl.empty ? none(pl.empty) : `<div class="rsegs">${segs}</div>` + (pl.current ? `<p>${esc(pl.done + 1)}. ${esc(pl.current)}</p>` : ""))
-    + sec("Pull request", s.pr.empty ? none(s.pr.empty) : `<dl class="rkv">${kv("#" + esc(s.pr.number), esc(s.pr.state) + (typeof s.pr.ahead === "number" ? `, ${esc(s.pr.ahead)} commits ahead of main` : ""))}${kv("Checks", checks || null)}${kv("Review", s.pr.review && esc(s.pr.review))}</dl>`)
-    + sec("Agents", s.agents.map((a) => `<p><span class="rtone t-${a.tone}"></span> <b>${esc(a.address)}</b> ${esc(a.status)}</p>`).join("") || none(s.emptyAgents))
-    + sec("Latest commit", s.commit.empty ? none(s.commit.empty) : `<p>${esc(s.commit.subject)}</p><p class="meta">${esc(s.commit.when)}, <code>${esc(s.commit.hash)}</code></p>${s.commit.more ? `<details><summary>All ${esc(s.commit.more + 1)} commits</summary>${detail.log.slice(1).map((x) => line(x.hash, x.subject, x.when)).join("")}</details>` : ""}`)
-    + "</aside>";
-  const html = [
-    bar(title, sub, post("/refresh", place, "Refresh", "icon rf", icon("refresh-cw")), link("/?repo=" + encodeURIComponent(repo), "← Home", "btn secondary")),
-    '<main class="track"><div class="split"><div class="twork">',
-    `<nav class="tabs">${tabs.map((t) => link(trackHref(repo, track, t.key), t.label, t.on ? "on" : "")).join("")}</nav>`,
-    '<div class="tpane">',
-    error ? note(error) : "", shown,
-    "</div></div>", rail, "</div></main>",
-    saidToast(said),
-  ].join("");
-  const l = !liveOn ? { head: "", foot: "" } : live(`/events?repo=${encodeURIComponent(repo)}&path=${encodeURIComponent(track)}&tab=${tab}&at=track`);
-  return layout(title, html + l.foot, HOME_JS + l.head + (tab === "chat" ? `<link rel="stylesheet" href="/chat.css">` : "") + (typing(html) ? "" : again(trackHref(repo, track, tab) + "&auto=1")));
 }

@@ -120,5 +120,6 @@ export function afterPost({ ok, toast, confirm, location }, route, moved = false
   if (!ok) return out;
   out.reload = true;
   const to = location ? routeOf(location) : null, repo = route?.params.repo;
-  if (to) out.go = { ...to, params: { ...(repo ? { repo } : {}), ...to.params } };  return out;
+  if (to) out.go = { ...to, params: { ...(repo ? { repo } : {}), ...to.params } };
+  return out;
 }

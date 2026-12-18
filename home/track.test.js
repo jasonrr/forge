@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
-import { trackPage, CSS } from "./page.js";
+import { CSS } from "./page.js";
 import { EMPTY } from "./model.js";
 import { TONE_LABEL } from "./design.js";
 
@@ -61,6 +61,7 @@ test("a path that is no track of the server reads nothing and goes Home", async 
   const { f, app } = setup();
   assert.equal((await tk(app, { repo: "/r/forge", path: "/etc" }, 404)).location, "/?repo=%2Fr%2Fforge&gone=1");
   assert.equal(f.calls.length, 0);
+  assert.equal((await tk(app, { repo: "/r/forge", path: "/etc", auto: "1" }, 404)).location, "/?repo=%2Fr%2Fforge&auto=1&gone=1"); // a page that loads itself keeps auto=1 on the way Home
   assert.match((await home(app, { repo: "/r/forge", gone: "1" })).toasts[0].title, /That track is gone/);
 });
 
@@ -246,34 +247,20 @@ test("Pause comes back after the minute while the step's agent works in a place 
   assert.ok(flat(d.rail.acts).includes("Started") && pauses(d));
 });
 
-test("the Chat tab shows only with a relay, and tab=chat without one is the design", () => {
-  const row = { title: "Feature x", item: { repo: "o/forge", branch: "feat/x", reason: "r", agents: [], issues: [], design: "d.md" }, requests: [] };
-  const detail = { text: "# The design", issues: [], log: [], error: null };
-  const relay = { id: "ab12cd34", state: "idle", why: null, kind: "claude", cwd: "/w/feat-x" };
-  const page = (r, tab) => trackPage({ place: { repo: "/r/forge", track: "/w/feat-x", tab }, row, detail, relay: r });
-  const warning = trackPage({ place: { repo: "/r/forge", track: "/w/feat-x", tab: "chat" }, row, detail, relay, codeChanged: true });
-  assert.match(warning, /<aside class="rail">[\s\S]*launchctl kickstart -k/);
-  assert.match(warning, /<aside class="rail">[\s\S]*forge restart home/);
-  assert.match(warning, /stop and rerun its original command/);
-  const on = page(relay, "chat");
-  assert.ok(on.includes("tab=chat") && on.includes('action="/chat/send"') && on.includes('<link rel="stylesheet" href="/chat.css">') && !on.includes("<style") && !on.includes(" style=\"") && !on.includes("http-equiv"));
-  assert.ok(page(relay, "design").includes("tab=chat") && !page(relay, "design").includes("/chat/send"));
+test("the Chat tab shows only with a relay, and tab=chat without one is the design", async () => {
+  const chat = { id: "s1", agent: "claude", lines: true, interrupt: true };
+  const on = await tk(setup({ run: { chat } }).app, { ...at, tab: "chat" });
+  assert.deepEqual([on.place.tab, on.tabs.some((t) => t.key === "chat")], ["chat", true]);
+  assert.ok(on.chat.html.includes('action="/chat/send"') && !on.chat.html.includes("<script") && !on.chat.html.includes("<noscript>"));
+  const other = await tk(setup({ run: { chat } }).app, { ...at, tab: "design" });
+  assert.deepEqual([other.place.tab, other.chat.id], ["design", "s1"]); // the chat is in the data on every tab
   for (const tab of ["design", "chat"]) {
-    const off = page(null, tab);
-    assert.ok(!off.includes("tab=chat") && !off.includes("/chat/send") && off.includes("<h1>The design</h1>"), tab);
+    const off = await tk(setup().app, { ...at, tab });
+    assert.ok(!off.tabs.some((t) => t.key === "chat") && !off.chat && off.pane.html.includes("<h1>The design</h1>"), tab);
   }
 });
 
-test("refreshing draws a hidden marker at the top of the rail and a Refresh icon that can turn, not a line", () => {
-  const row = { title: "Feature x", item: { repo: "o/forge", branch: "feat/x", reason: "r", agents: [], issues: [], design: "d.md" }, requests: [] };
-  const detail = { text: "# The design", issues: [], log: [], error: null };
-  const page = (refreshing) => trackPage({ place: { repo: "/r/forge", track: "/w/feat-x", tab: "design" }, row, detail, relay: null, refreshing });
-  const on = page(true);
-  assert.ok(on.includes('<aside class="rail"><i id="loading" hidden></i>') && on.includes('class="icon rf"') && !on.includes("Showing the last data"));
-  assert.ok(!page(false).includes('id="loading"'));
-});
 
-const railOf = (b) => b.slice(b.indexOf('<aside class="rail"'), b.indexOf("</aside>"));
 const noDesign = (f) => { f.core.repos[0].data.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; };
 
 test("the rail holds the state of the track, in order", async () => {
@@ -284,16 +271,17 @@ test("the rail holds the state of the track, in order", async () => {
 });
 
 
-test("an empty rail says what is missing", () => {
-  const row = { title: "T", item: { repo: "o/forge", branch: "feat/x", path: "/w/x", reason: "r", agents: [], issues: [] }, requests: [] };
-  const rail = railOf(trackPage({ place: { repo: "/r/forge", track: "/w/x", tab: "design" }, row, detail: { text: null, issues: [], log: [], error: null } }));
-  for (const s of [EMPTY.plan, EMPTY.pr, "No agent is on this track.", EMPTY.commit]) assert.ok(rail.includes('class="rnone">' + s), s);
+test("an empty rail says what is missing", async () => {
+  const { f, app } = setup(); noDesign(f);
+  f.core.repos[0].data.prs = [];
+  const s = (await tk(app)).rail.state;
+  assert.deepEqual([s.plan.empty, s.pr.empty, s.emptyAgents], [EMPTY.plan, EMPTY.pr, "No agent is on this track."]);
 });
 
-test("the pull request shows its checks", () => {
-  const row = { title: "T", item: { repo: "o/forge", branch: "feat/x", path: "/w/x", reason: "r", agents: [], issues: [], pr: { number: 3, title: "t", checks: { passed: 14, failed: 0, running: 1 } } }, requests: [] };
-  const rail = railOf(trackPage({ place: { repo: "/r/forge", track: "/w/x", tab: "design" }, row, detail: { text: null, issues: [], log: [], error: null } }));
-  assert.ok(rail.includes("14 passed") && rail.includes("1 running") && !rail.includes("failed"));
+test("the pull request shows its checks", async () => {
+  const { f, app } = setup();
+  f.core.repos[0].data.prs[0].checks = { passed: 14, failed: 0, running: 1 };
+  assert.deepEqual((await tk(app)).rail.state.pr.checks, { passed: 14, failed: 0, running: 1 });
 });
 
 test("an empty design tab offers the step again, an empty pr or issues tab does not, and a working agent takes it away", async () => {
@@ -309,8 +297,6 @@ test("every button still sends repo, track and tab in that order", async () => {
   assert.ok(d.rail.acts.length > 0);
   for (const a of d.rail.acts) assert.deepEqual(Object.keys(a.fields).slice(0, 3), ["repo", "track", "tab"]);
 });
-
-const formOf = (b, action) => b.match(new RegExp(`<form[^>]*action="${action}".*?</form>`, "s"))?.[0] ?? "";
 
 test("Pause and the step on the Track page carry the agent menu with nothing picked", async () => {
   const d = await tk(setup().app);
@@ -333,8 +319,6 @@ test("a terminal chat with an open request: the Answer block is in the rail and 
 });
 
 test("the narrow rail puts the question block under the headline, full width", () => {
-  const row = { title: "T", item: { repo: "o/forge", branch: "feat/x", path: "/w/x", reason: "r", agents: [], issues: [] }, requests: [] };
-  const b = trackPage({ place: { repo: "/r/forge", track: "/w/x", tab: "design" }, row, detail: { text: null, issues: [], log: [], error: null } });
   assert.ok(CSS.includes(".rstate>p,.rstate>.rq{display:none}.rstate>.ask{grid-column:1/-1;padding-left:0}"));
 });
 

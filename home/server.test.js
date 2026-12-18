@@ -4,7 +4,7 @@ import net from "node:net";
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { createApp, gate, serve, muxes, linksOf, agentOf, otherOrigin, CSP, RELEASE_CSP } from "./server.js";
-import { esc, link, post, requestBlock, confirmPage } from "./page.js";
+import { esc, link, post, reqOf, confirmPage } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
 import { matchQ, homeTitle, EMPTY } from "./model.js";
 
@@ -249,14 +249,6 @@ test("serve: a target that is not a URL answers 400 and the server stays up", po
   } finally { await s.close(); }
 });
 
-test("GET /home.js serves the page script", async () => {
-  const f = fakeCore(); seed(f);
-  const r = await mk(f)(rq({ path: "/home.js" }));
-  assert.equal(r.status, 200);
-  assert.equal(r.headers["content-type"], "text/javascript; charset=utf-8");
-  assert.ok(r.body.includes("forge.toasts"));
-});
-
 // #351: /refresh runs inside act, as the other POSTs do: a tap during another action refreshes nothing and leaves core.force alone.
 test("POST /refresh waits its turn behind another action", async () => {
   let release; const held = new Promise((r) => { release = r; });
@@ -361,20 +353,6 @@ test("GET /home.css and /chat.css answer the styles, and the app links both", as
   const b = (await app(rq())).body;
   for (const css of ["/home.css", "/chat.css"]) assert.ok(b.includes(`<link rel="stylesheet" href="${css}">`), css);
   for (const s of ["<style", ' style="']) assert.ok(!b.includes(s), s);
-});
-
-test("GET /chat.js answers the script", async () => {
-  const r = await mk(fakeCore())(rq({ path: "/chat.js" }));
-  assert.equal(r.status, 200);
-  assert.equal(r.headers["content-type"], "text/javascript; charset=utf-8");
-  assert.equal(r.body, readFileSync(new URL("./chat.js", import.meta.url), "utf8"));
-});
-
-test("GET /live.js answers the script", async () => {
-  const r = await mk(fakeCore())(rq({ path: "/live.js" }));
-  assert.equal(r.status, 200);
-  assert.equal(r.headers["content-type"], "text/javascript; charset=utf-8");
-  assert.equal(r.body, readFileSync(new URL("./live.js", import.meta.url), "utf8"));
 });
 
 test("GET /chat/events streams one piece event for each piece, and starts the watch of the track's relay", async () => {
@@ -636,12 +614,12 @@ test("document and ordinary POSTs have separate transport limits", portless, asy
 });
 
 
-test("cleanup request escapes locations and explains the next step", () => {
+test("a cleanup request carries its locations and explains the next step", () => {
   const q = { kind: "cleanup", id: "k", questions: [{ text: "cannot preserve: bad", hints: [] }], choices: [["Keep it"]], worktree: "/<folder>", workspace: "<space>" };
-  const html = requestBlock(q);
-  assert.match(html, /&lt;folder&gt;/); assert.match(html, /&lt;space&gt;/);
-  assert.match(html, /Resolve the preservation problem above in this folder, then retry cleanup\./);
-  assert.match(requestBlock({ ...q, questions: [{ text: "dirty" }], worktree: null, workspace: null }), /Commit and push work you want to keep, then retry cleanup\./);
+  const k = reqOf(q).cleanup;
+  assert.deepEqual([k.worktree, k.workspace], ["/<folder>", "<space>"]);
+  assert.match(k.guidance, /Resolve the preservation problem above in this folder, then retry cleanup\./);
+  assert.match(reqOf({ ...q, questions: [{ text: "dirty" }], worktree: null, workspace: null }).cleanup.guidance, /Commit and push work you want to keep, then retry cleanup\./);
 });
 
 

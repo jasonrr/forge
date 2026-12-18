@@ -6,7 +6,7 @@ import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
 import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH } from "./app/logic.js";
-import { toasts, askUnder, confirmPage, requestBlock, CSS } from "./page.js";
+import { confirmPage, CSS } from "./page.js";
 import { Home, Row, Lane, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start, Track, Doc } from "./app/views.js";
 import { Chat } from "./app/chat.js";
 import { CHAT_CSS } from "./chat-page.js";
@@ -38,7 +38,7 @@ test("the vendor file and the app's files are served; nothing else is", async ()
     assert.equal(r.status, 200, p);
     assert.equal(r.headers["content-type"], "text/javascript; charset=utf-8");
   }
-  for (const p of ["/app/nope.js", "/app/../server.js", "/app/%2e%2e/server.js", "/vendor/markdown-it.cjs"]) assert.equal((await a(rq(p))).status, 404, p);
+  for (const p of ["/app/nope.js", "/app/../server.js", "/app/%2e%2e/server.js", "/vendor/markdown-it.cjs", "/home.js", "/live.js", "/chat.js"]) assert.equal((await a(rq(p))).status, 404, p);
 });
 
 test("every icon views.js names is in ICONS", () => {
@@ -48,7 +48,7 @@ test("every icon views.js names is in ICONS", () => {
   for (const n of names) assert.ok(n in ICONS, n);
 });
 
-test("the shell: the page's head without home.js, and an empty app", async () => {
+test("the shell: the page's head, and an empty app", async () => {
   for (const p of ["/", "/backlog", "/start", TRACK_PATH]) {
     const r = await app()(rq(p));
     assert.equal(r.status, 200, p);
@@ -341,17 +341,10 @@ const txt = (n) => (typeof n === "string" ? n : n.kids.map(txt).join(""));
 const hidden = (n) => Object.fromEntries(walk(n.kids).filter((x) => x.tag === "input" && x.props.type === "hidden").map((x) => [x.props.name, x.props.value]));
 const HOME = (over = {}) => ({ here: { root: "/r" }, repos: [], picks: {}, up: true, links: [], warns: [], lanes: [], refreshing: false, codeChanged: false, ...over });
 
-test("a server-drawn page escapes a toast, asks for an approval by its id, and a confirm page has no reload tag", () => {
-  const t = toasts([{ tone: "stop", title: "<b>No</b>", text: "<i>why</i> & more", sticky: true }]);
-  assert.ok(t.includes("<b>&lt;b&gt;No&lt;/b&gt;</b>") && t.includes("<p>&lt;i&gt;why&lt;/i&gt; &amp; more</p>") && !t.includes("<i>"));
-  const ask = askUnder("needs", { approve: { card: "f1", id: "s1", text: "rm <x>" } }, { repo: "/r" });
-  for (const part of ['action="/approve"', 'name="card" value="f1"', 'name="expect" value="s1"', 'name="act" value="allow">Allow', 'name="act" value="deny">Deny', "<code>rm &lt;x&gt;</code>"]) assert.ok(ask.includes(part), part);
-  assert.ok(!ask.includes("<x>"));
-  const permission = requestBlock({ id: "p1", kind: "permission", questions: [], choices: [[]], card: { command: "rm x" } }, "/r");
-  for (const h of [ask, permission]) assert.ok(h.indexOf('value="deny"') > 0 && h.indexOf('value="deny"') < h.indexOf('value="allow"')); // Enter in the reason box presses the form's first button
-  assert.ok(CSS.includes(".rq button[value=allow]{order:-1}")); // and Allow is still drawn first
+test("Allow is drawn before Deny and a confirm page has no reload tag and no script", () => {
+  assert.ok(CSS.includes(".rq button[value=allow]{order:-1}")); // Enter in the reason box presses the form's first button, Deny; Allow is still drawn first
   const page = confirmPage({ text: "Archive?", action: "/archive", fields: { track: "/w/x", tab: "design", repo: "/r" }, label: "Archive", back: "/track?repo=%2Fr&path=%2Fw%2Fx" });
-  assert.ok(page.includes("Archive?") && !/forge-refresh|http-equiv="refresh"/.test(page));
+  assert.ok(page.includes("Archive?") && !/forge-refresh|http-equiv="refresh"|<script/.test(page));
 });
 
 test("Home's bar: Refresh posts its repository, Start work needs a multiplexer, Also: lists the other Homes; with none the sentence says so", () => {

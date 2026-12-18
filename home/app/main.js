@@ -4,7 +4,7 @@ import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, docTooBig, afterSav
 import { Home, Toasts, Confirm, Backlog, Start, Track } from "./views.js";
 
 const root = document.getElementById("app");
-const CUR = "forge.cur", TOASTS = "forge.toasts"; // TOASTS is home.js's store too: a sticky toast goes along to a Track page and back until it is closed
+const CUR = "forge.cur", TOASTS = "forge.toasts"; // TOASTS is sessionStorage: a sticky toast survives a load until it is closed
 const JSON_HEAD = { accept: "application/json" };
 const read = (key) => { try { return sessionStorage.getItem(key); } catch { return null; } };
 const store = (key, value) => { try { sessionStorage.setItem(key, value); } catch { /* storage refused: it lasts until the next load */ } };

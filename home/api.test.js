@@ -214,7 +214,7 @@ test("a second action while one runs is refused as JSON", async () => {
   const no = await send(app, "/answer", "id=rq1&pick=Send+back");
   assert.equal(no.ok, false); assert.match(no.toast.text, /Another action is running/);
   const doc = await send(app, "/doc", "track=/w/feat-x&tab=design");
-  assert.deepEqual(doc, { ok: false, said: "Another action is running. Wait, then try again." }); // /doc keeps its own shape (home.js)
+  assert.deepEqual(doc, { ok: false, said: "Another action is running. Wait, then try again." }); // /doc keeps its own shape: { ok, said }
   release();
   assert.deepEqual(await first, { ok: true, toast: { tone: "done", title: "Answered: Send back · ok", text: "", sticky: false }, location: "/" });
 });
