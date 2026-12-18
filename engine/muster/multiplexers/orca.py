@@ -698,4 +698,9 @@ def track_owner(pane, kind, reporter=None):
     if len(found) != 1:
         return None
     _, root, table = found[0]
-    return identify(NAME, pane, root, table, kind, reporter, foreground_pids(root, table))
+    foreground = foreground_pids(root, table)
+    direct = [(pid, command) for pid, depth, command in under(root, table) if depth == 1]
+    if (program(table[root][1]) == "login" and len(direct) == 1 and direct[0][0] in foreground
+            and runs(direct[0][1].split(), kind)):
+        foreground = [pid for pid in foreground if pid != root]
+    return identify(NAME, pane, root, table, kind, reporter, foreground)

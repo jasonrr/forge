@@ -958,3 +958,22 @@ def test_track_owner_rechecks_process_snapshot_after_first_start_read(monkeypatc
     monkeypatch.setattr(track, 'start_time', lambda pid: 'new-start')
     monkeypatch.setattr(multiplexers, 'processes', lambda: replacement)
     assert multiplexers.track_owner('orca', 'term', 10, stale, 'codex', 12) is None
+
+
+def test_track_owner_accepts_foreground_login_only_for_direct_agent(monkeypatch):
+    from muster import track
+
+    table = {10: (1, 'login'), 11: (10, 'pi')}
+    monkeypatch.setattr(track, 'start_time', lambda pid: 'started')
+    monkeypatch.setattr(multiplexers, 'processes', lambda: table)
+    monkeypatch.setattr(orca, 'live', lambda pane: {'handle': pane, 'worktreeId': 'w'})
+    monkeypatch.setattr(orca, 'terminal_processes', lambda workspace, rows: [(rows[0], 10, table)])
+    monkeypatch.setattr(orca, 'foreground_pids', lambda root, table: [10, 11])
+    assert orca.track_owner('term', 'pi', 11)['pid'] == 11
+    table[11] = (10, 'zsh')
+    table[12] = (11, 'pi')
+    assert orca.track_owner('term', 'pi', 12) is None
+    table[11] = (10, 'pi')
+    table[12] = (10, 'zsh')
+    monkeypatch.setattr(orca, 'foreground_pids', lambda root, table: [10, 11, 12])
+    assert orca.track_owner('term', 'pi', 11) is None
