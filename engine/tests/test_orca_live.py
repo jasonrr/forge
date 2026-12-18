@@ -231,10 +231,10 @@ def test_live_guarded_prompt_queue_and_exit(clone, monkeypatch):
 
 @pytest.mark.parametrize("mode", ["plain", "role"])
 @pytest.mark.parametrize("kind,model", [("codex", "gpt-6.1-terra"), ("pi", "openai/gpt-5.4-nano"),
-                                        ("omp", "openai-codex/gpt-6.1-terra")])
+                                        ("omp", "openai/gpt-5.4-nano")])
 def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mode):
     """Prove the interactive adapter command and guarded delivery reach a real hook."""
-    from muster import adhoc, config, pi, roles
+    from muster import adhoc, config, omp, pi, roles
 
     adapter = core.adapter(kind)
 
@@ -246,7 +246,8 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mo
     activity.mkdir(parents=True)
     hook = [str(Path(__file__).resolve().parent.parent / ".venv/bin/muster"), "hook", "--card", card]
     monkeypatch.setenv("MUSTER_HOME", str(home))
-    real_auth = Path.home() / ".codex" / "auth.json"
+    real_home = Path.home()
+    real_auth = real_home / ".codex" / "auth.json"
     scratch_home = tmp_path / "agent-home"
     scratch_home.mkdir(mode=0o700)
     codex_home = scratch_home / ".codex"
@@ -256,17 +257,42 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mo
         (codex_home / "auth.json").chmod(0o600)
     monkeypatch.setenv("HOME", str(scratch_home))
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
+    real_result = orca.result
+
+    def runtime_result(*args):
+        with monkeypatch.context() as patch:
+            patch.setenv("HOME", str(real_home))
+            return real_result(*args)
+
+    monkeypatch.setattr(orca, "result", runtime_result)
     made = None
     outside = tmp_path / "outside"
     outside.mkdir()
     run_dir = activity.parent
     try:
+        provider_env = []
+        if kind in ("pi", "omp"):
+            key = os.environ.get("OPENAI_API_KEY")
+            if not key:
+                pytest.fail("OPENAI_API_KEY is required for the scratch provider store", pytrace=False)
+            store = scratch_home / "provider"
+            store.mkdir(mode=0o700)
+            if kind == "pi":
+                pi.secret(store / "auth.json", json.dumps({"openai": {"type": "api_key", "key": key}}))
+                monkeypatch.setenv("PI_CODING_AGENT_DIR", str(store))
+                provider_env = [f"PI_CODING_AGENT_DIR={store}"]
+            else:
+                (store / "agent").mkdir(mode=0o700)
+                omp.carry(store, "openai", {"provider": "openai", "credential": {"type": "api_key", "key": key}})
+                monkeypatch.setenv("PI_CONFIG_DIR", omp.config_dir(store))
+                monkeypatch.setenv("PI_CODING_AGENT_DIR", str(store / "agent"))
+                provider_env = [f"PI_CONFIG_DIR={omp.config_dir(store)}", f"PI_CODING_AGENT_DIR={store / 'agent'}"]
         made = orca.create_worktree(clone, "muster-live/1", "main", orca.worktree_path(clone, "muster-live/1"), "l")
         name = f"muster-live-{secrets.token_hex(3)}"
         pane = orca.open_tab(made["workspace"], made["path"], "l", [], name)
         settings = run_dir / "settings.json"
         tools = None
-        env = [f"HOME={scratch_home}", f"CODEX_HOME={codex_home}", f"MUSTER_HOME={home}", *adapter.env(hook)]
+        env = [f"HOME={scratch_home}", f"CODEX_HOME={codex_home}", f"MUSTER_HOME={home}", *provider_env, *adapter.env(hook)]
         if mode == "role":
             wt = Path(made["path"])
             cache = run_dir / "cache"
@@ -283,16 +309,11 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mo
                         "writes": [str(wt), str(cache)], "locked": [str(wt / ".git")],
                         "network": [], "loopback": False}
             monkeypatch.setitem(config.settings, "role_agent_domains", ["api.openai.com", "chatgpt.com"])
-            if kind == "pi" and os.environ.get("OPENAI_API_KEY"):
-                store = tmp_path / "pi-store"
-                store.mkdir()
-                pi.secret(store / "auth.json", json.dumps({"openai": {"type": "api_key", "key": os.environ["OPENAI_API_KEY"]}}))
-                monkeypatch.setenv("PI_CODING_AGENT_DIR", str(store))
             try:
                 adapter.write(hook, settings, contract, cwd=str(wt))
             except Exception as error:
                 pytest.fail(f"Role profile could not be prepared: {type(error).__name__}", pytrace=False)
-            env = [*adhoc.role_env(card, kind, str(codex_home), settings), *env]
+            env = [*env, *adhoc.role_env(card, kind, str(codex_home), settings)]
         argv = adapter.command(model, hook, settings, tools, cwd=made["path"])
         orca.start_agent(name, kind, pane, argv, env, clean=True)
         assert orca.owned_agent(orca.live(pane), kind)
@@ -323,6 +344,7 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mo
     finally:
         pi.forget(run_dir)
         shutil.rmtree(scratch_home, ignore_errors=True)
-        (tmp_path / "pi-store" / "auth.json").unlink(missing_ok=True)
         if made:
-            remove(clone, made)
+            with monkeypatch.context() as patch:
+                patch.setenv("HOME", str(real_home))
+                remove(clone, made)

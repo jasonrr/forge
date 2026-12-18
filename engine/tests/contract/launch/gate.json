@@ -8,15 +8,15 @@
         "mode": "native"
       },
       "plain": {
-        "result": "not-run",
+        "result": "pass",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Earlier probe used inherited or real agent state; a scratch-home probe is required to reproduce its result.",
+        "observation": "Scratch HOME and staged Codex credential: matching prompt receipt and prompt/tool/stop hooks observed; scratch cleanup passed.",
         "mode": "plain"
       },
       "role": {
-        "result": "not-run",
+        "result": "pass",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Earlier probe used inherited or real agent state; a scratch-home probe is required to reproduce its result.",
+        "observation": "Exact role argv, scratch HOME and staged Codex credential: matching prompt receipt and prompt/tool/stop hooks observed; inside write allowed and outside denied; scratch cleanup passed.",
         "mode": "role"
       }
     },
@@ -28,15 +28,15 @@
         "mode": "native"
       },
       "plain": {
-        "result": "not-run",
+        "result": "fail",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Earlier probe used inherited or real agent state; a scratch-home probe is required to reproduce its result.",
+        "observation": "Scratch HOME and staged OpenAI key: guarded prompt refused because Orca reported a dialog; no turn proven.",
         "mode": "plain"
       },
       "role": {
-        "result": "not-run",
+        "result": "fail",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Earlier probe used inherited or real agent state; a scratch-home probe is required to reproduce its result.",
+        "observation": "Scratch HOME and staged OpenAI key: guarded prompt accepted without observed turn start; no matching prompt and completion hooks within 120 seconds.",
         "mode": "role"
       }
     },
@@ -48,15 +48,15 @@
         "mode": "native"
       },
       "plain": {
-        "result": "not-run",
+        "result": "fail",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Earlier probe used inherited or real agent state; a scratch-home probe is required to reproduce its result.",
+        "observation": "Scratch HOME and staged OpenAI key: guarded prompt accepted without observed turn start; no matching prompt and completion hooks within 120 seconds.",
         "mode": "plain"
       },
       "role": {
         "result": "not-run",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Earlier probe used inherited or real agent state; a scratch-home probe is required to reproduce its result.",
+        "observation": "Scratch HOME and staged OpenAI key: probe interrupted during receipt wait; no result established.",
         "mode": "role"
       }
     }
