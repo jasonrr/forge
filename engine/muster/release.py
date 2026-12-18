@@ -492,7 +492,7 @@ def found(card, ask, sha, *, exclude=None):
 
 
 def question(repo, rec, change, ask, entries, text, options, choices, header=None, branch=None, sha=None,
-             refused=None):
+             refused=None, check_facts=None):
     """A held question on the change's card. `branch` and `sha` default to the deploy branch and the change's commit.
     `refused`: the refusal its text says, kept on the request so a request that replaces it says it too (roll_up)."""
     return decisions.create(
@@ -501,7 +501,8 @@ def question(repo, rec, change, ask, entries, text, options, choices, header=Non
         release={"ask": ask, "repo": repo, "branch": branch or rec["branch"], "sha": sha or change["sha"],
                  "changes": entries},
         questions=[{"text": text, "header": header or HEADER, "multi": False, "options": options}], choices=choices,
-        **({"refused": refused} if refused else {}))
+        **({"refused": refused} if refused else {}),
+        **({"check_facts": dict(check_facts)} if check_facts is not None else {}))
 
 
 def ask(repo, rec, change):
@@ -1444,6 +1445,17 @@ def standing_runs(listed):
     return [r for group in standing.values() for r in group]
 
 
+
+def workflow_facts(repo, run):
+    run_id = run.get("databaseId")
+    run_id = run_id if type(run_id) is int and run_id > 0 else None
+    link = f"https://github.com/{repo}/actions/runs/{run_id}" if run_id else None
+    if not link or publish.check_link(repo, run.get("url")) != link:
+        link = None
+    return {"check": "deploy workflow", "at": time.time(), "received_at": None,
+            "exit_code": None, "run_id": run_id, "link": link}
+
+
 def follow(repo, rec):
     """For a deploy `following`: read the deploy branch's push runs for its commit, and for each commit it took over
     (standing_runs); its own commit gets RUN_GRACE to show a run before an older one is judged. One still running is waited for,
@@ -1478,10 +1490,13 @@ def follow(repo, rec):
         d["run"] = running
         save(rec)
         if time.time() - d["moved_at"] > DEPLOY_WAIT:
+            d["check_facts"] = {"check": None, "at": None, "received_at": None, "exit_code": None,
+                                "run_id": None, "link": None}
             failed(repo, rec, f"the deploy did not end within {DEPLOY_WAIT // 60} minutes", running)
         return
     broke = next((r for r in found if r["conclusion"] not in (*PASSED, *CUT)), None)
     if broke:
+        d["check_facts"] = workflow_facts(repo, broke)
         failed(repo, rec, "the deploy failed", broke)
         return
     cut = any(r["conclusion"] in CUT for r in found)
@@ -1490,7 +1505,10 @@ def follow(repo, rec):
             failed(repo, rec, f"the deploy did not end within {DEPLOY_WAIT // 60} minutes", None)
         return
     # a cancelled run says nothing of the site: the check judges it with `run` None, as with no run seen to pass
-    to_check(rec, None if cut else max(found, key=lambda r: r["databaseId"]))
+    passed = None if cut else max(found, key=lambda r: r["databaseId"])
+    if passed:
+        d["check_facts"] = workflow_facts(repo, passed)
+    to_check(rec, passed)
 
 
 def check(repo, rec):
@@ -1506,10 +1524,13 @@ def check(repo, rec):
     folder.mkdir(parents=True, exist_ok=True)
     env = {**decisions.human_gh_env(), "LIVE_SHA": installed(d), "LIVE_BRANCH": deployed_to(rec), "LIVE_REPO": repo}
     argv = ["/bin/sh", "-c", f"cd {shlex.quote(str(folder))} && {{ {command}\n}} >/dev/null"]
+    result = {}
     try:  # its exit status is the verdict: stdout (a page, an image) is never read, and must not need to be text
-        core.run(argv, env=env)
-    except (core.CommandError, UnicodeDecodeError) as error:
-        said = str(error) if isinstance(error, core.CommandError) else f"its error output is not text ({error})"
+        core.run(argv, env=env, result=result)
+    except (core.CommandError, UnicodeDecodeError, OSError) as error:
+        d["check_facts"] = {"check": "live check", "at": time.time(), "received_at": None,
+                            "exit_code": result.get("returncode"), "run_id": None, "link": None}
+        said = (f"its error output is not text ({error})" if isinstance(error, UnicodeDecodeError) else str(error))
         shown = core.SECRET.sub("[redacted]", " ".join(argv))
         if said.startswith(shown):  # CommandError names its argv: the command may hold a credential
             said = "the live check" + said[len(shown):]
@@ -1522,6 +1543,8 @@ def check(repo, rec):
             failed(repo, rec, f"the live check did not pass within {DEPLOY_WAIT // 60} minutes" if late and not d["run"]
                    else "the live check failed after the deploy passed", None)
         return
+    d["check_facts"] = {"check": "live check", "at": time.time(), "received_at": None,
+                        "exit_code": result.get("returncode"), "run_id": None, "link": None}
     settle(repo, rec, "live")
 
 
@@ -1752,7 +1775,8 @@ def investigate(repo, rec):
                       + quoted_failure(log, d["output"]))
             try:
                 run = adhoc.launch_run(config.repos()[repo][0], branch, f"Not live: {repo} {sha[:7]}", None, bug=report,
-                                       deploy=aimed(repo, rec))
+                                       deploy={**aimed(repo, rec), **({"check_facts": dict(d["check_facts"])}
+                                               if d.get("check_facts") is not None else {})})
             except runs.ERRORS as error:
                 d["request"] = ask_failed(repo, rec, adhoc.said(error), log)["id"]
             else:
@@ -1778,7 +1802,7 @@ def ask_failed(repo, rec, why, log, looked=False):
          else "Nothing more is done. The roll back that started goes on."}]
     entries = named(rec, [{"sha": c, "title": c[:7]} for c in d["commits"]])
     return question(repo, rec, newest, "not-live", entries, text, options, [[BACK, LEAVE] if back else [LEAVE]],
-                    header=NOT_LIVE, branch=deployed_to(rec), sha=d["sha"])
+                    header=NOT_LIVE, branch=deployed_to(rec), sha=d["sha"], check_facts=d.get("check_facts"))
 
 
 def failed_deploy(deploy):

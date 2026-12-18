@@ -5,6 +5,7 @@ its git commands on a role worktree name the git directory recorded at launch (g
 reads only the clone's own config. Every step reads state first, so a replayed finish repeats nothing.
 """
 
+import datetime
 import json
 import os
 import re
@@ -408,6 +409,59 @@ def issue_comment(run, url, text, marker):
     if not any(c["body"].rstrip().endswith(line) for c in seen["comments"]):
         core.run(["gh", "issue", "comment", url, "-R", run["repo"], "--body", f"{text}\n\n{line}"], env=bot_env())
 
+
+
+def check_link(repo, url, issue_only=False):
+    if not isinstance(repo, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+        return None
+    if not isinstance(url, str):
+        return None
+    kinds = r"issues" if issue_only else r"(?:issues|pull|actions/runs)"
+    match = re.fullmatch(r"https://github\.com/" + re.escape(repo) + r"/(" + kinds + r")/([1-9][0-9]*)", url,
+                         re.IGNORECASE)
+    return f"https://github.com/{repo}/{match[1].lower()}/{match[2]}" if match else None
+
+
+def check_facts(repo, facts):
+    facts = facts if isinstance(facts, dict) else {}
+    check = facts.get("check") if facts.get("check") in ("live check", "deploy workflow") else "not observed"
+    def stamp(value):
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            try:
+                return datetime.datetime.fromtimestamp(value, datetime.timezone.utc).isoformat()
+            except (ValueError, OverflowError, OSError):
+                pass
+        return "not observed"
+    code = facts.get("exit_code")
+    code = str(code) if type(code) is int else "not captured"
+    run_id = facts.get("run_id")
+    run_id = str(run_id) if type(run_id) is int and run_id > 0 else "not observed"
+    link = check_link(repo, facts.get("link")) or "not observed"
+    body = (f"Check: {check}\nObserved: {stamp(facts.get('at'))}\n"
+            f"Debugger receipt: {stamp(facts.get('received_at'))}\nExit code: {code}\n"
+            f"Workflow run ID: {run_id}\nLink: {link}")
+    return "Engine check facts", body
+
+
+def record_check(run, record):
+    title, body = check_facts(run["repo"], record.get("facts"))
+    marker = record["marker"]
+    if not isinstance(marker, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", marker):
+        raise core.LaunchError("Invalid publication marker")
+    target = record.get("issue")
+    if target is not None:
+        url = check_link(run["repo"], target, issue_only=True)
+        if not url:
+            raise core.LaunchError("Invalid issue URL")
+        issue_comment(run, url, body, marker)
+    else:
+        url, holds = open_issue(run, title, body, marker, record["since"])
+        url = check_link(run["repo"], url, issue_only=True)
+        if not url:
+            raise core.LaunchError("Invalid issue URL")
+        if not holds:
+            issue_comment(run, url, body, marker)
+    return url
 
 def ready(run):
     url, now = view(run, "body,isDraft")

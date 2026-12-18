@@ -115,7 +115,7 @@ class FakeGh:
             shutil.rmtree(command[-1])
         return ""
 
-    def __call__(self, argv, env=None, **_):
+    def __call__(self, argv, env=None, **kwargs):
         self.calls.append((argv, env))
         if argv[0] == "git":
             return self.git(argv)
@@ -136,6 +136,8 @@ class FakeGh:
         if argv[:2] == ["/bin/sh", "-c"]:
             if isinstance(self.check, Exception):
                 raise self.check
+            if kwargs.get("result") is not None:
+                kwargs["result"]["returncode"] = self.check
             if self.check:
                 raise core.CommandError("sh -c: exit 1\nhealth: 503")
             return ""
@@ -4084,3 +4086,67 @@ def test_full_access_without_a_saved_pr_keeps_its_carrier_lock(shipped, monkeypa
     full_access(shipped, "t_held", 8, state="ready", launch={})
     (runs.run_dir("t_held") / "pr.json").unlink()
     assert "t_held" in release.carrier_cards("o/r", release.load("o/r"), "c7", ())
+
+
+def test_failed_workflow_records_engine_facts(deploying, released):
+    released(live_check=[f"o/r={CHECK}"])
+    deploying.runs["c7"] = [deploy_run(conclusion="failure", n=2)]
+    release.deploys()
+    facts = deploy()["check_facts"]
+    assert facts["check"] == "deploy workflow"
+    assert facts["run_id"] == 2 and facts["exit_code"] is None
+    assert facts["at"] == T0
+
+
+def test_live_check_records_its_own_result(deploying, released):
+    released(live_check=[f"o/r={CHECK}"])
+    deploying.check, deploying.runs["c7"] = 1, [deploy_run()]
+    release.deploys()
+    release.deploys()
+    facts = deploy()["check_facts"]
+    assert facts["check"] == "live check" and facts["exit_code"] == 1
+    assert facts["run_id"] is None
+
+
+def test_failed_observation_is_copied_to_debugger(deploying, not_live):
+    not_live()
+    rec = release.load("o/r")
+    rec["deploy"]["check_facts"] = {"check": "live check", "exit_code": 9}
+    release.save(rec)
+    release.rollbacks()
+    assert deploying.launches[0]["deploy"]["check_facts"] == {"check": "live check", "exit_code": 9}
+
+
+def test_failed_launch_does_not_reuse_older_observation(deploying, released, monkeypatch):
+    monkeypatch.setattr(release.decisions, "human_gh_env", lambda: {})
+    released(live_check=[f"o/r={CHECK}"])
+    deploying.runs["c7"] = [deploy_run()]
+    release.deploys()
+    rec = release.load("o/r")
+    rec["deploy"]["check_facts"] = {"check": "live check", "exit_code": 5}
+    release.save(rec)
+    deploying.check = OSError("launch failed")
+    release.check("o/r", release.load("o/r"))
+    assert deploy()["check_facts"]["exit_code"] is None
+
+
+def test_passing_workflow_records_observation(deploying, released):
+    released()
+    deploying.runs["c7"] = [deploy_run()]
+    release.deploys()
+    facts = deploy()["check_facts"]
+    assert facts["check"] == "deploy workflow" and facts["exit_code"] is None
+    assert facts["run_id"] == 1
+
+
+def test_workflow_rejects_foreign_observation_link():
+    facts = release.workflow_facts("o/r", {"databaseId": 7, "url": "https://evil.test/secret"})
+    assert facts["run_id"] == 7 and facts["link"] is None
+
+
+def test_fallback_saves_observation_snapshot(deploying, not_live):
+    rec = not_live()
+    rec["deploy"]["check_facts"] = {"check": "live check", "exit_code": 5}
+    req = release.ask_failed("o/r", rec, "no debugger", "")
+    rec["deploy"]["check_facts"]["exit_code"] = 8
+    assert decisions.load(req["id"])["check_facts"]["exit_code"] == 5

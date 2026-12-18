@@ -829,3 +829,17 @@ def test_a_start_failed_record_goes_when_its_issue_leaves_the_list_or_gets_a_new
     out = capsys.readouterr().out
     assert f"{REPO}#900: start-failed record closed, the issue left the list" in out
     assert f"{REPO}#397: start-failed record t_old closed, replaced by t_abc123" in out
+
+
+def test_run_captures_actual_returncode_before_decoding():
+    result = {}
+    with pytest.raises(UnicodeDecodeError):
+        core.run(["sh", "-c", r"printf '\377' >&2; exit 7"], result=result)
+    assert result == {"returncode": 7}
+    result = {}
+    assert core.run(["sh", "-c", "exit 0"], result=result) == ""
+    assert result == {"returncode": 0}
+    result = {"returncode": 7}
+    with pytest.raises(core.CommandError):
+        core.run(["sh", "-c", "sleep 2"], timeout=0.01, result=result)
+    assert result == {}
