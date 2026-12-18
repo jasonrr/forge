@@ -72,6 +72,23 @@ def test_a_missing_file_a_folder_and_a_symlink(tmp_path):
     assert refused([link]) == f"no such picture file: {link}"
 
 
+def test_a_named_pipe_is_refused_at_once(tmp_path):
+    fifo = str(tmp_path / "pipe.png")
+    os.mkfifo(fifo)
+    assert refused([fifo]) == f"no such picture file: {fifo}"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+def test_a_file_that_cannot_be_opened(tmp_path):
+    path = make(tmp_path)
+    os.chmod(path, 0)
+    assert refused([path]) == f"cannot read the picture: {path}"
+
+
+def test_a_path_the_file_system_cannot_encode():
+    assert refused(["/tmp/a" + chr(0xD800)]) == "a picture path must have no white space or control character"
+
+
 def test_too_large(tmp_path, monkeypatch):
     path = make(tmp_path, PNG + b"x" * 20)
     monkeypatch.setattr(pictures, "MAX_BYTES", 10)

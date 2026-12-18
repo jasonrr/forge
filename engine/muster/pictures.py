@@ -1,5 +1,6 @@
 """The one check of a picture file, shared by `muster reply --image` and a chat's send: both refuse the same files
 with the same words."""
+import errno
 import os
 import stat
 
@@ -27,9 +28,13 @@ def read(path, whole=False):
     """(mime, data) of a picture file, opened once: its size, type and bytes all come from that descriptor, so a file
     swapped after the check cannot pass. data is the first 16 bytes, or the whole file with whole=True."""
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-    except OSError:  # a missing file, or a symlink (O_NOFOLLOW)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)  # NONBLOCK: a named pipe must not hang the open
+    except (FileNotFoundError, NotADirectoryError):
         raise Refused(f"no such picture file: {path}") from None
+    except OSError as error:
+        if error.errno == errno.ELOOP:  # a symlink (O_NOFOLLOW)
+            raise Refused(f"no such picture file: {path}") from None
+        raise Refused(f"cannot read the picture: {path}") from None
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
@@ -61,7 +66,7 @@ def checked(paths):
         if not os.path.isabs(path):
             raise Refused(f"a picture path must be absolute: {path}")
         # an ESC ends a bracketed paste early and Ctrl-C stops the agent: neither may be typed into a terminal
-        if any(ch.isspace() or ch < " " or "\x7f" <= ch <= "\x9f" for ch in path):
+        if any(ch.isspace() or ch < " " or "\x7f" <= ch <= "\x9f" or 0xD800 <= ord(ch) <= 0xDFFF for ch in path):
             raise Refused("a picture path must have no white space or control character")
     return [(path, read(path)[0]) for path in paths]
 
