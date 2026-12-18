@@ -3,13 +3,13 @@ import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
 import { routeOf, hrefOf, homeKey, busy, afterPost, matches, leftPlace, startLabel, dropped, unanswered, UNREACHED } from "./logic.js";
 import { Home, Toasts, Confirm, Backlog, Start } from "./views.js";
 
-const root = document.getElementById("app"), base = location.pathname.startsWith("/app") ? "/app" : "";
+const root = document.getElementById("app");
 const CUR = "forge.cur", TOASTS = "forge.toasts"; // TOASTS is home.js's store too: a sticky toast goes along to a Track page and back until it is closed
 const JSON_HEAD = { accept: "application/json" };
 const read = (key) => { try { return sessionStorage.getItem(key); } catch { return null; } };
 const store = (key, value) => { try { sessionStorage.setItem(key, value); } catch { /* storage refused: it lasts until the next load */ } };
 const storedToasts = () => { try { return JSON.parse(read(TOASTS)).filter((t) => typeof t?.title === "string"); } catch { return []; } };
-const here = () => routeOf(location.pathname + location.search, base);
+const here = () => routeOf(location.pathname + location.search);
 
 // Which Start form an address is: the same one keeps every field (a search changes only its issue list), another one is drawn new.
 const formOf = ({ params: { repo, draft, issue } }) => JSON.stringify([repo, draft, issue]);
@@ -69,7 +69,7 @@ const load = async (auto = false) => {
   update(held ? { pending: home, home: { ...state.home, codeChanged: home.codeChanged } } : { home, pending: null });
   if (gone && !auto && state.route.params.gone) { // its toast shows once
     const { gone: _, ...params } = state.route.params, route = { ...state.route, params };
-    history.replaceState(null, "", hrefOf(route, base));
+    history.replaceState(null, "", hrefOf(route));
     update({ route });
   }
 };
@@ -80,7 +80,7 @@ let askedD = 0;
 const notThere = (status, data) => {
   say({ tone: "stop", title: data.error ?? "That failed." });
   const { repo } = state.route.params, to = { page: "home", params: status === 410 && repo !== undefined ? { repo } : {} };
-  history.replaceState(null, "", hrefOf(to, base));
+  history.replaceState(null, "", hrefOf(to));
   show(to);
 };
 const loadBacklog = async () => {
@@ -151,7 +151,7 @@ const closeDialog = () => {
   if (state.confirm) return closeConfirm();
   if (state.route.page === "home" || (starting && starting === startForm())) return;
   const { repo } = state.route.params, to = { page: "home", params: repo === undefined ? {} : { repo } };
-  history.pushState(null, "", hrefOf(to, base));
+  history.pushState(null, "", hrefOf(to));
   show(to);
 };
 const show = (route) => {
@@ -169,8 +169,8 @@ const show = (route) => {
 };
 const loadDialog = () => ({ backlog: loadBacklog, start: () => loadStart() })[state.route.page]?.();
 const go = (route) => {
-  const href = hrefOf(route, base);
-  if (href !== hrefOf(state.route, base)) history.pushState(null, "", href);
+  const href = hrefOf(route);
+  if (href !== hrefOf(state.route)) history.pushState(null, "", href);
   show(route);
 };
 
@@ -190,7 +190,7 @@ const onSubmit = async (e) => {
   if (e.target.id === "sf") { // Start's search: the same form, so the address changes in place and Back does not walk through searches
     e.preventDefault();
     const { q: _, ...params } = state.route.params, q = new FormData(e.target).get("q"), route = { page: "start", params: q ? { ...params, q } : params };
-    history.replaceState(null, "", hrefOf(route, base));
+    history.replaceState(null, "", hrefOf(route));
     return show(route);
   }
   const form = e.target, start = form === startForm(), focused = document.activeElement, by = e.submitter, body = new URLSearchParams(new FormData(form)), action = form.getAttribute("action"); // getAttribute: a field named "action" would hide form.action
@@ -245,7 +245,7 @@ const onClick = (e) => {
   if (!a || a.target || a.origin !== location.origin) return;
   if (a.matches(".toast .x")) { e.preventDefault(); return closeToast(state.toasts.find((t) => t.key === a.closest(".toast").dataset.key)); }
   if (a.hasAttribute("data-close")) { e.preventDefault(); return closeDialog(); }
-  const route = routeOf(a.pathname + a.search, base) ?? routeOf(a.pathname + a.search); // a link that comes as data (a row's Start) carries no base
+  const route = routeOf(a.pathname + a.search);
   if (!route) return;
   e.preventDefault();
   const menu = a.closest("details.menu");
@@ -316,9 +316,9 @@ function App() {
     else if (dialog && !root.querySelector(".dlg").contains(document.activeElement)) root.querySelector(".dlg [data-close]").focus();
   }, [confirm, dialog, route.page, filled, dlgFailed]); // a link that was tapped in a dialog can go with its part
   // #home stays the same element when Home's first data replaces Loading: else Preact moves the dialog after it, and a field that is moved loses the focus.
-  return html`<div id="home">${home ? html`<${Home} home=${home} base=${base} />` : html`<header class="bar"><h1>Forge</h1></header><main data-home><p class="note">Loading…</p></main>`}</div>
+  return html`<div id="home">${home ? html`<${Home} home=${home} />` : html`<header class="bar"><h1>Forge</h1></header><main data-home><p class="note">Loading…</p></main>`}</div>
     <${Toasts} list=${toasts} />${pending && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ home: state.pending, pending: null })}>New data</button>` : null}
-    ${route.page === "backlog" ? html`<${Backlog} data=${backlog} failed=${dlgFailed} retry=${hrefOf(route, base)} base=${base} />` : null}${route.page === "start" ? html`<${Start} data=${start} failed=${dlgFailed} retry=${hrefOf(route, base)} said=${said} form=${formOf(route)} base=${base} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route, base)} />` : null}`;
+    ${route.page === "backlog" ? html`<${Backlog} data=${backlog} failed=${dlgFailed} retry=${hrefOf(route)} />` : null}${route.page === "start" ? html`<${Start} data=${start} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${formOf(route)} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}`;
 }
 
 if (state.route) { update({}); render(html`<${App} />`, root); } // update: the title

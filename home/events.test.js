@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createApp } from "./server.js";
 import { GH_TTL } from "./load.js";
 import { fakeCore, seed } from "./fake.js";
+import { CODE_CHANGED } from "./app/logic.js";
 
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -164,11 +165,22 @@ test("code changes reach open Home and Track streams and render restart guidance
   changed = true;
   await s.timers[0].fn();
   assert.equal(changes(h), beforeH + 1); assert.equal(changes(t), beforeT + 1);
-  for (const req of [rq(), rq({ path: "/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x") })]) {
-    const body = (await s.app(req)).body;
+  assert.equal(JSON.parse((await s.app(rq({ path: "/api/home", query: new URLSearchParams("repo=/r/forge") }))).body).codeChanged, true);
+  for (const body of [CODE_CHANGED, (await s.app(rq({ path: "/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x") }))).body]) {
     assert.match(body, /launchctl kickstart -k gui\/\$\(id -u\)\/com.forge.home/);
     assert.match(body, /forge restart home/);
     assert.match(body, /stop and rerun its original command/);
   }
   h.close(); t.close();
+});
+
+test("Home's digest does not move with the clock, and drawing for the stream starts no gh command", async () => {
+  const s = setup(), c = await open(s.app, HOME());
+  await s.follows[0].onChange();
+  const before = changes(c), real = Date.now;
+  Date.now = () => real() + 1000;
+  try { await s.follows[0].onChange(); await s.timers[0].fn(); } finally { Date.now = real; }
+  assert.equal(changes(c), before);
+  assert.equal(s.f.calls.filter((x) => x.cmd === "gh").length, 0);
+  c.close();
 });

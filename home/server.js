@@ -9,7 +9,7 @@ import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces, queueToken, CHAT_CSS } from "./chat-page.js";
-import { CSS, esc, link, layout, post, pickMenu, pickRows, homePage, homeTitle, countKnown, withEmpty, laneSays, cardOf, httpsOnly, repoLabel, URL_LABEL, ROW_ICON, confirmPage, releasePage, askUnder, askFor, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
+import { CSS, esc, link, layout, post, pickMenu, pickRows, homePage, startPage, homeTitle, countKnown, withEmpty, laneSays, cardOf, httpsOnly, repoLabel, URL_LABEL, ROW_ICON, confirmPage, releasePage, askUnder, askFor, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
 import { toastOf, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, WHERE, MODE_Q, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
@@ -110,6 +110,7 @@ const CHAT = {
 };
 
 // The app's own files (GET /app/<name>.js): a name outside this list is 404, and a request path is never joined into a file path.
+const SHELL = { "/": "Home", "/backlog": "Backlog", "/start": "Start work" }; // the app's shell: one page for each address, with its title
 const APP_FILES = ["icons.js", "logic.js", "views.js", "main.js"];
 export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
@@ -210,7 +211,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     await Promise.race([pending, new Promise((r) => setTimeout(r, 8000))]);
     return hereOf(query);
   };
-  // What Home shows, from a place that has opened already: it never calls open, so it starts no gh command. homeView draws it, homeData gives it as data.
+  // What Home shows, from a place that has opened already: it never calls open, so it starts no gh command. homeData gives it as data.
   const homeNow = async (here, query, { quiet, issues = true }) => { // issues: false for a stream's draw, which must start no gh command
     const texts = await loopTexts(here);
     // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
@@ -220,9 +221,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (!quiet) said = null;
     return { view, texts };
   };
-  const homeView = async (here, query, { framed, releaseBase = "", ...how }) => {
+  const homeView = async (here, query, { releaseBase = "", ...how }) => {
     const { view, texts } = await homeNow(here, query, how);
-    return { status: 200, body: homePage({ ...view, actions: actions(here, {}, texts), under: (lane, row) => askUnder(lane, row, here?.root ?? "", releaseBase), framed }) };
+    return homePage({ ...view, actions: actions(here, {}, texts), under: (lane, row) => askUnder(lane, row, here?.root ?? "", releaseBase), framed: false });
   };
   // Home as data (GET /api/home): what homePage draws, every text, link, button and field, in the same order. Only a question's html holds markup.
   const homeData = async (here, query, { releaseBase = "", ...how }) => {
@@ -243,7 +244,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const tabOf = (query) => (TABS.includes(query.get("tab")) ? query.get("tab") : "design");
   const draw = async (s) => {
     const here = hereOf(s.query);
-    if (s.at === "home") return (await homeView(here, s.query, { quiet: true, framed: false, issues: false })).body;
+    if (s.at === "home") return JSON.stringify(await homeData(here, s.query, { quiet: true, issues: false }));
     const found = trackOf(here, s.query.get("path"));
     return found ? (await trackView(here, found, tabOf(s.query), { quiet: true, framed: false })).body : "gone";
   };
@@ -378,7 +379,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (own) said = null;
     return json(r.status === 303 ? { ok, toast, location: r.headers.location } : { ok: false, toast: toast ?? { tone: "stop", title: "Nothing ran.", text: "", sticky: false } });
   };
-  return async (req) => { const was = said; return asJson(req, await route(req), was); };
+  const handle = async (req) => { const was = said; return asJson(req, await route(req), was); };
+  // ponytail: only app.test.js reads this, to hold the app's views equal to the pages that homePage and startPage still draw; Task 7 deletes the pages, this and that test together.
+  handle.pages = { home: async (query, other = "") => homeView(hereOf(query), query, { quiet: true, releaseBase: other }), start: async (query) => startPage({ ...(await startOf(query)), said: null }) };
+  return handle;
   async function route(req) {
     const { method, path, query, form } = req, release = req.release === true, other = req.other ?? "";
     if (release) return releaseApp(req);
@@ -419,12 +423,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (!v.repo && (query.get("repo") || !core.loaded)) return missing("No such repository.");
       return { status: 200, headers: JSON_HEAD, body: JSON.stringify(startData(v)) };
     }
-    if (method === "GET" && path === "/") {
-      const here = await open(query);
-      // Home behind a window (page.js dialog), or a page that loaded itself again (its refresh tag): maybe nobody reads it, so it must not use up the one-time line.
-      const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
-      return homeView(here, query, { quiet, framed, releaseBase: other });
-    }
+    if (method === "GET" && SHELL[path]) return { status: 200, body: layout(SHELL[path], '<div id="app"></div>', '<script type="module" src="/app/main.js"></script>', true) }; // the app's shell: main.js draws the rest from GET /api/home, /api/backlog and /api/start
     if (method === "GET" && path === "/events") {
       const text = (status, body) => ({ status, headers: { "content-type": "text/plain; charset=utf-8" }, body });
       const site = req.headers["sec-fetch-site"];
@@ -459,7 +458,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     }
     if (method === "GET" && path === "/track") {
       const here = await open(query), found = trackOf(here, query.get("path"));
-      if (!found) return go("/", { repo: query.get("repo"), auto: query.get("auto"), frame: query.get("frame"), gone: "1" }); // auto, frame: maybe nobody reads Home either
+      if (!found) return go("/", { repo: query.get("repo"), auto: query.get("auto"), gone: "1" }); // auto: maybe nobody reads Home either
       const tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design", framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
       return trackView(here, found, tab, { quiet, framed, releaseBase: other, edit: query.get("edit") === "1" && (tab === "design" || tab === "plan") });
     }
@@ -467,7 +466,6 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "GET" && path === "/vendor/htm-preact.mjs") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./vendor/htm-preact.mjs", import.meta.url), "utf8") };
     const appFile = method === "GET" ? /^\/app\/([a-z]+\.js)$/.exec(path)?.[1] : undefined;
     if (appFile && APP_FILES.includes(appFile)) return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./app/" + appFile, import.meta.url), "utf8") };
-    if (method === "GET" && ["/app", "/app/backlog", "/app/start"].includes(path)) return { status: 200, body: layout("Home", '<div id="app"></div>', '<script type="module" src="/app/main.js"></script>', true) }; // the app's shell: main.js draws the rest from GET /api/home
     if (method === "GET" && path === "/live.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./live.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/chat.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./chat.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/home.css") return { status: 200, headers: { "content-type": "text/css; charset=utf-8" }, body: CSS };
@@ -706,19 +704,6 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       await fresh(here); // it says its own failure (refresh catches it): nothing to catch here
       return home;
     }, gone);
-    if (method === "GET" && path === "/backlog") {
-      await A.look();
-      const b = await backlogOf(query);
-      if (!b) return go("/");
-      return { status: 200, body: backlogPage({ ...b, up: A.up(), now: Date.now(), repos: core.repos }) };
-    }
-    if (method === "GET" && path === "/start") {
-      const v = await startOf(query); // a start that failed comes back here with what the person typed and picked (POST /start's back)
-      if (v.gone) return gone("That draft is gone.");
-      const body = startPage({ ...v, said });
-      said = null;
-      return { status: 200, body };
-    }
     // Back to the form with every value the person sent. Node refuses an address near 16 KB (431), so a long brief is answered with the form itself, not a redirect.
     const back = (text) => {
       said = { text, bad: true };

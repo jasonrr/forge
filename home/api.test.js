@@ -422,3 +422,30 @@ test("POST /start as JSON: every refusal is its reason alone, and nothing starts
     assert.equal(f.opened.length, 0, why);
   }
 });
+
+test("GET /, /backlog and /start answer the app's shell with the page's title; /app is gone", async () => {
+  const { app } = setup();
+  const get = (path, q = "repo=/r/forge") => app(rq({ path, query: new URLSearchParams(q) }));
+  const shells = [];
+  for (const [path, title] of [["/", "Home"], ["/backlog", "Backlog"], ["/start", "Start work"]]) {
+    const r = await get(path);
+    assert.equal(r.status, 200, path);
+    assert.ok(r.body.includes(`<title>${title}</title>`), path);
+    assert.ok(r.body.includes('<div id="app"></div>') && r.body.includes('<script type="module" src="/app/main.js"></script>'), path);
+    assert.ok(!r.body.includes("/home.js") && !r.body.includes("<iframe"), path);
+    shells.push(r.body.replace(/<title>.*<\/title>/, ""));
+  }
+  assert.equal(new Set(shells).size, 1);
+  assert.equal((await get("/", "repo=/r/forge&frame=1")).body, (await get("/")).body);
+  for (const p of ["/app", "/app/backlog", "/app/start"]) assert.equal((await get(p)).status, 404, p);
+});
+
+test("a message that waits for Home (a track that is gone) shows as a toast in the first GET /api/home, once", async () => {
+  const { app } = setup();
+  const lost = await app(rq({ path: "/track", query: new URLSearchParams("repo=/r/forge&path=/w/nope") }));
+  assert.equal(lost.status, 303);
+  const to = new URL(lost.headers.location, "http://x");
+  const first = await home(app, to.searchParams.toString());
+  assert.equal(first.toasts.length, 1);
+  assert.match(first.toasts[0].title, /gone/);
+});

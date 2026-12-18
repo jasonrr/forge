@@ -6,23 +6,22 @@ export const NO_MULTIPLEXER = "No multiplexer answers on this machine. Buttons t
 
 const PAGES = { "/": "home", "/backlog": "backlog", "/start": "start" }, SELF = "http://home.invalid";
 
-// An address of this server (a path and query) as the app's route, or null: the browser loads it. base: where the app lives. params: name -> value; label is a list.
-export function routeOf(url, base = "") {
+// An address of this server (a path and query) as the app's route, or null: the browser loads it. params: name -> value; label is a list.
+export function routeOf(url) {
   let u;
   try { u = new URL(url, SELF); } catch { return null; }
   if (u.origin !== SELF) return null;
-  const path = !base ? u.pathname : u.pathname === base ? "/" : u.pathname.startsWith(base + "/") ? u.pathname.slice(base.length) : null;
-  if (path === null || !Object.hasOwn(PAGES, path)) return null;
+  if (!Object.hasOwn(PAGES, u.pathname)) return null;
   const params = {};
   for (const [k, v] of u.searchParams) { if (k === "label") (params.label ??= []).push(v); else params[k] = v; }
-  return { page: PAGES[path], params };
+  return { page: PAGES[u.pathname], params };
 }
 
 // A param with no value (null, undefined) is left out.
-export function hrefOf({ page, params = {} }, base = "") {
+export function hrefOf({ page, params = {} }) {
   const path = page === "home" ? "" : "/" + page;
   const q = Object.entries(params).flatMap(([k, v]) => [v].flat().filter((x) => x != null).map((x) => `${k}=${encodeURIComponent(x)}`)).join("&");
-  return (base + path || "/") + (q ? "?" + q : "");
+  return (path || "/") + (q ? "?" + q : "");
 }
 
 // True when every word of q (lower case, split on spaces) is in text; an empty q matches all. A leading # on a word is dropped: a row's data-text holds the bare number.

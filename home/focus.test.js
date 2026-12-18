@@ -13,7 +13,8 @@ const setup = ({ agents = [{ address: "t3", status: "working", key: "claude", cw
   return { focused, app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" }), f };
 };
 const KEY = "t::/w/feat-x";
-const said = async (app) => (await app(rq())).body;
+const home = async (app) => JSON.parse((await app(rq({ path: "/api/home", query: new URLSearchParams("repo=/r/forge") }))).body);
+const said = async (app) => (await home(app)).toasts.map((t) => `${t.title} ${t.text}`).join("\n"); // each message is given once
 
 test("POST /focus opens the tab of the row's agent and says nothing", async () => {
   const { app, focused } = setup();
@@ -25,8 +26,8 @@ test("POST /focus opens the tab of the row's agent and says nothing", async () =
 
 test("the row of a track with an agent has the Open agent button", async () => {
   const { app } = setup();
-  assert.ok((await said(app)).includes('action="/focus"'));
-  assert.ok((await said(app)).includes("<button>Open agent</button>"));
+  const row = (await home(app)).lanes.flatMap((l) => l.rows).find((r) => r.key === KEY);
+  assert.deepEqual(row.acts.filter((a) => a.focus), [{ label: "Open agent", focus: { key: KEY, repo: "/r/forge" } }]);
 });
 
 test("POST /focus of a row with no agent runs nothing and says so", async () => {

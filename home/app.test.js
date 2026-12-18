@@ -46,7 +46,7 @@ test("every icon page.js uses is in ICONS", () => {
 });
 
 test("the shell: the page's head without home.js, and an empty app", async () => {
-  for (const p of ["/app", "/app/backlog", "/app/start"]) {
+  for (const p of ["/", "/backlog", "/start"]) {
     const r = await app()(rq(p));
     assert.equal(r.status, 200, p);
     assert.match(r.body, /^<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">/);
@@ -61,20 +61,16 @@ test("routeOf and hrefOf: the app's addresses, there and back", () => {
   const repo = "/r/forge";
   for (const [url, page, params] of [["/", "home", {}], ["/?repo=/r/forge", "home", { repo }], ["/?repo=/r/forge&gone=1", "home", { repo, gone: "1" }],
     ["/backlog?repo=/r/forge&by=agent&label=bug&label=ui&q=x", "backlog", { repo, by: "agent", label: ["bug", "ui"], q: "x" }], ["/backlog?label=a%20%26%20b", "backlog", { label: ["a & b"] }], ["/start?repo=/r/forge&issue=7", "start", { repo, issue: "7" }]]) {
-    const at = url.replace(/^\/(?=\?|$)/, "/app").replace(/^\/(?=backlog|start)/, "/app/");
-    for (const [u, base] of [[url, ""], [at, "/app"]]) {
-      const route = routeOf(u, base);
-      assert.deepEqual(route, { page, params }, u);
-      assert.equal(decodeURIComponent(hrefOf(route, base)), decodeURIComponent(u));
-      assert.deepEqual(routeOf(hrefOf(route, base), base), route);
-    }
+    const route = routeOf(url);
+    assert.deepEqual(route, { page, params }, url);
+    assert.equal(decodeURIComponent(hrefOf(route)), decodeURIComponent(url));
+    assert.deepEqual(routeOf(hrefOf(route)), route);
   }
   assert.equal(hrefOf({ page: "start", params: { repo: undefined } }), "/start");
 });
 
 test("routeOf leaves any other address to the browser", () => {
   for (const u of ["/track?repo=/r&path=/w", "/release", "/api/home", "/app", "/toString", "https://evil.example/", "//evil.example/", "/\\evil.example/", "http://"]) assert.equal(routeOf(u), null, u);
-  for (const u of ["/", "/backlog", "/application", "/app/main.js"]) assert.equal(routeOf(u, "/app"), null, u);
 });
 
 test("homeKey: moves, acts, and keys that are not Home's", () => {
@@ -164,8 +160,8 @@ const both = async ({ full = {}, requests = [], over = {}, change = () => {}, ch
     files.runs.push({ ...FULL, ...full }); files.requests.push(...structuredClone(requests)); change(f, files);
     return createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", links, changedCode: () => changed });
   };
-  const get = async (path) => (await make()({ ...rq(path), query: new URLSearchParams("repo=/r/forge"), other: "http://127.0.0.1:8803" })).body;
-  const page = await get("/"), home = JSON.parse(await get("/api/home"));
+  const query = new URLSearchParams("repo=/r/forge"), other = "http://127.0.0.1:8803";
+  const page = await make().pages.home(query, other), home = JSON.parse((await make()({ ...rq("/api/home"), query, other })).body);
   return { home, page: page.slice(page.indexOf("<header"), page.indexOf("</main>") + 7) };
 };
 const CASES = [...ASKS.map((full) => ({ full })), { requests: REQUESTS }, { links: [{ name: "mini", url: "https://mini.example" }], changed: true, over: { up: () => false } },
@@ -230,14 +226,14 @@ test("a Reply is keyed by the question it answers, so a picked answer never move
 });
 
 test("the repository menu, the toasts and the confirm", () => {
-  const repos = [{ root: "/r/a", label: "a" }, { root: "/r/b", label: "b" }], hrefFor = (root) => "/app?repo=" + root;
-  assert.deepEqual(all(html`<${RepoMenu} here=${{ root: "/r/b" }} repos=${repos} hrefFor=${hrefFor} />`).filter((n) => n.tag === "a").map((n) => [n.props.href, n.props.class]), [["/app?repo=/r/a", "opt"], ["/app?repo=/r/b", "opt on"]]);
+  const repos = [{ root: "/r/a", label: "a" }, { root: "/r/b", label: "b" }], hrefFor = (root) => "/?repo=" + root;
+  assert.deepEqual(all(html`<${RepoMenu} here=${{ root: "/r/b" }} repos=${repos} hrefFor=${hrefFor} />`).filter((n) => n.tag === "a").map((n) => [n.props.href, n.props.class]), [["/?repo=/r/a", "opt"], ["/?repo=/r/b", "opt on"]]);
   assert.deepEqual(all(html`<${RepoMenu} here=${repos[0]} repos=${repos.slice(0, 1)} hrefFor=${hrefFor} />`), []);
   const toast = all(html`<${Toasts} list=${[{ tone: "stop", title: "No", text: "why", sticky: true, key: "Nowhy" }]} />`).find((n) => n.tag === "output");
   assert.deepEqual([toast.key, toast.props.class, toast.props["data-sticky"], toast.props["data-key"]], ["Nowhy", "toast t-stop", 1, "Nowhy"]);
-  const list = all(html`<${Confirm} confirm=${{ text: "Merge now?", action: "/answer", fields: { id: "r1", q0: ["A", "B"], confirmed: "t" }, label: "Merge" }} back="/app?repo=%2Fr" />`);
+  const list = all(html`<${Confirm} confirm=${{ text: "Merge now?", action: "/answer", fields: { id: "r1", q0: ["A", "B"], confirmed: "t" }, label: "Merge" }} back="/?repo=%2Fr" />`);
   assert.deepEqual(list.filter((n) => n.tag === "input").map((n) => [n.props.type, n.props.name, n.props.value]), [["hidden", "id", "r1"], ["hidden", "q0", "A"], ["hidden", "q0", "B"], ["hidden", "confirmed", "t"]]);
-  assert.deepEqual(list.filter((n) => n.tag === "a").map((n) => [n.props.href, "data-close" in n.props]), Array(3).fill(["/app?repo=%2Fr", true]));
+  assert.deepEqual(list.filter((n) => n.tag === "a").map((n) => [n.props.href, "data-close" in n.props]), Array(3).fill(["/?repo=%2Fr", true]));
   assert.equal(list.find((n) => n.tag === "button").props.class, "danger");
   assert.ok(!list.some((n) => n.tag === "iframe" || n.tag === "dialog"));
 });
@@ -255,22 +251,21 @@ const BL = {
   rows: [{ number: 1, ref: "#1", url: "https://github.com/o/forge/issues/1", title: "Alpha", sub: "first", labels: ["bug"], from: null, by: "agent", age: "3d", start: "Start", text: "1 alpha first bug" },
     { number: 3, ref: "#3", url: null, title: "Gamma", sub: "", labels: [], from: "From PR #9", by: "", age: "1h", start: "Resume", text: "3 gamma" }],
 };
-const bl = (over = {}, props = {}) => all(html`<${Backlog} data=${{ ...BL, ...over }} retry="/app/backlog" base="/app" ...${props} />`);
+const bl = (over = {}, props = {}) => all(html`<${Backlog} data=${{ ...BL, ...over }} retry="/backlog" ...${props} />`);
 
 test("Backlog: a row, its Start link, the chips and the repository menu are links of the app", () => {
   const list = bl(), rows = list.filter((n) => n.props.class === "row");
   assert.deepEqual(rows.map((n) => [n.key, n.props["data-text"]]), [[1, "1 alpha first bug"], [3, "3 gamma"]]);
-  assert.deepEqual(list.filter((n) => n.props.class === "btn" && n.tag === "a").map((n) => [n.props.href, walk(n.kids).length, n.kids]), [["/app/start?repo=%2Fr%2Fforge&issue=1", 0, ["Start"]], ["/app/start?repo=%2Fr%2Fforge&issue=3", 0, ["Resume"]]]);
+  assert.deepEqual(list.filter((n) => n.props.class === "btn" && n.tag === "a").map((n) => [n.props.href, walk(n.kids).length, n.kids]), [["/start?repo=%2Fr%2Fforge&issue=1", 0, ["Start"]], ["/start?repo=%2Fr%2Fforge&issue=3", 0, ["Resume"]]]);
   assert.deepEqual(list.filter((n) => /^chip\b/.test(n.props.class ?? "") && n.tag === "a").map((n) => [n.props.href, n.props.class, n.props["aria-current"]]), [
-    ["/app/backlog?repo=%2Fr%2Fforge&q=alp&label=bug", "chip", null], ["/app/backlog?repo=%2Fr%2Fforge&q=alp&by=agent&label=bug", "chip on", "true"],
-    ["/app/backlog?repo=%2Fr%2Fforge&q=alp&by=agent", "chip on", "true"], ["/app/backlog?repo=%2Fr%2Fforge&q=alp&by=agent&label=bug&label=ui", "chip", null]]);
-  assert.deepEqual(list.filter((n) => /^opt/.test(n.props.class ?? "")).map((n) => n.props.href), ["/app/backlog?repo=%2Fr%2Fforge", "/app/backlog?repo=%2Fc%2Frcai"]);
-  assert.deepEqual(bl({}, { base: "" }).filter((n) => /^opt/.test(n.props.class ?? "")).map((n) => n.props.href), ["/backlog?repo=%2Fr%2Fforge", "/backlog?repo=%2Fc%2Frcai"]);
+    ["/backlog?repo=%2Fr%2Fforge&q=alp&label=bug", "chip", null], ["/backlog?repo=%2Fr%2Fforge&q=alp&by=agent&label=bug", "chip on", "true"],
+    ["/backlog?repo=%2Fr%2Fforge&q=alp&by=agent", "chip on", "true"], ["/backlog?repo=%2Fr%2Fforge&q=alp&by=agent&label=bug&label=ui", "chip", null]]);
+  assert.deepEqual(list.filter((n) => /^opt/.test(n.props.class ?? "")).map((n) => n.props.href), ["/backlog?repo=%2Fr%2Fforge", "/backlog?repo=%2Fc%2Frcai"]);
 });
 
 test("Backlog: Home stays behind it (no frame), every way out leads to Home, and the search box is defaultValue", () => {
   const list = bl();
-  assert.deepEqual(list.filter((n) => "data-close" in n.props).map((n) => [n.tag, n.props.href]), Array(2).fill(["a", "/app?repo=%2Fr%2Fforge"]));
+  assert.deepEqual(list.filter((n) => "data-close" in n.props).map((n) => [n.tag, n.props.href]), Array(2).fill(["a", "/?repo=%2Fr%2Fforge"]));
   assert.equal(list.find((n) => n.props.class === "dlg wide").props.role, "dialog");
   assert.ok(!list.some((n) => n.tag === "iframe" || n.tag === "dialog"));
   const box = list.find((n) => n.tag === "input" && n.props.type === "search");
@@ -280,10 +275,10 @@ test("Backlog: Home stays behind it (no frame), every way out leads to Home, and
 });
 
 test("Backlog: while it loads, and when it failed, the dialog still has its way out; an empty list invites", () => {
-  const loading = all(html`<${Backlog} data=${null} retry="/app/backlog" />`);
+  const loading = all(html`<${Backlog} data=${null} retry="/backlog" />`);
   assert.ok(loading.some((n) => n.kids.includes("Loading…")) && loading.filter((n) => "data-close" in n.props).length === 2);
-  const failed = all(html`<${Backlog} data=${null} failed=${true} retry="/app/backlog?repo=x" />`);
-  assert.deepEqual(failed.filter((n) => n.tag === "a" && n.props.class === "btn").map((n) => n.props.href), ["/app/backlog?repo=x"]);
+  const failed = all(html`<${Backlog} data=${null} failed=${true} retry="/backlog?repo=x" />`);
+  assert.deepEqual(failed.filter((n) => n.tag === "a" && n.props.class === "btn").map((n) => n.props.href), ["/backlog?repo=x"]);
   assert.equal(bl({ rows: [] }).find((n) => n.props.class === "invite").props.hidden, false);
   assert.equal(bl().find((n) => n.props.class === "invite").props.hidden, true);
   assert.ok(bl({ invite: null, rows: [], total: 0 }).some((n) => n.kids.includes("No open issues.")));
@@ -297,11 +292,11 @@ test("startLabel: the Start button names the issue that is picked", () => {
 // The Start form drawn twice from one seed: the server's page, and the app's view over /api/start.
 const START_RUN = (cmd) => (cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? { code: 0, stdout: "build-model: opus\ncodex-models: haiku=gpt-6-luna opus=gpt-6.2-sol\n" } : {});
 const startBoth = async (q, change = () => {}, run = START_RUN) => {
-  const get = async (path) => { const f = fakeCore({}, run); seed(f); change(f); return (await createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" })({ ...rq(path), query: new URLSearchParams(q) })).body; };
-  const page = await get("/start"), data = JSON.parse(await get("/api/start"));
+  const make = () => { const f = fakeCore({}, run); seed(f); change(f); return createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" }); };
+  const query = new URLSearchParams(q), page = await make().pages.start(query), data = JSON.parse((await make()({ ...rq("/api/start"), query })).body);
   return { data, page: page.slice(page.indexOf('<div class="dlg">'), page.indexOf("</body>")) };
 };
-const startTree = (data, props = {}) => all(html`<${Start} data=${data} retry="/app/start" base="/app" ...${props} />`);
+const startTree = (data, props = {}) => all(html`<${Start} data=${data} retry="/start" ...${props} />`);
 
 test("Start from /api/start is the page's own form, element for element", async () => {
   for (const [q, change, run] of [["repo=/r/forge"], ["repo=/r/forge&issue=7"], ["repo=/r/forge&q=zzz"], ["repo=/r/forge&draft=web-home"], ["repo=/r/forge", undefined, () => ({})],
@@ -323,19 +318,19 @@ test("Start: one model block for each agent kind in order, defaults by defaultCh
   assert.ok(list.some((n) => n.props.class === "seg agents"));
   const mcol = list.find((n) => n.props.class === "mcol");
   assert.deepEqual(walk(mcol.kids).filter((n) => ["mk", "mnone"].includes(n.props.class)).map((n) => [n.props.class, n.props["data-k"]]), [["mk", "claude"], ["mnone", "codex"]]);
-  assert.equal(list.find((n) => n.props.id === "sf").props.action, "/app/start");
+  assert.equal(list.find((n) => n.props.id === "sf").props.action, "/start");
   assert.ok(!list.some((n) => n.tag === "iframe" || n.tag === "dialog"));
 });
 
 test("Start: the repositories to pick from, loading, a failed load, a failed search over the form, and what the server said", async () => {
   const pick = startTree({ repo: null, repos: [{ root: "/r/a", label: "a" }, { root: "/r/b", label: "b" }] });
-  assert.deepEqual(pick.filter((n) => n.props.class === "opt").map((n) => n.props.href), ["/app/start?repo=%2Fr%2Fa", "/app/start?repo=%2Fr%2Fb"]);
+  assert.deepEqual(pick.filter((n) => n.props.class === "opt").map((n) => n.props.href), ["/start?repo=%2Fr%2Fa", "/start?repo=%2Fr%2Fb"]);
   assert.ok(startTree(null).some((n) => n.kids.includes("Loading…")));
-  assert.deepEqual(startTree(null, { failed: true, retry: "/app/start?repo=x" }).filter((n) => n.props.class === "btn").map((n) => n.props.href), ["/app/start?repo=x"]);
+  assert.deepEqual(startTree(null, { failed: true, retry: "/start?repo=x" }).filter((n) => n.props.class === "btn").map((n) => n.props.href), ["/start?repo=x"]);
   const { data } = await startBoth("repo=/r/forge"), list = startTree(data, { failed: true, said: { text: "No.", bad: true } });
   assert.ok(list.some((n) => n.props.name === "issue") && list.some((n) => n.kids.includes("Try again")));
   assert.deepEqual(list.filter((n) => /\bsaid\b/.test(n.props.class ?? "")).map((n) => [n.props.class, n.kids]), [["grow said nop bad", ["No."]]]);
-  assert.deepEqual([...new Set(list.filter((n) => "data-close" in n.props).map((n) => n.props.href))], ["/app?repo=%2Fr%2Fforge"]);
+  assert.deepEqual([...new Set(list.filter((n) => "data-close" in n.props).map((n) => n.props.href))], ["/?repo=%2Fr%2Fforge"]);
 });
 
 test("unanswered: a POST with no JSON answer may have run; one that was too long did not", () => {

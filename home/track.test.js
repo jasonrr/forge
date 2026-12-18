@@ -25,13 +25,15 @@ const setup = ({ run = null, request = null, agents = [], up = true, over = {}, 
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const GET = (path, q = {}) => rq({ path, query: new URLSearchParams(q) });
 const POST = (path, body) => rq({ method: "POST", path, form: new URLSearchParams(body) });
+const home = async (app, q = { repo: "/r/forge" }) => JSON.parse((await app(GET("/api/home", q))).body);
+const rowsOf = (d) => d.lanes.flatMap((l) => l.rows);
 const at = { repo: "/r/forge", path: "/w/feat-x" }, from = { repo: "/r/forge", track: "/w/feat-x", tab: "plan", branch: "feat/x" };
 const back = "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=plan";
 
 test("a track row links to its page; a draft row and a run with no worktree do not", async () => {
-  const b = (await setup().app(GET("/"))).body;
-  assert.ok(b.includes('<a href="/track?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x" class="t">Feature x</a>'));
-  assert.equal(b.split('href="/track?').length, 2);
+  const rows = rowsOf(await home(setup().app));
+  assert.equal(rows.find((r) => r.title === "Feature x").href, "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x");
+  assert.equal(rows.filter((r) => r.href).length, 1);
 });
 
 test("the page shows the design, the agents and the commits, and escapes them", async () => {
@@ -43,12 +45,12 @@ test("the page shows the design, the agents and the commits, and escapes them", 
   assert.ok(b.includes('http-equiv="refresh" content="60;url=/track?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x&amp;tab=design&amp;auto=1"'));
 });
 
-test("Home and a Track page follow the stream and have the New data pill; a framed page and a refused save do not", async () => {
+test("a Track page follows the stream and has the New data pill; a framed page and a refused save do not", async () => {
   const { app } = setup(), pill = '<button type="button" id="newdata" class="pill" hidden>New data</button>';
-  const home = (await app(GET("/", { repo: "/r/forge" }))).body, track = (await app(GET("/track", { ...at, tab: "plan" }))).body;
-  assert.ok(home.includes('<meta name="forge-events" content="/events?repo=%2Fr%2Fforge&amp;at=home"><script src="/live.js" defer></script>') && home.includes(pill));
+  const track = (await app(GET("/track", { ...at, tab: "plan" }))).body;
   assert.ok(track.includes('<meta name="forge-events" content="/events?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x&amp;tab=plan&amp;at=track">') && track.includes(pill));
-  for (const b of [(await app(GET("/", { frame: "1" }))).body, (await app(GET("/track", { ...at, frame: "1" }))).body, (await app(GET("/backlog", { repo: "/r/forge" }))).body]) assert.ok(!b.includes("forge-events") && !b.includes('id="newdata"'));
+  const framed = (await app(GET("/track", { ...at, frame: "1" }))).body;
+  assert.ok(!framed.includes("forge-events") && !framed.includes('id="newdata"'));
   const refused = (await app(POST("/doc", { ...from, text: "x", base: "stale" }))).body;
   assert.ok(!refused.includes("forge-events") && !refused.includes('id="newdata"') && refused.includes("data-keep"));
 });
@@ -68,7 +70,7 @@ test("a path that is no track of the server reads nothing and goes Home", async 
   const r = await app(GET("/track", { repo: "/r/forge", path: "/etc" }));
   assert.equal(r.status, 303); assert.equal(r.headers.location, "/?repo=%2Fr%2Fforge&gone=1");
   assert.equal(f.calls.length, 0);
-  assert.ok((await app(GET("/", { repo: "/r/forge", gone: "1" }))).body.includes("That track is gone"));
+  assert.match((await home(app, { repo: "/r/forge", gone: "1" })).toasts[0].title, /That track is gone/);
 });
 
 test("a missing file says so", async () => {
@@ -125,8 +127,8 @@ test("when a tap ends the track, Home shows what the tap did", async () => {
   await app(POST("/pause", from));
   f.core.repos[0].data.worktrees.pop();
   await app(GET("/track", at));
-  const b = (await app(GET("/", { repo: "/r/forge", gone: "1" }))).body;
-  assert.ok(b.includes("Agent started in /w/feat-x")); assert.ok(!b.includes("That track is gone"));
+  const [toast, ...more] = (await home(app, { repo: "/r/forge", gone: "1" })).toasts;
+  assert.match(toast.title, /Agent started in \/w\/feat-x/); assert.equal(more.length, 0); assert.ok(!toast.title.includes("That track is gone"));
 });
 
 test("Pause and the next step read the engine first: a run that took the worktree since is not joined by a second agent", async () => {
@@ -162,15 +164,12 @@ test("Refresh on the page reads the open tab again", async () => {
 });
 
 test("a page that loads itself does not use up the line when its track is gone", async () => {
-  for (const q of ["auto", "frame"]) {
-    const { f, app } = setup();
-    await app(POST("/pause", from));
-    f.core.repos[0].data.worktrees.pop();
-    const to = (await app(GET("/track", { ...at, [q]: "1" }))).headers.location;
-    assert.equal(to, "/?repo=%2Fr%2Fforge&" + q + "=1&gone=1");
-    await app(GET("/", { repo: "/r/forge", [q]: "1" }));
-    assert.ok((await app(GET("/"))).body.includes("Agent started in /w/feat-x"));
-  }
+  const { f, app } = setup();
+  await app(POST("/pause", from));
+  f.core.repos[0].data.worktrees.pop();
+  assert.equal((await app(GET("/track", { ...at, auto: "1" }))).headers.location, "/?repo=%2Fr%2Fforge&auto=1&gone=1");
+  await home(app, { repo: "/r/forge", auto: "1" });
+  assert.match((await home(app, { repo: "/r/forge" })).toasts[0].title, /Agent started in \/w\/feat-x/);
 });
 
 const later = (t, ms) => { const now = Date.now(); t.mock.method(Date, "now", () => now + ms); };
@@ -217,8 +216,7 @@ test("Pause and the next step are refused when the worktree left the branch the 
 test("a line that a track is gone never shows on another track (#545)", async () => {
   const { app } = setup();
   const r = await app(GET("/track", { repo: "/r/forge", path: "/w/gone", auto: "1" }));
-  const home = await app(GET("/", Object.fromEntries(new URLSearchParams(r.headers.location.slice(2)))));
-  assert.ok(home.body.includes("That track is gone"));
+  assert.match((await home(app, Object.fromEntries(new URLSearchParams(r.headers.location.slice(2))))).toasts[0].title, /That track is gone/);
   assert.ok(!(await app(GET("/track", at))).body.includes("That track is gone"));
 });
 
@@ -368,9 +366,6 @@ test("the narrow rail puts the question block under the headline, full width", (
 
 test("Home and Track display the loop phase next to activity", async () => {
   const { app } = setup({ run: { kind: "full-access", state: "working", phase: "plan" } });
-  const home = (await app(GET("/", { repo: at.repo }))).body;
-  const rail = railOf((await app(GET("/track", at))).body);
-  for (const html of [home, rail]) {
-    assert.match(html, /class="rtone[^"]*">[^<]+<\/span> <span class="meta">Planning<\/span>/);
-  }
+  assert.equal(rowsOf(await home(app)).find((r) => r.title === "Feature x").card.phase, "Planning");
+  assert.match(railOf((await app(GET("/track", at))).body), /class="rtone[^"]*">[^<]+<\/span> <span class="meta">Planning<\/span>/);
 });
