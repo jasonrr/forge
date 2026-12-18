@@ -610,3 +610,21 @@ def test_orca_reply_refusal_is_distinct_from_unknown_delivery(card, fake, monkey
     monkeypatch.setattr(fake, "prompt", refuse)
     assert send(card) == 1
     assert capsys.readouterr().out.strip() == "Not sent: cannot prove agent ownership; use the terminal"
+
+
+def test_native_move_after_reply_selection_sends_nothing(card, fake, monkeypatch):
+    owner = {"pid": 123, "started": "one"}
+    address = {"multiplexer": "orca", "pane": "term1"}
+    path = track.binding_path("orca", "term1")
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    core.save_json(path, {"owner": owner, "track": card["cwd"], "card": card["card"], "at": 1})
+    track.hooked(card, "stop", {"session_id": "s1", "agent": "codex", "native_track": True,
+                                "native_reporter": 123, "address": address})
+
+    def moved(pane):
+        core.save_json(path, {"owner": owner, "track": "/other", "card": None, "at": time.time()})
+        return {"pane": pane, "agent_status": "idle"}
+
+    monkeypatch.setattr(fake, "agent", moved)
+    assert send(card) == 1
+    assert fake.calls == []

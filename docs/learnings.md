@@ -1596,3 +1596,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: Orca CLI and runtime 1.4.312: `ORCA_LIVE=1 bash scripts/test-engine.sh tests/test_orca_live.py` recorded Codex plain and role startup, recovery, hooks and write boundaries; pi prompt delivery was not proved and the omp role probe was interrupted. #104 stays open for pi/omp delivery and the full Codex ensure path.
 - muster: Herdr 0.9.5, pi 1.10.0 and omp 19.7.1: `HERDR_LIVE=1 bash scripts/test-engine.sh tests/test_herdr_live.py` found pi under srt but could not prove ownership or recovery from native process information; omp role readiness was not detected. #105 stays open for safe wrapped role launch and recovery.
 - Reviewer startup hit Codex's changed-hook trust prompt before reading its brief → restart only the affected read-only reviewer with the session-local hooks feature disabled; leave trust settings untouched.
+
+## portable-track-binding (PR #801, 2026-12-18)
+
+- muster: A session's ordinary event time cannot prove its current native binding: an unbound delayed event can advance it after a move. Save the validated binding's timestamp and process proof with the session and compare both before offering or executing its controls.
+- muster: Herdr 0.9.5 with pi 1.10.0 in a named disposable server and empty agent home: actual native owner proof bound worktree A, moved to B and returned to main; a synthetic session event lost ownership after each move. No agent hook, model turn or action delivery was exercised. Orca 1.4.312 and the other agent combinations were not walked; actual hook and action behavior remain unproved for all combinations. The named-server direct-exec smoke test passed separately.

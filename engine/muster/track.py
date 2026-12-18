@@ -36,10 +36,20 @@ def sessions(card):
     return found
 
 
-def session_owns_track(card, session):
+def session_owns_track(card, session, *, unknown_raises=False):
     address = session["address"]
     mux = address.get("multiplexer")
     try:
+        if mux in ("orca", "herdr"):
+            path = binding_path(mux, address["pane"])
+            try:
+                binding = json.loads(path.read_text())
+            except FileNotFoundError:
+                return not session.get("native_track")
+            owner = session.get("native_owner")
+            return bool(isinstance(owner, dict) and binding.get("owner") == owner and binding.get("card") == card
+                        and session.get("native_binding_at") == binding["at"]
+                        and native_owner(mux, address["pane"], session.get("agent"), owner.get("pid")) == owner)
         if mux == "relay":
             from . import relay
 
@@ -55,7 +65,11 @@ def session_owns_track(card, session):
         else:
             return True
         return bool(bound and bound == str(Path(runs.load(card)["worktree"]).resolve()))
-    except (OSError, RuntimeError, ValueError, KeyError, core.CommandError):
+    except core.CommandError:
+        if unknown_raises:
+            raise
+        return False
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError):
         return False
 
 
@@ -959,6 +973,11 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         saved["address"] = payload.get("address") or saved["address"]
         if payload.get("native_track") is True:
             saved["native_track"] = True
+            address = saved["address"]
+            if address.get("multiplexer") in ("orca", "herdr"):
+                saved["native_owner"] = native_owner(address["multiplexer"], address["pane"],
+                                                       saved["agent"], payload.get("native_reporter"))
+                saved["native_binding_at"] = json.loads(binding_path(address["multiplexer"], address["pane"]).read_text())["at"]
         if isinstance(payload.get("pid"), int) and not isinstance(payload["pid"], bool):
             changed = saved.get("pid") != payload["pid"]
             replaced = changed and saved.get("pid") is not None
@@ -1363,7 +1382,7 @@ def gone(card, path, now):
         if not stopped and now - (saved.get("at") or 0) < QUIET:
             return
         try:
-            owns_track = session_owns_track(card, saved)
+            owns_track = session_owns_track(card, saved, unknown_raises=True)
             there = owns_track and multiplexers.get(address["multiplexer"]).agent(address["pane"]) is not None
         except multiplexers.Unknown:
             return
