@@ -51,3 +51,7 @@ One new command of the installed launcher, in `scripts/forge_update.py`:
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 4cd1d3c1 — deviation: none — not fixed: none
