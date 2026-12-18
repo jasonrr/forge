@@ -190,7 +190,7 @@ def carried(exe, head, entry):
     the lock is an access token that expires and no refresh token, so the agent can never renew it, and a copy can
     never sign the user out. pi uses the token as it is until 5 minutes before it expires (pi-ai's
     dist/auth/resolve.js, pi 1.10); a request after that fails, and nothing refreshes it. An openrouter login
-    is a key that never expires, with no refresh token: it goes in as it is, like an API key."""
+    is a key that never expires, with no refresh token: it is carried the same way, and stays good for ever."""
     if entry.get("type") != "oauth":
         return entry
     args = ["auth", "print-bearer-token", "--provider", head, "--min-expiry", f"{MIN_LEFT // 60}m"]

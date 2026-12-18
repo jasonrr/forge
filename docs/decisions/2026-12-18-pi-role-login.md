@@ -67,3 +67,8 @@ provider.
 
 - No pi login is on this machine (`~/.pi/agent/auth.json` is `{}`), so nothing above was run live. The human signs in
   once (`pi auth login <provider>`); the live proof then runs for that provider only. Other providers stay unmeasured.
+
+## Deviations
+
+- T1 commit adb915af — deviation: the coder ran the tests once, after the code, not first to see them fail; a reviewer's p3 on the openrouter sentence of `carried`'s docstring is fixed in the next commit — not fixed: none
+- T2 commit cdbeda53 — deviation: none — not fixed: none
