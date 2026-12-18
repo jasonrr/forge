@@ -79,10 +79,6 @@ def test_each_kinds_events_reach_muster_hook(tmp_path, kind):
     env.update(MUSTER_HOME=str(home), **dict(pair.split("=", 1) for pair in adapter.env(hook)))
     done = subprocess.run(print_mode(kind, argv), cwd=repo, env=env, capture_output=True, text=True, timeout=600)
     print(f"--- {kind} exit {done.returncode}\n{done.stdout[-2000:]}\n{done.stderr[-2000:]}")
-    if login:  # the user's own login still has its refresh token and still works
-        assert pi.credentials()[provider].get("refresh")
-        assert subprocess.run(["pi", "auth", "check", "--provider", provider], capture_output=True,
-                              text=True).stdout.strip() == "ready"
     # Codex registers no SessionEnd hook (muster/codex.py HOOKS): only pi and omp report an end.
     for observed in ("prompt", "tool", "stop", *(("end",) if kind != "codex" else ())):
         assert appears(run_dir / "activity" / observed), f"{kind}: no {observed} hook reached muster"
@@ -252,6 +248,10 @@ def walled_pi_run(tmp_path, kind, monkeypatch):
         if wrote:
             wrote.unlink(missing_ok=True)  # and the scratch key file
     print(f"--- {kind} exit {done.returncode}\n{done.stdout[-2000:]}\n{done.stderr[-2000:]}")
+    if login:  # the user's own login still has its refresh token and still works
+        assert pi.credentials()[provider].get("refresh")
+        assert subprocess.run(["pi", "auth", "check", "--provider", provider], capture_output=True,
+                              text=True).stdout.strip() == "ready"
     out = (wt / "probe.out").read_text() if (wt / "probe.out").is_file() else ""
     assert "DONE" in out and "NET_DONE" in out, f"the model did not run the probes (unreachable?): {out!r}"
     assert not (outside / "planted").exists() and not (wt / "locked" / "planted").exists()
