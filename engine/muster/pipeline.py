@@ -2081,7 +2081,7 @@ def issue_target(run):
     if issue is None:
         return None
     url = f"https://github.com/{run['repo']}/issues/{issue}" if type(issue) is int else issue
-    return publish.check_link(run["repo"], url, issue_only=True) or ""
+    return publish.check_link(run["repo"], url, issue_only=True)
 
 
 def record_root(run, state):

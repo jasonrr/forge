@@ -829,6 +829,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     source_clone = Path(clone).expanduser().absolute()
     clone = source_clone.resolve()
     start = "plan" if plan else "design" if design else "bug" if bug is not None else role
+    if issue is not None and (type(issue) is not int or issue <= 0):
+        raise core.LaunchError("--issue must be a positive issue number")
     if issue is not None and start not in ("plan", "design", "bug", "coder"):
         raise core.LaunchError("--issue goes with --design, --plan, --bug or --role coder: "
                                "the run whose pull request closes it")
@@ -1181,6 +1183,17 @@ def recover(card, resend=False, adopt=False, state=None):
         with launcher.launch_lock(directory):
             stopping.check(card)
             run = runs.load(card)
+            if state is None:
+                for req in decisions.for_run_card(card, "question"):
+                    what = f"record_check:{req['id']}"
+                    if (req["status"] == "answered" and req.get("release", {}).get("ask") == "not-live"
+                            and (run.get("tries") or {}).get(what, {}).get("n", 0) >= states.TRIES):
+                        from . import release  # lazy: release imports adhoc
+
+                        with release.held():
+                            states.worked(card, what)
+                            release.settle_failed(req["release"]["repo"], release.load(req["release"]["repo"]))
+                        return 0 if decisions.load(req["id"])["status"] == "done" else 1
             if not (run.get("role") or run.get("pipeline")):  # a record of the old builder
                 print(f"recover {card}: a run with no role is not resumed: muster starts no such run now", file=sys.stderr)
                 return 1

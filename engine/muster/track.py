@@ -216,7 +216,7 @@ def released(run, pr):
         return None
     actor = next(s["actor"] for s in states.STATES if s["name"] == state)
     actor = progress.who_acts((state, actor, None, {}), [], card)  # merged: the human only while a request asks
-    if state == "not-live" and (pending := states.fallback_recording(decisions.for_run_card(card), change)):
+    if state == "not-live" and (pending := states.fallback_recording(decisions.for_run_card(card), change, run)):
         actor, why = pending
         return {"state": state, "actor": actor, "why": why, "text": why[:1].upper() + why[1:]}
     if state == "not-live" and not release.owns(card):

@@ -1497,3 +1497,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Invalid optional observation shapes can block the question before rendering unknowns → normalize their shape at the snapshot boundary too.
 - A failed fake subprocess can make pytest print inherited environment values → give probes harmless environments before inducing failures.
 - Not live fallback belongs to the merged carrier rather than a new debugger → plan and test that owner’s actual kernel moves, not only Root cause’s asking moves.
+
+
+## record-it-dead-ends (PR #773, 2026-12-17)
+
+- An invalid saved issue is not a valid publication destination → use the own-repository new-issue path at the shared publisher, including legacy frozen targets, and reject nonpositive issue numbers before launch.
+- Counting only publication failures leaves local completion retrying forever → apply the existing failure records and TRIES cap around the whole fallback action, and derive both paths’ words through recording().
+- A request’s selected facts may fail to save before a retry is counted → recognize the existing failure counter for projection and Recover instead of requiring the later publication record.

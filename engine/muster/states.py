@@ -536,13 +536,16 @@ def recording(whole):
                       else "recording engine check facts")
 
 
-def fallback_recording(requests, change):
+def fallback_recording(requests, change, run):
     """The answered fallback's frozen publication is still due."""
     deploy = (change or {}).get("deploy") or {}
-    if deploy.get("state") == "failed":
-        for req in requests:
-            if req["id"] == deploy.get("request") and req["status"] == "answered" and req.get("record"):
-                return "engine", ("finishing Record it" if req.get("outcome") else "retrying publication of engine check facts")
+    for req in requests:
+        if req["id"] == deploy.get("request") and req["status"] == "answered":
+            tries = (run.get("tries") or {}).get(f"record_check:{req['id']}", {}).get("n", 0)
+            if not req.get("record") and not tries:
+                continue
+            return recording({"next": {"to": "recorded", "effects": ["record_check"],
+                                       "done": ["record_check"] if req.get("outcome") else [], "tries": tries}})
     return None
 
 
@@ -647,7 +650,7 @@ def check(card, now, requests=None, confirm=True):
         if confirm and key(card, state, problem) not in told(card) and live(rec["run"], rec["pipeline"], True):
             problem = None  # an agent works, or the multiplexer could not say: unknown is never stuck
     if problem is None and (pending := recording(whole) or applying_answer(whole, rec)
-                            or (state == "not-live" and fallback_recording(rec["requests"], rec["change"]))):
+                            or (state == "not-live" and fallback_recording(rec["requests"], rec["change"], rec["run"]))):
         return state, pending[0], None, found, age, pending[1]
     return state, actor, problem, found, age, None
 

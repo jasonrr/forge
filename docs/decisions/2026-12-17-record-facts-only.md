@@ -48,3 +48,12 @@ Jason chose to preserve existing availability: Archive on already-merged Not liv
 - T2 commit fa2e0f64 — deviation: completed Root answer walks early, forwarded subprocess result capture in their fake, and projected pending publication/completion from one existing snapshot. Review restored advisory mismatch precedence; no hold or new Stop behavior. Parent verification: 541 scoped tests plus 355 after the precedence correction; independent focused review: 15 passed. — not fixed: none
 
 - T3 commit dfaf3542 — deviation: reuse the existing request outcome to finish direct Record/Dismiss acknowledgment after a crash; persist stored-owner local finalization before acknowledgment. Corrected branch-inconsistent rollback fixtures and completed golden/minimal-request/Full access callers found by the full suite. Parent scoped verification: 903 engine, 215 Home and 228 caller tests; two independent task reviews clean. — not fixed: none
+
+
+### Record it recovery correction
+
+Jason chose to open a new issue in the run’s own repository when the saved target is invalid. Valid targets stay frozen; the shared publisher also handles invalid targets frozen by older versions. New launches reject nonpositive issue numbers before reading GitHub or starting a run.
+
+The Not live fallback uses the existing failed-command records and the same `TRIES` cap as the Root cause move. Both paths use `recording()` for the human’s recovery/archive line. Recover clears the existing failure record and replays the same saved request; Archive retains its existing release-request behavior. This includes direct Full access completion and adds no run lifecycle or retry mechanism.
+
+Review correction e09889b1: a counted failure can precede saving the selected facts. Status and Recover recognize that existing counter even when the request has no publication record; no additional marker or state is needed.

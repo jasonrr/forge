@@ -1923,9 +1923,8 @@ def finish_disposition(req, value):
                     owner = runs.load(card)
                 except FileNotFoundError:
                     owner = {"repo": target["repo"]}
-                issue = owner.get("issue")
                 issue = (pipeline.issue_target(owner) if owner.get("repo", "").lower() == target["repo"].lower()
-                         and (issue is None or type(issue) is int and issue > 0) else "")
+                         else None)
                 selected = req.get("check_facts")
                 record = {"repo": target["repo"], "issue": issue,
                           "facts": {key: selected.get(key) if isinstance(selected, dict) else None
@@ -1983,7 +1982,18 @@ def settle_failed(repo, rec):
         end(rid, "Rolling back" if roll_back(req["release"]) else
             "Not rolled back\nThat release is no longer one that can be rolled back.")
     elif value and value.strip().lower().rstrip(".!? ") in ("record it", "record", "dismiss it", "dismiss"):
-        finish_disposition(req, RECORD if value.strip().lower().startswith("record") else DISMISS)
+        choice = RECORD if value.strip().lower().startswith("record") else DISMISS
+        what = f"record_check:{req['id']}"
+        if choice == RECORD and (states.record(req["run_card"]).get("tries") or {}).get(what, {}).get("n", 0) >= states.TRIES:
+            return
+        try:
+            finish_disposition(req, choice)
+        except Exception as error:
+            if choice == RECORD:
+                states.failed(req["run_card"], what, error, "recover it or archive it")
+            raise
+        if choice == RECORD:
+            states.worked(req["run_card"], what)
     elif value == LEAVE or req is None:  # one that ended unanswered leaves it too
         ended(req["release"] if req else aimed(repo, rec), "left")
         going = rec["deploy"].get("revert") and rec["deploy"]["state"] == "failed"

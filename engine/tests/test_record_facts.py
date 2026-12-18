@@ -18,12 +18,9 @@ def test_facts_only_and_unknowns():
     assert "not observed" in body and "not captured" in body
 
 
-def test_record_checks_target_and_result(monkeypatch):
+def test_record_checks_result(monkeypatch):
     run = {"repo": "owner/repo"}
-    record = {"facts": {}, "issue": "https://github.com/owner/repo/issues/5?bad=1", "marker": "safe", "since": "2020"}
-    with pytest.raises(core.LaunchError):
-        publish.record_check(run, record)
-    record["issue"] = None
+    record = {"facts": {}, "issue": None, "marker": "safe", "since": "2020"}
     monkeypatch.setattr(publish, "open_issue", lambda *args: ("https://evil.test/issues/1", True))
     with pytest.raises(core.LaunchError):
         publish.record_check(run, record)
@@ -141,3 +138,16 @@ def test_associated_link_with_workflow_path_as_repo(kind):
     url = f"https://github.com/actions/runs/{kind}/5"
     _, body = publish.check_facts("actions/runs", {"run_id": 123, "link": url})
     assert f"Link: {url}" in body
+
+
+@pytest.mark.parametrize("invalid", ["", 0, -1, True, "https://github.com/foreign/repo/issues/4",
+                                    "https://github.com/owner/repo/issues/4?secret=x"])
+def test_invalid_saved_target_opens_own_issue(monkeypatch, invalid):
+    run = {"repo": "owner/repo"}
+    record = {"facts": {}, "issue": invalid, "marker": "safe", "since": "2020"}
+    opened = []
+    monkeypatch.setattr(publish, "open_issue", lambda owner, *args: opened.append(owner) or
+                        ("https://github.com/owner/repo/issues/9", True))
+    monkeypatch.setattr(publish, "issue_comment", lambda *args: pytest.fail("no comment on invalid target"))
+    assert publish.record_check(run, record) == "https://github.com/owner/repo/issues/9"
+    assert opened == [run]

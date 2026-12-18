@@ -6,6 +6,7 @@ import os
 import shlex
 import shutil
 import time
+from argparse import Namespace
 
 import pytest
 
@@ -2647,7 +2648,7 @@ def test_fallback_full_access_keeps_derived_activity_and_no_state(deploying, not
     monkeypatch.setattr(publish, "record_check", post)
     answer(req["id"], "record it.")
     release.rollbacks()
-    got = track.released({**owner, "card": card}, {"state": "merged", "number": 7})
+    got = track.released({**runs.load(card), "card": card}, {"state": "merged", "number": 7})
     assert got == {"state": "not-live", "actor": "engine", "why": "retrying publication of engine check facts",
                    "text": "Retrying publication of engine check facts"}
     release.rollbacks()
@@ -2673,21 +2674,30 @@ def test_conflict_carrier_disposition(deploying, not_live, monkeypatch, choice, 
 
 
 @pytest.mark.parametrize("wrong_owner", [False, True])
-def test_fallback_invalid_original_issue_stays_pending(deploying, not_live, wrong_owner):
+def test_fallback_invalid_original_issue_opens_own_issue_once(deploying, not_live, monkeypatch, wrong_owner):
     req = fallback(deploying, not_live)
     card = req["run_card"]
     states.keep(card, "issue", 42 if wrong_owner else "https://github.com/other/repo/issues/42")
     if wrong_owner:
         states.keep(card, "repo", "other/repo")
+    calls = []
+    def post(owner, *args):
+        calls.append(owner)
+        if len(calls) == 1:
+            raise core.LaunchError("GitHub unavailable")
+        return "https://github.com/o/r/issues/99", True
+    monkeypatch.setattr(publish, "open_issue", post)
+    monkeypatch.setattr(publish, "issue_comment", lambda *args: pytest.fail("must not redirect to a changed issue"))
     answer(req["id"], "Record it")
     release.rollbacks()
     pending = decisions.load(req["id"])
-    assert pending["record"]["issue"] == "" and pending["status"] == "answered"
+    assert pending["record"]["issue"] is None and pending["status"] == "answered"
     states.keep(card, "repo", "o/r")
     states.keep(card, "issue", 43)
     release.rollbacks()
     assert decisions.load(req["id"])["record"] == pending["record"]
-    assert deploy()["state"] == "failed"
+    assert decisions.load(req["id"])["status"] == "done" and calls == [{"repo": "o/r"}] * 2
+
 
 @pytest.mark.parametrize("choice,outcome,posts", [("Record it", "Recorded", 1), ("Dismiss it", "Left as it is", 0)])
 def test_full_access_disposition_replays_after_acknowledgment(deploying, not_live, monkeypatch, choice, outcome, posts):
@@ -4378,3 +4388,128 @@ def test_invalid_debugger_observation_is_unknown(deploying, not_live):
     release.save(rec)
     release.rollbacks()
     assert deploying.launches[0]["deploy"]["check_facts"] == {}
+
+
+@pytest.mark.parametrize("full_access", [False, True])
+@pytest.mark.parametrize("action", ["recover", "archive"])
+def test_fallback_record_stops_at_existing_retry_cap(deploying, not_live, monkeypatch, full_access, action):
+    req = fallback(deploying, not_live)
+    card = req["run_card"]
+    if full_access:
+        owner = runs.load(card)
+        owner.update(kind="full-access", role=None, state=None)
+        core.save_json(runs.run_dir(card) / "run.json", owner)
+    calls = []
+    def unavailable(*args):
+        calls.append(args)
+        raise core.LaunchError("GitHub unavailable")
+    monkeypatch.setattr(publish, "record_check", unavailable)
+    answer(req["id"], "Record it")
+    for _ in range(states.TRIES + 2):
+        release.rollbacks()
+    assert len(calls) == states.TRIES
+    if full_access:
+        got = track.released({**runs.load(card), "card": card}, {"state": "merged", "number": 7})
+        actor, why = got["actor"], got["why"]
+    else:
+        got = states.check(card, T0, confirm=False)
+        actor, why = got[1], got[5]
+    assert (actor, why) == ("human", "recording engine check facts failed: recover it or archive it")
+    assert decisions.load(req["id"])["status"] == "answered"
+    if action == "archive":
+        assert inbox.archive(Namespace(card=card)) == 0
+        release.rollbacks()
+        assert len(calls) == states.TRIES
+        assert decisions.load(req["id"])["status"] == "answered"  # existing release-request retention
+        if full_access:
+            assert runs.load(card)["retired"]["archived"]
+        else:
+            assert states.name_of(card) == "gone"
+    else:
+        monkeypatch.setattr(publish, "record_check", lambda *args: "https://github.com/o/r/issues/99")
+        assert adhoc.recover(card) == 0
+        assert decisions.load(req["id"])["status"] == "done"
+        assert states.name_of(card) == (None if full_access else "recorded")
+
+
+@pytest.mark.parametrize("issue", [0, -1, "https://github.com/foreign/repo/issues/4"])
+def test_fallback_record_with_invalid_saved_issue_finishes(deploying, not_live, monkeypatch, issue):
+    req = fallback(deploying, not_live)
+    states.keep(req["run_card"], "issue", issue)
+    posts = []
+    monkeypatch.setattr(publish, "open_issue", lambda owner, *args: posts.append(owner) or
+                        ("https://github.com/o/r/issues/99", True))
+    answer(req["id"], "Record it")
+    release.rollbacks()
+    assert decisions.load(req["id"])["status"] == "done"
+    assert states.name_of(req["run_card"]) == "recorded"
+    assert posts == [{"repo": "o/r"}]
+
+
+@pytest.mark.parametrize("full_access, stage", [(False, "ended"), (True, "ended"), (True, "end")])
+def test_fallback_record_completion_uses_same_cap_and_recovery(deploying, not_live, monkeypatch, full_access, stage):
+    req = fallback(deploying, not_live)
+    card = req["run_card"]
+    if full_access:
+        owner = runs.load(card)
+        owner.update(kind="full-access", role=None, state=None)
+        core.save_json(runs.run_dir(card) / "run.json", owner)
+    monkeypatch.setattr(publish, "record_check", lambda *args: "https://github.com/o/r/issues/99")
+    original = getattr(release, stage)
+    calls = []
+    def unavailable(*args):
+        calls.append(args)
+        raise OSError("local acknowledgment unavailable")
+    monkeypatch.setattr(release, stage, unavailable)
+    answer(req["id"], "Record it")
+    for _ in range(states.TRIES + 2):
+        release.rollbacks()
+    assert len(calls) == states.TRIES
+    if full_access:
+        got = track.released({**runs.load(card), "card": card}, {"state": "merged", "number": 7})
+        actor, why = got["actor"], got["why"]
+    else:
+        got = states.check(card, T0, confirm=False)
+        actor, why = got[1], got[5]
+    assert (actor, why) == ("human", "could not finish Record it: recover it or archive it")
+    monkeypatch.setattr(release, stage, original)
+    assert adhoc.recover(card) == 0
+    assert decisions.load(req["id"])["status"] == "done"
+
+
+@pytest.mark.parametrize("full_access", [False, True])
+def test_fallback_record_save_failure_recovers_same_request(deploying, not_live, monkeypatch, full_access):
+    req = fallback(deploying, not_live)
+    card = req["run_card"]
+    if full_access:
+        owner = runs.load(card)
+        owner.update(kind="full-access", role=None, state=None)
+        core.save_json(runs.run_dir(card) / "run.json", owner)
+    original = decisions.transition
+    attempts, posts = [], []
+    def unavailable(*args, **kwargs):
+        if args[0] == req["id"] and "record" in kwargs:
+            attempts.append(1)
+            raise OSError("save unavailable")
+        return original(*args, **kwargs)
+    monkeypatch.setattr(decisions, "transition", unavailable)
+    monkeypatch.setattr(publish, "record_check", lambda *args: posts.append(args) or "https://github.com/o/r/issues/99")
+    answer(req["id"], "Record it")
+    for _ in range(states.TRIES + 2):
+        release.rollbacks()
+    assert len(attempts) == states.TRIES
+    assert not posts
+    assert not decisions.load(req["id"]).get("record")
+    if full_access:
+        got = track.released({**runs.load(card), "card": card}, {"state": "merged", "number": 7})
+        actor, why = got["actor"], got["why"]
+    else:
+        got = states.check(card, T0, confirm=False)
+        actor, why = got[1], got[5]
+    assert (actor, why) == ("human", "recording engine check facts failed: recover it or archive it")
+    launches = len(deploying.launches)
+    monkeypatch.setattr(decisions, "transition", original)
+    assert adhoc.recover(card) == 0
+    assert decisions.load(req["id"])["status"] == "done"
+    assert len(posts) == 1
+    assert len(deploying.launches) == launches
