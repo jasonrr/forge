@@ -55,7 +55,7 @@ export const engineActions = (A) => ({
           const j = label == null ? -1 : q.choices[0].indexOf(label), checks = isMerge(q, j) && q.checks ? ` Checks: ${q.checks}.` : "";
           const text = label == null ? null : confirmOf(q, j, of) + checks;
           const token = (A.digest ?? ((s) => s))(JSON.stringify([text, label ?? null, q.questions, q.choices, q.release ?? null, ...(q.kind === "cleanup" ? [q.worktree, q.workspace] : [])])); // the pick too: a yes for one choice is never a yes for another
-          const moves = !!(q.release && (label === "Release now" || label === "Roll back")), ask = moves && !!A.checkCode; // a Release and a roll back both move the deploy branch: each asks for the release code when this surface can check one
+          const moves = !!q.release && input.picks.flat().some((p) => p === "Release now" || p === "Roll back"), ask = moves && !!A.checkCode; // a Release and a roll back both move the deploy branch: each asks for the release code when this surface can check one
           const stop = confirmed !== null && confirmed !== token && text === null ? { refused: "That request changed. Nothing ran. Read it again, then answer." }
             : text !== null && confirmed !== token ? { confirm: { text, token, label, again: confirmed !== null, ...(ask ? { code: true } : {}) } } : null;
           return { token, ask, moves, stop };
