@@ -1,0 +1,106 @@
+{
+  "orca": {
+    "codex": {
+      "native": {
+        "result": "pass",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "PR #797: native model launch answered OK; no muster exact command or role proof.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "pass",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "Scratch HOME and staged Codex credential: launcher agent start and recovery, guarded prompt receipt, prompt/tool/stop hooks, terminal exit and scratch cleanup passed.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "pass",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "Exact role argv, scratch HOME and staged Codex credential: launcher agent start and recovery, guarded prompt receipt, prompt/tool/stop hooks, inside write allowed and outside denied, terminal exit and scratch cleanup passed.",
+        "mode": "role"
+      }
+    },
+    "pi": {
+      "native": {
+        "result": "pass",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "PR #797: native model launch answered OK; no muster exact command or role proof.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "fail",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "Scratch HOME and staged OpenAI key: guarded prompt refused because Orca reported a dialog; no turn proven.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "fail",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "Scratch HOME and staged OpenAI key: guarded prompt accepted without observed turn start; no matching prompt and completion hooks within 120 seconds.",
+        "mode": "role"
+      }
+    },
+    "omp": {
+      "native": {
+        "result": "pass",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "PR #797: native model launch answered OK; no muster exact command or role proof.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "fail",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "Scratch HOME and staged OpenAI key: guarded prompt accepted without observed turn start; no matching prompt and completion hooks within 120 seconds.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "not-run",
+        "version": "Orca CLI and runtime 1.4.312",
+        "observation": "Scratch HOME and staged OpenAI key: probe interrupted during receipt wait; no result established.",
+        "mode": "role"
+      }
+    }
+  },
+  "herdr": {
+    "pi": {
+      "native": {
+        "result": "not-run",
+        "version": "Herdr 0.9.5",
+        "observation": "Herdr 0.9.5 pi 1.10.0: foreground argv0, PID and checkout matched; guarded prompt settled. Response attribution not independently verified.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "not-run",
+        "version": "Herdr 0.9.5",
+        "observation": "Herdr 0.9.5 pi 1.10.0: foreground argv0, PID and checkout matched; guarded prompt settled. Prompt hash, session, tool and stop hooks observed.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "fail",
+        "version": "Herdr 0.9.5",
+        "observation": "Herdr 0.9.5 pi 1.10.0: exact srt role argv reached ready in an isolated session. A node process ran the srt wrapper with pi as its direct child; native process-info did not expose full argv, and agent get detected pi without a name. An earlier run listed two foreground processes. Ownership and safe recovery remain unproved; no prompt sent.",
+        "mode": "role"
+      }
+    },
+    "omp": {
+      "native": {
+        "result": "fail",
+        "version": "Herdr 0.9.5",
+        "observation": "Herdr 0.9.5 isolated session: omp 19.7.1 explicit model became ready; guarded prompt returned agent_prompt_stalled, so no turn is proved.",
+        "mode": "native"
+      },
+      "plain": {
+        "result": "fail",
+        "version": "Herdr 0.9.5",
+        "observation": "Herdr 0.9.5 isolated session: omp 19.7.1 explicit model became ready; guarded prompt returned agent_prompt_stalled, so no turn is proved.",
+        "mode": "plain"
+      },
+      "role": {
+        "result": "fail",
+        "version": "Herdr 0.9.5",
+        "observation": "Herdr 0.9.5 omp 19.7.1: exact srt role argv submitted in isolated session; Herdr did not detect a ready agent within 30 seconds. No prompt sent.",
+        "mode": "role"
+      }
+    }
+  }
+}

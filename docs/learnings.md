@@ -1587,3 +1587,12 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - "The bytes go only into the request" was not enough: Claude's ACP adapter sends each earlier picture back on `session/load` → when a plan keeps data out of an event, also read what the real adapter replays (`sdk-to-acp.js`), because the fake agent replays only text.
 - A new key in a request to a relay is ignored by a relay that started before it, which answers ok; relays stay up for days → a plan that adds a key to the socket request also adds a key to the registry file, and `relay.call` refuses when it is missing, as `track_version` does.
 - A check that lists bad characters one range at a time missed direction marks, zero-width characters and lone surrogates → `str.isprintable()` is the whole list; check it before the text is put in a message.
+
+## adapter-launch-conformance (PR #799, 2026-12-18)
+
+- muster: Native readiness and an accepted prompt can precede missing turn receipts → require matching hook evidence before calling a live launch successful; keep uncertain sends unreplayed.
+- muster: Orca native runtime cleanup needs the operator's CLI environment while probe agents need isolated state → keep those environments separate and register scratch credential removal before staging.
+
+- muster: Orca CLI and runtime 1.4.312: `ORCA_LIVE=1 bash scripts/test-engine.sh tests/test_orca_live.py` recorded Codex plain and role startup, recovery, hooks and write boundaries; pi prompt delivery was not proved and the omp role probe was interrupted. #104 stays open for pi/omp delivery and the full Codex ensure path.
+- muster: Herdr 0.9.5, pi 1.10.0 and omp 19.7.1: `HERDR_LIVE=1 bash scripts/test-engine.sh tests/test_herdr_live.py` found pi under srt but could not prove ownership or recovery from native process information; omp role readiness was not detected. #105 stays open for safe wrapped role launch and recovery.
+- Reviewer startup hit Codex's changed-hook trust prompt before reading its brief → restart only the affected read-only reviewer with the session-local hooks feature disabled; leave trust settings untouched.
