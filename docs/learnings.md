@@ -1580,3 +1580,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - "The bytes go only into the request" was not enough: Claude's ACP adapter sends each earlier picture back on `session/load` → when a plan keeps data out of an event, also read what the real adapter replays (`sdk-to-acp.js`), because the fake agent replays only text.
 - A new key in a request to a relay is ignored by a relay that started before it, which answers ok; relays stay up for days → a plan that adds a key to the socket request also adds a key to the registry file, and `relay.call` refuses when it is missing, as `track_version` does.
 - A check that lists bad characters one range at a time missed direction marks, zero-width characters and lone surrogates → `str.isprintable()` is the whole list; check it before the text is put in a message.
+
+## adapter-launch-conformance (PR #799, 2026-12-18)
+
+- muster: Native readiness and an accepted prompt can precede missing turn receipts → require matching hook evidence before calling a live launch successful; keep uncertain sends unreplayed.
+- muster: Orca native runtime cleanup needs the operator's CLI environment while probe agents need isolated state → keep those environments separate and register scratch credential removal before staging.
