@@ -36,7 +36,10 @@ UV_PIP_SELECTORS = {
     "UV_NO_MANAGED_PYTHON", "UV_PREFIX", "UV_PROJECT", "UV_PYTHON", "UV_PYTHON_INSTALL_DIR",
     "UV_SYSTEM_PYTHON", "UV_TARGET", "UV_TOOL_BIN_DIR", "UV_TOOL_DIR", "UV_WORKING_DIR",
 }
-USAGE = "usage: forge update [--check]"
+USAGE = ("usage: forge update [--check]\n"
+         "       forge restart [home|relay] [--agents]\n"
+         "  restart: web Home (home) and muster serve (relay), or the one named; relay agents keep running.\n"
+         "  --agents: also restart each relay agent that is idle; one that is not idle is skipped.")
 NATIVE_GIT_ACTIONS = {
     "claude": {tuple(CLAUDE_UPDATE[0][1:]), (*CLAUDE_UPDATE[1][1:], "--scope", "user")},
     "codex": {("plugin", "marketplace", "upgrade", "forge")},
@@ -458,7 +461,7 @@ def checkout_home(m, state, changed, out):
     label = "unknown" if state in ("current", "updated") and status not in (0, 113) else state
     out(f"{label}: Web Home ({loaded}{source_note(changed, HOME_PATHS)})")
     if status != 113:
-        out(f"  If Web Home still uses old code, restart it manually: launchctl kickstart -k {service}")
+        out("  If Web Home still uses old code, restart it: forge restart home")
     return status in (0, 113)
 
 
@@ -663,7 +666,8 @@ def checkout_muster(m, check, state, changed, out):
     note = source_note(changed, MUSTER_PATHS)
 
     def report(status, detail):
-        out(f"{status}: muster ({detail}{note}); existing muster serve and relay processes keep their imports")
+        out(f"{status}: muster ({detail}{note}); existing muster serve and relay processes keep their imports "
+            "until forge restart relay (add --agents for idle relay agents)")
 
     if state not in ("current", "updated"):
         report(state, "editable source follows this checkout")
@@ -1806,11 +1810,97 @@ def relay_packages(m, check, result, out):
     return ok
 
 
+def last_line(text):
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    return lines[-1] if lines else ""
+
+
+def restart_home(m, out):
+    service = f"gui/{m.uid}/com.forge.home"
+    if m.run(["launchctl", "print", service], cwd=Path("/"))[0] != 0:
+        out("not installed: Web Home (run scripts/install-home.sh, or stop and start your own server)")
+        return False
+    status, _ = m.run(["launchctl", "kickstart", "-k", service], cwd=Path("/"))
+    if status != 0:
+        out(f"failed: Web Home (launchctl kickstart exit {status})")  # Machine.run keeps no stderr
+        return False
+    out("restarted: Web Home (com.forge.home)")
+    return True
+
+
+def restart_agents(m, muster, out):
+    """Restart each idle relay agent. The engine checks idle again itself: its refusal "not idle" is a skip."""
+    status, text = m.run([muster, "relay", "list", "--json"])
+    try:
+        relays = json.loads(text)["relays"] if status == 0 else None
+    except (ValueError, KeyError, TypeError):
+        relays = None
+    if not isinstance(relays, list):
+        out("failed: relay agents (muster relay list --json could not be read)")
+        return False
+    ok = True
+    for relay in relays:
+        if not isinstance(relay, dict) or relay.get("state") == "gone" or not isinstance(relay.get("id"), str):
+            continue
+        id = relay["id"]
+        folder = Path(str(relay.get("track") or relay.get("cwd") or "")).name
+        name = f"relay {id} ({relay.get('kind')}, {folder}"
+        skipped = f"skipped: {name}; not idle, run again when it is idle)"
+        if relay.get("state") != "idle":
+            out(skipped)
+            continue
+        status, text = m.run([muster, "relay", "restart", id, "--idle"])
+        if status == 0:
+            out(f"restarted: {name})")
+        elif last_line(text) == "not idle":
+            out(skipped)
+        else:
+            out(f"failed: relay {id} ({last_line(text) or f'exit {status}'}); "
+                f"if it ended, start it again: muster relay restart {id}")
+            ok = False
+    return ok
+
+
+def restart_relay(m, out, agents):
+    muster = m.which("muster")
+    if muster is None:
+        out("not installed: muster")
+        return False
+    status, text = m.run([muster, "serve", "--restart"])
+    if status != 0:
+        out(f"failed: muster serve ({last_line(text) or f'exit {status}'})")
+        return False
+    out("restarted: muster serve" + ("" if agents else " (relays keep running)"))
+    return restart_agents(m, muster, out) if agents else True
+
+
+def restart(argv, m, out):
+    """forge restart [home|relay] [--agents]. Every named part is tried, also after one failed."""
+    agents = "--agents" in argv
+    names = [arg for arg in argv if arg != "--agents"]
+    inside = agents and (os.environ.get("MUSTER_RELAY") or os.environ.get("MUSTER_PANE"))
+    if names not in ([], ["home"], ["relay"]) or argv.count("--agents") > 1 or (agents and names == ["home"]) or inside:
+        out(USAGE)
+        if inside:
+            out("forge restart: --agents cannot run inside an agent; run it in your own shell")
+        return 2
+    m = Machine() if m is None else m
+    done = [restart_home(m, out)] if names != ["relay"] else []
+    if names != ["home"]:
+        done.append(restart_relay(m, out, agents))
+    return 0 if all(done) else 1
+
+
 def main(argv, m=None, out=print):
     argv = list(argv)
     if argv in (["--help"], ["update", "--help"]):
         out(USAGE)
         return 0
+    if argv == ["restart", "--help"]:
+        out(USAGE)
+        return 0
+    if argv[:1] == ["restart"]:
+        return restart(argv[1:], m, out)
     if argv not in (["update"], ["update", "--check"]):
         out(USAGE)
         return 2

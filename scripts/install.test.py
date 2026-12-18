@@ -1554,6 +1554,146 @@ def update_cli_and_ref_lookup():
     assert u.official_refs(m, rows.append) == {"production": COMMIT}
 
 
+def _clean_agent_env():
+    env = patch.dict(os.environ)
+    env.start()
+    os.environ.pop("MUSTER_RELAY", None)
+    os.environ.pop("MUSTER_PANE", None)
+    return env
+
+
+@test
+def restart_usage():
+    u = load_updater()
+    env = _clean_agent_env()
+    try:
+        rows = []
+        with patch.object(u, "Machine", side_effect=AssertionError("constructed before parsing")):
+            assert u.main(["restart", "--help"], out=rows.append) == 0 and rows == [u.USAGE], rows
+            for argv in (["restart", "both"], ["restart", "home", "relay"], ["restart", "home", "--agents"],
+                         ["restart", "--agents", "--agents"]):
+                rows.clear()
+                assert u.main(argv, out=rows.append) == 2 and rows == [u.USAGE], (argv, rows)
+            for var in ("MUSTER_RELAY", "MUSTER_PANE"):
+                with patch.dict(os.environ, {var: "r1"}):
+                    rows.clear()
+                    assert u.main(["restart", "--agents"], out=rows.append) == 2, var
+                    assert rows[0] == u.USAGE and "--agents cannot run inside an agent" in rows[1], rows
+        with patch.dict(os.environ, {"MUSTER_RELAY": "r1"}):
+            m = Fake()
+            assert u.main(["restart"], m, lambda _: None) == 1 and m.calls, m.calls
+    finally:
+        env.stop()
+
+
+H = "gui/501/com.forge.home"
+
+
+@test
+def restart_both():
+    u = load_updater()
+    env = _clean_agent_env()
+    try:
+        m = Fake(bins=["muster", "launchctl"])
+        m.ok(("launchctl", "print", H), ("launchctl", "kickstart", "-k", H), ("/bin/muster", "serve", "--restart"))
+        rows = []
+        assert u.main(["restart"], m, rows.append) == 0, rows
+        assert rows == ["restarted: Web Home (com.forge.home)", "restarted: muster serve (relays keep running)"], rows
+        assert [c[1] for c in m.calls] == [("launchctl", "print", H), ("launchctl", "kickstart", "-k", H),
+                                           ("/bin/muster", "serve", "--restart")], m.calls
+    finally:
+        env.stop()
+
+
+@test
+def restart_one_part():
+    u = load_updater()
+    env = _clean_agent_env()
+    try:
+        for name, other in (("home", "/bin/muster"), ("relay", "launchctl")):
+            m = Fake(bins=["muster", "launchctl"])
+            m.ok(("launchctl", "print", H), ("launchctl", "kickstart", "-k", H), ("/bin/muster", "serve", "--restart"))
+            assert u.main(["restart", name], m, lambda _: None) == 0
+            assert m.calls and not any(c[1][0] == other for c in m.calls), (name, m.calls)
+    finally:
+        env.stop()
+
+
+@test
+def restart_not_installed_and_failures_keep_going():
+    u = load_updater()
+    env = _clean_agent_env()
+    try:
+        m = Fake(runs={("launchctl", "print", H): (113, "")})
+        rows = []
+        assert u.main(["restart"], m, rows.append) == 1
+        assert rows == ["not installed: Web Home (run scripts/install-home.sh, or stop and start your own server)",
+                        "not installed: muster"], rows
+        assert not any(c[1][:2] == ("launchctl", "kickstart") for c in m.calls)
+        m = Fake(bins=["muster"], runs={
+            ("launchctl", "print", H): (0, ""), ("launchctl", "kickstart", "-k", H): (5, ""),
+            ("/bin/muster", "serve", "--restart"): (1, "muster serve was not started again: process 9 did not stop\n")})
+        rows = []
+        assert u.main(["restart"], m, rows.append) == 1
+        assert rows == ["failed: Web Home (launchctl kickstart exit 5)",
+                        "failed: muster serve (muster serve was not started again: process 9 did not stop)"], rows
+    finally:
+        env.stop()
+
+
+@test
+def restart_agents():
+    u = load_updater()
+    env = _clean_agent_env()
+    try:
+        def relay(id, kind, state, track, cwd):
+            return {"id": id, "kind": kind, "state": state, "track": track, "cwd": cwd}
+
+        def machine(*, e5=True, listing=None):
+            relays = [relay("a1", "claude", "idle", "/w/feat-one", "/w/feat-one/sub"),
+                      relay("b2", "omp", "working", None, "/w/feat-two"),
+                      relay("c3", "claude", "gone", None, "/w/feat-three"),
+                      relay("d4", "claude", "idle", None, "/w/feat-four")]
+            runs = {("launchctl", "print", H): (0, ""), ("launchctl", "kickstart", "-k", H): (0, ""),
+                    ("/bin/muster", "serve", "--restart"): (0, ""),
+                    ("/bin/muster", "relay", "list", "--json"): listing or (0, json.dumps({"relays": relays + (
+                        [relay("e5", "pi", "idle", None, "/w/feat-five")] if e5 else [])})),
+                    ("/bin/muster", "relay", "restart", "a1", "--idle"): (0, ""),
+                    ("/bin/muster", "relay", "restart", "d4", "--idle"): (1, "not idle\n"),
+                    ("/bin/muster", "relay", "restart", "e5", "--idle"): (1, "a relay already runs in this folder: zz\n")}
+            return Fake(bins=["muster", "launchctl"], runs=runs)
+
+        m = machine()
+        rows = []
+        assert u.main(["restart", "relay", "--agents"], m, rows.append) == 1
+        skip = "; not idle, run again when it is idle)"
+        assert rows == [
+            "restarted: muster serve",
+            "restarted: relay a1 (claude, feat-one)",
+            "skipped: relay b2 (omp, feat-two" + skip,
+            "skipped: relay d4 (claude, feat-four" + skip,
+            "failed: relay e5 (a relay already runs in this folder: zz); "
+            "if it ended, start it again: muster relay restart e5"], rows
+        assert [list(c[1]) for c in m.calls if c[1][1:3] == ("relay", "restart")] == [
+            ["/bin/muster", "relay", "restart", i, "--idle"] for i in ("a1", "d4", "e5")], m.calls
+        assert u.main(["restart", "relay", "--agents"], machine(e5=False), lambda _: None) == 0
+        for listing in ((1, ""), (0, "not json")):
+            rows = []
+            assert u.main(["restart", "relay", "--agents"], machine(listing=listing), rows.append) == 1
+            assert rows == ["restarted: muster serve",
+                            "failed: relay agents (muster relay list --json could not be read)"], rows
+        m = machine()
+        m.runs[("/bin/muster", "serve", "--restart")] = (1, "no\n")
+        assert u.main(["restart", "relay", "--agents"], m, lambda _: None) == 1
+        assert not any(c[1][1:3] == ("relay", "list") for c in m.calls)
+        m = machine()
+        rows = []
+        u.main(["restart", "--agents"], m, rows.append)
+        assert rows[0] == "restarted: Web Home (com.forge.home)", rows
+    finally:
+        env.stop()
+
+
 @test
 def update_uses_the_script_checkout_and_no_startup_git_probe():
     u = load_updater()
@@ -1793,7 +1933,7 @@ def update_checkout_integrations_links_and_home():
         assert ok and "updated: Herdr mod forge-show (linked to this checkout; source changed); reopen" in rows, rows
         assert "updated: Herdr mod forge-open (linked to this checkout; source changed); reopen" in rows, rows
         assert "updated: Web Home (loaded; source changed)" in rows, rows
-        assert "launchctl kickstart -k gui/501/com.forge.home" in rows, rows
+        assert "forge restart home" in rows, rows
         diff = next(call for call in m.calls if call[:2] == ("git", "diff"))
         assert diff[diff.index("--") + 1:] == ("home/", "herdr/mods/forge-show/", "show/", "herdr/mods/forge-open/", "engine/"), diff
         assert "private-login" not in rows and m.plist.read_bytes() == settings and not m.share.exists()
@@ -1803,10 +1943,10 @@ def update_checkout_integrations_links_and_home():
         assert "changes unknown" in rows and "reopen" in rows, rows
         m.home_status = 113
         ok, rows = integration_rows(u, m, check=True)
-        assert ok and "unloaded" in rows and "kickstart" not in rows and "reopen" in rows, rows
+        assert ok and "unloaded" in rows and "forge restart" not in rows and "reopen" in rows, rows
         m.home_status = 1
         _, rows = integration_rows(u, m, check=True)
-        assert "unknown" in rows and "launchctl kickstart -k gui/501/com.forge.home" in rows, rows
+        assert "unknown" in rows and "forge restart home" in rows, rows
 
 
 @test
