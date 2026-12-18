@@ -362,7 +362,9 @@ class Relay:
 
     # events and the registry file; callers hold the lock
     def emit(self, kind, **fields):
-        event = {"n": len(self.events) + 1, "at": time.time(), "kind": kind, **fields}
+        # Redacted here, once: a watch that redacted every stored event took 20 s to replay a long chat, on each connect.
+        # ponytail: under the lock, about 1 s for each MB of event text. Redact in the reader thread if a big tool output holds a send up.
+        event = redacted({"n": len(self.events) + 1, "at": time.time(), "kind": kind, **fields})
         self.events.append(event)
         for watcher, conn in self.watchers[:]:
             try:
@@ -380,7 +382,7 @@ class Relay:
             "session": self.session or self.load, "state": self.state, "why": self.why, "seq": len(self.events),
             "turns": self.turns, "queued": len(self.queue), "agent_info": self.agent_info, "at": time.time(),
             "agent_pgid": self.proc.pid if self.proc else None, "model": self.model,
-            "track": self.track, "track_version": 1, "hook_owner": self.owner})
+            "track": self.track, "track_version": 1, "hook_owner": self.owner, "redacted": True})
 
     def refresh(self):
         if self.state == "gone":
@@ -938,11 +940,12 @@ def watch_command(args):
     request = {"op": "watch", "id": args.id}
     if args.track is not None:
         request["expected_track"] = str(Path(args.track).resolve())
+    safe = (registry(args.id) or {}).get("redacted") is True  # that relay redacted each event when it made it; one started before that did not
     for event in watch(sockets() / "serve.sock", request):
         if event.get("ok") is False:
             print(event.get("why"))
             return 1
-        print(json.dumps(redacted(event)), flush=True)
+        print(json.dumps(event if safe else redacted(event)), flush=True)
     return 0
 
 
@@ -1028,6 +1031,7 @@ def list_command(args):
     for entry in entries:
         entry.pop("track_version", None)
         entry.pop("hook_owner", None)
+        entry.pop("redacted", None)
     print(json.dumps({"relays": redacted(entries)}))
     return 0
 

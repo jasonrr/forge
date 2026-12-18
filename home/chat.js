@@ -55,17 +55,29 @@ events.addEventListener("gone", (e) => {
 latest.onclick = toBottom;
 
 const sending = new WeakSet(); // the forms with a post on its way: Enter again sends nothing (#743)
+// A send takes seconds (the server reads the engine first). So the form says Sending… at once, and holds the box and the button until the answer.
+const posting = document.getElementById("posting");
+function hold(form, on) {
+  if (!form.action.endsWith("/chat/send")) return;
+  const box = form.querySelector("textarea"), btn = form.querySelector("button.round");
+  if (posting) posting.hidden = !on;
+  if (box) box.readOnly = on;
+  if (btn) btn.disabled = on;
+  if (!on) sendOff(); // a terminal chat's Send may be off for its own reason
+}
 document.addEventListener("submit", async (e) => {
   const form = e.target;
   if (!form.action.includes("/chat/") || form.action.endsWith("/chat/end")) return; // End session asks first, on a page of its own
   e.preventDefault();
   if (sending.has(form)) return;
   sending.add(form);
+  hold(form, true);
   let r;
   try {
     r = await (await fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form)), headers: { accept: "application/json" } })).json();
   } catch { r = { ok: false, said: "Not sent: the connection failed." }; }
   sending.delete(form);
+  hold(form, false);
   said.hidden = r.ok;
   if (r.ok && form.action.endsWith("/chat/restart")) location.reload(); // the page gets a stream again
   if (r.ok) { const box = form.querySelector("textarea"); if (box) box.value = ""; return; }

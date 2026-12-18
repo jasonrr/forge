@@ -14,7 +14,7 @@ const page = ({ top = 0, height = 1000, client = 500, toasts = false, extra = {}
     append(c) { this.children.push(c); byId.set(c.id, c); sc.scrollHeight += 100; },
     replaceChildren() { for (const c of this.children) byId.delete(c.id); this.children = []; },
     remove() { byId.delete(this.id); } });
-  for (const id of ["chat", "queued", "latest", "reconnecting", "said"]) byId.set(id, el(id));
+  for (const id of ["chat", "queued", "latest", "reconnecting", "said", "posting"]) byId.set(id, el(id));
   byId.get("chat").dataset = { chat: "ab12cd34" };
   if (log) byId.set("log", Object.assign(el("log"), sc, { scrollTop: top }));
   const form = { box: { dataset: {}, placeholder: "Message claude…", disabled: false }, btn: { disabled: false } };
@@ -242,4 +242,18 @@ test("Send turning on puts back the placeholder the server drew in data-ph, not 
   box.placeholder = "A dialog is open.";
   p.send({ id: "status", html: '<div id="status" data-send-off="">x</div>' });
   assert.equal(box.placeholder, "Message claude…");
+});
+
+test("a send says Sending… at once and holds the box and the button until the post answers", async () => {
+  const p = page(), box = { value: "hello", readOnly: false }, btn = { disabled: false }, sign = p.byId.get("posting");
+  sign.hidden = true;
+  const form = { action: "http://h/chat/send", fields: [["text", "hello"]], querySelector: (s) => (s === "textarea" ? box : btn) };
+  const sent = p.listeners.submit({ target: form, preventDefault() {} });
+  assert.deepEqual([sign.hidden, box.readOnly, btn.disabled, box.value], [false, true, true, "hello"]); // the post is on its way
+  await sent;
+  assert.deepEqual([sign.hidden, box.readOnly, btn.disabled, box.value], [true, false, false, ""]);
+  p.fetch.answer = { ok: false, said: "Not sent." };
+  box.value = "again";
+  await p.listeners.submit({ target: form, preventDefault() {} });
+  assert.deepEqual([sign.hidden, box.readOnly, btn.disabled, box.value], [true, false, false, "again"]); // a refusal gives the box back with its text
 });

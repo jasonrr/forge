@@ -1510,3 +1510,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A plan step said "after the `print(f\"--- {kind} exit ...\")` line" in a file where two functions have that line → the coder put the block in the wrong function and two live runs passed without the new check. Name the function and quote a line that is in it only once.
 - muster: pi stops using a login's access token 5 minutes before it runs out, and a session entry with an empty `refresh` cannot renew → a minimum taken from omp (10 minutes) would have promised a role 5 minutes. Read the harness's own cut-off before you reuse another harness's number.
 - muster: a new refusal at a session start (`write`) with no twin in the check before the card (`check_role`) → the run gets a card and a worktree, then blocks, on every start for a credential that can never pass. Put each start-time refusal in the early check too.
+## relay-chat-slow-replay (2026-12-18)
+
+- muster: a filter that runs on every stored event at each read (the relay watch redacted 20 MB of tool output on every connect, at about 1 MB a second) → each page load and each reconnect emptied the chat and took 20 to 30 s to draw it again, so sent messages looked dropped. Do per-event work once, where the event is made, and measure a replay of a long real chat.
+- A post that takes seconds with no change on the page reads as "not sent" → show the wait at the tap (`#posting` in `home/chat.js`), whatever the server's speed.

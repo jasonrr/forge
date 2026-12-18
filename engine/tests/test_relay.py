@@ -836,3 +836,25 @@ def test_track_mismatch_write_does_not_hold_relay_lock(tmp_path):
     finally:
         release.set()
         thread.join(2)
+
+
+def test_an_event_is_redacted_once_when_it_is_made(tmp_path, monkeypatch, capsys):
+    # every watch redacted every stored event again: a long chat took 20 s to replay each time a page connected
+    instance = relay.Relay("test", "fake", str(tmp_path), [], None, ())
+    instance.emit("update", text="token ghp_abc123 here")
+    assert instance.events[0]["text"] == "token [redacted] here"
+    instance.save()
+    assert relay.registry("test")["redacted"] is True
+    monkeypatch.setattr(relay, "call", lambda request, timeout=10: {"ok": True})
+    monkeypatch.setattr(relay, "watch", lambda path, request=None: iter(instance.events))
+    monkeypatch.setattr(relay, "redacted", lambda value: pytest.fail("redacted a second time"))
+    assert relay.watch_command(argparse.Namespace(id="test", track=None)) == 0
+    assert "token [redacted] here" in capsys.readouterr().out
+
+
+def test_a_watch_still_redacts_for_a_relay_that_does_not(tmp_path, monkeypatch, capsys):
+    core.save_json(relay.folder() / "old.json", {"id": "old", "state": "idle"})  # a relay started before the change
+    monkeypatch.setattr(relay, "call", lambda request, timeout=10: {"ok": True})
+    monkeypatch.setattr(relay, "watch", lambda path, request=None: iter([{"kind": "update", "text": "token ghp_abc123 here"}]))
+    assert relay.watch_command(argparse.Namespace(id="old", track=None)) == 0
+    assert "token [redacted] here" in capsys.readouterr().out
