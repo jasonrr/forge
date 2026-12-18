@@ -1564,3 +1564,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - `gh` prints hint lines on stderr, and a shell helper that merges stderr into stdout put them in the pull request's text → read a body with `2>/dev/null` before you write it back.
 - A page that shows a result itself, and not through the app's one-time line, loses that result on a double tap: the browser draws only the last answer → the same form sent again while it runs must get the first one's result, not "busy".
 - A page whose address carries a label must check the label against the known ones before it draws it as a title → `esc` stops code, not a false instruction.
+
+## web-home-client-app-4 (PR #795, 2026-12-18)
+
+- A dialog over a live page in one script → the unit tests and the layout check passed while a real Chrome showed stale filter text, lost focus, and a late answer that pulled the person back. Give the reviewer of such a task a headless Chrome with two repositories and delayed answers, and name these races in the task.
+- `defaultValue` does not change a field the person touched → a plan that says "use defaultValue" must also say, for each move to another address, if the form is a new one (another key) or the same one.
+- Tests that move from drawn HTML to JSON lose the facts of the drawing → when a page becomes data plus views, the plan lists for each old test where its fact goes: the JSON, the view, or both. Break the rule once to prove the new test.
