@@ -36,10 +36,24 @@ def sessions(card):
     return found
 
 
-def session_owns_track(card, session):
+def session_owns_track(card, session, *, unknown_raises=False):
     address = session["address"]
     mux = address.get("multiplexer")
     try:
+        if mux in ("orca", "herdr"):
+            path = binding_path(mux, address["pane"])
+            try:
+                binding = json.loads(path.read_text())
+            except FileNotFoundError:
+                owner = session.get("native_owner")
+                return bool(not session.get("native_track") and (not owner or
+                            native_owner(mux, address["pane"], session.get("agent"), owner.get("pid")) == owner))
+            owner = session.get("native_owner")
+            return bool(isinstance(owner, dict)
+                        and ((session.get("native_track") and binding.get("owner") == owner
+                              and binding.get("card") == card and session.get("native_binding_at") == binding["at"])
+                             or (not session.get("native_track") and binding.get("owner") != owner))
+                        and native_owner(mux, address["pane"], session.get("agent"), owner.get("pid")) == owner)
         if mux == "relay":
             from . import relay
 
@@ -55,7 +69,11 @@ def session_owns_track(card, session):
         else:
             return True
         return bool(bound and bound == str(Path(runs.load(card)["worktree"]).resolve()))
-    except (OSError, RuntimeError, ValueError, KeyError, core.CommandError):
+    except core.CommandError:
+        if unknown_raises:
+            raise
+        return False
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError):
         return False
 
 
@@ -957,8 +975,16 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         if moved:
             saved["first"] = at  # in another terminal now: a session that was resumed there starts again, as one that had ended
         saved["address"] = payload.get("address") or saved["address"]
+        if payload.get("native_owner"):
+            saved["native_owner"] = payload["native_owner"]
+            saved["native_track"] = payload.get("native_track") is True
         if payload.get("native_track") is True:
             saved["native_track"] = True
+            address = saved["address"]
+            if address.get("multiplexer") in ("orca", "herdr"):
+                saved["native_owner"] = native_owner(address["multiplexer"], address["pane"],
+                                                       saved["agent"], payload.get("native_reporter"))
+                saved["native_binding_at"] = json.loads(binding_path(address["multiplexer"], address["pane"]).read_text())["at"]
         if isinstance(payload.get("pid"), int) and not isinstance(payload["pid"], bool):
             changed = saved.get("pid") != payload["pid"]
             replaced = changed and saved.get("pid") is not None
@@ -1124,14 +1150,98 @@ def make(cwd):
     return card
 
 
+def native_owner(multiplexer, pane, kind, reporter):
+    from . import multiplexers
+
+    if (multiplexer not in ("orca", "herdr") or not isinstance(pane, str) or not pane
+            or kind not in ("claude", "codex", "pi", "omp") or type(reporter) is not int or reporter <= 1):
+        return None
+    return multiplexers.get(multiplexer).track_owner(pane, kind, reporter)
+
+
+def binding_path(multiplexer, pane):
+    key = hashlib.sha256(json.dumps([multiplexer, pane]).encode()).hexdigest()
+    return runs.runs_dir().parent / "track-bindings" / (key + ".json")
+
+
+def resolve_binding(multiplexer, pane, kind, reporter, at=None, owner=None):
+    try:
+        owner = owner or native_owner(multiplexer, pane, kind, reporter)
+        if not owner:
+            return "invalid", None
+        path = binding_path(multiplexer, pane)
+        if not path.exists():
+            return "absent", None
+        saved = json.loads(path.read_text())
+        if saved["owner"] != owner:
+            return "absent", None
+        if at is not None and (type(at) not in (int, float) or at < saved["at"]):
+            return "invalid", None
+        if saved.get("released"):
+            return "invalid", None
+        top = str(git_path(saved["track"], "--show-toplevel").resolve())
+        if top != saved["track"]:
+            return "invalid", None
+        if saved.get("card") and not owns_link(git_path(top, "--absolute-git-dir"), top, saved["card"]):
+            return "invalid", None
+        return "bound", top
+    except (OSError, ValueError, KeyError, TypeError, core.CommandError):
+        return "invalid", None
+
+
+def bind_native(multiplexer, pane, kind, reporter, cwd, release=False):
+    at = time.time()
+    owner = native_owner(multiplexer, pane, kind, reporter)
+    if not owner:
+        return False
+    top = str(git_path(cwd, "--show-toplevel").resolve())
+    git_dir = git_path(top, "--absolute-git-dir")
+    common = git_path(top, "--git-common-dir")
+    path = binding_path(multiplexer, pane)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_suffix(".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if native_owner(multiplexer, pane, kind, reporter) != owner:
+            return False
+        try:
+            previous = json.loads(path.read_text())
+        except FileNotFoundError:
+            previous = {}
+        if previous.get("owner") == owner and previous.get("at", 0) > at:
+            return False
+        card = make(top) if git_dir != common and not release else None
+        if git_dir != common and not card and not release:
+            return False
+        if native_owner(multiplexer, pane, kind, reporter) != owner:
+            return False
+        core.save_json(path, {"owner": owner, "track": top, "card": card, "at": at, "released": release})
+    return True
+
+
 def track(args):
     """The hook's entry: print the run's id; never fail the agent."""
     try:
+        if getattr(args, "bind", False) or getattr(args, "resolve", False) or getattr(args, "release", False):
+            if not all((args.multiplexer, args.pane, args.agent, args.reporter)):
+                return 2
+            if args.resolve:
+                state, path = resolve_binding(args.multiplexer, args.pane, args.agent, args.reporter)
+                if path:
+                    print(path)
+                return {"bound": 0, "absent": 1, "invalid": 2}[state]
+            if not args.cwd:
+                return 2
+            return 0 if bind_native(args.multiplexer, args.pane, args.agent, args.reporter, args.cwd,
+                                    release=getattr(args, "release", False)) else 2
+        if not args.cwd:
+            return 2
         card = make(args.cwd)
         if card:
             print(card)
     except Exception as error:  # noqa: BLE001 - a hook must exit 0 and never block the agent
         core.log("track", f"{args.cwd}: {error}")
+        if getattr(args, "bind", False) or getattr(args, "resolve", False) or getattr(args, "release", False):
+            return 2
     return 0
 
 
@@ -1282,7 +1392,7 @@ def gone(card, path, now):
         if not stopped and now - (saved.get("at") or 0) < QUIET:
             return
         try:
-            owns_track = session_owns_track(card, saved)
+            owns_track = session_owns_track(card, saved, unknown_raises=True)
             there = owns_track and multiplexers.get(address["multiplexer"]).agent(address["pane"]) is not None
         except multiplexers.Unknown:
             return

@@ -672,3 +672,35 @@ def close_argv(rec):
     if row is None:
         raise NotReady(f"terminal {rec['pane']} is gone")
     return ["orca", "terminal", "close", "--terminal", row["handle"], "--json"]
+
+
+def foreground_pids(root, table):
+    """Processes in the terminal's foreground process group, restricted to its tree."""
+    members = {root, *(pid for pid, _, _ in under(root, table))}
+    rows = []
+    for line in core.run(["ps", "-A", "-o", "pid=,pgid=,tpgid="]).splitlines():
+        try:
+            pid, group, foreground = map(int, line.split())
+        except ValueError:
+            continue
+        if pid in members and foreground > 0:
+            rows.append((pid, group, foreground))
+    groups = {foreground for _, _, foreground in rows}
+    return [pid for pid, group, _ in rows if group in groups] if len(groups) == 1 else []
+
+
+def track_owner(pane, kind, reporter=None):
+    """Look up the agent behind an exact connected Orca terminal."""
+    from . import track_owner as identify
+
+    row = live(pane)
+    found = list(terminal_processes(row["worktreeId"], [row]))
+    if len(found) != 1:
+        return None
+    _, root, table = found[0]
+    foreground = foreground_pids(root, table)
+    direct = [(pid, command) for pid, depth, command in under(root, table) if depth == 1]
+    if (program(table[root][1]) == "login" and len(direct) == 1 and direct[0][0] in foreground
+            and runs(direct[0][1].split(), kind)):
+        foreground = [pid for pid in foreground if pid != root]
+    return identify(NAME, pane, root, table, kind, reporter, foreground)

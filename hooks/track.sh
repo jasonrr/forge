@@ -21,6 +21,14 @@ payload="$(jq -c --arg ppid "$PPID" --arg hc "${HC_TERMINAL_ID:-}" --arg he "${H
 [ -n "$payload" ] || exit 0
 held=0  # Codex hides its own prompt while a hook waits, so its hook only reports
 [ "$event" = PermissionRequest ] && [ "$(jq -r '.agent' <<<"$payload")" != codex ] && held=1
+native_reporter="$(jq -r '.pid // empty' <<<"$payload")"
+if [ -z "$native_reporter" ]; then
+  native_reporter="$PPID"
+  for _ in 1 2 3 4; do
+    read -r parent command <<<"$(ps -o ppid= -o comm= -p "$native_reporter")"
+    case "${command##*/}" in sh|bash|zsh|dash|fish) native_reporter="$parent" ;; *) break ;; esac
+  done
+fi
 foreground_reporter() {
   local current="$PPID" wanted="$1" parent command depth
   # Codex hooks may run through a shell wrapper. A nested agent is never a wrapper.
@@ -32,8 +40,11 @@ foreground_reporter() {
   done
   [ "$current" = "$wanted" ]
 }
+if [ -z "${MUSTER_RELAY:-}" ] && [ -z "${HC_TERMINAL_ID:-}" ] && { [ "${HERDR_ENV:-}" = 1 ] || [ -n "${ORCA_TERMINAL_HANDLE:-}" ]; }; then
+  foreground_reporter "$native_reporter" || exit 0
+fi
 report() {
-  local cwd gd common no to pid info proof started reporter
+  local cwd gd common no to pid info proof started reporter mux pane kind rc bound=0 native=0
   cwd="$(jq -r '.cwd // empty' <<<"$payload")"; [ -n "$cwd" ] || cwd="$PWD"
   if [ -n "${MUSTER_RELAY:-}" ]; then
     cwd="$(muster relay route <<<"$payload")" && [ -n "$cwd" ] || return 0
@@ -72,13 +83,31 @@ report() {
       payload="$(jq -c --arg cwd "$cwd" '.cwd = $cwd' <<<"$payload")"
     fi
   fi
+  if [ -z "${MUSTER_RELAY:-}" ] && [ -z "${HC_TERMINAL_ID:-}" ]; then
+    mux="$(jq -r '.address.multiplexer // empty' <<<"$payload")"
+    pane="$(jq -r '.address.pane // empty' <<<"$payload")"
+    kind="$(jq -r '.agent // empty' <<<"$payload")"
+    if [ "$mux" = orca ] || [ "$mux" = herdr ]; then
+      native=1
+      [ -z "$(jq -r '.agent_id // empty' <<<"$payload")" ] || return 0
+      to="$(muster track --resolve --multiplexer "$mux" --pane "$pane" --agent "$kind" --reporter "$native_reporter")"; rc=$?
+      [ "$rc" = 0 ] || [ "$rc" = 1 ] || return 0
+      [ "$rc" != 0 ] || [ -n "$to" ] || return 0
+      payload="$(jq -c --argjson reporter "$native_reporter" '.native_reporter = $reporter' <<<"$payload")"
+      if [ "$rc" = 0 ] && [ -n "$to" ]; then
+        bound=1
+        cwd="$to"
+        payload="$(jq -c --arg cwd "$cwd" --argjson reporter "$native_reporter" '.cwd = $cwd | .native_track = true | .native_reporter = $reporter' <<<"$payload")"
+      fi
+    fi
+  fi
   gd="$(git -C "$cwd" rev-parse --absolute-git-dir 2>/dev/null)" || return 0
   common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 0
   [ "$gd" != "$common" ] || return 0
   no="${TMPDIR:-/tmp}/forge-no-track-$(printf %s "$gd" | cksum | cut -d' ' -f1)"  # outside the repository: no opt-in, no write there
   [ -z "$(find "$no" -mmin -10 2>/dev/null)" ] || return 0
   (cd "$cwd" && bash "$here/dev-loop.sh" 2>/dev/null) | grep -q '^routing: on$' || { : > "$no"; return 0; }
-  if [ ! -f "$gd/muster-card.json" ]; then
+  if [ ! -f "$gd/muster-card.json" ] && [ "$bound" != 1 ] && [ "$native" != 1 ]; then
     muster track --cwd "$cwd" >/dev/null 2>&1
     [ -f "$gd/muster-card.json" ] || { : > "$no"; return 0; }
   fi

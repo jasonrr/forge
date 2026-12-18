@@ -619,3 +619,17 @@ def test_live_raw_orca_session_survives_restart_and_reattachment(run, tmp_path, 
     world.close(next(iter(world.terminals)))
     track.gone(CARD, path, NOW)
     assert track.sessions(CARD)[0]["gone"]
+
+
+def test_unknown_native_owner_does_not_mark_session_gone(run, monkeypatch):
+    address = {"multiplexer": "orca", "pane": "term_old"}
+    session("a", "stopped", 5000, address, pid=4242, started="then")
+    path = track.session_dir(CARD) / "a.json"
+    saved = json.loads(path.read_text())
+    owner = {"pid": 4242, "started": "then"}
+    saved.update(agent="claude", native_track=True, native_owner=owner, native_binding_at=1)
+    core.save_json(path, saved)
+    core.save_json(track.binding_path("orca", "term_old"), {"owner": owner, "card": CARD, "at": 1})
+    monkeypatch.setattr(track, "native_owner", lambda *args: (_ for _ in ()).throw(multiplexers.Unknown("hidden")))
+    track.gone(CARD, path, NOW)
+    assert track.sessions(CARD)[0]["gone"] is False

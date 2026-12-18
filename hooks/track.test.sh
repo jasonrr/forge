@@ -11,13 +11,20 @@ wt() { git -C "$main" worktree add -q -b "$1" "$t/$1"; }
 log="$t/log"
 cat > "$t/bin/muster" <<'EOF'
 #!/usr/bin/env bash
-{ [ "$1 $2" = "relay route" ] || printf '%s\n' "$*"; if [ "$1" = hook ]; then cat; echo; fi; } >> "$MLOG"
+{ [ "$1 $2" = "relay route" ] || [ "$1 $2" = "track --resolve" ] || printf '%s\n' "$*"; if [ "$1" = hook ]; then cat; echo; fi; } >> "$MLOG"
 if [ "$1 $2" = "relay route" ]; then
   cat >/dev/null
   [ -n "${RELAY_TRACK:-}" ] || exit 1
   printf '%s\n' "$RELAY_TRACK"
 fi
 if [ "$1" = track ]; then
+  if [ "$2" = --resolve ]; then
+    [ -z "${INVALID_TRACK:-}" ] || exit 2
+    [ -z "${EMPTY_TRACK:-}" ] || exit 0
+    [ -n "${BOUND_TRACK:-}" ] || exit 1
+    printf '%s\n' "$BOUND_TRACK"
+    exit 0
+  fi
   echo t_1
   if [ -z "${NOLINK:-}" ]; then
     [ "$2" = --cwd ] && echo '{"card":"t_1","kind":"full-access"}' > "$(git -C "$3" rev-parse --absolute-git-dir)/muster-card.json"
@@ -41,6 +48,22 @@ held() { : > "$log"; local rc; held_out="$(printf '%s' "$2" | bash "$here/track.
   [ $rc -eq 0 ] || bad "exit $rc for $1"; }
 none() { : > "$log"; local out rc; out="$(printf '%s' "$2" | bash "$here/track.sh" "$1" 2>&1)"; rc=$?
   [ $rc -eq 0 ] || bad "exit $rc ($3)"; [ -z "$out" ] || bad "output ($3): $out"; sleep 1; [ ! -s "$log" ] || bad "muster called ($3): $(cat "$log")"; }
+wt feat-bound
+BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h fire Stop "{\"cwd\":\"$main\",\"agent\":\"pi\",\"pid\":$$}"
+grep -q '^hook stop$' "$log" || bad "native binding did not route main checkout event"
+! grep -q '^track --cwd' "$log" || bad "bound hook attempted legacy track write"
+grep -q '"native_track":true' "$log" || bad "native binding proof missing"
+EMPTY_TRACK=1 ORCA_TERMINAL_HANDLE=h none Stop "{\"cwd\":\"$t/feat-bound\",\"agent\":\"pi\",\"pid\":$$}" "empty native resolution"
+BOUND_TRACK="$t/feat-bound" HERDR_ENV=1 HERDR_PANE_ID=p1 held PermissionRequest "{\"cwd\":\"$main\",\"agent\":\"pi\",\"pid\":$$}"
+[ "$held_out" = '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}' ] || bad "bound Herdr permission lost answer"
+grep -q '"native_reporter":' "$log" || bad "bound Herdr reporter missing"
+BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h fire Stop "{\"cwd\":\"$main\",\"agent\":\"pi\",\"pid\":$$,\"at\":123}"
+grep -q '"at":123' "$log" || bad "bound event timestamp changed"
+BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h none Stop "{\"cwd\":\"$main\",\"agent\":\"pi\",\"pid\":$$,\"agent_id\":\"child\"}" "native child"
+ORCA_TERMINAL_HANDLE=h fire Stop "{\"cwd\":\"$t/feat-bound\",\"agent\":\"pi\",\"pid\":$$}"
+grep -q '"native_reporter":' "$log" || bad "unbound native reporter missing"
+! grep -q '"native_track":true' "$log" || bad "unbound native claimed binding"
+INVALID_TRACK=1 ORCA_TERMINAL_HANDLE=h none Stop "{\"cwd\":\"$t/feat-bound\",\"agent\":\"pi\",\"pid\":$$}" "invalid native owner"
 wt feat-a; w="$t/feat-a"
 fire UserPromptSubmit "{\"cwd\":\"$w\",\"session_id\":\"s1\"}"
 [ "$(sed -n 1p "$log")" = "track --cwd $w" ] || bad "track call: $(cat "$log")"
@@ -128,6 +151,8 @@ else
 fi
 EOF
 chmod +x "$t/bin/ps"; export OWNER_PID="$owner_pid" REAL_PS="$real_ps"
+BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h fire Stop "{\"cwd\":\"$main\",\"agent\":\"codex\",\"turn_id\":\"owner\"}"
+grep -q '"native_reporter":' "$log" || bad "Codex native wrapper did not preserve reporter"
 HCGET="$moved" HC_TERMINAL_ID=t9 fire Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",\"turn_id\":\"owner\"}"
 sed -n 2p "$log" | jq -e --argjson pid "$owner_pid" '.pid == $pid' >/dev/null || bad "Codex shell wrapper did not prove its owner"
 HCGET="$moved" HC_TERMINAL_ID=t9 HOOK_PARENT=codex none Stop "{\"cwd\":\"$w\",\"agent\":\"codex\",\"turn_id\":\"nested\"}" "unproven Codex hook"
@@ -147,6 +172,7 @@ sed -n 2p "$log" | jq -e '.cwd=="'"$w"'"' >/dev/null || bad "a visit changed the
 none UserPromptSubmit "{\"cwd\":\"$main\"}" "main checkout"
 mkdir -p "$t/off/.claude"; git -C "$t/off" init -q -b main; printf 'routing: off\n' > "$t/off/.claude/dev-loop.md"; $g -C "$t/off" add -f .claude; $g -C "$t/off" commit -qm a
 git -C "$t/off" worktree add -q -b feat-o "$t/feat-o"
+BOUND_TRACK="$t/feat-o" ORCA_TERMINAL_HANDLE=h none Stop "{\"cwd\":\"$w\",\"agent\":\"pi\",\"pid\":$$}" "native bound repository routing off"
 none UserPromptSubmit "{\"cwd\":\"$t/feat-o\"}" "routing off"
 HCGET="$moved" HC_TERMINAL_ID=t9 fire Stop "{\"cwd\":\"$t/off\",\"agent\":\"omp\",\"pid\":$owner_pid}"
 sed -n 2p "$log" | jq -e '.cwd=="'"$t/feat-m"'"' >/dev/null || bad "a visit to a routing-off checkout suppressed its owner's binding"

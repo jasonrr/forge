@@ -294,3 +294,186 @@ def test_a_mispointed_link_recovers_its_own_run(machine, tree):
     assert json.loads(other_link.read_text())["card"] == other
     assert {card: (runs.run_dir(card) / "run.json").read_bytes() for card in records} == records
     assert machine["made"] == [original, other]
+
+
+def test_native_binding_follows_explicit_moves(machine, tree, monkeypatch):
+    owner = {"multiplexer": "orca", "pane": "p", "pid": 42, "started": "start"}
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    assert track.resolve_binding("orca", "p", "codex", 42) == ("absent", None)
+    assert track.bind_native("orca", "p", "codex", 42, tree["wt"])
+    assert track.resolve_binding("orca", "p", "codex", 42) == ("bound", str(tree["wt"]))
+    assert track.bind_native("orca", "p", "codex", 42, tree["main"])
+    assert track.resolve_binding("orca", "p", "codex", 42) == ("bound", str(tree["main"]))
+    owner["started"] = "replacement"
+    assert track.resolve_binding("orca", "p", "codex", 42) == ("absent", None)
+
+
+def test_native_binding_refuses_unverified_reporter(machine, tree, monkeypatch):
+    monkeypatch.setattr(track, "native_owner", lambda *args: None)
+    assert not track.bind_native("orca", "p", "codex", 42, tree["wt"])
+    assert track.resolve_binding("orca", "p", "codex", 42) == ("invalid", None)
+    assert not (runs.runs_dir().parent / "track-bindings").exists()
+
+
+def test_native_binding_refuses_issue_run(machine, tree, monkeypatch):
+    owner = {"multiplexer": "orca", "pane": "p", "pid": 42, "started": "start"}
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    gd = track.git_path(tree["wt"], "--absolute-git-dir")
+    core.save_json(gd / core.CARD_FILE, {"kind": "issue", "card": "t_12345678"})
+    assert not track.bind_native("orca", "p", "codex", 42, tree["wt"])
+    assert track.resolve_binding("orca", "p", "codex", 42) == ("absent", None)
+
+
+def test_native_binding_detects_replaced_worktree_link(machine, tree, monkeypatch):
+    owner = {"multiplexer": "orca", "pane": "p", "pid": 42, "started": "start"}
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    assert track.bind_native("orca", "p", "codex", 42, tree["wt"])
+    gd = track.git_path(tree["wt"], "--absolute-git-dir")
+    (gd / "muster-card.nonce").write_text("different")
+    assert track.resolve_binding("orca", "p", "codex", 42) == ("invalid", None)
+
+
+def test_older_bind_cannot_replace_newer_binding(machine, tree, monkeypatch):
+    owner = {"multiplexer": "orca", "pane": "p", "pid": 42, "started": "start"}
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    monkeypatch.setattr(track.time, "time", lambda: 200)
+    assert track.bind_native("orca", "p", "codex", 42, tree["main"])
+    monkeypatch.setattr(track.time, "time", lambda: 100)
+    assert not track.bind_native("orca", "p", "codex", 42, tree["wt"])
+    assert track.resolve_binding("orca", "p", "codex", 42) == ("bound", str(tree["main"]))
+
+
+
+
+def test_delayed_hook_cannot_write_new_track(machine, tree, monkeypatch):
+    import argparse
+    import io
+    import sys
+
+    from muster import events
+
+    owner = {"multiplexer": "orca", "pane": "p", "pid": 42, "started": "start"}
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    monkeypatch.delenv("MUSTER_RELAY", raising=False)
+    old_at = time.time() - 10
+    assert track.bind_native("orca", "p", "codex", 42, tree["wt"])
+    card = track.make(tree["wt"])
+    payload = {"cwd": str(tree["wt"]), "address": {"multiplexer": "orca", "pane": "p"}, "agent": "codex",
+               "native_track": True, "native_reporter": 42, "session_id": "session", "at": old_at}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    assert events.hook(argparse.Namespace(card=None, event="prompt")) == 0
+    assert not (track.session_dir(card) / "session.json").exists()
+    payload["at"] = time.time() + 1
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    assert events.hook(argparse.Namespace(card=None, event="prompt")) == 0
+    assert (track.session_dir(card) / "session.json").exists()
+
+
+def test_replacement_is_unbound_but_old_reporter_is_invalid(machine, tree, monkeypatch):
+    owner = {"multiplexer": "orca", "pane": "p", "pid": 42, "started": "old"}
+    monkeypatch.setattr(track, "native_owner", lambda mux, pane, kind, reporter: owner if reporter == owner["pid"] else None)
+    assert track.bind_native("orca", "p", "codex", 42, tree["wt"])
+    owner.update(pid=43, started="new")
+    assert track.resolve_binding("orca", "p", "codex", 43) == ("absent", None)
+    assert track.resolve_binding("orca", "p", "codex", 42) == ("invalid", None)
+
+
+def test_binding_is_outside_run_scans(machine, tree, monkeypatch):
+    from muster import status
+
+    owner = {"multiplexer": "orca", "pane": "p", "pid": 42, "started": "start"}
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    assert track.bind_native("orca", "p", "codex", 42, tree["wt"])
+    omitted = []
+    found = list(status.records(omitted))
+    assert len(found) == 1 and not omitted
+    assert not (runs.runs_dir() / "bindings").exists()
+
+
+def test_replacement_unbound_hook_owns_its_session_until_it_binds(machine, tree, monkeypatch):
+    import argparse
+    import io
+    import sys
+
+    from muster import events
+
+    owner = {"multiplexer": "orca", "pane": "p", "pid": 42, "started": "old"}
+    monkeypatch.setattr(track, "native_owner", lambda mux, pane, kind, reporter: owner.copy() if reporter == owner["pid"] else None)
+    monkeypatch.delenv("MUSTER_RELAY", raising=False)
+    assert track.bind_native("orca", "p", "codex", 42, tree["wt"])
+    card = track.make(tree["wt"])
+    old = {"cwd": str(tree["wt"]), "address": {"multiplexer": "orca", "pane": "p"}, "agent": "codex",
+           "native_track": True, "native_reporter": 42, "session_id": "old", "at": time.time() + 1}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(old)))
+    events.hook(argparse.Namespace(card=None, event="prompt"))
+    old_session = track.sessions(card)[0]
+    owner.update(pid=43, started="new")
+    payload = {**old, "native_track": False, "native_reporter": 43, "session_id": "new", "at": time.time() + 2}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    events.hook(argparse.Namespace(card=None, event="prompt"))
+    new_session = next(s for s in track.sessions(card) if s["session"] == "new")
+    assert not track.session_owns_track(card, old_session)
+    assert track.session_owns_track(card, new_session)
+    assert track.bind_native("orca", "p", "codex", 43, tree["main"])
+    assert not track.session_owns_track(card, new_session)
+    monkeypatch.setattr(track, "make", lambda *_: pytest.fail("stale hook created a run"))
+    payload["recover_link"] = True
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    events.hook(argparse.Namespace(card=None, event="stop"))
+    assert next(s for s in track.sessions(card) if s["session"] == "new")["state"] == "working"
+
+
+def test_unbound_hook_creates_its_run_only_after_native_validation(machine, tree, monkeypatch):
+    import argparse
+    import io
+    import sys
+
+    from muster import events
+
+    owner = {"multiplexer": "orca", "pane": "p", "pid": 42, "started": "start"}
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    monkeypatch.delenv("MUSTER_RELAY", raising=False)
+    payload = {"cwd": str(tree["wt"]), "address": {"multiplexer": "orca", "pane": "p"}, "agent": "codex",
+               "native_reporter": 42, "session_id": "session", "at": time.time(), "recover_link": True}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    events.hook(argparse.Namespace(card=None, event="prompt"))
+    card = track.make(tree["wt"])
+    assert track.sessions(card)[0]["native_owner"] == owner
+
+
+def test_unbound_hook_rejects_owner_change_during_validation(machine, tree, monkeypatch):
+    import argparse
+    import io
+    import sys
+
+    from muster import events
+
+    identities = iter([{"pid": 42, "started": "old"}, {"pid": 42, "started": "new"}])
+    monkeypatch.setattr(track, "native_owner", lambda *args: next(identities))
+    monkeypatch.delenv("MUSTER_RELAY", raising=False)
+    payload = {"cwd": str(tree["wt"]), "address": {"multiplexer": "orca", "pane": "p"}, "agent": "codex",
+               "native_reporter": 42, "session_id": "session", "at": time.time(), "recover_link": True}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+    events.hook(argparse.Namespace(card=None, event="prompt"))
+    assert not list(runs.runs_dir().glob("*/run.json"))
+
+
+@pytest.mark.parametrize("mux", ["orca", "herdr"])
+def test_native_release_suppresses_linked_checkout(machine, tree, monkeypatch, mux):
+    owner = {"multiplexer": mux, "pane": "p", "pid": 42, "started": "start"}
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    assert track.bind_native(mux, "p", "codex", 42, tree["main"])
+    assert track.bind_native(mux, "p", "codex", 42, tree["wt"], release=True)
+    assert track.resolve_binding(mux, "p", "codex", 42) == ("invalid", None)
+    assert not (track.git_path(tree["wt"], "--absolute-git-dir") / core.CARD_FILE).exists()
+    assert track.bind_native(mux, "p", "codex", 42, tree["wt"])
+    assert track.resolve_binding(mux, "p", "codex", 42) == ("bound", str(tree["wt"]))
+
+
+def test_return_to_separate_git_dir_main(machine, tree, tmp_path, monkeypatch):
+    main = tmp_path / "separate main"
+    sh("git", "init", "--separate-git-dir", str(tmp_path / "other git"), str(main))
+    monkeypatch.setattr(track, "native_owner", lambda *args: {"pid": 42})
+    assert track.bind_native("orca", "p", "codex", 42, tree["wt"])
+    assert track.bind_native("orca", "p", "codex", 42, main)
+    assert track.resolve_binding("orca", "p", "codex", 42) == ("bound", str(main.resolve()))

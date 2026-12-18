@@ -205,3 +205,20 @@ cli.main(argparse.Namespace(muster_command="tick"))
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+
+
+def test_track_binding_cli_contract(monkeypatch, capsys):
+    from muster import track
+
+    identity = ["--multiplexer", "orca", "--pane", "p", "--agent", "codex", "--reporter", "42"]
+    monkeypatch.setattr(track, "resolve_binding", lambda *args: ("bound", "/checkout"))
+    assert track.track(parse(["track", "--resolve", *identity])) == 0
+    assert capsys.readouterr().out == "/checkout\n"
+    monkeypatch.setattr(track, "resolve_binding", lambda *args: ("absent", None))
+    assert track.track(parse(["track", "--resolve", *identity])) == 1
+    monkeypatch.setattr(track, "resolve_binding", lambda *args: ("invalid", None))
+    assert track.track(parse(["track", "--resolve", *identity])) == 2
+    monkeypatch.setattr(track, "bind_native", lambda *args, **kwargs: True)
+    assert track.track(parse(["track", "--bind", "--cwd", "/checkout", *identity])) == 0
+    monkeypatch.setattr(track, "bind_native", lambda *args, **kwargs: kwargs.get("release") is True)
+    assert track.track(parse(["track", "--release", "--cwd", "/checkout", *identity])) == 0

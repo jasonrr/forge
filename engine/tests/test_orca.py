@@ -871,3 +871,109 @@ def test_analysis_start_uses_recorded_raw_handle(world, monkeypatch, tmp_path, c
     if not replace:
         assert orca.owned_agent(orca.live(handle), "claude")
     capsys.readouterr()
+
+
+def test_track_owner_requires_unique_agent_and_caller_ancestry(monkeypatch):
+    from muster import track
+
+    table = {10: (1, 'login'), 11: (10, '-zsh'), 12: (11, 'codex'),
+             13: (12, '/bin/sh hook.sh'), 14: (13, 'muster track')}
+    monkeypatch.setattr(track, 'start_time', lambda pid: f'start-{pid}')
+    monkeypatch.setattr(multiplexers, 'processes', lambda: table)
+    assert multiplexers.track_owner('orca', 'term', 10, table, 'codex', 14) == {
+        'multiplexer': 'orca', 'pane': 'term', 'pid': 12, 'started': 'start-12'}
+    assert multiplexers.track_owner('orca', 'term', 10, table, 'codex', 11) is None
+    assert multiplexers.track_owner('orca', 'term', 10, {**table, 15: (12, 'codex')}, 'codex', 14) is None
+    assert multiplexers.track_owner('orca', 'term', 10, {**table, 15: (12, 'pi')}, 'codex', 15) is None
+    assert multiplexers.track_owner('orca', 'term', 10, table, 'codex', 14, [11]) is None
+    assert multiplexers.track_owner('orca', 'term', 10, table, 'codex', 14, [13])['pid'] == 12
+
+
+def test_native_track_owner_uses_exact_terminal_and_process_proof(monkeypatch):
+    from muster import track
+    from muster.multiplexers import herdr
+
+    table = {10: (1, 'login'), 11: (10, 'zsh'), 12: (11, 'pi'), 13: (12, 'hook')}
+    monkeypatch.setattr(track, 'start_time', lambda pid: 'started')
+    monkeypatch.setattr(multiplexers, 'processes', lambda: table)
+    monkeypatch.setattr(orca, 'live', lambda pane: {'handle': pane, 'worktreeId': 'w'})
+    monkeypatch.setattr(orca, 'terminal_processes', lambda workspace, rows: [(rows[0], 10, table)])
+    monkeypatch.setattr(orca, 'foreground_pids', lambda root, table: [12])
+    assert orca.track_owner('term', 'pi', 13)['pid'] == 12
+    monkeypatch.setattr(herdr, 'result', lambda *args: {'process_info': {
+        'shell_pid': 11, 'foreground_processes': [{'pid': 12}]}})
+    monkeypatch.setattr(herdr, 'processes', lambda: table)
+    assert herdr.track_owner('pane', 'pi', 13)['pid'] == 12
+    assert herdr.track_owner('pane', 'pi', 11) is None
+
+
+def test_track_owner_rejects_changed_process_start(monkeypatch):
+    from muster import track
+
+    starts = iter(['old', 'new'])
+    monkeypatch.setattr(track, 'start_time', lambda pid: next(starts))
+    monkeypatch.setattr(multiplexers, 'processes', lambda: {10: (1, 'login'), 11: (10, 'codex')})
+    assert multiplexers.track_owner('orca', 'term', 10, {10: (1, 'login'), 11: (10, 'codex')}, 'codex') is None
+
+
+def test_track_owner_refuses_missing_or_disconnected_terminal(monkeypatch):
+    monkeypatch.setattr(orca, 'find', lambda pane: None)
+    with pytest.raises(core.CommandError):
+        orca.track_owner('stale', 'codex')
+    monkeypatch.setattr(orca, 'find', lambda pane: {'connected': False})
+    with pytest.raises(multiplexers.Unknown):
+        orca.track_owner('disconnected', 'codex')
+
+
+def test_orca_track_owner_requires_agent_foreground(monkeypatch):
+    from muster import track
+
+    row = {'handle': 'term', 'worktreeId': 'w'}
+    table = {10: (1, 'login'), 11: (10, 'zsh'), 12: (11, 'codex'), 13: (12, 'sh')}
+    monkeypatch.setattr(track, 'start_time', lambda pid: 'started')
+    monkeypatch.setattr(multiplexers, 'processes', lambda: table)
+    monkeypatch.setattr(orca, 'live', lambda pane: row)
+    monkeypatch.setattr(orca, 'terminal_processes', lambda workspace, rows: [(row, 10, table)])
+    monkeypatch.setattr(orca, 'foreground_pids', lambda root, table: [11])
+    assert orca.track_owner('term', 'codex', 13) is None
+    monkeypatch.setattr(orca, 'foreground_pids', lambda root, table: [13])
+    assert orca.track_owner('term', 'codex', 13)['pid'] == 12
+
+
+def test_foreground_pids_rejects_ambiguous_or_missing_groups(monkeypatch):
+    table = {10: (1, 'login'), 11: (10, 'zsh'), 12: (11, 'codex'), 13: (12, 'sh')}
+    monkeypatch.setattr(core, 'run', lambda argv: '10 10 13\n11 11 13\n12 12 13\n13 13 13\n')
+    assert orca.foreground_pids(10, table) == [13]
+    monkeypatch.setattr(core, 'run', lambda argv: '10 10 11\n12 12 12\n')
+    assert orca.foreground_pids(10, table) == []
+    monkeypatch.setattr(core, 'run', lambda argv: '10 10 -1\n')
+    assert orca.foreground_pids(10, table) == []
+
+
+def test_track_owner_rechecks_process_snapshot_after_first_start_read(monkeypatch):
+    from muster import track
+
+    stale = {10: (1, 'login'), 11: (10, 'codex'), 12: (11, 'hook')}
+    replacement = {10: (1, 'login'), 11: (10, 'zsh'), 12: (11, 'hook')}
+    monkeypatch.setattr(track, 'start_time', lambda pid: 'new-start')
+    monkeypatch.setattr(multiplexers, 'processes', lambda: replacement)
+    assert multiplexers.track_owner('orca', 'term', 10, stale, 'codex', 12) is None
+
+
+def test_track_owner_accepts_foreground_login_only_for_direct_agent(monkeypatch):
+    from muster import track
+
+    table = {10: (1, 'login'), 11: (10, 'pi')}
+    monkeypatch.setattr(track, 'start_time', lambda pid: 'started')
+    monkeypatch.setattr(multiplexers, 'processes', lambda: table)
+    monkeypatch.setattr(orca, 'live', lambda pane: {'handle': pane, 'worktreeId': 'w'})
+    monkeypatch.setattr(orca, 'terminal_processes', lambda workspace, rows: [(rows[0], 10, table)])
+    monkeypatch.setattr(orca, 'foreground_pids', lambda root, table: [10, 11])
+    assert orca.track_owner('term', 'pi', 11)['pid'] == 11
+    table[11] = (10, 'zsh')
+    table[12] = (11, 'pi')
+    assert orca.track_owner('term', 'pi', 12) is None
+    table[11] = (10, 'pi')
+    table[12] = (10, 'zsh')
+    monkeypatch.setattr(orca, 'foreground_pids', lambda root, table: [10, 11, 12])
+    assert orca.track_owner('term', 'pi', 11) is None

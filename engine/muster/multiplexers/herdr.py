@@ -262,3 +262,12 @@ def analysis_check(rec):
 
 def close_argv(rec):
     return ["herdr", "workspace", "close", rec["workspace"]]
+
+
+def track_owner(pane, kind, reporter=None):
+    """Look up the agent behind a native Herdr pane and its foreground processes."""
+    from . import track_owner as identify
+
+    info = result("pane", "process-info", "--pane", pane)["process_info"]
+    foreground = [p.get("pid") for p in info["foreground_processes"]]
+    return identify(NAME, pane, info["shell_pid"], processes(), kind, reporter, foreground)

@@ -356,3 +356,73 @@ def test_a_native_hook_without_proof_cannot_clear_a_previous_binding(card, monke
     hook(monkeypatch, card, "stop", address=address)
     monkeypatch.setattr(herdr_core, "track_address", lambda _: None)
     assert not track.session_owns_track(card["card"], saved(card))
+
+
+@pytest.mark.parametrize("mux", ["orca", "herdr"])
+def test_native_session_loses_ownership_on_move_and_replacement(card, tree, monkeypatch, mux):
+    from muster import core
+
+    owner = {"pid": 123, "started": "one"}
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner.copy())
+    address = {"multiplexer": mux, "pane": "pane1"}
+    path = track.binding_path(mux, "pane1")
+    core.save_json(path, {"owner": owner.copy(), "track": card["cwd"], "card": card["card"], "at": 1})
+    session = {"address": address, "agent": "codex", "native_track": True, "native_owner": owner.copy(), "native_binding_at": 1, "at": 1}
+    assert track.session_owns_track(card["card"], session)
+    core.save_json(path, {"owner": owner.copy(), "track": str(tree["main"]), "card": None, "at": 2})
+    assert not track.session_owns_track(card["card"], session)
+    core.save_json(path, {"owner": owner.copy(), "track": card["cwd"], "card": card["card"], "at": 3})
+    assert not track.session_owns_track(card["card"], session)  # a return needs a new event
+    session["at"] = 4  # an unbound delayed event cannot establish the new binding
+    assert not track.session_owns_track(card["card"], session)
+    session["native_binding_at"] = 3
+    owner["started"] = "two"
+    assert not track.session_owns_track(card["card"], session)
+
+
+def test_legacy_native_session_cannot_reclaim_a_bound_pane(card):
+    from muster import core
+
+    address = {"multiplexer": "orca", "pane": "pane1"}
+    session = {"address": address, "agent": "codex"}
+    assert track.session_owns_track(card["card"], session)
+    core.save_json(track.binding_path("orca", "pane1"), {"owner": {}, "card": card["card"]})
+    assert not track.session_owns_track(card["card"], session)
+
+
+def test_native_hook_saves_owner_proof(card, monkeypatch):
+    owner = {"pid": 123, "started": "one"}
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    from muster import core
+
+    core.save_json(track.binding_path("orca", "pane1"), {"owner": owner, "card": card["card"], "at": 1})
+    track.hooked(card, "prompt", {"session_id": "s1", "agent": "codex", "native_track": True,
+                                   "native_reporter": 123, "address": {"multiplexer": "orca", "pane": "pane1"}})
+    assert saved(card)["native_owner"] == owner
+
+
+def test_unbound_session_with_proof_does_not_survive_replacement(card, monkeypatch):
+    owner = {"pid": 123, "started": "first"}
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner.copy())
+    session = {"address": {"multiplexer": "orca", "pane": "pane"}, "agent": "codex", "native_owner": owner.copy()}
+    assert track.session_owns_track(card["card"], session)
+    owner["started"] = "second"
+    assert not track.session_owns_track(card["card"], session)
+
+
+def test_native_move_withholds_chat_and_held_answer(card, monkeypatch):
+    from muster import chat, core
+
+    owner = {"pid": 123, "started": "start"}
+    address = {"multiplexer": "herdr", "pane": "pane"}
+    path = track.binding_path("herdr", "pane")
+    core.save_json(path, {"owner": owner, "card": card["card"], "track": card["cwd"], "at": 1})
+    monkeypatch.setattr(track, "native_owner", lambda *args: owner)
+    track.hooked(card, "prompt", {"session_id": "s1", "agent": "claude", "address": address,
+                                  "native_track": True, "native_reporter": 123})
+    assert chat.session_of(card["card"])["session"] == "s1"
+    req = {"run": {"kind": "full-access"}, "run_card": card["card"], "session": "s1"}
+    assert bridge.held_refusal(req) is None
+    core.save_json(path, {"owner": owner, "card": None, "track": "/main", "at": time.time()})
+    assert chat.session_of(card["card"]) is None
+    assert "changed tracks" in bridge.held_refusal(req)
