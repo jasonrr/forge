@@ -161,6 +161,39 @@ def test_clean_wrapped_start_keeps_exact_wrapper_and_owns_terminal(world):
     assert orca.owned_agent(orca.live(p), "pi")
 
 
+@pytest.mark.parametrize("wrapper", [
+    "srt --settings /profile -- pi",
+    "node /opt/homebrew/bin/srt --settings /profile -- pi",
+    "node /opt/homebrew/lib/node_modules/@anthropic-ai/sandbox-runtime/dist/cli.js --settings /profile -- pi",
+    'node /opt/homebrew/bin/srt --settings /profile -- /bin/sh -c PI_PROXY="$HTTPS_PROXY" exec "$0" "$@" pi',
+])
+def test_known_sandbox_agent_wrappers_prove_ownership(world, wrapper):
+    world.kind = "pi"
+    _, p = tab(world)
+    orca.start_agent("run-x", "pi", p, ["pi"], [])
+    t = world.terminals[orca.live(p)["handle"]]
+    world.procs[t["agent_pid"]] = (t["login"], wrapper)
+    assert orca.owned_agent(orca.live(p), "pi")
+
+
+def test_unrelated_node_wrapper_does_not_prove_agent_ownership(world):
+    _, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    t = world.terminals[orca.live(p)["handle"]]
+    world.procs[t["agent_pid"]] = (t["login"], "node unrelated.js -- claude")
+    world.procs[9001] = (t["agent_pid"], "-/bin/zsh -l")
+    assert not orca.owned_agent(orca.live(p), "claude")
+
+
+def test_direct_agents_running_shell_job_is_busy(world):
+    _, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    t = world.terminals[orca.live(p)["handle"]]
+    world.procs[9001] = (t["agent_pid"], "bash deploy.sh")
+    with pytest.raises(multiplexers.NotReady, match="bash deploy.sh"):
+        orca.quiet(t["worktreeId"])
+
+
 def test_nested_agent_is_not_terminal_owner(world):
     _, h = world.orca_live(world.clone, "muster/7", "run-x")
     row = orca.find(h)

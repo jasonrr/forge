@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .. import config, core
 from . import (
+    INTERPRETERS,
     QUIET,
     READY,
     SHELLS,
@@ -33,6 +34,7 @@ from . import (
     program,
     runs,
     under,
+    wrapped,
 )
 
 NAME = "orca"
@@ -514,8 +516,24 @@ def owned_agent(row, kind):
     """The login has replaced its only direct child with the agent or its known sandbox wrapper."""
     for _, pid, table in terminal_processes(row["worktreeId"], [row]):
         children = [(p, command) for p, depth, command in under(pid, table) if depth == 1]
-        if len(children) == 1 and runs(children[0][1].split(), kind):
+        if len(children) != 1:
+            continue
+        argv = children[0][1].split()
+        if not argv:
+            continue
+        head = program(argv[0])
+        interpreter = INTERPRETERS.fullmatch(head)
+        if head == kind or (interpreter and len(argv) > 1 and program(argv[1]).split(".", 1)[0] == kind):
             return True
+        # Only the known sandbox-runtime entry point can establish wrapper ownership.
+        if interpreter and len(argv) > 1 and (program(argv[1]) == "srt"
+                or argv[1].endswith("/@anthropic-ai/sandbox-runtime/dist/cli.js")):
+            argv = argv[1:]
+            head = "srt"
+        if head == "srt" and argv[1:2] == ["--settings"] and "--" in argv[3:]:
+            rest = argv[argv.index("--", 3) + 1:]
+            if rest and wrapped(rest, kind):
+                return True
     return False
 
 
@@ -562,13 +580,14 @@ def quiet(workspace):
     agents_running = 0
     for shell in roots:
         tree = under(shell, table)
-        if any(runs(table[shell][1].split(), kind) for kind in config.KINDS):
+        root_agent = any(runs(table[shell][1].split(), kind) for kind in config.KINDS)
+        if root_agent:
             agents_running += 1
         for _, depth, command in tree:
             # No record here: a workspace runs one run's agent, of whichever kind (multiplexers.runs: pi runs under node).
             if depth == 1 and any(runs(command.split(), kind) for kind in config.KINDS):
                 agents_running += 1  # judged by Orca's state above
-            elif not (depth == 1 and program(command) in QUIET) and not helper(command):
+            elif not (not root_agent and depth == 1 and program(command) in QUIET) and not helper(command):
                 raise NotReady(f"{path}: {command[:80]} is running")
         seen.append([shell, [p for p, _, _ in tree]])
     if agents_running > len(showing):
