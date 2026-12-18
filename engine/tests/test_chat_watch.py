@@ -495,3 +495,12 @@ def test_a_secret_across_the_cut_of_a_child_name_is_redacted(run, monkeypatch):
     desc = "review the retry change at https://u:SuperSecretPassw0rd123@host"  # the cut at 40 is inside the secret
     got = go(card, path, rounds=1, steps=[_write_child(path, [_child_row("t1")], desc=desc)])
     assert "SuperSecret" not in str(got)
+
+
+def test_a_secret_in_a_child_file_name_is_not_in_its_id(run, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    card, path = run
+    path.write_text(user("hi"))
+    name = "agent-ghp_" + "a1B2" * 9  # a GitHub token shape as the file name
+    got = go(card, path, rounds=1, steps=[_write_child(path, [_child_row("t1")], name=name)])
+    assert _calls(got) and "a1B2a1B2a1B2" not in str(got)

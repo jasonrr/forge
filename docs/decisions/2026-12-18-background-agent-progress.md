@@ -30,16 +30,16 @@ Choices made without asking: steps go in the Chat tab, not on the Home row (the 
 
 ## Cut and why
 
-- **"How long the last one of its kind took."** Each step now shows with its time, so a wait is not silent. A guess of the total needs a rule for "kind" and a store or a scan of old sessions. Nothing breaks without it.
+- **"How long the last one of its kind took."** Each step now shows as it happens and the count goes up, so a wait is not silent. A guess of the total needs a rule for "kind" and a store or a scan of old sessions. Nothing breaks without it.
 - **"Split a large brief into smaller ones."** This is a rule for skill text, not for this reader. It gets its own issue (below), so this change stays in one layer.
 - **A forge show log pane and a `## Watch` heading.** They work only in the Herdr app with Claude. The engine reader works in web Home and for each agent.
 - **A copy of child steps in the data dir.** The files are the record (cut kept from `2026-12-14-acp-relay.md`).
 
 ## Open questions
 
-- **Codex and omp child files are proven here only from old sessions** (Codex 0.178, omp 19.7.1). The gate proves them live with a working child.
+None. The gate proved all four kinds live on 2026-12-18 (`engine/tests/contract/chat/gate.json`, key `children`).
 
-Deferred: the brief-size rule (an issue is opened at approval).
+Deferred: the brief-size rule (issue #775).
 
 ## Deviations
 

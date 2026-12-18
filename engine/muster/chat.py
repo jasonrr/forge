@@ -72,12 +72,18 @@ def find(kind, session_id, home=None):
 CHILDREN = frozenset({"claude", "codex", "pi", "omp"})
 
 
-def _json(path, real, whole=False, limit=1 << 20):
+def _plain(path, root, real):
+    """True for a plain file under root that no symlink leads to: a link, also one that stays inside the sessions
+    folder, could show another session's lines."""
+    return path.is_file() and path.resolve() == real / path.relative_to(root)
+
+
+def _json(path, root, real, whole=False, limit=1 << 20):
     """A JSON file (whole) or its first line, as a dict; {} when it is JSON of another shape. None when it is not a
-    plain file inside real, cannot be read, or is not complete yet (a first line with no newline at its end)."""
+    plain file under root (`_plain`), cannot be read, or is not complete yet (a first line with no newline at its end)."""
     # ponytail: a first line over 1 MiB reads as not complete for ever; raise limit if an agent writes one
     try:
-        if not (path.is_file() and path.resolve().is_relative_to(real)):  # never a symlink out, never a pipe
+        if not _plain(path, root, real):  # never through a symlink, never a pipe
             return None
         with open(path, "rb") as f:
             data = f.read(limit) if whole else f.readline(limit)
@@ -106,7 +112,7 @@ def children(kind, session_id, path, home=None, judged=None):
     try:
         if kind == "claude":
             for p in (base / "subagents").glob("agent-*.jsonl"):
-                meta = _json(p.with_suffix(".meta.json"), real, whole=True) or {}
+                meta = _json(p.with_suffix(".meta.json"), root, real, whole=True) or {}
                 found.append((p.stem, _text(meta.get("description")), p))
         elif kind == "omp":
             for p in base.glob("*.jsonl"):
@@ -115,7 +121,7 @@ def children(kind, session_id, path, home=None, judged=None):
             for p in base.glob("*/run-*/session.jsonl"):
                 run = p.parent.parent.name
                 metas = sorted((path.parent / "subagent-artifacts").glob(f"{glob.escape(run)}_*_meta.json"))
-                meta = (_json(metas[0], real, whole=True) if metas else None) or {}
+                meta = (_json(metas[0], root, real, whole=True) if metas else None) or {}
                 found.append((f"{run}-{p.parent.name}", _text(meta.get("agent")) or f"child {run[:8]}", p))
         elif kind == "codex":
             judged = {} if judged is None else judged
@@ -128,7 +134,7 @@ def children(kind, session_id, path, home=None, judged=None):
                     if p == path or p.relative_to(root).as_posix() < mine.as_posix():
                         continue
                     if p not in judged:
-                        row = _json(p, real)
+                        row = _json(p, root, real)
                         if row is None:  # not written yet: look again in the next round
                             continue
                         meta = row.get("payload") if isinstance(row.get("payload"), dict) else {}
@@ -142,7 +148,7 @@ def children(kind, session_id, path, home=None, judged=None):
     out = []
     for cid, name, p in found:
         try:
-            if p.is_file() and p.resolve().is_relative_to(real):
+            if _plain(p, root, real):
                 out.append((cid, name or "child", p))
         except OSError:
             continue
@@ -414,6 +420,7 @@ class _Children:
                     tail.offset, tail.first = stat.st_size, False  # a child of the past: only what it writes from now
             # redacted before the cut, as _call does
             label = redact.secrets(" ".join(str(name).split()))[:40]
+            cid = redact.secrets(cid)[:80]  # a file or folder name an agent chose
             own = [e for e in tail.read(p) if (e.get("update") or {}).get("toolCallId") not in self.parent]
             steps = [s for s in (_step(e, cid, label) for e in own) if s]
             if new:  # also a child met in a later round: a forked child's copy of old parent lines stays short

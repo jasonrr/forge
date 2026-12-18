@@ -356,3 +356,25 @@ def test_children_a_deeply_nested_first_line_is_not_a_child(tmp_path, monkeypatc
     judged = {}
     assert chat.children("codex", "S", parent, home=tmp_path, judged=judged) == []
     assert judged == {}
+
+
+def test_children_a_symlink_to_another_session_inside_the_root_is_left_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", frozenset({"claude", "codex", "pi", "omp"}))
+    folder = tmp_path / ".omp/agent/sessions/p"
+    (folder / "T_S").mkdir(parents=True)
+    parent = folder / "T_S.jsonl"
+    parent.write_text("{}\n")
+    other = folder / "T_OTHER.jsonl"  # another session of the same agent
+    other.write_text("{}\n")
+    (folder / "T_S" / "x.jsonl").symlink_to(other)
+    (folder / "T_S" / "real.jsonl").write_text("{}\n")
+    assert [c[0] for c in chat.children("omp", "S", parent, home=tmp_path)] == ["real"]
+    linked = tmp_path / ".claude/projects/p/S/subagents"
+    linked.parent.mkdir(parents=True)
+    victim = tmp_path / ".claude/projects/q/V/subagents"
+    victim.mkdir(parents=True)
+    (victim / "agent-a1.jsonl").write_text("{}\n")
+    linked.symlink_to(victim)  # a whole folder that is a link
+    main = tmp_path / ".claude/projects/p/S.jsonl"
+    main.write_text("{}\n")
+    assert chat.children("claude", "S", main, home=tmp_path) == []
