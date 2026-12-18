@@ -152,7 +152,12 @@ async function main() {
         if (label.endsWith("home")) await run("document.body.insertAdjacentHTML('beforeend'," + JSON.stringify(TOAST) + ")");
         if (label === "track chat") await run("document.querySelector('#chat').insertAdjacentHTML('beforeend'," + JSON.stringify(BUBBLES) + ")");
         if (label === "track design") {
+          if (await run(present("#chat"))) lines.push(width + " " + label + ": a chat nobody opened is drawn");
+          const tap = (text) => run("[...document.querySelectorAll('nav.tabs a')].find((x) => x.textContent.includes(" + JSON.stringify(text) + "))?.click()");
+          await tap("Chat"); // the chat mounts when its tab is first shown, and stays hidden on the tabs after it
           await until(present("#chat"));
+          await tap("Design");
+          await until("!!document.querySelector('.doc') && !!document.querySelector('#chat')");
           const high = await run("document.querySelector('#chat')?.closest('.tpane').getBoundingClientRect().height");
           if (high !== 0) lines.push(width + " " + label + ": the chat of the other tab is " + (high === undefined ? "not there" : high + " px high"));
         }

@@ -13,6 +13,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 // A small page: elements by id; innerHTML on a created div makes firstElementChild from the id in the html; append adds 100 to the log's height.
 // again(): what a new mount of the same track finds (the app puts the same markup in a new element). hidden: the log has no height.
 const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null } = {}) => {
+  const clock = { t: 0, timers: [] }, advance = (ms) => { clock.t += ms; for (const t of clock.timers.filter((x) => x.at <= clock.t)) { clock.timers = clock.timers.filter((x) => x !== t); t.fn(); } }; // the page's own clock and timers
   const sources = [], posts = [], toasts = [], changes = { n: 0 }, ls = new Map(stored ? [["forge.send", stored]] : []);
   class EventSource { constructor(url) { this.url = url; this.on = {}; this.readyState = 0; sources.push(this); } addEventListener(t, fn) { this.on[t] = fn; } close() { this.readyState = 2; } }
   const fetch = async (url, init) => { posts.push([url, init]); const a = await fetch.answer; if (a instanceof Error) throw a; return typeof a === "number" ? { status: a, json: async () => JSON.parse("Wrong site.") } : { status: 200, json: async () => a }; }; // a number: that status, with plain text
@@ -25,7 +26,7 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null 
     append(...cs) { for (const c of cs) { if (c.up) c.up.children = c.up.children.filter((x) => x !== c); else if (sc) sc.scrollHeight += 100; c.up = this; this.children.push(c); if (c.id) byId.set(c.id, c); } },
     replaceChildren() { for (const c of this.children) { byId.delete(c.id); c.up = null; } this.children = []; },
     remove() { byId.delete(this.id); if (this.up) this.up.children = this.up.children.filter((x) => x !== this); this.up = null; } });
-  const context = vm.createContext({ settle, unanswered, html: () => null, useEffect() {}, useRef() {}, document: { createElement: () => el("") }, EventSource, fetch, FormData: function (f) { return f.fields; }, URLSearchParams, AbortController,
+  const context = vm.createContext({ settle, unanswered, html: () => null, useEffect() {}, useRef() {}, document: { createElement: () => el("") }, EventSource, fetch, setTimeout: (fn, ms) => { const t = { fn, at: clock.t + ms }; clock.timers.push(t); return t; }, clearTimeout: (t) => { clock.timers = clock.timers.filter((x) => x !== t); }, Date: { now: () => clock.t }, FormData: function (f) { return f.fields; }, URLSearchParams, AbortController,
     localStorage: { getItem: (k) => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, v) }, matchMedia: () => ({ matches: false }), ...extra });
   vm.runInContext(SRC, context);
   const mount = ({ chat = "ab12cd34", track = "/w" } = {}) => {
@@ -37,14 +38,14 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null 
     const form = { action: "http://h/chat/send", box, btn, get fields() { return [["text", box.value]]; }, querySelector: (s) => (s === "textarea" ? box : s === "button.round" ? btn : { value: place[/name=(\w+)/.exec(s)[1]] }), requestSubmit() { form.asked = (form.asked ?? 0) + 1; } };
     box.form = form;
     const root = { querySelector: (s) => (s[0] === "#" ? ids.get(s.slice(1)) ?? null : form), querySelectorAll: () => keys, addEventListener: (t, fn) => { listeners[t] = fn; } };
-    context.root = root; context.on = { onToast: (t) => toasts.push(t), onChanged: async () => { changes.n++; } };
+    context.root = root; context.on = { onToast: (t) => { toasts.push(t); return () => { t.closed = true; }; }, onChanged: async () => { changes.n++; } };
     const unmount = vm.runInContext("mountChat(root, on)", context), es = sources.at(-1);
     const submit = (f = form) => listeners.submit({ target: f, preventDefault() { f.prevented = (f.prevented ?? 0) + 1; } });
     return { form, box, btn, keys, byId: ids, log, es, listeners, unmount, submit, send: (p) => sources.at(-1).on.piece({ data: JSON.stringify(p) }), open: () => sources.at(-1).on.open(),
       type: (text) => { box.value = text; return submit(); }, bubble: () => { const b = ids.get("chat").children.find((c) => /^user /.test(c.className)); return b ? [b.className, ...b.children.map((c) => c.textContent)] : null; } };
   };
   const other = (action) => ({ action: "http://h" + action, fields: [["x", "1"]] });
-  return { ...mount(), mount, other, sources, posts, fetch, toasts, changes, ls };
+  return { ...mount(), mount, other, sources, posts, fetch, toasts, changes, ls, advance, clock };
 };
 // A post that answers when the test says so.
 const later = (p) => { let done; p.fetch.answer = new Promise((r) => { done = r; }); return done; };
@@ -165,7 +166,7 @@ test("a post with no answer says that it may have been sent; when the chat alrea
 });
 
 test("the answer was lost and the stream's copy comes after it: the message and its text go, so it is not sent twice; newer typing stays", async () => {
-  for (const [since, left] of [["", ""], ["more", "x y\nmore"]]) {
+  for (const [since, left] of [["", ""], ["more", "more"]]) {
     const p = page(), done = later(p), sent = p.type("x y");
     p.box.value = since;
     done(new Error("offline")); await sent;
@@ -229,7 +230,50 @@ test("an error that leaves the stream closed says so in true words; one that is 
   p.es.readyState = 2; // a 403, 404 or 429 answer closes the source for good
   p.es.on.error();
   assert.equal(r.hidden, false);
-  assert.match(r.textContent, /not connected\. Load the page again/);
+  assert.match(r.textContent, /^Reconnecting/); // and it is true: the chat tries again by itself
+});
+
+test("a source the browser closed for good (a 404 while Home restarts) is tried again after 5 s: the track is read, the stream opened", async () => {
+  const p = page();
+  p.es.readyState = 2;
+  p.es.on.error();
+  p.es.on.error(); // never two timers
+  assert.deepEqual([p.clock.timers.length, p.changes.n], [1, 0]);
+  p.advance(4999);
+  assert.equal(p.changes.n, 0);
+  p.advance(1); await tick();
+  assert.deepEqual([p.changes.n, p.sources.length], [1, 2]);
+  const q = page();
+  q.es.readyState = 2;
+  q.es.on.error();
+  q.unmount(); // leaving clears the timer
+  assert.equal(q.clock.timers.length, 0);
+});
+
+test("gone with changed reopens at once the first time, and no sooner than 5 s after the last time; Restart is a person's tap and reopens at once", async () => {
+  const p = page();
+  p.es.on.gone({ data: '{"changed":true}' });
+  await tick();
+  assert.deepEqual([p.changes.n, p.sources.length], [1, 2]);
+  p.advance(1000);
+  p.sources.at(-1).on.gone({ data: '{"changed":true}' }); // /api/track still names this chat
+  p.sources.at(-1).on.gone({ data: '{"changed":true}' });
+  await tick();
+  assert.deepEqual([p.changes.n, p.sources.length, p.clock.timers.length], [1, 2, 1]);
+  p.advance(3999); await tick();
+  assert.equal(p.changes.n, 1);
+  p.advance(1); await tick();
+  assert.deepEqual([p.changes.n, p.sources.length, p.clock.timers.length], [2, 3, 0]);
+  p.sources.at(-1).on.gone({ data: '{"changed":true}' });
+  p.unmount();
+  assert.equal(p.clock.timers.length, 0);
+  const q = page(), done = later(q);
+  q.es.on.gone({ data: '{"changed":true}' }); await tick();
+  q.advance(10);
+  q.sources.at(-1).on.gone({ data: '{"changed":true}' });
+  const sent = q.submit({ action: "http://h/chat/restart", fields: [["x", "1"]] });
+  done({ ok: true }); await sent; await tick();
+  assert.equal(q.changes.n, 2); // the tap did not wait for the timer
 });
 
 test("a Restart that worked asks the app for the track again and opens the stream again (the relay keeps its id); one that failed, or another form, does not", async () => {
@@ -452,4 +496,18 @@ test("Chat puts its markup in once for each chat, keeps it when the html changes
     delete globalThis.document;
     if (had) Object.defineProperty(globalThis, "EventSource", had); else delete globalThis.EventSource;
   }
+});
+
+test("a send with no answer says in its title that it may have been sent, and the toast closes when the stream shows the message", async () => {
+  const p = page();
+  p.fetch.answer = new Error("offline");
+  await p.type("x");
+  assert.match(p.toasts[0].title, /may have been sent/);
+  assert.notEqual(p.toasts[0].closed, true);
+  p.send(said("u-1", "x"));
+  assert.equal(p.toasts[0].closed, true);
+  const q = page();
+  q.fetch.answer = { ok: false, said: "No pane." };
+  await q.type("x");
+  assert.equal(q.toasts[0].title, "That did not run"); // a refusal ran nothing
 });

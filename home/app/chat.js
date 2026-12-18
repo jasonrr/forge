@@ -3,6 +3,7 @@
 import { html, useEffect, useRef } from "../vendor/htm-preact.mjs";
 import { settle, unanswered } from "./logic.js";
 
+const WAIT = 5000; // ms between two reopenings of the stream by itself
 const atEnd = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 40;
 const toEnd = (log, latest) => { log.scrollTop = log.scrollHeight; latest.hidden = true; };
 
@@ -27,7 +28,7 @@ export function mountChat(root, { onToast, onChanged }) {
   };
 
   // The message shown at once: settle says what becomes of it, and it is always the last child of #chat.
-  let pending = null, bubble = null;
+  let pending = null, bubble = null, lostToast = null; // lostToast: closes the toast of a send with no answer
   const move = (next) => {
     if (next === pending) { if (bubble && chat.lastElementChild !== bubble) chat.append(bubble); return; }
     pending = next;
@@ -68,7 +69,10 @@ export function mountChat(root, { onToast, onChanged }) {
       move(settle(was, { piece: { ...p, known: !!old } }));
       if (was?.lost && !pending) { // the answer was lost, but the message was sent: its text must not go twice. Anything typed since stays.
         if (box.value === was.text) box.value = "";
+        else if (box.value.startsWith(was.text + "\n")) box.value = box.value.slice(was.text.length + 1); // what giveBack put in front of it
         if (said.textContent === was.why) said.hidden = true;
+        lostToast?.();
+        lostToast = null;
       }
       if (p.id === "status") sendOff();
       if (stay) toEnd(log, latest); else latest.hidden = false;
@@ -77,7 +81,8 @@ export function mountChat(root, { onToast, onChanged }) {
     // So each connection draws from nothing: an id of the stream before is never a box for this one's text (#742).
     on.addEventListener("open", () => { reconnecting.hidden = true; chat.replaceChildren(); queued.replaceChildren(); move(settle(pending, { open: true })); });
     // The browser reconnects by itself, and a reconnect replays every piece. A source it closed for good (a 403, 404 or 429) does not.
-    on.addEventListener("error", () => { reconnecting.textContent = on.readyState === 2 ? "The chat is not connected. Load the page again." : "Reconnecting…"; reconnecting.hidden = false; });
+    // After a Home restart the first answer can be a 404 (its data is not loaded): the chat reads the track and tries again after 5 s.
+    on.addEventListener("error", () => { reconnecting.textContent = "Reconnecting…"; reconnecting.hidden = false; if (on.readyState === 2) reopen(WAIT); });
     // The relay ended: the status piece says so; asking again would only start a watch that ends at once.
     // changed: the chat of this track is another one now, and no piece says so: this chat's forms would only be refused (#603).
     on.addEventListener("gone", (e) => {
@@ -85,11 +90,18 @@ export function mountChat(root, { onToast, onChanged }) {
       const changed = JSON.parse(e.data || "{}").changed === true;
       reconnecting.textContent = "Reconnecting…";
       reconnecting.hidden = !changed;
-      if (changed) again();
+      if (changed) reopen(0);
     });
   };
   // The app reads the track: another chat id mounts another chat, and this one is over. Still here: it is the same chat (a relay that was restarted keeps its id), so its stream opens again.
-  const again = async () => { await onChanged(); if (!over.signal.aborted) connect(); };
+  // One rule for the reopening: the first after a gone is at once, a later one no sooner than 5 s after the last (a chat that /api/track still names would loop), and there is never more than one timer.
+  let last = -Infinity, timer = null;
+  const again = async () => { clearTimeout(timer); timer = null; last = Date.now(); await onChanged(); if (!over.signal.aborted) connect(); };
+  const reopen = (least) => {
+    if (timer) return;
+    const wait = Math.max(least, last + WAIT - Date.now());
+    if (wait <= 0) again(); else timer = setTimeout(again, wait);
+  };
   latest.onclick = () => toEnd(log, latest);
 
   const sending = new Set(); // the forms with a post on its way: Enter again sends nothing (#743)
@@ -129,7 +141,8 @@ export function mountChat(root, { onToast, onChanged }) {
     said.textContent = r.said;
     said.hidden = false;
     if (stay) toEnd(log, latest);
-    onToast({ tone: "stop", title: "That did not run", text: r.said, sticky: true });
+    const close = onToast({ tone: "stop", title: r.lost ? "That may have been sent" : "That did not run", text: r.said, sticky: true });
+    if (r.lost && send && !echoed) lostToast = close;
   }, listen);
 
   // Which key sends: Enter (Shift Enter is a new line) or Cmd/Ctrl Enter. A touch screen never sends on a key.
@@ -158,6 +171,7 @@ export function mountChat(root, { onToast, onChanged }) {
   connect();
   return () => {
     over.abort();
+    clearTimeout(timer);
     events.close();
     if (boxes.get(track) === put) boxes.delete(track);
     if (box.value.trim()) giveBack(track, box.value);

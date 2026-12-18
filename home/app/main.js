@@ -33,10 +33,11 @@ const update = (patch) => {
 
 const closeToast = (toast) => update({ toasts: state.toasts.filter((t) => t !== toast) });
 const say = (t) => {
-  const toast = { text: "", ...t, key: t.title + (t.text ?? "") };
-  if (state.toasts.some((x) => x.key === toast.key)) return;
+  const toast = { text: "", ...t, key: t.title + (t.text ?? "") }, same = state.toasts.find((x) => x.key === toast.key);
+  if (same) return () => closeToast(same);
   update({ toasts: [...state.toasts, toast] });
   if (!toast.sticky) setTimeout(() => closeToast(toast), 6000);
+  return () => closeToast(toast); // what the chat calls when the toast is no longer true
 };
 
 const onTrack = () => state.route.page === "track";
@@ -103,7 +104,7 @@ const loadTrack = async (auto) => {
   data.toasts?.forEach(say); // also from an answer that is dropped: the server gives each message once
   if (n < applied || state.route !== route) return;
   applied = n; failed = false;
-  if (r.status === 404 && draftKept()) return say({ tone: "stop", title: "That track is gone", text: "Paused, merged or removed. Your text is still here; a save will say it was not saved.", sticky: true }); // a typed draft is never taken away
+  if (r.status === 404 && (draftKept() || isBusy("details.reply[open], details.menu.pick[open]"))) return say({ tone: "stop", title: "That track is gone", text: "Paused, merged or removed. Your text is still here; sending or saving it will be refused.", sticky: true }); // typed text, in the editor or the rail, is never taken away
   if (r.status === 404) { // the track is gone: Home says so
     const to = routeOf(data.location);
     history.replaceState(null, "", hrefOf(to));
@@ -249,6 +250,7 @@ const saveDoc = async (e) => {
   if (!form.isConnected || leftPlace(at, placeNow())) return; // the person left: only the toast
   if (out.base !== undefined) { base.defaultValue = out.base; text.defaultValue = out.base; } // the typed text stays; the saved text is what it is merged against next
   if (out.go) {
+    if (state.track) update({ track: { ...state.track, pane: { ...state.track.pane, edit: null } } }); // nothing typed since: the form goes now, not when the track is read again
     const { edit: _, ...params } = state.route.params, route = { ...state.route, params };
     history.replaceState(null, "", hrefOf(route));
     show(route);
@@ -368,9 +370,13 @@ const follow = (url) => {
   live?.addEventListener("changed", () => load(true));
 };
 
+let chatOpen = null; // "<track>|<chat id>" of the chat whose tab was shown
 function App() {
   const [{ route, home, track, pending, backlog, start, dlgFailed, said, confirm, toasts }, set] = useState(state);
   const stream = streamOf({ route, home, track });
+  // The chat mounts when its tab is first shown for this track and chat, and stays until the person leaves the track.
+  const chatKey = route.page === "track" && track?.chat ? track.place.track + "|" + track.chat.id : null;
+  if (chatKey && track.pane.kind === "chat") chatOpen = chatKey; else if (chatOpen !== chatKey) chatOpen = null;
   useEffect(() => {
     draw = set;
     root.addEventListener("submit", onSubmit);
@@ -399,7 +405,7 @@ function App() {
     else if (dialog && !root.querySelector(".dlg").contains(document.activeElement)) root.querySelector(".dlg [data-close]").focus();
   }, [confirm, dialog, route.page, filled, dlgFailed]); // a link that was tapped in a dialog can go with its part
   // #page stays the same element when Home's first data replaces Loading: else Preact moves the dialog after it, and a field that is moved loses the focus.
-  return html`<div id="page">${route.page === "track" ? html`<${Track} data=${track} repo=${route.params.repo} failed=${dlgFailed} retry=${hrefOf(route)} onToast=${say} onChanged=${() => load(true)} />` : home ? html`<${Home} home=${home} />` : html`<header class="bar"><h1>Forge</h1></header><main data-home><p class="note">Loading…</p></main>`}</div>
+  return html`<div id="page">${route.page === "track" ? html`<${Track} data=${track} repo=${route.params.repo} failed=${dlgFailed} retry=${hrefOf(route)} opened=${chatKey !== null && chatOpen === chatKey} onToast=${say} onChanged=${() => load(true)} />` : home ? html`<${Home} home=${home} />` : html`<header class="bar"><h1>Forge</h1></header><main data-home><p class="note">Loading…</p></main>`}</div>
     <${Toasts} list=${toasts} />${pending && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ [onTrack() ? "track" : "home"]: state.pending, pending: null })}>New data</button>` : null}
     ${route.page === "backlog" ? html`<${Backlog} data=${backlog} failed=${dlgFailed} retry=${hrefOf(route)} />` : null}${route.page === "start" ? html`<${Start} data=${start} failed=${dlgFailed} retry=${hrefOf(route)} said=${said} form=${formOf(route)} params=${{ ...route.params, ...unsentOf(route) }} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route)} />` : null}`;
 }

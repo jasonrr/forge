@@ -215,9 +215,14 @@ test("Ask: a choice is a button, a release choice is a link, and a request is ke
   assert.deepEqual(v.type(v.props).props.children.map((c) => c.key), ["r1", "r2"]);
 });
 
-test("a Reply is keyed by the question it answers, so a picked answer never moves to a new question", () => {
-  const key = (expectAsk, questions) => { const v = html`<${Ask} ask=${{ reply: { card: "c", expectAsk, questions } }} repo="/r" />`; return v.type(v.props).key; };
-  for (const questions of [[], [{ text: "A?", options: ["x"] }], [{ text: "A?", options: ["x"] }, { text: "B?", options: [] }]]) assert.equal(key("a1", questions), "a1");
+test("a Reply is keyed by its run and the question it answers, so typed text or a picked answer never moves to another question or run", () => {
+  const key = (card, expectAsk, questions) => { const v = html`<${Ask} ask=${{ reply: { card, expectAsk, questions } }} repo="/r" />`; return v.type(v.props).key; };
+  for (const questions of [[], [{ text: "A?", options: ["x"] }], [{ text: "A?", options: ["x"] }, { text: "B?", options: [] }]]) {
+    assert.equal(key("c", "a1", questions), "c:a1");
+    assert.notEqual(key("c", "", questions), key("d", "", questions)); // a Reply with no question: the run tells them apart
+  }
+  const approve = (card) => { const v = html`<${Ask} ask=${{ approve: { card, id: "s1", text: "ls" } }} repo="/r" />`; return v.type(v.props).key; };
+  assert.notEqual(approve("c"), approve("d"));
 });
 
 test("the repository menu, the toasts and the confirm", () => {
@@ -559,12 +564,14 @@ test("Track: an empty tab says what it waits for, with the row's step and no Pau
   assert.ok(byClass(trackTree(await trackData({}, { change: (d) => { d.docs["/w/feat-x"].design = "no.md"; } })), "note").some((n) => /^can't read no\.md/.test(txt(n))));
 });
 
-test("Track: the Chat tab is an app link; the chat is drawn on every tab, hidden on the others, keyed by its id; no field's state is written", async () => {
+test("Track: the Chat tab is an app link; the chat is drawn when its tab was shown first and then stays, hidden on the others, keyed by its id; no field's state is written", async () => {
   const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
   const chat = trackTree(await trackData({ tab: "chat" }, { relays: [RELAY] })), tab = one(chat, "nav", "tabs").kids[0], off = trackTree(await trackData({}, { relays: [RELAY] }));
   assert.deepEqual([txt(tab), tab.props.href, tab.props.class], ["Chat", at("chat"), "on"]);
   assert.equal(routeOf(tab.props.href).page, "track");
-  assert.deepEqual([chat, off].map((l) => l.filter((n) => n.tag === "chat").map((n) => [n.key, n.props.chat.id, n.props.hidden])), [[["ab12cd34", "ab12cd34", false]], [["ab12cd34", "ab12cd34", true]]]);
+  const seen = trackTree(await trackData({}, { relays: [RELAY] }), { opened: true }); // opened: the person showed the Chat tab of this track before
+  assert.deepEqual([chat, seen].map((l) => l.filter((n) => n.tag === "chat").map((n) => [n.key, n.props.chat.id, n.props.hidden])), [[["ab12cd34", "ab12cd34", false]], [["ab12cd34", "ab12cd34", true]]]);
+  assert.equal(off.filter((n) => n.tag === "chat").length, 0); // a chat nobody opened is not mounted: it would hold a stream open on every tab
   assert.deepEqual([byClass(chat, "tpane").length, byClass(off, "tpane").length], [0, 1]); // the chat is its own pane
   const data = await trackData({ edit: "1" });
   assert.ok(data.pane.edit);
@@ -603,8 +610,13 @@ test("settle: the message shown at once, from Send to the stream's copy of it", 
   assert.equal(settle(sent, { open: true }), null); // 4: the replay has it
   const again = settle(p, { open: true });
   assert.equal(again.state, "sending");
-  assert.equal(settle(again, said("do it")), again); // 4: an old message of the same words
+  const seen = settle(again, said("do it")); // 4: an old message of the same words, or the message itself: the bubble stays
+  assert.deepEqual(seen, { ...again, seen: true });
+  assert.equal(settle(seen, said("do it")), seen);
+  assert.equal(settle(seen, { ok: true }), null); // the post answered after the copy came: nothing is left to wait for
   assert.equal(settle(settle(again, { ok: true }), said("do it")), null);
+  assert.equal(settle(settle(again, said("other")), { ok: true }).state, "sent"); // not seen: it waits
+  assert.equal(settle(seen, { refused: "No pane." }).state, "failed");
   const failed = settle(p, { refused: "No pane." });
   assert.deepEqual(failed, { ...p, state: "failed", why: "No pane." }); // 5
   for (const e of [said("do it"), { open: true }]) assert.equal(settle(failed, e), failed);

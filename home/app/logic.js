@@ -101,14 +101,16 @@ export const docKeep = (old, data, editing) => (editing && old?.pane?.edit && ol
 export const norm = (text) => text.replace(/\s+/g, " ").trim();
 
 // The chat message shown at once, from Send to the stream's copy of it. pending: { text, state: "sending" | "sent" | "failed", why }, or null. event: { piece: { id, said, known } } (a piece of the stream; said: the text
-// when it is a person's message; known: its id was drawn before), { open: true } (the stream opened, and replays), { ok: true } or { refused: why, lost } (the post's answer; lost: none came, so it may have been sent). Gives the next pending, the same object when nothing changes.
+// when it is a person's message; known: its id was drawn before; in a replay a copy with its words is only remembered, as seen), { open: true } (the stream opened, and replays), { ok: true } or { refused: why, lost } (the post's answer; lost: none came, so it may have been sent). Gives the next pending, the same object when nothing changes.
 export function settle(pending, { piece, open, refused, lost }) {
   if (!pending || (pending.state === "failed" && !pending.lost)) return pending; // a refused one goes on the next send; a lost one also when the stream shows it
   if (refused !== undefined) return { ...pending, state: "failed", why: refused, ...(lost ? { lost } : {}) };
   if (open) return pending.state === "sent" ? null : { ...pending, replay: true }; // the replay has a sent message; one on its way or lost cannot be told from an older message with the same words, so from here no piece matches it
-  if (!piece) return { ...pending, state: "sent" };
+  if (!piece) return pending.seen ? null : { ...pending, state: "sent" }; // seen: its copy came in the replay before the answer, so nothing is left to wait for
   if (piece.said === undefined || piece.known) return pending;
-  return pending.state === "sent" || (!pending.replay && norm(piece.said) === norm(pending.text)) ? null : pending; // sent: a terminal chat can rewrite the text
+  if (pending.state === "sent") return null; // a terminal chat can rewrite the text
+  if (!pending.replay) return norm(piece.said) === norm(pending.text) ? null : pending;
+  return pending.state === "sending" && !pending.seen && norm(piece.said) === norm(pending.text) ? { ...pending, seen: true } : pending; // a replay: the bubble stays until the post answers
 }
 
 // What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, reload }. route: where the app is now, whose repository stays when the answer names none.
