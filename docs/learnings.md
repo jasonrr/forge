@@ -1562,3 +1562,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A layout rule that compares the boxes of a form's parts passed on the fault it was written for: a part squeezed to no height still draws its controls over the next part → ask `document.elementFromPoint` what a tap on each control hits, and run the rule once with the fix taken out.
 - A width limit on a rule for low screens left out the larger phones (915 and 932 px held sideways) → a fault of height gets a rule on height only.
 - `gh` prints hint lines on stderr, and a shell helper that merges stderr into stdout put them in the pull request's text → read a body with `2>/dev/null` before you write it back.
+- A page that shows a result itself, and not through the app's one-time line, loses that result on a double tap: the browser draws only the last answer → the same form sent again while it runs must get the first one's result, not "busy".
+- A page whose address carries a label must check the label against the known ones before it draws it as a title → `esc` stops code, not a false instruction.
