@@ -3,7 +3,8 @@
 // What a warning about changed code says. The app and the Track page (page.js) both draw it.
 export const CODE_CHANGED = "Home is running different code than its checkout. Restart Home on the server machine: run forge restart home (for launchd; the same as launchctl kickstart -k gui/$(id -u)/com.forge.home); for a manually started server, stop and rerun its original command.";
 
-const PAGES = { "/": "home", "/backlog": "backlog", "/start": "start" }, SELF = "http://home.invalid";
+export const TRACK_PATH = "/app/track"; // the Track page's address in the app; /track is still the page the server draws
+const PAGES = { "/": "home", "/backlog": "backlog", "/start": "start", [TRACK_PATH]: "track" }, SELF = "http://home.invalid";
 
 // An address of this server (a path and query) as the app's route, or null: the browser loads it. params: name -> value; label is a list.
 export function routeOf(url) {
@@ -18,7 +19,7 @@ export function routeOf(url) {
 
 // A param with no value (null, undefined) is left out.
 export function hrefOf({ page, params = {} }) {
-  const path = page === "home" ? "" : "/" + page;
+  const path = { home: "", track: TRACK_PATH }[page] ?? "/" + page;
   const q = Object.entries(params).flatMap(([k, v]) => [v].flat().filter((x) => x != null).map((x) => `${k}=${encodeURIComponent(x)}`)).join("&");
   return (path || "/") + (q ? "?" + q : "");
 }
@@ -55,8 +56,8 @@ export function homeKey(key, rows, cur, { held = false, toast = false } = {}) {
 // left: what the field held when its request was answered; with that same text it holds nothing back.
 export const busy = ({ fields = [], openMenus = 0 }) => openMenus > 0 || fields.some((f) => f.value !== f.left && (f.focused || (!!f.value && !["hidden", "radio", "checkbox", "submit"].includes(f.type) && !f.hidden)));
 
-// The person left the page or the repository a form was sent from: its answer then only says what happened. at, now: { page, repo }.
-export const leftPlace = (at, now) => at.page !== now.page || at.repo !== now.repo;
+// The person left the page, the repository or the track a form was sent from: its answer then only says what happened. at, now: { page, repo, path }; path is a track's. Another tab of it is the same place.
+export const leftPlace = (at, now) => at.page !== now.page || at.repo !== now.repo || at.path !== now.path;
 
 // What a POST that got no JSON answer says. The server refuses a text that is too long (413) before it runs anything. Else the network cannot tell a POST that never left from one
 // whose answer was lost (lost). status: undefined when nothing answered.

@@ -86,6 +86,11 @@ function inPage(width, label) {
     const d = document.querySelector(".dlg"), list = document.querySelector("#bl"), foot = d && box(d).bottom - parseFloat(getComputedStyle(d).paddingBottom) - parseFloat(getComputedStyle(d).borderBottomWidth);
     if (!list || Math.abs(box(list).bottom - foot) > 1) out.push("i: the Backlog list ends at " + (list ? Math.round(box(list).bottom) : "none") + ", not at the foot of its dialog (" + Math.round(foot) + "): #bl");
   }
+  if (label.includes("track")) { // at every size the Track page fits the window; on a desktop its pane scrolls, never the page
+    const main = document.querySelector("main.track"), pane = document.querySelector(".tpane"), foot = main && box(main).bottom;
+    if (!main || foot > innerHeight + 0.5) out.push("j: the Track page ends at " + (main ? Math.round(foot) : "none") + ", below the window (" + innerHeight + "): main.track");
+    if (width === 1280 && !(pane && pane.scrollHeight >= pane.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(pane).overflowY))) out.push("j: the pane does not scroll: .tpane");
+  }
   if (label.endsWith("start")) { // at every size: the issue list can be used, and nothing is drawn over a control
     const list = document.querySelector(".p-issue .list");
     if (!list || !visible(list) || box(list).height < 88) out.push("g: issue list is not visible or is under 88 px high (" + (list ? Math.round(box(list).height) : "none") + "): .p-issue .list");
@@ -107,6 +112,7 @@ const PAGES = [["home", "/", [".wcard", ".rq form[action='/answer']", "[data-row
   ["track plan", "/track?repo=/r/forge&path=/w/feat-x&tab=plan", [".tpane .row .ref"]], ["track pr", "/track?repo=/r/forge&path=/w/feat-x&tab=pr", [".tpane .row .ref"]], ["track issues", "/track?repo=/r/forge&path=/w/feat-x&tab=issues", [".tpane .row .ref"]],
   ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
   ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1"]],
+  ...[["design", ".doc"], ["plan", ".tpane .row .ref"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["app track " + tab, "/app/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), // the app's own, beside the page the server draws
   // The fifth field "release": drawn from the release server's own port.
   ["release", "/release?id=rel1&repo=/r/forge&pick=Release+now", ["form .danger", '[name="code"]'], "working", "release"]];
 
@@ -152,7 +158,7 @@ async function main() {
           if (method === "Runtime.exceptionThrown") lines.push(width + " " + label + ": script: " + [p.exceptionDetails.text, p.exceptionDetails.exception?.description].filter(Boolean).join(" "));
           if (method === "Log.entryAdded" && p.entry.level === "error" && !p.entry.url?.endsWith("/favicon.ico")) lines.push(width + " " + label + ": script: " + p.entry.text);
         }
-        if (shots) writeFileSync(join(shots, label.replace(" ", "-") + "-" + width + "x" + height + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+        if (shots) writeFileSync(join(shots, label.replaceAll(" ", "-") + "-" + width + "x" + height + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       }
     }
   } finally {
