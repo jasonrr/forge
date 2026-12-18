@@ -89,6 +89,7 @@ const draftKept = () => {
   const form = state.route.params.edit && root.querySelector("form.docedit");
   return !!form && form.querySelector("[name=text]").value !== form.querySelector("[name=base]").value;
 };
+let closeGone = null; // closes the toast that says typed text is still here: not true any more when the person leaves the track
 const loadTrack = async (auto) => {
   const n = ++asked, { route } = state, { repo, path, tab, edit } = route.params;
   const q = new URLSearchParams(Object.entries({ repo, path, tab, edit, auto: auto ? "1" : undefined }).filter(([, v]) => v !== undefined));
@@ -104,7 +105,7 @@ const loadTrack = async (auto) => {
   data.toasts?.forEach(say); // also from an answer that is dropped: the server gives each message once
   if (n < applied || state.route !== route) return;
   applied = n; failed = false;
-  if (r.status === 404 && (draftKept() || isBusy("details.reply[open], details.menu.pick[open]"))) return say({ tone: "stop", title: "That track is gone", text: "Paused, merged or removed. Your text is still here; sending or saving it will be refused.", sticky: true }); // typed text, in the editor or the rail, is never taken away
+  if (r.status === 404 && (draftKept() || isBusy("details.reply[open], details.menu.pick[open]"))) return void (closeGone = say({ tone: "stop", title: "That track is gone", text: "Paused, merged or removed. Your text is still here; sending or saving it will be refused.", sticky: true })); // typed text, in the editor or the rail, is never taken away
   if (r.status === 404) { // the track is gone: Home says so
     const to = routeOf(data.location);
     history.replaceState(null, "", hrefOf(to));
@@ -202,6 +203,7 @@ const closeDialog = () => {
 const dismiss = () => { if (state.confirm || ![...(startForm()?.querySelectorAll("[name=title], [name=brief]") ?? [])].some((f) => f.value)) closeDialog(); };
 const show = (route) => {
   const prev = state.route, moved = isElsewhere(route), { page } = route;
+  if (moved) { closeGone?.(); closeGone = null; }
   if (page === "backlog") {
     const repo = route.params.repo ?? first, drawn = state.backlog?.here.root;
     if (drawn && repo !== undefined && repo !== drawn) update({ backlog: null, dlgFailed: false }); // another repository's rows (and Start links) are never drawn: Loading, or the failure
