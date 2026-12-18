@@ -6,6 +6,7 @@ why. Moved from launcher.py and cleanup.py unchanged when the multiplexer seam c
 
 import hashlib
 import json
+import shlex
 import time
 from pathlib import Path
 
@@ -131,6 +132,14 @@ def start_agent(name, kind, pane_id, argv, env, clean=False):
     """env: unused (the tab already carries it). herdr returns once the agent is idle-ready. herdr types kind itself (--kind is its
     canonical executable), so argv's program word is dropped, and when clean that shell is first replaced by CLEAN_SHELL under `env -i` (multiplexers.clean_env),
     and herdr still detects the agent there (checked 2026-11-28, herdr 0.9.5)."""
+    if (clean and kind == "pi" and len(argv) >= 5 and program(argv[0]) == "srt"
+            and argv[1] == "--settings" and Path(argv[2]).name == "settings.srt.json"
+            and argv[3] == "--" and program(argv[4]) == kind):
+        if foreground(pane_id) != CLEAN_SHELL or agent(pane_id) is not None:
+            raise core.CommandError(f"herdr: {pane_id} is not an empty clean shell; nothing typed")
+        core.run(["herdr", "pane", "run", pane_id,
+                  f"exec {clean_env(env)} " + " ".join(shlex.quote(word) for word in argv)])
+        return
     if argv[0].rsplit("/", 1)[-1] != kind:
         raise core.CommandError(f"herdr: the herdr multiplexer starts {kind} itself and cannot start it through a wrapper "
                                 f"({' '.join(argv)[:80]})")
