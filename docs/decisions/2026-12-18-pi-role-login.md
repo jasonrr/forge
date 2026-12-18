@@ -65,8 +65,15 @@ provider.
 
 ## Open questions
 
-- No pi login is on this machine (`~/.pi/agent/auth.json` is `{}`), so nothing above was run live. The human signs in
-  once (`pi auth login <provider>`); the live proof then runs for that provider only. Other providers stay unmeasured.
+- Not measured: every other provider, and a session that runs past 5 minutes before its token runs out. A login whose tokens last under 60 minutes (github-copilot, about 30 minutes) is refused at every start.
+
+## Measured
+
+2026-12-18, pi 1.10.0, `tests/test_kinds_live.py::test_a_walled_pi_or_omp_role_writes_its_worktree_and_nothing_else[pi]` on the human's own logins:
+
+- `anthropic/claude-haiku-4-5`: passed. The shut-in pi answered a turn from an entry with `refresh` set to `""`. Hours left on that login: 7.
+- `openai-codex/gpt-5.6-luna`: passed. Hours left on that login: 239.
+- After each run the user's own entry still had its refresh token and `pi auth check` printed `ready` (the test asserts both).
 
 ## Deviations
 
