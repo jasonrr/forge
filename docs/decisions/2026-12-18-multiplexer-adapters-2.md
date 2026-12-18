@@ -53,3 +53,4 @@ Live checks must establish Orca delivery guarantees, wrapped agent detection and
 ## PR 4 deviations (#801)
 
 - T1 commits 1ce1c1e1, d8d3c757 — deviation: credential-free scratch probes observed pi, omp and Codex foreground in Herdr 0.9.5 and login → zsh → CLI in Orca 1.4.312; Orca pi owner lookup passed. Codex hook-wrapper ancestry and replacement race covered by simulated process trees; live hook-wrapper and replacement race remain unproved. Scoped 156 passed, 17 skipped — not fixed: none
+- T2 commits 0527df0c, b05630cf — deviation: one authoritative owner-addressed binding in the existing data directory at track-bindings/<hash>.json, beside runs so run scans exclude it. No duplicate binding or extra main run. Forge's existing routing reader remains at the hook and skill boundary; native events revalidate owner, path and timestamp under the binding lock before writes. Scoped 226 passed including events — not fixed: none
