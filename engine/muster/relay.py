@@ -550,7 +550,7 @@ class Relay:
         return {"type": "image", "mimeType": pictures.MIME[Path(path).suffix], "path": path}
 
     def updated(self, update):
-        kept, kind = [], update.get("sessionUpdate")
+        kept, kind, had = [], update.get("sessionUpdate"), self.pictures
         content = update.get("content")
         # decoded and written outside the lock: the reader loop is the only caller, and a send must not wait on the disk
         if isinstance(content, dict) and isinstance(content.get("data"), str):
@@ -565,8 +565,8 @@ class Relay:
                 if isinstance(item, dict) and item.get("type") == "content" and isinstance(item.get("content"), dict)
                 and item["content"].get("type") == "image" else item for item in content]}
         with self.lock:
-            if kept:
-                self.save()
+            if self.pictures != had:
+                self.save()  # before the event: who reads its path finds the folder in the record
             self.emit("update", update=update, **({"pictures": kept} if kept else {}))
             done = update.get("toolCallId")
             if done and update.get("status") in ("completed", "failed"):
