@@ -234,7 +234,8 @@ test("a tap that worked is ok though an older message still waited", async () =>
   const { app } = setup({ over: { agents: () => [{ address: "t3", status: "working", key: "claude", cwd: "/w/feat-x" }] } });
   await app(form("/answer", "id=zz")); // a page with no JSON left its refusal unread
   const r = await send(app, "/focus", "repo=/r/forge&key=t::/w/feat-x");
-  assert.equal(r.ok, true); assert.equal(r.toast.tone, "stop");
+  assert.equal(r.ok, true); assert.equal(r.toast, null);
+  assert.equal((await home(app)).toasts[0].tone, "stop", "the older message still waits for its page");
 });
 
 test("a refused Start is JSON with its reason, never the form", async () => {

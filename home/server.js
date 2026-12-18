@@ -319,13 +319,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   };
   // ponytail: one `said` line for every browser; with two devices open, the device that loads first shows it. Per-device lines when that hurts.
   // A POST that asked for JSON gets JSON: what the page flow would redirect, ask or draw. Its toast travels in the answer, so the next page does not show it again.
-  // was: the message that waited before this tap. A tap that said nothing of its own worked, whatever an older message says.
+  // was: the message that waited before this tap. A tap that said nothing of its own worked, and that older message stays for the next page.
   const asJson = (req, r, was) => {
     if (req.release || req.method !== "POST" || !wantsJson(req) || r.headers?.["content-type"] === JSON_HEAD["content-type"]) return r;
     const json = (body) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(body) });
     if (r.confirm) return json({ ok: false, confirm: r.confirm });
-    const toast = toastOf(said), ok = said === was || !said?.bad;
-    said = null;
+    const own = said !== was, toast = own ? toastOf(said) : null, ok = !own || !said?.bad;
+    if (own) said = null;
     return json(r.status === 303 ? { ok, toast, location: r.headers.location } : { ok: false, toast: toast ?? { tone: "stop", title: "Nothing ran.", text: "", sticky: false } });
   };
   return async (req) => { const was = said; return asJson(req, await route(req), was); };
