@@ -566,6 +566,22 @@ def test_saved_internal_leave_replays_as_dismissal(bug, monkeypatch):
     assert pipeline.decisions.load(rid)["choices"] == [["Fix it", "Leave it"]]
 
 
+def test_queued_answer_does_not_hide_a_record_mismatch(bug, monkeypatch):
+    monkeypatch.setattr(pipeline.decisions, "human_gh_env", lambda: {})
+    asked(bug)
+    answer(bug, "Fix it")
+    card, before = bug["card"], state(bug)
+    steps.save(card, {**before, "step": "stopped"})
+    try:
+        now = time.time() + states.SETTLE + 1000
+        assert not runs.pending(card)
+        assert states.placed("asking", states.facts(states.read(card)), 1000)[1] == "differs"
+        got = states.check(card, now, confirm=False)
+        assert got[2] == "differs" and got[5] is None
+    finally:
+        steps.save(card, before)
+
+
 @pytest.mark.parametrize("cancel", [None, "stop", "archive"])
 def test_pending_record_replays_selected_facts_and_target(deployed, monkeypatch, cancel):
     from argparse import Namespace

@@ -621,8 +621,6 @@ def check(card, now, requests=None, confirm=True):
     whole = rec["run"].get("state")
     whole = whole if isinstance(whole, dict) else {}
     state = whole.get("name")
-    if pending := recording(whole) or applying_answer(whole, rec):
-        return state, pending[0], None, found, age, pending[1]
     actor, problem = placed(state, found, age)
     if state == "gone":
         if confirm:
@@ -636,6 +634,8 @@ def check(card, now, requests=None, confirm=True):
     elif problem == "stuck" and actor == "session":
         if confirm and key(card, state, problem) not in told(card) and live(rec["run"], rec["pipeline"], True):
             problem = None  # an agent works, or the multiplexer could not say: unknown is never stuck
+    if problem is None and (pending := recording(whole) or applying_answer(whole, rec)):
+        return state, pending[0], None, found, age, pending[1]
     return state, actor, problem, found, age, None
 
 
