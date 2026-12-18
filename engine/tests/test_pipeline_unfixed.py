@@ -22,7 +22,7 @@ from tests.test_pipeline_loop import (
     to_review,
 )
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 
 RUN = {"repo": "o/r", "title": "Build  it\nnow", "card": "t_1"}
 P2 = {"severity": "p2", "verdict": "confirmed", "where": "a.py:1", "summary": "wrong `x`", "scenario": "it breaks"}

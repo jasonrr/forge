@@ -9,10 +9,10 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from muster import adhoc, cli, config, core, decisions, launcher, pipeline, release, runs, states, stopping
-from tests.test_role_launch_state import board, clone, launch, srt  # noqa: F401
+from tests.test_role_launch_state import clone, launch, machine, srt  # noqa: F401
 
 
-def test_cli_saves_stop_while_another_process_holds_launch_lock(board, clone, srt, monkeypatch, capsys):
+def test_cli_saves_stop_while_another_process_holds_launch_lock(machine, clone, srt, monkeypatch, capsys):
     (config.home() / "config.toml").touch()
 
     before = launcher.take_worktree
@@ -213,7 +213,7 @@ def test_flush_advances_stop_before_run_progress(monkeypatch):
     assert advanced == [CARD]
 
 
-def test_stop_during_agent_start_preserves_pane_and_blocks_prompt(board, clone, srt, monkeypatch):
+def test_stop_during_agent_start_preserves_pane_and_blocks_prompt(machine, clone, srt, monkeypatch):
     start = launcher.take_agent
 
     def admit_then_stop(rec, *args):

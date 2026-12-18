@@ -27,7 +27,7 @@ import muster.runs as runs
 import muster.sandbox as sandbox
 import muster.states as states
 from tests import stored
-from tests.test_runs import CARD, PR, RUN, board, clone, fire, run1, srt  # noqa: F401 - fixtures
+from tests.test_runs import CARD, PR, RUN, clone, fire, machine, run1, srt  # noqa: F401 - fixtures
 
 REAL_RUN = core.run  # the real subprocess seam, kept before the coder fixture replaces it
 
@@ -36,54 +36,54 @@ def launch(clone, role="coder", verify="pytest -q", branch="fix/x"):
     return adhoc.launch_run(clone["path"], branch, "Fix the thing", clone["brief"], role=role, verify=verify)
 
 
-def test_an_unknown_role_fails_before_any_card(board, clone, srt):
+def test_an_unknown_role_fails_before_any_card(machine, clone, srt):
     with pytest.raises(core.LaunchError, match="tester"):
         launch(clone, role="tester")
-    assert not board["made"]
+    assert not machine["made"]
 
 
-def test_a_planner_runs_only_inside_a_pipeline(board, clone, srt):
+def test_a_planner_runs_only_inside_a_pipeline(machine, clone, srt):
     with pytest.raises(core.LaunchError, match="--role planner runs only inside a pipeline"):
         launch(clone, role="planner")
-    assert not board["made"]
+    assert not machine["made"]
 
 
-def test_a_reviewer_runs_only_inside_a_pipeline(board, clone, srt):
+def test_a_reviewer_runs_only_inside_a_pipeline(machine, clone, srt):
     with pytest.raises(core.LaunchError, match="only inside a pipeline"):
         launch(clone, role="reviewer")
-    assert not board["made"]
+    assert not machine["made"]
     parser = argparse.ArgumentParser()
     cli.setup(parser)
     with pytest.raises(SystemExit):
         parser.parse_args(["launch", "--cwd", "c", "--branch", "fix/x", "--title", "t", "--brief", "b", "--role", "reviewer"])
 
 
-def test_a_coder_needs_a_verify_command_before_any_card(board, clone, srt):
+def test_a_coder_needs_a_verify_command_before_any_card(machine, clone, srt):
     with pytest.raises(core.LaunchError, match="needs --verify"):
         launch(clone, verify=None)
-    assert not board["made"]
+    assert not machine["made"]
 
 
-def test_a_debugger_takes_no_verify_command(board, clone, srt):
+def test_a_debugger_takes_no_verify_command(machine, clone, srt):
     with pytest.raises(core.LaunchError, match="takes no --verify"):
         launch(clone, role="debugger")
-    assert not board["made"]
+    assert not machine["made"]
 
 
-def test_verify_without_a_role_is_refused(board, clone, srt):
+def test_verify_without_a_role_is_refused(machine, clone, srt):
     with pytest.raises(core.LaunchError, match="--brief needs --role"):
         launch(clone, role=None)
-    assert not board["made"]
+    assert not machine["made"]
 
 
-def test_a_role_needs_srt_before_any_card(board, clone, monkeypatch):
+def test_a_role_needs_srt_before_any_card(machine, clone, monkeypatch):
     monkeypatch.setattr(shutil, "which", lambda name: None)
     with pytest.raises(core.LaunchError, match="srt"):
         launch(clone)
-    assert not board["made"]
+    assert not machine["made"]
 
 
-def test_a_role_launch_writes_the_wall_into_the_settings_file(board, clone, srt):
+def test_a_role_launch_writes_the_wall_into_the_settings_file(machine, clone, srt):
     run = launch(clone)
     directory = runs.run_dir(run["card"])
     saved = json.loads((directory / "run.json").read_text())
@@ -100,9 +100,9 @@ def test_a_role_launch_writes_the_wall_into_the_settings_file(board, clone, srt)
     assert (directory / "cache").is_dir() and (directory / "scratch").is_dir()
 
 
-def test_a_role_pane_starts_with_the_roles_tools_and_no_gh_login(board, clone, srt):
+def test_a_role_pane_starts_with_the_roles_tools_and_no_gh_login(machine, clone, srt):
     run = launch(clone, role="debugger", verify=None)
-    start = next(c for c in board["calls"] if c[:3] == ["herdr", "agent", "start"])
+    start = next(c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"])
     assert start[start.index("--permission-mode") + 1] == "dontAsk"
     assert start[start.index("--tools") + 1] == "Bash,Read,Write,Glob,Grep"
     assert "--strict-mcp-config" in start and start[start.index("--setting-sources") + 1] == ""
@@ -113,13 +113,13 @@ def test_a_role_pane_starts_with_the_roles_tools_and_no_gh_login(board, clone, s
     # git reads $XDG_CONFIG_HOME/git/ignore: there, not in the home folder the role cannot read.
     assert f"XDG_CONFIG_HOME={runs.run_dir(run['card']) / 'cache' / 'config'}" in env
     # Claude starts in a shell built from nothing, before herdr types it (multiplexers.herdr.start_agent).
-    order = [c[:3] for c in board["calls"] if c[:3] in (["herdr", "pane", "run"], ["herdr", "agent", "start"])]
+    order = [c[:3] for c in machine["calls"] if c[:3] in (["herdr", "pane", "run"], ["herdr", "agent", "start"])]
     assert order == [["herdr", "pane", "run"], ["herdr", "agent", "start"]]
-    shell = next(c for c in board["calls"] if c[:3] == ["herdr", "pane", "run"])[-1]
+    shell = next(c for c in machine["calls"] if c[:3] == ["herdr", "pane", "run"])[-1]
     assert shell == f"exec {multiplexers.clean_env(env)} /bin/zsh -f"
 
 
-def test_a_roles_shell_commands_find_the_worktrees_tools_first_as_the_verify_command_does(board, clone, srt):
+def test_a_roles_shell_commands_find_the_worktrees_tools_first_as_the_verify_command_does(machine, clone, srt):
     """Claude Code sources CLAUDE_ENV_FILE before each Bash command: PATH starts as sandbox.env's does. Claude
     itself is found on the shell's PATH, so a repo's node_modules/.bin/claude cannot replace it."""
     run = launch(clone)
@@ -138,21 +138,21 @@ def test_a_roles_shell_commands_find_the_worktrees_tools_first_as_the_verify_com
     assert sandbox.env(runs.run_dir(run["card"]), tree)["PATH"].startswith(f"{tree}/.venv/bin:{tree}/node_modules/.bin:")
 
 
-def test_a_role_brief_ends_with_the_roles_own_footer(board, clone, srt):
+def test_a_role_brief_ends_with_the_roles_own_footer(machine, clone, srt):
     run = launch(clone)
     brief = (runs.run_dir(run["card"]) / "brief.md").read_text()
     assert brief.startswith("Fix the thing.\n")
     assert "(coder)" in brief and "    pytest -q" in brief
 
 
-def test_a_launch_with_no_role_is_refused(board, clone, srt):
+def test_a_launch_with_no_role_is_refused(machine, clone, srt):
     with pytest.raises(core.LaunchError, match="--brief needs --role coder or --role debugger"):
         adhoc.launch_run(clone["path"], "fix/x", "Fix the thing", clone["brief"])
-    assert not board["made"] and not runs.runs_dir().exists()
+    assert not machine["made"] and not runs.runs_dir().exists()
 
 
 @pytest.fixture
-def unprepared(board, run1, srt, tmp_path):
+def unprepared(machine, run1, srt, tmp_path):
     """A coder run's record and a real folder for its worktree, before role_prepare."""
     tree = tmp_path / "wt"
     tree.mkdir()
@@ -222,17 +222,17 @@ def test_the_untracked_list_never_runs_the_lfs_filter(unprepared, srt, tmp_path)
     assert "?? .gitattributes" in publish.untracked(done.stdout)
 
 
-def test_a_role_runs_stop_hook_saves_the_event_and_delivers_nothing(board, run1, monkeypatch):
+def test_a_role_runs_stop_hook_saves_the_event_and_delivers_nothing(machine, run1, monkeypatch):
     monkeypatch.setattr(adhoc, "finish", lambda run: pytest.fail("a hook must not run the finish"))
-    before = len(board["calls"])
+    before = len(machine["calls"])
     assert fire(monkeypatch, "stop") == 0
     assert [p.name.split("-", 1)[1] for p in runs.pending(CARD)] == ["stop.json"]
-    made = board["calls"][before:]
+    made = machine["calls"][before:]
     assert not [c for c in made if c[0] in ("git", "gh") or "complete" in c or "block" in c]
 
 
 @pytest.fixture
-def coder(board, run1, srt, monkeypatch, tmp_path):
+def coder(machine, run1, srt, monkeypatch, tmp_path):
     """A launched coder run whose worktree is a real folder. Publish steps are recorded, not run; muster's git on
     the role worktree (publish.git_of) answers from the fake's state."""
     tree = tmp_path / "wt"
@@ -249,11 +249,11 @@ def coder(board, run1, srt, monkeypatch, tmp_path):
         if argv[:2] == ["git", "--git-dir"]:
             assert argv[:len(publish.git_of(run))] == publish.git_of(run), argv
             if argv[-2:] == ["rev-parse", "HEAD"]:
-                return board["head"] + "\n"
+                return machine["head"] + "\n"
             if "status" in argv:
-                return board["dirty"]
+                return machine["dirty"]
             if argv[-3:-1] == ["ls-remote", "origin"]:  # no push from another checkout
-                return f"{board['head']}\t{argv[-1]}\n"
+                return f"{machine['head']}\t{argv[-1]}\n"
             raise AssertionError(argv)
         return inner(argv)
     monkeypatch.setattr(core, "run", role_git)
@@ -265,14 +265,14 @@ def flush_stop(monkeypatch):
     runs.drain(CARD)
 
 
-def test_a_passing_verify_stages_first_publishes_then_completes_on_the_pull_request(board, coder, monkeypatch):
-    board["prs"] = [PR]
+def test_a_passing_verify_stages_first_publishes_then_completes_on_the_pull_request(machine, coder, monkeypatch):
+    machine["prs"] = [PR]
     flush_stop(monkeypatch)
     assert coder["steps"] == ["refuse_merged", "stage", "verify", "exclude_untracked", "publish"]
     assert states.stored(CARD)["name"] == "finished"
 
 
-def test_the_verify_command_runs_in_the_worktree_inside_the_coders_own_wall(board, coder, monkeypatch):
+def test_the_verify_command_runs_in_the_worktree_inside_the_coders_own_wall(machine, coder, monkeypatch):
     seen = []
     monkeypatch.setattr(sandbox, "run", lambda *args: seen.append(args) or "")
     adhoc.finish(coder["run"])
@@ -282,7 +282,7 @@ def test_the_verify_command_runs_in_the_worktree_inside_the_coders_own_wall(boar
     assert directory == coder["dir"]
 
 
-def test_a_failing_verify_publishes_nothing_and_stays_quiet(board, coder, monkeypatch):
+def test_a_failing_verify_publishes_nothing_and_stays_quiet(machine, coder, monkeypatch):
     def fail(*args):
         raise core.CommandError("srt --settings: exit 1\n1 failed,   3 passed")
     monkeypatch.setattr(sandbox, "run", fail)
@@ -293,7 +293,7 @@ def test_a_failing_verify_publishes_nothing_and_stays_quiet(board, coder, monkey
     assert adhoc.finish(coder["run"]) == (None, "the verify command failed: 1 failed, 3 passed")
 
 
-def test_a_stop_that_does_not_publish_logs_why(board, coder, monkeypatch):
+def test_a_stop_that_does_not_publish_logs_why(machine, coder, monkeypatch):
     def fail(*args):
         raise core.CommandError("srt --settings: exit 1\n1 failed,   3 passed")
     monkeypatch.setattr(sandbox, "run", fail)
@@ -302,7 +302,7 @@ def test_a_stop_that_does_not_publish_logs_why(board, coder, monkeypatch):
     assert f"{CARD} stop: not finished yet: the verify command failed: 1 failed, 3 passed" in runs.log_path().read_text()
 
 
-def test_a_stop_with_no_pull_request_yet_logs_why(board, run1, monkeypatch):
+def test_a_stop_with_no_pull_request_yet_logs_why(machine, run1, monkeypatch):
     fire(monkeypatch, "stop")
     runs.drain(CARD)
     assert not runs.pending(CARD)
@@ -314,7 +314,7 @@ def printing(monkeypatch, script):
     monkeypatch.setattr(sandbox, "run", lambda command, cwd, contract, directory, name: REAL_RUN(["sh", "-c", script]))
 
 
-def test_a_failing_verify_shows_its_real_failure_line_and_names_its_whole_output(board, coder, monkeypatch):
+def test_a_failing_verify_shows_its_real_failure_line_and_names_its_whole_output(machine, coder, monkeypatch):
     """Issue 364: pytest prints its failures on stdout, and the card said only "srt --settings ...: exit 1"."""
     printing(monkeypatch, "echo 'FAILED tests/test_x.py::test_y'; echo '1 failed, 3 passed in 0.2s'; exit 1")
     log = coder["dir"] / "verify.log"
@@ -332,13 +332,13 @@ def assert_hidden(text, log):
     assert text.endswith(f"(whole output: {log})")
 
 
-def test_a_secret_in_the_failure_line_is_hidden_before_it_reaches_a_page(board, coder, monkeypatch):
+def test_a_secret_in_the_failure_line_is_hidden_before_it_reaches_a_page(machine, coder, monkeypatch):
     printing(monkeypatch, "echo 'Error: connect postgres://admin:hunter2pw@db.internal/app failed'; exit 1")
     pr, why = adhoc.finish(coder["run"])
     assert_hidden(why, coder["dir"] / "verify.log")
 
 
-def test_a_verify_that_hangs_after_printing_still_says_it_hung(board, coder, monkeypatch):
+def test_a_verify_that_hangs_after_printing_still_says_it_hung(machine, coder, monkeypatch):
     """The check printed its progress, then hung: the page says it timed out, and shows what it printed last."""
     monkeypatch.setattr(sandbox, "run", lambda command, cwd, contract, directory, name: REAL_RUN(
         ["sh", "-c", "echo 'collected 40 items'; echo '....... [ 17%]'; sleep 30"], timeout=1))
@@ -348,7 +348,7 @@ def test_a_verify_that_hangs_after_printing_still_says_it_hung(board, coder, mon
     assert "collected 40 items" in log.read_text()
 
 
-def test_a_verify_error_with_no_output_keeps_its_last_line_and_names_no_file(board, coder, monkeypatch):
+def test_a_verify_error_with_no_output_keeps_its_last_line_and_names_no_file(machine, coder, monkeypatch):
     def fail(*args):
         raise core.CommandError("srt --settings /r/verify.srt.json: no answer in 300 s")
     monkeypatch.setattr(sandbox, "run", fail)
@@ -357,7 +357,7 @@ def test_a_verify_error_with_no_output_keeps_its_last_line_and_names_no_file(boa
     assert not (coder["dir"] / "verify.log").exists()
 
 
-def test_a_session_end_block_hides_a_secret_from_the_check(board, coder, monkeypatch):
+def test_a_session_end_block_hides_a_secret_from_the_check(machine, coder, monkeypatch):
     printing(monkeypatch, "echo 'Error: connect postgres://admin:hunter2pw@db.internal/app failed'; exit 1")
     fire(monkeypatch, "session-end")
     runs.drain(CARD)
@@ -365,10 +365,10 @@ def test_a_session_end_block_hides_a_secret_from_the_check(board, coder, monkeyp
     text = states.blocked(CARD)["text"]
     assert text.startswith(said)
     assert_hidden(text.removeprefix(said).removesuffix("."), coder["dir"] / "verify.log")
-    assert "hunter2pw" not in json.dumps(board) + (coder["dir"] / "run.json").read_text()
+    assert "hunter2pw" not in json.dumps(machine) + (coder["dir"] / "run.json").read_text()
 
 
-def stop_a_revision(board, monkeypatch, nudge):
+def stop_a_revision(machine, monkeypatch, nudge):
     """A revision whose agent stays stopped on a failing check: nudge names the send-back, None asks the human."""
     printing(monkeypatch, "echo '1 failed, 3 passed'; exit 1")
     stored.put(CARD, "revising")
@@ -378,50 +378,50 @@ def stop_a_revision(board, monkeypatch, nudge):
     runs.drain(CARD)
 
 
-def test_a_revision_nudge_for_a_failed_check_names_no_file_the_agent_cannot_read(board, coder, monkeypatch):
+def test_a_revision_nudge_for_a_failed_check_names_no_file_the_agent_cannot_read(machine, coder, monkeypatch):
     typed, run = [], coder["run"]
     core.save_json(coder["dir"] / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
     monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: typed.append(text))
-    stop_a_revision(board, monkeypatch, "r1")
+    stop_a_revision(machine, monkeypatch, "r1")
     [text] = typed
     assert "1 failed, 3 passed (run the verify command yourself to see the whole output)" in text
     assert "verify.log" not in text
 
 
-def test_the_humans_stalled_wait_for_a_failed_check_names_its_whole_output(board, coder, monkeypatch):
-    stop_a_revision(board, monkeypatch, None)
+def test_the_humans_stalled_wait_for_a_failed_check_names_its_whole_output(machine, coder, monkeypatch):
+    stop_a_revision(machine, monkeypatch, None)
     assert f"1 failed, 3 passed (whole output: {coder['dir'] / 'verify.log'})" in decisions.wait(coder["run"]["card"])["detail"]
 
 
-def test_a_blocked_note_stops_the_finish_before_anything_runs(board, coder):
+def test_a_blocked_note_stops_the_finish_before_anything_runs(machine, coder):
     (coder["tree"] / "BLOCKED.md").write_text("\nThe brief names\ta table that does not exist.\nMore.\n")
     assert adhoc.finish(coder["run"]) == (None, "the coder is blocked: The brief names a table that does not exist.")
     assert coder["steps"] == []
 
 
 @pytest.mark.parametrize("text", ["", " \n\t\n"])
-def test_an_empty_blocked_note_still_stops_the_finish(board, coder, text):
+def test_an_empty_blocked_note_still_stops_the_finish(machine, coder, text):
     (coder["tree"] / "BLOCKED.md").write_text(text)
     assert adhoc.finish(coder["run"]) == (None, "the coder is blocked: (no reason given)")
     assert coder["steps"] == []
 
 
-def test_a_blocked_note_is_capped_before_it_reaches_a_person(board, coder):
+def test_a_blocked_note_is_capped_before_it_reaches_a_person(machine, coder):
     (coder["tree"] / "BLOCKED.md").write_text("x" * 5000)
     result, why = adhoc.finish(coder["run"])
     assert result is None and len(why) == len("the coder is blocked: ") + 300
 
 
-def test_a_changed_git_pointer_stops_the_finish_before_any_git(board, coder):
+def test_a_changed_git_pointer_stops_the_finish_before_any_git(machine, coder):
     (coder["tree"] / ".git").write_text("gitdir: /evil\n")
-    before = len(board["calls"])
+    before = len(machine["calls"])
     result, why = adhoc.finish(coder["run"])
     assert result is None and ".git file was changed" in why
-    assert coder["steps"] == [] and len(board["calls"]) == before
+    assert coder["steps"] == [] and len(machine["calls"]) == before
 
 
 @pytest.mark.parametrize("step", ["refuse_merged", "stage", "publish"])
-def test_a_refusal_is_reported_and_nothing_later_runs(board, coder, monkeypatch, step):
+def test_a_refusal_is_reported_and_nothing_later_runs(machine, coder, monkeypatch, step):
     def refuse(run):
         raise core.LaunchError(f"{step} says no")
     monkeypatch.setattr(publish, step, refuse)
@@ -429,7 +429,7 @@ def test_a_refusal_is_reported_and_nothing_later_runs(board, coder, monkeypatch,
     assert step not in coder["steps"] and "publish" not in coder["steps"]
 
 
-def test_a_push_that_fails_is_reported_not_retried_every_minute(board, coder, monkeypatch):
+def test_a_push_that_fails_is_reported_not_retried_every_minute(machine, coder, monkeypatch):
     def down(run):
         raise core.CommandError("git --git-dir /g: exit 128\nremote: Permission denied")
     monkeypatch.setattr(publish, "publish", down)
@@ -438,7 +438,7 @@ def test_a_push_that_fails_is_reported_not_retried_every_minute(board, coder, mo
     assert adhoc.finish(coder["run"]) == (None, "publishing failed: remote: Permission denied")
 
 
-def test_github_not_answering_keeps_the_stop_for_the_next_flush(board, coder, monkeypatch):
+def test_github_not_answering_keeps_the_stop_for_the_next_flush(machine, coder, monkeypatch):
     def down(run):
         raise core.CommandError("gh pr list: exit 1\nHTTP 502")
     monkeypatch.setattr(publish, "refuse_merged", down)
@@ -447,7 +447,7 @@ def test_github_not_answering_keeps_the_stop_for_the_next_flush(board, coder, mo
     assert "verify" not in coder["steps"]  # the cheap check comes first: the verify command is not rerun each minute
 
 
-def test_a_debugger_is_done_when_both_files_exist_and_is_never_published(board, coder, monkeypatch):
+def test_a_debugger_is_done_when_both_files_exist_and_is_never_published(machine, coder, monkeypatch):
     run = {**coder["run"], "role": "debugger", "verify": None}
     core.save_json(coder["dir"] / "run.json", run)
     scratch = coder["dir"] / "scratch"
@@ -463,16 +463,16 @@ def test_a_debugger_is_done_when_both_files_exist_and_is_never_published(board, 
     assert coder["steps"] == []
 
 
-def test_a_late_stop_after_done_republishes_a_coders_revision(board, coder, monkeypatch):
-    board["prs"] = [PR]
+def test_a_late_stop_after_done_republishes_a_coders_revision(machine, coder, monkeypatch):
+    machine["prs"] = [PR]
     flush_stop(monkeypatch)
     flush_stop(monkeypatch)  # the run is finished now
     assert coder["steps"].count("publish") == 2
     assert states.stored(CARD)["name"] == "finished" and states.stored(CARD)["count"] == 1  # one move
 
 
-def test_a_late_stop_after_the_merge_publishes_nothing(board, coder, monkeypatch):
-    board["prs"] = [PR]
+def test_a_late_stop_after_the_merge_publishes_nothing(machine, coder, monkeypatch):
+    machine["prs"] = [PR]
     flush_stop(monkeypatch)
 
     def merged(run):
@@ -483,7 +483,7 @@ def test_a_late_stop_after_the_merge_publishes_nothing(board, coder, monkeypatch
     assert not runs.pending(CARD)
 
 
-def test_a_symlinked_blocked_note_is_not_read(board, coder, tmp_path):
+def test_a_symlinked_blocked_note_is_not_read(machine, coder, tmp_path):
     secret = tmp_path / "token.txt"  # a file the role cannot read; muster could
     secret.write_text("ghp_not_for_chat\n")
     (coder["tree"] / "BLOCKED.md").symlink_to(secret)
@@ -491,7 +491,7 @@ def test_a_symlinked_blocked_note_is_not_read(board, coder, tmp_path):
     assert "ghp_not_for_chat" not in (why or "")
 
 
-def test_a_symlinked_report_does_not_count(board, coder):
+def test_a_symlinked_report_does_not_count(machine, coder):
     run = {**coder["run"], "role": "debugger", "verify": None}
     scratch = coder["dir"] / "scratch"
     scratch.mkdir()
@@ -542,16 +542,16 @@ def test_a_clean_start_refuses_a_pane_herdr_cannot_describe(monkeypatch, reply):
     assert [argv for argv in ran if argv[1:3] != ["pane", "process-info"]] == []
 
 
-def codex_launch(clone, board, role="coder", verify="pytest -q", model=None):
-    board["world"].kind = "codex"
+def codex_launch(clone, machine, role="coder", verify="pytest -q", model=None):
+    machine["world"].kind = "codex"
     return adhoc.launch_run(clone["path"], "fix/x", "Fix the thing", clone["brief"], role=role, verify=verify,
                             model=model, agent="codex")
 
 
-def test_a_codex_role_starts_walled_with_its_own_tmp_and_codex_home(board, clone, srt):
-    run = codex_launch(clone, board)
+def test_a_codex_role_starts_walled_with_its_own_tmp_and_codex_home(machine, clone, srt):
+    run = codex_launch(clone, machine)
     directory = runs.run_dir(run["card"])
-    start = next(c for c in board["calls"] if c[:3] == ["herdr", "agent", "start"])
+    start = next(c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"])
     assert start[start.index("--kind") + 1] == "codex"
     assert "--dangerously-bypass-approvals-and-sandbox" not in start and "--sandbox" not in start
     assert 'default_permissions="muster"' in start and 'approval_policy="never"' in start
@@ -563,42 +563,42 @@ def test_a_codex_role_starts_walled_with_its_own_tmp_and_codex_home(board, clone
     assert env["TMPDIR"] == str(directory / "cache" / "tmp") and (directory / "cache" / "tmp").is_dir()
     assert env["CODEX_HOME"] == os.environ["CODEX_HOME"]  # conftest's, never the operator's
     assert {"GH_TOKEN", "GITHUB_TOKEN", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"} <= set(env)
-    shell = next(c for c in board["calls"] if c[:3] == ["herdr", "pane", "run"])[-1]
+    shell = next(c for c in machine["calls"] if c[:3] == ["herdr", "pane", "run"])[-1]
     assert shell == f"exec {multiplexers.clean_env(run['launch']['env'])} /bin/zsh -f"  # the pairs reach the clean pane
 
 
-def test_a_codex_debugger_launches_and_a_claude_roles_pairs_are_unchanged(board, clone, srt):
-    run = codex_launch(clone, board, role="debugger", verify=None)
+def test_a_codex_debugger_launches_and_a_claude_roles_pairs_are_unchanged(machine, clone, srt):
+    run = codex_launch(clone, machine, role="debugger", verify=None)
     assert run["role"] == "debugger" and run["launch"]["kind"] == "codex"
     assert not [p for p in adhoc.role_env(run["card"]) if p.startswith(("TMPDIR=", "CODEX_HOME="))]
 
 
-def test_a_codex_role_with_a_model_name_and_no_entry_is_refused_before_any_card(board, clone, srt, monkeypatch):
+def test_a_codex_role_with_a_model_name_and_no_entry_is_refused_before_any_card(machine, clone, srt, monkeypatch):
     with pytest.raises(core.LaunchError, match=r"model_names.*opus"):
-        codex_launch(clone, board, model="opus")
-    assert board["made"] == []
+        codex_launch(clone, machine, model="opus")
+    assert machine["made"] == []
     monkeypatch.setitem(config.settings, "model_names", ["opus=gpt-big"])
-    run = codex_launch(clone, board, model="opus")
+    run = codex_launch(clone, machine, model="opus")
     assert run["launch"]["model"] == "gpt-big"
 
 
-def test_a_codex_role_is_refused_before_any_card_when_the_base_ships_codex_settings(board, clone, srt):
-    board["world"].on_base.add(".codex")
+def test_a_codex_role_is_refused_before_any_card_when_the_base_ships_codex_settings(machine, clone, srt):
+    machine["world"].on_base.add(".codex")
     with pytest.raises(core.LaunchError, match=r"\.codex is on origin/main"):
-        codex_launch(clone, board)
-    assert board["made"] == [] and not board["world"].worktrees
+        codex_launch(clone, machine)
+    assert machine["made"] == [] and not machine["world"].worktrees
 
 
-def test_a_codex_role_is_refused_before_any_card_when_the_codex_config_does_not_parse(board, clone, srt):
+def test_a_codex_role_is_refused_before_any_card_when_the_codex_config_does_not_parse(machine, clone, srt):
     home = Path(os.environ["CODEX_HOME"])
     home.mkdir(parents=True, exist_ok=True)
     (home / "config.toml").write_text("[mcp_servers\n")
     with pytest.raises(core.LaunchError, match="config.toml"):
-        codex_launch(clone, board)
-    assert board["made"] == []
+        codex_launch(clone, machine)
+    assert machine["made"] == []
 
 
-def test_a_codex_role_whose_checkout_has_codex_settings_starts_no_agent(board, clone, srt, monkeypatch):
+def test_a_codex_role_whose_checkout_has_codex_settings_starts_no_agent(machine, clone, srt, monkeypatch):
     real = adhoc.role_prepare
 
     def prepare(run, path, git_dir):  # the checkout as a .codex the base check could not see would give it
@@ -606,8 +606,8 @@ def test_a_codex_role_whose_checkout_has_codex_settings_starts_no_agent(board, c
         return real(run, path, git_dir)
     monkeypatch.setattr(adhoc, "role_prepare", prepare)
     with pytest.raises(core.LaunchError, match=r"\.codex"):
-        codex_launch(clone, board)
-    assert not [c for c in board["calls"] if c[:3] == ["herdr", "agent", "start"]]
+        codex_launch(clone, machine)
+    assert not [c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"]]
 
 
 TICK = chr(96)  # a backtick: the prompts put paths and commands in code spans
@@ -635,32 +635,32 @@ def test_role_briefs_say_a_wider_run_is_the_coordinators(prompt):
     assert "run outside them by the coordinator" in adhoc.role_footer(run, {"prompt": prompt})
 
 
-def test_a_coder_launch_is_refused_when_the_login_cannot_push(board, clone, srt, monkeypatch):
+def test_a_coder_launch_is_refused_when_the_login_cannot_push(machine, clone, srt, monkeypatch):
     monkeypatch.setattr(publish, "can_push", lambda repo: False)
     with pytest.raises(core.LaunchError, match="cannot push to o/r"):
         launch(clone)
-    assert not board["made"]
+    assert not machine["made"]
 
 
-def test_a_debugger_launch_is_not_asked_whether_it_can_push(board, clone, srt, monkeypatch):
+def test_a_debugger_launch_is_not_asked_whether_it_can_push(machine, clone, srt, monkeypatch):
     monkeypatch.setattr(publish, "can_push", lambda repo: False)
     assert launch(clone, role="debugger", verify=None)["role"] == "debugger"
 
 
 @pytest.fixture
-def hc_clone(board, clone, monkeypatch, tmp_path):
+def hc_clone(machine, clone, monkeypatch, tmp_path):
     """clone's world on herdr-core (hc types the line, so a role's srt wrapper works). pi's store holds two API keys
     and a login; omp's own store an API key (openrouter) and a login (anthropic); each omp session store starts empty
-    and gets what an import brings it (board["omp_sessions"], by PI_CONFIG_DIR, relative to the home folder). The srt fixture's
+    and gets what an import brings it (machine["omp_sessions"], by PI_CONFIG_DIR, relative to the home folder). The srt fixture's
     /bin/omp does not exist, so its first bytes are faked as a compiled program's (pi.harness reads them)."""
     import muster.multiplexers.herdr_core as herdr_core
     import muster.pi as pi
     from tests.fake_herdr_core import HcWorld
 
-    world = board["world"] = HcWorld(tmp_path)
+    world = machine["world"] = HcWorld(tmp_path)
     world.on_submit = lambda text: None
     base_run = core.run
-    sessions = board["omp_sessions"] = {}
+    sessions = machine["omp_sessions"] = {}
     own = [{"provider": "openrouter", "credential": {"type": "api_key", "key": "sk-or-test", "source": "login"}},
            {"provider": "anthropic", "credential": {"type": "oauth", "access": "at-a", "refresh": "rt-a",
                                                     "expires": 4102444800000}}]
@@ -668,19 +668,19 @@ def hc_clone(board, clone, monkeypatch, tmp_path):
     def fake_run(argv, env=None, timeout=300):
         on = (env or {}).get("PI_CONFIG_DIR")
         if argv[1:] == ["auth", "export"]:  # omp's own store (env None) or a session's (omp.session_env)
-            board["calls"].append(argv)
+            machine["calls"].append(argv)
             return json.dumps({"version": 1, "credentials": sessions.get(on, []) if on else own})
         if argv[1:2] == ["token"] and on is None:
-            board["calls"].append(argv)
+            machine["calls"].append(argv)
             return "at-a\n"
         if argv[1:3] == ["auth", "import"] and on:
-            board["calls"].append(argv)
+            machine["calls"].append(argv)
             sessions[on] = json.loads(Path(argv[3]).read_text())["credentials"]
             return ""
         local = argv[0] == "git" and argv[3:] not in (["rev-parse", "HEAD"], ["remote", "get-url", "origin"]) \
             and "--untracked-files=no" not in argv  # as clone's fixture routes git, to this world
         if local or argv[0] in ("hc", "herdr-app", "open", "ps") or argv[:2] == ["sh", "-c"]:
-            board["calls"].append(argv)
+            machine["calls"].append(argv)
             return world.handle(argv)
         return base_run(argv)
     monkeypatch.setattr(core, "run", fake_run)
@@ -698,17 +698,17 @@ def hc_clone(board, clone, monkeypatch, tmp_path):
     return clone
 
 
-def walled_launch(clone, board, kind, model, role="coder", verify="pytest -q"):
-    board["world"].kind = kind
+def walled_launch(clone, machine, kind, model, role="coder", verify="pytest -q"):
+    machine["world"].kind = kind
     return adhoc.launch_run(clone["path"], "fix/x", "Fix the thing", clone["brief"], role=role, verify=verify,
                             model=model, agent=kind)
 
 
 @pytest.mark.parametrize("kind, model", [("pi", "openai/gpt-5.4-mini"), ("omp", "openrouter/openai/gpt-5.4-nano")])
-def test_a_pi_or_omp_role_is_typed_inside_srt_with_its_sessions_agent_dir_and_events_folder(board, hc_clone, srt, kind, model):
-    run = walled_launch(hc_clone, board, kind, model)
+def test_a_pi_or_omp_role_is_typed_inside_srt_with_its_sessions_agent_dir_and_events_folder(machine, hc_clone, srt, kind, model):
+    run = walled_launch(hc_clone, machine, kind, model)
     directory = runs.run_dir(run["card"])
-    [line] = board["world"].typed
+    [line] = machine["world"].typed
     words = shlex.split(line)
     env = dict(pair.split("=", 1) for pair in run["launch"]["env"])
     assert words[:2] == ["env", "-i"] and words[words.index("/bin/srt") + 1:][:3] == [
@@ -727,21 +727,21 @@ def test_a_pi_or_omp_role_is_typed_inside_srt_with_its_sessions_agent_dir_and_ev
         assert "sk-test" in text and "sk-google" not in text and "refresh" not in text
     else:
         assert env["PI_CONFIG_DIR"] == omp.config_dir(directory / "omp")
-        assert board["omp_sessions"] == {omp.config_dir(directory / "omp"): [{"provider": "openrouter", "credential": {
+        assert machine["omp_sessions"] == {omp.config_dir(directory / "omp"): [{"provider": "openrouter", "credential": {
             "type": "api_key", "key": "sk-or-test"}}]}
         assert not (agent / ".env").exists()
 
 
-def test_an_omp_role_on_a_login_imports_its_access_token_into_the_sessions_own_store(board, hc_clone, srt):
-    run = walled_launch(hc_clone, board, "omp", "anthropic/claude-haiku-4-5")
+def test_an_omp_role_on_a_login_imports_its_access_token_into_the_sessions_own_store(machine, hc_clone, srt):
+    run = walled_launch(hc_clone, machine, "omp", "anthropic/claude-haiku-4-5")
     root = runs.run_dir(run["card"]) / "omp"
-    assert board["omp_sessions"] == {omp.config_dir(root): [{"provider": "anthropic", "credential": {
+    assert machine["omp_sessions"] == {omp.config_dir(root): [{"provider": "anthropic", "credential": {
         "type": "oauth", "access": "at-a", "expires": 4102444800000, "refresh": ""}}]}
     assert not (root / "agent" / ".env").exists() and not (root / "import.json").exists()
-    assert [c for c in board["calls"] if c[1:2] == ["token"]] == [["/bin/omp", "token", "anthropic"]]
+    assert [c for c in machine["calls"] if c[1:2] == ["token"]] == [["/bin/omp", "token", "anthropic"]]
 
 
-def test_a_pi_or_omp_sessions_env_names_the_agent_dir_beside_its_settings_file(board):
+def test_a_pi_or_omp_sessions_env_names_the_agent_dir_beside_its_settings_file(machine):
     directory = runs.run_dir("t_x")
     assert f"PI_CODING_AGENT_DIR={directory / 'pi-agent-4'}" in adhoc.role_env("t_x", "pi", None, directory / "settings-4.json")
     assert f"PI_CONFIG_DIR={omp.config_dir(directory / 'omp-4')}" in adhoc.role_env("t_x", "omp", None, directory / "settings-4.json")
@@ -751,34 +751,34 @@ def test_a_pi_or_omp_sessions_env_names_the_agent_dir_beside_its_settings_file(b
                                                 ("pi", "mistral/large", "no API key for mistral"),
                                                 ("omp", "mistral/large", "no login or API key for mistral")])
 def test_a_pi_or_omp_role_with_no_usable_credential_for_its_provider_is_refused_before_any_card(
-        board, hc_clone, srt, kind, model, match):
+        machine, hc_clone, srt, kind, model, match):
     with pytest.raises(core.LaunchError, match=match):
-        walled_launch(hc_clone, board, kind, model)
-    assert board["made"] == [] and not board["world"].worktrees
+        walled_launch(hc_clone, machine, kind, model)
+    assert machine["made"] == [] and not machine["world"].worktrees
 
 
-def test_a_pi_role_whose_model_names_no_provider_is_refused_before_any_card(board, hc_clone, srt):
+def test_a_pi_role_whose_model_names_no_provider_is_refused_before_any_card(machine, hc_clone, srt):
     with pytest.raises(core.LaunchError, match="provider/model"):
-        walled_launch(hc_clone, board, "pi", "gpt-5.4-mini")
-    assert board["made"] == []
+        walled_launch(hc_clone, machine, "pi", "gpt-5.4-mini")
+    assert machine["made"] == []
 
 
-def test_a_pi_role_with_no_agent_domains_is_refused_before_any_card_naming_the_setting(board, hc_clone, srt, monkeypatch):
+def test_a_pi_role_with_no_agent_domains_is_refused_before_any_card_naming_the_setting(machine, hc_clone, srt, monkeypatch):
     monkeypatch.setitem(config.settings, "role_agent_domains", [])
     with pytest.raises(core.LaunchError, match="role_agent_domains"):
-        walled_launch(hc_clone, board, "pi", "openai/gpt-5.4-mini")
-    assert board["made"] == []
+        walled_launch(hc_clone, machine, "pi", "openai/gpt-5.4-mini")
+    assert machine["made"] == []
 
 
 @pytest.mark.parametrize("kind", ["claude", "codex"])
-def test_a_model_the_person_typed_with_a_slash_still_launches_a_claude_or_codex_role(board, hc_clone, srt, kind):
+def test_a_model_the_person_typed_with_a_slash_still_launches_a_claude_or_codex_role(machine, hc_clone, srt, kind):
     arn = "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4"  # has a "/"
-    run = walled_launch(hc_clone, board, kind, arn)
+    run = walled_launch(hc_clone, machine, kind, arn)
     assert run["launch"]["model"] == arn
 
 
-def test_a_provider_model_from_model_names_on_a_codex_role_is_refused_before_any_card(board, hc_clone, srt, monkeypatch):
+def test_a_provider_model_from_model_names_on_a_codex_role_is_refused_before_any_card(machine, hc_clone, srt, monkeypatch):
     monkeypatch.setitem(config.settings, "model_names", ["sonnet=openai/gpt-5.4-mini"])
     with pytest.raises(core.LaunchError, match="provider/model"):
-        walled_launch(hc_clone, board, "codex", "sonnet")
-    assert board["made"] == []
+        walled_launch(hc_clone, machine, "codex", "sonnet")
+    assert machine["made"] == []

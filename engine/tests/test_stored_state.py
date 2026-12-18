@@ -14,7 +14,7 @@ from tests.test_cli import parse
 from tests.test_pipeline_branch import br  # noqa: F401 - fixture
 from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 
 REAL = states.notify  # the fixture state_problems replaces it per test
 

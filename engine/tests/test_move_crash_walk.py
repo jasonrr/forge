@@ -19,7 +19,7 @@ from tests.test_pipeline_bug import bug  # noqa: F401
 from tests.test_pipeline_design import env  # noqa: F401
 from tests.test_pipeline_loop import pipe  # noqa: F401
 from tests.test_role_runs import srt  # noqa: F401
-from tests.test_runs import board, clone  # noqa: F401
+from tests.test_runs import clone, machine  # noqa: F401
 from tests.test_state_walk import not_live, recommended_run, revising_run, rship, ship, skipped, stopped, yship  # noqa: F401
 
 PAIRS = sorted({(a, b) for a, b, _ in states.MOVES})

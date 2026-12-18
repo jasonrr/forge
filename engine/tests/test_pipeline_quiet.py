@@ -11,7 +11,7 @@ from tests.test_pipeline_branch import br, built, write  # noqa: F401 - br is a 
 from tests.test_pipeline_bug import bug, env, report, scratch  # noqa: F401 - bug and env are fixtures
 from tests.test_pipeline_loop import PLAN, advance, agents, fakes, pipe, requests, run, state  # noqa: F401
 from tests.test_role_runs import srt  # noqa: F401
-from tests.test_runs import board, clone  # noqa: F401
+from tests.test_runs import clone, machine  # noqa: F401
 
 
 @pytest.fixture
@@ -95,10 +95,10 @@ def ask_now(pipe, now):
     return req
 
 
-def test_codex_has_the_same_threshold(board, clone, srt, tmp_path, monkeypatch):
-    board["world"].kind = "codex"
+def test_codex_has_the_same_threshold(machine, clone, srt, tmp_path, monkeypatch):
+    machine["world"].kind = "codex"
     monkeypatch.setitem(config.settings, "model_names", [f"codex:{model}=gpt-test" for model in ("haiku", "sonnet", "opus")])
-    pipe = fakes(board, srt, monkeypatch)
+    pipe = fakes(machine, srt, monkeypatch)
     clone["path"].mkdir(exist_ok=True)
     plan = clone["path"] / "plan.md"
     plan.write_text(PLAN)

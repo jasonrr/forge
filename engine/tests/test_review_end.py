@@ -1,5 +1,5 @@
 """A review that is due ends with its run, with a newer commit, and with its revision (#434 #408 #409). Each test drives a real move
-through muster's own code, over the fake board and the fake GitHub of tests/test_state_walk.py."""
+through muster's own code, over the fake machine and the fake GitHub of tests/test_state_walk.py."""
 import json
 import time
 
@@ -20,7 +20,7 @@ from tests.test_pipeline_branch import br  # noqa: F401 - fixture
 from tests.test_pipeline_design import env  # noqa: F401 - fixture
 from tests.test_pipeline_loop import PR, pipe  # noqa: F401 - pipe: fixture
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import CARD, board, clone, revised, run1, told  # noqa: F401 - fixtures, but CARD and told
+from tests.test_runs import CARD, clone, machine, revised, run1, told  # noqa: F401 - fixtures, but CARD and told
 from tests.test_state_walk import (  # noqa: F401 - ship: fixture
     finished_run,
     recommend,

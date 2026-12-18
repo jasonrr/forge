@@ -36,7 +36,7 @@ done
 SCOPED=('engine docs/muster docs/surfaces.md docs/review-lenses.md herdr openmausbot scripts hooks pi show multiplexers skills/coordinate AGENTS.md::ledger'
   'docs/muster skills/coordinate engine/skills engine/prompts engine/README.md engine/AGENTS.md AGENTS.md::^([^`]*`[^`]*`)*[^`]*(^|[^a-z_$"/.`-])cards?([^a-z_"/. -]|$| ([^f]|f[^i]|fi[^l]|fil[^e]))'
   'docs/muster skills/coordinate engine/skills engine/prompts engine/README.md engine/AGENTS.md AGENTS.md::^([^`]*`[^`]*`)*[^`]*(^|[^a-z_$"/.`-])backends?([^a-z_"/.-]|$)'
-  'engine/muster engine/prompts engine/skills engine/README.md engine/AGENTS.md docs/muster docs/surfaces.md skills/coordinate AGENTS.md README.md::(^|[^a-z_"])boards?([^a-z_"]|$)')
+  'engine docs/muster docs/surfaces.md skills/coordinate AGENTS.md README.md::(^|[^a-z_"])boards?([^a-z_"]|$)')
 for entry in "${SCOPED[@]}"; do
   read -r -a paths <<< "${entry%%::*}"; re="${entry#*::}"
   rc=0; git grep -n -I -i -E --untracked -e "$re" -- "${paths[@]}" "${SKIP[@]}" || rc=$?

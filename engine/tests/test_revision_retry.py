@@ -13,11 +13,11 @@ import muster.runs as runs
 import muster.states as states
 from tests import stored
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
-from tests.test_runs import (  # noqa: F401 - board, revised, run1: fixtures
+from tests.test_runs import (  # noqa: F401 - machine, revised, run1: fixtures
     CARD,
     PR,
-    board,
     fire,
+    machine,
     review_due,
     revised,
     run1,
@@ -25,7 +25,7 @@ from tests.test_runs import (  # noqa: F401 - board, revised, run1: fixtures
 )
 
 
-def closed_then_flushed(board):
+def closed_then_flushed(machine):
     runs.flush()  # nothing is queued: this flush marks the finished run closed
     assert runs.load(CARD)["closed"] is True
     runs.flush()
@@ -59,17 +59,17 @@ def test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_i
     assert [c for c in revised["calls"][before:] if c[0] not in ("git", "herdr")] == [] and review_due() is None and stored.waits(CARD) == []
 
 
-def test_a_run_never_sent_back_is_not_looked_at(board, run1):
-    board["prs"], board["agent"] = [PR], "idle"
+def test_a_run_never_sent_back_is_not_looked_at(machine, run1):
+    machine["prs"], machine["agent"] = [PR], "idle"
     stored.put(CARD, "finished")
-    closed_then_flushed(board)
-    before = len(board["calls"])
+    closed_then_flushed(machine)
+    before = len(machine["calls"])
     runs.flush()
-    assert board["calls"][before:] == [] and review_due() is None and stored.waits(CARD) == []
+    assert machine["calls"][before:] == [] and review_due() is None and stored.waits(CARD) == []
 
 
-def test_a_coders_revision_that_fails_its_end_check_logs_why(board, coder, monkeypatch):
-    board["prs"] = [PR]
+def test_a_coders_revision_that_fails_its_end_check_logs_why(machine, coder, monkeypatch):
+    machine["prs"] = [PR]
     flush_stop(monkeypatch)  # the run is finished now
     said = []
     monkeypatch.setattr(runs, "log", said.append)
@@ -79,8 +79,8 @@ def test_a_coders_revision_that_fails_its_end_check_logs_why(board, coder, monke
             f"{PR['url']}") in said
 
 
-def test_a_coder_blocked_on_a_revision_opens_a_wait_with_its_reason(board, coder, monkeypatch):
-    board["prs"] = [PR]
+def test_a_coder_blocked_on_a_revision_opens_a_wait_with_its_reason(machine, coder, monkeypatch):
+    machine["prs"] = [PR]
     flush_stop(monkeypatch)  # the run is finished now
     (coder["tree"] / "BLOCKED.md").write_text("# Blocked: I cannot edit the pull request body\nMore.\n")
     flush_stop(monkeypatch)
@@ -90,8 +90,8 @@ def test_a_coder_blocked_on_a_revision_opens_a_wait_with_its_reason(board, coder
     assert stored.waits(CARD) == ["open"]
 
 
-def blocked_revision(board, coder, monkeypatch, **more):
-    board["prs"] = [PR]
+def blocked_revision(machine, coder, monkeypatch, **more):
+    machine["prs"] = [PR]
     flush_stop(monkeypatch)  # the run is finished now
     sent_back(CARD, "old")
     core.save_json(coder["dir"] / "run.json", {**runs.load(CARD), **more})  # a pipeline's own stop is the flush's
@@ -100,30 +100,30 @@ def blocked_revision(board, coder, monkeypatch, **more):
     assert stored.waits(CARD) == ["open"]
 
 
-def test_a_block_cleared_with_no_prompt_closes_its_wait(board, coder, monkeypatch):
-    blocked_revision(board, coder, monkeypatch)
+def test_a_block_cleared_with_no_prompt_closes_its_wait(machine, coder, monkeypatch):
+    blocked_revision(machine, coder, monkeypatch)
     (coder["tree"] / "BLOCKED.md").unlink()  # the human fixed it outside the pane
     flush_stop(monkeypatch)
     assert stored.waits(CARD) == ["done"]
 
 
-def test_a_finished_pipelines_prompt_closes_the_blocked_notes_wait(board, coder, monkeypatch):
-    blocked_revision(board, coder, monkeypatch, pipeline="bug")
+def test_a_finished_pipelines_prompt_closes_the_blocked_notes_wait(machine, coder, monkeypatch):
+    blocked_revision(machine, coder, monkeypatch, pipeline="bug")
     fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")
     runs.drain(CARD)
     assert stored.waits(CARD) == ["done"]
 
 
-def test_a_turn_end_does_not_close_a_questions_wait(board, coder, monkeypatch):
-    board["prs"] = [PR]
+def test_a_turn_end_does_not_close_a_questions_wait(machine, coder, monkeypatch):
+    machine["prs"] = [PR]
     flush_stop(monkeypatch)  # the run is finished now
     fire(monkeypatch, "notification", message="Which table?")
     flush_stop(monkeypatch)
     assert stored.waits(CARD) == ["open"]
 
 
-def test_a_secret_in_the_blocked_note_is_redacted(board, coder, monkeypatch):
-    board["prs"] = [PR]
+def test_a_secret_in_the_blocked_note_is_redacted(machine, coder, monkeypatch):
+    machine["prs"] = [PR]
     flush_stop(monkeypatch)
     token = "ghp_" + "a" * 36
     (coder["tree"] / "BLOCKED.md").write_text(f"push refused with {token}\n")
@@ -164,10 +164,10 @@ def test_a_busy_re_review_leaves_the_idle_clock_alone(revised, monkeypatch, code
     assert len(stalls) == clock
 
 
-def stopped(board, monkeypatch, typed):
+def stopped(machine, monkeypatch, typed):
     """The agent of a sent-back run is idle with no new commit, and each flush is past the idle clock."""
-    board["agent"], board["head"] = "idle", "old"
-    board["prs"] = [{**PR, "headRefOid": "old"}]
+    machine["agent"], machine["head"] = "idle", "old"
+    machine["prs"] = [{**PR, "headRefOid": "old"}]
     run = runs.load(CARD)
     core.save_json(runs.run_dir(CARD) / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
     monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
@@ -220,35 +220,35 @@ def test_a_merged_run_is_neither_prompted_nor_paged(revised, monkeypatch):
     assert typed == [] and review_due() is None and stored.waits(CARD) == []
 
 
-def test_a_stopped_coders_prompt_says_why_its_revision_was_not_published(board, coder, monkeypatch):
-    board["prs"] = [PR]
+def test_a_stopped_coders_prompt_says_why_its_revision_was_not_published(machine, coder, monkeypatch):
+    machine["prs"] = [PR]
     flush_stop(monkeypatch)  # the run is finished now
     typed = []
-    stopped(board, monkeypatch, typed)
+    stopped(machine, monkeypatch, typed)
     rid = decisions.create("feedback", CARD, head="old")["id"]
     decisions.transition(rid, ("open",), "done", **decisions.ended_as("delivered"))
     monkeypatch.setattr(adhoc, "finish", lambda run: (None, "the verify command failed: 1 failed"))
-    closed_then_flushed(board)
+    closed_then_flushed(machine)
     runs.flush()
     assert len(typed) == 1 and "the verify command failed: 1 failed" in typed[0]
     runs.flush()
     assert "the verify command failed: 1 failed" in decisions.wait(CARD)["detail"]
 
 
-def ended(board, state, at):
-    board["prs"] = [{**PR, "state": state, "closedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))}]
+def ended(machine, state, at):
+    machine["prs"] = [{**PR, "state": state, "closedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))}]
 
 
-def test_the_end_of_the_pull_request_closes_the_open_wait(board, coder, monkeypatch):
+def test_the_end_of_the_pull_request_closes_the_open_wait(machine, coder, monkeypatch):
     """Issue 170: the human merged or closed it and typed nothing."""
     for n, state in enumerate(("MERGED", "CLOSED"), 1):
-        board["prs"] = [PR]
+        machine["prs"] = [PR]
         flush_stop(monkeypatch)
         (coder["tree"] / "BLOCKED.md").write_text("I am stuck\n")
         flush_stop(monkeypatch)
         runs.flush()
         assert decisions.wait(CARD)  # its pull request is open
-        ended(board, state, time.time() + 5)
+        ended(machine, state, time.time() + 5)
         runs.flush()
         assert stored.waits(CARD) == ["done"] * n
         fire(monkeypatch, "session-end", reason="logout")  # the note is still there, and no agent can answer
@@ -257,23 +257,23 @@ def test_the_end_of_the_pull_request_closes_the_open_wait(board, coder, monkeypa
         (coder["tree"] / "BLOCKED.md").unlink()
 
 
-def test_a_question_asked_after_the_merge_keeps_its_wait(board, coder, monkeypatch):
-    board["prs"] = [PR]
+def test_a_question_asked_after_the_merge_keeps_its_wait(machine, coder, monkeypatch):
+    machine["prs"] = [PR]
     flush_stop(monkeypatch)
     fire(monkeypatch, "notification", message="Which table?")
     runs.drain(CARD)
-    ended(board, "MERGED", time.time() - 60)
+    ended(machine, "MERGED", time.time() - 60)
     runs.flush()
     assert stored.waits(CARD) == ["open"]
 
 
-def test_github_down_does_not_hold_up_a_run_with_an_open_wait(board, coder, monkeypatch):
-    board["prs"] = [PR]
+def test_github_down_does_not_hold_up_a_run_with_an_open_wait(machine, coder, monkeypatch):
+    machine["prs"] = [PR]
     flush_stop(monkeypatch)
     fire(monkeypatch, "notification", message="Which table?")
     runs.drain(CARD)
     fire(monkeypatch, "prompt")
-    board["gh_fail"] = 5
+    machine["gh_fail"] = 5
     runs.flush()
     assert stored.waits(CARD) == ["done"]
 
@@ -314,18 +314,18 @@ def test_a_stalled_revision_asks_by_the_code_not_the_words(revised, monkeypatch,
     assert (decisions.wait(CARD) is not None) == asked
 
 
-def test_a_merge_does_not_close_an_unfinished_runs_question(board, run1, monkeypatch):
-    board["agent"] = "working"
+def test_a_merge_does_not_close_an_unfinished_runs_question(machine, run1, monkeypatch):
+    machine["agent"] = "working"
     fire(monkeypatch, "notification", message="Drop the old table too?")
-    ended(board, "MERGED", time.time() + 5)
+    ended(machine, "MERGED", time.time() + 5)
     runs.flush()
     assert stored.waits(CARD) == ["open"]
 
 
-def test_a_re_review_leaves_a_blocked_notes_wait_open(board, coder, monkeypatch):
-    blocked_revision(board, coder, monkeypatch)
-    board["agent"] = "idle"
-    closed_then_flushed(board)
+def test_a_re_review_leaves_a_blocked_notes_wait_open(machine, coder, monkeypatch):
+    blocked_revision(machine, coder, monkeypatch)
+    machine["agent"] = "idle"
+    closed_then_flushed(machine)
     assert stored.waits(CARD) == ["open"] and review_due() is not None
 
 

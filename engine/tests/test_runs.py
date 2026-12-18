@@ -44,7 +44,7 @@ PR = {"url": "https://github.com/o/r/pull/7", "state": "OPEN", "headRefOid": "ab
 
 
 @pytest.fixture
-def board(tmp_path, monkeypatch):
+def machine(tmp_path, monkeypatch):
     """git, gh and herdr as the run sees them; the run ids come from its runs.new_id (made)."""
     state = {"calls": [], "head": "abc", "dirty": "", "prs": [], "gh_fail": 0, "agent": "working", "agent_seq": 1,
              "made": []}
@@ -93,7 +93,7 @@ def board(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def run1(board, monkeypatch):
+def run1(machine, monkeypatch):
     """A launched coder run. Its verify command passes; what muster stages and publishes is not run (tests/test_publish.py)."""
     for name in ("stage", "exclude_untracked", "publish"):
         monkeypatch.setattr(publish, name, lambda run: None)
@@ -121,7 +121,7 @@ def files(run_dir, box):
     return sorted(p.name for p in (run_dir / box).glob("*.json"))
 
 
-def test_blocked_an_ask_opens_one_wait(board, run1, monkeypatch, capsys):
+def test_blocked_an_ask_opens_one_wait(machine, run1, monkeypatch, capsys):
     told(monkeypatch, "notification", message="Claude needs your permission")
     assert stored.waits(CARD) == ["open"]
     assert decisions.wait(CARD)["detail"] == "Claude needs your permission"
@@ -129,7 +129,7 @@ def test_blocked_an_ask_opens_one_wait(board, run1, monkeypatch, capsys):
     assert capsys.readouterr().out == ""
 
 
-def test_a_turn_end_without_a_pull_request_is_not_success_and_pages_no_one(board, run1, monkeypatch):
+def test_a_turn_end_without_a_pull_request_is_not_success_and_pages_no_one(machine, run1, monkeypatch):
     """A turn also ends while background work runs (issue #15): only the flush's idle page follows."""
     told(monkeypatch, "stop", last_assistant_message="I think I am done.")
     assert states.stored(CARD)["name"] == "working" and states.blocked(CARD) is None
@@ -141,30 +141,30 @@ def test_a_turn_end_without_a_pull_request_is_not_success_and_pages_no_one(board
     {"prs": [PR | {"baseRefName": "dev"}]}, {"prs": [PR, PR | {"url": "https://github.com/o/r/pull/8"}]},
     {"prs": [PR | {"state": "CLOSED"}]},
 ], ids=["unpushed", "dirty", "draft", "wrong-base", "two-prs", "closed-unmerged"])
-def test_each_unfinished_pr_shape_is_not_success(board, run1, monkeypatch, change):
-    board.update({"prs": [PR]} | change)
+def test_each_unfinished_pr_shape_is_not_success(machine, run1, monkeypatch, change):
+    machine.update({"prs": [PR]} | change)
     told(monkeypatch, "stop")
     assert states.stored(CARD)["name"] == "working" and states.blocked(CARD) is None
 
 
-def test_a_verified_pr_finishes_the_run_and_closes_its_wait(board, run1, monkeypatch):
+def test_a_verified_pr_finishes_the_run_and_closes_its_wait(machine, run1, monkeypatch):
     told(monkeypatch, "notification", message="Claude needs your permission")
     stored.put(CARD, "working")
-    board["prs"] = [PR]
+    machine["prs"] = [PR]
     told(monkeypatch, "stop")
     assert states.stored(CARD)["name"] == "finished" and states.blocked(CARD) is None
     assert stored.waits(CARD) == ["done"]
 
 
 @pytest.mark.parametrize("state", ["OPEN", "MERGED"])
-def test_a_pr_finishes_the_run_and_writes_no_card(board, run1, state):
-    board["prs"] = [PR | {"state": state}]
-    adhoc.complete(runs.load(CARD), board["prs"][0])
+def test_a_pr_finishes_the_run_and_writes_no_card(machine, run1, state):
+    machine["prs"] = [PR | {"state": state}]
+    adhoc.complete(runs.load(CARD), machine["prs"][0])
     assert states.stored(CARD)["name"] == "finished" and states.blocked(CARD) is None
 
 
-def test_duplicate_delivery_completes_once(board, run1, monkeypatch):
-    board["prs"] = [PR]
+def test_duplicate_delivery_completes_once(machine, run1, monkeypatch):
+    machine["prs"] = [PR]
     told(monkeypatch, "stop")
     told(monkeypatch, "stop")
     told(monkeypatch, "session-end", reason="logout")
@@ -174,8 +174,8 @@ def test_duplicate_delivery_completes_once(board, run1, monkeypatch):
     assert files(run1, "outbox") == []
 
 
-def test_a_kill_after_the_move_before_the_entry_goes_redelivers_without_a_second_move(board, run1, monkeypatch):
-    board["prs"] = [PR]
+def test_a_kill_after_the_move_before_the_entry_goes_redelivers_without_a_second_move(machine, run1, monkeypatch):
+    machine["prs"] = [PR]
     real, killed = adhoc.deliver, []
 
     def deliver(run, entry):
@@ -193,8 +193,8 @@ def test_a_kill_after_the_move_before_the_entry_goes_redelivers_without_a_second
     assert files(run1, "outbox") == []
 
 
-def test_unknown_fails_closed_and_is_retried(board, run1, monkeypatch):
-    board.update(prs=[PR], gh_fail=1)
+def test_unknown_fails_closed_and_is_retried(machine, run1, monkeypatch):
+    machine.update(prs=[PR], gh_fail=1)
     told(monkeypatch, "stop")
     assert states.stored(CARD)["name"] == "working"
     [saved] = (run1 / "outbox").glob("*.json")
@@ -203,7 +203,7 @@ def test_unknown_fails_closed_and_is_retried(board, run1, monkeypatch):
     assert states.stored(CARD)["name"] == "finished"
 
 
-def test_crash_restart_a_saved_event_survives_a_wait_that_cannot_be_written(board, run1, monkeypatch):
+def test_crash_restart_a_saved_event_survives_a_wait_that_cannot_be_written(machine, run1, monkeypatch):
     stored.break_waits(monkeypatch, 1)
     told(monkeypatch, "notification", message="Claude needs your permission")
     assert len(files(run1, "outbox")) == 1 and stored.waits(CARD) == []
@@ -211,20 +211,20 @@ def test_crash_restart_a_saved_event_survives_a_wait_that_cannot_be_written(boar
     assert stored.waits(CARD) == ["open"] and files(run1, "outbox") == []
 
 
-def test_a_prompt_with_nothing_open_writes_nothing(board, run1, monkeypatch):
+def test_a_prompt_with_nothing_open_writes_nothing(machine, run1, monkeypatch):
     assert fire(monkeypatch, "prompt") == 0
-    assert board["calls"] == [] and not (run1 / "outbox").exists()
+    assert machine["calls"] == [] and not (run1 / "outbox").exists()
 
 
-def test_a_prompt_closes_the_open_wait_silently(board, run1, monkeypatch):
+def test_a_prompt_closes_the_open_wait_silently(machine, run1, monkeypatch):
     told(monkeypatch, "notification", message="Claude needs your permission")
     told(monkeypatch, "prompt")
     assert stored.waits(CARD) == ["done"]
 
 
-def test_session_end_without_a_pr_blocks_the_run_once_and_clear_does_nothing(board, run1, monkeypatch):
+def test_session_end_without_a_pr_blocks_the_run_once_and_clear_does_nothing(machine, run1, monkeypatch):
     fire(monkeypatch, "session-end", reason="clear")
-    assert board["calls"] == []
+    assert machine["calls"] == []
     told(monkeypatch, "notification", message="Claude needs your permission")
     told(monkeypatch, "session-end", reason="logout")
     told(monkeypatch, "session-end", reason="logout")
@@ -232,7 +232,7 @@ def test_session_end_without_a_pr_blocks_the_run_once_and_clear_does_nothing(boa
     assert states.stored(CARD)["count"] == 1 and stored.waits(CARD) == ["done"]
 
 
-def test_the_hook_never_raises_or_prints(board, run1, monkeypatch, capsys):
+def test_the_hook_never_raises_or_prints(machine, run1, monkeypatch, capsys):
     assert fire(monkeypatch, "stop", raw="not json") == 0
     assert fire(monkeypatch, "stop", raw="[1]", card="t_nope") == 0
     monkeypatch.setattr(events, "enqueue", lambda *args: 1 / 0)
@@ -242,7 +242,7 @@ def test_the_hook_never_raises_or_prints(board, run1, monkeypatch, capsys):
     assert "t_nope hook stop: no run t_nope" in log and "division by zero" in log
 
 
-def test_a_held_lock_leaves_the_event_for_the_flush(board, run1, monkeypatch):
+def test_a_held_lock_leaves_the_event_for_the_flush(machine, run1, monkeypatch):
     with open(run1 / "lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         assert fire(monkeypatch, "notification", message="m") == 0
@@ -251,7 +251,7 @@ def test_a_held_lock_leaves_the_event_for_the_flush(board, run1, monkeypatch):
     assert stored.waits(CARD) == ["open"] and files(run1, "outbox") == []
 
 
-def test_a_prompt_behind_an_undelivered_wait_is_delivered_after_it(board, run1, monkeypatch):
+def test_a_prompt_behind_an_undelivered_wait_is_delivered_after_it(machine, run1, monkeypatch):
     stored.break_waits(monkeypatch, 2)
     told(monkeypatch, "notification", message="Claude needs your permission")
     told(monkeypatch, "prompt")  # the wait fails again: the prompt waits behind it, not run first
@@ -264,18 +264,18 @@ def test_a_prompt_behind_an_undelivered_wait_is_delivered_after_it(board, run1, 
 # flush: the backstop for a hook that never ran, and the page for an agent that stopped unfinished
 
 
-def test_missed_callback_an_idle_pane_with_a_finished_pr_completes_on_flush(board, run1):
-    board.update(agent="idle", prs=[PR])
+def test_missed_callback_an_idle_pane_with_a_finished_pr_completes_on_flush(machine, run1):
+    machine.update(agent="idle", prs=[PR])
     runs.flush()
     assert states.stored(CARD)["name"] == "finished"
     assert json.loads((run1 / "run.json").read_text())["closed"] is True
-    board["calls"].clear()
+    machine["calls"].clear()
     runs.flush()
-    assert board["calls"] == []  # a closed run costs nothing
+    assert machine["calls"] == []  # a closed run costs nothing
 
 
-def test_an_idle_pane_without_a_pr_pages_once_after_ten_minutes(board, run1, monkeypatch):
-    board["agent"] = "idle"
+def test_an_idle_pane_without_a_pr_pages_once_after_ten_minutes(machine, run1, monkeypatch):
+    machine["agent"] = "idle"
     runs.flush()
     runs.flush()
     assert states.stored(CARD)["name"] == "working" and decisions.wait(CARD) is None
@@ -292,22 +292,22 @@ def test_an_idle_pane_without_a_pr_pages_once_after_ten_minutes(board, run1, mon
     assert stored.waits(CARD) == ["done"]
 
 
-def test_an_agent_that_moves_restarts_the_idle_clock(board, run1):
-    board["agent"] = "idle"
+def test_an_agent_that_moves_restarts_the_idle_clock(machine, run1):
+    machine["agent"] = "idle"
     runs.flush()
     idle = run1 / "idle.json"
     idle.write_text(json.dumps(json.loads(idle.read_text()) | {"since": int(time.time()) - 11 * 60}))
-    board["agent_seq"] = 2  # it worked and went idle again between flushes
+    machine["agent_seq"] = 2  # it worked and went idle again between flushes
     runs.flush()
     assert stored.waits(CARD) == [] and json.loads(idle.read_text())["seq"] == 2
-    board["agent"] = "working"
+    machine["agent"] = "working"
     runs.flush()
     assert not idle.exists()
 
 
-def test_an_old_pull_request_of_a_reused_branch_name_does_not_hold_the_idle_page(board, run1):
+def test_an_old_pull_request_of_a_reused_branch_name_does_not_hold_the_idle_page(machine, run1):
     """Only a pull request that closed this run's own page holds the next one (issue #504: a branch name comes back)."""
-    board.update(agent="idle", prs=[PR | {"state": "MERGED", "headRefOid": "old", "closedAt": "2026-01-01T00:00:00Z"}])
+    machine.update(agent="idle", prs=[PR | {"state": "MERGED", "headRefOid": "old", "closedAt": "2026-01-01T00:00:00Z"}])
     runs.flush()
     idle = run1 / "idle.json"
     idle.write_text(json.dumps(json.loads(idle.read_text()) | {"since": int(time.time()) - 11 * 60}))
@@ -316,7 +316,7 @@ def test_an_old_pull_request_of_a_reused_branch_name_does_not_hold_the_idle_page
     assert stored.waits(CARD) == ["open"]
 
 
-def test_an_archived_runs_ended_pull_request_keeps_its_revision_clock(board, run1):
+def test_an_archived_runs_ended_pull_request_keeps_its_revision_clock(machine, run1):
     """The clock file of a sent-back run says that its agent was nudged: an archived run keeps it."""
     stored.put(CARD, "gone")
     clock = {"request": "d1", "seq": 1, "since": 1, "nudged": True, "delivered": True, "paged": False}
@@ -326,14 +326,14 @@ def test_an_archived_runs_ended_pull_request_keeps_its_revision_clock(board, run
     assert files(run1, "outbox") == [] and json.loads((run1 / "idle.json").read_text()) == clock
 
 
-def test_missed_callback_a_gone_pane_blocks_the_run(board, run1):
-    board["agent"] = None
+def test_missed_callback_a_gone_pane_blocks_the_run(machine, run1):
+    machine["agent"] = None
     runs.flush()
     assert states.blocked(CARD) == {"kind": "needs_input", "text": "The agent's session ended without a finished pull request: there is no open pull request yet."}
 
 
-def test_missed_callback_a_dialog_opens_a_wait(board, run1):
-    board["agent"] = "blocked"
+def test_missed_callback_a_dialog_opens_a_wait(machine, run1):
+    machine["agent"] = "blocked"
     runs.flush()
     runs.flush()
     assert stored.waits(CARD) == ["open"]
@@ -341,15 +341,15 @@ def test_missed_callback_a_dialog_opens_a_wait(board, run1):
 
 
 @pytest.mark.parametrize("setup", ["working", "open-wait", "herdr-down", "not-launched", "run-blocked"])
-def test_nothing_is_enqueued_when_there_is_nothing_to_catch(board, run1, setup):
-    board["agent"] = "idle"
+def test_nothing_is_enqueued_when_there_is_nothing_to_catch(machine, run1, setup):
+    machine["agent"] = "idle"
     if setup == "working":
-        board["agent"] = "working"
+        machine["agent"] = "working"
     elif setup == "open-wait":
         stored.wait(CARD, copy="t_wait9")
         stored.put(CARD, "asking")
     elif setup == "herdr-down":
-        board["agent"] = "herdr-down"
+        machine["agent"] = "herdr-down"
     elif setup == "not-launched":
         core.save_json(run1 / "run.json", {**runs.load(CARD), "launched": False})
         stored.put(CARD, "launching")
@@ -357,13 +357,13 @@ def test_nothing_is_enqueued_when_there_is_nothing_to_catch(board, run1, setup):
         stored.put(CARD, "asking")
         stored.block(CARD)
     runs.flush()
-    reads = [c for c in board["calls"] if c[:1] == ["gh"]]  # an open wait's pull request is read (adhoc.end_wait)
+    reads = [c for c in machine["calls"] if c[:1] == ["gh"]]  # an open wait's pull request is read (adhoc.end_wait)
     assert files(run1, "outbox") == [] and len(reads) == (setup == "open-wait")
     assert stored.waits(CARD) == (["open"] if setup == "open-wait" else [])
 
 
-def test_flush_retries_a_failed_event(board, run1, monkeypatch):
-    board.update(prs=[PR], gh_fail=1)
+def test_flush_retries_a_failed_event(machine, run1, monkeypatch):
+    machine.update(prs=[PR], gh_fail=1)
     told(monkeypatch, "stop")
     assert states.stored(CARD)["name"] == "working"
     runs.flush()
@@ -387,12 +387,12 @@ def srt(monkeypatch):
 
 
 @pytest.fixture
-def clone(board, tmp_path, monkeypatch):
+def clone(machine, tmp_path, monkeypatch):
     brief = tmp_path / "brief.md"
     brief.write_text("Fix the thing.\n")
 
     base_run = core.run
-    world = board["world"] = World(tmp_path)
+    world = machine["world"] = World(tmp_path)
     world.on_submit = lambda text: None
 
     def fake_run(argv, env=None, timeout=300):
@@ -400,11 +400,11 @@ def clone(board, tmp_path, monkeypatch):
             if proof := world.dispatch(argv):
                 return proof
         if argv[:2] == ["git", "-C"] and argv[3:] == ["remote", "get-url", "origin"]:
-            board["calls"].append(argv)
-            return f"git@github.com:{board.get('origin', 'o/r')}.git\n"
+            machine["calls"].append(argv)
+            return f"git@github.com:{machine.get('origin', 'o/r')}.git\n"
         if argv[0] == "herdr" or (argv[0] == "git" and argv[3:] != ["rev-parse", "HEAD"]
                                   and "--untracked-files=no" not in argv):
-            board["calls"].append(argv)
+            machine["calls"].append(argv)
             return world.handle(argv)
         return base_run(argv, env=env)
     monkeypatch.setattr(core, "run", fake_run)
@@ -415,16 +415,16 @@ def launch(clone, branch="fix/x"):
     return adhoc.launch_run(clone["path"], branch, "Fix the thing", clone["brief"], role="coder", verify="pytest -q")
 
 
-def test_launch_registers_before_any_herdr_call(board, clone, srt, monkeypatch):
+def test_launch_registers_before_any_herdr_call(machine, clone, srt, monkeypatch):
     made_at, real = [], runs.create
 
     def create(card, rec):
-        made_at.append(len(board["calls"]))
+        made_at.append(len(machine["calls"]))
         return real(card, rec)
     monkeypatch.setattr(runs, "create", create)
     run = launch(clone)
     card = run["card"]
-    verbs = [" ".join(c[:3]) for c in board["calls"]]
+    verbs = [" ".join(c[:3]) for c in machine["calls"]]
     first_herdr = next(i for i, v in enumerate(verbs) if v.startswith("herdr"))
     assert made_at == [made_at[0]] and made_at[0] <= first_herdr  # run.json is written before any herdr call
     saved = json.loads((runs.run_dir(card) / "run.json").read_text())
@@ -440,35 +440,35 @@ def test_launch_registers_before_any_herdr_call(board, clone, srt, monkeypatch):
     assert states.blocked(card) is None
 
 
-def test_launch_without_base_uses_origin_head_and_base_wins_when_given(board, clone, srt):
-    board["world"].origin_head = "master"
+def test_launch_without_base_uses_origin_head_and_base_wins_when_given(machine, clone, srt):
+    machine["world"].origin_head = "master"
     run = launch(clone)
     assert run["base"] == run["launch"]["base"] == "master"
-    create = next(c for c in board["calls"] if c[:3] == ["herdr", "worktree", "create"])
+    create = next(c for c in machine["calls"] if c[:3] == ["herdr", "worktree", "create"])
     assert create[create.index("--base") + 1] == "origin/master"
     other = adhoc.launch_run(clone["path"], "fix/y", "Fix another", clone["brief"], base="develop", role="coder", verify="pytest -q")
     assert other["base"] == "develop"
 
 
-def test_launch_a_configured_at_base_wins_over_origin_head(board, clone, srt, monkeypatch):
+def test_launch_a_configured_at_base_wins_over_origin_head(machine, clone, srt, monkeypatch):
     monkeypatch.setitem(config.settings, "repos", [f"o/r={clone['path']}@develop"])
-    board["world"].origin_head = "master"
-    assert launch(clone)["base"] == "develop" and board["world"].set_heads == 0
+    machine["world"].origin_head = "master"
+    assert launch(clone)["base"] == "develop" and machine["world"].set_heads == 0
 
 
-def test_launch_sets_an_unset_origin_head_from_the_remote_once(board, clone, srt):
-    board["world"].origin_head, board["world"].remote_head = None, "master"
-    assert launch(clone)["base"] == "master" and board["world"].set_heads == 1
+def test_launch_sets_an_unset_origin_head_from_the_remote_once(machine, clone, srt):
+    machine["world"].origin_head, machine["world"].remote_head = None, "master"
+    assert launch(clone)["base"] == "master" and machine["world"].set_heads == 1
 
 
-def test_launch_with_no_origin_head_and_no_suffix_starts_from_main_and_records_why(board, clone, srt):
-    board["world"].origin_head = None
+def test_launch_with_no_origin_head_and_no_suffix_starts_from_main_and_records_why(machine, clone, srt):
+    machine["world"].origin_head = None
     run = launch(clone)
-    assert run["base"] == "main" and board["world"].set_heads == 1
+    assert run["base"] == "main" and machine["world"].set_heads == 1
     assert any("launched from main" in line for line in run["launch"]["evidence"])
 
 
-def test_launch_settings_hook_the_run_card_including_stop_and_session_end(board, clone, srt):
+def test_launch_settings_hook_the_run_card_including_stop_and_session_end(machine, clone, srt):
     card = launch(clone)["card"]
     hooks = json.loads((runs.run_dir(card) / "settings.json").read_text())["hooks"]
     command = {name: entry[0]["hooks"][0]["command"] for name, entry in hooks.items()}
@@ -480,70 +480,70 @@ def test_launch_settings_hook_the_run_card_including_stop_and_session_end(board,
     assert command["PermissionRequest"].endswith(f"hook --card {card} permission || exit 0")
     assert {name: entry[0]["hooks"][0]["timeout"] for name, entry in hooks.items()} == {
         **{name: 30 for name in hooks}, "PermissionRequest": 86400}
-    start = next(c for c in board["calls"] if c[:3] == ["herdr", "agent", "start"])
+    start = next(c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"])
     assert start[start.index("--settings") + 1] == str(runs.run_dir(card) / "settings.json")
 
 
-def test_issue_is_refused_for_a_debugger(board, clone):
+def test_issue_is_refused_for_a_debugger(machine, clone):
     with pytest.raises(core.LaunchError, match="--issue goes with --design, --plan, --bug or --role coder: "
                                                "the run whose pull request closes it"):
         adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role="debugger", issue=12)
-    assert board["made"] == []
+    assert machine["made"] == []
 
 
-def test_launch_opens_a_trusted_worktree_and_starts_claude_in_dont_ask_mode(board, clone, srt):
+def test_launch_opens_a_trusted_worktree_and_starts_claude_in_dont_ask_mode(machine, clone, srt):
     launch(clone)
-    create = next(c for c in board["calls"] if c[:3] == ["herdr", "worktree", "create"])
+    create = next(c for c in machine["calls"] if c[:3] == ["herdr", "worktree", "create"])
     assert "--trust-repository" in create
-    start = next(c for c in board["calls"] if c[:3] == ["herdr", "agent", "start"])
+    start = next(c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"])
     assert start[start.index("--permission-mode") + 1] == "dontAsk" and "--settings" in start
     assert "bypassPermissions" not in start and "--dangerously-skip-permissions" not in start
 
 
-def test_launch_saves_the_settings_kind_and_agent_overrides_it_for_one_run(board, clone, srt, monkeypatch):
+def test_launch_saves_the_settings_kind_and_agent_overrides_it_for_one_run(machine, clone, srt, monkeypatch):
     monkeypatch.setitem(config.settings, "agent_kind", "codex")
-    board["world"].kind = "codex"
+    machine["world"].kind = "codex"
     assert launch(clone)["launch"]["kind"] == "codex"
-    board["world"].kind = "claude"
+    machine["world"].kind = "claude"
     run = adhoc.launch_run(clone["path"], "fix/y", "Fix another", clone["brief"], agent="claude", role="coder", verify="pytest -q")
     assert run["launch"]["kind"] == "claude" and config.settings["agent_kind"] == "codex"
-    starts = [c for c in board["calls"] if c[:3] == ["herdr", "agent", "start"]]
+    starts = [c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"]]
     assert [c[c.index("--kind") + 1] for c in starts] == ["codex", "claude"]
 
 
-def test_agent_model_is_the_configured_kinds_and_another_kind_gets_only_model(board, clone, srt, monkeypatch):
+def test_agent_model_is_the_configured_kinds_and_another_kind_gets_only_model(machine, clone, srt, monkeypatch):
     monkeypatch.setitem(config.settings, "agent_model", "sonnet")  # agent_kind stays "claude"
-    board["world"].kind = "codex"
+    machine["world"].kind = "codex"
     run = adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], agent="codex", role="coder", verify="pytest -q")
     other = adhoc.launch_run(clone["path"], "fix/y", "Fix another", clone["brief"], model="gpt-x", agent="codex", role="coder", verify="pytest -q")
     assert run["launch"]["model"] == "" and other["launch"]["model"] == "gpt-x"
-    first, second = [c[c.index("--") + 1:] for c in board["calls"] if c[:3] == ["herdr", "agent", "start"]]
+    first, second = [c[c.index("--") + 1:] for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"]]
     assert "-m" not in first
     assert second[second.index("-m") + 1] == "gpt-x"
 
 
 @pytest.mark.parametrize("multiplexer, match", [("herdr", "herdr multiplexer starts {} itself"), ("orca", "issues/104")])
-def test_a_role_on_pi_or_omp_is_refused_on_the_herdr_tui_and_orca_before_any_card(board, clone, monkeypatch, multiplexer, match):
+def test_a_role_on_pi_or_omp_is_refused_on_the_herdr_tui_and_orca_before_any_card(machine, clone, monkeypatch, multiplexer, match):
     monkeypatch.setitem(config.settings, "multiplexer", multiplexer)
     for agent in ("pi", "omp"):
         with pytest.raises(core.LaunchError, match=match.format(agent)):
             adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role="coder", verify="true", agent=agent)
-    assert board["made"] == []
+    assert machine["made"] == []
 
 
-def test_a_bug_on_pi_is_refused_on_the_herdr_tui_before_any_card(board, clone, monkeypatch):
+def test_a_bug_on_pi_is_refused_on_the_herdr_tui_before_any_card(machine, clone, monkeypatch):
     monkeypatch.setitem(config.settings, "multiplexer", "herdr")
     with pytest.raises(core.LaunchError, match="herdr multiplexer starts pi itself"):
         adhoc.launch_run(clone["path"], "fix/x", "Fix", None, agent="pi", bug="It crashes.")
-    assert board["made"] == []
+    assert machine["made"] == []
 
 
 @pytest.mark.parametrize("given", [{"plan": "no-such-plan.md"}, {"design": "no-such-design.md"}])
-def test_a_plan_or_design_on_pi_is_refused_on_the_herdr_tui_before_its_file_is_read(board, clone, monkeypatch, given):
+def test_a_plan_or_design_on_pi_is_refused_on_the_herdr_tui_before_its_file_is_read(machine, clone, monkeypatch, given):
     monkeypatch.setitem(config.settings, "multiplexer", "herdr")
     with pytest.raises(core.LaunchError, match="herdr multiplexer starts pi itself"):
         adhoc.launch_run(clone["path"], "fix/x", "Fix", None, agent="pi", **given)
-    assert board["made"] == []
+    assert machine["made"] == []
 
 
 @pytest.mark.parametrize("multiplexer, kind, starts", [("herdr-core", "pi", True), ("herdr-core", "omp", True),
@@ -555,34 +555,34 @@ def test_a_labelled_issue_starts_a_sandboxed_run_on_pi_and_omp_only_where_their_
     assert (intake.unwalled_reason() is None) is starts
 
 
-def test_a_role_on_claude_is_not_refused_when_the_setting_names_another_kind(board, clone, monkeypatch):
+def test_a_role_on_claude_is_not_refused_when_the_setting_names_another_kind(machine, clone, monkeypatch):
     monkeypatch.setitem(config.settings, "agent_kind", "codex")
     monkeypatch.setitem(config.settings, "srt_bin", "no-such-srt")
     with pytest.raises(core.LaunchError, match="sandbox runtime"):  # past the kind check, at the next one
         adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role="coder", verify="true", agent="claude")
 
 
-def test_launch_first_prompt_is_native_not_pasted_or_a_read_of_its_file(board, clone, srt):
+def test_launch_first_prompt_is_native_not_pasted_or_a_read_of_its_file(machine, clone, srt):
     card = launch(clone)["card"]
-    [start] = [c for c in board["calls"] if c[:3] == ["herdr", "agent", "start"]]
-    [submit] = [c for c in board["calls"] if c[:3] == ["herdr", "agent", "prompt"]]
+    [start] = [c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"]]
+    [submit] = [c for c in machine["calls"] if c[:3] == ["herdr", "agent", "prompt"]]
     brief = (runs.run_dir(card) / "brief.md").read_text()
     assert "Execute the authorized task" not in " ".join(start)  # start carries no task
     assert not any(ord(c) < 32 or ord(c) == 127 for c in submit[4])
     assert submit[4].startswith("Execute the authorized task")
     assert json.loads(submit[4].split("Task brief (JSON): ", 1)[1]) == brief
-    assert board["calls"].index(start) < board["calls"].index(submit)
+    assert machine["calls"].index(start) < machine["calls"].index(submit)
 
 
-def test_a_second_launch_on_the_same_branch_is_refused(board, clone, srt):
+def test_a_second_launch_on_the_same_branch_is_refused(machine, clone, srt):
     launch(clone)
-    board["calls"].clear()
+    machine["calls"].clear()
     with pytest.raises(core.LaunchError, match=r"already has run t_wait1 \(active\)"):
         launch(clone)
-    assert [c for c in board["calls"] if c[:1] == ["herdr"]] == []
+    assert [c for c in machine["calls"] if c[:1] == ["herdr"]] == []
 
 
-def test_a_second_launch_says_the_run_exists_before_asking_the_network(board, clone, srt, monkeypatch):
+def test_a_second_launch_says_the_run_exists_before_asking_the_network(machine, clone, srt, monkeypatch):
     launch(clone)
 
     def offline(repo):
@@ -592,7 +592,7 @@ def test_a_second_launch_says_the_run_exists_before_asking_the_network(board, cl
         launch(clone)
 
 
-def test_an_unreadable_run_record_skips_the_early_check_of_a_launch(board, clone, srt, monkeypatch):
+def test_an_unreadable_run_record_skips_the_early_check_of_a_launch(machine, clone, srt, monkeypatch):
     card = launch(clone)["card"]
     real = runs.load
 
@@ -617,12 +617,12 @@ def test_a_new_id_is_drawn_again_while_a_run_or_an_intake_record_has_it(monkeypa
     assert runs.new_id() == "t_0000cccc"
 
 
-def test_a_launch_makes_no_card(board, clone, srt):
+def test_a_launch_makes_no_card(machine, clone, srt):
     run = launch(clone)
-    assert run["card"] == "t_wait1" and board["made"] == ["t_wait1"]
+    assert run["card"] == "t_wait1" and machine["made"] == ["t_wait1"]
 
 
-def test_the_branch_and_the_id_are_read_under_the_launch_lock(board, clone, srt, monkeypatch):
+def test_the_branch_and_the_id_are_read_under_the_launch_lock(machine, clone, srt, monkeypatch):
     """Two launches on one branch at once: only runs/launch.lock, held from the read of the run records to
     runs.create, keeps the second from taking the branch. A second open of the file cannot take it meanwhile."""
     seen = []
@@ -646,20 +646,20 @@ def test_the_branch_and_the_id_are_read_under_the_launch_lock(board, clone, srt,
 
 
 @pytest.mark.parametrize("branch", ["main", "feature/x", "fix/", "fix/X y"])
-def test_a_bad_branch_is_refused_before_any_card(board, clone, srt, branch):
+def test_a_bad_branch_is_refused_before_any_card(machine, clone, srt, branch):
     with pytest.raises(core.LaunchError, match="is not <feat"):
         launch(clone, branch)
-    assert board["calls"] == []
+    assert machine["calls"] == []
 
 
-def test_the_launch_entry_exits_one_on_a_refused_launch(board, clone, srt, monkeypatch, capsys):
+def test_the_launch_entry_exits_one_on_a_refused_launch(machine, clone, srt, monkeypatch, capsys):
     monkeypatch.setattr(config, "require", lambda: None)
     args = argparse.Namespace(cwd="/c", branch="main", title="t", brief="/b", base="main", model=None, role="coder", verify="pytest -q")
     assert adhoc.launch(args) == 1
     assert "is not <feat" in capsys.readouterr().err
 
 
-def test_the_launch_entry_prints_the_run_and_defaults_the_model(board, clone, srt, monkeypatch, capsys):
+def test_the_launch_entry_prints_the_run_and_defaults_the_model(machine, clone, srt, monkeypatch, capsys):
     monkeypatch.setattr(config, "require", lambda: None)
     monkeypatch.setitem(config.settings, "agent_model", "sonnet")
     args = argparse.Namespace(cwd=str(clone["path"]), branch="fix/x", title="T", brief=str(clone["brief"]),
@@ -668,28 +668,28 @@ def test_the_launch_entry_prints_the_run_and_defaults_the_model(board, clone, sr
     assert json.loads(capsys.readouterr().out)["launch"]["model"] == "sonnet"
 
 
-def test_launch_carries_the_pane_env_and_recover_refreshes_it(board, clone, srt, monkeypatch, tmp_path):
-    board["world"].start = "none"
+def test_launch_carries_the_pane_env_and_recover_refreshes_it(machine, clone, srt, monkeypatch, tmp_path):
+    machine["world"].start = "none"
     with pytest.raises(core.LaunchError):
         launch(clone)
     env = runs.load("t_wait1")["launch"]["env"]
     assert env == adhoc.role_env("t_wait1") and set(env) > {e for e in launcher.pane_env() if not e.startswith("GH")}
     moved = [f"MUSTER_HOME={tmp_path / 'moved'}", "MUSTER_PANE=1"]
     monkeypatch.setattr(launcher, "pane_env", lambda: moved)
-    board["world"].start = "ready"
+    machine["world"].start = "ready"
     assert recover("t_wait1") == 0
     assert runs.load("t_wait1")["launch"]["env"][:2] == moved
 
 
-def test_an_unverifiable_stop_does_not_hold_up_a_later_ask(board, run1, monkeypatch):
-    board["gh_fail"] = 99
+def test_an_unverifiable_stop_does_not_hold_up_a_later_ask(machine, run1, monkeypatch):
+    machine["gh_fail"] = 99
     told(monkeypatch, "stop")
     told(monkeypatch, "notification", message="Claude needs your permission")
     assert stored.waits(CARD) == ["open"]
     assert [json.loads(p.read_text())["event"] for p in (run1 / "outbox").glob("*.json")] == ["stop"]
 
 
-def test_a_pane_that_no_longer_runs_claude_ends_the_session(board, run1, monkeypatch):
+def test_a_pane_that_no_longer_runs_claude_ends_the_session(machine, run1, monkeypatch):
     real = core.run
 
     def run(argv, env=None, timeout=300):
@@ -702,7 +702,7 @@ def test_a_pane_that_no_longer_runs_claude_ends_the_session(board, run1, monkeyp
 
 
 @pytest.mark.parametrize("shown, after", [("codex", "active"), ("claude", "blocked")])
-def test_reconcile_reads_the_kind_from_the_run_record(board, run1, monkeypatch, shown, after):
+def test_reconcile_reads_the_kind_from_the_run_record(machine, run1, monkeypatch, shown, after):
     core.save_json(run1 / "run.json", {**RUN, "launch": {"kind": "codex"}})
     stored.put(CARD, "working")
     real = core.run
@@ -716,7 +716,7 @@ def test_reconcile_reads_the_kind_from_the_run_record(board, run1, monkeypatch, 
     assert states.standing(CARD) == after
 
 
-def test_queued_prompts_collapse_to_one(board, run1, monkeypatch):
+def test_queued_prompts_collapse_to_one(machine, run1, monkeypatch):
     stored.break_waits(monkeypatch, 99)
     told(monkeypatch, "notification", message="m")
     for _ in range(5):
@@ -724,7 +724,7 @@ def test_queued_prompts_collapse_to_one(board, run1, monkeypatch):
     assert [p.name.split("-", 1)[1] for p in runs.pending(CARD)] == ["notification.json", "prompt.json"]
 
 
-def test_a_killed_launch_still_blocks_its_run(board, clone, srt, monkeypatch):
+def test_a_killed_launch_still_blocks_its_run(machine, clone, srt, monkeypatch):
     real = core.run
 
     def run(argv, env=None, timeout=300):
@@ -742,8 +742,8 @@ def test_a_killed_launch_still_blocks_its_run(board, clone, srt, monkeypatch):
 # recover: resume a failed launch from its record, never sending the brief twice on a guess
 
 
-def test_an_unconfirmed_brief_blocks_as_unknown_and_recover_needs_a_person_to_resend(board, clone, srt, capsys):
-    world = board["world"]
+def test_an_unconfirmed_brief_blocks_as_unknown_and_recover_needs_a_person_to_resend(machine, clone, srt, capsys):
+    world = machine["world"]
     world.prompt = "lost"
     with pytest.raises(core.LaunchError, match="launch failed at prompt"):
         launch(clone)
@@ -764,8 +764,8 @@ def test_an_unconfirmed_brief_blocks_as_unknown_and_recover_needs_a_person_to_re
     assert len(world.submitted) == 2
 
 
-def test_recover_resumes_a_launch_whose_agent_never_became_ready(board, clone, srt):
-    world = board["world"]
+def test_recover_resumes_a_launch_whose_agent_never_became_ready(machine, clone, srt):
+    world = machine["world"]
     world.start = "blocked"
     with pytest.raises(core.LaunchError):
         launch(clone)
@@ -773,57 +773,57 @@ def test_recover_resumes_a_launch_whose_agent_never_became_ready(board, clone, s
     world.agents["w1:p2"]["agent_status"] = "idle"
     assert recover("t_wait1") == 0
     assert len(world.submitted) == 1 and states.blocked("t_wait1") is None
-    assert len([c for c in board["calls"] if c[:3] == ["herdr", "agent", "start"]]) == 1
+    assert len([c for c in machine["calls"] if c[:3] == ["herdr", "agent", "start"]]) == 1
 
 
-def test_recover_refuses_a_run_with_a_pull_request(board, clone, srt, capsys):
-    board["world"].start = "none"
+def test_recover_refuses_a_run_with_a_pull_request(machine, clone, srt, capsys):
+    machine["world"].start = "none"
     with pytest.raises(core.LaunchError):
         launch(clone)
-    board["prs"] = [PR]
+    machine["prs"] = [PR]
     assert recover("t_wait1") == 1
     assert "already open or merged" in capsys.readouterr().err
     assert states.blocked("t_wait1")["kind"] == "capability"
 
 
-def test_recover_refuses_while_another_recover_holds_the_run(board, clone, srt, capsys):
-    board["world"].start = "none"
+def test_recover_refuses_while_another_recover_holds_the_run(machine, clone, srt, capsys):
+    machine["world"].start = "none"
     with pytest.raises(core.LaunchError):
         launch(clone)
-    before = len(board["calls"])
+    before = len(machine["calls"])
     with steps.elsewhere(runs.run_dir("t_wait1")):
         assert recover("t_wait1") == 1
     assert "another launch or recover" in capsys.readouterr().err
-    assert board["calls"][before:] == []
+    assert machine["calls"][before:] == []
 
 
-def test_recover_refuses_a_session_that_ended_after_its_launch(board, run1, capsys):
+def test_recover_refuses_a_session_that_ended_after_its_launch(machine, run1, capsys):
     stored.put(CARD, "asking")
     stored.block(CARD, "needs_input", "The agent's session ended")
     assert recover(CARD) == 1
     assert "only a run at work or one blocked by a launch failure" in capsys.readouterr().err
 
 
-def test_the_same_branch_in_two_repos_launches_two_agents(board, clone, srt):
+def test_the_same_branch_in_two_repos_launches_two_agents(machine, clone, srt):
     first = launch(clone, "feat/docs")
-    board["origin"] = "o/s"
+    machine["origin"] = "o/s"
     second = adhoc.launch_run(clone["path"].parent / "other", "feat/docs", "Docs too", clone["brief"], role="coder", verify="pytest -q")
     assert (first["launch"]["name"], second["launch"]["name"]) == ("run-r-docs", "run-s-docs")
     assert second["state"] == "working"
 
 
-def test_a_long_or_dotted_branch_gets_a_valid_agent_name(board, clone, srt):
+def test_a_long_or_dotted_branch_gets_a_valid_agent_name(machine, clone, srt):
     run = launch(clone, "fix/v1.2-a-really-long-branch-name-for-the-agent")
     assert launcher.AGENT_NAME.fullmatch(run["launch"]["name"])
 
 
-def test_the_run_hook_records_the_submitted_prompt_for_the_launcher(board, run1, monkeypatch):
+def test_the_run_hook_records_the_submitted_prompt_for_the_launcher(machine, run1, monkeypatch):
     fire(monkeypatch, "prompt", prompt="the brief", session_id="s1")
     assert launcher.seen(run1, __import__("hashlib").sha256(b"the brief").hexdigest())
-    assert board["calls"] == []  # nothing open, nothing queued: no command
+    assert machine["calls"] == []  # nothing open, nothing queued: no command
 
 
-def test_core_recover_dispatches_to_runs(board, run1, monkeypatch):
+def test_core_recover_dispatches_to_runs(machine, run1, monkeypatch):
     monkeypatch.setattr(config, "require", lambda: None)
     seen = []
     monkeypatch.setattr(adhoc, "recover", lambda card, resend, adopt, state=None: seen.append((card, resend, adopt)) or 0)
@@ -837,7 +837,7 @@ def test_core_recover_dispatches_to_runs(board, run1, monkeypatch):
 
 
 @pytest.mark.parametrize("raw", ['{"ev', "[]", '{"detail": "no event"}'])
-def test_an_unreadable_outbox_entry_is_dropped_and_the_next_is_delivered(board, run1, monkeypatch, raw):
+def test_an_unreadable_outbox_entry_is_dropped_and_the_next_is_delivered(machine, run1, monkeypatch, raw):
     (run1 / "outbox").mkdir()
     (run1 / "outbox" / "1-notification.json").write_text(raw)
     runs.enqueue(CARD, "notification", "Which repo?")
@@ -846,7 +846,7 @@ def test_an_unreadable_outbox_entry_is_dropped_and_the_next_is_delivered(board, 
     assert "1-notification.json: unreadable, dropped" in runs.log_path().read_text()
 
 
-def test_the_sent_folder_of_an_older_muster_is_left_and_holds_no_run_open(board, run1):
+def test_the_sent_folder_of_an_older_muster_is_left_and_holds_no_run_open(machine, run1):
     (run1 / "sent").mkdir()
     (run1 / "sent" / "1-notification.json").write_text('{"ev')
     stored.put(CARD, "finished")
@@ -855,11 +855,11 @@ def test_the_sent_folder_of_an_older_muster_is_left_and_holds_no_run_open(board,
 
 
 @pytest.mark.parametrize("raw", ['{"se', "[]"])
-def test_an_unreadable_idle_file_restarts_the_idle_clock(board, run1, raw):
-    board["agent"] = "idle"
+def test_an_unreadable_idle_file_restarts_the_idle_clock(machine, run1, raw):
+    machine["agent"] = "idle"
     (run1 / "idle.json").write_text(raw)
     runs.flush()
-    assert json.loads((run1 / "idle.json").read_text())["seq"] == board["agent_seq"]
+    assert json.loads((run1 / "idle.json").read_text())["seq"] == machine["agent_seq"]
 
 
 def test_a_torn_prompt_seen_line_neither_hides_nor_swallows_evidence(run1):
@@ -907,9 +907,9 @@ def test_save_json_syncs_before_it_replaces(tmp_path, monkeypatch):
     assert synced and json.loads((tmp_path / "a.json").read_text()) == {"x": 1}
 
 
-def test_flush_marks_a_run_closed_only_under_its_launch_lock(board, run1):
+def test_flush_marks_a_run_closed_only_under_its_launch_lock(machine, run1):
     """relaunch saves run.json under launch.lock: a flush must not write over a record saved meanwhile."""
-    board.update(agent="idle", prs=[PR])
+    machine.update(agent="idle", prs=[PR])
     runs.flush()
     record = json.loads((run1 / "run.json").read_text())
     assert record.pop("closed") is True
@@ -922,7 +922,7 @@ def test_flush_marks_a_run_closed_only_under_its_launch_lock(board, run1):
     assert json.loads((run1 / "run.json").read_text())["closed"] is True
 
 
-def test_an_approval_request_of_a_run_is_denied(board, run1, monkeypatch, capsys):
+def test_an_approval_request_of_a_run_is_denied(machine, run1, monkeypatch, capsys):
     told(monkeypatch, "notification", message="", tool_name="AskUserQuestion",
          tool_input={"questions": [{"question": "Approve?", "header": "Approval", "options": []}]})
     decision = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
@@ -947,13 +947,13 @@ def sent_back(run_card, head, cycle=1, build=None):
 
 
 @pytest.fixture
-def revised(board, run1, tmp_path):
+def revised(machine, run1, tmp_path):
     """A done coder run whose worktree exists, its first review at head 'old', and its PR pushed at 'abc'."""
     core.save_json(runs.run_dir(CARD) / "run.json", {**RUN, "worktree": str(tmp_path)})
     stored.put(CARD, "revising")
-    board["prs"] = [PR]
+    machine["prs"] = [PR]
     sent_back(CARD, "old")
-    return board
+    return machine
 
 
 def review_due():
@@ -998,9 +998,9 @@ def test_two_send_back_cycles_make_two_reviews(revised, monkeypatch):
     assert review_due() == {"head": "def", "cycle": None}  # the older commit's review ended (#434)
 
 
-def test_no_send_back_means_no_review(board, run1, monkeypatch):
+def test_no_send_back_means_no_review(machine, run1, monkeypatch):
     stored.put(CARD, "finished")
-    board["prs"] = [PR]
+    machine["prs"] = [PR]
     decisions.create("feedback", CARD, head="old")  # offered, never sent
     told(monkeypatch, "stop")
     assert review_due() is None and stored.waits(CARD) == []
@@ -1040,29 +1040,29 @@ def test_a_stale_build_request_cannot_merge(revised, monkeypatch):
     assert not [c for c in revised["calls"] if c[:3] == ["gh", "pr", "merge"]]
 
 
-def test_the_run_hook_settles_a_question_answered_in_the_pane(board, run1, monkeypatch):
+def test_the_run_hook_settles_a_question_answered_in_the_pane(machine, run1, monkeypatch):
     rid = decisions.create("permission", CARD, card={"command": "ls", "why": "x"})["id"]
     fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit", prompt="carry on")
     assert decisions.load(rid)["outcome"] == "Ended: the builder moved on in the pane. Nothing was sent."
-    assert board["calls"] == []
+    assert machine["calls"] == []
 
 
-def test_hooks_and_a_verified_pr_leave_observations_for_the_status_message(board, run1, monkeypatch):
+def test_hooks_and_a_verified_pr_leave_observations_for_the_status_message(machine, run1, monkeypatch):
     progress.launched(CARD, run1, "sha")
     told(monkeypatch, "prompt", hook_event_name="UserPromptSubmit", prompt="hi")
     told(monkeypatch, "prompt", hook_event_name="PostToolUse", tool_name="Bash")
     told(monkeypatch, "stop", hook_event_name="Stop")  # no pull request yet: not review-ready
     assert sorted(p.name for p in progress.activity(CARD).iterdir()) == ["launched", "prompt", "stop", "tool"]
-    board["prs"] = [PR]
+    machine["prs"] = [PR]
     told(monkeypatch, "stop", hook_event_name="Stop")  # adhoc.complete: the ad-hoc run's verified completion
     assert states.stored(CARD)["name"] == "finished"
     assert (progress.activity(CARD) / "review").read_text() == PR["url"]
 
 
-def test_a_merged_pr_is_not_called_ready_for_review(board, run1):
+def test_a_merged_pr_is_not_called_ready_for_review(machine, run1):
     progress.launched(CARD, run1, "sha")
-    board["prs"] = [PR | {"state": "MERGED"}]
-    adhoc.complete(runs.load(CARD), board["prs"][0])
+    machine["prs"] = [PR | {"state": "MERGED"}]
+    adhoc.complete(runs.load(CARD), machine["prs"][0])
     assert states.stored(CARD)["name"] == "finished" and not (progress.activity(CARD) / "review").exists()
 
 
@@ -1076,8 +1076,8 @@ def flag(on):
         runs.patch(CARD, multiplexer_blocked=on)
 
 
-def test_a_logged_out_run_is_blocked_with_the_multiplexers_reason_on_the_second_flush_and_unblocked_after(board, run1):
-    board["agent"] = "blocked"
+def test_a_logged_out_run_is_blocked_with_the_multiplexers_reason_on_the_second_flush_and_unblocked_after(machine, run1):
+    machine["agent"] = "blocked"
     runs.flush()
     assert stored.waits(CARD) == [] and runs.load(CARD)["multiplexer_blocked"] == "seen"  # one sighting: a late hook may still come
     runs.flush()
@@ -1086,15 +1086,15 @@ def test_a_logged_out_run_is_blocked_with_the_multiplexers_reason_on_the_second_
     assert runs.load(CARD)["multiplexer_blocked"] is True
     runs.flush()
     assert stored.waits(CARD) == ["open"]  # still blocked: reported once
-    board["agent"] = "working"
+    machine["agent"] = "working"
     runs.flush()
     assert stored.waits(CARD) == ["done"]
     assert runs.load(CARD)["multiplexer_blocked"] is False and decisions.wait(CARD) is None
 
 
 @pytest.mark.parametrize("after", [None, {"agent_status": "error"}])
-def test_a_gone_pane_or_an_unknown_status_is_no_news_the_wait_stays(board, run1, after):
-    board["agent"] = "blocked"
+def test_a_gone_pane_or_an_unknown_status_is_no_news_the_wait_stays(machine, run1, after):
+    machine["agent"] = "blocked"
     runs.flush()
     runs.flush()
     runs.multiplexer_block(CARD, after, runs.load(CARD)["multiplexer_blocked"], flag)
@@ -1103,23 +1103,23 @@ def test_a_gone_pane_or_an_unknown_status_is_no_news_the_wait_stays(board, run1,
     assert runs.load(CARD)["multiplexer_blocked"] is True
 
 
-def test_a_marker_file_alone_is_no_wait(board, run1):
+def test_a_marker_file_alone_is_no_wait(machine, run1):
     (runs.run_dir(CARD) / "muster-wait").write_text("t_wait9")
-    board["agent"] = "blocked"
+    machine["agent"] = "blocked"
     adhoc.reconcile(runs.load(CARD))  # not the flush: that carries the file
     assert runs.load(CARD)["multiplexer_blocked"] == "seen"  # not held back by the marker
     assert states.read(CARD)["wait"] is False
 
 
-def test_the_flush_carries_a_marker(board, run1):
+def test_the_flush_carries_a_marker(machine, run1):
     (runs.run_dir(CARD) / "muster-wait").write_text("t_wait9")
     stored.put(CARD, "asking")
     runs.flush()
     assert stored.waits(CARD) == ["open"] and not (runs.run_dir(CARD) / "muster-wait").exists()
 
 
-def test_a_hook_one_flush_late_opens_its_own_wait_and_the_sighting_is_dropped(board, run1, monkeypatch):
-    board["agent"] = "blocked"
+def test_a_hook_one_flush_late_opens_its_own_wait_and_the_sighting_is_dropped(machine, run1, monkeypatch):
+    machine["agent"] = "blocked"
     runs.flush()
     told(monkeypatch, "notification", message="Which file?")  # the hook's own wait, with its question
     runs.flush()
@@ -1128,8 +1128,8 @@ def test_a_hook_one_flush_late_opens_its_own_wait_and_the_sighting_is_dropped(bo
     assert runs.load(CARD)["multiplexer_blocked"] is False
 
 
-def test_a_block_the_human_closed_while_the_multiplexer_still_shows_it_is_not_paged_again(board, run1, monkeypatch):
-    board["agent"] = "blocked"
+def test_a_block_the_human_closed_while_the_multiplexer_still_shows_it_is_not_paged_again(machine, run1, monkeypatch):
+    machine["agent"] = "blocked"
     runs.flush()
     runs.flush()
     told(monkeypatch, "prompt", prompt="ok")  # the human typed: the prompt hook closed it
@@ -1137,13 +1137,13 @@ def test_a_block_the_human_closed_while_the_multiplexer_still_shows_it_is_not_pa
     runs.flush()
     runs.flush()
     assert stored.waits(CARD) == ["done"] and runs.load(CARD)["multiplexer_blocked"] is True
-    board["agent"] = "working"
+    machine["agent"] = "working"
     runs.flush()
     assert runs.load(CARD)["multiplexer_blocked"] is False and runs.pending(CARD) == []
     assert stored.waits(CARD) == ["done"]
 
 
-def test_the_multiplexers_reason_is_one_capped_displayed_line_without_a_doubled_stop(board, run1, monkeypatch):
+def test_the_multiplexers_reason_is_one_capped_displayed_line_without_a_doubled_stop(machine, run1, monkeypatch):
     monkeypatch.setattr(core, "display", lambda text, prose=False: "<" + text + ">")
     agent = {"agent_status": "blocked", "reason": "auth: Login expired.\n\nRun /login " + "x" * 400 + "."}
     runs.multiplexer_block(CARD, agent, "seen", flag)
@@ -1153,24 +1153,24 @@ def test_the_multiplexers_reason_is_one_capped_displayed_line_without_a_doubled_
     assert text.endswith(">.") and len(text) < 340
 
 
-def test_a_block_a_hook_reported_is_not_reported_twice_nor_closed_by_the_multiplexer_check(board, run1):
+def test_a_block_a_hook_reported_is_not_reported_twice_nor_closed_by_the_multiplexer_check(machine, run1):
     stored.wait(CARD, copy="t_wait9")
     stored.put(CARD, "asking")
-    board["agent"] = "blocked"
+    machine["agent"] = "blocked"
     runs.flush()
-    board["agent"] = "idle"
+    machine["agent"] = "idle"
     runs.flush()
     assert stored.waits(CARD) == ["open"]
 
 
-def test_an_adhoc_runs_multiplexer_block_closes_its_own_wait_when_the_agent_leaves_blocked(board, run1):
-    board["agent"] = "blocked"
+def test_an_adhoc_runs_multiplexer_block_closes_its_own_wait_when_the_agent_leaves_blocked(machine, run1):
+    machine["agent"] = "blocked"
     runs.flush()
     runs.flush()
     assert stored.waits(CARD) == ["open"] and runs.load(CARD)["multiplexer_blocked"] is True
     runs.flush()
     assert stored.waits(CARD) == ["open"]
-    board["agent"] = "working"
+    machine["agent"] = "working"
     runs.flush()
     assert stored.waits(CARD) == ["done"] and runs.load(CARD)["multiplexer_blocked"] is False
 
@@ -1205,7 +1205,7 @@ ASKED = f"/bin/muster hook --card {CARD} notification <<'MUSTER_QUESTION'\nWhich
 
 @pytest.mark.parametrize("kind, command, kept", [
     ("codex", ASKED, True), ("codex", "set -e\n" + ASKED, True), ("codex", "ls", False), ("claude", ASKED, False)])
-def test_an_ask_by_shell_keeps_its_wait_open_until_the_answer_is_typed(board, run1, monkeypatch, kind, command, kept):
+def test_an_ask_by_shell_keeps_its_wait_open_until_the_answer_is_typed(machine, run1, monkeypatch, kind, command, kept):
     core.save_json(run1 / "run.json", {**RUN, "launch": {"kind": kind}})
     stored.put(CARD, "working")
     told(monkeypatch, "notification", raw="Which file name?\n")  # plain text, as an ask command sends it
@@ -1217,7 +1217,7 @@ def test_an_ask_by_shell_keeps_its_wait_open_until_the_answer_is_typed(board, ru
         assert stored.waits(CARD) == ["done"]
 
 
-def test_flush_runs_the_release_pass_once_after_the_runs(board, monkeypatch):
+def test_flush_runs_the_release_pass_once_after_the_runs(machine, monkeypatch):
     import muster.release as release
 
     ticks = []
@@ -1247,7 +1247,7 @@ def fed(monkeypatch):
     return got
 
 
-def test_a_walled_roles_event_files_are_fed_in_order_through_the_hooks_code_whitelisted_and_deleted(board, fed):
+def test_a_walled_roles_event_files_are_fed_in_order_through_the_hooks_code_whitelisted_and_deleted(machine, fed):
     d = walled_run()
     event_file(d, 2, "stop", {"hook_event_name": "Stop", "last_assistant_message": "x", "cwd": "/etc",
                               "transcript_path": "/etc/passwd"})
@@ -1262,7 +1262,7 @@ def test_a_walled_roles_event_files_are_fed_in_order_through_the_hooks_code_whit
     assert list((d / "cache" / "events").iterdir()) == []
 
 
-def test_a_walled_orchestrators_session_end_is_dropped_and_a_coders_is_fed(board, fed):
+def test_a_walled_orchestrators_session_end_is_dropped_and_a_coders_is_fed(machine, fed):
     """Issue 174: the orchestrator shares the coder's events folder, and after a send-back its session end must not finish."""
     d = walled_run(pipeline="x")
     event_file(d, 1, "session-end", {"hook_event_name": "SessionEnd", "reason": "quit", "orchestrator": True})
@@ -1272,7 +1272,7 @@ def test_a_walled_orchestrators_session_end_is_dropped_and_a_coders_is_fed(board
     assert list((d / "cache" / "events").iterdir()) == []
 
 
-def test_a_walled_roles_heartbeat_is_evidence_and_nothing_else(board, monkeypatch):
+def test_a_walled_roles_heartbeat_is_evidence_and_nothing_else(machine, monkeypatch):
     d = walled_run()
     progress.touch("t_walled", "launched", "{}")
     done = []
@@ -1283,7 +1283,7 @@ def test_a_walled_roles_heartbeat_is_evidence_and_nothing_else(board, monkeypatc
     assert done == [] and list((d / "cache" / "events").iterdir()) == []  # it stops before the outbox is read
 
 
-def test_hostile_event_files_are_dropped_and_none_is_followed_or_waited_on(board, fed, tmp_path):
+def test_hostile_event_files_are_dropped_and_none_is_followed_or_waited_on(machine, fed, tmp_path):
     d, folder = walled_run(), runs.run_dir("t_walled") / "cache" / "events"
     secret = tmp_path / "secret.json"
     secret.write_text(json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "s"}))
@@ -1305,7 +1305,7 @@ def test_hostile_event_files_are_dropped_and_none_is_followed_or_waited_on(board
     assert sorted(p.name for p in folder.iterdir()) == [".000000000000001000000-prompt.77"]  # the empty folder went too
 
 
-def test_a_drain_another_process_is_running_takes_nothing(board, fed):
+def test_a_drain_another_process_is_running_takes_nothing(machine, fed):
     d = walled_run()
     event_file(d, 1, "stop", {"hook_event_name": "Stop"})
     with open(d / "events.lock", "w") as held:  # a second open file: flock treats it as another process
@@ -1316,7 +1316,7 @@ def test_a_drain_another_process_is_running_takes_nothing(board, fed):
     assert len(fed) == 1
 
 
-def test_a_flooded_events_folder_blocks_the_run_and_takes_nothing(board, fed, monkeypatch):
+def test_a_flooded_events_folder_blocks_the_run_and_takes_nothing(machine, fed, monkeypatch):
     monkeypatch.setattr(events, "MAX_LISTED", 5)
     d = walled_run()
     for n in range(6):
@@ -1327,7 +1327,7 @@ def test_a_flooded_events_folder_blocks_the_run_and_takes_nothing(board, fed, mo
     assert fed == [] and len(list((d / "cache" / "events").iterdir())) == 6
 
 
-def test_a_pass_takes_at_most_max_events(board, fed, monkeypatch):
+def test_a_pass_takes_at_most_max_events(machine, fed, monkeypatch):
     monkeypatch.setattr(events, "MAX_EVENTS", 3)
     d = walled_run()
     for n in range(5):
@@ -1338,7 +1338,7 @@ def test_a_pass_takes_at_most_max_events(board, fed, monkeypatch):
     assert len(fed) == 5
 
 
-def test_an_events_folder_that_is_a_link_is_never_followed_and_blocks_the_run(board, fed, tmp_path, monkeypatch):
+def test_an_events_folder_that_is_a_link_is_never_followed_and_blocks_the_run(machine, fed, tmp_path, monkeypatch):
     d = walled_run()
     (d / "cache" / "events").rmdir()
     elsewhere = tmp_path / "elsewhere"
@@ -1353,7 +1353,7 @@ def test_an_events_folder_that_is_a_link_is_never_followed_and_blocks_the_run(bo
 
 @pytest.mark.parametrize("record", [{"role": "coder", "launch": {"kind": "claude"}},
                                     {"role": "coder", "launch": {"kind": "codex"}}, {"launch": {"kind": "pi"}}])
-def test_only_a_walled_pi_or_omp_role_takes_event_files(board, fed, record):
+def test_only_a_walled_pi_or_omp_role_takes_event_files(machine, fed, record):
     d = walled_run()
     core.save_json(d / "run.json", {"card": "t_walled", **record})
     event_file(d, 1, "stop", {"hook_event_name": "Stop"})
@@ -1361,7 +1361,7 @@ def test_only_a_walled_pi_or_omp_role_takes_event_files(board, fed, record):
     assert fed == [] and len(list((d / "cache" / "events").iterdir())) == 1
 
 
-def test_a_walled_roles_prompt_file_is_delivery_evidence_and_its_stop_is_queued(board):
+def test_a_walled_roles_prompt_file_is_delivery_evidence_and_its_stop_is_queued(machine):
     d = walled_run()
     event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "the brief"})
     assert launcher.seen(d, hashlib.sha256(b"the brief").hexdigest())  # seen drains first: every wait sees it
@@ -1370,14 +1370,14 @@ def test_a_walled_roles_prompt_file_is_delivery_evidence_and_its_stop_is_queued(
     assert [p.name.split("-", 1)[1] for p in runs.pending("t_walled")] == ["stop.json"]
 
 
-def test_the_status_read_takes_no_event_file(board, fed):
+def test_the_status_read_takes_no_event_file(machine, fed):
     d = walled_run()
     event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "the brief"})
     assert launcher.seen_at(d, hashlib.sha256(b"the brief").hexdigest()) is None  # progress.state reads seen_at
     assert fed == [] and len(list((d / "cache" / "events").iterdir())) == 1
 
 
-def test_the_flush_takes_a_walled_roles_events_before_it_drains_and_reconciles(board, monkeypatch):
+def test_the_flush_takes_a_walled_roles_events_before_it_drains_and_reconciles(machine, monkeypatch):
     walled_run()
     order = []
     monkeypatch.setattr(events, "drain", lambda directory: order.append(("events", Path(directory).name)))
@@ -1387,7 +1387,7 @@ def test_the_flush_takes_a_walled_roles_events_before_it_drains_and_reconciles(b
     assert order[:3] == [("events", "t_walled"), ("drain", "t_walled"), ("reconcile", "t_walled")]
 
 
-def test_a_walled_ad_hoc_roles_session_end_removes_its_agent_dir(board, fed):
+def test_a_walled_ad_hoc_roles_session_end_removes_its_agent_dir(machine, fed):
     d = walled_run()
     (d / "pi-agent").mkdir()
     (d / "pi-agent" / "auth.json").write_text("{}")
@@ -1396,7 +1396,7 @@ def test_a_walled_ad_hoc_roles_session_end_removes_its_agent_dir(board, fed):
     assert not (d / "pi-agent").exists()
 
 
-def test_closing_a_pipeline_sessions_tab_removes_only_its_own_agent_dir(board, monkeypatch):
+def test_closing_a_pipeline_sessions_tab_removes_only_its_own_agent_dir(machine, monkeypatch):
     import muster.pipeline as pipeline
 
     d = walled_run(pipeline=True)
@@ -1408,7 +1408,7 @@ def test_closing_a_pipeline_sessions_tab_removes_only_its_own_agent_dir(board, m
     assert closed == ["p2"] and not (d / "pi-agent-2").exists() and (d / "pi-agent-3").exists()
 
 
-def test_retiring_a_run_removes_every_agent_dir_and_keeps_the_run_dir(board):
+def test_retiring_a_run_removes_every_agent_dir_and_keeps_the_run_dir(machine):
     import muster.cleanup as cleanup
 
     d = walled_run()
@@ -1420,7 +1420,7 @@ def test_retiring_a_run_removes_every_agent_dir_and_keeps_the_run_dir(board):
     assert runs.load("t_walled")["retired"]["archived"] is True
 
 
-def test_the_flush_takes_a_closed_walled_runs_events(board, fed):
+def test_the_flush_takes_a_closed_walled_runs_events(machine, fed):
     d = walled_run(closed=True)  # published: a send-back's revision still reports through files
     event_file(d, 1, "stop", {"hook_event_name": "Stop"})
     runs.flush()
@@ -1428,10 +1428,10 @@ def test_the_flush_takes_a_closed_walled_runs_events(board, fed):
 
 
 @pytest.mark.parametrize("agent", [None, "working"])  # the pane's agent is gone, or the pane runs another kind
-def test_a_walled_ad_hoc_role_found_gone_loses_its_agent_dir(board, agent):
+def test_a_walled_ad_hoc_role_found_gone_loses_its_agent_dir(machine, agent):
     d = walled_run(launched=True, pane="p1")
     (d / "pi-agent").mkdir()
-    board["agent"] = agent
+    machine["agent"] = agent
     adhoc.reconcile(runs.load("t_walled"))
     assert not (d / "pi-agent").exists()
     assert [p.name.split("-", 1)[1] for p in runs.pending("t_walled")] == ["session-end.json"]
@@ -1439,7 +1439,7 @@ def test_a_walled_ad_hoc_role_found_gone_loses_its_agent_dir(board, agent):
 
 @pytest.mark.parametrize("kind, files", [("pi", ["settings-2.json"]), ("omp", ["settings-2.json"]),
                                          ("claude", ["settings-2.json", "settings.json"])])
-def test_a_walled_pipeline_session_writes_one_agent_dir(board, monkeypatch, kind, files):
+def test_a_walled_pipeline_session_writes_one_agent_dir(machine, monkeypatch, kind, files):
     import muster.pipeline as pipeline
     import muster.roles as roles
 
@@ -1460,7 +1460,7 @@ def test_a_walled_pipeline_session_writes_one_agent_dir(board, monkeypatch, kind
 
 
 @pytest.mark.parametrize("kind", ["pi", "omp"])
-def test_a_walled_roles_late_prompt_file_leaves_a_question_asked_since_open(board, kind):
+def test_a_walled_roles_late_prompt_file_leaves_a_question_asked_since_open(machine, kind):
     import muster.decisions as decisions
 
     d = walled_run(kind, pipeline=True)
@@ -1472,7 +1472,7 @@ def test_a_walled_roles_late_prompt_file_leaves_a_question_asked_since_open(boar
 
 
 @pytest.mark.parametrize("kind", ["pi", "omp"])
-def test_a_prompt_typed_into_a_walled_roles_pane_ends_the_question_asked_before_it(board, kind):
+def test_a_prompt_typed_into_a_walled_roles_pane_ends_the_question_asked_before_it(machine, kind):
     import muster.decisions as decisions
 
     d = walled_run(kind, pipeline=True)
@@ -1484,7 +1484,7 @@ def test_a_prompt_typed_into_a_walled_roles_pane_ends_the_question_asked_before_
 
 
 @pytest.mark.parametrize("kind", ["pi", "omp"])
-def test_a_forged_prompt_file_leaves_the_pipelines_stop_question_open(board, monkeypatch, kind):
+def test_a_forged_prompt_file_leaves_the_pipelines_stop_question_open(machine, monkeypatch, kind):
     import muster.decisions as decisions
     import muster.pipeline as pipeline
 
@@ -1502,7 +1502,7 @@ def test_a_forged_prompt_file_leaves_the_pipelines_stop_question_open(board, mon
 
 
 @pytest.mark.parametrize("kind", ["pi", "omp"])
-def test_a_prompt_file_after_a_walled_roles_own_wait_closes_it(board, kind):
+def test_a_prompt_file_after_a_walled_roles_own_wait_closes_it(machine, kind):
     d = walled_run(kind)
     stored.put("t_walled", "asking")
     stored.wait("t_walled", copy="t_wait1")
@@ -1535,20 +1535,20 @@ def test_ended_is_the_last_close_of_what_pulls_names(monkeypatch):
 OLD = {k: v for k, v in RUN.items() if k not in ("role", "verify", "tree_git_dir", "git_dir", "git_pointer")}  # a run with no role
 
 
-def test_the_flush_skips_the_record_of_a_run_with_no_role(board, run1):
+def test_the_flush_skips_the_record_of_a_run_with_no_role(machine, run1):
     core.save_json(run1 / "run.json", OLD)
     runs.enqueue(CARD, "stop", "the agent is idle")
     runs.flush()
     assert len(files(run1, "outbox")) == 1
 
 
-def test_recover_refuses_a_run_with_no_role(board, run1, capsys):
+def test_recover_refuses_a_run_with_no_role(machine, run1, capsys):
     core.save_json(run1 / "run.json", OLD)
     assert recover(CARD) == 1
     assert "a run with no role is not resumed" in capsys.readouterr().err
 
 
-def test_a_launch_failure_of_a_run_at_work_blocks_it_and_a_second_one_keeps_the_kind(board, run1):
+def test_a_launch_failure_of_a_run_at_work_blocks_it_and_a_second_one_keeps_the_kind(machine, run1):
     launcher.report_failure(CARD, "agent", core.LaunchError("no window"))
     assert states.blocked(CARD)["kind"] == "capability" and "no window" in states.blocked(CARD)["text"]
     assert launcher.recoverable(CARD) == "blocked"
@@ -1557,13 +1557,13 @@ def test_a_launch_failure_of_a_run_at_work_blocks_it_and_a_second_one_keeps_the_
     assert again["kind"] == "capability" and again["text"].startswith("Recovery failed again. ") and "no pane" in again["text"]
 
 
-def test_a_launch_failure_on_a_card_with_no_run_writes_nothing(board):
+def test_a_launch_failure_on_a_card_with_no_run_writes_nothing(machine):
     launcher.report_failure("t_intake", "agent", core.LaunchError("no window"))
-    assert board["calls"] == []
+    assert machine["calls"] == []
     assert not runs.run_dir("t_intake").exists()
 
 
-def test_recover_clears_the_block_of_a_run_at_work(board, clone, srt):
+def test_recover_clears_the_block_of_a_run_at_work(machine, clone, srt):
     card = launch(clone)["card"]
     launcher.report_failure(card, "agent", core.LaunchError("no window"))
     assert states.standing(card) == "blocked"
@@ -1571,25 +1571,25 @@ def test_recover_clears_the_block_of_a_run_at_work(board, clone, srt):
     assert states.blocked(card) is None and states.standing(card) == "active"
 
 
-def test_a_branch_is_held_by_a_sandboxed_run_until_it_is_gone(board, run1):
+def test_a_branch_is_held_by_a_sandboxed_run_until_it_is_gone(machine, run1):
     stored.put(CARD, "finished")
     assert adhoc.branch_holder("O/R", "fix/x") == CARD and adhoc.branch_holder("o/r", "fix/y") is None
     stored.put(CARD, "gone")
     assert adhoc.branch_holder("o/r", "fix/x") is None
     core.save_json(run1 / "run.json", OLD)  # the old builder's record: its card is still ready
     assert adhoc.branch_holder("o/r", "fix/x") is None
-    assert board["calls"] == []
+    assert machine["calls"] == []
 
 
 @pytest.mark.parametrize("event", ["prompt", "notification", "stop", "idle", "stalled", "session-end", "ended"])
-def test_an_event_of_a_run_with_no_stored_state_is_not_served(board, run1, event):
+def test_an_event_of_a_run_with_no_stored_state_is_not_served(machine, run1, event):
     core.save_json(run1 / "run.json", OLD)
     before = {p: p.read_bytes() for p in run1.rglob("*") if p.is_file()}
     assert adhoc.deliver(runs.load(CARD), {"event": event, "detail": "d", "key": "k"}) is None
-    assert board["calls"] == [] and {p: p.read_bytes() for p in run1.rglob("*") if p.is_file()} == before
+    assert machine["calls"] == [] and {p: p.read_bytes() for p in run1.rglob("*") if p.is_file()} == before
 
 
-def test_a_flush_carries_each_record_that_is_not_sandboxed_once(board, monkeypatch):
+def test_a_flush_carries_each_record_that_is_not_sandboxed_once(machine, monkeypatch):
     monkeypatch.setattr(track, "sweep", lambda now=None: None)  # not the subject: it reads GitHub
     base = {"repo": "o/r", "branch": "feat/old", "launch": {"clone": "/c", "branch": "feat/old", "base": "main", "path": "/w"}}
     core.save_json(runs.run_dir("t_0000b001") / "run.json", {"card": "t_0000b001", **base})  # the old builder's
@@ -1610,7 +1610,7 @@ def test_a_flush_carries_each_record_that_is_not_sandboxed_once(board, monkeypat
 
 
 @pytest.mark.parametrize("state", ["merged", "live", "not-released", "gone"])
-def test_flush_skips_looks_for_a_merged_run(board, run1, monkeypatch, state):
+def test_flush_skips_looks_for_a_merged_run(machine, run1, monkeypatch, state):
     from muster import conflicts
 
     core.save_json(run1 / "run.json", {**runs.load(CARD), "closed": True})
@@ -1625,7 +1625,7 @@ def test_flush_skips_looks_for_a_merged_run(board, run1, monkeypatch, state):
     assert looks == []
 
 
-def test_flush_shares_requests_and_observed_closed_pr(board, run1, monkeypatch):
+def test_flush_shares_requests_and_observed_closed_pr(machine, run1, monkeypatch):
     from muster import conflicts
 
     core.save_json(run1 / "run.json", {**runs.load(CARD), "closed": True})
@@ -1637,7 +1637,7 @@ def test_flush_shares_requests_and_observed_closed_pr(board, run1, monkeypatch):
     assert calls == []
 
 
-def test_flush_shares_requests_for_closed_runs_and_keeps_unknown_prs(board, run1, monkeypatch):
+def test_flush_shares_requests_for_closed_runs_and_keeps_unknown_prs(machine, run1, monkeypatch):
     from muster import conflicts
 
     for card in (CARD, "t_run2", "t_run3"):
@@ -1675,7 +1675,7 @@ def test_revised_uses_grouped_waits_during_stall(revised, monkeypatch):
     adhoc.revised(runs.load(CARD), requests)
 
 
-def test_flush_skips_closed_own_pr_even_when_newer_pr_is_open(board, run1, monkeypatch):
+def test_flush_skips_closed_own_pr_even_when_newer_pr_is_open(machine, run1, monkeypatch):
     from muster import conflicts, release
 
     core.save_json(run1 / "run.json", {**runs.load(CARD), "closed": True})
@@ -1688,7 +1688,7 @@ def test_flush_skips_closed_own_pr_even_when_newer_pr_is_open(board, run1, monke
     assert calls == []
 
 
-def test_flush_reads_own_pr_when_outside_was_throttled(board, run1, monkeypatch):
+def test_flush_reads_own_pr_when_outside_was_throttled(machine, run1, monkeypatch):
     from muster import conflicts, release
 
     core.save_json(run1 / "run.json", {**runs.load(CARD), "closed": True})
@@ -1707,12 +1707,12 @@ def test_verify_reuses_pull_request_list(revised, monkeypatch):
     assert adhoc.verify(runs.load(CARD), [PR])[0] == PR
 
 
-def test_end_wait_uses_given_empty_requests(board, run1, monkeypatch):
+def test_end_wait_uses_given_empty_requests(machine, run1, monkeypatch):
     monkeypatch.setattr(decisions, "wait", lambda card: pytest.fail("unexpected wait scan"))
     adhoc.end_wait(runs.load(CARD), [])
 
 
-def test_flush_uses_bot_login_for_pr_read_when_outside_unread(board, run1, monkeypatch):
+def test_flush_uses_bot_login_for_pr_read_when_outside_unread(machine, run1, monkeypatch):
     from muster import conflicts, release
 
     core.save_json(run1 / "run.json", {**runs.load(CARD), "closed": True})

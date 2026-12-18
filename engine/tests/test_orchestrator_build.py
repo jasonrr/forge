@@ -20,7 +20,7 @@ from tests.test_orchestrator_hold import Died, answers, dies, logged, orch  # no
 from tests.test_pipeline_branch import br, passing, to_conclude  # noqa: F401 - br is a fixture
 from tests.test_pipeline_loop import PR, advance, agents, answer, closed, pipe, run, settle, state, stop_sessions  # noqa: F401
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 
 GREEN = [{"__typename": "CheckRun", "name": "t", "status": "COMPLETED", "conclusion": "SUCCESS"}]
 

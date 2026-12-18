@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from muster import cli, config, core, runs, track
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 from tests.test_track import tree  # noqa: F401 - fixture
 from tests.test_track_sessions import hook
 
@@ -38,7 +38,7 @@ ADDRESS = {"multiplexer": "herdr-core", "pane": NAME}
 
 
 @pytest.fixture
-def card(standalone_home, board, tree, monkeypatch):  # noqa: F811
+def card(standalone_home, machine, tree, monkeypatch):  # noqa: F811
     config.load_file()
     monkeypatch.setenv("CODEX_HOME", REAL_CODEX_HOME)  # the live Codex needs the person's real login
     fake = core.run

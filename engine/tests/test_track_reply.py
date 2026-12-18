@@ -6,7 +6,7 @@ import time
 import pytest
 
 from muster import chat, cli, config, core, decisions, multiplexers, runs, status, track
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 from tests.test_track import tree  # noqa: F401 - fixture
 from tests.test_track_sessions import QUESTION, hook
 
@@ -32,7 +32,7 @@ class Fake:
 
 
 @pytest.fixture
-def card(standalone_home, board, tree):  # noqa: F811 - the home first, so the record lands in it
+def card(standalone_home, machine, tree):  # noqa: F811 - the home first, so the record lands in it
     config.load_file()
     track.make(tree["wt"])
     return {"card": track.make(tree["wt"]), "cwd": str(tree["wt"])}

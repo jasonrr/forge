@@ -48,7 +48,7 @@ from tests.test_pipeline_loop import (
     stuck,
 )
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import RUN, board, clone  # noqa: F401 - fixtures
+from tests.test_runs import RUN, clone, machine  # noqa: F401 - fixtures
 
 SEEN = set()  # (state, actor) pairs that says() saw
 pytestmark = pytest.mark.xdist_group("state_walk")  # one worker runs this module, so the SEEN check at its end sees every walk
@@ -248,10 +248,10 @@ def test_answer_auxiliary_block(launch_auxiliary, choice, target):
 
 # -- launch ------------------------------------------------------------------------------------------------------
 
-def launch_plan(board, clone, srt, tmp_path, monkeypatch, begin=None):
+def launch_plan(machine, clone, srt, tmp_path, monkeypatch, begin=None):
     """A --plan launch whose last step, pipeline.begin (the first session), is the one given: None leaves it unrun.
     The run stands as launch_run saved it before any session: not blocked, launched no."""
-    p = fakes(board, srt, monkeypatch)
+    p = fakes(machine, srt, monkeypatch)
     clone["path"].mkdir(exist_ok=True)
     plan = clone["path"] / "plan.md"
     plan.write_text(PLAN)
@@ -260,7 +260,7 @@ def launch_plan(board, clone, srt, tmp_path, monkeypatch, begin=None):
     try:
         p["card"] = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan))["card"]
     except core.LaunchError:
-        p["card"] = board["made"][0]
+        p["card"] = machine["made"][0]
     monkeypatch.setattr(pipeline, "begin", real)
     return p
 
@@ -270,16 +270,16 @@ def refuse(run, state):
 
 
 @walks("launching", "working")
-def test_launching_to_working(board, clone, srt, tmp_path, monkeypatch):
-    p = launch_plan(board, clone, srt, tmp_path, monkeypatch)
+def test_launching_to_working(machine, clone, srt, tmp_path, monkeypatch):
+    p = launch_plan(machine, clone, srt, tmp_path, monkeypatch)
     assert state_of(p["card"]) == "launching"
     assert adhoc.recover(p["card"]) == 0
     assert state_of(p["card"]) == "working" and run(p)["launched"] is True
 
 
 @walks("launching", "launch-failed")
-def test_launching_to_launch_failed(board, clone, srt, tmp_path, monkeypatch):
-    p = launch_plan(board, clone, srt, tmp_path, monkeypatch)
+def test_launching_to_launch_failed(machine, clone, srt, tmp_path, monkeypatch):
+    p = launch_plan(machine, clone, srt, tmp_path, monkeypatch)
     assert state_of(p["card"]) == "launching"
     monkeypatch.setattr(pipeline, "begin", refuse)
     assert adhoc.recover(p["card"]) == 1
@@ -288,8 +288,8 @@ def test_launching_to_launch_failed(board, clone, srt, tmp_path, monkeypatch):
 
 
 @walks("launch-failed", "working")
-def test_launch_failed_to_working(board, clone, srt, tmp_path, monkeypatch):
-    p = launch_plan(board, clone, srt, tmp_path, monkeypatch, begin=refuse)
+def test_launch_failed_to_working(machine, clone, srt, tmp_path, monkeypatch):
+    p = launch_plan(machine, clone, srt, tmp_path, monkeypatch, begin=refuse)
     assert state_of(p["card"]) == "launch-failed"
     assert adhoc.recover(p["card"]) == 0  # recover runs the first session itself: the run never rests in launching
     assert state_of(p["card"]) == "working"
@@ -399,8 +399,8 @@ def stop_walk(p, start):
 
 
 @walks("launching", "stopped")
-def test_launching_to_stopped(board, clone, srt, tmp_path, monkeypatch):
-    stop_walk(launch_plan(board, clone, srt, tmp_path, monkeypatch), "launching")
+def test_launching_to_stopped(machine, clone, srt, tmp_path, monkeypatch):
+    stop_walk(launch_plan(machine, clone, srt, tmp_path, monkeypatch), "launching")
 
 
 @walks("working", "stopped")
@@ -413,11 +413,11 @@ def test_role_working_to_stopped(clone, srt):
 
 
 @walks("launch-failed", "stopped")
-def test_partial_launch_to_stopped(board, clone, srt):
-    board["world"].prompt = "lost"
+def test_partial_launch_to_stopped(machine, clone, srt):
+    machine["world"].prompt = "lost"
     with pytest.raises(core.LaunchError, match="launch failed at prompt"):
         adhoc.launch_run(clone["path"], "fix/x", "Work", clone["brief"], role="coder", verify="pytest -q")
-    stop_walk({"card": board["made"][0]}, "launch-failed")
+    stop_walk({"card": machine["made"][0]}, "launch-failed")
 
 
 @walks("deciding-merge", "stopped")
@@ -1399,7 +1399,7 @@ def cleaner(p, monkeypatch, pr="open"):
             pulls = [] if gh["pr"] is None else [{
                 "number": 1, "state": "open" if gh["pr"] == "open" else "closed", "body": "",
                 "merged_at": merged_at if gh["pr"] == "merged" else None,
-                "base": {"ref": r["base"]}, "head": {"ref": r["branch"], "sha": p["board"]["head"],
+                "base": {"ref": r["base"]}, "head": {"ref": r["branch"], "sha": p["machine"]["head"],
                                                      "repo": {"full_name": r["repo"]}}}]
             return json.dumps([pulls])
         if argv[:1] == ["git"] and argv[3:] == ["ls-files", "-v", "-z"]:
@@ -1603,7 +1603,7 @@ def test_a_finished_skipped_run_merged_by_a_tap_gets_its_release_when_it_was_not
     def complete(run, pr):
         if not raised:
             raised.append(run["card"])
-            raise core.CommandError("the board could not be written")
+            raise core.CommandError("the machine could not be written")
         return real(run, pr)
     monkeypatch.setattr(adhoc, "complete", complete)
     import muster.publish as publish
@@ -1720,7 +1720,7 @@ def facts_in(name, request, tmp_path, monkeypatch):
     """The facts of a real run in state name, built as the walks above build it."""
     get = request.getfixturevalue
     if name == "launching":
-        p = launch_plan(get("board"), get("clone"), get("srt"), tmp_path, monkeypatch)
+        p = launch_plan(get("machine"), get("clone"), get("srt"), tmp_path, monkeypatch)
     elif name == "working":
         p = get("br")
     elif name == "deciding-merge":
@@ -1773,7 +1773,7 @@ def test_any_to_gone_by_muster_archive(br):
     assert states.standing(br["card"]) == "gone"
 
 
-def test_a_run_live_at_the_change_carries_its_old_card_once(board, monkeypatch):  # noqa: F811
+def test_a_run_live_at_the_change_carries_its_old_card_once(machine, monkeypatch):  # noqa: F811
     """A Sandboxed run that was live when the engine stopped reading cards: one flush takes its old card's block, and
     the old card is never read again."""
     old = "t_0000ca20"  # an id an old card gave

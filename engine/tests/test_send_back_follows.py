@@ -11,7 +11,7 @@ import muster.launcher as launcher
 import muster.runs as runs
 from muster.multiplexers import herdr
 from tests.test_outside_push import at, outside, push  # noqa: F401 - outside: fixture
-from tests.test_runs import CARD, PR, board  # noqa: F401 - board: fixture
+from tests.test_runs import CARD, PR, machine  # noqa: F401 - machine: fixture
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def send(outside, monkeypatch):
     core.save_json(directory / "run.json", {**run, "launch": launch})
     launcher.prompt_seen(directory, {"prompt": "brief", "session_id": session_id})
     monkeypatch.setattr(herdr, "session", lambda rec, *, recheck: (True, identity))
-    monkeypatch.setattr(decisions, "view", lambda url, fields: {**outside["board"]["prs"][0], "headRefName": run["branch"]})
+    monkeypatch.setattr(decisions, "view", lambda url, fields: {**outside["machine"]["prs"][0], "headRefName": run["branch"]})
     typed = []
 
     def prompt(pane, text):
@@ -37,7 +37,7 @@ def send(outside, monkeypatch):
 
     def send():
         req = decisions.create("feedback", CARD, status="answered", answer={"action": "send"}, feedback="Fix it.",
-                               run=decisions.run_of(CARD), head=outside["board"]["prs"][0]["headRefOid"], cycle=1, pr=PR["url"])
+                               run=decisions.run_of(CARD), head=outside["machine"]["prs"][0]["headRefOid"], cycle=1, pr=PR["url"])
         decisions.execute(req["id"])
         return decisions.load(req["id"]), typed
     return send
@@ -50,14 +50,14 @@ def test_the_worktree_is_at_the_pushed_commit_when_the_prompt_is_typed(outside, 
 
 
 def test_the_worktree_follows_in_any_state_the_send_types_into(outside, send):
-    outside["board"]["agent"] = "done"
+    outside["machine"]["agent"] = "done"
     new = push(outside)
     req, typed = send()
     assert req["delivery"]["phase"] == "delivered" and typed == [new]
 
 
 def test_the_worktree_of_an_agent_at_work_stays(outside, send):
-    outside["board"]["agent"] = "working"
+    outside["machine"]["agent"] = "working"
     push(outside)
     req, typed = send()
     assert req["delivery"]["phase"] == "waiting" and typed == []
@@ -65,7 +65,7 @@ def test_the_worktree_of_an_agent_at_work_stays(outside, send):
 
 
 def test_the_worktree_of_an_agent_in_an_unknown_state_stays(outside, send):
-    outside["board"]["agent"] = "unknown"
+    outside["machine"]["agent"] = "unknown"
     push(outside)
     req, typed = send()
     assert req["delivery"]["phase"] == "waiting" and typed == []

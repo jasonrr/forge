@@ -20,7 +20,7 @@ from tests.test_release import (  # noqa: F401 - fixtures
     shipped,
 )
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 
 
 def test_conflict_landing_leaves_held_parent_alone(w):

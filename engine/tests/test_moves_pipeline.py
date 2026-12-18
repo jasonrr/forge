@@ -23,7 +23,7 @@ from tests.test_pipeline_design import env  # noqa: F401 - fixture
 from tests.test_pipeline_loop import PR, advance, answer, pipe, requests, settle, state, stuck  # noqa: F401 - pipe is a fixture
 from tests.test_pipeline_runs import launch
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import CARD, board, clone, run1  # noqa: F401 - fixtures
+from tests.test_runs import CARD, clone, machine, run1  # noqa: F401 - fixtures
 from tests.test_state_walk import yship  # noqa: F401 - fixture
 
 
@@ -52,12 +52,12 @@ def test_a_launch_stores_working(pipe):
     assert same(pipe["card"]) == "working" and runs.load(pipe["card"])["state"]["count"] == 1
 
 
-def test_a_failed_launch_stores_launch_failed_and_recover_stores_working(board, clone, srt, tmp_path, monkeypatch):
+def test_a_failed_launch_stores_launch_failed_and_recover_stores_working(machine, clone, srt, tmp_path, monkeypatch):
     begin = pipeline.begin
     monkeypatch.setattr(pipeline, "begin", lambda run, state: (_ for _ in ()).throw(core.CommandError("herdr down")))
     with pytest.raises(core.LaunchError):
         launch(clone, tmp_path)
-    [card] = board["made"]
+    [card] = machine["made"]
     assert same(card) == "launch-failed"
     monkeypatch.setattr(pipeline, "begin", begin)
     assert adhoc.recover(card) == 0
@@ -157,7 +157,7 @@ def set_blocked(card, status, **args):
     effects.EFFECTS["set_blocked"][1](card, {"status": status, **args}, 1)
 
 
-def test_set_blocked_blocked_on_an_active_run_sets_the_block_once(run1, board, monkeypatch):
+def test_set_blocked_blocked_on_an_active_run_sets_the_block_once(run1, machine, monkeypatch):
     set_blocked(CARD, "blocked", kind="capability", text="need a key")
     assert runs.load(CARD)["blocked"] == {"kind": "capability", "text": "need a key"}
     saves = []
@@ -166,20 +166,20 @@ def test_set_blocked_blocked_on_an_active_run_sets_the_block_once(run1, board, m
     assert saves == []
 
 
-def test_set_blocked_blocked_on_a_finished_run_sets_no_block(run1, board):
+def test_set_blocked_blocked_on_a_finished_run_sets_no_block(run1, machine):
     stored.put(CARD, "finished")
     set_blocked(CARD, "blocked", text="why")
     assert "blocked" not in runs.load(CARD)
 
 
 @pytest.mark.parametrize("status", ["ready", "done", "archived"])
-def test_set_blocked_other_statuses_clear_the_block(run1, board, status):
+def test_set_blocked_other_statuses_clear_the_block(run1, machine, status):
     stored.block(CARD)
     set_blocked(CARD, status, text="s")
     assert not states.blocked(CARD)
 
 
-def test_set_blocked_on_a_card_with_no_run_json_writes_no_file(board, tmp_path):
+def test_set_blocked_on_a_card_with_no_run_json_writes_no_file(machine, tmp_path):
     set_blocked("t_intake", "blocked", text="why")
     assert not (runs.run_dir("t_intake") / "run.json").exists()
 

@@ -20,7 +20,7 @@ import muster.sandbox as sandbox
 import muster.states as states
 from tests import steps, stored
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone, fire  # noqa: F401 - fixtures
+from tests.test_runs import clone, fire, machine  # noqa: F401 - fixtures
 
 PLAN = """# A plan
 
@@ -45,10 +45,10 @@ Write part two.
 PR = "https://github.com/o/r/pull/1"
 
 
-def fakes(board, srt, monkeypatch):
+def fakes(machine, srt, monkeypatch):
     """Muster's git and gh steps recorded instead of run; installed before a launch, whose card the caller adds."""
     monkeypatch.setattr(pipeline, "lens_text", lambda run: "- correctness: attack logic")
-    p = {"board": board, "world": board["world"], "calls": [], "commits": [], "bodies": [], "comments": [],
+    p = {"machine": machine, "world": machine["world"], "calls": [], "commits": [], "bodies": [], "comments": [],
          "waits": [], "staged": [], "plan_commits": [], "head": "base0", "fail": None, "refuse": 0, "discard": None, "ran": srt}
 
     def rec(name, result=None):
@@ -115,9 +115,9 @@ def fakes(board, srt, monkeypatch):
 
 
 @pytest.fixture
-def pipe(board, clone, srt, tmp_path, monkeypatch):
+def pipe(machine, clone, srt, tmp_path, monkeypatch):
     """A launched two-task pipeline run, with muster's git and gh steps recorded instead of run."""
-    p = fakes(board, srt, monkeypatch)
+    p = fakes(machine, srt, monkeypatch)
     clone["path"].mkdir(exist_ok=True)
     plan = clone["path"] / "plan.md"
     plan.write_text(PLAN)
@@ -185,7 +185,7 @@ def findings_of(p, i, *severities, extra=None):
 
 
 def closed(p):
-    return [c[3] for c in p["board"]["calls"] if c[:3] == ["herdr", "pane", "close"]]
+    return [c[3] for c in p["machine"]["calls"] if c[:3] == ["herdr", "pane", "close"]]
 
 
 def answer(p, value):
@@ -517,7 +517,7 @@ def draft_pr(p, monkeypatch):
     pr = {"id": "example-pr", "number": 1, "url": PR, "state": "OPEN", "isDraft": True,
           "autoMergeRequest": None, "mergeQueueEntry": None, "headRefName": "fix/x", "headRefOid": "head",
           "baseRefName": "main", "isCrossRepository": False}
-    p["board"]["prs"] = [pr]
+    p["machine"]["prs"] = [pr]
     real = core.run
 
     def readback(argv, env=None, timeout=300):
@@ -538,9 +538,9 @@ def test_stop_the_pipeline_blocks_and_ends_the_run(pipe, monkeypatch):
     s = state(pipe)
     assert s["step"] == "stopped" and s["sessions"] == [] and pane in closed(pipe)
     assert states.blocked(pipe["card"])["kind"] == "needs_input"
-    before = (len(pipe["board"]["calls"]), s)
+    before = (len(pipe["machine"]["calls"]), s)
     advance(pipe)
-    assert (len(pipe["board"]["calls"]), state(pipe)) == before
+    assert (len(pipe["machine"]["calls"]), state(pipe)) == before
 
 
 def test_a_saved_decision_is_replayed_without_asking_again(pipe):

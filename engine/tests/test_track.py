@@ -13,7 +13,7 @@ import muster.pipeline as pipeline
 import muster.runs as runs
 import muster.track as track
 from tests import stored
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 
 REAL_RUN = core.run
 
@@ -23,7 +23,7 @@ def sh(*argv):
 
 
 @pytest.fixture
-def tree(board, tmp_path, monkeypatch):  # noqa: F811
+def tree(machine, tmp_path, monkeypatch):  # noqa: F811
     """A real clone with a linked worktree on feat/x; git runs for real, origin and hermes are the fake's."""
     fake = core.run
 
@@ -45,7 +45,7 @@ def tree(board, tmp_path, monkeypatch):  # noqa: F811
     return {"main": main.resolve(), "wt": wt.resolve()}
 
 
-def test_make_records_the_run(board, tree):
+def test_make_records_the_run(machine, tree):
     card = track.make(tree["wt"])
     top = str(tree["wt"])
     made = runs.load(card).pop("made")
@@ -60,46 +60,46 @@ def test_make_records_the_run(board, tree):
                     "branch": "feat/x", "kind": "full-access"}
     assert track.session_dir(card).is_dir()
     assert track.make(tree["wt"]) == card
-    assert board["made"] == [card]
+    assert machine["made"] == [card]
 
 
-def test_make_draws_the_id_and_makes_no_card(board, tree):
+def test_make_draws_the_id_and_makes_no_card(machine, tree):
     card = track.make(tree["wt"])
-    assert card == board["made"][-1] and runs.load(card)["carried"] is True
+    assert card == machine["made"][-1] and runs.load(card)["carried"] is True
 
 
-def test_a_new_worktree_on_the_same_branch_gets_a_new_run(board, tree):
+def test_a_new_worktree_on_the_same_branch_gets_a_new_run(machine, tree):
     card = track.make(tree["wt"])
     track.end(card, "worktree gone")
     sh("git", "-C", str(tree["main"]), "worktree", "remove", "--force", str(tree["wt"]))
     wt2 = tree["main"].parent / "wt2"
     sh("git", "-C", str(tree["main"]), "worktree", "add", str(wt2), "feat/x")
     new = track.make(wt2.resolve())
-    assert new != card and len(board["made"]) == 2
+    assert new != card and len(machine["made"]) == 2
     assert track.make(wt2.resolve()) == new
 
 
-def test_a_new_worktree_on_the_same_branch_while_the_old_run_is_live_gets_a_new_run(board, tree):
+def test_a_new_worktree_on_the_same_branch_while_the_old_run_is_live_gets_a_new_run(machine, tree):
     card = track.make(tree["wt"])  # not ended: branch_holder still names it (#484)
     sh("git", "-C", str(tree["main"]), "worktree", "remove", "--force", str(tree["wt"]))
     wt2 = tree["main"].parent / "wt2"
     sh("git", "-C", str(tree["main"]), "worktree", "add", str(wt2), "feat/x")
     new = track.make(wt2.resolve())
-    assert new and new != card and len(board["made"]) == 2
+    assert new and new != card and len(machine["made"]) == 2
     assert runs.load(new)["nonce"] != runs.load(card)["nonce"]
 
 
-def test_an_unreadable_link_is_made_again(board, tree):
+def test_an_unreadable_link_is_made_again(machine, tree):
     card = track.make(tree["wt"])
     link = tree["main"] / ".git" / "worktrees" / tree["wt"].name / "muster-card.json"
     for broken in ('{"card": "tru', "{}"):
         link.write_text(broken)
         assert track.make(tree["wt"]) == card
         assert json.loads(link.read_text())["kind"] == "full-access"
-    assert board["made"] == [card]
+    assert machine["made"] == [card]
 
 
-def test_a_torn_link_finds_its_run_by_its_nonce_among_two_live_runs(board, tree):
+def test_a_torn_link_finds_its_run_by_its_nonce_among_two_live_runs(machine, tree):
     """Two live Full access runs on one branch (an old worktree's and this one's): a torn link file finds this
     worktree's run by its nonce, never the first run of the branch, and no third record is made."""
     card = track.make(tree["wt"])
@@ -108,26 +108,26 @@ def test_a_torn_link_finds_its_run_by_its_nonce_among_two_live_runs(board, tree)
     link = tree["main"] / ".git" / "worktrees" / tree["wt"].name / "muster-card.json"
     link.write_text('{"card": "tru')
     assert track.make(tree["wt"]) == card
-    assert board["made"] == [card] and sorted(p.parent.name for p in runs.runs_dir().glob("*/run.json")) == [old, card]
+    assert machine["made"] == [card] and sorted(p.parent.name for p in runs.runs_dir().glob("*/run.json")) == [old, card]
 
 
-def test_no_record_elsewhere(board, tree, tmp_path):
+def test_no_record_elsewhere(machine, tree, tmp_path):
     assert track.make(tree["main"]) is None
     plain = tmp_path / "plain"
     plain.mkdir()
     assert track.make(plain) is None
     sh("git", "-C", str(tree["wt"]), "checkout", "--detach")
     assert track.make(tree["wt"]) is None
-    assert board["made"] == []
+    assert machine["made"] == []
 
 
-def test_a_sandboxed_run_on_the_branch_blocks_it(board, tree):
+def test_a_sandboxed_run_on_the_branch_blocks_it(machine, tree):
     core.save_json(runs.run_dir("t_s1") / "run.json", {"card": "t_s1", "repo": "o/r", "branch": "feat/x", "role": "coder"})
     stored.put("t_s1", "working")
     assert track.make(tree["wt"]) is None
 
 
-def test_flush_leaves_it_alone(board, tree, monkeypatch):
+def test_flush_leaves_it_alone(machine, tree, monkeypatch):
     card = track.make(tree["wt"])
     for mod, name in ((adhoc, "end_wait"), (adhoc, "reconcile"), (pipeline, "advance")):
         monkeypatch.setattr(mod, name, lambda *a, **k: pytest.fail(name))
@@ -135,15 +135,15 @@ def test_flush_leaves_it_alone(board, tree, monkeypatch):
     assert runs.load(card)["kind"] == "full-access"
 
 
-def test_cli(board, tree, capsys, monkeypatch):
+def test_cli(machine, tree, capsys, monkeypatch):
     monkeypatch.setattr("muster.config.load_file", lambda: None)  # the loaded settings stay
     assert cli.standalone(["track", "--cwd", str(tree["wt"])]) == 0
-    assert capsys.readouterr().out.strip() == board["made"][-1]
+    assert capsys.readouterr().out.strip() == machine["made"][-1]
     assert cli.standalone(["track", "--cwd", "/nonexistent"]) == 0
     assert capsys.readouterr().out == ""
 
 
-def test_sweep_retains_a_registered_worktree_until_it_returns_or_is_removed(board, tree):
+def test_sweep_retains_a_registered_worktree_until_it_returns_or_is_removed(machine, tree):
     spaced = tree["wt"].with_name("wt with spaces")
     sh("git", "-C", str(tree["main"]), "worktree", "move", str(tree["wt"]), str(spaced))
     tree["wt"] = spaced
@@ -162,7 +162,7 @@ def test_sweep_retains_a_registered_worktree_until_it_returns_or_is_removed(boar
     assert card not in dict(track.records())
 
 
-def test_a_carriage_return_in_a_registered_path_cannot_prove_removal(board, tree):
+def test_a_carriage_return_in_a_registered_path_cannot_prove_removal(machine, tree):
     path = tree["wt"].with_name("work\rtree")
     sh("git", "-C", str(tree["main"]), "worktree", "move", str(tree["wt"]), str(path))
     card = track.make(path)
@@ -174,14 +174,14 @@ def test_a_carriage_return_in_a_registered_path_cannot_prove_removal(board, tree
     assert track.worktree_presence(run) == "available"
 
 
-def test_a_relative_gitdir_link_matches_the_original_worktree(board, tree):
+def test_a_relative_gitdir_link_matches_the_original_worktree(machine, tree):
     card = track.make(tree["wt"])
     admin = tree["main"] / ".git" / "worktrees" / tree["wt"].name
     (admin / "gitdir").write_text(os.path.relpath(tree["wt"] / ".git", admin) + "\n")
     assert track.worktree_presence(runs.load(card)) == "available"
 
 
-def test_git_can_omit_an_unreadable_registration_without_proving_removal(board, tree):
+def test_git_can_omit_an_unreadable_registration_without_proving_removal(machine, tree):
     card = track.make(tree["wt"])
     tree["wt"].rename(tree["wt"].with_name("offline"))
     (tree["main"] / ".git" / "worktrees" / tree["wt"].name / "gitdir").unlink()
@@ -191,14 +191,14 @@ def test_git_can_omit_an_unreadable_registration_without_proving_removal(board, 
 
 
 @pytest.mark.parametrize("output", ["", "worktree /c\0\0", "worktree /c\0branch refs/heads/main\0"])
-def test_bad_registry_output_cannot_prove_removal(board, tree, monkeypatch, output):
+def test_bad_registry_output_cannot_prove_removal(machine, tree, monkeypatch, output):
     card = track.make(tree["wt"])
     tree["wt"].rename(tree["wt"].with_name("moved"))
     monkeypatch.setattr(core, "run", lambda *args, **kwargs: output)
     assert track.worktree_presence(runs.load(card)) == "unavailable"
 
 
-def test_a_copied_link_cannot_resume_the_original_run(board, tree):
+def test_a_copied_link_cannot_resume_the_original_run(machine, tree):
     card = track.make(tree["wt"])
     moved = tree["wt"].with_name("moved")
     sh("git", "-C", str(tree["main"]), "worktree", "move", str(tree["wt"]), str(moved))
@@ -207,13 +207,13 @@ def test_a_copied_link_cannot_resume_the_original_run(board, tree):
     assert track.worktree_presence(runs.load(card)) == "unavailable"
 
 
-def test_a_worktree_off_its_branch_is_still_the_runs_worktree(board, tree):
+def test_a_worktree_off_its_branch_is_still_the_runs_worktree(machine, tree):
     card = track.make(tree["wt"])
     sh("git", "-C", str(tree["wt"]), "checkout", "--detach")
     assert track.worktree_presence(runs.load(card)) == "available"
 
 
-def test_sweep_rechecks_removal_after_the_release_read(board, tree, monkeypatch):
+def test_sweep_rechecks_removal_after_the_release_read(machine, tree, monkeypatch):
     card = track.make(tree["wt"])
     sh("git", "-C", str(tree["main"]), "worktree", "remove", str(tree["wt"]))
 
@@ -226,7 +226,7 @@ def test_sweep_rechecks_removal_after_the_release_read(board, tree, monkeypatch)
     assert "retired" not in runs.load(card)
 
 
-def test_a_registered_canonical_alias_is_unavailable_until_restored(board, tree):
+def test_a_registered_canonical_alias_is_unavailable_until_restored(machine, tree):
     card = track.make(tree["wt"])
     alias = tree["main"].parent / "alias"
     alias.symlink_to(tree["main"].parent, target_is_directory=True)
@@ -241,7 +241,7 @@ def test_a_registered_canonical_alias_is_unavailable_until_restored(board, tree)
 
 @pytest.mark.parametrize("tool", ["AskUserQuestion", "Bash"])
 @pytest.mark.parametrize("held", [True, False])
-def test_subagent_activity_preserves_asking(board, tool, held):
+def test_subagent_activity_preserves_asking(machine, tool, held):
     link = {"card": "t_abc123"}
     payload = {"session_id": "native", "tool_name": tool, "tool_input": {}}
     track.hooked(link, "ask", payload, bridged=held)
@@ -254,7 +254,7 @@ def test_subagent_activity_preserves_asking(board, tool, held):
 
 
 @pytest.mark.parametrize("checkout", [("--detach",), ("-b", "feat/other")])
-def test_torn_link_recovers_original_run_off_branch(board, tree, checkout):
+def test_torn_link_recovers_original_run_off_branch(machine, tree, checkout):
     card = track.make(tree["wt"])
     run_file = runs.run_dir(card) / "run.json"
     original = run_file.read_bytes()
@@ -265,11 +265,11 @@ def test_torn_link_recovers_original_run_off_branch(board, tree, checkout):
     assert track.make(tree["wt"]) == card
     assert run_file.read_bytes() == original
     assert json.loads(link.read_text()) == original_link
-    assert board["made"] == [card]
+    assert machine["made"] == [card]
 
 
 @pytest.mark.parametrize("archived", [False, True])
-def test_torn_link_never_recovers_a_retired_run(board, tree, archived):
+def test_torn_link_never_recovers_a_retired_run(machine, tree, archived):
     card = track.make(tree["wt"])
     run_file = runs.run_dir(card) / "run.json"
     run = runs.load(card) | {"retired": {"archived": archived}}
@@ -280,7 +280,7 @@ def test_torn_link_never_recovers_a_retired_run(board, tree, archived):
     assert runs.load(card) == run
 
 
-def test_a_mispointed_link_recovers_its_own_run(board, tree):
+def test_a_mispointed_link_recovers_its_own_run(machine, tree):
     original = track.make(tree["wt"])
     other_tree = tree["wt"].with_name("other")
     sh("git", "-C", str(tree["main"]), "worktree", "add", "-b", "feat/other", str(other_tree))
@@ -293,4 +293,4 @@ def test_a_mispointed_link_recovers_its_own_run(board, tree):
     assert json.loads(link.read_text())["card"] == original
     assert json.loads(other_link.read_text())["card"] == other
     assert {card: (runs.run_dir(card) / "run.json").read_bytes() for card in records} == records
-    assert board["made"] == [original, other]
+    assert machine["made"] == [original, other]

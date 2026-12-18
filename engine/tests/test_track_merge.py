@@ -6,7 +6,7 @@ import time
 import pytest
 
 from muster import cli, config, core, decisions, inbox, runs, states, track
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 from tests.test_track import sh, tree  # noqa: F401 - fixture
 
 NOW = 1_000_000.0
@@ -47,7 +47,7 @@ class Gh:
 
 
 @pytest.fixture
-def gh(standalone_home, board, tree, monkeypatch):
+def gh(standalone_home, machine, tree, monkeypatch):
     config.load_file()
     fake = Gh()
     monkeypatch.setattr(decisions, "ASK_GITHUB", True)
