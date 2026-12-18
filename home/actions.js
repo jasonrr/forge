@@ -31,9 +31,11 @@ export const engineActions = (A) => ({
     // the engine has it now (web Home reads its form by that request's questions). confirmed: the token of the confirm the person said yes to, or null.
     // A pick must be one of its question's choices. A pick that confirmOf asks about gives confirm first; a yes counts only when the token is that of the
     // request as it is now (the engine is read first: a confirm can be open for long). The token covers the words shown, the pick, the questions, the choices and the release.
+    // release: the answer came from the release origin. A release choice is answered only there, and nothing else is. Its page can be opened from a link older than this
+    // server, so it always reads the engine first.
     async answer(id, input, { on = null, call, confirmed = null, code = null, release = false } = {}) {
       let m = this.musterOf(on), q = (m?.requests ?? []).find((x) => x.id === id);
-      if (confirmed !== null || m?.runs.some((r) => r.card === q?.run_card && r.worktreePresence)) {
+      if (confirmed !== null || release || m?.runs.some((r) => r.card === q?.run_card && r.worktreePresence)) {
         const no = this.unread(on, await this.loadMuster(on, call, true));
         if (no) return { refused: no };
         m = this.musterOf(on);

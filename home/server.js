@@ -271,9 +271,11 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (r.done) return page(toastOf(r.done));
       return { status: 500, body: "Nothing should have run: tell the developer." };
     };
-    if (method === "GET") return show(await ask(null, null));
-    // a reload of the result page posts the form again: harmless, the request is gone by then and the answer is "That request is gone…"
-    return act(async () => show(await ask(form.get("confirmed"), form.get("code"))), (text) => refuse(text));
+    try {
+      if (method === "GET") return show(await ask(null, null));
+      // a reload of the result page posts the form again: harmless, the request is gone by then and the answer is "That request is gone…"
+      return await act(async () => show(await ask(form.get("confirmed"), form.get("code"))), (text) => refuse(text));
+    } catch (e) { return page({ title: "That failed", text: `${e?.message ?? e}. It may have run: look at Home before you try again.` }); }
   };
   // ponytail: one `said` line for every browser; with two devices open, the device that loads first shows it. Per-device lines when that hurts.
   return async function app(req) {
@@ -454,7 +456,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const tab = form.get("tab"), text = (form.get("text") ?? "").replaceAll("\r\n", "\n"), base = (form.get("base") ?? "").replaceAll("\r\n", "\n"); // a browser sends a textarea's line ends as CRLF
       const r = !form.get("branch") || form.get("branch") !== found.row.item.branch ? { refused: "The branch changed or was not recorded. Nothing was saved. Copy your text and reopen the editor." } : Buffer.byteLength(text) > 1048576 || Buffer.byteLength(base) > 1048576 ? { refused: "The document and its original version must each be at most 1 MiB. Nothing was saved." } : await core.saveDoc(found.row.item, tab, text, base, { on: null, file: form.get("file") ?? "" });
       const problem = r.refused ?? (r.done?.bad ? r.done.text : null);
-      if (problem) { if (json) return answer({ ok: false, said: problem }); said = { text: problem, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, framed: false, edit: { text, base, file: form.get("file") ?? "", branch: form.get("branch") ?? "" }, live: false }); } // no redirect: the text stays in the box
+      if (problem) { if (json) return answer({ ok: false, said: problem }); said = { text: problem, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, framed: false, edit: { text, base, file: form.get("file") ?? "", branch: form.get("branch") ?? "" }, live: false, releaseBase: other }); } // no redirect: the text stays in the box
       said = { text: r.done.text, bad: r.done.bad };
       core.force = true; try { await core.trackDetail(found.row.item, tab); } finally { core.force = false; }
       return json ? answer({ ok: true, location: home.headers.location, said: r.done.text }) : home;

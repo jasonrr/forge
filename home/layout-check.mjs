@@ -32,7 +32,7 @@ const issue = (number, title, labels) => ({ number, title, url: "https://github.
 
 function build() {
   const st = fakeStream(CHAT);
-  const f = fakeCore({ relays: () => [RELAY], stream: st.make, up: () => true, agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
+  const f = fakeCore({ checkCode: async () => "ok", relays: () => [RELAY], stream: st.make, up: () => true, agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
     readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); } },
   (cmd, args) => cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? { code: 0, stdout: "ok" } : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   seed(f, { release: true }); // rel1: Home's Release now link, and the release page
@@ -92,8 +92,8 @@ const PAGES = [["home", "/", [".wcard"]], ["backlog", "/backlog?repo=/r/forge", 
   ["track plan", "/track?repo=/r/forge&path=/w/feat-x&tab=plan", [".tpane .row .ref"]], ["track pr", "/track?repo=/r/forge&path=/w/feat-x&tab=pr", [".tpane .row .ref"]], ["track issues", "/track?repo=/r/forge&path=/w/feat-x&tab=issues", [".tpane .row .ref"]],
   ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
   ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1"]],
-  // The fifth field "release": drawn from the release server's own port. (The seeded core has no release code, so no code field.)
-  ["release", "/release?id=rel1&repo=/r/forge&pick=Release+now", ["form .danger"], "working", "release"]];
+  // The fifth field "release": drawn from the release server's own port.
+  ["release", "/release?id=rel1&repo=/r/forge&pick=Release+now", ["form .danger", '[name="code"]'], "working", "release"]];
 
 async function main() {
   const chrome = findChrome();

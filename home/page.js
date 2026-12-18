@@ -167,11 +167,10 @@ export function requestBlock(q, repo = "", releaseBase = "") {
   } else if (one && !q.questions[0].multi) {
     const x = q.questions[0];
     main = `<div class="q">${markdownLines(x.text)}</div>${form((q.choices[0] ?? []).map((label, j) => {
-      const rec = q.recommended && q.actions?.[j] === q.recommended, hint = x.hints?.[j];
-      const hint_ = hint ? ` title="${esc(hint)}"` : "";
+      const rec = q.recommended && q.actions?.[j] === q.recommended, title = x.hints?.[j] ? ` title="${esc(x.hints[j])}"` : "";
       if (q.release && releaseBase && (label === "Release now" || label === "Roll back") && q.unready?.label !== label)
-        return `<a class="btn ${rec ? "rec" : "outline"}" href="${esc(`${releaseBase}/release?${new URLSearchParams({ id: q.id, ...(typeof repo === "string" ? { repo } : repo), pick: label })}`)}"${hint_}>${esc(label)}</a>`;
-      return `<button class="${rec ? "rec" : "outline"}" name="pick" value="${esc(label)}"${hint ? ` title="${esc(hint)}"` : ""}${q.unready?.label === label ? " disabled" : ""}>${esc(label)}</button>`;
+        return `<a class="btn ${rec ? "rec" : "outline"}" href="${esc(`${releaseBase}/release?${new URLSearchParams({ id: q.id, ...(typeof repo === "string" ? { repo } : repo), pick: label })}`)}"${title}>${esc(label)}</a>`;
+      return `<button class="${rec ? "rec" : "outline"}" name="pick" value="${esc(label)}"${title}${q.unready?.label === label ? " disabled" : ""}>${esc(label)}</button>`;
     }).join(""))}${(q.choices[0] ?? []).map((label, j) => x.hints?.[j] ? `<p class="hints"><b>${esc(label)}</b>: ${esc(x.hints[j])}</p>` : "").join("")}`;
   } else {
     main = form(`<div class="qs">${q.questions.map((x, i) => `<fieldset class="qb"><legend class="q">${markdownLines(x.text)}</legend>${(q.choices[i] ?? []).map((label, j) => `<label class="opt"><input type="${x.multi ? "checkbox" : "radio"}" name="q${i}" value="${esc(label)}"><span>${esc(label)}${x.hints?.[j] ? `<small class="hint">${esc(x.hints[j])}</small>` : ""}</span></label>`).join("")}</fieldset>`).join("")}<div class="line"><span class="grow"></span><button class="primary">Answer</button></div></div>`);

@@ -309,6 +309,30 @@ test("a release answer that comes while another action runs is refused on the re
   assert.ok(!(await app(rq())).body.includes("Another action is running"));
 });
 
+test("the release page reads the engine first when this server has not yet, and a failure is a page with a way back", async () => {
+  const { f, app } = relSetup("ok");
+  const kept = f.store.get("forge.muster."); f.store.delete("forge.muster.");
+  f.core.loadMuster = async () => { f.store.set("forge.muster.", kept); return true; };
+  assert.ok((await app(relGet("rel1", "Release now"))).body.includes('name="code"'));
+  f.core.loadMuster = async () => false; // the engine does not answer
+  const no = await app(relGet("rel1", "Release now"));
+  assert.equal(no.status, 200);
+  assert.ok(!no.body.includes("<form") && !no.body.includes("is gone") && no.body.includes("Try again"));
+  f.core.answer = async () => { throw new Error("no engine"); };
+  const bad = await app(R(POST("/answer", "id=rel1&repo=/r/forge&pick=Release+now")));
+  assert.equal(bad.status, 200);
+  assert.ok(bad.body.includes("no engine. It may have run") && bad.body.includes("Back to Home"));
+  assert.equal(musters(f).length, 0);
+});
+
+test("a refused save on the Track page still links a release choice to the release origin", async () => {
+  const { f, app } = relSetup("ok");
+  f.store.get("forge.muster.").files.runs[0].branch = "feat/x"; // the release request's run owns the track
+  const b = (await app(POST("/doc", "repo=/r/forge&track=/w/feat-x&tab=design&branch=feat/x&file=d.md&text=a&base=b"))).body;
+  assert.ok(b.includes(REL + "/release?"));
+  assert.ok(!/<button[^>]*value="Release now"/.test(b));
+});
+
 test("Roll back asks and runs on the release origin like Release now", async () => {
   const { f, app } = setup();
   setReq(f, { id: "nl1", kind: "question", run_card: "c1", questions: [{ text: "Not live." }], choices: [["Roll back", "Leave it"]], release: { ask: "not-live", branch: "production" } });
