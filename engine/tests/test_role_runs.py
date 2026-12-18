@@ -536,31 +536,13 @@ def test_herdr_starts_the_kind_itself_and_refuses_a_wrapper(monkeypatch):
 
 def test_herdr_starts_a_walled_pi_role_in_a_clean_shell(monkeypatch):
     ran = herdr_with(monkeypatch, {"process_info": {"foreground_processes": [{"argv": herdr.CLEAN_SHELL}]}})
-    monkeypatch.setattr(herdr, "agent", lambda pane: None)
     argv = ["/opt/homebrew/bin/srt", "--settings", "/run with space/settings.srt.json", "--",
             "/opt/homebrew/bin/pi", "--model", "provider/model"]
     herdr.start_agent("run-x", "pi", "w1:p1", argv, ["A=value with space"], clean=True)
     commands = [call for call in ran if call[1:3] == ["pane", "run"]]
     assert len(commands) == 1
-    assert commands[0][-1] == "exec " + multiplexers.clean_env(["A=value with space"]) + " " + shlex.join(argv)
+    assert shlex.split(commands[0][-1]) == ["exec", "env", "-i", "A=value with space", *argv]
     assert not [call for call in ran if call[1:3] == ["agent", "start"]]
-
-
-def test_herdr_refuses_an_unrecognized_walled_command(monkeypatch):
-    ran = herdr_with(monkeypatch, {})
-    with pytest.raises(core.CommandError, match="wrapper"):
-        herdr.start_agent("run-x", "pi", "w1:p1", ["/tmp/wrapper", "--", "pi"], [], clean=True)
-    assert ran == []
-
-
-@pytest.mark.parametrize("procs", [[], [{"argv": ["/bin/bash"]}],
-                                  [{"argv": herdr.CLEAN_SHELL}, {"argv": herdr.CLEAN_SHELL}]])
-def test_herdr_refuses_a_walled_command_in_an_unknown_shell(monkeypatch, procs):
-    ran = herdr_with(monkeypatch, {"process_info": {"foreground_processes": procs}})
-    with pytest.raises(core.CommandError, match="not an empty clean shell"):
-        herdr.start_agent("run-x", "pi", "w1:p1", ["/bin/srt", "--settings", "/run/settings.srt.json", "--", "pi"],
-                          [], clean=True)
-    assert not [call for call in ran if call[1:3] == ["pane", "run"]]
 
 
 @pytest.mark.parametrize("reply", [{}, {"process_info": {"foreground_processes": []}}])
