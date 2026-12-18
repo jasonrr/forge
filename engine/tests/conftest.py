@@ -28,16 +28,21 @@ def shard_key(item):
     return group.args[0] if group else item.nodeid.split("@")[0]  # xdist adds @<group> to a node id on a worker
 
 
+def pytest_addoption(parser):
+    parser.addoption("--part", help="k/n: run part k of n of the suite")
+
+
 def pytest_collection_modifyitems(config, items):
-    """MUSTER_SHARD=k/n runs part k of n of the suite. CI (.github/workflows/ci.yml) runs each part as its own job, on
-    its own machine, so the suite takes the time of one part. Unset, as everywhere else, every test runs.
-    tests/test_shard.py holds that the parts are the whole suite, each test once."""
-    shard = os.environ.get("MUSTER_SHARD")
-    if not shard:
+    """--part k/n runs part k of n of the suite. CI (.github/workflows/ci.yml) runs each part as its own job, on its
+    own machine, so the suite takes the time of one part. It is an option and not an environment variable, which a
+    test that starts pytest itself would pass on. tests/test_shard.py holds that the parts are the whole suite, each
+    test once."""
+    part = config.getoption("--part")
+    if not part:
         return
-    k, n = (int(x) for x in shard.split("/"))
+    k, n = (int(x) for x in part.split("/"))
     if not 1 <= k <= n:
-        raise pytest.UsageError(f"MUSTER_SHARD={shard}: want k/n with 1 <= k <= n")
+        raise pytest.UsageError(f"--part {part}: want k/n with 1 <= k <= n")
     drop = [i for i in items if zlib.crc32(shard_key(i).encode()) % n != k - 1]
     if drop:
         config.hook.pytest_deselected(items=drop)
