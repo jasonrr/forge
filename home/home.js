@@ -1,4 +1,4 @@
-// The script of every page (an ES module): toasts. A sticky toast outlives a load until it is closed; the others go after 6 seconds.
+// The script of the Track page and of a confirm page (an ES module): toasts, the reload when there is no stream, and the document save. The app (app/main.js) has its own toasts in the same store. A sticky toast outlives a load until it is closed; the others go after 6 seconds.
 // Every form still works with no script: the toast's close link loads the page again.
 export const TOAST_KEY = "forge.toasts";
 
@@ -17,30 +17,6 @@ export const holdReload = (anyOpen, hasText, live = false) => anyOpen || hasText
 export function refreshPlan(content) {
   const m = /^(\d+)(?:;url=(.+))?$/.exec(content ?? "");
   return m && +m[1] > 0 ? { ms: +m[1] * 1000, url: m[2] ?? null } : null;
-}
-
-// True when every word of q (lower case, split on spaces) is in text; an empty q matches all. A leading # on a word is dropped: data-text holds the bare number.
-export const matches = (text, q) => String(q ?? "").toLowerCase().split(" ").map((w) => w.replace(/^#/, "")).filter(Boolean).every((w) => String(text).includes(w));
-
-// The Start button's words: it names the issue picked on the issue tab.
-export const startLabel = (issue) => (issue ? "Start on #" + issue : "Start");
-
-// Home's keys. rows: the rows drawn, top to bottom, as { key, lane }; cur: the selected row's key.
-// Gives { cur } for a move, { act } for an act ("run", "open", "refresh", "toast"), {} for a key that is taken and does nothing, null for a key that is not Home's.
-export function homeKey(key, rows, cur, { held = false, toast = false } = {}) {
-  if (key === "Escape") return toast ? { act: "toast" } : null;
-  if (key === "r") return held ? {} : { act: "refresh" };
-  if (!rows.length) return null;
-  const i = Math.max(0, rows.findIndex((r) => r.key === cur)), to = (n) => ({ cur: rows[Math.max(0, Math.min(rows.length - 1, n))].key });
-  const step = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 }[key];
-  if (step) return to(i + step);
-  if (!["Home", "End", "Enter", "o"].includes(key)) return null;
-  if (held) return {}; // a held key only moves: it never runs an action twice
-  if (key === "Home") return to(0);
-  if (key === "End") return to(rows.length - 1);
-  if (!rows.some((r) => r.key === cur)) return null;
-  if (key === "o") return { act: "open" };
-  return rows[i].lane === "done" ? {} : { act: "run" }; // never "Remove worktree" from the keyboard
 }
 
 if (typeof document !== "undefined") {
@@ -105,53 +81,4 @@ if (typeof document !== "undefined") {
     } catch { toast("The save could not be confirmed. Your edit is still here."); }
     finally { saving.delete(form); button.disabled = false; }
   });
-  // A [data-filter] box hides each row of its target whose data-text misses the words, and shows the target's .invite when none is left.
-  document.addEventListener("input", (e) => {
-    const box = e.target.closest?.("[data-filter]"), target = box && document.querySelector(box.dataset.filter);
-    if (!target) return;
-    let left = 0;
-    for (const row of target.querySelectorAll("[data-text]")) { row.hidden = !matches(row.dataset.text, box.value); if (!row.hidden) left++; }
-    const invite = target.querySelector(".invite");
-    if (invite) invite.hidden = left > 0;
-  });
-  // Start work: the button names the issue picked on the issue tab.
-  const form = document.querySelector("form.start"), go = form?.querySelector("button.primary");
-  if (go) {
-    const sync = () => { go.textContent = startLabel(form.querySelector("input[name=from]:checked")?.value === "issue" ? form.querySelector("input[name=issue]:checked")?.value : null); };
-    form.addEventListener("change", sync);
-    sync();
-  }
-  // Home's keys. The selection is the row's key in sessionStorage, so a load and a live swap keep it.
-  if (document.querySelector("[data-home]")) { // Home only (homePage's <main>), also when it loads with no rows and a live swap brings them
-    const CUR = "forge.cur";
-    const rowEls = () => [...document.querySelectorAll("[data-row]")].filter((e) => !e.closest("details:not([open])")); // a row in the closed Done fold is not walked
-    const curKey = () => { try { return sessionStorage.getItem(CUR); } catch { return null; } };
-    const mark = (key, moved = false) => { // moved: the person moved the selection; only then is it stored and scrolled to, so a swap that drops the row for a moment does not forget it
-      const els = rowEls(), el = els.find((e) => e.dataset.row === key) ?? (key === null ? els[0] : null);
-      for (const e of document.querySelectorAll(".cur")) e.classList.remove("cur");
-      if (!el) return;
-      el.classList.add("cur");
-      if (!moved) return;
-      try { sessionStorage.setItem(CUR, el.dataset.row); } catch { /* storage refused: the selection lasts until the next load */ }
-      el.scrollIntoView({ block: "nearest" });
-    };
-    // live.js has its own busy(). Same as it, plus an open menu of any kind: a field or a menu has the keyboard.
-    const busy = () => !!document.querySelector("details.reply[open], details.menu[open]") || [...document.querySelectorAll("input, textarea")].some((f) =>
-      f === document.activeElement || (f.value && !["hidden", "radio", "checkbox", "submit"].includes(f.type) && !f.hasAttribute("hidden")));
-    mark(curKey());
-    document.addEventListener("forge-swap", () => mark(curKey()));
-    document.addEventListener("keydown", (e) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || busy()) return;
-      if (e.key !== "Escape" && e.target.closest?.("a, button, summary, select, [contenteditable]")) return; // a control that has the focus keeps its own Enter and its own keys
-      const els = rowEls(), cur = document.querySelector(".cur"), toast = [...document.querySelectorAll(".toast")].at(-1);
-      const r = homeKey(e.key, els.map((x) => ({ key: x.dataset.row, lane: x.dataset.lane })), cur?.dataset.row ?? null, { held: e.repeat, toast: !!toast });
-      if (!r) return;
-      e.preventDefault();
-      if (r.cur) mark(r.cur, true);
-      if (r.act === "run") cur?.querySelector(".acts form:not([action='/archive']):not([action='/retry']) > button:not(.nokey), .acts > a.btn:not(.icon)")?.click();
-      if (r.act === "open") cur?.querySelector(".acts a.icon[target=_blank]")?.click();
-      if (r.act === "refresh") document.querySelector("form[action='/refresh'] button")?.click();
-      if (r.act === "toast") toast.querySelector(".x").click(); // the click listener above closes it and forgets it
-    });
-  }
 }

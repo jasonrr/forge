@@ -705,7 +705,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## web-home-look (PR #352, 2026-12-06)
 
 - A `<select>` with `appearance:none` and a drawn arrow → some browsers keep their own arrow too, and headless Chrome does not show it. A menu that must look the same everywhere is radios in a `<details>`, with the picked name shown through `:has()`.
-- A page shown in a frame behind a window still runs its GET → it used up the one-time `said` line that the person never saw. A frame asks for `/?frame=1`, and that request shows and clears nothing.
+- A page shown in a frame behind a window still runs its GET → it used up the one-time `said` line that the person never saw. A read that no person sees must say so (`auto=1`) and clear nothing.
 - The terminal browser needs a terminal that draws pictures → it cannot open in a Herdr app pane ("Unsupported terminal"). Screenshots for a look check came from headless Chrome with `--force-dark-mode`; its smallest window is 500px wide.
 
 ## worktree-from-the-start (PR #355, 2026-12-06)
@@ -1571,6 +1571,13 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A page that shows a result itself, and not through the app's one-time line, loses that result on a double tap: the browser draws only the last answer → the same form sent again while it runs must get the first one's result, not "busy".
 - A page whose address carries a label must check the label against the known ones before it draws it as a title → `esc` stops code, not a false instruction.
 
+## web-home-client-app-4 (PR #795, 2026-12-18)
+
+- A dialog over a live page in one script → the unit tests and the layout check passed while a real Chrome showed stale filter text, lost focus, and a late answer that pulled the person back. Give the reviewer of such a task a headless Chrome with two repositories and delayed answers, and name these races in the task.
+- `defaultValue` does not change a field the person touched → a plan that says "use defaultValue" must also say, for each move to another address, if the form is a new one (another key) or the same one.
+- Tests that move from drawn HTML to JSON lose the facts of the drawing → when a page becomes data plus views, the plan lists for each old test where its fact goes: the JSON, the view, or both. Break the rule once to prove the new test.
+- A form with a text box and two submit buttons → Enter in the box presses the first button, so a typed reason to deny allowed the command, on main too. The safe choice is the first button in the markup; CSS gives the order a person sees.
+- A stream that says "changed" compares with its own first digest → what changed between the page's read and that digest is never said. The server says "changed" once when the digest exists.
 ## orca-delivery-models (PR #797, 2026-12-18)
 
 - Orca CLI and runtime 1.4.312 both support `agent launch --surface terminal --model` for Codex, pi and omp → the adapter can pass the resolved model without constructing an agent command line. Using a disposable worktree of the muster-live scratch repo, each agent answered OK with its selected model: Codex 0.179.0 `gpt-6-luna` (session model and provider `openai`), pi and omp `openai-codex/gpt-6-luna` (assistant records show model and provider, API `openai-codex-responses`). The native worktree removal deleted the scratch branch. No-model and Claude launches were not rerun live; the adapter keeps their existing default and explicit model behavior. Retry and refusal behavior was checked against CLI help and the shell contract, without provoking a lost receipt.

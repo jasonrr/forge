@@ -13,20 +13,17 @@ const setup = (over = {}, run) => {
 };
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const POST = (path, body) => rq({ method: "POST", path, form: new URLSearchParams(body) });
+const home = async (app) => JSON.parse((await app(rq({ path: "/api/home", query: new URLSearchParams("repo=/r/forge") }))).body);
+const askOf = async (app) => (await home(app)).lanes.flatMap((l) => l.rows).find((r) => r.key.startsWith("run::f1"))?.ask;
+const said = async (app) => (await home(app)).toasts.map((t) => `${t.title} ${t.text}`).join("\n"); // each message is given once
 const musters = (f) => f.calls.filter((c) => c.cmd === "muster" && c.args[0] === "approve");
 
 
 test("a run with an approval shows Allow and Deny under its row; one without shows none", async () => {
   const a = setup();
-  const b = (await a.app(rq())).body;
-  assert.ok(b.includes('action="/approve"'));
-  assert.ok(b.includes('<input type="hidden" name="card" value="f1">'));
-  assert.ok(b.includes('<input type="hidden" name="expect" value="s1">'));
-  assert.ok(b.includes("<code>Bash: touch &lt;x&gt;</code>"));
-  assert.ok(b.includes('name="act" value="allow"') && b.includes('name="act" value="deny"') && b.includes('name="message"'));
-  assert.ok(!b.includes('action="/reply"'));
+  assert.deepEqual(await askOf(a.app), { approve: { card: "f1", id: "s1", text: "Bash: touch <x>" } }); // its card and expect id; no reply form
   const n = setup({ approve: null });
-  assert.ok(!(await n.app(rq())).body.includes('action="/approve"'));
+  assert.ok(!(await askOf(n.app))?.approve);
 });
 
 test("POST /approve runs muster approve, redirects, and the next page shows the output", async () => {
@@ -35,7 +32,7 @@ test("POST /approve runs muster approve, redirects, and the next page shows the 
   assert.equal(r.status, 303);
   assert.equal(r.headers.location, "/");
   assert.deepEqual(musters(f).map((m) => m.args), [["approve", "f1", "--expect=s1", "--allow"]]);
-  assert.ok((await app(rq())).body.includes("Allowed."));
+  assert.ok((await said(app)).includes("Allowed."));
 });
 
 test("Deny sends the reason; a form with no act sends nothing", async () => {
@@ -51,7 +48,7 @@ test("a page drawn for another command sends nothing and says so", async () => {
   const { f, app } = setup();
   const r = await app(POST("/approve", "card=f1&expect=s0&act=allow"));
   assert.equal(musters(f).length, 0);
-  assert.ok(((r.body ?? "") + (await app(rq())).body).includes("The agent asks for another command now. Look again before you answer."));
+  assert.ok(((r.body ?? "") + (await said(app))).includes("The agent asks for another command now. Look again before you answer."));
 });
 
 test("an approval that is gone runs nothing and says so", async () => {
@@ -59,5 +56,5 @@ test("an approval that is gone runs nothing and says so", async () => {
   const r = await app(POST("/approve", "card=f1&expect=s1&act=allow"));
   assert.equal(musters(f).length, 0);
   assert.ok(r.status === 303 || r.status === 200);
-  assert.ok(((r.body ?? "") + (await app(rq())).body).includes("That approval is gone. Nothing was sent."));
+  assert.ok(((r.body ?? "") + (await said(app))).includes("That approval is gone. Nothing was sent."));
 });

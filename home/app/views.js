@@ -1,0 +1,152 @@
+// Home's components: props in, htm vnodes out, no hook. CSS (page.js), the keys and layout-check.mjs read the classes and names.
+// A field a person can change gets its first state by defaultChecked or defaultValue, never checked or value: Preact would write those over what the person picked or typed.
+import { html } from "../vendor/htm-preact.mjs";
+import { ICONS, SVG_ATTRS } from "./icons.js";
+import { hrefOf, CODE_CHANGED } from "./logic.js";
+
+const NO_MULTIPLEXER = "No multiplexer answers on this machine. Buttons that start an agent are hidden.";
+
+// Icon and Markdown are the only places that set HTML: an icon is ours, and the server made a question's html safe (markdown.js).
+const SVG = Object.fromEntries([...SVG_ATTRS.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
+export const Icon = ({ name, cls = "" }) => html`<svg class=${"i" + (cls ? " " + cls : "")} aria-hidden="true" ...${SVG} dangerouslySetInnerHTML=${{ __html: ICONS[name] }}></svg>`;
+export const Markdown = ({ tag, cls, text }) => html`<${tag} class=${cls} dangerouslySetInnerHTML=${{ __html: text }}></${tag}>`;
+
+const Note = ({ text }) => html`<p class="note">${text}</p>`;
+// One hidden input for each value: a multi-select sends a list.
+const Hidden = ({ fields }) => Object.entries(fields).flatMap(([k, v]) => [v].flat().map((x) => html`<input type="hidden" name=${k} value=${x ?? ""} />`));
+const Post = ({ action, fields, children }) => html`<form method="post" action=${action}><${Hidden} fields=${fields} />${children}</form>`;
+
+// rows: home.picks of the row's own repository.
+export const PickMenu = ({ rows }) => html`<details class="menu pick"><summary class="btn icon" title="Run with another agent or model" aria-label="Run with another agent or model"><${Icon} name="chevron-down" /></summary><div class="pop down r grid">${rows.map((a) => html`<b>${a.name}</b><span>${a.models.map((m) => html`<button name="pick" value=${m.value}>${m.label}</button>`)}${a.models.length > 1 ? null : html`<i>${a.why}</i>`}</span>`)}</div></details>`;
+
+const withRepo = (fields, repo) => ({ ...fields, repo: fields.repo ?? repo });
+// you: the card waits for the person, so its first button is the yellow one.
+export const Acts = ({ row, picks = [], repo = "", you = false }) => {
+  const first = you ? row.acts.find((a) => !a.done && !a.nokey) : null;
+  return html`<span class="acts">${row.acts.map((a) => {
+    const cls = [a.cls, a.nokey && "nokey", a === first && "you"].filter(Boolean).join(" ") || null;
+    return a.done ? a.label : a.href ? html`<a key=${a.label} href=${a.href} class=${cls}>${a.label}</a>`
+      : html`<${Post} key=${a.label} action=${a.focus ? "/focus" : a.post} fields=${withRepo(a.focus ?? a.fields, repo)}><button class=${cls}>${a.label}</button>${a.pick ? html`<${PickMenu} rows=${picks} />` : null}</${Post}>`;
+  })}${row.url ? html`<a class="btn icon" href=${row.url} target="_blank" rel="noreferrer" title=${row.urlLabel} aria-label=${row.urlLabel}><${Icon} name="external" /></a>` : null}</span>`;
+};
+
+// Deny is first: Enter in the reason box presses the form's first button. The CSS (.rq) draws Allow before it.
+const AllowDeny = () => html`<button class="outline" name="act" value="deny">Deny</button><button class="primary" name="act" value="allow">Allow</button><input type="text" name="message" placeholder="reason, if you deny" />`;
+
+// The keys inside hold a picked radio or a typed line to its own question and choice: a new question never inherits them.
+const Request = ({ q, repo }) => {
+  const fields = { id: q.id, repo }, only = q.questions.length === 1 && !q.questions[0].multi ? q.questions[0] : null, k = q.cleanup;
+  const main = q.permission
+    ? html`${q.permission.command ? html`<div><code>${q.permission.command}</code></div>` : null}${q.permission.why ? html`<div>${q.permission.why}</div>` : null}<${Post} action="/answer" fields=${fields}><${AllowDeny} /></${Post}>`
+    : only
+    ? html`<${Markdown} tag="div" cls="q" text=${only.html} /><${Post} action="/answer" fields=${fields}>${only.choices.map((c) => c.href
+      ? html`<a key=${c.label} class=${"btn " + (c.rec ? "rec" : "outline")} href=${c.href} title=${c.hint || null}>${c.label}</a>`
+      : html`<button key=${c.label} class=${c.rec ? "rec" : "outline"} name="pick" value=${c.label} title=${c.hint || null} disabled=${c.disabled}>${c.label}</button>`)}</${Post}>${only.choices.map((c) => (c.hint ? html`<p class="hints"><b>${c.label}</b>: ${c.hint}</p>` : null))}`
+    : html`<${Post} action="/answer" fields=${fields}><div class="qs">${q.questions.map((x, i) => html`<fieldset class="qb" key=${i + x.html}><${Markdown} tag="legend" cls="q" text=${x.html} />${x.choices.map((c) => html`<label class="opt" key=${c.label}><input type=${x.multi ? "checkbox" : "radio"} name=${"q" + i} value=${c.label} /><span>${c.label}${c.hint ? html`<small class="hint">${c.hint}</small>` : null}</span></label>`)}</fieldset>`)}<div class="line"><span class="grow"></span><button class="primary">Answer</button></div></div></${Post}>`;
+  return html`<div class="rq"><div class="cap"><b>${q.caption}</b>${q.tool ? html` <code>${q.tool}</code>` : null}${q.note ? " " + q.note : null}</div>${main}${k
+    ? html`${k.worktree ? html`<div>Folder: <code>${k.worktree}</code></div>` : null}${k.workspace ? html`<div>Workspace: <code>${k.workspace}</code></div>` : null}<p>${k.guidance}</p>` : null}${q.typed
+    ? html`<${Post} action="/answer" fields=${fields}><input type="text" name="text" placeholder=${q.typed} /><button>Send note</button></${Post}>` : null}</div>`;
+};
+
+const Question = ({ text, children }) => html`<fieldset class="qb"><legend class="q">${text}</legend>${children}</fieldset>`;
+const ReplyText = () => html`<input type="text" name="text" placeholder="message to the agent" /><button>Send</button>`;
+
+// What a row asks: its open requests, else the command its agent wants approved, else the Reply box. An approval and a Reply are keyed by the id they answer.
+export const Ask = ({ ask, repo = "" }) => {
+  const { requests, approve, reply } = ask ?? {};
+  if (requests) return html`<div class="ask">${requests.map((q) => html`<${Request} key=${q.id} q=${q} repo=${repo} />`)}</div>`;
+  if (approve) return html`<div class="ask" key=${approve.id}><div class="rq"><div class="cap"><b>Permission</b></div><div><code>${approve.text}</code></div><${Post} action="/approve" fields=${{ card: approve.card, expect: approve.id, repo }}><${AllowDeny} /></${Post}></div></div>`;
+  if (!reply) return null;
+  const { questions } = reply, fields = { card: reply.card, repo, expectAsk: reply.expectAsk };
+  if (!questions.length) return html`<details class="reply" key=${reply.expectAsk}><summary class="btn">Reply</summary><${Post} action="/reply" fields=${fields}><${ReplyText} /></${Post}></details>`;
+  const [one] = questions;
+  return html`<div class="ask" key=${reply.expectAsk}><div class="rq">${questions.length === 1
+    ? html`<${Question} text=${one.text}>${one.options.length ? html`<${Post} action="/reply" fields=${fields}>${one.options.map((o) => html`<button name="text" value=${one.text + " " + o}>${o}</button>`)}</${Post}>` : null}</${Question}>`
+    : html`<${Post} action="/reply" fields=${fields}><div class="qs">${questions.map((x, i) => html`<${Question} text=${x.text}>${x.options.length
+      ? x.options.map((o, j) => html`<label class="opt"><input type="radio" name=${"q" + i} value=${j} required /><span>${o}</span></label>`)
+      : html`<input type="text" name=${"q" + i} aria-label=${x.text} required />`}</${Question}>`)}<div class="line"><button class="primary">Send answers</button></div></div></${Post}>`}<${Post} action="/reply" fields=${fields}><${ReplyText} /></${Post}></div></div>`;
+};
+
+const Fact = ({ f }) => html`<span class=${"fact" + (f.tone ? " t-" + f.tone : "")}>${f.progress ? html`<span class="mini">${Array.from({ length: f.progress.total }, (_, i) => html`<i class=${i < f.progress.done ? "d" : i === f.progress.done ? "n" : null}></i>`)}</span>` : null}${f.text}</span>`;
+
+export const Row = ({ row, picks, repo = "" }) => {
+  const { card } = row, you = card?.tone === "you", asks = row.ask ? html`<${Ask} ask=${row.ask} repo=${repo} />` : null;
+  const acts = html`<${Acts} row=${row} picks=${picks} repo=${repo} you=${you} />`, deliveries = row.deliveries.map((text) => html`<${Note} text=${text} />`);
+  const title = row.href ? html`<a href=${row.href} class="t">${row.title}</a>` : html`<span class="t">${row.title}</span>`;
+  if (card) {
+    const reply = !!row.ask?.reply && !row.ask.reply.questions.length; // a plain Reply box stands beside the buttons; anything else goes under the card
+    return html`<article class=${"wcard t-" + card.tone} data-row=${row.key} data-lane=${row.lane}><div class="wtop"><div class="wbody"><span class="rtone">${card.label}</span>${card.phase ? html` <span class="meta">${card.phase}</span>` : null}<h3>${title}</h3>${card.text ? html`<p class="why">${card.text}</p>` : null}${deliveries}${card.facts.length ? html`<div class="facts">${card.facts.map((f) => html`<${Fact} f=${f} />`)}</div>` : null}</div>${reply ? asks : null}${acts}</div>${asks && !reply ? html`<div class="wask">${asks}</div>` : null}</article>`;
+  }
+  const glyph = row.tone === "working" ? html`<${Icon} name="loader" cls="spin tone-working" />` : html`<${Icon} name=${row.icon} cls=${{ blocked: "tone-blocked", done: "tone-done" }[row.tone] ?? "tone-idle"} />`;
+  return html`${row.dense
+    ? html`<div class="row dense" data-row=${row.key} data-lane=${row.lane}><span class="ref">${row.ref}</span>${title}<span class="meta">${row.meta}</span>${acts}</div>`
+    : html`<div class="row" data-row=${row.key} data-lane=${row.lane}>${glyph}<span class="two">${title}<span class="meta">${row.meta}</span></span>${acts}</div>`}${deliveries}${asks}`;
+};
+
+// hrefFor(root): the link of one repository. Nothing with one repository or none.
+export const RepoMenu = ({ here, repos, hrefFor }) => (repos.length < 2 ? null
+  : html`<details class="menu"><summary class="btn" title="Show another repository's backlog">${repos.find((r) => r.root === here.root)?.label ?? here.name}<${Icon} name="chevron-down" /></summary><div class="pop down">${repos.map((r) => html`<a href=${hrefFor(r.root)} class=${r.root === here.root ? "opt on" : "opt"}>${r.label}</a>`)}</div></details>`);
+
+const pageHref = (page, here) => hrefOf({ page, params: { repo: here?.root } });
+
+export const Lane = ({ lane, home }) => {
+  const { here } = home, backlog = lane.key === "backlog", done = lane.key === "done", tag = done ? "summary" : "div";
+  const menu = backlog && here && home.repos.length > 1;
+  const head = html`<${tag} class="sec">${menu ? html`<span>Backlog ·</span><${RepoMenu} here=${here} repos=${home.repos} hrefFor=${(repo) => hrefOf({ page: "home", params: { repo } })} />` : html`<span>${lane.title}</span>`}${backlog && lane.loading ? null : html`<span class="n">${lane.count}</span>`}${backlog && here
+    ? html`<span class="grow"></span><a href=${pageHref("backlog", here)} class="btn">Open backlog</a>` : done ? html`<span class="grow"></span><${Icon} name="chevron-right" cls="chev" />` : null}</${tag}>`;
+  const rows = html`${lane.rows.map((row) => html`<${Row} key=${row.key} row=${row} picks=${home.picks[row.root]} repo=${here?.root} />`)}${lane.notes.map((text) => html`<${Note} text=${text} />`)}${lane.empty
+    ? html`<div class="wempty"><h3>${lane.empty.title}</h3><p>${lane.empty.text}</p>${home.up ? html`<a href=${pageHref("start", here)} class="btn primary">+ Start work</a>` : null}</div>` : null}${lane.more ? html`<${Note} text=${lane.more + " more in the backlog"} />` : null}`;
+  return done ? html`<details class="done">${head}${rows}</details>` : html`${head}${rows}`;
+};
+
+export const Bar = ({ home }) => html`<header class="bar"><h1>Forge</h1><span class="grow"></span>${home.links.length ? html`<span class="also">Also:${home.links.map((l) => html` <a href=${l.url} target="_blank" rel="noreferrer">${l.name} ↗</a>`)}</span>` : null}${home.warns.length
+  ? html`<span class="warn" title=${home.warns.join(" · ")}><${Icon} name="triangle-alert" /><span class="t">${home.warns.length === 1 ? home.warns[0] : home.warns.length + " sources are stale"}</span></span>` : null}<${Post} action="/refresh" fields=${{ repo: home.here?.root ?? "" }}><button class="icon rf" title="Refresh" aria-label="Refresh"><${Icon} name="refresh-cw" /></button></${Post}>${home.up
+  ? html`<a href=${pageHref("start", home.here)} class="btn primary"><${Icon} name="plus" />Start work</a>` : null}</header>`;
+
+export const Home = ({ home }) => html`<${Bar} home=${home} /><main data-home>${home.refreshing ? html`<i id="loading" hidden></i>` : null}<div data-code-warning hidden=${!home.codeChanged}><${Note} text=${CODE_CHANGED} /></div>${home.up ? null : html`<${Note} text=${NO_MULTIPLEXER} />`}${home.lanes.map((lane) => html`<${Lane} key=${lane.key} lane=${lane} home=${home} />`)}</main>`;
+
+// The Backlog dialog over Home. data: GET /api/backlog's, null while it loads. retry: the address of this view, for a failed load.
+// The search box is defaultValue: main.js hides the rows as the person types and Preact must not write over the text.
+export const Backlog = ({ data, failed = false, retry }) => {
+  const home = hrefOf({ page: "home", params: { repo: data?.here.root } }), d = data;
+  const to = (params) => hrefOf({ page: "backlog", params: { repo: d.here.root, ...params } });
+  const picked = d ? d.labels.filter((l) => l.on).map((l) => l.name) : [], search = d ? d.q : "";
+  const query = (labels, by = d.by, q = d.q) => to({ q: q || undefined, by: by !== "all" ? by : undefined, label: labels });
+  const chip = (href, on, text) => html`<a key=${text} href=${href} class=${"chip" + (on ? " on" : "")} aria-current=${on ? "true" : null}>${text}</a>`;
+  const bar = html`<header class="bar"><h1>Backlog</h1>${d ? (d.repos.length > 1 ? html`<${RepoMenu} here=${d.here} repos=${d.repos} hrefFor=${(root) => hrefOf({ page: "backlog", params: { repo: root } })} />` : html`<span class="sub">${d.here.name}</span>`) : null}<span class="grow"></span>${d
+    ? html`<form method="get" action="/backlog" class="bsearch"><${Hidden} fields=${{ repo: d.here.root, by: d.by !== "all" ? d.by : [], label: picked }} /><input type="search" name="q" defaultValue=${search} placeholder="Search issues" /><button class="secondary">Search</button></form>` : null}<a href=${home} class="btn secondary" data-close>✕</a></header>`;
+  const rows = !d ? null : d.rows.map((r) => html`<div class="row" key=${r.number} data-text=${r.text}>${r.url ? html`<a class="ref" href=${r.url} target="_blank" rel="noreferrer">${r.ref} ↗</a>` : html`<span class="ref">${r.ref}</span>`}<span class="two"><span class="t">${r.title}</span><span class="meta">${r.sub}</span></span><span class="c-labels">${r.labels.map((l) => html`<span class="tag">${l}</span>`)}</span><span class="c-from">${r.from ?? ""}</span><span class="c-by">${r.by ? html`<span class=${"by" + (r.by === "agent" ? " agent" : "")}>${r.by}</span>` : ""}</span><span class="c-age">${r.age}</span><span class="acts">${r.start ? html`<a href=${hrefOf({ page: "start", params: { repo: d.here.root, issue: r.number } })} class="btn">${r.start}</a>` : null}</span></div>`);
+  return html`<a class="shade" href=${home} aria-label="Cancel" data-close></a><div class="dlg wide" role="dialog" aria-modal="true" aria-label="Backlog">${bar}${d ? html`<div class="chips"><span class="caps">SHOW</span>${d.filters.map((f) => chip(query(picked, f.key), f.on, f.label))}</div>${d.labels.length
+    ? html`<div class="chips"><span class="caps">LABELS</span>${d.labels.map((l) => chip(query(l.on ? picked.filter((x) => x !== l.name) : [...picked, l.name]), l.on, l.name + " " + l.count))}</div>` : null}` : null}<main id="bl" class="bl list fill">${failed ? html`<p class="note">Could not load the backlog. <a href=${retry} class="btn">Try again</a></p>` : null}${!d ? (failed ? null : html`<${Note} text="Loading…" />`)
+    : html`${d.stale ? html`<${Note} text="gh unavailable — the backlog may be stale" />` : null}<div class="bh"><span class="ref">Issue</span><span class="t">Title</span><span class="c-labels">Labels</span><span class="c-from">From</span><span class="c-by">By</span><span class="c-age">Age</span><span class="acts"></span></div>${rows}${d.invite != null
+      ? html`<div class="invite" hidden=${rows.length > 0}><h3>${d.invite}</h3><p><a href=${query([], d.by, "")}>Clear the search</a>${d.up ? html` · <a href=${hrefOf({ page: "start", params: { repo: d.here.root } })}>Start from a brief</a>` : null}</p></div>` : html`<${Note} text="No open issues." />`}`}</main></div>`;
+};
+
+// One question as segments. A choice's key is its value up to the ":": a model keeps its place (and the person's pick) when its name starts another model.
+const Seg = ({ list, name, on, cls = "" }) => html`<div class=${"seg" + (cls ? " " + cls : "")}>${list.map(([k, label]) => html`<label key=${k.split(":")[0]}><input type="radio" name=${name} value=${k} defaultChecked=${k === on} /><span>${label}</span></label>`)}</div>${list.map(([k, , text]) => html`<p class="seg-hint" data-for=${k}>${text}</p>`)}`;
+
+// The Start dialog over Home. data: GET /api/start's, null while it loads. said: { text, bad } beside the button. form: the form's name; another one is drawn new.
+// params: the route's. A failed start that came back by an address brings what the person typed (title, brief, also, custom) as the fields' first state.
+export const Start = ({ data: d, failed = false, retry, said = null, form = "", params = {} }) => {
+  const repo = d?.repo, home = hrefOf({ page: "home", params: { repo: repo?.root } });
+  const again = failed ? html`<p class="note">${repo ? "Could not load this again." : "Could not load the form."} <a href=${retry} class="btn">Try again</a></p>` : null;
+  const tab = (v, on) => html`<input class="tabr" type="radio" name="from" id=${"from-" + v} value=${v} defaultChecked=${on} />`;
+  const what = () => (d.draft ? html`<div class="sect fill nob"><h2>${d.draft.title}</h2><span class="hint">${d.draft.line}</span><${Hidden} fields=${{ draft: d.draft.slug }} />${again}</div>`
+    : html`${tab("issue", d.fromIssue)}${tab("scratch", !d.fromIssue)}<div class="tabs"><label for="from-issue">From an issue</label><label for="from-scratch">From scratch</label></div>
+<div class="p-issue fill"><div class="line pad2"><input type="text" name="q" form="sf" defaultValue=${d.q} placeholder="search issues" /><button class="secondary" form="sf">Search</button></div><div class="list fill">${again}${d.issues === null ? html`<${Note} text="gh unavailable — the backlog may be stale" />` : !d.issues.length ? html`<${Note} text="no open issues" />`
+    : d.issues.map((i) => html`<label class="opt" key=${i.number}><input type="radio" name="issue" value=${i.number} defaultChecked=${i.number === d.picked} /> <span class="ref">#${i.number}</span><span class="t"><b>${i.title}</b></span><span class="meta">${i.meta}</span></label>`)}</div></div>
+<div class="p-scratch fill sect nob"><span class="hint">What is it? One line — this becomes the slug</span><div class="line"><input type="text" name="title" defaultValue=${params.title ?? ""} /></div><span class="hint">Anything the agent should know (optional)</span><textarea name="brief" rows="5" defaultValue=${params.brief ?? ""}></textarea><label class="opt"><input type="checkbox" name="also" defaultChecked=${!!params.also} /> Also open an issue so it shows in the backlog if this stalls</label></div>`);
+  const models = () => d.kinds.map((a) => (a.models.length
+    ? html`<div class="mk" key=${a.key} data-k=${a.key}><${Seg} list=${a.models.map((m) => [m.value, m.label, ""])} name=${"model." + a.key} on=${a.models.find((m) => m.on)?.value} /></div>`
+    : html`<p class="mnone" key=${a.key} data-k=${a.key}>${a.none + " It starts with its own model."}</p>`));
+  const body = !d ? html`<div class="list fill">${again ?? html`<${Note} text="Loading…" />`}</div>`
+    : !repo ? html`<div class="list fill"><${Note} text="Start work in…" />${d.repos.map((r) => html`<a class="opt" href=${hrefOf({ page: "start", params: { repo: r.root } })}><b>${r.label}</b><span class="meta">${r.root}</span></a>`)}</div>`
+    : html`${d.draft ? null : html`<form id="sf" method="get" action="/start"><${Hidden} fields=${{ repo: repo.root }} /></form>`}<form key=${form} method="post" action="/start" class="start"><${Hidden} fields=${{ repo: repo.root }} />${what()}<div class="sect"><h2>${d.where}</h2><${Seg} list=${d.ways} name="way" on=${d.way} /></div><div class="sect"><h2>${d.modeQ}</h2><${Seg} list=${d.modes} name="mode" on=${d.mode} /></div><div class="sect two"><div><h2>Run with</h2><${Seg} list=${d.kinds.map((a) => [a.key, a.name, ""])} name="agent" on=${d.agent} cls="agents" /></div><div class="mcol"><h2>Model</h2><${Seg} list=${[["", "Default", ""], ["1", "Custom", ""]]} name="custom" on=${params.custom === "1" ? "1" : ""} />${models()}<p class=${d.draft ? "mdraft" : "msand"}>${d.sandNote}</p></div></div><div class="sect line"><span class=${"grow said nop" + (said?.bad ? " bad" : "")} aria-live="polite">${said?.text ?? ""}</span><a href=${home} class="btn secondary" data-close>Cancel</a><button class="primary">Start</button></div></form>`;
+  return html`<a class="shade" href=${home} aria-label="Cancel" data-close></a><div class="dlg" role="dialog" aria-modal="true" aria-label="Start work"><header class="bar"><h1>Start work</h1>${d ? html`<span class="sub">${repo ? repo.name : "pick a repo"}</span>` : null}<span class="grow"></span><a href=${home} class="btn secondary" data-close>✕</a></header>${body}</div>`;
+};
+
+// list: each toast has a key (its title and text). main.js closes one by its × (a.x).
+export const Toasts = ({ list }) => html`<div class="toasts" id="toasts" aria-live="polite">${list.map((t) => html`<output key=${t.key} class=${"toast t-" + (t.tone === "stop" ? "stop" : "done")} data-sticky=${t.sticky ? 1 : 0} data-key=${t.key}><b>${t.title}</b><p>${t.text}</p><a class="x" href="" aria-label="Close">×</a></output>`)}</div>`;
+
+// Asks before an answer that cannot be taken back; nothing has run. A link with data-close closes it (main.js) and runs nothing.
+export const Confirm = ({ confirm, back }) => html`<a class="shade" href=${back} aria-label="Cancel" data-close></a><div class="dlg small" role="dialog" aria-modal="true" aria-label="Confirm"><header class="bar"><h1>Confirm</h1><span class="grow"></span><a href=${back} class="btn secondary" data-close>✕</a></header><${Post} action=${confirm.action} fields=${confirm.fields}><div class="pad confirm"><p>${confirm.text}</p><div class="line"><span class="grow"></span><a href=${back} class="btn secondary" data-close>Cancel</a><button class="danger">${confirm.label}</button></div></div></${Post}></div>`;

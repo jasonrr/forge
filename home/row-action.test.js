@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { rowAction, STEP_KINDS, removeTask } from "./model.js";
-import { actOf, removeAct, WEB_STEPS } from "./server.js";
+import { actOf, actsOf, removeAct, WEB_STEPS } from "./server.js";
 
 const here = { root: "/r/forge", on: null };
 const track = (over = {}) => ({ path: "/w/x", branch: "feat/x", root: "/r/forge", on: null, agents: [], issues: [], merged: false, pr: null, design: null, plan: null, ...over });
@@ -94,6 +94,26 @@ test("the walk, web Home: actOf maps each row to its link, its post or nothing",
   assert.deepEqual(again(at("a draft"), "draft:/r/forge:ring"), { label: "Started", done: true });
   assert.deepEqual(Object.keys(WEB_STEPS).sort(), [...STEP_KINDS].sort()); // web Home names every kind: a link, a post, or nothing
   assert.ok(Object.values(WEB_STEPS).every((how) => ["link", "post", "focus", "none"].includes(how)));
+});
+
+test("the walk, web Home: actsOf gives each row's buttons as data, in the order step, Try again, Archive", () => {
+  for (const c of CASES) {
+    const agents = (c.row.item?.agents ?? []).map((a) => ({ ...a, key: "claude", cwd: c.row.item.path, ...(c.mux ? { mux: c.mux } : {}) }));
+    const w = c.web, f = { card: c.row.run?.card, repo: "/r/forge" };
+    const step = !w ? [] : w.href ? [{ label: w.label, cls: "btn", href: w.href }] : w.post === "/focus" ? [{ label: w.label, focus: w.fields }] : [{ ...w, ...(c.kind === "remove" ? { nokey: true } : {}), pick: true }];
+    const rest = [...(c.retry ? [{ label: "Try again", post: "/retry", fields: f }] : []), ...(c.archive ? [{ label: "Archive", post: "/archive", fields: f }] : [])];
+    assert.deepEqual(actsOf(c.lane, c.row, { here, up: true, agents }), [...step, ...rest], c.name);
+    assert.deepEqual(actsOf(c.lane, c.row, { here, up: false, agents }), rest, c.name + ", with no multiplexer");
+  }
+  const lane = { key: "flight" }, row = (item) => ({ key: "t::/w/x", item, on: null, run: item.run ?? null }), labels = (r, o = {}) => actsOf(lane, r, { here, up: true, ...o }).map((a) => a.label);
+  const next = (step) => ({ key: "t::/w/x", repo: "/r/forge", branch: "feat/x", step, track: "/w/x", tab: "plan" });
+  assert.deepEqual(actsOf(lane, row(track({ ahead: 0 })), { here, up: true, extra: { track: "/w/x", tab: "plan" } }), [{ label: "Start", post: "/next", fields: next("Start"), pick: true }, { label: "Remove worktree", post: "/next", fields: next("Remove worktree"), nokey: true, pick: true }]);
+  assert.deepEqual(actsOf(lane, row(track()), { here, up: true, started: () => true }), [{ label: "Started", done: true }]);
+  const run = { card: "t_stop", runState: "working", kind: "sandboxed", stop: null, canStop: true };
+  assert.deepEqual(actsOf(lane, row(track({ run })), { here, up: false }), [{ label: "Stop", post: "/stop", fields: { card: "t_stop", repo: "/r/forge", label: "Stop" }, nokey: true }]);
+  assert.deepEqual(labels(row(track({ run: { ...run, canStop: false, stop: { phase: "stopped" } } })), { up: false }), ["Archive"]);
+  const problem = { key: "problem::x", item: bare({ problem: { card: "t_m:activation", kind: "needs_input", text: "x", at: 0, run: "t_m" } }), on: null, run: null };
+  assert.deepEqual(actsOf({ key: "needs" }, problem, { here, up: true }), [{ label: "Done", post: "/activated", fields: { card: "t_m:activation", repo: "/r/forge" }, nokey: true }]);
 });
 
 test("an empty track also offers Remove worktree", () => {

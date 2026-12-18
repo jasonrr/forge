@@ -1034,3 +1034,40 @@ export function repoFor(repos, cwd, on) {
   }
   return best;
 }
+
+// Home as the server's JSON gives it (GET /api/home, /api/backlog, /api/start): the lanes with their words, the title, and the names of the repositories.
+// The loader core leaves an empty In progress or Done lane out; Home draws it, to say what to do (EMPTY).
+const ORDER = ["needs", "flight", "planned", "backlog", "done"];
+export const withEmpty = (view) => {
+  const lanes = [...view.lanes];
+  if (view.loaded) for (const [key, title] of HOME_GROUPS) if ((key === "flight" || key === "done") && !lanes.some((l) => l.key === key)) {
+    const at = lanes.findIndex((l) => ORDER.indexOf(l.key) > ORDER.indexOf(key));
+    lanes.splice(at < 0 ? lanes.length : at, 0, { key, title, count: 0, rows: [] });
+  }
+  return lanes;
+};
+
+// The short name of a repository: two folders with one name get as many of their last segments as tell them apart.
+export const repoLabel = (r, repos) => { const last = (x, n) => x.root.split("/").slice(-n).join("/"); let n = 1; while (n < r.root.split("/").length && repos.some((o) => o !== r && last(o, n) === last(r, n))) n++; return last(r, n); };
+
+// What a lane says besides its rows: lines (notes), the block of an empty In progress lane (empty: { title, text } or null), and how many rows it leaves out (more: a number).
+export const laneSays = (view, lane) => {
+  const none = !lane.rows.length, notes = [];
+  if (lane.key === "needs" && none) notes.push(!view.loaded ? "Loading…" : view.errs.length ? `Can't tell: ${view.errs[0]}` : EMPTY.needs);
+  if (lane.key === "done" && none) notes.push(EMPTY.done);
+  if (lane.key === "backlog" && (lane.loading || none)) notes.push(lane.loading ? "Loading…" : "No open issues.");
+  return { notes, empty: lane.key === "flight" && none ? { title: EMPTY.flightTitle, text: EMPTY.flightText } : null, more: lane.key === "backlog" ? Math.max(0, lane.count - lane.rows.length) : 0 };
+};
+
+// Home's title: the Needs-you count, then the repository. No count when it is zero or not known (a failed source, or nothing loaded yet).
+export const countKnown = (view) => !!view.loaded && !view.errs.length && !view.musterErrs.length; // requests come from the engine's read: a failed one hides Needs-you rows
+export const homeTitle = (view) => {
+  const n = countKnown(view) ? view.lanes.find((l) => l.key === "needs")?.rows.length ?? 0 : 0, name = view.here ? view.here.root.split("/").pop() : "";
+  return `${n ? `(${n}) ` : ""}Home${name ? ` · ${name}` : ""}`;
+};
+
+// The search of GET /api/backlog and /api/start: a part of the title, or the issue's number.
+export const matchQ = (issue, q) => {
+  const n = String(q ?? "").toLowerCase();
+  return !n || String(issue.title ?? "").toLowerCase().includes(n) || `#${issue.number}`.includes(n);
+};

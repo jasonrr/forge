@@ -18,6 +18,11 @@ const R = (req) => ({ ...req, release: true, other: APP });
 const GET = (path, q) => rq({ path, query: new URLSearchParams(q) });
 const musters = (f) => f.calls.filter((c) => c.cmd === "muster");
 const setReq = (f, other) => { f.store.get("forge.muster.").files.requests = [other]; };
+const home = async (app, q = "repo=/r/forge") => JSON.parse((await app(GET("/api/home", q))).body);
+const rows = (d) => d.lanes.flatMap((l) => l.rows);
+const asks = async (app) => rows(await home(app)).flatMap((r) => r.ask?.requests ?? []);
+const acts = async (app, post) => rows(await home(app)).flatMap((r) => r.acts).filter((a) => a.post === post);
+const said = async (app) => (await home(app)).toasts.map((t) => `${t.title} ${t.text}`).join("\n"); // each message is given once
 
 test("requestBlock draws a recommended button and a note form", () => {
   const { req } = setup();
@@ -35,11 +40,11 @@ test("requestBlock draws the unready choice disabled and the others live", () =>
   assert.doesNotMatch(h, /value="Leave it"[^>]* disabled>/);
 });
 
-test("GET / draws the request escaped, with its form", async () => {
+test("GET /api/home gives the request escaped, with its choices and its note field", async () => {
   const { app } = setup();
-  const b = (await app(rq())).body;
-  assert.ok(b.includes("Merge &lt;b&gt;it&lt;/b&gt;?"));
-  assert.ok(b.includes('action="/answer"'));
+  const [q] = await asks(app);
+  assert.ok(q.questions[0].html.includes("Merge &lt;b&gt;it&lt;/b&gt;?"));
+  assert.deepEqual([q.id, q.questions[0].choices.map((c) => c.label), q.typed !== null], ["rq1", ["Merge", "Send back"], true]);
 });
 
 test("a merge asks first, then runs once", async () => {
@@ -51,7 +56,7 @@ test("a merge asks first, then runs once", async () => {
   const r2 = await app(POST("/answer", hidden(r.body, "/answer")));
   assert.equal(r2.status, 303);
   assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq1", "--choice=Merge"]]);
-  assert.ok((await app(rq())).body.includes("Merged."));
+  assert.ok((await said(app)).includes("Merged."));
 });
 
 test("two answers at once run one", async () => {
@@ -77,14 +82,14 @@ test("a pick that is not a choice runs nothing", async () => {
   const { f, app } = setup();
   await app(POST("/answer", "id=rq1&pick=Nope"));
   assert.equal(musters(f).length, 0);
-  assert.ok((await app(rq())).body.includes("That choice is not one of this request&#39;s."));
+  assert.ok((await said(app)).includes("That choice is not one of this request's."));
 });
 
 test("an unknown id runs nothing", async () => {
   const { f, app } = setup();
   await app(POST("/answer", "id=zz"));
   assert.equal(musters(f).length, 0);
-  assert.ok((await app(rq())).body.includes("That request is gone"));
+  assert.ok((await said(app)).includes("That request is gone"));
 });
 
 test("a permission is allowed or denied", async () => {
@@ -101,7 +106,7 @@ test("an empty note runs nothing", async () => {
   const { f, app } = setup();
   await app(POST("/answer", "id=rq1&text="));
   assert.equal(musters(f).length, 0);
-  assert.ok((await app(rq())).body.includes("Type a note first."));
+  assert.ok((await said(app)).includes("Type a note first."));
 });
 
 test("Done on an Activate row: confirmed first, then muster activated --unverified with the run's id", async () => {
@@ -109,8 +114,7 @@ test("Done on an Activate row: confirmed first, then muster activated --unverifi
   const e = f.store.get("forge.muster.");
   e.files.problems = [{ backend: "files", card: "t_m:activation", kind: "needs_input", text: "Merged; activation not verified.", title: "Activate · x (PR #1)", at: 0, run: "t_m" },
     { backend: "files", card: "start", kind: null, text: "failed", title: "START FAILED", at: 0, run: null }];
-  const b = (await app(rq())).body;
-  assert.equal(b.split('action="/activated"').length - 1, 1); // the other problem row has no button
+  assert.equal((await acts(app, "/activated")).length, 1); // the other problem row has no button
   const r = await app(POST("/activated", "card=t_m:activation"));
   assert.equal(r.status, 200);
   assert.ok(r.body.includes("Mark this change as done?") && r.body.includes("Activate · x (PR #1)"));
@@ -121,7 +125,7 @@ test("Done on an Activate row: confirmed first, then muster activated --unverifi
   e.files.problems[0].text = "Merged; activation not verified. A later merge."; // the same run merged again: the yes was for the older text
   await app(rq({ method: "POST", path: "/activated", form: yes }));
   assert.equal(musters(f).length, 0);
-  assert.ok((await app(rq())).body.includes("That row changed."));
+  assert.ok((await said(app)).includes("That row changed."));
   e.files.problems[0].text = "Merged; activation not verified.";
   await app(rq({ method: "POST", path: "/activated", form: yes }));
   const calls = musters(f);
@@ -133,8 +137,7 @@ test("Done on an Activate row: confirmed first, then muster activated --unverifi
 
 test("Archive: only the blocked run without a request, confirmed first", async () => {
   const { f, app } = setup();
-  const b = (await app(rq())).body;
-  assert.equal(b.split('action="/archive"').length - 1, 1);
+  assert.equal((await acts(app, "/archive")).length, 1);
   const r = await app(POST("/archive", "card=c2"));
   assert.equal(r.status, 200);
   assert.ok(r.body.includes("Archive this run?"));
@@ -149,16 +152,15 @@ const launchFailed = (f) => { const e = f.store.get("forge.muster."); e.files.ru
 
 test("Try again: only on a run whose launch failed, one tap, no confirm, and its line is a toast", async () => {
   const { f, app } = setup((cmd) => (cmd === "muster" ? { code: 0, stdout: "{}" } : {}));
-  assert.equal((await app(rq())).body.split('action="/retry"').length - 1, 0); // the seeded blocked run has no run_state: no button
+  assert.equal((await acts(app, "/retry")).length, 0); // the seeded blocked run has no run_state: no button
   launchFailed(f);
-  const b = (await app(rq())).body;
-  assert.equal(b.split('action="/retry"').length - 1, 1);
-  assert.ok(b.includes(">Try again</button>"));
-  assert.ok(b.indexOf('action="/retry"') < b.indexOf('action="/archive"')); // Try again stands before Archive
+  const row = rows(await home(app)).find((r) => r.key === "run::c2:/r/forge");
+  assert.equal(row.acts.filter((a) => a.post === "/retry").length, 1);
+  assert.deepEqual(row.acts.map((a) => a.label), ["Try again", "Archive"]); // Try again stands before Archive
   const r = await app(POST("/retry", "card=c2&repo=%2Fr%2Fforge"));
   assert.equal(r.headers.location, "/?repo=%2Fr%2Fforge");
   assert.deepEqual(musters(f).map((c) => c.args), [["recover", "c2", "--background"]]);
-  assert.ok((await app(rq())).body.includes("The launch is being tried again. Home will show its outcome."));
+  assert.ok((await said(app)).includes("The launch is being tried again. Home will show its outcome."));
   for (const card of ["c1", "nope"]) await app(POST("/retry", `card=${card}&repo=%2Fr%2Fforge`));
   assert.equal(musters(f).length, 1);
 });
@@ -171,10 +173,10 @@ test("Try again: other taps are not refused while a launch runs, and a second ta
   const first = app(POST("/retry", "card=c2&repo=%2Fr%2Fforge"));
   await new Promise((r) => setTimeout(r, 5));
   await app(POST("/retry", "card=c2&repo=%2Fr%2Fforge"));
-  assert.ok((await app(rq())).body.includes("That launch is being tried again now. Wait for it."));
+  assert.ok((await said(app)).includes("That launch is being tried again now. Wait for it."));
   assert.equal(musters(f).filter((c) => c.args[0] === "recover").length, 1);
   await app(POST("/refresh", "repo=%2Fr%2Fforge"));
-  assert.ok(!(await app(rq())).body.includes("Another action is running"));
+  assert.ok(!(await said(app)).includes("Another action is running"));
   release();
   await first;
 });
@@ -187,7 +189,7 @@ test("a q0 answer that is not a choice runs nothing", async () => {
   multi(f);
   await app(POST("/answer", "id=rq1&q0=Nope"));
   assert.equal(musters(f).length, 0);
-  assert.ok((await app(rq())).body.includes("That choice is not one of this request&#39;s."));
+  assert.ok((await said(app)).includes("That choice is not one of this request's."));
 });
 
 test("a q0 Merge asks first, then runs with every choice", async () => {
@@ -214,24 +216,22 @@ const relGet = (id, pick) => { const [path, q] = relAddr(id, pick).split("?"); r
 
 test("on the app origin a release choice is a link to the release origin, and the other choice stays a button", async () => {
   const { app } = relSetup("ok");
-  const b = (await app(rq())).body;
-  const m = b.match(/<a class="btn [^"]*" href="([^"]*\/release\?[^"]*)"[^>]*>Release now<\/a>/);
-  assert.ok(m, "no Release now link");
-  const u = new URL(m[1].split("&amp;").join("&"));
+  const choices = (await asks(app)).flatMap((q) => q.questions.flatMap((x) => x.choices));
+  assert.deepEqual(choices.filter((c) => c.href).map((c) => c.label), ["Release now"]); // the other choice stays a button
+  const u = new URL(choices.find((c) => c.href).href);
   assert.equal(u.origin, REL);
   assert.equal(u.pathname, "/release");
   assert.equal(u.searchParams.get("id"), "rel1");
   assert.equal(u.searchParams.get("pick"), "Release now");
   assert.equal(u.searchParams.get("repo"), "/r/forge");
-  assert.ok(!/<button[^>]*value="Release now"/.test(b));
-  assert.ok(/<button[^>]*value="Don&#39;t release"/.test(b));
+  assert.ok(choices.some((c) => c.label === "Don't release"));
 });
 
 test("on the app origin a posted release choice is refused and runs nothing", async () => {
   const { f, app } = relSetup("ok");
   assert.equal((await app(POST("/answer", "id=rel1&pick=Release+now"))).status, 303);
   assert.equal(musters(f).length, 0);
-  assert.ok((await app(rq())).body.includes(RELEASE_ELSEWHERE));
+  assert.ok((await said(app)).includes(RELEASE_ELSEWHERE));
 });
 
 test("the release page asks for the code, and runs once it is right, with the result on the release page", async () => {
@@ -250,7 +250,7 @@ test("the release page asks for the code, and runs once it is right, with the re
   assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rel1", "--choice=Release now"]]);
   assert.ok(r.body.includes("Released."));
   assert.ok(/href="http:\/\/127\.0\.0\.1:8801\/[^"]*"[^>]*>Back to Home</.test(r.body));
-  assert.ok(!(await app(rq())).body.includes("Released."));
+  assert.ok(!(await said(app)).includes("Released."));
 });
 
 test("a wrong release code runs nothing, says so on the release page and offers Try again", async () => {
@@ -288,7 +288,7 @@ test("a hand-made q0 Release now on the app origin is refused and runs nothing",
   setReq(f, { id: "rq3", kind: "release", backend: "files", questions: [{ text: "Release?" }], choices: [["Release now", "Later"]], release: { branch: "production", changes: [] } });
   await app(POST("/answer", "id=rq3&q0=Release now"));
   assert.equal(musters(f).length, 0);
-  assert.ok((await app(rq())).body.includes(RELEASE_ELSEWHERE));
+  assert.ok((await said(app)).includes(RELEASE_ELSEWHERE));
 });
 
 test("a release answer that comes while another action runs is refused on the release page", async () => {
@@ -306,7 +306,7 @@ test("a release answer that comes while another action runs is refused on the re
   open();
   await p1;
   assert.equal(musters(f).length, 1);
-  assert.ok(!(await app(rq())).body.includes("Another action is running"));
+  assert.ok(!(await said(app)).includes("Another action is running"));
 });
 
 test("the release page reads the engine first when this server has not yet, and a failure is a page with a way back", async () => {
@@ -390,8 +390,7 @@ test("a typed note never answers a Release", async () => {
   const { f, app } = relSetup("ok");
   await app(POST("/answer", "id=rel1&text=Release+now"));
   assert.equal(musters(f).length, 0);
-  const b = (await app(rq())).body;
-  assert.ok(b.includes("A release request takes a choice, not a note."));
+  assert.ok((await said(app)).includes("A release request takes a choice, not a note."));
   assert.ok(!requestBlock(f.core.musterOf(null).requests.find((q) => q.id === "rel1")).includes('name="text"'));
 });
 
@@ -417,7 +416,7 @@ const plus = (fields, more) => { const p = new URLSearchParams(fields); for (con
 
 test("an answer keeps its repository: sent, refused, cancelled and confirmed", async () => {
   const { f, app } = setup();
-  const fields = hidden((await app(rq())).body, "/answer");
+  const row = rows(await home(app)).find((r) => r.ask), fields = new URLSearchParams({ id: row.ask.requests[0].id, repo: row.root });
   assert.equal(fields.get("repo"), "/r/forge");
   assert.equal((await app(POST("/answer", plus(fields, { pick: "Send back" })))).headers.location, HOME);
   assert.equal((await app(POST("/answer", plus(fields, { pick: "Nope" })))).headers.location, HOME);
@@ -429,7 +428,8 @@ test("an answer keeps its repository: sent, refused, cancelled and confirmed", a
 
 test("Archive keeps its repository: refused, cancelled and confirmed", async () => {
   const { app } = setup();
-  const fields = hidden((await app(rq())).body, "/archive");
+  const fields = new URLSearchParams((await acts(app, "/archive"))[0].fields);
+  assert.equal(fields.get("repo"), "/r/forge");
   assert.equal((await app(POST("/archive", plus(fields, { card: "nope" })))).headers.location, HOME);
   const ask = (await app(POST("/archive", fields))).body;
   assert.ok(ask.includes(`<a class="shade" href="${HOME}"`) && ask.includes(`<a href="${HOME}" class="btn secondary">Cancel</a>`));
@@ -478,7 +478,7 @@ test("a Merge whose checks changed after the confirm page asks again, with the c
   checks = { head: "abc", result: "the check lint did not pass", at: 2 };
   const r = await app(POST("/answer", hidden(ask, "/answer")));
   assert.equal(r.status, 200);
-  assert.ok(r.body.includes("This request changed. Nothing ran yet. Merge now, as it stands? Nothing is deployed. Checks: the check lint did not pass."));
+  assert.ok(r.body.includes("This request changed. Nothing ran yet. c1: Merge now, as it stands? Nothing is deployed. Checks: the check lint did not pass."));
   assert.equal(musters(f).length, 0);
   checks = { ...checks, at: 3 }; // a new reading that says the same is no change
   assert.equal((await app(POST("/answer", hidden(r.body, "/answer")))).status, 303);
@@ -497,9 +497,9 @@ const KEPT = { id: "kp1", kind: "cleanup", backend: "files", run_card: "c1", rep
 test("a cleanup request is a row of its own in Needs you: its forms answer it by id, and Back up and remove asks first", async () => {
   const { f, req, app } = setup();
   f.store.get("forge.muster.").files.requests = [req, KEPT];
-  const b = (await app(rq())).body;
-  assert.ok(b.includes("Workspace kept in forge") && b.includes("2 files are not committed in feat/labels") && b.includes("<b>Cleanup</b>"));
-  assert.ok(b.includes('name="pick" value="Back up and remove"') && b.includes('name="pick" value="Keep it"') && b.includes('name="id" value="kp1"'));
+  const row = rows(await home(app)).find((r) => r.key === "cleanup::kp1"), [q] = row.ask.requests;
+  assert.ok(row.title === "Workspace kept in forge" && q.questions[0].html.includes("2 files are not committed in feat/labels") && q.caption === "Cleanup");
+  assert.deepEqual([q.id, q.questions[0].choices.map((c) => c.label)], ["kp1", ["Back up and remove", "Keep it"]]);
   const needs = f.core.homeLanes({ root: "/r/forge", on: null }).lanes.find((l) => l.key === "needs").rows;
   assert.deepEqual(needs.find((r) => r.run?.card === "c1").requests.map((q) => q.id), ["rq1"]); // the run's row keeps only its own request
   assert.deepEqual(needs.find((r) => r.key === "cleanup::kp1").requests, [KEPT]);
@@ -515,8 +515,8 @@ test("a cleanup request is a row of its own in Needs you: its forms answer it by
 test("a cleanup request has no field to type in", async () => {
   const { f, app } = setup();
   setReq(f, KEPT);
-  const b = (await app(rq())).body;
-  assert.ok(b.includes('value="kp1"')); assert.ok(!b.includes('name="text"'));
+  const [q] = await asks(app);
+  assert.equal(q.id, "kp1"); assert.equal(q.typed, null);
 });
 
 const Q = (questions, choices) => ({ id: "a".repeat(16), kind: "question", questions, choices, actions: null, recommended: null, card: null, tool: null, note: null, release: null });
@@ -532,7 +532,7 @@ test("several questions are a column: each question a block, each choice a line 
 });
 
 test("one question keeps its buttons and shows each hint under them", () => {
-  const h = requestBlock(Q([{ text: "Go?", multi: false, hints: ["now", ""] }], [["Yes", "No"]]), "/r");
+  const h = requestBlock(Q([{ text: "Go?", multi: false, hints: ["now", ""] }], [["Yes", "No"]]));
   assert.ok(h.includes('<button class="outline" name="pick" value="Yes"'));
   assert.ok(h.includes('<p class="hints"><b>Yes</b>: now</p>'));
   assert.ok(!h.includes("<b>No</b>"));
@@ -556,14 +556,14 @@ test("Home displays delivery evidence independently from a new question", async 
     { id: "failed", phase: "failed", reason: "The proposal changed.", action: "Open the original session and obtain a fresh request for the current revision." },
     { id: "delivered", phase: "delivered", reason: "Sent through the hook; agent acceptance unconfirmed.", action: "" },
   ];
-  const html = (await app(rq())).body;
-  assert.match(html, /Answer waiting for delivery/);
-  assert.match(html, /&lt;unsafe&gt;/);
-  assert.match(html, /Inspect the original session before sending anything again/);
-  assert.match(html, /obtain a fresh request for the current revision/);
-  assert.doesNotMatch(html, /agent acceptance unconfirmed|Answer delivered/);
-  assert.doesNotMatch(html, /<unsafe>|name="id" value="old"/);
-  assert.match(html, new RegExp('name="id" value="' + req.id + '"'));
+  const ev = rows(await home(app)).flatMap((r) => r.deliveries).join("\n");
+  assert.match(ev, /Answer waiting for delivery/);
+  assert.match(ev, /<unsafe>/);
+  assert.match(ev, /Inspect the original session before sending anything again/);
+  assert.match(ev, /obtain a fresh request for the current revision/);
+  assert.doesNotMatch(ev, /agent acceptance unconfirmed|Answer delivered/);
+  const ids = (await asks(app)).map((q) => q.id);
+  assert.ok(!ids.includes("old") && ids.includes(req.id));
   setReq(f, { ...req, id: "unrelated" });
-  assert.match((await app(rq())).body, /name="id" value="unrelated"/);
+  assert.ok((await asks(app)).some((q) => q.id === "unrelated"));
 });

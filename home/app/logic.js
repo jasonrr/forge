@@ -1,0 +1,89 @@
+// The app's rules with no DOM: tests import them in node. main.js does what they say.
+
+// What a warning about changed code says. The app and the Track page (page.js) both draw it.
+export const CODE_CHANGED = "Home is running different code than its checkout. Restart Home on the server machine: run forge restart home (for launchd; the same as launchctl kickstart -k gui/$(id -u)/com.forge.home); for a manually started server, stop and rerun its original command.";
+
+const PAGES = { "/": "home", "/backlog": "backlog", "/start": "start" }, SELF = "http://home.invalid";
+
+// An address of this server (a path and query) as the app's route, or null: the browser loads it. params: name -> value; label is a list.
+export function routeOf(url) {
+  let u;
+  try { u = new URL(url, SELF); } catch { return null; }
+  if (u.origin !== SELF) return null;
+  if (!Object.hasOwn(PAGES, u.pathname)) return null;
+  const params = {};
+  for (const [k, v] of u.searchParams) { if (k === "label") (params.label ??= []).push(v); else params[k] = v; }
+  return { page: PAGES[u.pathname], params };
+}
+
+// A param with no value (null, undefined) is left out.
+export function hrefOf({ page, params = {} }) {
+  const path = page === "home" ? "" : "/" + page;
+  const q = Object.entries(params).flatMap(([k, v]) => [v].flat().filter((x) => x != null).map((x) => `${k}=${encodeURIComponent(x)}`)).join("&");
+  return (path || "/") + (q ? "?" + q : "");
+}
+
+// True when every word of q (lower case, split on spaces) is in text; an empty q matches all. A leading # on a word is dropped: a row's data-text holds the bare number.
+export const matches = (text, q) => String(q ?? "").toLowerCase().split(" ").map((w) => w.replace(/^#/, "")).filter(Boolean).every((w) => String(text).includes(w));
+
+// The query of a GET /api/home. auto: nobody asked (a timer or the stream). The address's own auto=1 (a Track page that loaded itself led here) counts the same: maybe nobody reads Home,
+// so the server keeps its one-time message. gone is the address's own, shown once, and a later auto load leaves it out.
+export const homeAsk = ({ repo, gone, auto: addr }, auto) => ({ repo, gone: auto ? undefined : gone, auto: auto || addr === "1" ? "1" : undefined });
+
+// The Start button's words: it names the issue picked on the issue tab.
+export const startLabel = (issue) => (issue ? "Start on #" + issue : "Start");
+
+// Home's keys. rows: the rows drawn, top to bottom, as { key, lane }; cur: the selected row's key.
+// Gives { cur } for a move, { act } for an act ("run", "open", "refresh", "toast"), {} for a key that is taken and does nothing, null for a key that is not Home's.
+export function homeKey(key, rows, cur, { held = false, toast = false } = {}) {
+  if (key === "Escape") return toast ? { act: "toast" } : null;
+  if (key === "r") return held ? {} : { act: "refresh" };
+  if (!rows.length) return null;
+  const i = Math.max(0, rows.findIndex((r) => r.key === cur)), to = (n) => ({ cur: rows[Math.max(0, Math.min(rows.length - 1, n))].key });
+  const step = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 }[key];
+  if (step) return to(i + step);
+  if (!["Home", "End", "Enter", "o"].includes(key)) return null;
+  if (held) return {}; // a held key only moves: it never runs an action twice
+  if (key === "Home") return to(0);
+  if (key === "End") return to(rows.length - 1);
+  if (!rows.some((r) => r.key === cur)) return null;
+  if (key === "o") return { act: "open" };
+  return rows[i].lane === "done" ? {} : { act: "run" }; // never "Remove worktree" from the keyboard
+}
+
+// True while new data must wait: a field has the focus or holds text, or a menu or a Reply is open. fields: { type, value, hidden, focused, left }.
+// left: what the field held when its request was answered; with that same text it holds nothing back.
+export const busy = ({ fields = [], openMenus = 0 }) => openMenus > 0 || fields.some((f) => f.value !== f.left && (f.focused || (!!f.value && !["hidden", "radio", "checkbox", "submit"].includes(f.type) && !f.hidden)));
+
+// The person left the page or the repository a form was sent from: its answer then only says what happened. at, now: { page, repo }.
+export const leftPlace = (at, now) => at.page !== now.page || at.repo !== now.repo;
+
+// What a POST that got no JSON answer says. The server refuses a text that is too long (413) before it runs anything. Else the network cannot tell a POST that never left from one
+// whose answer was lost (lost). status: undefined when nothing answered.
+export const UNREACHED = "Could not reach web Home.";
+export const unanswered = (status) => (status === 413 ? { ok: false, toast: { tone: "stop", title: "The text is too long. Nothing ran.", text: "", sticky: true } }
+  : { ok: false, lost: true, toast: { tone: "stop", title: status ? "That failed." : UNREACHED, text: "It may have run: look at Home before you try again.", sticky: true } });
+
+// The Start form's picks that its new choices do not have any more, as a line for the person, or "". on: name -> value of the picked radios; was, now: GET /api/start's data.
+export function dropped(on, was, now) {
+  const says = (gone, to) => `${gone} is not offered now: ${to} is picked.`, wayOf = (d, key) => d.ways.find(([k]) => k === key)?.[1], kindOf = (d, key) => d.kinds.find((k) => k.key === key);
+  const out = [], kind = kindOf(now, on.agent), named = (d) => kindOf(d, on.agent)?.models.find((m) => m.value.split(":")[0] === on["model." + on.agent]?.split(":")[0]);
+  if (!wayOf(now, on.way)) out.push(says(wayOf(was, on.way), wayOf(now, now.way)));
+  if (!kind) out.push(says(kindOf(was, on.agent).name, kindOf(now, now.agent).name));
+  else if (on.custom === "1" && named(was) && !named(now)) out.push(kind.models.length ? says(named(was).label, kind.models.find((m) => m.on).label) : `${named(was).label} is not offered now: ${kind.name} starts with its own model.`);
+  return out.join(" ");
+}
+
+// What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, leave?: an address the browser loads, reload }. route: where the app is now, whose repository stays when the answer names none.
+// moved: the person went to another repository while the POST ran, so the answer only says what happened.
+export function afterPost({ ok, toast, confirm, location }, route, moved = false) {
+  const out = { reload: false, ...(toast ? { toast } : {}) };
+  if (moved) return confirm ? { ...out, toast: { tone: "stop", title: "Not done: it asks first.", text: "Go back to where you tapped and tap again.", sticky: true } } : out;
+  if (confirm) return { ...out, confirm };
+  if (!ok) return out;
+  out.reload = true;
+  const to = location ? routeOf(location) : null, repo = route?.params.repo;
+  if (to) out.go = { ...to, params: { ...(repo ? { repo } : {}), ...to.params } };
+  else if (/^\/track(\?|$)/.test(location ?? "")) return { ...out, leave: location, reload: false };
+  return out;
+}
