@@ -323,6 +323,28 @@ def test_a_restarted_server_answers_for_a_relay_started_before(world, repo):
     assert len(world.server) == 1
 
 
+def test_serve_restart_stops_the_server_and_starts_a_new_one(world, monkeypatch):
+    relay.call({"op": "ping"})
+    old = world.server[0]
+    monkeypatch.setattr(relay, "stop_server", world.stop_server)
+    assert relay.restart_server() == 0
+    assert len(world.server) == 1 and world.server[0] is not old
+    assert relay.call({"op": "ping"}) == {"ok": True}
+
+
+def test_serve_restart_with_no_server_starts_one(world):
+    assert relay.restart_server() == 0
+    assert relay.call({"op": "ping"}) == {"ok": True}
+
+
+def test_serve_restart_says_why_when_the_old_server_stays(world, monkeypatch, capsys):
+    relay.call({"op": "ping"})
+    monkeypatch.setattr(relay, "stop_server", lambda: (_ for _ in ()).throw(core.CommandError("process 1 did not stop")))
+    assert relay.restart_server() == 1
+    assert "did not stop" in capsys.readouterr().out
+    assert len(world.server) == 1
+
+
 @pytest.mark.parametrize("name", ["MUSTER_RELAY", "MUSTER_PANE"])
 @pytest.mark.parametrize("verb", [["send", "--text=hi"], ["answer", "--request", "1-1", "--allow"], ["answer", "--request", "1-1", "--choice", "2"],
                                   ["unqueue", "--q", "1"], ["cancel"], ["end"], ["restart"]])

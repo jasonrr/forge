@@ -147,7 +147,8 @@ def setup(parser):
     p = chat.add_parser("watch", help="print the chat of a Full access run's terminal agent as JSON lines, then follow it")
     p.add_argument("card")
     p.add_argument("--session", help="print it only when the run's chat is of the session with this id")
-    sub.add_parser("serve", help="the process that starts relays and carries requests to them")
+    sub.add_parser("serve", help="the process that starts relays and carries requests to them").add_argument(
+        "--restart", action="store_true", help="end the running server and start a new one; relays keep running")
     p = sub.add_parser("open", help="open an analysis workspace muster owns")
     p.add_argument("--cwd", required=True)
     p.add_argument("--label", required=True)

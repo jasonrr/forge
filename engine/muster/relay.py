@@ -296,6 +296,26 @@ def start_again(request, model):
         os.close(lock)
 
 
+def restart_server(args=None):
+    """muster serve --restart: end the running server, if one is up, and start one with this code. Relays are their
+    own processes and keep running. Under the lock start_again takes, so two restarts never stop each other's server."""
+    core.lock_path("serve-restart").parent.mkdir(parents=True, exist_ok=True)
+    lock = os.open(core.lock_path("serve-restart"), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            stop_server()
+        except (FileNotFoundError, ConnectionRefusedError):
+            pass  # no server is up
+        call({"op": "ping"})  # starts one
+    except (OSError, core.CommandError) as error:
+        print(f"muster serve was not started again: {error}")
+        return 1
+    finally:
+        os.close(lock)
+    return 0
+
+
 TRACK_CHANGED = "This relay changed tracks. Load the track again."
 OLD_SERVER_SAYS = "this muster serve runs older code than the command that asked"
 

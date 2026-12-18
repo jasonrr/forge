@@ -333,6 +333,8 @@ def serve(args=None):
     """Serve until stopped; 0 at once when another server holds the lock. Sets no signal handler: SIG_IGN for SIGCHLD
     would be inherited by every agent and break their exit codes."""
     global current
+    if getattr(args, "restart", False):
+        return relay.restart_server()
     core.lock_path("serve").parent.mkdir(parents=True, exist_ok=True)
     lock = os.open(core.lock_path("serve"), os.O_CREAT | os.O_RDWR, 0o600)
     try:
