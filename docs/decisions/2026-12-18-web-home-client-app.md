@@ -43,3 +43,7 @@ Followed: `2026-12-06-web-home.md`, `2026-12-12-web-home-track-page.md`, `2026-1
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit a8a1fe64 — deviation: the test of an unreadable folder checks `status.is_clone`, the fallback the plan names — not fixed: none
