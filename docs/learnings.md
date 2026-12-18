@@ -1509,4 +1509,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A plan step said "after the `print(f\"--- {kind} exit ...\")` line" in a file where two functions have that line → the coder put the block in the wrong function and two live runs passed without the new check. Name the function and quote a line that is in it only once.
 - muster: pi stops using a login's access token 5 minutes before it runs out, and a session entry with an empty `refresh` cannot renew → a minimum taken from omp (10 minutes) would have promised a role 5 minutes. Read the harness's own cut-off before you reuse another harness's number.
-
+- muster: a new refusal at a session start (`write`) with no twin in the check before the card (`check_role`) → the run gets a card and a worktree, then blocks, on every start for a credential that can never pass. Put each start-time refusal in the early check too.
