@@ -1,4 +1,4 @@
-// Draws web Home's pages from a seeded server in headless Chrome at a phone width and a desktop width, and fails on the layout faults no other test sees.
+// Draws web Home's pages from a seeded server in headless Chrome at a phone width, a desktop width and a phone held sideways, and fails on the layout faults no other test sees.
 // node home/layout-check.mjs [--require] [--shots <dir>]. Exit 0: every rule holds (or no Chrome, unless --require). Exit 1: one line for each broken rule.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { createApp, serve } from "./server.js";
 import { fakeCore, fakeStream, seed } from "./fake.js";
 
 const argv = process.argv.slice(2), require = argv.includes("--require"), shots = argv.includes("--shots") ? argv[argv.indexOf("--shots") + 1] : null;
-const WIDTHS = [390, 1280];
+const SIZES = [{ w: 390, h: 844 }, { w: 1280, h: 844 }, { w: 844, h: 390 }]; // a phone, a desktop, a phone held sideways
 
 const findChrome = () => {
   const named = [process.env.CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"];
@@ -47,7 +47,7 @@ function build() {
 }
 
 // Runs in the page. Returns the broken rules as "<rule>: <element>".
-function inPage(width) {
+function inPage(width, label) {
   const out = [], de = document.documentElement, cw = de.clientWidth;
   const name = (e) => e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + (typeof e.className === "string" && e.className.trim() ? "." + e.className.trim().split(/\s+/).join(".") : "");
   const box = (e) => e.getBoundingClientRect();
@@ -82,6 +82,15 @@ function inPage(width) {
     if (visible(d) && (b.left !== 0 || b.right !== cw || b.top !== 0)) out.push("e: dialog is not the whole screen (" + [b.left, b.top, b.right].map(Math.round) + "): " + name(d));
   }
   for (const e of document.body.querySelectorAll("*")) if (getComputedStyle(e).position === "fixed" && visible(e) && (box(e).left < 0 || box(e).right > cw || (width < 600 && !(box(e).left === 0 && box(e).right === cw) && (box(e).left < 15.5 || box(e).right > cw - 15.5)))) out.push("f: fixed element outside the screen or nearer than 16 px to its edge (" + Math.round(box(e).left) + " to " + Math.round(box(e).right) + " of " + cw + "): " + name(e));
+  if (label === "start") { // at every size: the issue list can be used, and the form's parts do not overlap
+    const list = document.querySelector(".p-issue .list");
+    if (!list || !visible(list) || box(list).height < 88) out.push("g: issue list is not visible or is under 88 px high (" + (list ? Math.round(box(list).height) : "none") + "): .p-issue .list");
+    const kids = [...document.querySelectorAll("form.start > *")].filter(visible);
+    for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) {
+      const a = box(kids[i]), b = box(kids[j]);
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) out.push("h: overlap: " + name(kids[i]) + " and " + name(kids[j]));
+    }
+  }
   for (const v of window.__csp ?? []) out.push("csp: " + v);
   return out;
 }
@@ -119,8 +128,8 @@ async function main() {
     await send("Page.enable");
     await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__csp=[];addEventListener('securitypolicyviolation',e=>__csp.push(e.violatedDirective+' blocked '+(e.blockedURI||'inline')))" });
     if (shots) mkdirSync(shots, { recursive: true });
-    for (const width of WIDTHS) {
-      await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 600 });
+    for (const { w: width, h: height } of SIZES) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 900 });
       for (const [label, path, must, state = "working", origin] of PAGES) {
         seeded.run.state = state;
         events.length = 0;
@@ -132,8 +141,8 @@ async function main() {
         if (label === "home") await run("document.body.insertAdjacentHTML('beforeend'," + JSON.stringify(TOAST) + ")");
         await run("document.documentElement.classList.add('still')");
         await until("document.getAnimations().length === 0");
-        for (const l of await run("(" + inPage + ")(" + width + ")")) lines.push(width + " " + label + ": " + l);
-        if (shots) writeFileSync(join(shots, label.replace(" ", "-") + "-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+        for (const l of await run("(" + inPage + ")(" + width + "," + JSON.stringify(label) + ")")) lines.push(width + " " + label + ": " + l);
+        if (shots) writeFileSync(join(shots, label.replace(" ", "-") + "-" + width + "x" + height + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       }
     }
   } finally {
