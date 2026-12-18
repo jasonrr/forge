@@ -339,3 +339,12 @@ def test_reconcile_hidden_agent_waits_then_real_exit_ends_session(w, monkeypatch
     w.close(handle)
     adhoc.reconcile(run)
     assert events == [(rec["owner"], "session-end", "the pane's agent is gone")]
+
+
+def test_a_second_new_role_shell_can_launch_beside_a_live_agent(w):
+    first, second = new_rec(w), new_rec(w, name="run-y")
+    assert ensure(w, first) == "working"
+    assert ensure(w, second) == "working"
+    assert first["workspace"] == second["workspace"]
+    assert first["pane"] != second["pane"]
+    assert len(w.typed) == 2

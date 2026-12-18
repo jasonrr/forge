@@ -22,6 +22,7 @@ from .. import config, core
 from . import (
     QUIET,
     READY,
+    SHELLS,
     Blocked,
     NotReady,
     Unknown,
@@ -262,7 +263,7 @@ def panes(workspace):
             for t in rows]
 
 
-def open_tab(workspace, path, label, env, title):
+def open_tab(workspace, path, label, env, title, *, creation=None):
     """A shell titled with the agent's name. A titled shell left by a crash after create is reused; env is applied
     when Claude starts (start_agent). A checkout git made outside Orca is visible to Orca (terminal create, worktree
     ps) only while its repo shows external worktrees, so that is set first (idempotent; recovery and --adopt reach
@@ -281,6 +282,12 @@ def open_tab(workspace, path, label, env, title):
         sleep(1)
     made = result("terminal", "create", "--worktree", f"id:{workspace}", "--title", title)["terminal"]
     pane_id = key(workspace, title, made["paneKey"])
+    if creation is not None and isinstance(made.get("processId"), int):
+        from .. import track
+
+        started = track.start_time(made["processId"])
+        if started:
+            creation.update(made, started=started)
     deadline = clock() + TITLE_WAIT
     while shown(find(pane_id) or {}) != title:
         if clock() >= deadline:
@@ -301,7 +308,7 @@ def close_tab(pane):
     core.run(close_argv({"pane": pane}))
 
 
-def agent(target, *, workspace=None):
+def agent(target, *, workspace=None, creation=None):
     """The agent at an exact address, or under a title in workspace for launch recovery, in herdr's shape.
     Raises when Orca cannot tell (an orphaned terminal). A pane key retains its original title."""
     if workspace is None:
@@ -319,10 +326,17 @@ def agent(target, *, workspace=None):
         return None
     if row.get("orphaned") or row.get("connected") is False:
         raise Unknown(f"orca: the terminal for {target} is detached or disconnected")
-    showing = agents(row["worktreeId"])
+    if creation and not same_created_terminal(row, creation):
+        raise Unknown(f"orca: the new terminal for {target} has changed")
+    try:
+        showing = agents(row["worktreeId"])
+    except Unknown:
+        if fresh_shell(row, creation):
+            return None
+        raise
     found = showing.get(own(row))
     if not found:
-        if not empty_agent_inventory(row["worktreeId"], showing):
+        if not fresh_shell(row, creation) and not empty_agent_inventory(row["worktreeId"], showing):
             raise Unknown(f"orca: agent visibility in {target} is uncertain")
         return None
     state = found.get("state")
@@ -344,13 +358,15 @@ def session(rec, *, recheck=False):
     return (None if present else False), None
 
 
-def start_agent(name, kind, pane_id, argv, env, clean=False):
+def start_agent(name, kind, pane_id, argv, env, clean=False, *, creation=None):
     """Type `export <env>; <argv>` into the pane's shell, or `env -i … <argv>` when clean (multiplexers.clean_env),
     then wait until the agent is ready or shows a dialog (herdr's start contract)."""
     # ponytail: a crash after typing and before the agent shows (up to START_WAIT) leaves recovery typing the line
     # again, into Claude this time; it then reads busy and a person recovers. Check the shell's children first if
     # that ever happens.
     row = live(pane_id)
+    if creation and not fresh_shell(row, creation):
+        raise Unknown(f"orca: the new shell for {pane_id} can no longer be confirmed empty")
     line = " ".join(shlex.quote(a) for a in argv)
     if clean:
         line = clean_env(env) + " " + line
@@ -433,25 +449,46 @@ def cwd_pids(path):
     return found
 
 
+def same_created_terminal(row, creation):
+    return all(row.get(field) == creation.get(field) for field in ("handle", "ptyId", "worktreeId"))
+
+
+def fresh_shell(row, creation):
+    """The native create reply identifies its login process while this launch is in progress."""
+    if not creation or not same_created_terminal(row, creation):
+        return False
+    pid = creation.get("processId")
+    if not isinstance(pid, int) or not row.get("ptyId"):
+        return False
+    from .. import track
+
+    if not creation.get("started") or track.start_time(pid) != creation["started"]:
+        return False
+    table = processes()
+    if program(table.get(pid, (0, ""))[1]) != "login":
+        return False
+    children = under(pid, table)
+    return (len(children) == 1 and children[0][1] == 1
+            and program(children[0][2]) in SHELLS)
+
+
 def empty_agent_inventory(workspace, showing):
-    """An unlisted agent is absent only when the checkout's shell census accounts for every agent."""
+    """Without per-pane process evidence, all shells must be empty to prove absence."""
+    if showing:
+        return False
     rows = terminals(workspace)
     path = workspace.split("::", 1)[1]
     table, inside = processes(), cwd_pids(path)
     roots = [p for p in inside if p in table and table[p][0] not in inside]
     if len(roots) != len(rows) or any(t.get("orphaned") or t.get("connected") is False for t in rows):
         return False
-    agents_running = 0
     for shell in roots:
         if program(table[shell][1]) not in QUIET or program(table.get(table[shell][0], (0, ""))[1]) != "login":
             return False
         for _, depth, command in under(shell, table):
-            if depth == 1 and any(runs(command.split(), kind) for kind in config.KINDS):
-                agents_running += 1
-            elif not (depth == 1 and program(command) in QUIET) and not helper(command):
+            if not (depth == 1 and program(command) in QUIET) and not helper(command):
                 return False
-    # shortcut: Orca does not expose shell PIDs per pane; compare counts until native per-pane process evidence exists.
-    return agents_running == len(showing) and set(showing) <= {own(t) for t in rows}
+    return True
 
 
 # ponytail: an analysis folder's own terminals (not only muster's) count too, so a folder the human works in stays

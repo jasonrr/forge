@@ -1189,12 +1189,14 @@ def gone(card, path, now):
         except Exception as error:  # noqa: BLE001 - an adapter that cannot tell (orca) is "no change"
             runs.log(f"{card} session check: {error}")
             return
-        if stopped and own:
+        raw_orca_missing = (address["multiplexer"] == "orca" and not there and owns_track
+                            and not address["pane"].startswith("orca:"))
+        if own and (stopped or raw_orca_missing):
             still_alive = alive(pid, saved.get("started"))
-            if (address["multiplexer"] == "orca" and not there and still_alive
-                    and not address["pane"].startswith("orca:") and owns_track):
+            if raw_orca_missing and still_alive:
                 return  # the native raw handle may have changed while the original process survived
-            there = there and still_alive
+            if stopped:
+                there = there and still_alive
         if bool(saved.get("gone")) == (not there):
             return
         saved["gone"] = not there

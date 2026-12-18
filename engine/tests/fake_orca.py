@@ -105,6 +105,9 @@ class OrcaWorld(World):
             return self.orca(argv)
         if argv == ["lsof", "-a", "-d", "cwd", "-Fpn"]:
             return "".join(f"p{pid}\nn{cwd}\n" for pid, cwd in self.cwds.items())
+        if argv[:4] == ["ps", "-o", "lstart=", "-p"]:
+            pid = int(argv[4])
+            return getattr(self, "started", {}).get(pid, f"start {pid}") if pid in self.procs else ""
         if argv == ["ps", "-A", "-o", "pid=,ppid=,command="]:
             return "".join(f"{pid} {ppid} {cmd}\n" for pid, (ppid, cmd) in self.procs.items())
         return super().dispatch(argv)

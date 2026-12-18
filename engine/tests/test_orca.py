@@ -565,3 +565,43 @@ def test_booting_agent_waits_through_incomplete_observation(world, monkeypatch):
     orca.start_agent("run-x", "claude", p, ["claude"], [])
     assert orca.agent(p)["agent_status"] == "done"
     assert len(world.typed) == 1
+
+
+def test_aggregate_agent_counts_do_not_prove_a_missing_agent_absent(world):
+    ws, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    handle = orca.find(p)["handle"]
+    other = world.terminal(ws, ws.split("::", 1)[1], "run-y")
+    world.claude(other, "done")
+    pid = world.terminals[other]["agent_pid"]
+    world.procs.pop(pid)
+    world.cwds.pop(pid)
+    world.hidden = {handle}
+    with pytest.raises(multiplexers.Unknown):
+        orca.agent(p)
+    assert orca.panes(ws)[0]["agent"] == "unknown"
+
+
+@pytest.mark.parametrize("change", ["agent", "replacement", "replacement_agent", "pid_reused"])
+def test_native_creation_proof_cannot_start_into_a_changed_shell(world, change):
+    ws, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    creation = {}
+    target = orca.open_tab(ws, ws.split("::", 1)[1], "l", [], "run-y", creation=creation)
+    row = orca.find(target)
+    if change == "agent":
+        world.claude(row["handle"], "working")
+        world.hidden = {row["handle"]}
+    elif change.startswith("replacement"):
+        world.close(row["handle"])
+        replacement = world.terminal(ws, row["worktreePath"], "run-y")
+        world.terminals[replacement].update(tabId=row["tabId"], leafId=row["leafId"])
+        if change == "replacement_agent":
+            world.claude(replacement, "working")
+    else:
+        world.started = {creation["processId"]: "reused"}
+    with pytest.raises(multiplexers.Unknown):
+        orca.agent(target, creation=creation)
+    with pytest.raises(multiplexers.Unknown):
+        orca.start_agent("run-y", "claude", target, ["claude"], [], creation=creation)
+    assert len(world.typed) == 1

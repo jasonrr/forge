@@ -596,3 +596,26 @@ def test_raw_orca_handle_can_change_while_the_original_process_survives(run, mon
     monkeypatch.setattr(track, "alive", lambda pid, started=None: False)
     sweep_with(monkeypatch, Mux(None))
     assert track.sessions(CARD)[0]["gone"] is True
+
+
+@pytest.mark.parametrize("state", ["working", "asking"])
+def test_live_raw_orca_session_survives_restart_and_reattachment(run, tmp_path, monkeypatch, state):
+    from tests.fake_orca import OrcaWorld
+
+    world = OrcaWorld(tmp_path)
+    handle = world.terminal(f"repo::{tmp_path}", str(tmp_path), "run-x")
+    world.claude(handle, "working")
+    pid = world.terminals[handle]["agent_pid"]
+    session("a", state, 5000, {"multiplexer": "orca", "pane": handle}, pid=pid, started="then")
+    monkeypatch.setattr(core, "run", lambda argv, **kw: world.handle(argv))
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: pid in world.procs and started == "then")
+    path = track.session_dir(CARD) / "a.json"
+    world.restart()
+    track.gone(CARD, path, NOW)
+    assert not track.sessions(CARD)[0]["gone"]
+    world.adopt()
+    track.gone(CARD, path, NOW)
+    assert not track.sessions(CARD)[0]["gone"]
+    world.close(next(iter(world.terminals)))
+    track.gone(CARD, path, NOW)
+    assert track.sessions(CARD)[0]["gone"]

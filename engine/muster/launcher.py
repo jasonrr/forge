@@ -407,8 +407,11 @@ def take_pane(rec, save, env):
     save(rec)
     # ponytail: a crash between this create and the save below leaves one empty shell tab behind.
     # A fresh shell tab, not the layout's own claude pane: its start races any scripted exit.
-    rec["pane"] = multiplexer.open_tab(rec["workspace"], rec["path"], rec["tab"], env, rec["name"])
+    creation = {}
+    options = {"creation": creation} if multiplexer.NAME == "orca" else {}
+    rec["pane"] = multiplexer.open_tab(rec["workspace"], rec["path"], rec["tab"], env, rec["name"], **options)
     save(rec)
+    return creation or None
 
 
 def is_ours(agent, rec):
@@ -430,7 +433,7 @@ def check_agent(rec, agent):
     raise LaunchFailure("refused", f"agent {rec['name']} runs in {cwd}, not in {rec['path']}")
 
 
-def take_agent(rec, save, hook, env):
+def take_agent(rec, save, hook, env, creation=None):
     """The agent in the pane, ready for its first prompt: started here with no task, or adopted."""
     from . import stopping
 
@@ -438,10 +441,11 @@ def take_agent(rec, save, hook, env):
     kind = core.kind_of(rec)
     adapter = core.adapter(kind)
     rec["phase"] = "agent"
-    agent = multiplexer.agent(rec["pane"])
+    options = {"creation": creation} if creation else {}
+    agent = multiplexer.agent(rec["pane"], **options)
     started = agent is None or agent.get("startup_dialog", False)
     if started:
-        elsewhere = (multiplexer.agent(rec["name"], workspace=rec["workspace"]) if multiplexer.NAME == "orca"
+        elsewhere = (multiplexer.agent(rec["name"], workspace=rec["workspace"], **options) if multiplexer.NAME == "orca"
                      else multiplexer.agent(rec["name"])) if agent is None else None
         if elsewhere:
             raise LaunchFailure("refused", f"agent name {rec['name']} already runs in pane {elsewhere.get('pane_id')}")
@@ -451,7 +455,7 @@ def take_agent(rec, save, hook, env):
         try:
             multiplexer.start_agent(rec["name"], kind, rec["pane"],
                              adapter.command(rec["model"], hook, rec["settings"], rec.get("tools"), cwd=rec["path"]), env,
-                             clean=rec.get("tools") is not None)
+                             clean=rec.get("tools") is not None, **options)
         except core.CommandError as error:
             note(rec, f"agent start: {error}")
             save(rec)
@@ -568,7 +572,7 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
     stopping.check(card)
     git_dir = take_worktree(rec, save, known)
     stopping.check(card)
-    take_pane(rec, save, env)
+    creation = take_pane(rec, save, env)
     stopping.check(card)
     text = prepare(rec, git_dir)  # rewrites the caller's files (links name the pane) every attempt
     if not rec.get("text"):  # fixed once: a retry sends, and checks evidence against, the same bytes
@@ -581,12 +585,12 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
         if agent:
             check_agent(rec, agent)
         elif rec.get("resend"):
-            agent = take_agent(rec, save, hook, env)
+            agent = take_agent(rec, save, hook, env, creation)
         else:
             raise LaunchFailure("delivery-unknown", f"pane {rec['pane']} has no agent, and the brief may have been "
                                                     f"sent before. Look at the pane, then recover with --resend")
     else:
-        agent = take_agent(rec, save, hook, env)
+        agent = take_agent(rec, save, hook, env, creation)
     stopping.check(card)
     progress.activity(rec["owner"]).mkdir(parents=True, exist_ok=True)  # a turn can end before send_prompt returns
     stopping.check(card)
