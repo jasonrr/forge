@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+import gc
 import hashlib
 import io
 import json
@@ -1298,6 +1299,7 @@ def test_hostile_event_files_are_dropped_and_none_is_followed_or_waited_on(machi
     event_file(d, 9, "prompt", "[" * 100_000)
     (folder / f"{10:021d}-prompt").mkdir()
     (folder / ".000000000000001000000-prompt.77").write_text("{}")  # the writer's own, half written
+    gc.collect()  # an earlier test's unreachable open files close now, not inside the drain where they would change the count
     before = len(os.listdir("/dev/fd"))
     events.drain(d)
     assert len(os.listdir("/dev/fd")) == before  # every descriptor taken is closed, the folder's too

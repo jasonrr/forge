@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,31 @@ os.environ.pop("MUSTER_RELAY", None)
 
 
 REPO_NAMES = ("radicalcandorai", "radicalcandorwebsite", "RC-Data-Tools", "hermes-rc-engineering-intake")
+
+
+def shard_key(item):
+    """What one CI part keeps together: a module with an xdist_group mark (its end check reads what all of its tests
+    saw), else the one test."""
+    group = item.get_closest_marker("xdist_group")
+    return group.args[0] if group else item.nodeid.split("@")[0]  # xdist adds @<group> to a node id on a worker
+
+
+def pytest_collection_modifyitems(config, items):
+    """MUSTER_SHARD=k/n runs part k of n of the suite. CI (.github/workflows/ci.yml) runs each part as its own job, on
+    its own machine, so the suite takes the time of one part. Unset, as everywhere else, every test runs.
+    tests/test_shard.py holds that the parts are the whole suite, each test once."""
+    shard = os.environ.get("MUSTER_SHARD")
+    if not shard:
+        return
+    k, n = (int(x) for x in shard.split("/"))
+    if not 1 <= k <= n:
+        raise pytest.UsageError(f"MUSTER_SHARD={shard}: want k/n with 1 <= k <= n")
+    drop = [i for i in items if zlib.crc32(shard_key(i).encode()) % n != k - 1]
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+        gone = set(map(id, drop))
+        items[:] = [i for i in items if id(i) not in gone]
+
 
 
 @pytest.fixture(scope="session")

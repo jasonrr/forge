@@ -1526,3 +1526,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## delivered-answer-lines (PR #785, 2026-12-18)
 
 - A status list that keeps "the latest outcome per scope" where each standalone question is its own scope → the list grows by one entry with each answer for the life of the run; list only the outcomes that ask the person to act.
+
+## ci-speed-and-flakes (2026-12-18)
+
+- muster: a test that removes a request's file with no lock, while `bridge.poll` runs → poll's `decisions.update` (read, then write, under the lock) read it just before and writes it back, and the loop never ends (two CI runs on main cut off at 12 min) → a test removes a record under `decisions.locked`, as `decisions.save` does.
+- muster: a test that counts open descriptors before and after a call → an earlier test's unreachable open files close when the collector happens to run inside the call, and the count drops (`assert 14 == 16`) → `gc.collect()` before the first count.

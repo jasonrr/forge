@@ -26,7 +26,6 @@ jobs:
       - run: bash hooks/standards.test.sh
       - run: bash hooks/multiplexers.test.sh
       - run: bash hooks/glossary.test.sh
-      - run: node --test show/*.test.mjs
       - run: node --test herdr/mods/forge-open/*.test.js
       - run: node --test home/*.test.js
       - run: python3 home/save-document.test.py
@@ -39,9 +38,26 @@ jobs:
       - run: bash scripts/install-herdr-mod.test.sh
       - run: bash scripts/web-home.test.sh
       - run: python3 scripts/install.test.py
+  show: # the slowest part of forge (about 45 s), so it has its own machine
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: |
+          git config --global user.name ci
+          git config --global user.email ci@example.invalid
+          git config --global init.defaultBranch main
+      - run: node --test show/*.test.mjs
   engine:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false # each part says what failed in it
+      matrix:
+        part: [1, 2, 3, 4] # each machine runs a quarter of the suite (MUSTER_SHARD in engine/tests/conftest.py)
     steps:
       - uses: actions/checkout@v5
       - run: |
@@ -58,4 +74,6 @@ jobs:
       - name: Engine suite
         working-directory: engine
         timeout-minutes: 12 # under the job's 15, so a hang ends here, named, after faulthandler has printed its stacks
+        env:
+          MUSTER_SHARD: ${{ matrix.part }}/4
         run: uv run --no-sync pytest -q -n auto --dist loadgroup -o tmp_path_retention_policy=failed -o faulthandler_timeout=600
