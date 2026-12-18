@@ -698,7 +698,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const back = (text) => {
       said = { text, bad: true };
       if (json) return { status: 200, body: "" }; // the app keeps its form as it is: asJson sends the reason alone
-      return go("/start", Object.fromEntries(form));
+      const { brief = "", ...sent } = Object.fromEntries(form);
+      return go("/start", encodeURIComponent(brief).length > 8000 ? sent : { ...sent, brief }); // Node refuses an address near 16 KB (431): then the reason shows and the brief is gone
     };
     const no = json ? back : gone; // a refusal that leads the page Home: the app's form gets the reason
     if (method === "POST" && path === "/start") return act(async () => {

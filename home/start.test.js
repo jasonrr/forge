@@ -217,6 +217,12 @@ test("two From-scratch starts with the same title start one worktree", async () 
 // #423: a start that fails comes back with everything the person typed and picked.
 const noWindow = { openAgent: async () => { throw new Error("no window"); } };
 const typed = { repo: "/r/forge", from: "scratch", title: 'Fix <the> "thing"', brief: "\nLine one\nLine & </textarea>", also: "on", way: "sandboxed", mode: "yolo", agent: "codex", custom: "1", "model.codex": "haiku:gpt-6-luna" };
+test("a refused start with no JSON and a very long brief still comes back: Node refuses an address near 16 KB, so the brief stays out of it", async () => {
+  const { app } = setup(), r = await app(POST("/start", { ...scratch, title: "", brief: "x".repeat(20000) }));
+  assert.equal(r.status, 303); assert.ok(r.headers.location.length < 8000); assert.equal(from(r).get("mode"), "auto");
+  assert.match(await said(app), /Pick an issue or type a title/);
+});
+
 test("a failed start keeps the tab, the text and every choice", async () => {
   const { app } = setup(noWindow, withLoop(LOOP));
   const r = await app(POST("/start", typed));
