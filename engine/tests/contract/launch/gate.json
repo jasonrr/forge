@@ -10,13 +10,13 @@
       "plain": {
         "result": "pass",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Scratch HOME and staged Codex credential: matching prompt receipt and prompt/tool/stop hooks observed; scratch cleanup passed.",
+        "observation": "Scratch HOME and staged Codex credential: launcher agent start and recovery, guarded prompt receipt, prompt/tool/stop hooks, terminal exit and scratch cleanup passed.",
         "mode": "plain"
       },
       "role": {
         "result": "pass",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Exact role argv, scratch HOME and staged Codex credential: matching prompt receipt and prompt/tool/stop hooks observed; inside write allowed and outside denied; scratch cleanup passed.",
+        "observation": "Exact role argv, scratch HOME and staged Codex credential: launcher agent start and recovery, guarded prompt receipt, prompt/tool/stop hooks, inside write allowed and outside denied, terminal exit and scratch cleanup passed.",
         "mode": "role"
       }
     },

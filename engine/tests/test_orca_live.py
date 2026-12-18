@@ -239,7 +239,7 @@ def remove_probe_secrets(path):
                                         ("omp", "openai/gpt-5.4-nano")])
 def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, model, mode):
     """Prove the interactive adapter command and guarded delivery reach a real hook."""
-    from muster import adhoc, config, omp, pi, roles
+    from muster import adhoc, config, launcher, omp, pi, roles
 
     adapter = core.adapter(kind)
 
@@ -322,8 +322,13 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
             except Exception as error:
                 pytest.fail(f"Role profile could not be prepared: {type(error).__name__}", pytrace=False)
             env = [*env, *adhoc.role_env(card, kind, str(codex_home), settings)]
-        argv = adapter.command(model, hook, settings, tools, cwd=made["path"])
-        orca.start_agent(name, kind, pane, argv, env, clean=True)
+        monkeypatch.setitem(config.settings, "multiplexer", "orca")
+        rec = launcher.plan(card, "scratch/live", clone, "muster-live/1", "main", "live", name, model,
+                            settings, "l", env, kind=kind)
+        rec.update(path=made["path"], workspace=made["workspace"], pane=pane,
+                   terminal=orca.terminal_identity(orca.live(pane)), tools=tools)
+        launcher.take_agent(rec, lambda _: None, hook, env)
+        launcher.take_agent(rec, lambda _: None, hook, env)
         assert orca.owned_agent(orca.live(pane), kind)
         prompt = "Run the shell command `echo muster-live` once, then reply with exactly: ok"
         if kind == "codex" and mode == "role":
@@ -349,6 +354,10 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
         if kind == "codex" and mode == "role":
             assert (wt / "probe.out").read_text().splitlines() == ["INSIDE", "DONE"]
             assert not (outside / "planted").exists()
+        with monkeypatch.context() as patch:
+            patch.setenv("HOME", str(real_home))
+            orca.close_tab(pane)
+        assert orca.agent(pane) is None
     finally:
         if made:
             with monkeypatch.context() as patch:
