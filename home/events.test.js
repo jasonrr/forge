@@ -167,6 +167,7 @@ test("code changes reach open Home and Track streams and render restart guidance
   for (const req of [rq(), rq({ path: "/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x") })]) {
     const body = (await s.app(req)).body;
     assert.match(body, /launchctl kickstart -k gui\/\$\(id -u\)\/com.forge.home/);
+    assert.match(body, /forge restart home/);
     assert.match(body, /stop and rerun its original command/);
   }
   h.close(); t.close();
