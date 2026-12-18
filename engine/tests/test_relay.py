@@ -1,4 +1,5 @@
 import argparse
+import base64
 import json
 import os
 import signal
@@ -114,6 +115,120 @@ def test_send_when_idle_runs_a_turn(start):
     assert [e["queued"] for e in seen if e["kind"] == "said"] == [False]
     assert len([e for e in seen if e["kind"] == "update"]) == 2
     assert texts(seen) == "got: hi"
+
+
+IMAGES = ARGV + ["--takes-images"]
+
+
+def png(tmp_path, size=100, name="p.png"):
+    path = tmp_path / name
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"x" * size)
+    return path
+
+
+def b64len(size):
+    return (size + 8 + 2) // 3 * 4
+
+
+def test_a_picture_goes_as_an_image_block_when_the_agent_takes_pictures(start, tmp_path):
+    p = png(tmp_path)
+    run = idle(start, argv=IMAGES)
+    assert run.ask(op="send", text="look", images=[str(p)]) == {"ok": True, "state": "working"}
+    seen = events(run, turn_done)
+    assert texts(seen) == f"got: look [image image/png {b64len(100)}]"
+    said = [e for e in seen if e["kind"] == "said"]
+    assert said[0]["text"] == "look" and said[0]["images"] == [str(p)]
+    assert base64.b64encode(p.read_bytes()).decode()[:24] not in json.dumps(seen)
+
+
+def test_a_picture_is_named_when_the_agent_takes_none(start, tmp_path):
+    p = png(tmp_path)
+    run = idle(start)
+    assert run.ask(op="send", text="look", images=[str(p)])["ok"]
+    seen = events(run, turn_done)
+    assert texts(seen) == f"got: look\n\nPicture: {p}"
+    assert "[image" not in texts(seen)
+    said = [e for e in seen if e["kind"] == "said"]
+    assert said[0]["text"] == "look" and said[0]["images"] == [str(p)]
+
+
+def test_a_message_without_pictures_has_no_images_key(start):
+    run = idle(start)
+    run.ask(op="send", text="hi")
+    assert "images" not in [e for e in events(run, turn_done) if e["kind"] == "said"][0]
+
+
+def test_a_queued_picture_goes_out_with_its_turn(start, tmp_path):
+    p = png(tmp_path)
+    run = idle(start, argv=IMAGES)
+    run.ask(op="send", text="SLOW")
+    assert run.ask(op="send", text="look", images=[str(p)]) == {"ok": True, "state": "queued"}
+    run.ask(op="cancel")
+    seen = events(run, lambda e: e["kind"] == "state" and e["state"] == "idle" and e["n"] > 8)
+    assert f"got: look [image image/png {b64len(100)}]" in texts(seen)
+
+
+def test_a_queued_picture_can_be_taken_back(start, tmp_path):
+    p = png(tmp_path)
+    run = idle(start, argv=IMAGES)
+    run.ask(op="send", text="SLOW")
+    run.ask(op="send", text="look", images=[str(p)])
+    q = [e for e in events(run, lambda e: e["kind"] == "said" and e["queued"]) if e["kind"] == "said"][-1]["q"]
+    assert run.ask(op="unqueue", q=q) == {"ok": True}
+    assert run.ask(op="unqueue", q=q)["ok"] is False
+
+
+def test_bad_pictures_are_refused_and_nothing_is_said(start, tmp_path):
+    p = png(tmp_path)
+    bad = tmp_path / "x.png"
+    bad.write_text("hello")
+    run = idle(start, argv=IMAGES)
+    answer = run.ask(op="send", text="look", images=[str(bad)])
+    assert answer == {"ok": False, "why": f"not a PNG, JPEG, GIF or WebP picture: {bad}"}
+    assert run.ask(op="send", text="look", images=[str(p)] * 5) == {"ok": False, "why": "at most 4 pictures in one message"}
+    assert run.ask(op="send", text="look", images="x")["ok"] is False
+    assert run.ask(op="send", text="look", images=[1])["ok"] is False
+    assert run.ask(op="send", text="hi")["ok"]
+    assert [e["text"] for e in events(run, turn_done) if e["kind"] == "said"] == ["hi"]
+
+
+def test_a_picture_alone_is_a_message(start, tmp_path, capsys, monkeypatch):
+    p = png(tmp_path)
+    run = idle(start, argv=IMAGES)
+    assert run.ask(op="send", text="", images=[str(p)])["ok"]
+    assert texts(events(run, turn_done)) == f"got: Picture. [image image/png {b64len(100)}]"
+    assert run.ask(op="send", text="")["ok"] is False
+    wait_state(run.id, "idle")
+    monkeypatch.setattr(relay, "call", lambda request, timeout=10: run.ask(**request))
+
+    def command(*images):
+        return relay.verb(argparse.Namespace(relay_command="send", id=run.id, text="", image=list(images), track=None))
+
+    assert command(str(p)) == 0
+    assert command() == 1
+    assert "a message needs some text" in capsys.readouterr().out
+
+
+def test_a_picture_gone_before_its_turn_is_named_as_gone(start, tmp_path):
+    p, q = png(tmp_path), png(tmp_path, name="q.png")
+    for argv in (IMAGES, ARGV):
+        run = idle(start, argv=argv)
+        run.ask(op="send", text="SLOW")
+        run.ask(op="send", text="look", images=[str(p), str(q)])
+        p.unlink(missing_ok=True)
+        run.ask(op="cancel")
+        seen = events(run, lambda e: e["kind"] == "state" and e["state"] == "idle" and e["n"] > 8)
+        echo = texts(seen)
+        assert f"Picture: {p} (the file is gone)" in echo
+        assert echo.index(f"{p} (the file is gone)") < echo.index(str(q)) if argv is ARGV else "[image" in echo
+        p.write_bytes(b"\x89PNG\r\n\x1a\nxx")
+
+
+def test_a_big_picture_does_not_travel_in_the_request(start, tmp_path):
+    p = png(tmp_path, size=2 * 1024 * 1024)
+    run = idle(start, argv=IMAGES)
+    assert run.ask(op="send", text="big", images=[str(p)])["ok"]
+    assert f"[image image/png {b64len(2 * 1024 * 1024)}]" in texts(events(run, turn_done))
 
 
 def test_an_adapter_that_stops_reading_does_not_stop_the_clients(start):
@@ -574,14 +689,14 @@ def test_binding_save_error_changes_nothing_and_queued_message_does_not_follow_a
     a, b = str(tmp_path / "a"), str(tmp_path / "b")
     r = relay.Relay("x", "fake", a, [], None, (), bound_track=a)
     r.session, r.state, r.turn = "held", "working", True
-    r.queue.append((1, "old track message"))
+    r.queue.append((1, "old track message", []))
 
     def cannot_save():
         raise OSError("disk unavailable")
 
     monkeypatch.setattr(r, "save", cannot_save)
     assert not r.handle({"op": "track", "track": b})["ok"]
-    assert r.track == a and r.queue == [(1, "old track message")] and not r.events
+    assert r.track == a and r.queue == [(1, "old track message", [])] and not r.events
     monkeypatch.setattr(r, "save", lambda: None)
     assert r.handle({"op": "track", "track": b})["ok"]
     assert r.track == b and not r.queue
@@ -656,14 +771,14 @@ def test_full_adapter_queue_refuses_dropped_actions(tmp_path, monkeypatch, opera
 def test_full_adapter_queue_does_not_claim_queued_message_was_sent(tmp_path, monkeypatch):
     run = relay.Relay('full', 'fake', str(tmp_path), [], None, ())
     run.state, run.session = 'idle', 's'
-    run.queue.append(('q', 'hello'))
+    run.queue.append(('q', 'hello', []))
     monkeypatch.setattr(run, 'kill', lambda: None)
     monkeypatch.setattr(run, 'branch_refusal', lambda: None)
     for _ in range(run.out.maxsize):
         run.out.put_nowait('queued')
     run.next_queued()
     assert not any(e['kind'] == 'sent' for e in run.events)
-    assert run.queue == [('q', 'hello')] and not run.pending and not run.turn
+    assert run.queue == [('q', 'hello', [])] and not run.pending and not run.turn
 
 
 def test_cancel_reports_partial_enqueue_failure(tmp_path, monkeypatch):

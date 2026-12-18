@@ -2,6 +2,7 @@
 import os
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 
@@ -21,14 +22,14 @@ class Fake:
     def agent(self, pane):
         return {"pane": pane, "agent_status": self.status} if self.alive else None
 
-    def prompt(self, pane, text):
+    def prompt(self, pane, text, **more):
         self.env = os.environ.get("HC_TERMINAL_ID")
-        self.calls.append(("prompt", pane, text))
+        self.calls.append(("prompt", pane, text, more) if more else ("prompt", pane, text))
         if self.raises:
             raise self.raises
 
-    def queue(self, pane, text):
-        self.calls.append(("queue", pane, text))
+    def queue(self, pane, text, **more):
+        self.calls.append(("queue", pane, text, more) if more else ("queue", pane, text))
 
 
 @pytest.fixture
@@ -119,6 +120,19 @@ def test_five_pictures_are_refused(card, fake, monkeypatch, tmp_path, capsys):
     assert send_image(card, "look", *[p] * 5) == 1
     assert capsys.readouterr().out.strip() == "Not sent: at most 4 pictures in one message"
     assert fake.calls == []
+
+
+def test_a_relay_gets_the_paths_not_the_named_text(card, fake, monkeypatch, tmp_path):
+    from muster import relay
+
+    p = png(tmp_path)
+    relay_address = {"multiplexer": "relay", "pane": "r1"}
+    monkeypatch.setattr(relay, "registry", lambda _: {"track": str(Path(card["cwd"]).resolve()), "track_version": 1})
+    track.hooked(runs.load(card["card"]), "stop", {"session_id": "s1", "address": relay_address, "agent": "claude"})
+    assert send_image(card, "look", p) == 0
+    assert send(card) == 0
+    assert fake.calls == [("prompt", "r1", "look", {"expected_track": fake.calls[0][3]["expected_track"], "images": [p]}),
+                          ("prompt", "r1", "go on", {"expected_track": fake.calls[0][3]["expected_track"]})]
 
 
 def test_working_queues(card, fake, monkeypatch, capsys):

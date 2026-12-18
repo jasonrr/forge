@@ -72,13 +72,15 @@ def session(rec, *, recheck=False):
     return True, {**proof, "session": owner.get("session") or reg.get("session")}
 
 
-def prompt(pane, text, *, expected_track=None):
-    queue(pane, text, expected_track=expected_track)
+def prompt(pane, text, *, expected_track=None, images=None):
+    queue(pane, text, expected_track=expected_track, images=images)
     return "working"
 
 
-def queue(pane, text, *, expected_track=None):
+def queue(pane, text, *, expected_track=None, images=None):
     request = {"op": "send", "id": pane, "text": text}
+    if images:
+        request["images"] = images
     if expected_track:
         request["expected_track"] = str(Path(expected_track).resolve())
     answer = process.call(request)

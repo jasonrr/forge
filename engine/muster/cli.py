@@ -138,6 +138,8 @@ def setup(parser):
             p.add_argument("--idle", action="store_true", help="restart a running relay too, when it is idle; refused with: not idle")
         if name == "send":
             p.add_argument("--text", required=True, help="write --text=<words> when they start with -")
+            p.add_argument("--image", action="append", default=[], metavar="PATH",
+                           help="a picture file to send with the message (PNG, JPEG, GIF or WebP, at most 4)")
         if name == "answer":
             p.add_argument("--request", required=True)
             how = p.add_mutually_exclusive_group(required=True)

@@ -61,7 +61,8 @@ last_model_call = None
 
 
 def prompt(message):
-    text = message["params"]["prompt"][0]["text"]
+    blocks = message["params"]["prompt"]
+    text = blocks[0]["text"]
     if "DIE" in text:
         sys.exit(3)
     for word, options in (("ASK", PLAIN), ("CHOOSE", QUESTION)):
@@ -86,6 +87,8 @@ def prompt(message):
     else:
         chunk("got: ")
     chunk(text)
+    if len(blocks) > 1:
+        chunk("".join(f" [image {b['mimeType']} {len(b['data'])}]" if b["type"] == "image" else f" [{b['type']}]" for b in blocks[1:]))
     stop = "end_turn"
     if "SLOW" in text:
         read_until(lambda m: m.get("method") == "session/cancel")
@@ -100,7 +103,10 @@ def main():
         message = read()
         method = message.get("method")
         if method == "initialize":
-            send({"id": message["id"], "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": True},
+            capabilities = {"loadSession": True}
+            if "--takes-images" in sys.argv:
+                capabilities["promptCapabilities"] = {"image": True}
+            send({"id": message["id"], "result": {"protocolVersion": 1, "agentCapabilities": capabilities,
                                                   "agentInfo": {"name": "fake", "version": "1"}}})
         elif method == "session/new":
             send({"id": message["id"], "result": {"sessionId": "s1"}})

@@ -587,7 +587,9 @@ def reply(args):
     lines = (target["address"]["multiplexer"], target.get("agent")) in chat.LINES
     if lines:
         text = many_lines(args.text)
-    text = pictures.named(text, images, lines)
+    relay_target = target["address"]["multiplexer"] == "relay"
+    if not relay_target:
+        text = pictures.named(text, images, lines)
     if not alive(target.get("pid"), target.get("started")):  # the session's agent exited: an agent in that pane now is another one (#465)
         return say("Not sent: the agent's session is gone")
     try:
@@ -609,7 +611,9 @@ def reply(args):
             return say(f"Not sent. {why}")
         if not session_owns_track(run["card"], target):
             return say("Not sent: the agent changed tracks")
-        binding = {"expected_track": run["worktree"]} if target["address"]["multiplexer"] == "relay" else {}
+        binding = {"expected_track": run["worktree"]} if relay_target else {}
+        if relay_target and images:
+            binding["images"] = images
         if now.get("agent_status") == "working":  # the multiplexer's, not the session file's: a crash leaves no Stop (#463)
             mux.queue(pane, text, **binding)
             return say("Sent to the agent. It works now and takes the message when its turn ends.", 0)
