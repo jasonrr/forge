@@ -1484,6 +1484,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## record-facts-only (PR #772, 2026-12-17)
 
+- Pending answer projection before the existing state comparison can hide a real mismatch → retain advisory comparison precedence and project actor/reason together from the same snapshot.
+- Completion can clear a request before the final run save → derive finishing activity from the existing completion journal as well as the request, with no extra saved flag.
+
 - A canonical same-repository workflow URL can still name the wrong observed run → validate its numeric identity independently of its displayed check label.
 - A URL endpoint substring can also be a repository name → match the endpoint after the canonical repository prefix.
 - Invalid optional observation shapes can block the question before rendering unknowns → normalize their shape at the snapshot boundary too.

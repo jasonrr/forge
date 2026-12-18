@@ -44,3 +44,5 @@ None. Jason approved this design as written, including the dialog mockup and exp
 ### Existing controls clarified
 
 Jason chose to preserve existing availability: Archive on already-merged Not live runs, and Stop/Archive on pre-merge debugger runs. This work adds no post-merge Stop behavior. Existing request-retention and supersession rules still apply.
+
+- T2 commit fa2e0f64 — deviation: completed Root answer walks early, forwarded subprocess result capture in their fake, and projected pending publication/completion from one existing snapshot. Review restored advisory mismatch precedence; no hold or new Stop behavior. Parent verification: 541 scoped tests plus 355 after the precedence correction; independent focused review: 15 passed. — not fixed: none
