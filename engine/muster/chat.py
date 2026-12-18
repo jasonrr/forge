@@ -4,7 +4,7 @@ Each agent writes its own file format; Web Home draws only the relay's events
 (design docs/decisions/2026-12-17-terminal-chat.md).
 """
 
-import glob
+import hashlib
 import json
 import os
 import pathlib
@@ -101,7 +101,7 @@ def _text(value):
 
 def children(kind, session_id, path, home=None, judged=None):
     """The child agents of the session whose main file is path: (child id, name, file), by file. Only files inside
-    the agent's sessions folder. judged: Codex files already read, kept by the caller, {file: (id, name) or None}."""
+    the agent's sessions folder. judged: Codex and omp files already read, kept by the caller, {file: what the first line said}."""
     if kind not in CHILDREN or kind not in _ROOTS or not ok_id(session_id) or path is None:
         return []
     path = pathlib.Path(path)
@@ -115,13 +115,21 @@ def children(kind, session_id, path, home=None, judged=None):
                 meta = _json(p.with_suffix(".meta.json"), root, real, whole=True) or {}
                 found.append((p.stem, _text(meta.get("description")), p))
         elif kind == "omp":
+            judged = {} if judged is None else judged
             for p in base.glob("*.jsonl"):
-                found.append((p.stem, p.stem, p))
+                if p not in judged:  # omp keeps other files here too (changes.jsonl): a session starts with its title
+                    row = _json(p, root, real)
+                    if row is None:  # not written yet: look again in the next round
+                        continue
+                    judged[p] = row.get("type") in ("title", "session")
+                if judged[p]:
+                    found.append((p.stem, p.stem, p))
         elif kind == "pi":
+            metas = {m.name.split("_")[0]: m for m in sorted((path.parent / "subagent-artifacts").glob("*_meta.json"),
+                                                             reverse=True)}  # one listing a round; a run id has no "_"
             for p in base.glob("*/run-*/session.jsonl"):
                 run = p.parent.parent.name
-                metas = sorted((path.parent / "subagent-artifacts").glob(f"{glob.escape(run)}_*_meta.json"))
-                meta = (_json(metas[0], root, real, whole=True) if metas else None) or {}
+                meta = (_json(metas[run], root, real, whole=True) if run in metas else None) or {}
                 found.append((f"{run}-{p.parent.name}", _text(meta.get("agent")) or f"child {run[:8]}", p))
         elif kind == "codex":
             judged = {} if judged is None else judged
@@ -420,7 +428,9 @@ class _Children:
                     tail.offset, tail.first = stat.st_size, False  # a child of the past: only what it writes from now
             # redacted before the cut, as _call does
             label = redact.secrets(" ".join(str(name).split()))[:40]
-            cid = redact.secrets(cid)[:80]  # a file or folder name an agent chose
+            cid = redact.secrets(cid)  # a file or folder name an agent chose
+            if ":" in cid or len(cid) > 80:  # "<child id>:<call id>" must have one reading, and stay short
+                cid = hashlib.sha256(cid.encode()).hexdigest()[:16]
             own = [e for e in tail.read(p) if (e.get("update") or {}).get("toolCallId") not in self.parent]
             steps = [s for s in (_step(e, cid, label) for e in own) if s]
             if new:  # also a child met in a later round: a forked child's copy of old parent lines stays short

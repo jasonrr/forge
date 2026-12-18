@@ -286,6 +286,7 @@ def test_children_omp(tmp_path, monkeypatch):
     monkeypatch.setattr(chat, "CHILDREN", ALL)
     parent = _put(tmp_path / ".omp/agent/sessions/p/T_S.jsonl")
     f = _put(tmp_path / ".omp/agent/sessions/p/T_S/ReviewT2.jsonl")
+    f.write_text('{"type": "title"}\n')  # an omp session file starts with its title
     _put(tmp_path / ".omp/agent/sessions/p/T_S/ReviewT2.md")
     assert chat.children("omp", "S", parent, home=tmp_path) == [("ReviewT2", "ReviewT2", f)]
 
@@ -295,7 +296,7 @@ CHILD_FILES = {
     "codex": (CODEX_DIR + "/rollout-2026-12-18T10-00-00-S.jsonl", CODEX_DIR + "/rollout-2026-12-18T10-05-00-C1.jsonl",
               _meta("C1")),
     "pi": (".pi/agent/sessions/p/T_S.jsonl", ".pi/agent/sessions/p/T_S/R1/run-0/session.jsonl", "{}"),
-    "omp": (".omp/agent/sessions/p/T_S.jsonl", ".omp/agent/sessions/p/T_S/Rev.jsonl", "{}"),
+    "omp": (".omp/agent/sessions/p/T_S.jsonl", ".omp/agent/sessions/p/T_S/Rev.jsonl", '{"type": "title"}\n'),
 }
 
 
@@ -367,7 +368,7 @@ def test_children_a_symlink_to_another_session_inside_the_root_is_left_out(tmp_p
     other = folder / "T_OTHER.jsonl"  # another session of the same agent
     other.write_text("{}\n")
     (folder / "T_S" / "x.jsonl").symlink_to(other)
-    (folder / "T_S" / "real.jsonl").write_text("{}\n")
+    (folder / "T_S" / "real.jsonl").write_text('{"type": "title"}\n')
     assert [c[0] for c in chat.children("omp", "S", parent, home=tmp_path)] == ["real"]
     linked = tmp_path / ".claude/projects/p/S/subagents"
     linked.parent.mkdir(parents=True)
@@ -378,3 +379,39 @@ def test_children_a_symlink_to_another_session_inside_the_root_is_left_out(tmp_p
     main = tmp_path / ".claude/projects/p/S.jsonl"
     main.write_text("{}\n")
     assert chat.children("claude", "S", main, home=tmp_path) == []
+
+
+def test_children_omp_takes_only_session_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", frozenset({"claude", "codex", "pi", "omp"}))
+    folder = tmp_path / ".omp/agent/sessions/p"
+    (folder / "T_S").mkdir(parents=True)
+    parent = folder / "T_S.jsonl"
+    parent.write_text("{}\n")
+    (folder / "T_S" / "changes.jsonl").write_text('{"type": "change"}\n')
+    (folder / "T_S" / "Fix.jsonl").write_text('{"type": "title", "title": "Fix"}\n')
+    late = folder / "T_S" / "Late.jsonl"
+    late.write_text("")  # not written yet
+    judged = {}
+    assert [c[0] for c in chat.children("omp", "S", parent, home=tmp_path, judged=judged)] == ["Fix"]
+    late.write_text('{"type": "session"}\n')
+    assert [c[0] for c in chat.children("omp", "S", parent, home=tmp_path, judged=judged)] == ["Fix", "Late"]
+
+
+def test_children_pi_names_each_run_from_one_listing(tmp_path, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", frozenset({"claude", "codex", "pi", "omp"}))
+    folder = tmp_path / ".pi/agent/sessions/p"
+    parent = folder / "T_S.jsonl"
+    for run, agent in (("R1", "worker"), ("R2", "reviewer")):
+        (folder / "T_S" / run / "run-0").mkdir(parents=True)
+        (folder / "T_S" / run / "run-0" / "session.jsonl").write_text("{}\n")
+        (folder / "subagent-artifacts").mkdir(exist_ok=True)
+        (folder / "subagent-artifacts" / f"{run}_{agent}_meta.json").write_text(json.dumps({"agent": agent}))
+    parent.write_text("{}\n")
+    assert [c[:2] for c in chat.children("pi", "S", parent, home=tmp_path)] == [("R1-run-0", "worker"), ("R2-run-0", "reviewer")]
+
+
+def test_child_samples_hold_only_fields_a_reader_reads():
+    for kind in ("claude", "codex", "pi", "omp"):
+        text = (DIR / f"{kind}-child.jsonl").read_text()
+        for field in ("caller", "textSignature", "annotations", "logprobs", "usage", "timeout"):
+            assert f'"{field}"' not in text, (kind, field)

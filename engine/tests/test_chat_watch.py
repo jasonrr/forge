@@ -504,3 +504,20 @@ def test_a_secret_in_a_child_file_name_is_not_in_its_id(run, monkeypatch):
     name = "agent-ghp_" + "a1B2" * 9  # a GitHub token shape as the file name
     got = go(card, path, rounds=1, steps=[_write_child(path, [_child_row("t1")], name=name)])
     assert _calls(got) and "a1B2a1B2a1B2" not in str(got)
+
+
+def test_a_child_id_with_a_colon_or_a_long_one_cannot_pass_for_another(run, monkeypatch):
+    monkeypatch.setattr(chat, "CHILDREN", ALL)
+    card, path = run
+    path.write_text(user("hi"))
+
+    def both():
+        _write_child(path, [_child_row("c")], name="agent-a:b")()
+        _write_child(path, [_child_row("b:c")], name="agent-a")()
+        _write_child(path, [_child_row("t")], name="agent-" + "x" * 90)()
+        _write_child(path, [_child_row("t")], name="agent-" + "x" * 90 + "y")()
+
+    ids = [u["toolCallId"] for u in _calls(go(card, path, rounds=1, steps=[both]))]
+    assert len(ids) == 4 and len(set(ids)) == 4
+    assert "agent-a:b:c" in ids  # the plain child keeps its plain id
+    assert all(len(i) < 100 for i in ids)
