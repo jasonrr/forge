@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from muster import adhoc, cli, config, core, decisions, events, multiplexers, release, runs, status, track
+from muster import adhoc, cli, config, core, decisions, events, multiplexers, publish, release, runs, status, track
 from tests.test_events import ns
 from tests.test_release import FakeGh, deploy_run
 from tests.test_runs import clone, machine, srt  # noqa: F401 - fixtures
@@ -348,7 +348,7 @@ def ships(standalone_home, tmp_path, monkeypatch, capsys):
     def no_debugger(*a, **k):
         raise core.LaunchError("no srt")
 
-    monkeypatch.setattr(adhoc, "launch_run", no_debugger)  # so a failed deploy asks Roll back or Leave it
+    monkeypatch.setattr(adhoc, "launch_run", no_debugger)  # so a failed deploy asks Roll back, Record it or Dismiss it
     card = track.make(wt)
     runs.flush()  # the release record starts here: a merge before it is not asked about
     assert builds(card)[0]["status"] == "open"
@@ -397,8 +397,8 @@ def ends(s, gone):
 
 @pytest.mark.parametrize("gone", [False, True], ids=["worktree-stays", "worktree-gone"])
 @pytest.mark.parametrize("by", ["tap", "github"])
-@pytest.mark.parametrize("end", ["live", "not-live", "not-released"])
-def test_the_walk_of_a_release(ships, end, by, gone):
+@pytest.mark.parametrize("end", ["live", "not-live", "not-live-record", "not-released"])
+def test_the_walk_of_a_release(ships, end, by, gone, monkeypatch):
     s, card = ships, ships["card"]
     if by == "tap":
         assert tap(builds(card)[0])["status"] == "done"
@@ -432,8 +432,26 @@ def test_the_walk_of_a_release(ships, end, by, gone):
         passes(s, 0)
         passes(s, 0)
         assert seen(card, "not-live", "human")["text"].startswith("⚠️ Not live · PR #3 on production")
-        asked(card, release.LEAVE)
-        release.tick()
+        if end == "not-live-record":
+            calls = []
+
+            def post(owner, record):
+                calls.append(record)
+                if len(calls) == 1:
+                    raise core.LaunchError("GitHub unavailable")
+                return "https://github.com/o/r/issues/42"
+
+            monkeypatch.setattr(publish, "record_check", post)
+            asked(card, release.RECORD)
+            release.tick()
+            run = seen(card, "not-live", "engine")
+            assert run["why"] == "retrying publication of engine check facts"
+            assert run["text"] == "Retrying publication of engine check facts"
+            release.tick()
+            assert len(calls) == 2 and calls[0] == calls[1]
+        else:
+            asked(card, release.DISMISS)
+            release.tick()
         seen(card, "not-live", None)
     ends(s, gone)
 

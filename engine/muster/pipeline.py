@@ -2429,7 +2429,7 @@ def answer(run, state, ans=None):
     card = run["card"]
     try:
         req = decisions.load(state["request"])
-        if state["step"] == "root-cause":
+        if state.get("step") == "root-cause":
             req = upgrade_root(req)
     except FileNotFoundError:
         req = None
