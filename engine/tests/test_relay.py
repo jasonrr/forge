@@ -843,7 +843,8 @@ def test_the_watch_command_drops_what_home_does_not_draw_of_a_tool_call_and_reda
     tool = {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "title": "curl -H ghp_abc123", "kind": "execute", "status": "completed",
             "content": [{"text": "x" * 1000}], "rawInput": {"command": "x"}, "rawOutput": "x" * 1000, "_meta": {"big": "x" * 1000}}
     said = {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "token ghp_abc123 here"}}
-    seen = [{"n": 1, "kind": "update", "update": tool}, {"n": 2, "kind": "update", "update": said}, {"n": 3, "kind": "said", "q": "1", "text": "hi"}]
+    ask = {"n": 4, "kind": "request", "request": "1-1", "tool": {"toolCallId": "t2", "title": "Write a.txt", "kind": "edit", "content": [{"text": "x" * 1000}]}, "options": []}
+    seen = [{"n": 1, "kind": "update", "update": tool}, {"n": 2, "kind": "update", "update": said}, {"n": 3, "kind": "said", "q": "1", "text": "hi"}, ask]
     monkeypatch.setattr(relay, "call", lambda request, timeout=10: {"ok": True})
     monkeypatch.setattr(relay, "watch", lambda path, request=None: iter(seen))
     assert relay.watch_command(argparse.Namespace(id="test", track=None)) == 0
@@ -851,4 +852,5 @@ def test_the_watch_command_drops_what_home_does_not_draw_of_a_tool_call_and_reda
     assert out[0]["update"] == {"sessionUpdate": "tool_call_update", "toolCallId": "t1", "title": "curl -H [redacted]", "kind": "execute", "status": "completed"}
     assert out[1]["update"]["content"]["text"] == "token [redacted] here"
     assert out[2] == seen[2]
+    assert out[3] == {**ask, "tool": {"toolCallId": "t2", "title": "Write a.txt", "kind": "edit"}}
     assert "content" in tool  # the relay's own event is not changed

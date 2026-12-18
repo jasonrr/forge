@@ -937,12 +937,15 @@ TOOL_KEYS = ("sessionUpdate", "toolCallId", "title", "kind", "status")
 
 
 def slim(event):
-    """A tool call keeps only what Home draws. Its output and input were 17 MB of a 20 MB chat, and redacting them took
+    """A tool call, also the one a request carries, keeps only what Home draws. Its output and input were 17 MB of a 20 MB chat, and redacting them took
     20 s on every connect, while the page drew the chat from nothing: sent messages looked dropped. The whole call is in
     the agent's own session file."""
     update = event.get("update")
     if isinstance(update, dict) and str(update.get("sessionUpdate")).startswith("tool_call"):
         return {**event, "update": {key: update[key] for key in TOOL_KEYS if key in update}}
+    tool = event.get("tool")
+    if event.get("kind") == "request" and isinstance(tool, dict):
+        return {**event, "tool": {key: tool[key] for key in TOOL_KEYS if key in tool}}
     return event
 
 

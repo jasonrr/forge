@@ -74,6 +74,7 @@ document.addEventListener("submit", async (e) => {
   if (sending.has(form)) return;
   sending.add(form);
   hold(form, true);
+  said.hidden = true; // the refusal of the send before is not this one's
   let r;
   try {
     r = await (await fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form)), headers: { accept: "application/json" } })).json();
