@@ -1546,3 +1546,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A plan step gave an instruction and then withdrew it with "Instead" in the same step → delete the old instruction from the plan, so that a coder cannot follow both.
 - Home got a second source of repositories, so one GitHub repository can be in its list two times (the person's checkout and muster's clone) → a new source needs a test with both copies, because each lookup by `nwo` must say which copy wins.
 - A folder that exists is not a clone: `git rev-parse` in a plain folder inside a repository answers for the outer one → test for `.git` in the folder itself.
+
+## web-home-client-app-2 (PR #790, 2026-12-18)
+
+- A plan for `style-src 'self'` that looks for `style=` only in our own source misses the HTML a library writes → markdown-it puts `style="text-align:…"` on the cells of an aligned table, and the browser drops it with no error. Run each renderer on a sample before the plan lists the places.
