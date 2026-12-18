@@ -36,3 +36,7 @@ No redaction changes, shell parsing, evidence execution, report splitting, new p
 ## Open questions
 
 None. Jason approved this design as written, including the dialog mockup and explicit missing-fact words, on 2026-12-17.
+
+## Deviations
+
+- T1 commits cb18c81b, 106801ab, e59a82ea, 94ada518 — deviation: none. Structured subprocess status, engine observations and selected-fact publication use existing records/helpers. Review fixed inconsistent workflow links and malformed snapshots; real-helper lost-response tests and repository-path collision tests are permanent. Parent verification: 498 scoped tests passed; final scoped review clean — not fixed: none.
