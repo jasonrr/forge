@@ -1484,6 +1484,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## record-facts-only (PR #772, 2026-12-17)
 
+- A CLI help or missing-config refusal does not execute a changed answer path → use the configured fixture-backed CLI walks before accepting a clean review verdict.
+
 - A release answer may publish successfully before local completion → make the existing completion journal durable before acknowledgment; direct owners retain their existing request outcome before acknowledgment.
 - Shared deployment identity includes branch as well as commit → update branch-specific test targets and exercise every caller, golden card and derived Full access row in the full suite.
 
