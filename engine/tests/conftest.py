@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,40 @@ os.environ.pop("MUSTER_RELAY", None)
 
 
 REPO_NAMES = ("radicalcandorai", "radicalcandorwebsite", "RC-Data-Tools", "hermes-rc-engineering-intake")
+
+
+def shard_key(item):
+    """What one CI part keeps together: a module with an xdist_group mark (its end check reads what all of its tests
+    saw), else the one test."""
+    group = item.get_closest_marker("xdist_group")
+    return group.args[0] if group else item.nodeid.split("@")[0]  # xdist adds @<group> to a node id on a worker
+
+
+def pytest_addoption(parser):
+    parser.addoption("--part", help="k/n: run part k of n of the suite")
+
+
+def pytest_collection_modifyitems(config, items):
+    """--part k/n runs part k of n of the suite. CI (.github/workflows/ci.yml) runs each part as its own job, on its
+    own machine, so the suite takes the time of one part. It is an option and not an environment variable, which a
+    test that starts pytest itself would pass on. tests/test_shard.py holds that the parts are the whole suite, each
+    test once."""
+    items.sort(key=lambda i: not i.get_closest_marker("xdist_group"))  # a grouped module runs on one worker, one test
+    part = config.getoption("--part")  # after the other: started first, it does not run on alone at the end
+    if not part:
+        return
+    try:
+        k, n = (int(x) for x in part.split("/"))
+    except ValueError:
+        k = n = 0
+    if not 1 <= k <= n:
+        raise pytest.UsageError(f"--part {part}: want k/n with 1 <= k <= n")
+    drop = [i for i in items if zlib.crc32(shard_key(i).encode()) % n != k - 1]
+    if drop:
+        config.hook.pytest_deselected(items=drop)
+        gone = set(map(id, drop))
+        items[:] = [i for i in items if id(i) not in gone]
+
 
 
 @pytest.fixture(scope="session")

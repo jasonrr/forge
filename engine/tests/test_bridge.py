@@ -204,7 +204,12 @@ def test_a_request_that_leaves_open_ends_the_loop_with_no_output(tmp_path, capsy
 
 def test_a_missing_record_ends_the_loop(tmp_path, capsys):
     removed = []
-    thread = when_open(lambda req: ((decisions.root() / f"{req['id']}.json").unlink(), removed.append(req["id"])))
+
+    def remove(req):  # under the request's lock, as the engine removes one: without it poll's own update, which read the
+        with decisions.locked(req["id"]):  # record just before, writes it back, and the loop then never ends
+            (decisions.root() / f"{req['id']}.json").unlink()
+        removed.append(req["id"])
+    thread = when_open(remove)
     bridge.wait(tmp_path, LINK, ASK)
     thread.join()
     assert out(capsys) is None and removed and decisions.for_run_card("t_led") == []
