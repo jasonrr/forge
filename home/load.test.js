@@ -282,6 +282,17 @@ test("homeIssues: nothing without a repo, one gh call per GH_TTL, an error line 
   M.homeIssues(g.call, here); await g.settle();
   assert.equal(M.homeLanes(here()).errs[0], "gh unavailable — the backlog may be stale");
 });
+test("homeLanes: two local repos with one nwo: the issue is Up next once, not also in the first one's backlog", () => {
+  const f = fake(), L = createLoader(f.A);
+  const issue = { repository: { name: "x", nameWithOwner: "o/x" }, number: 5, title: "t", url: "u", labels: [], author: "a", createdAt: "2026-01-01T00:00:00Z" };
+  L.repos = [{ root: "/own/x", on: null, data: { ...load.emptyData(), nwo: "o/x" } }, { root: "/clone/x", on: null, data: { ...load.emptyData(), nwo: "o/x" } }];
+  L.found = { assigned: [issue], paused: [], merged: [] };
+  const here = { root: "/own/x", on: null };
+  f.A.cache.set(L.issuesKey(here.on, here.root), { at: Date.now(), data: [issue] });
+  const v = L.homeLanes(here);
+  assert.equal(v.lanes.find((l) => l.key === "planned").rows[0].item.root, "/own/x");
+  assert.equal(v.lanes.find((l) => l.key === "backlog").count, 0);
+});
 test("homeLanes: rows carry the item and no act; the backlog sits after planned; an error keeps empty lanes", () => {
   const f = fake(), L = createLoader(f.A);
   const row = { repository: { nameWithOwner: "o/r" }, number: 1, title: "t", url: "u", labels: [], createdAt: "2026-01-01T00:00:00Z" };

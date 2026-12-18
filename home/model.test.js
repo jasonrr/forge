@@ -280,6 +280,15 @@ test("homeGroups: two repos sharing an nwo resolve to this computer's, in either
   }
 });
 
+test("homeGroups: two local repos with one nwo: the first one in repos wins, and a local one beats a remote one listed first", () => {
+  const mk = (root, on) => ({ root, on, nwo: "o/x", tracks: [] });
+  const issue = { repository: { name: "x", nameWithOwner: "o/x" }, number: 1, title: "t", url: "u", labels: [], createdAt: "2026-11-01T00:00:00Z" };
+  const planned = (repos) => homeGroups({ repos, assigned: [issue] }).find((g) => g.key === "planned").items[0];
+  assert.equal(planned([mk("/own", null), mk("/clone", null)]).root, "/own");
+  const p = planned([mk("/far", "mbp"), mk("/own", null), mk("/clone", null)]);
+  assert.deepEqual([p.root, p.on], ["/own", null]);
+});
+
 test("drafts pairs new design/plan files by slug; ignores modified committed docs", () => {
   const out = [
     "?? docs/decisions/2026-11-06-forge-home.md",

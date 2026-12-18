@@ -798,7 +798,7 @@ export const runPr = (pr, run, nwo) => !!pr && (samePr(pr, { url: run.pr, card: 
 export function homeGroups({ repos = [], assigned = [], paused = [], merged = [], muster = {}, now = Date.now() }) {
   const items = { needs: [], flight: [], planned: [], done: [] };
   const built = new Set(); // the issues an unmerged track closes: it is being built
-  const taken = new Set(), seenPr = [], byNwo = new Map(repos.filter((r) => r.nwo).sort((a, b) => (a.on == null) - (b.on == null)).map((r) => [r.nwo, r])); // a repo on this computer wins over a same-nwo remote one: Map keeps the last, so sort it last
+  const taken = new Set(), seenPr = [], byNwo = new Map(repos.filter((r) => r.nwo).reverse().sort((a, b) => (a.on == null) - (b.on == null)).map((r) => [r.nwo, r])); // a repo on this computer wins over a same-nwo remote one, and the first of those on one machine wins: Map keeps the last, so reverse (the sort is stable) and sort this computer's last
   const spot = (m, run) => unavailable(run) ? `${m}\n${run.card}` : `${m}\n${(run.repo ?? run.clone ?? "").toLowerCase()}\n${run.branch}`;
   const shown = new Set();
   const withPath = repos.flatMap((r) => r.tracks.filter((t) => t.path && t.pr?.url).map((t) => t.pr)); // a PR that has a worktree anywhere: that row wins over PR-only copies

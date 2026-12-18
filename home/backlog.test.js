@@ -38,6 +38,17 @@ test("one repository: no repository menu on the Backlog page, the name stays", a
   assert.ok(r.body.includes("Backlog · forge") && r.body.includes('<span class="sub">forge</span>'));
 });
 
+test("two repositories whose folders share a name: the menu labels them with two path segments", async () => {
+  const f = fakeCore();
+  f.core.repos = [repoOf("/h/Code/forge", "forge"), repoOf("/h/clones/forge", "forge"), repoOf("/c/rcai", "rcai")];
+  f.core.loaded = true;
+  f.A.cache.set(f.core.issuesKey(null, "/h/Code/forge"), { at: Date.now(), data: ISSUES });
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
+  const b = (await app(GET("repo=/h/Code/forge"))).body;
+  assert.ok(b.includes(">Code/forge<") && b.includes(">clones/forge<") && b.includes(">rcai<"));
+  assert.ok(/<summary[^>]*>Code\/forge/.test(b));
+});
+
 test("two repositories: the Backlog page has the repository menu", async () => {
   const f = fakeCore();
   f.core.repos = [repoOf("/r/forge", "forge"), repoOf("/c/rcai", "rcai")];

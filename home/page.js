@@ -237,8 +237,8 @@ const withEmpty = (view) => {
 
 // The repository as a menu: picking another one shows that repository's backlog. hrefOf(root) is the link of one repository. "" with one repository or none.
 export const repoMenu = (here, repos, hrefOf) => {
-  const short = (r) => r.root.split("/").pop();
-  return (repos ?? []).length > 1 ? `<details class="menu"><summary class="btn" title="Show another repository's backlog">${esc(short(here))}${icon("chevron-down")}</summary><div class="pop down">${repos.map((r) => link(hrefOf(r.root), short(r), r.root === here.root ? "opt on" : "opt")).join("")}</div></details>` : "";
+  const last = (r, n) => r.root.split("/").slice(-n).join("/"), short = (r) => (repos.some((o) => o !== r && last(o, 1) === last(r, 1)) ? last(r, 2) : last(r, 1)); // two folders with one name: the last two segments
+  return (repos ?? []).length > 1 ? `<details class="menu"><summary class="btn" title="Show another repository's backlog">${esc(short(repos.find((r) => r.root === here.root) ?? here))}${icon("chevron-down")}</summary><div class="pop down">${repos.map((r) => link(hrefOf(r.root), short(r), r.root === here.root ? "opt on" : "opt")).join("")}</div></details>` : "";
 };
 
 function laneHtml(view, lane) {

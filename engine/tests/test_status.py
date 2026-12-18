@@ -362,7 +362,12 @@ def test_status_lists_each_configured_repository_that_has_a_clone(home, monkeypa
     shutil.rmtree(found[first][0])
     assert first not in [r["repo"] for r in status.snapshot()["repos"]]  # no folder: not listed
     assert status.is_clone(Path("/nonexistent/x")) is False
-    monkeypatch.setattr(Path, "is_dir", lambda self: (_ for _ in ()).throw(PermissionError("no")))
+    bare = found[first][0]
+    bare.mkdir()  # the folder is back, with no git data: not a clone
+    assert first not in [r["repo"] for r in status.snapshot()["repos"]]
+    (bare / ".git").write_text("gitdir: elsewhere")  # a linked worktree's file
+    assert first in [r["repo"] for r in status.snapshot()["repos"]]
+    monkeypatch.setattr(Path, "exists", lambda self: (_ for _ in ()).throw(PermissionError("no")))
     assert status.is_clone(found[first][0]) is False  # a folder that cannot be read is not listed, and the status still prints
 
 

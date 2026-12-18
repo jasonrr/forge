@@ -328,13 +328,13 @@ def run_problems():
 
 def is_clone(path):
     try:
-        return path.is_dir()
+        return (path / ".git").exists()  # a folder, or a file in a linked worktree; a plain folder inside another checkout is not a clone
     except OSError:  # no permission, a broken mount: not listed, and the status still prints
         return False
 
 
 def clones():
-    """Each configured repository whose clone folder exists, for a surface that lists repositories."""
+    """Each configured repository whose clone folder exists and is a git checkout, for a surface that lists repositories."""
     return [{"repo": slug, "path": str(clone)} for slug, (clone, _, _) in config.repos().items() if is_clone(clone)]
 
 
