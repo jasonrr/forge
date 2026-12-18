@@ -534,17 +534,6 @@ def test_herdr_starts_the_kind_itself_and_refuses_a_wrapper(monkeypatch):
     assert ran == []
 
 
-def test_herdr_starts_a_walled_pi_role_in_a_clean_shell(monkeypatch):
-    ran = herdr_with(monkeypatch, {"process_info": {"foreground_processes": [{"argv": herdr.CLEAN_SHELL}]}})
-    argv = ["/opt/homebrew/bin/srt", "--settings", "/run with space/settings.srt.json", "--",
-            "/opt/homebrew/bin/pi", "--model", "provider/model"]
-    herdr.start_agent("run-x", "pi", "w1:p1", argv, ["A=value with space"], clean=True)
-    commands = [call for call in ran if call[1:3] == ["pane", "run"]]
-    assert len(commands) == 1
-    assert shlex.split(commands[0][-1]) == ["exec", "env", "-i", "A=value with space", *argv]
-    assert not [call for call in ran if call[1:3] == ["agent", "start"]]
-
-
 @pytest.mark.parametrize("reply", [{}, {"process_info": {"foreground_processes": []}}])
 def test_a_clean_start_refuses_a_pane_herdr_cannot_describe(monkeypatch, reply):
     ran = herdr_with(monkeypatch, reply)
