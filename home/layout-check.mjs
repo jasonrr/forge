@@ -89,7 +89,7 @@ function inPage(width, label) {
     for (const e of document.querySelectorAll("form.start :is(input,button,textarea)")) if (visible(e)) {
       e.scrollIntoView({ block: "center" });
       const b = box(e), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
-      if (!hit || !(hit === e || e.contains(hit) || hit.contains(e) || e.closest("label")?.contains(hit))) out.push("h: a tap on " + name(e) + "[name=" + e.name + "] hits " + (hit ? name(hit) : "nothing"));
+      if (!hit || !(hit === e || e.contains(hit) || e.closest("label")?.contains(hit))) out.push("h: a tap on " + name(e) + "[name=" + e.name + "] hits " + (hit ? name(hit) : "nothing"));
     }
     for (const e of document.querySelectorAll(".dlg, .dlg .list")) e.scrollTop = 0; // the picture shows the top
   }

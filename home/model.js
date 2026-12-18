@@ -404,6 +404,8 @@ export const RELEASE_CODE = {
   locked: "Release and roll back are stopped for 15 minutes after 5 wrong codes. Nothing ran.",
   failed: "Could not check the release code. Nothing ran.",
 }; // the same words for a Release and a roll back: both ask for the code
+// The two choices that move the deploy branch, on a request with `release`.
+export const RELEASE_PICKS = ["Release now", "Roll back"];
 // Release now and Roll back are answered on the release origin only (the loader core is told by `release`).
 export const RELEASE_ELSEWHERE = "Release now and Roll back are answered on the release page. Nothing ran.";
 export const RELEASE_ONLY = "Only Release now and Roll back are answered on the release page. Nothing ran.";

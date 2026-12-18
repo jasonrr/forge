@@ -10,7 +10,7 @@ import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces, queueToken, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, post, pickMenu, homePage, confirmPage, releasePage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
-import { toastOf, RELEASE_ONLY, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+import { toastOf, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT, unavailable } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
@@ -254,6 +254,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const kindsNow = () => { const k = (core.agentList(null) ?? []).filter((a) => a.installed); if (!k.length) k.push(CLAUDE); return k; };
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (core.repos.length === 1 ? core.repos[0] : null);
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
+  let releasing = null; // the release answer that runs now: { key, page }
   // The release origin: the release page and its stylesheet, nothing else. Every outcome is a 200 page of its own and never the server's `said`, so the app origin shows no toast for it.
   // Threat: a release server that served the whole app would let a script in any page reach the release code's page. Controls: RELEASE_CSP, this route list, and core.answer's `release` flag.
   const releaseApp = async ({ method, path, query, form, other = "" }) => {
@@ -262,7 +263,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const get = (k) => (method === "GET" ? query : form).get(k) ?? "";
     const id = get("id"), pick = get("pick"), back = other + homeOf(get);
     const keep = Object.fromEntries(["id", "repo", "track", "tab", "pick"].map((k) => [k, get(k)]).filter(([, v]) => v !== ""));
-    const page = (said) => ({ status: 200, body: releasePage({ title: pick, said, back }) });
+    const page = (said) => ({ status: 200, body: releasePage({ title: RELEASE_PICKS.includes(pick) ? pick : "Release", said, back }) });
     const refuse = (text, retry = true) => page({ text, again: retry ? `/release?${new URLSearchParams(keep)}` : null });
     const ask = (confirmed, code) => core.answer(id, { picks: [pick] }, { on: null, call, confirmed, code, release: true });
     const show = (r) => {
@@ -274,7 +275,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     try {
       if (method === "GET") return show(await ask(null, null));
       // a reload of the result page posts the form again: harmless, the request is gone by then and the answer is "That request is gone…"
-      return await act(async () => show(await ask(form.get("confirmed"), form.get("code"))), (text) => refuse(text));
+      // A second tap while the first runs gets the first one's result: the browser shows only the last answer, and Home shows none.
+      const key = form.toString();
+      if (releasing?.key === key) return await releasing.page;
+      return await act(async () => {
+        releasing = { key, page: ask(form.get("confirmed"), form.get("code")).then(show) };
+        try { return await releasing.page; } finally { releasing = null; }
+      }, (text) => refuse(text));
     } catch (e) { return page({ title: "That failed", text: `${e?.message ?? e}. It may have run: look at Home before you try again.` }); }
   };
   // ponytail: one `said` line for every browser; with two devices open, the device that loads first shows it. Per-device lines when that hurts.

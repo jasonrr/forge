@@ -2,7 +2,7 @@
 // Each action does the whole thing: its checks, the command, the printed line, the read of the engine after. Each gives exactly one of
 // { done: { text, bad } } (it ran: the line to show), { confirm: { text, token, label, again } } (ask first, then send token back as confirmed) and
 // { refused: text } (nothing ran). A Home gives the input and draws the result. It runs none of these commands by itself.
-import { musterCmd, answerArgv, answeredLine, replyArgv, interruptArgv, approveArgv, archiveArgv, activatedArgv, ACTIVATED, archivable, retryable, retryArgv, RETRY, stopLabel, stopArgv, asks, confirmOf, notNow, isMerge, RELEASE_CODE, RELEASE_ELSEWHERE, RELEASE_ONLY, rowAction, pausable, unavailable, WORKTREE_UNAVAILABLE, branchFor } from "./model.js";
+import { musterCmd, answerArgv, answeredLine, replyArgv, interruptArgv, approveArgv, archiveArgv, activatedArgv, ACTIVATED, archivable, retryable, retryArgv, RETRY, stopLabel, stopArgv, asks, confirmOf, notNow, isMerge, RELEASE_CODE, RELEASE_PICKS, RELEASE_ELSEWHERE, RELEASE_ONLY, rowAction, pausable, unavailable, WORKTREE_UNAVAILABLE, branchFor } from "./model.js";
 
 // The line an engine command printed, as Home shows it. what: "answer", "reply" or "approval".
 const printed = (r, what) => ({ text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || (r.code === 0 && what === "answer" ? "" : `the ${what} command exited ${r.code}`), bad: r.code !== 0 });
@@ -57,7 +57,7 @@ export const engineActions = (A) => ({
           const j = label == null ? -1 : q.choices[0].indexOf(label), checks = isMerge(q, j) && q.checks ? ` Checks: ${q.checks}.` : "";
           const text = label == null ? null : confirmOf(q, j, of) + checks;
           const token = (A.digest ?? ((s) => s))(JSON.stringify([text, label ?? null, q.questions, q.choices, q.release ?? null, ...(q.kind === "cleanup" ? [q.worktree, q.workspace] : [])])); // the pick too: a yes for one choice is never a yes for another
-          const moves = !!q.release && input.picks.flat().some((p) => p === "Release now" || p === "Roll back"), ask = moves && !!A.checkCode; // a Release and a roll back both move the deploy branch: each asks for the release code when this surface can check one
+          const moves = !!q.release && input.picks.flat().some((p) => RELEASE_PICKS.includes(p)), ask = moves && !!A.checkCode; // a Release and a roll back both move the deploy branch: each asks for the release code when this surface can check one
           const stop = confirmed !== null && confirmed !== token && text === null ? { refused: "That request changed. Nothing ran. Read it again, then answer." }
             : text !== null && confirmed !== token ? { confirm: { text, token, label, again: confirmed !== null, ...(ask ? { code: true } : {}) } } : null;
           return { token, ask, moves, stop };

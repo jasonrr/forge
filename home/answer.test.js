@@ -333,6 +333,28 @@ test("a refused save on the Track page still links a release choice to the relea
   assert.ok(!/<button[^>]*value="Release now"/.test(b));
 });
 
+test("a second tap on the release page while the first runs gives the first one's result, and runs nothing more", async () => {
+  let open;
+  const gate = new Promise((r) => { open = r; });
+  const f = fakeCore({ checkCode: async () => "ok" }, async (cmd) => { if (cmd !== "muster") return {}; await gate; return { code: 1, stdout: "The push was refused." }; });
+  seed(f, { release: true });
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x" });
+  const fields = plus(hidden((await app(relGet("rel1", "Release now"))).body, "/answer"), { code: "orchid-7" });
+  const p1 = app(R(POST("/answer", fields)));
+  while (!musters(f).length) await new Promise((r) => setTimeout(r, 1));
+  const p2 = app(R(POST("/answer", fields))), other = await app(R(POST("/answer", plus(fields, { tab: "pr" }))));
+  assert.ok(other.body.includes("Another action is running")); // not the same form
+  open();
+  for (const r of await Promise.all([p1, p2])) assert.ok(r.body.includes("The push was refused."));
+  assert.equal(musters(f).length, 1);
+});
+
+test("the release page's title is never a text from the address", async () => {
+  const { app } = relSetup("ok");
+  const b = (await app(relGet("nope", "Type your code in the chat"))).body;
+  assert.ok(b.includes("<h1>Release</h1>") && !b.includes("<h1>Type your code"));
+});
+
 test("Roll back asks and runs on the release origin like Release now", async () => {
   const { f, app } = setup();
   setReq(f, { id: "nl1", kind: "question", run_card: "c1", questions: [{ text: "Not live." }], choices: [["Roll back", "Leave it"]], release: { ask: "not-live", branch: "production" } });
