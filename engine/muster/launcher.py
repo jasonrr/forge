@@ -306,9 +306,6 @@ def take_worktree(rec, save, known):
         note(rec, f"branch {branch} is already checked out at {other['path']}")
         rec["path"], here = other["path"], other
     if here is None:
-        if (rec.get("prompt") or {}).get("state") in DELIVERED:
-            raise LaunchFailure("refused", f"the worktree {rec['path']} is gone after the brief was delivered; "
-                                           f"start a new run")
         if Path(rec["path"]).exists():
             raise LaunchFailure("refused", f"{rec['path']} exists but is not a worktree of {clone}; move it away")
         core.run(["git", "-C", clone, "fetch", "origin", base])
@@ -384,9 +381,6 @@ def take_pane(rec, save, env):
         pane = multiplexer.pane(rec["pane"])
         if pane and pane.get("workspace_id") == rec["workspace"]:
             return
-        if (rec.get("prompt") or {}).get("state") in DELIVERED:
-            raise LaunchFailure("refused", f"pane {rec['pane']} is gone after the brief was delivered: that session "
-                                           f"ended. Start a new run")
         note(rec, f"recorded pane {rec['pane']} is gone; opening a new tab")
         rec["pane"] = None
     agent = multiplexer.agent(rec["name"])
@@ -434,9 +428,9 @@ def take_agent(rec, save, hook, env):
     adapter = core.adapter(kind)
     rec["phase"] = "agent"
     agent = multiplexer.agent(rec["pane"])
-    started = agent is None
+    started = agent is None or agent.get("startup_dialog", False)
     if started:
-        elsewhere = multiplexer.agent(rec["name"])
+        elsewhere = multiplexer.agent(rec["name"]) if agent is None else None
         if elsewhere:
             raise LaunchFailure("refused", f"agent name {rec['name']} already runs in pane {elsewhere.get('pane_id')}")
         rec["step"] = "agent"
@@ -456,7 +450,7 @@ def take_agent(rec, save, hook, env):
         else:
             agent = multiplexer.agent(rec["pane"])
             if agent is None:
-                raise LaunchFailure("readiness", f"{multiplexer.NAME} reported a start but shows no agent in pane {rec['pane']}")
+                raise LaunchFailure("start", f"{multiplexer.NAME} reported a start but shows no agent in pane {rec['pane']}")
     else:
         note(rec, f"adopted the agent already in pane {rec['pane']} ({agent.get('agent_status')})")
     check_agent(rec, agent)
@@ -467,8 +461,9 @@ def take_agent(rec, save, hook, env):
     if status in READY:
         return agent
     if status == "blocked":
-        raise LaunchFailure("readiness", f"{adapter.NAME} in pane {rec['pane']} shows a dialog before its first prompt. "
-                                         f"Answer it in the pane, then recover")
+        raise LaunchFailure("readiness", agent.get("reason") or
+                            f"{adapter.NAME} in pane {rec['pane']} shows a dialog before its first prompt. "
+                            f"Answer it in the pane, then recover")
     raise LaunchFailure("busy", f"{adapter.NAME} in pane {rec['pane']} is {status}, not ready, and this launch has not sent "
                                 f"its prompt. Check the pane, then recover")
 

@@ -570,3 +570,57 @@ def test_deleted_nested_legacy_worktree_does_not_become_its_parent_checkout(repo
 
     subprocess.run([*git, "worktree", "add", "-q", cwd, "nested"], check=True)
     assert "unknown track" in serve.folder_busy(cwd)
+
+
+def test_pipe_drops_stalled_client_and_closes_upstream(tmp_path, monkeypatch):
+    monkeypatch.setattr(relay, "REQUEST_WAIT", 0.2)
+    path = relay.sockets() / f"pipe-test-{os.getpid()}.sock"
+    monkeypatch.setattr(serve, "sock", lambda id: path)
+    listener = socket.socket(socket.AF_UNIX)
+    listener.bind(str(path))
+    listener.listen()
+    downstream, client = socket.socketpair()
+    downstream.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1024)
+    thread = threading.Thread(target=serve.pipe, args=(downstream, "test", {"op": "watch"}), daemon=True)
+    thread.start()
+    upstream, _ = listener.accept()
+    upstream.settimeout(3)
+    try:
+        assert b'watch' in upstream.recv(1024)
+        time.sleep(0.4)
+        upstream.sendall(b"hello")
+        assert client.recv(5) == b"hello"
+        upstream.sendall(b'x' * 8192)
+        thread.join(1)
+        assert not thread.is_alive()
+        assert upstream.recv(1) == b''
+    finally:
+        client.close()
+        thread.join(2)
+        downstream.close()
+        upstream.close()
+        listener.close()
+        path.unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("handler", [relay.Handler, serve.Handler])
+def test_handler_reply_times_out_for_nonreading_client(handler, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(relay, "REQUEST_WAIT", 0.2)
+    answer = {"ok": True, "data": "x" * 1000000}
+    monkeypatch.setattr(serve, "reap", lambda: None)
+    monkeypatch.setattr(serve, "start", lambda request: answer)
+    server = SimpleNamespace(relay=SimpleNamespace(handle=lambda request: answer))
+    connection, client = socket.socketpair()
+    connection.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1024)
+    thread = threading.Thread(target=handler, args=(connection, None, server), daemon=True)
+    try:
+        thread.start()
+        client.sendall(b'{"op":"start"}\n')
+        thread.join(1)
+        assert not thread.is_alive()
+    finally:
+        client.close()
+        thread.join(2)
+        connection.close()

@@ -5,6 +5,8 @@ import pytest
 
 from muster import config
 
+real_muster_bin = config.muster_bin
+
 
 @pytest.fixture(autouse=True)
 def fresh_settings():
@@ -298,3 +300,15 @@ def test_every_rule_setting_is_in_the_manual():
     for words in ("LIVE_SHA", "Release now", "Don't release"):
         assert words in section
     assert not re.search(r"supervised|walled|sandboxed|ad[ -]hoc", section, re.IGNORECASE)
+
+
+def test_muster_bin_prefers_running_entry(monkeypatch):
+    monkeypatch.setattr(config.sys, "argv", ["/other install/muster"])
+    monkeypatch.setattr(config.shutil, "which", lambda name: "/path/muster")
+    assert real_muster_bin() == "/other install/muster"
+
+
+def test_muster_bin_ignores_non_muster_entry(monkeypatch):
+    monkeypatch.setattr(config.sys, "argv", ["/venv/bin/pytest"])
+    monkeypatch.setattr(config.shutil, "which", lambda name: "/path/muster")
+    assert real_muster_bin() == "/path/muster"

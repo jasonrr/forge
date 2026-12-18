@@ -131,14 +131,14 @@ def test_a_secret_in_the_blocked_note_is_redacted(board, coder, monkeypatch):
     assert token not in decisions.wait(CARD)["detail"]
 
 
-def test_once_a_request_carries_the_head_a_flush_reads_neither_the_board_nor_the_pull_request(revised):
+def test_once_a_request_carries_the_head_a_flush_shares_the_pull_request_read(revised):
     revised["agent"] = "idle"
     closed_then_flushed(revised)  # the review is due
     decisions.create("build", CARD, head="abc")  # the coordinator's recommendation on the revision
     stored.put(CARD, "recommended")
     before = len(revised["calls"])
     runs.flush()
-    assert [c for c in revised["calls"][before:] if c[0] != "git"] == []
+    assert [c[:3] for c in revised["calls"][before:] if c[0] != "git"] == [["gh", "pr", "list"]]
     assert review_due() == {"head": "abc", "cycle": None}
 
 
@@ -147,7 +147,7 @@ def test_a_re_review_that_is_refused_logs_why(revised, monkeypatch):
     closed_then_flushed(revised)  # the run is closed
     said = []
     monkeypatch.setattr(runs, "log", said.append)
-    monkeypatch.setattr(decisions, "rereview", lambda card, run=None: (None, "wait", "the pull request is not ready"))
+    monkeypatch.setattr(decisions, "rereview", lambda card, run=None, prs=None: (None, "wait", "the pull request is not ready"))
     runs.flush()
     assert f"{CARD} revised: no re-review yet: the pull request is not ready" in said
 
@@ -157,7 +157,7 @@ def test_a_busy_re_review_leaves_the_idle_clock_alone(revised, monkeypatch, code
     revised["agent"] = "idle"
     stalls = []
     monkeypatch.setattr(adhoc, "stall", lambda *a: stalls.append(a))
-    monkeypatch.setattr(decisions, "rereview", lambda card, run=None: (None, code, why))
+    monkeypatch.setattr(decisions, "rereview", lambda card, run=None, prs=None: (None, code, why))
     closed_then_flushed(revised)
     stalls.clear()
     runs.flush()
@@ -177,7 +177,7 @@ def stopped(board, monkeypatch, typed):
 def wait_instead(monkeypatch):
     """A revision that cannot end at the head sent back (no review of it becomes due): the human is asked."""
     real = decisions.rereview
-    monkeypatch.setattr(decisions, "rereview", lambda card, run=None, again=False: real(card, run))
+    monkeypatch.setattr(decisions, "rereview", lambda card, run=None, again=False, prs=None: real(card, run, prs=prs))
 
 
 def test_a_stopped_revision_is_prompted_once_then_ends_with_a_review_of_the_same_head(revised, monkeypatch):
@@ -297,7 +297,7 @@ def test_a_finished_revision_closes_its_stalled_wait_with_no_prompt(revised, mon
 def test_a_secret_in_the_reason_is_redacted_on_the_card(revised, monkeypatch):
     token = "ghp_" + "a" * 36
     stopped(revised, monkeypatch, [])
-    monkeypatch.setattr(decisions, "rereview", lambda card, run=None, again=False: (None, "wait", f"refused with {token}"))
+    monkeypatch.setattr(decisions, "rereview", lambda card, run=None, again=False, prs=None: (None, "wait", f"refused with {token}"))
     closed_then_flushed(revised)
     for _ in range(3):
         runs.flush()
@@ -307,7 +307,7 @@ def test_a_secret_in_the_reason_is_redacted_on_the_card(revised, monkeypatch):
 @pytest.mark.parametrize("code, why, asked", [("busy", "Other words", False), ("wait", decisions.BUSY_RUN + ": x", True)])
 def test_a_stalled_revision_asks_by_the_code_not_the_words(revised, monkeypatch, code, why, asked):
     stopped(revised, monkeypatch, [])
-    monkeypatch.setattr(decisions, "rereview", lambda card, run=None, again=False: (None, code, why))
+    monkeypatch.setattr(decisions, "rereview", lambda card, run=None, again=False, prs=None: (None, code, why))
     closed_then_flushed(revised)
     for _ in range(3):
         runs.flush()

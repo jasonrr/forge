@@ -277,3 +277,13 @@ def test_a_second_stop_of_a_step_that_ran_again_does_not_offer_a_hint_to_a_fresh
     again = pipeline.retry_because("pr-wrong", again=True, action="again")
     assert "did this step again once" in again and "hint" not in again
     assert "hint" in pipeline.retry_because("session", again=True)  # a fresh agent was tried: the hint is still offered
+
+
+def test_startup_dialog_asks_without_automatic_retry(pipe, monkeypatch):
+    def blocked(*args):
+        raise launcher.LaunchFailure("readiness", "a session is waiting at a start-up dialog: look at its tab")
+    monkeypatch.setattr(pipeline, "ensure_sessions", blocked)
+    advance(pipe)
+    assert requests(pipe)
+    assert not state(pipe).get("retried")
+    assert "start-up dialog" in requests(pipe)[0]["questions"][0]["text"]

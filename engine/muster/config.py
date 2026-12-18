@@ -74,7 +74,8 @@ def load_file():
 
 def muster_bin() -> str:
     """The command a prompt or a hook names. A text for a person says `muster`."""
-    return shutil.which("muster") or str(Path(sys.argv[0]).resolve())
+    entry = Path(sys.argv[0])
+    return str(entry.resolve()) if entry.name == "muster" else shutil.which("muster") or str(entry.resolve())
 
 
 def require():

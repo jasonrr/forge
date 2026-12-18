@@ -464,12 +464,22 @@ def enrolled_carrier(repo, sha, listed, change):
 
 
 def unenrolled_carriers(repo, rec, sha, listed, known, *, held_only=False):
-    for card, run, _ in status.records():
+    omitted = []
+    for card, run, _ in status.records(omitted, all_runs=True):
         if (run["repo"].lower() != repo.lower() or (card in known and known[card]["sha"])
                 or held_only and not states.held(card)):
             continue
         try:
-            url = pr_of(card, run)
+            if track.is_ours(run):
+                reading = track.pr_of(card)
+                merged = track.merged_of(reading)
+                if not merged:
+                    if "at" not in reading:
+                        yield card  # no saved reading: keep its lock without adopting a reused branch
+                    continue
+                url = merged["url"]
+            else:
+                url = pr_of(card, run)
             pr = decisions.view(url, FIELDS) if url else by_branch(repo, (run.get("launch") or {}).get("branch"))
             if pr and pr["state"] == "MERGED" and pr.get("baseRefName") == rec["base"]:
                 merged = (pr.get("mergeCommit") or {}).get("oid")
@@ -477,6 +487,8 @@ def unenrolled_carriers(repo, rec, sha, listed, known, *, held_only=False):
                     yield card
         except (core.CommandError, KeyError, OSError, ValueError):
             yield card  # an unreadable candidate can only prevent a release if its run is held or busy
+    if omitted:
+        raise core.LaunchError("The run list could not be read completely")
 
 
 def carrier_cards(repo, rec, sha, commits):
@@ -1833,9 +1845,12 @@ def investigate(repo, rec):
     asked = found(newest["card"], "not-live", sha) if newest else None
     unfound = d.get("unfound")
     debugger = None
+    omitted = []
     if not asked and not unfound:
-        debugger = next(((card, run) for card, run, _ in status.records() if run["repo"].lower() == repo.lower()
-                         and run["launch"].get("branch") == branch), None)
+        debugger = next(((card, run) for card, run, _ in status.records(omitted) if run["repo"].lower() == repo.lower()
+                         and not track.is_ours(run) and run["launch"].get("branch") == branch), None)
+        if debugger is None and omitted:
+            raise core.LaunchError("The run list could not be read completely")
     stopped_debugger = debugger and (not debugger[1].get("launched") or (debugger[1].get("state") or {}).get("name")
                                     in ("launch-failed", "stopped", "gone"))
     if stopped_debugger:
@@ -2380,7 +2395,7 @@ def reopen(args):
                           else "muster release: could not open a release request; try again later")
                     return 1
                 print(rid)
-    except (Busy, launcher.LaunchFailure) as why:
+    except core.LaunchError as why:
         print(f"muster release: {why}")
         return 1
     return 0

@@ -268,6 +268,8 @@ def pipe(client, id, request):
     """watch: the relay's lines to the client until either side closes."""
     up = socket.socket(socket.AF_UNIX)
     try:
+        up.settimeout(relay.REQUEST_WAIT)
+        client.settimeout(relay.REQUEST_WAIT)
         up.connect(str(sock(id)))
         up.sendall((json.dumps(request) + "\n").encode())
         while True:
@@ -291,7 +293,6 @@ class Handler(socketserver.StreamRequestHandler):
         try:
             self.connection.settimeout(relay.REQUEST_WAIT)
             request = json.loads(self.rfile.readline(1 << 20))
-            self.connection.settimeout(None)
             if not isinstance(request, dict):
                 raise ValueError
         except (OSError, ValueError):

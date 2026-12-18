@@ -1,4 +1,4 @@
-"""status: the one read-only picture of every live run and of what waits on a person (surface API v2)."""
+"""status: the one read-only picture of every live run and of what waits on a person (surface API v3)."""
 import json
 import os
 import subprocess
@@ -349,7 +349,7 @@ def test_a_run_is_listed_by_its_stored_state_not_its_card(home):
 def test_status_prints_one_object_with_the_api(home, capsys):
     assert cli.standalone(["status", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert list(out) == ["api", "backend", "runs", "releases", "requests", "reviews", "blocked", "problems"]
+    assert list(out) == ["api", "backend", "runs", "complete", "omitted", "releases", "requests", "reviews", "blocked", "problems"]
     assert out["api"] == 3 and out["backend"] == "files"
 
 
@@ -776,7 +776,7 @@ def test_status_retains_release_for_missing_run(home, monkeypatch, state, archiv
            "changes": [{"card": "t_missing", "number": 7, "pr": "u", "sha": "c7", "state": state}]}
     monkeypatch.setattr(release, "every", lambda: [("o/r", rec)])
     if archived:
-        monkeypatch.setattr(status, "records", lambda: iter([("t_missing", {"kind": "full-access", "retired": {"archived": True}}, None)]))
+        monkeypatch.setattr(status, "records", lambda *args, **kwargs: iter([("t_missing", {"kind": "full-access", "retired": {"archived": True}}, None)]))
     assert release.archived({"t_missing"}) == []
     result = status.snapshot()
     [row] = result["releases"]
@@ -815,3 +815,210 @@ def test_exact_membership_excludes_older_pr_even_for_rollback(home):
         "changes": [{"card": "same", "sha": "c7"}, {"card": "same", "sha": "c9"}]}
     assert release.recorded(rec, rec["changes"][0])["deploy"] is None
     assert release.recorded(rec, rec["changes"][1])["deploy"] is rec["deploy"]
+
+
+def test_status_reports_incomplete_records_and_recovers(home, capsys):
+    adhoc_run(OLD)
+    bad = runs.run_dir(BLOCKED) / "run.json"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("{")
+    assert status.main(None) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert [r["card"] for r in result["runs"]] == [OLD]
+    assert result["complete"] is False
+    assert len(result["omitted"]) == 1
+    bad.unlink()
+    result = status.snapshot()
+    assert result["complete"] is True
+    assert result["omitted"] == []
+
+
+def test_status_reports_projection_failure_and_empty_scan(home, monkeypatch):
+    assert status.snapshot()["complete"] is True
+    adhoc_run(OLD)
+    adhoc_run(BLOCKED)
+    original = status.entry
+
+    def project(card, *args, **kwargs):
+        if card == BLOCKED:
+            raise FileNotFoundError("run disappeared")
+        return original(card, *args, **kwargs)
+
+    monkeypatch.setattr(status, "entry", project)
+    result = status.snapshot()
+    assert [r["card"] for r in result["runs"]] == [OLD]
+    assert result["complete"] is False
+    assert len(result["omitted"]) == 1
+
+
+def test_status_reports_failure_filtering_a_run(home, monkeypatch):
+    adhoc_run(OLD)
+    adhoc_run(BLOCKED)
+    original = status.over
+
+    def over(card, rec):
+        if card == BLOCKED:
+            raise OSError("cannot inspect run")
+        return original(card, rec)
+
+    monkeypatch.setattr(status, "over", over)
+    result = status.snapshot()
+    assert [r["card"] for r in result["runs"]] == [OLD]
+    assert result["complete"] is False
+    assert len(result["omitted"]) == 1
+
+
+def test_status_reports_unreadable_run_directory(home, monkeypatch):
+    original = Path.iterdir
+
+    def iterdir(path):
+        if path == runs.runs_dir():
+            raise PermissionError("denied")
+        return original(path)
+
+    monkeypatch.setattr(Path, "iterdir", iterdir)
+    result = status.snapshot()
+    assert result["complete"] is False
+    assert len(result["omitted"]) == 1
+
+
+def test_status_reports_presence_projection_failure(home, monkeypatch):
+    full_access_run(FULL)
+    adhoc_run(OLD)
+    monkeypatch.setattr(track, "worktree_presence", lambda rec: (_ for _ in ()).throw(OSError("unavailable")))
+    result = status.snapshot()
+    assert [r["card"] for r in result["runs"]] == [OLD]
+    assert result["complete"] is False
+    assert len(result["omitted"]) == 1
+
+
+def test_ownership_readers_refuse_incomplete_absence(home):
+    bad = runs.run_dir(BLOCKED) / "run.json"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("{")
+    with pytest.raises(core.LaunchError, match="run.*read"):
+        adhoc.branch_holder("jasonrr/forge", "fix/missing")
+    with pytest.raises(core.LaunchError, match="run.*read"):
+        track.own_run("jasonrr/forge", "/tmp/missing", "nonce")
+    full_access_run(FULL)
+    assert adhoc.branch_holder("jasonrr/forge", "feat/full") == FULL
+    assert track.own_run("jasonrr/forge", "/tmp", "original")[0] == FULL
+
+
+def test_release_investigation_refuses_incomplete_scan_and_ignores_full_access(home, monkeypatch):
+    rec = {"deploy": {"sha": "abcdef123456"}}
+    monkeypatch.setattr(release, "cards_of", lambda rec: ([], None))
+    bad = runs.run_dir(BLOCKED) / "run.json"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("{")
+    full_access_run(FULL, branch="fix/not-live-abcdef1")
+    with pytest.raises(core.LaunchError, match="run.*read"):
+        release.investigate("jasonrr/forge", rec)
+
+
+def test_relay_refuses_incomplete_scan_for_missing_link(home, tmp_path, monkeypatch):
+    from muster import events, relay
+
+    (tmp_path / ".git").write_text("gitdir: elsewhere")
+    monkeypatch.setattr(events, "context", lambda path: None)
+    bad = runs.run_dir(BLOCKED) / "run.json"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("{")
+    obj = object.__new__(relay.Relay)
+    obj.track = str(tmp_path)
+    assert "could not be read" in obj.branch_refusal()
+
+
+def test_status_reports_run_file_permission_error(home, monkeypatch):
+    adhoc_run(OLD)
+    path = runs.run_dir(OLD) / "run.json"
+    original = Path.read_text
+    monkeypatch.setattr(Path, "exists", lambda self: False if self == path else True)
+    def read_text(self, *args, **kwargs):
+        if self == path:
+            raise PermissionError("denied")
+        return original(self, *args, **kwargs)
+    monkeypatch.setattr(Path, "read_text", read_text)
+    result = status.snapshot()
+    assert result["complete"] is False
+
+
+def test_invalid_run_record_shape_makes_ownership_unknown(home):
+    bad = runs.run_dir(BLOCKED) / "run.json"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("[]")
+    assert status.snapshot()["complete"] is False
+    with pytest.raises(core.LaunchError, match="run.*read"):
+        adhoc.branch_holder("jasonrr/forge", "fix/missing")
+
+
+def test_malformed_problems_omit_only_the_affected_run(home):
+    adhoc_run(OLD)
+    adhoc_run(BLOCKED, problems=[1])
+    result = status.snapshot()
+    assert [r["card"] for r in result["runs"]] == [OLD]
+    assert result["complete"] is False
+    assert len(result["omitted"]) == 1
+
+
+def test_record_disappearing_after_stat_is_omitted(home, monkeypatch):
+    adhoc_run(OLD)
+    path = runs.run_dir(OLD) / "run.json"
+    original = Path.read_text
+
+    def read_text(self, *args, **kwargs):
+        if self == path:
+            raise FileNotFoundError("disappeared")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    omitted = []
+    assert list(status.records(omitted)) == []
+    assert len(omitted) == 1
+
+
+@pytest.mark.parametrize("record", [{"repo": 123, "launch": {}}, {"repo": "o/r", "role": "coder"},
+                                   {"repo": "o/r", "pipeline": True, "launch": None},
+                                   {"repo": "o/r", "role": "coder", "launch": {}}])
+def test_malformed_ownership_record_is_omitted(home, record):
+    core.save_json(runs.run_dir(OLD) / "run.json", record)
+    omitted = []
+    assert list(status.records(omitted)) == []
+    assert len(omitted) == 1
+
+
+def test_relay_refuses_when_git_link_cannot_be_stated(home, tmp_path, monkeypatch):
+    from muster import events, relay
+
+    monkeypatch.setattr(events, "context", lambda path: None)
+    original = Path.stat
+
+    def stat(self, *args, **kwargs):
+        if self == tmp_path / ".git":
+            raise PermissionError("denied")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    obj = object.__new__(relay.Relay)
+    obj.track = str(tmp_path)
+    assert "could not be read" in obj.branch_refusal()
+
+
+def test_closed_session_with_live_run_and_missing_launch_is_incomplete(home):
+    adhoc_run(OLD, role="coder", closed=True)
+    path = runs.run_dir(OLD) / "run.json"
+    record = json.loads(path.read_text())
+    del record["launch"]
+    core.save_json(path, record)
+    stored.put(OLD, "finished")
+    assert status.snapshot()["complete"] is False
+
+
+def test_dangling_run_record_is_incomplete(home, capsys):
+    bad = runs.run_dir(BLOCKED) / "run.json"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.symlink_to(bad.parent / "missing")
+    assert status.main(None) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["complete"] is False
+    assert len(result["omitted"]) == 1

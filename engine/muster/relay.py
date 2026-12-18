@@ -38,7 +38,8 @@ STRIP = {  # a provider key in the environment would put the agent on metered bi
     "claude": ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"),
     "codex": ("OPENAI_API_KEY", "OPENAI_BASE_URL"),
 }
-TERMINAL_VARS = ("HC_TERMINAL_ID", "HERDR_ENV", "HERDR_PANE_ID", "ORCA_TERMINAL_HANDLE", "MUSTER_PANE")
+TERMINAL_VARS = ("HC_TERMINAL_ID", "HERDR_ENV", "HERDR_PANE_ID", "ORCA_TERMINAL_HANDLE", "ORCA_PANE_KEY",
+                 "ORCA_AGENT_HOOK_ROOT", "ORCA_AGENT_HOOK_PORT", "MUSTER_PANE")
 EVENT_KINDS = ("state", "said", "sent", "unqueued", "update", "request", "request-ended", "turn", "notice")
 START_WAIT = 60  # seconds initialize and the session call may take together
 MODEL_WAIT = 10  # seconds the model call may take; a model that is not set ends a new relay, and is a notice on a loaded session
@@ -313,7 +314,6 @@ class Handler(socketserver.StreamRequestHandler):
         try:
             self.connection.settimeout(REQUEST_WAIT)
             line = self.rfile.readline(1 << 20)
-            self.connection.settimeout(None)
             request = json.loads(line)
             if not isinstance(request, dict):
                 raise ValueError
@@ -343,8 +343,7 @@ class Relay:
         self.owner_at = 0
         self.report_session = load
         self.lock = threading.Lock()  # every field below but proc and pending
-        self.out = queue.Queue()  # lines for the adapter's stdin; only the writer thread writes them
-        # ponytail: the whole session in memory; drop the oldest updates once a session is too big to replay
+        self.out = queue.Queue(maxsize=256)  # lines for the adapter's stdin; only the writer thread writes them
         self.events = []
         self.watchers = []
         self.queue = []  # (q, text) of messages that wait for the turn to end
@@ -365,8 +364,15 @@ class Relay:
     def emit(self, kind, **fields):
         event = {"n": len(self.events) + 1, "at": time.time(), "kind": kind, **fields}
         self.events.append(event)
-        for watcher in self.watchers:
-            watcher.put(event)
+        for watcher, conn in self.watchers[:]:
+            try:
+                watcher.put_nowait(event)
+            except queue.Full:
+                self.watchers.remove((watcher, conn))
+                try:
+                    conn.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
 
     def save(self):
         core.save_json(folder() / (self.id + ".json"), {
@@ -405,7 +411,16 @@ class Relay:
     # the adapter
     def send_rpc(self, message):
         # callers hold the lock: a write could block on a full pipe, so the writer thread writes
-        self.out.put(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+        if self.gone_why:
+            return False
+        try:
+            self.out.put_nowait(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+            return True
+        except queue.Full:
+            if not self.gone_why:
+                self.gone_why = "the agent stopped reading relay messages"
+                threading.Thread(target=self.kill, daemon=True).start()
+            return False
 
     def write_loop(self):
         while (line := self.out.get()) is not None:
@@ -418,11 +433,15 @@ class Relay:
     def call(self, method, params, callback):
         id = next(self.ids)
         self.pending[id] = callback
-        self.send_rpc({"id": id, "method": method, "params": params})
+        if not self.send_rpc({"id": id, "method": method, "params": params}):
+            self.pending.pop(id, None)
+            return False
+        return True
 
     def call_wait(self, method, params, deadline):
         answer = queue.Queue()
-        self.call(method, params, answer.put)
+        if not self.call(method, params, answer.put):
+            return None
         try:
             return answer.get(timeout=max(0.0, deadline - time.monotonic()))
         except queue.Empty:
@@ -444,7 +463,15 @@ class Relay:
         self.finish(self.gone_why or ("ended" if self.ending else f"the agent exited with code {code}"))
         for callback in list(self.pending.values()):
             callback(None)
-        self.out.put(None)
+        while True:
+            try:
+                self.out.put_nowait(None)
+                break
+            except queue.Full:
+                try:
+                    self.out.get_nowait()
+                except queue.Empty:
+                    pass
         self.done.set()
 
     def dispatch(self, message):
@@ -488,8 +515,10 @@ class Relay:
             self.refresh()
 
     def start_turn(self, text):  # lock held
+        if not self.call("session/prompt", {"sessionId": self.session, "prompt": [{"type": "text", "text": text}]}, self.turn_ended):
+            return False
         self.turn = True
-        self.call("session/prompt", {"sessionId": self.session, "prompt": [{"type": "text", "text": text}]}, self.turn_ended)
+        return True
 
     def turn_ended(self, message):
         if message is None:
@@ -507,9 +536,10 @@ class Relay:
 
     def next_queued(self):  # lock held
         if self.queue and self.session and not self.turn and self.state != "gone" and not self.branch_refusal():
-            q, text = self.queue.pop(0)
-            self.emit("sent", q=q)
-            self.start_turn(text)
+            q, text = self.queue[0]
+            if self.start_turn(text):
+                self.queue.pop(0)
+                self.emit("sent", q=q)
 
     def kill(self):
         for sig, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, None)):
@@ -537,10 +567,13 @@ class Relay:
             with core.limited(5):
                 found = events.context(self.track)
             run = runs.load(found[1]["card"]) if found and track.is_ours(found[1]) else None
-            if not run and (Path(self.track) / ".git").is_file():
+            if not run and stat.S_ISREG((Path(self.track) / ".git").stat().st_mode):
                 # A linked worktree can have a missing card link and still have a run.
-                run = next((r for _, r, _ in status.records() if track.is_ours(r) and not r.get("retired")
+                omitted = []
+                run = next((r for _, r, _ in status.records(omitted) if track.is_ours(r) and not r.get("retired")
                             and r.get("worktree") == self.track), None)
+                if not run and omitted:
+                    return "The bound worktree's run could not be read"
         except (OSError, ValueError, KeyError, TypeError):
             return "The bound worktree's run could not be read"
         if run and track.is_ours(run) and not run.get("retired"):
@@ -592,6 +625,8 @@ class Relay:
                 return no("the relay is starting")
             if self.state == "gone":
                 return no("the agent has ended")
+            if self.gone_why and op in ("send", "cancel", "answer"):
+                return no(self.gone_why)
             if op == "route":
                 return self.route(request)
             if op == "track":
@@ -620,11 +655,13 @@ class Relay:
             if op == "cancel":
                 if not self.turn:
                     return no("no turn is running")
-                for entry in self.open.values():  # ACP: a cancelled turn answers each open request as cancelled
-                    self.send_rpc({"id": entry["rpc"], "result": {"outcome": {"outcome": "cancelled"}}})
-                self.end_requests("denied")
+                for token, entry in list(self.open.items()):  # ACP: a cancelled turn answers each open request as cancelled
+                    if not self.send_rpc({"id": entry["rpc"], "result": {"outcome": {"outcome": "cancelled"}}}):
+                        return no(self.gone_why)
+                    self.end_requests("denied", lambda r: r is entry)
                 self.refresh()
-                self.send_rpc({"method": "session/cancel", "params": {"sessionId": self.session}})
+                if not self.send_rpc({"method": "session/cancel", "params": {"sessionId": self.session}}):
+                    return no(self.gone_why)
                 return {"ok": True}
             if op == "unqueue":
                 for i, (q, _) in enumerate(self.queue):
@@ -646,12 +683,17 @@ class Relay:
             self.gone_why = "its folder is gone"
             threading.Thread(target=self.kill, daemon=True).start()
             return no("its folder is gone")
+        if self.queue:
+            self.next_queued()
+            if self.gone_why:
+                return no(self.gone_why)
+        free = self.state == "idle" and not self.queue and not self.turn
+        if free and not self.start_turn(text):
+            return no(self.gone_why)
         self.messages += 1
         token = f"{self.epoch}-{self.messages}"
-        free = self.state == "idle" and not self.queue
         self.emit("said", q=token, text=text, queued=not free)
         if free:
-            self.start_turn(text)
             self.refresh()
             return {"ok": True, "state": "working"}
         self.queue.append((token, text))
@@ -689,22 +731,30 @@ class Relay:
             if allow and option is None:
                 return no("the allow-once answer has no id, so it cannot be sent")
         outcome = {"outcome": "selected", "optionId": option} if option is not None else {"outcome": "cancelled"}
-        self.send_rpc({"id": entry["rpc"], "result": {"outcome": outcome}})
+        if not self.send_rpc({"id": entry["rpc"], "result": {"outcome": outcome}}):
+            return no(self.gone_why)
         del self.open[token]
         self.emit("request-ended", request=token, how="denied" if kind == "reject_once" else "allowed")
         self.refresh()
         return {"ok": True}
 
     def watch(self, conn, expected_track=None):
-        mine = queue.Queue()
+        mine = queue.Queue(maxsize=256)
+        conn.settimeout(REQUEST_WAIT)
         with self.lock:
-            if expected_track is not None and expected_track != self.track:
-                conn.sendall((json.dumps({"kind": "track", "track": self.track}) + "\n").encode())
-                return
-            for event in self.events:
-                mine.put({**event, "replay": True} if event["kind"] == "track" else event)
-            self.watchers.append(mine)
+            mismatch = expected_track is not None and expected_track != self.track
+            current_track = self.track
+            if not mismatch:
+                replay = len(self.events)
+                self.watchers.append((mine, conn))
         try:
+            if mismatch:
+                conn.sendall((json.dumps({"kind": "track", "track": current_track}) + "\n").encode())
+                return
+            for index in range(replay):
+                event = self.events[index]
+                event = {**event, "replay": True} if event["kind"] == "track" else event
+                conn.sendall((json.dumps(event) + "\n").encode())
             while True:
                 try:
                     event = mine.get(timeout=1)
@@ -719,7 +769,8 @@ class Relay:
             return
         finally:
             with self.lock:
-                self.watchers.remove(mine)
+                if (mine, conn) in self.watchers:
+                    self.watchers.remove((mine, conn))
 
     # life
     def start(self, log):
@@ -833,8 +884,14 @@ def serve_one(id, kind, cwd, argv, load=None, strip=(), model=None, bound_track=
                 relay.done.wait()
         relay.kill() if relay.proc else None
         with relay.lock:
-            for watcher in relay.watchers:
-                watcher.put(None)
+            for watcher, conn in relay.watchers:
+                try:
+                    watcher.put_nowait(None)
+                except queue.Full:
+                    try:
+                        conn.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
         return 0 if relay.ending else 1
     finally:
         if server:

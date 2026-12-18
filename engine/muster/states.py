@@ -227,12 +227,12 @@ def facts(rec):
     }
 
 
-def grouped():
+def grouped(waits=False):
     """Every run -> its requests (open and archived, newest first): one read for all runs."""
     from . import decisions  # lazy: see facts
 
     out = {}
-    for r in sorted(decisions.read_all(False) + decisions.read_all(True), key=lambda r: r.get("created_at", 0),
+    for r in sorted(decisions.read_all(False, waits=waits) + decisions.read_all(True, waits=waits), key=lambda r: r.get("created_at", 0),
                     reverse=True):
         if r.get("run_card"):
             out.setdefault(r["run_card"], []).append(r)
@@ -335,7 +335,7 @@ def standing(card):
         run = runs.load(card)
     except (OSError, ValueError):
         return None
-    if not (run.get("role") or run.get("pipeline")):
+    if not isinstance(run, dict) or not (run.get("role") or run.get("pipeline")):
         return None
     if (run.get("retired") or {}).get("archived"):
         return "gone"
@@ -1010,26 +1010,6 @@ def clear(card, kind, what=None, key=None):
                 told_path(card).unlink(missing_ok=True)
 
 
-def old_problem(row):
-    """key and what of an older problem row, for each key it lacks (decisions.carry_facts_2): the key told() holds for
-    it, made from its kind and text as every reader made it then; a failing row's what, "move" for finish()'s or the
-    outside command its text starts with for failed()'s; OUTSIDE_ROW for a refused row of outside(). {} when it lacks
-    none."""
-    if not isinstance(row, dict) or not isinstance(row.get("text"), str) or not isinstance(row.get("kind"), str):
-        return {}  # no row of a known shape: left as it is
-    out, kind, text = {}, row["kind"], row["text"]
-    if "key" not in row:
-        out["key"] = f"problem:{kind}:{text}"
-    if "what" not in row:
-        if kind == "failing" and text.startswith("move ") and " failed " in text:
-            out["what"] = "move"
-        elif kind == "failing" and " keeps failing: " in text:
-            out["what"] = text.split(" keeps failing: ", 1)[0]
-        elif kind == "refused" and f" {OUTSIDE}" in text:
-            out["what"] = OUTSIDE_ROW
-    return out
-
-
 def settle(card):
     """What each flush does for a run with a stored state, before its other work. Finishes a move cut off (next set;
     LaunchFailure: the next flush). Moves a run still stored launching to working when it did launch (a kill between
@@ -1067,7 +1047,7 @@ def outside(card):
     and the stored state stays; it is cleared once the pull request is open again. An end state is skipped, except one
     of ENDED_ASKS (a stopped run whose draft a person merged, #499): read every tenth minute, and only a merge acts (its
     draft closed is how it ends)."""
-    from . import core, pulls, release, runs  # lazy: see told_path
+    from . import core, publish, pulls, release, runs  # lazy: see told_path
 
     state = stored(card)
     if state is None or state.get("name") is None:
@@ -1088,18 +1068,18 @@ def outside(card):
     if (ended or state["name"] not in ("recommended", "merging") and now - state["since"] >= 3600) and int(now // 60) % 10:
         return
     try:
-        found = pulls.of_branch(run["repo"], run["launch"]["branch"])
+        found = pulls.of_branch(run["repo"], run["launch"]["branch"], env=publish.bot_env())
     except core.CommandError:
         return  # GitHub unread: the next flush asks again
     number = int(url.rstrip("/").rsplit("/", 1)[-1])
     mine = next((p for p in found if p["number"] == number), None)
     if mine is None:
-        return
+        return found
     newest = max(found, key=lambda p: p["number"])
     with lock(card):  # GitHub took seconds: a Merge tap may have moved the run meanwhile
         again = stored(card)
         if again is None or again.get("name") != state["name"] or again.get("next") is not None:
-            return
+            return found
         if mine["state"] == "MERGED":
             if move(card, "merged", {"url": mine["url"], "head": mine.get("headRefOid"), "base": mine.get("baseRefName")},
                     ["note_merged"]):
@@ -1107,7 +1087,7 @@ def outside(card):
         elif queued:
             queue_ended(card, mine)
         elif ended:
-            return  # a stopped run's draft closed, or a newer pull request: the run is meant to end
+            return found  # a stopped run's draft closed, or a newer pull request: the run is meant to end
         elif newest["number"] != number:
             problem(card, "refused", f"pull request {newest['number']} {newest['state']} {OUTSIDE}: a newer pull request is "
                                      "on the branch; archive the run", what=OUTSIDE_ROW)
@@ -1116,6 +1096,8 @@ def outside(card):
                     what=OUTSIDE_ROW)
         else:
             clear(card, "refused", what=OUTSIDE_ROW)
+
+    return found
 
 
 def queue_ended(card, pr):

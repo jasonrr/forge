@@ -1775,3 +1775,29 @@ for (const [state, runState] of [["finished", undefined], ["finished", null], ["
     assert.equal(withoutPr.find((lane) => lane.key === "flight").items.length, isCovered ? 1 : 0);
   });
 }
+test("deferred closing mentions do not hide issues", () => {
+  for (const text of ["Out of scope; fix #12 later.", "Not now. Fix #12 separately.", "Fix #12 is out of scope.", "Later. Fix #12", "Fix #12 in a later PR", "Fix #12 is deferred"]) assert.deepEqual(closed(text), [], text);
+  assert.deepEqual(closed("Closes #12. Fixes #13"), [12, 13]);
+  assert.deepEqual(closed("Fix #12\nCloses #13"), [12, 13]);
+  for (const text of ["**Fix #12**", "- **Fix #12**"]) assert.deepEqual(closed(text), [12]);
+  assert.deepEqual(closed("Fix #12, fix #13"), [12, 13]);
+  assert.deepEqual(closed("- **Fix #12**, **fix #13**"), [12, 13]);
+});
+
+test("retained drafts remain visible after the archived run disappears", () => {
+  const status = runs({ api: 3, runs: [], requests: [], problems: [{ card: "t_1", kind: "drafts", text: "Retained launch documents: /data/t_1/plan.md" }] }, "files");
+  const rows = homeGroups({ muster: { "": status } }).find((g) => g.key === "needs").items;
+  assert.ok(rows.some((row) => row.problem?.text.includes("/data/t_1/plan.md")));
+});
+
+test("incomplete run list warns without disabling starts and clears on recovery", () => {
+  const status = { api: 3, backend: "files", runs: [{ card: "t_1", branch: "fix/a" }], complete: false, omitted: ["bad"], requests: [], reviews: [], blocked: [] };
+  const entry = musterEntry(`@@files 0\n${JSON.stringify(status)}\n`);
+  assert.equal(musterView(entry).runs.length, 1);
+  assert.equal(musterView(entry).starts, true);
+  assert.deepEqual(musterErrors(entry), ["Run list incomplete — 1 run could not be read"]);
+  const partial = musterEntry(`@@files 0\n${JSON.stringify({ ...status, omitted: ["a", "b"] })}\n`, entry);
+  assert.deepEqual(musterErrors(partial), ["Run list incomplete — 2 runs could not be read"]);
+  const recovered = musterEntry(`@@files 0\n${JSON.stringify({ ...status, complete: true, omitted: [] })}\n`, entry);
+  assert.deepEqual(musterErrors(recovered), []);
+});

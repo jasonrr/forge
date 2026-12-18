@@ -1115,10 +1115,15 @@ def records(retired=False):
 
 def own_run(repo, top, nonce):
     """Find the live record for this worktree when its link is missing or torn."""
-    for card, run in records():
-        if (not run.get("retired")
+    from . import status
+
+    omitted = []
+    for card, run, _ in status.records(omitted):
+        if (is_ours(run) and not run.get("retired")
                 and (str(run.get("repo", "")).lower(), run.get("worktree"), run.get("nonce")) == (repo.lower(), top, nonce)):
             return card, run
+    if omitted:
+        raise core.LaunchError("The run list could not be read completely")
     return None
 
 

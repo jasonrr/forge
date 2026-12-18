@@ -857,3 +857,13 @@ test("stop fails closed on unread status and displays a failed engine outcome", 
   const { confirm } = await failed.L.stop(run.card, failed.o);
   assert.deepEqual(await failed.L.stop(run.card, { ...failed.o, confirmed: confirm.token }), { done: { text, bad: true } });
 });
+
+test("draft design text replaces its design-needed row", async () => {
+  const f = fake((cmd) => ok(cmd === "sh" ? "@@base main\n@@worktrees\nworktree /r\nHEAD a\nbranch refs/heads/main\n@@status\n?? docs/decisions/2026-12-17-x.md\n" : []),
+    { readText: async () => "Issue: #12\n" });
+  const data = await createLoader(f.A).loadRepo("/r", null);
+  const groups = model.homeGroups({ repos: [{ root: "/r", on: null, nwo: "o/r", tracks: [], drafts: data.drafts }],
+    muster: { "": { runs: [], requests: [], needed: [{ repo: "o/r", issue: 12, card: "t_1", kind: "design-needed" }] } } });
+  assert.equal(groups.find((g) => g.key === "flight").items.filter((i) => i.draft).length, 1);
+  assert.equal(groups.find((g) => g.key === "needs").items.filter((i) => i.needed).length, 0);
+});

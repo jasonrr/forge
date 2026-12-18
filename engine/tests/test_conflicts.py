@@ -564,7 +564,7 @@ def test_a_launch_that_is_refused_tells_the_human_once_and_its_wait_closes_when_
 
 
 def test_the_flush_looks_at_a_closed_run_even_when_its_revision_look_fails(w, monkeypatch):
-    monkeypatch.setattr(adhoc, "revised", lambda run: (_ for _ in ()).throw(core.CommandError("multiplexer down")))
+    monkeypatch.setattr(adhoc, "revised", lambda run, requests=None, prs=None: (_ for _ in ()).throw(core.CommandError("multiplexer down")))
     runs.flush()
     assert len(made()) == 1
     monkeypatch.setattr(conflicts, "LOOK", 300)
@@ -582,3 +582,41 @@ def test_landing_does_not_stall_a_run_that_was_sent_back(w, monkeypatch):
     adhoc.revised(runs.load(CARD))
     assert git(w["tree"], "rev-parse", "HEAD") == tip(w) and landed(w, run)
     assert runs.load(CARD)["review_due"] == {"head": tip(w), "cycle": None}
+
+
+def test_existing_conflict_branch_refuses_incomplete_ownership(w):
+    run = runs.load(CARD)
+    name = "fix/conflict-test"
+    git(w["here"], "branch", name)
+    bad = runs.run_dir("t_bad") / "run.json"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("{")
+    before = git(w["here"], "rev-parse", name)
+    why = conflicts.start(run, {"headRefOid": w["head"], "url": URL}, name)
+    assert "run" in why and "read" in why
+    assert git(w["here"], "rev-parse", name) == before
+
+
+def test_conflict_branch_does_not_remove_another_repos_run(w, monkeypatch):
+    run = runs.load(CARD)
+    name = "fix/conflict-test"
+    git(w["here"], "branch", name)
+    other = {**run, "card": "t_other", "repo": "other/repo", "clone": "/other", "branch": name, "launch": {"branch": name}}
+    core.save_json(runs.run_dir("t_other") / "run.json", other)
+    removed = []
+    monkeypatch.setattr(conflicts, "remove", lambda *args: removed.append(args))
+    monkeypatch.setattr(conflicts, "marked", lambda *args: (_ for _ in ()).throw(RuntimeError("stop")))
+    with pytest.raises(RuntimeError, match="stop"):
+        conflicts.start(run, {"headRefOid": w["head"], "url": URL}, name)
+    assert removed == []
+
+
+@pytest.mark.parametrize("owner_clone", [None, "", 42])
+def test_conflict_branch_refuses_unknown_clone_owner(w, owner_clone):
+    run = runs.load(CARD)
+    name = "fix/conflict-test"
+    git(w["here"], "branch", name)
+    core.save_json(runs.run_dir("t_unknown") / "run.json", {**run, "card": "t_unknown", "branch": name, "clone": owner_clone})
+    before = git(w["here"], "rev-parse", name)
+    assert conflicts.start(run, {"headRefOid": w["head"], "url": URL}, name) == "The conflict branch owner has no usable clone"
+    assert git(w["here"], "rev-parse", name) == before

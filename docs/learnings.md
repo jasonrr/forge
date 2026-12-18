@@ -1463,3 +1463,14 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Comparing argv positions in race probes → pagination can silently stop the injection; match the endpoint and assert the injected event happened.
 
 - Moving a request before its durable intent to preserve a mid-read hold → creates an orphan on crash; save the existing intent after the final hold check and before making the request visible.
+## engine-small (PR #768, 2026-12-17)
+
+- Bounding an asynchronous write queue without propagating enqueue refusal → callers report successful sends or permissions that were dropped; test saturation through public actions as well as shutdown.
+- A --design run publishes through accept_plan, while --plan uses commit_plan → a publication check must cover both paths and older plan_link evidence; retained copies alone cannot prove a document was unpublished.
+- Sharing a flush snapshot across runs → a later synchronous wait write can be absent from it; keep the shared stable reads and recheck the wait immediately before an idle nudge.
+- Path.exists/is_file can suppress permission errors → ownership checks need explicit stat/read failure handling, and a closed agent session must not be mistaken for an archived run.
+- A queue sentinel cannot interrupt a socket send already blocked in the kernel → bound the actual write at each forwarding hop, and keep idle select loops independent of that write deadline.
+- A newly merged ownership reader can bypass a completeness-aware display → audit the rebased callers too; release carrier holds and locks need the same unreadable-record protection.
+- A dangling record symlink fails stat like an absent file → observe the directory entry with lstat before reading, so a broken target reports an incomplete scan.
+- A saved open pull request is evidence that a run is not yet a merged carrier → preserve that evidence when handling unknown ownership, or an unrelated held run can starve safe releases.
+- A shared test fake that drops new reader arguments breaks every imported state and crash walk → forward the omission collector and scan options to the real reader instead of weakening those assertions.

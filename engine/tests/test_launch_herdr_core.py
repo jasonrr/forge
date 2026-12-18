@@ -168,3 +168,12 @@ def test_stop_identity_uses_address_and_process_start_not_status(w, monkeypatch)
     assert stopping.same_session(rec, None) is None  # a live foreground before its first status
     terminal["foreground"]["pid"] += 1
     assert stopping.same_session(rec, proof) is False
+
+
+@pytest.mark.parametrize("state", sorted(launcher.DELIVERED))
+def test_delivered_ensure_does_not_reopen_missing_resources(w, state, monkeypatch):
+    rec = new_rec(w)
+    rec["prompt"] = {"state": state}
+    monkeypatch.setattr(launcher, "take_worktree", lambda *a: pytest.fail("reopened worktree"))
+    monkeypatch.setattr(launcher, "take_pane", lambda *a: pytest.fail("reopened pane"))
+    assert ensure(w, rec) == state

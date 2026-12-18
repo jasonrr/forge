@@ -24,10 +24,16 @@ export function progress(body) {
 // The #n a text says its track closes, not merely mentions: one of GitHub's closing keywords where a statement starts, or a design's own
 // "Issue: #n" line with nothing said after it. Strict on purpose: a miss leaves a "design needed" row in sight, a false match hides one,
 // so "does not fix #n" and "Issue #n, deferred" must not count.
-const CLOSES = /(?<=^[ \t]*(?:[-+>*][ \t]+)?[*_]*|[.!?;][ \t]+|#\d+[,;]?[ \t]+(?:and[ \t]+)?)(?:(?:this(?: PR| change)?|it|and|also)[ \t]+)?(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?[ \t]+#(\d+)\b/.source;
+const CLOSES = /(?<=^[ \t]*(?:[-+>*][ \t]+)?[*_]*|[.!?;][ \t]+|#\d+[*_]*[,;]?[ \t]+(?:and[ \t]+)?[*_]*)(?:(?:this(?: PR| change)?|it|and|also)[ \t]+)?(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?[ \t]+#(\d+)\b/.source;
 const ISSUE_LINE = /^[ \t]*(?:[-+*][ \t]+(?=[*_]*issue[*_]*:))?[*_]*(?:from )?issue[*_: \t]+#(\d+)(?=[*_]*(?:[ \t]*\(from [^)\n]*\))?[.;]?[ \t]*(?:$|·[ \t]*branch\b))/.source;
 export function closed(text) {
-  return [...new Set([...(text ?? "").matchAll(new RegExp(`${CLOSES}|${ISSUE_LINE}`, "gim"))].map((m) => Number(m[1] ?? m[2])))];
+  const body = text ?? "";
+  return [...new Set([...body.matchAll(new RegExp(`${CLOSES}|${ISSUE_LINE}`, "gim"))]
+    .filter((m) => {
+      if (!/\b(?:fix|close|resolve):?[ \t]+#\d+/i.test(m[0])) return true;
+      const line = body.slice(body.lastIndexOf("\n", m.index - 1) + 1, body.indexOf("\n", m.index) < 0 ? body.length : body.indexOf("\n", m.index));
+      return /^[ \t]*(?:[-+>*][ \t]+)?[*_]*(?:fix|close|resolve):?[ \t]+#\d+[*_]*(?:[,;][ \t]+(?:and[ \t]+)?[*_]*(?:fix|close|resolve):?[ \t]+#\d+[*_]*)*[.!]?[ \t]*$/i.test(line);
+    }).map((m) => Number(m[1] ?? m[2])))];
 }
 // What Home's "Write the design" gives brainstorm. It asks for the line closed() reads: without it the work built from the design is not
 // tied to its issue, and Home goes on offering a second design.
@@ -298,7 +304,7 @@ export function runs(status, backend) {
     if (!str(b?.card) || !str(b.reason) || rs.some((r) => r.card === b.card) || problems.some((p) => p.card === b.card) || qs.some((q) => q.id === b.card)) continue;
     problems.push({ backend, card: b.card, kind: str(b.block_kind), text: b.reason, title: str(b.title), at: 0, run: b.card.endsWith(":activation") ? str(b.run_card) : null }); // run: the run of an activation row (engine/muster/inbox.py), which Done records; null for every other row
   }
-  return { ok: true, runs: rs, requests: qs, needed, problems };
+  return { ok: true, runs: rs, requests: qs, needed, problems, ...(status.complete === false ? { omitted: list(status.omitted).length } : {}) };
 }
 // MUSTER_SCRIPT's stdout and the entry stored before, as the next entry { files? }. null: muster is not configured here.
 // Exit 0: the last line that opens with "{" is the status, and `has` lists the launch flags that backend named. A failure keeps
@@ -321,7 +327,7 @@ export function musterView(entry) {
   return ok.length ? { backends: ok, runs: ok.flatMap((b) => entry[b].runs), requests: ok.flatMap((b) => entry[b].requests), needed: ok.flatMap((b) => entry[b].needed ?? []), problems: ok.flatMap((b) => entry[b].problems ?? []), has: entry.files?.ok ? entry.files.has ?? [] : [], starts: entry.files?.ok === true } : null;
 }
 // The last read's failure, for the health indicator. A person reads these, so they name what failed, not the product.
-export const musterErrors = (entry) => BACKENDS.filter((b) => entry?.[b]?.error).map((b) => `run start: ${entry[b].error}`);
+export const musterErrors = (entry) => BACKENDS.flatMap((b) => entry?.[b]?.error ? [`run start: ${entry[b].error}`] : entry?.[b]?.omitted !== undefined ? [`Run list incomplete — ${entry[b].omitted} ${entry[b].omitted === 1 ? "run" : "runs"} could not be read`] : []);
 // A Herdr program key (knownAgents) as the kind `launch --agent` takes; null: the engine cannot start it (a custom key such as claude-alt).
 const KINDS = { claude: "claude", codex: "codex", pi: "pi", omp: "omp" };
 export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
@@ -811,6 +817,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
     }
     for (const d of r.drafts ?? []) {
       if (r.tracks.some((t) => t.run && !over(t.run, null, Infinity) && (t.slug === d.slug || (d.plan && t.plan === d.plan) || (d.design && t.design === d.design)))) continue; // a run started: the engine removes the draft when the launch ends, and the plan's header may name another branch
+      if (r.nwo) for (const n of closed(d.designText)) built.add(`${r.nwo}#${n}`.toLowerCase());
       const worktreeUnavailable = !!unavailableFor(muster[r.on ?? ""]?.runs, { root: r.root, nwo: r.nwo, branch: draftBranch(null, d.slug) });
       items.flight.push({ draft: true, path: null, slug: d.slug, design: d.design, plan: d.plan, repo, root: r.root, on: r.on ?? null, agents: [], issues: [], at: 0, worktreeUnavailable });
     }

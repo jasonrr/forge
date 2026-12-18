@@ -605,3 +605,234 @@ def test_a_same_track_restart_does_not_reuse_waiting_message_or_permission_ids(t
     assert restarted.queue == [current]
     assert set(old.open).isdisjoint(restarted.open)
     assert restarted.handle({"op": "unqueue", "q": current[0]})["ok"]
+
+
+def test_full_adapter_queue_ends_agent_without_blocking_cancel(tmp_path, monkeypatch):
+    run = relay.Relay('full', 'fake', str(tmp_path), [], None, ())
+    run.state, run.session, run.turn = 'working', 's', True
+    killed = threading.Event()
+    monkeypatch.setattr(run, 'kill', killed.set)
+    monkeypatch.setattr(run, 'save', lambda: None)
+    monkeypatch.setattr(run, 'branch_refusal', lambda: None)
+    assert run.out.maxsize > 0
+    for _ in range(run.out.maxsize):
+        run.send_rpc({'method': 'test'})
+    thread = threading.Thread(target=lambda: run.handle({'op': 'cancel'}), daemon=True)
+    thread.start()
+    thread.join(1)
+    assert not thread.is_alive()
+    assert killed.wait(1)
+    assert 'stopped reading' in run.gone_why
+
+
+@pytest.mark.parametrize('operation', ['send', 'answer', 'cancel'])
+def test_full_adapter_queue_refuses_dropped_actions(tmp_path, monkeypatch, operation):
+    run = relay.Relay('full', 'fake', str(tmp_path), [], None, ())
+    run.state, run.session, run.turn = ('idle' if operation == 'send' else 'blocked'), 's', operation != 'send'
+    run.open['request'] = {'rpc': 1, 'options': [('allow_once', 'yes')], 'tool': None}
+    monkeypatch.setattr(run, 'kill', lambda: None)
+    monkeypatch.setattr(run, 'save', lambda: None)
+    monkeypatch.setattr(run, 'branch_refusal', lambda: None)
+    for _ in range(run.out.maxsize):
+        run.out.put_nowait('queued')
+    request = {'op': operation, 'text': 'hello', 'request': 'request', 'allow': True}
+    assert not run.handle(request)['ok']
+    assert not any(e['kind'] == 'said' or (e['kind'] == 'request-ended' and e['how'] in ('allowed', 'denied'))
+                   for e in run.events)
+    assert not run.pending
+
+
+def test_full_adapter_queue_does_not_claim_queued_message_was_sent(tmp_path, monkeypatch):
+    run = relay.Relay('full', 'fake', str(tmp_path), [], None, ())
+    run.state, run.session = 'idle', 's'
+    run.queue.append(('q', 'hello'))
+    monkeypatch.setattr(run, 'kill', lambda: None)
+    monkeypatch.setattr(run, 'branch_refusal', lambda: None)
+    for _ in range(run.out.maxsize):
+        run.out.put_nowait('queued')
+    run.next_queued()
+    assert not any(e['kind'] == 'sent' for e in run.events)
+    assert run.queue == [('q', 'hello')] and not run.pending and not run.turn
+
+
+def test_cancel_reports_partial_enqueue_failure(tmp_path, monkeypatch):
+    run = relay.Relay('full', 'fake', str(tmp_path), [], None, ())
+    run.state, run.session, run.turn = 'blocked', 's', True
+    run.open = {str(i): {'rpc': i, 'options': [], 'tool': None} for i in range(2)}
+    monkeypatch.setattr(run, 'kill', lambda: None)
+    monkeypatch.setattr(run, 'branch_refusal', lambda: None)
+    for _ in range(run.out.maxsize - 1):
+        run.out.put_nowait('queued')
+    assert not run.handle({'op': 'cancel'})['ok']
+    assert list(run.open) == ['1']
+    assert [(e['request'], e['how']) for e in run.events] == [('0', 'denied')]
+
+
+def test_adapter_strips_orca_hook_identity(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    names = ('ORCA_PANE_KEY', 'ORCA_AGENT_HOOK_ROOT', 'ORCA_AGENT_HOOK_PORT')
+    for name in names:
+        monkeypatch.setenv(name, 'operator')
+    popen = Mock(side_effect=OSError('stop after capturing environment'))
+    monkeypatch.setattr(relay.subprocess, 'Popen', popen)
+    run = relay.Relay('env', 'fake', str(tmp_path), [], None, ())
+    monkeypatch.setattr(run, 'save', lambda: None)
+    assert not run.start(None)
+    assert all(name not in popen.call_args.kwargs['env'] for name in names)
+
+
+def test_full_adapter_queue_does_not_block_reader_shutdown(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    run = relay.Relay('full', 'fake', str(tmp_path), [], None, ())
+    run.proc = Mock(stdout=[], **{'wait.return_value': 0})
+    monkeypatch.setattr(run, 'save', lambda: None)
+    for _ in range(run.out.maxsize):
+        run.out.put_nowait('queued')
+    thread = threading.Thread(target=run.read_loop, daemon=True)
+    thread.start()
+    thread.join(1)
+    assert not thread.is_alive()
+    assert run.done.is_set()
+
+
+@pytest.mark.parametrize('module', ['test_relay_live.py', 'test_kinds_live.py'])
+def test_live_codex_home_is_absolute_at_import(tmp_path, module):
+    import subprocess
+
+    env = {**os.environ, 'CODEX_HOME': 'relative/home'}
+    path = Path(__file__).with_name(module)
+    result = subprocess.run(
+        [sys.executable, '-c', 'import runpy,sys; print(runpy.run_path(sys.argv[1])["REAL_CODEX_HOME"])', str(path)],
+        cwd=tmp_path, env=env, text=True, capture_output=True, check=True,
+    )
+    assert result.stdout.strip() == str(tmp_path / 'relative/home')
+
+
+def test_stalled_watch_is_removed_without_blocking_replay(tmp_path):
+    instance = relay.Relay("test", "fake", str(tmp_path), [], None, ())
+    server, client = socket.socketpair()
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1024)
+    thread = threading.Thread(target=instance.watch, args=(server,), daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 2
+        while not instance.watchers and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert instance.watchers
+        with instance.lock:
+            for _ in range(1000):
+                instance.emit("update", text="x" * 4096)
+        thread.join(2)
+        assert not thread.is_alive()
+        assert not instance.watchers
+        assert len(instance.events) == 1000
+    finally:
+        client.close()
+        server.close()
+
+
+def test_watch_replays_more_than_live_queue_capacity(tmp_path):
+    instance = relay.Relay("test", "fake", str(tmp_path), [], None, ())
+    instance.emit("track", track="old")
+    for _ in range(299):
+        instance.emit("update")
+    server, client = socket.socketpair()
+    thread = threading.Thread(target=instance.watch, args=(server,), daemon=True)
+    thread.start()
+    try:
+        stream = client.makefile("rb")
+        seen = [json.loads(stream.readline()) for _ in range(300)]
+        assert [event["n"] for event in seen] == list(range(1, 301))
+        assert seen[0]["replay"] is True
+    finally:
+        client.close()
+        stream.close()
+        thread.join(2)
+        server.close()
+
+
+def test_healthy_watch_receives_finish_after_another_overflows(tmp_path, monkeypatch):
+    instance = relay.Relay("test", "fake", str(tmp_path), [], None, ())
+    monkeypatch.setattr(instance, "save", lambda: None)
+    stalled, unread = socket.socketpair()
+    stalled.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1024)
+    healthy, reader = socket.socketpair()
+    reader.settimeout(5)
+    threads = [threading.Thread(target=instance.watch, args=(sock,), daemon=True) for sock in (stalled, healthy)]
+    for thread in threads:
+        thread.start()
+    stream = reader.makefile("rb")
+    try:
+        deadline = time.monotonic() + 2
+        while len(instance.watchers) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert len(instance.watchers) == 2
+        for number in range(400):
+            with instance.lock:
+                instance.emit("update", text="x" * 4096)
+            assert json.loads(stream.readline())["n"] == number + 1
+        threads[0].join(2)
+        assert not threads[0].is_alive()
+        instance.finish("ended")
+        assert json.loads(stream.readline())["state"] == "gone"
+        instance.end()
+        assert instance.ending
+    finally:
+        unread.close()
+        reader.close()
+        stream.close()
+        for thread in threads:
+            thread.join(2)
+        stalled.close()
+        healthy.close()
+
+
+def test_blocked_watch_write_exits_after_shutdown(tmp_path, monkeypatch):
+    monkeypatch.setattr(relay, "REQUEST_WAIT", 0.2)
+    instance = relay.Relay("test", "fake", str(tmp_path), [], None, ())
+    server, client = socket.socketpair()
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1024)
+    thread = threading.Thread(target=instance.watch, args=(server,), daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 2
+        while not instance.watchers and time.monotonic() < deadline:
+            time.sleep(0.01)
+        with instance.lock:
+            instance.emit("update", text="x" * 1000000)
+        time.sleep(0.05)
+        with instance.lock:
+            instance.watchers[0][0].put_nowait(None)
+        thread.join(1)
+        assert not thread.is_alive()
+    finally:
+        client.close()
+        thread.join(2)
+        server.close()
+
+
+def test_track_mismatch_write_does_not_hold_relay_lock(tmp_path):
+    instance = relay.Relay("test", "fake", str(tmp_path), [], None, (), bound_track="current")
+    entered, release = threading.Event(), threading.Event()
+
+    class SlowSocket:
+        def settimeout(self, timeout):
+            pass
+
+        def sendall(self, data):
+            entered.set()
+            release.wait(2)
+
+    thread = threading.Thread(target=instance.watch, args=(SlowSocket(), "old"), daemon=True)
+    thread.start()
+    try:
+        assert entered.wait(1)
+        acquired = instance.lock.acquire(timeout=0.2)
+        if acquired:
+            instance.lock.release()
+        assert acquired
+    finally:
+        release.set()
+        thread.join(2)

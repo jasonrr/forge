@@ -1,4 +1,4 @@
-"""status: one read-only picture of every live run and of what waits on a person, for any surface (surface API v2).
+"""status: one read-only picture of every live run and of what waits on a person, for any surface (surface API v3).
 Nothing here moves a card or answers a request; the one thing it writes is runs/<card>/checks.json, the reading of a
 reviewed pull request's checks, when the sweep has left none or an old one."""
 
@@ -14,15 +14,51 @@ OWN_WAIT = 5  # seconds the git call of worktree_own may take: Home polls status
 OWN_WORKERS = 16  # worktree_own calls at once: git calls on many runs wait together, so a hung mount costs one OWN_WAIT in all
 
 
-def records():
+def records(omitted=None, all_runs=False):
     """(card, record, file) of every run: runs/<card>/run.json. An unreadable record is skipped: one bad file must not hide
     every other run."""
-    for file in sorted(runs.runs_dir().glob("*/run.json")):
+    try:
+        directories = sorted(runs.runs_dir().iterdir())
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        if omitted is not None:
+            omitted.append(core.display(f"runs: {error}"))
+        return
+    for directory in directories:
+        file = directory / "run.json"
+        try:
+            file.lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError as error:
+            if omitted is not None:
+                omitted.append(core.display(f"{file.parent.name}: {error}"))
+            continue
         try:
             rec = json.loads(file.read_text())
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
+            if omitted is not None:
+                omitted.append(core.display(f"{file.parent.name}: {error}"))
             continue
-        if isinstance(rec, dict) and rec.get("repo") and (track.is_ours(rec) or isinstance(rec.get("launch"), dict)):
+        if not isinstance(rec, dict):
+            if omitted is not None:
+                omitted.append(core.display(f"{file.parent.name}: invalid run record"))
+            continue
+        if not isinstance(rec.get("repo"), str) or not rec["repo"].strip():
+            if omitted is not None:
+                omitted.append(core.display(f"{file.parent.name}: invalid run repository"))
+            continue
+        launch = rec.get("launch")
+        if (not track.is_ours(rec) and (rec.get("role") or rec.get("pipeline"))
+                and (not isinstance(launch, dict) or not isinstance(launch.get("branch"), str) or not launch["branch"].strip())):
+            from . import states
+
+            if not all_runs and states.standing(file.parent.name) != "gone" and omitted is not None:
+                omitted.append(core.display(f"{file.parent.name}: invalid run launch"))
+            if not all_runs:
+                continue
+        if all_runs or track.is_ours(rec) or isinstance(rec.get("launch"), dict):
             yield file.parent.name, rec, file
 
 
@@ -249,6 +285,17 @@ def over(card, rec):
     return bool((rec.get("retired") or {}).get("archived"))
 
 
+def retained_drafts(card, rec):
+    """Copies of unpublished launch documents removed from the clone and still kept in the run."""
+    state = rec.get("pipeline_state") or {}
+    if not isinstance(state, dict) or state.get("plan_committed", bool(state.get("plan_link"))) or not isinstance(rec.get("clone"), str) or not rec["clone"]:
+        return ""
+    directory = runs.run_dir(card)
+    paths = [f"{rec[key]} at {directory / f'{key}.md'}" for key in ("plan", "design")
+             if isinstance(rec.get(key), str) and rec[key] and not (Path(rec["clone"]) / rec[key]).exists() and (directory / f"{key}.md").is_file()]
+    return "Retained launch documents: " + ", ".join(paths) if paths else ""
+
+
 def run_problems():
     """Every run problem a person should see, as {card, kind, text, at}. A run that ended for good (over) gives only
     the kinds that may still be going on (LASTING)."""
@@ -257,9 +304,18 @@ def run_problems():
         return {"card": card, **{k: p.get(k) for k in ("kind", "text", "at")}}
 
     problems = []
-    for card, rec, _ in records():
-        gone = over(card, rec)
-        problems += [row(card, p) for p in rec.get("problems") or [] if not gone or p.get("kind") in LASTING]
+    for card, rec, _ in records(all_runs=True):
+        try:
+            gone = over(card, rec)
+        except runs.ERRORS as error:
+            runs.log(f"{card} status problems: {error}")
+            continue
+        try:
+            if gone and (text := retained_drafts(card, rec)):
+                problems.append({"card": card, "kind": "drafts", "text": text, "at": 0})
+            problems += [row(card, p) for p in rec.get("problems") or [] if not gone or p.get("kind") in LASTING]
+        except runs.ERRORS as error:
+            runs.log(f"{card} status problems: {error}")
     for file in sorted(runs.runs_dir().glob("*/problems.json")):  # a card with no run.json (its folder with one is read above)
         try:
             got = json.loads(file.read_text())
@@ -274,12 +330,25 @@ def snapshot(now=None):
     from . import release, states  # lazy: states imports status
 
     now = time.time() if now is None else now
-    active = [(card, rec, file) for card, rec, file in records() if not over(card, rec)]
+    omitted = []
+    active = []
+    for card, rec, file in records(omitted):
+        try:
+            if not over(card, rec):
+                active.append((card, rec, file))
+        except runs.ERRORS as error:
+            omitted.append(core.display(f"{card}: {error}"))
     full = [(card, rec) for card, rec, _ in active if track.is_ours(rec)]
     presences = {}
     if full:
         with ThreadPoolExecutor(max_workers=min(len(full), OWN_WORKERS)) as pool:
-            presences = dict(zip((card for card, _ in full), pool.map(track.worktree_presence, (rec for _, rec in full))))
+            futures = {card: pool.submit(track.worktree_presence, rec) for card, rec in full}
+            for card, future in futures.items():
+                try:
+                    presences[card] = future.result()
+                except runs.ERRORS as error:
+                    omitted.append(core.display(f"{card}: {error}"))
+        active = [(card, rec, file) for card, rec, file in active if not track.is_ours(rec) or card in presences]
     track.fill(now, decisions.CHECKS_MOST - fill_checks(now), presences)
     waits = progress.needs(decisions.open_requests())
     requests = states.grouped()
@@ -291,12 +360,13 @@ def snapshot(now=None):
             found.append({**entry(card, rec, file, now, waits, requests, presences.get(card)), "problems": rows})
         except runs.ERRORS as error:
             runs.log(f"{card} status: {error}")
+            omitted.append(core.display(f"{card}: {error}"))
     if found:  # a dead mount holding many worktrees should not block each read in turn
         with ThreadPoolExecutor(max_workers=min(len(found), OWN_WORKERS)) as pool:
             for run, own in zip(found, pool.map(lambda r: r["worktree_presence"] == "available" if track.is_ours(r)
                                                else worktree_own(r["card"], r["worktree"]), found)):
                 run["worktree_own"] = own  # the last key, after problems
-    return {"api": core.API, "backend": "files", "runs": found,
+    return {"api": core.API, "backend": "files", "runs": found, "complete": not omitted, "omitted": omitted,
             "releases": release.archived({card for card, _, _ in active}),
             "requests": inbox.requests(presences), "reviews": inbox.reviews(), "blocked": inbox.blocked(), "problems": run_problems()}
 

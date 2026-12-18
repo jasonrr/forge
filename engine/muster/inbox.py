@@ -117,7 +117,7 @@ def reviews():
             continue
         try:
             due = json.loads(file.read_text()).get("review_due")
-        except (OSError, ValueError):
+        except (OSError, ValueError, AttributeError):
             due = None
         mine = [r for r in builds if r.get("run_card") == led]
         if due:  # a cycle: the commit is reviewed once more, so only that cycle's request covers it
@@ -517,7 +517,8 @@ def archive(args):
             return fail(f"{card}: a launch, a recover or a flush holds the run; try again", 1)
         except (OSError, ValueError, core.CommandError) as error:
             return fail(f"{card}: the end is not finished ({error}); try again", 1)
-    print(json.dumps({"card": card, "state": "gone"}))
+    notice = status.retained_drafts(card, runs.load(card)) if run and status.sandboxed(run) else ""
+    print(json.dumps({"card": card, "state": "gone", **({"notice": notice} if notice else {})}))
     return 0
 
 

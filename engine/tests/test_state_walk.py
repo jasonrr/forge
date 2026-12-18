@@ -1234,7 +1234,7 @@ def next_merge(p, monkeypatch):
 
     fix = {"repo": "o/r", "title": "Fix it", "launch": {"base": "main", "branch": "fix/it"}}
     real_records = status.records
-    monkeypatch.setattr(status, "records", lambda: [*real_records(), ("t_fix", fix, None)])
+    monkeypatch.setattr(status, "records", lambda *args, **kwargs: [*real_records(*args, **kwargs), ("t_fix", fix, None)])
     stored.make("t_fix", fix)
     progress.touch("t_fix", "launched")
     progress.touch("t_fix", "review", FIX)
@@ -1358,7 +1358,7 @@ def test_not_live_to_live(rship, tmp_path, monkeypatch):
     # a fix from another run: its card is done, its pull request merged after this one, and the release pass enrolls it
     fix = {"repo": "o/r", "title": "Fix it", "launch": {"base": "main", "branch": "fix/it"}}
     real_records = status.records
-    monkeypatch.setattr(status, "records", lambda: [*real_records(), ("t_fix", fix, None)])
+    monkeypatch.setattr(status, "records", lambda *args, **kwargs: [*real_records(*args, **kwargs), ("t_fix", fix, None)])
     stored.make("t_fix", fix)
     progress.touch("t_fix", "launched")
     progress.touch("t_fix", "review", FIX)

@@ -26,6 +26,7 @@ import muster.publish as publish
 import muster.pulls as pulls
 import muster.runs as runs
 import muster.sandbox as sandbox
+import muster.sendback as sendback
 import muster.states as states
 import muster.status as status
 import muster.track as track
@@ -1606,3 +1607,135 @@ def test_a_flush_carries_each_record_that_is_not_sandboxed_once(board, monkeypat
     assert [c for c in ids if not status.over(c, runs.load(c))] == ["t_0000fa03"]
     monkeypatch.setattr(carries, "left", lambda card: pytest.fail("an old card was read twice"))
     runs.flush()
+
+
+@pytest.mark.parametrize("state", ["merged", "live", "not-released", "gone"])
+def test_flush_skips_looks_for_a_merged_run(board, run1, monkeypatch, state):
+    from muster import conflicts
+
+    core.save_json(run1 / "run.json", {**runs.load(CARD), "closed": True})
+    stored.put(CARD, state)
+    looks = []
+    monkeypatch.setattr(adhoc, "revised", lambda run: looks.append("revision"))
+    monkeypatch.setattr(conflicts, "notice", lambda run: looks.append("conflicts"))
+    monkeypatch.setattr(states, "sweep", lambda: None)
+    monkeypatch.setattr(states, "check", lambda *args, **kwargs: None)
+    runs.flush()
+    stored.put(CARD, "working")
+    assert looks == []
+
+
+def test_flush_shares_requests_and_observed_closed_pr(board, run1, monkeypatch):
+    from muster import conflicts
+
+    core.save_json(run1 / "run.json", {**runs.load(CARD), "closed": True})
+    calls = []
+    monkeypatch.setattr(states, "outside", lambda card: [{"state": "CLOSED"}])
+    monkeypatch.setattr(adhoc, "revised", lambda *args: calls.append("revision"))
+    monkeypatch.setattr(conflicts, "notice", lambda *args: calls.append("conflicts"))
+    runs.flush()
+    assert calls == []
+
+
+def test_flush_shares_requests_for_closed_runs_and_keeps_unknown_prs(board, run1, monkeypatch):
+    from muster import conflicts
+
+    for card in (CARD, "t_run2", "t_run3"):
+        core.save_json(runs.run_dir(card) / "run.json", {**runs.load(CARD), "card": card, "closed": True})
+    calls, groups = [], []
+    monkeypatch.setattr(states, "outside", lambda card: None)
+    monkeypatch.setattr(states, "grouped", lambda **kwargs: groups.append(True) or {})
+    monkeypatch.setattr(states, "sweep", lambda: None)
+    monkeypatch.setattr(adhoc, "revised", lambda run, requests, prs: calls.append((run["card"], requests)))
+    monkeypatch.setattr(conflicts, "notice", lambda run, prs: None)
+    monkeypatch.setattr(states, "check", lambda *args, **kwargs: None)
+    runs.flush()
+    assert groups == [True]
+    assert calls == [(card, []) for card in (CARD, "t_run2", "t_run3")]
+
+
+def test_revised_does_not_read_requests_when_given_empty_list(revised, monkeypatch):
+    monkeypatch.setattr(decisions, "for_run_card", lambda *args: pytest.fail("unexpected request scan"))
+    adhoc.revised(runs.load(CARD), [])
+
+
+def test_conflicts_does_not_read_pull_requests_when_given_empty_list(revised, monkeypatch):
+    from muster import conflicts
+
+    monkeypatch.setattr(pulls, "of_branch", lambda *args, **kwargs: pytest.fail("unexpected PR read"))
+    conflicts.notice(runs.load(CARD), [])
+
+
+def test_revised_uses_grouped_waits_during_stall(revised, monkeypatch):
+    requests = states.grouped()[CARD]
+    monkeypatch.setattr(adhoc, "branch_heads", lambda run: ([], "old", "old"))
+    monkeypatch.setattr(states, "standing", lambda card: "ended")
+    monkeypatch.setattr(decisions, "wait", lambda card: pytest.fail("unexpected wait scan"))
+    revised["agent"] = "idle"
+    adhoc.revised(runs.load(CARD), requests)
+
+
+def test_flush_skips_closed_own_pr_even_when_newer_pr_is_open(board, run1, monkeypatch):
+    from muster import conflicts, release
+
+    core.save_json(run1 / "run.json", {**runs.load(CARD), "closed": True})
+    monkeypatch.setattr(states, "outside", lambda card: [PR | {"state": "CLOSED"}, PR | {"url": "other"}])
+    monkeypatch.setattr(release, "pr_of", lambda card, run: PR["url"])
+    calls = []
+    monkeypatch.setattr(adhoc, "revised", lambda *args: calls.append("revision"))
+    monkeypatch.setattr(conflicts, "notice", lambda *args: calls.append("conflicts"))
+    runs.flush()
+    assert calls == []
+
+
+def test_flush_reads_own_pr_when_outside_was_throttled(board, run1, monkeypatch):
+    from muster import conflicts, release
+
+    core.save_json(run1 / "run.json", {**runs.load(CARD), "closed": True})
+    monkeypatch.setattr(states, "outside", lambda card: None)
+    monkeypatch.setattr(release, "pr_of", lambda card, run: PR["url"])
+    reads, looks = [], []
+    monkeypatch.setattr(pulls, "of_branch", lambda *args, **kwargs: reads.append(args) or [PR | {"state": "CLOSED"}])
+    monkeypatch.setattr(adhoc, "revised", lambda *args: looks.append("revision"))
+    monkeypatch.setattr(conflicts, "notice", lambda *args: looks.append("conflicts"))
+    runs.flush()
+    assert len(reads) == 1 and not looks
+
+
+def test_verify_reuses_pull_request_list(revised, monkeypatch):
+    monkeypatch.setattr(pulls, "of_branch", lambda *args, **kwargs: pytest.fail("unexpected PR read"))
+    assert adhoc.verify(runs.load(CARD), [PR])[0] == PR
+
+
+def test_end_wait_uses_given_empty_requests(board, run1, monkeypatch):
+    monkeypatch.setattr(decisions, "wait", lambda card: pytest.fail("unexpected wait scan"))
+    adhoc.end_wait(runs.load(CARD), [])
+
+
+def test_flush_uses_bot_login_for_pr_read_when_outside_unread(board, run1, monkeypatch):
+    from muster import conflicts, release
+
+    core.save_json(run1 / "run.json", {**runs.load(CARD), "closed": True})
+    monkeypatch.setattr(states, "outside", lambda card: None)
+    monkeypatch.setattr(release, "pr_of", lambda card, run: PR["url"])
+    monkeypatch.setattr(publish, "bot_env", lambda: {"GH_CONFIG_DIR": "bot"})
+    reads = []
+    monkeypatch.setattr(pulls, "of_branch", lambda repo, branch, env=None: reads.append(env) or [PR])
+    monkeypatch.setattr(adhoc, "revised", lambda *args: None)
+    monkeypatch.setattr(conflicts, "notice", lambda *args: None)
+    runs.flush()
+    assert reads == [{"GH_CONFIG_DIR": "bot"}]
+
+
+def test_stall_rechecks_wait_created_after_snapshot(revised, monkeypatch):
+    requests = states.grouped(waits=True)[CARD]
+    sent = next(iter(sendback.delivered(requests)))
+    wait = decisions.create(decisions.WAIT, CARD, opened="asked", detail="waiting", key="wait", title="Waiting")
+    core.save_json(runs.run_dir(CARD) / "idle.json", {"request": sent["id"], "seq": 1, "since": 0, "nudged": False})
+    monkeypatch.setattr(states, "standing", lambda card: "ended")
+    monkeypatch.setattr(adhoc, "ended", lambda run: None)
+    queued = []
+    monkeypatch.setattr(runs, "enqueue", lambda *args, **kwargs: queued.append(args))
+    adhoc.stall(runs.load(CARD), sent, {"state_change_seq": 1}, requests)
+    decisions.transition(wait["id"], ("open",), "done", outcome="test")
+    assert queued == []
