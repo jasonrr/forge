@@ -5,9 +5,9 @@ import { readFileSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped, elsewhere, TRACK_PATH } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, TRACK_PATH } from "./app/logic.js";
 import { toasts, askUnder, confirmPage, requestBlock, CSS } from "./page.js";
-import { Home, Row, Lane, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start, Track } from "./app/views.js";
+import { Home, Row, Lane, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start, Track, Doc } from "./app/views.js";
 import { html } from "./vendor/htm-preact.mjs";
 
 const VENDOR = new URL("./vendor/htm-preact.mjs", import.meta.url);
@@ -563,7 +563,7 @@ test("Track: an empty tab says what it waits for, with the row's step and no Pau
   assert.ok(byClass(trackTree(await trackData({}, { change: (d) => { d.docs["/w/feat-x"].design = "no.md"; } })), "note").some((n) => /^can't read no\.md/.test(txt(n))));
 });
 
-test("Track: the Chat tab is a link to the old page; edit and chat draw with no pane of their own yet; no field's state is written", async () => {
+test("Track: the Chat tab is a link to the old page; chat draws with no pane of its own yet; no field's state is written", async () => {
   const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
   const chat = trackTree(await trackData({ tab: "chat" }, { relays: [RELAY] })), tab = one(chat, "nav", "tabs").kids[0];
   assert.deepEqual([txt(tab), tab.props.href, tab.props.class], ["Chat", "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat", "on"]);
@@ -585,3 +585,60 @@ test("Track: while it loads and when it failed there is still a way Home and a m
 });
 
 test("the app's root takes no box, so a Track page's bar and main are the two rows of the body's grid", () => assert.ok(CSS.includes("#app,#page{display:contents}")));
+
+test("docTooBig: each text is at most 1 MiB UTF-8 once its line ends are \\n", () => {
+  const MiB = 1048576;
+  assert.equal(docTooBig("a", "b"), false);
+  assert.equal(docTooBig("a".repeat(MiB), ""), false);
+  assert.equal(docTooBig("a".repeat(MiB + 1), ""), true);
+  assert.equal(docTooBig("", "a".repeat(MiB + 1)), true);
+  assert.equal(docTooBig("a\r\n".repeat(MiB / 2), ""), false); // CRLF counts as one byte
+  assert.equal(docTooBig("é".repeat(MiB / 2 + 1), ""), true); // bytes, not letters
+});
+
+test("afterSave: a save with nothing typed since goes to the tab; newer typing stays and the sent text is the next base; a refusal or a failure stays", () => {
+  const ok = { ok: true, said: "Saved. Recovery: /tmp/previous.md", location: "/track?x" };
+  assert.deepEqual(afterSave(ok, "mine", "mine"), { toast: { tone: "done", title: ok.said, text: "", sticky: false }, go: true });
+  const typed = afterSave(ok, "mine", "newer");
+  assert.equal(typed.go, undefined);
+  assert.equal(typed.base, "mine");
+  assert.equal(typed.toast.tone, "stop");
+  assert.equal(typed.toast.sticky, true);
+  assert.equal(typed.toast.text, ok.said + " Newer typing remains unsaved.");
+  const refused = afterSave({ ok: false, said: "The branch changed." }, "mine", "mine");
+  assert.deepEqual(refused, { toast: { tone: "stop", title: "Save needs attention", text: "The branch changed.", sticky: true } });
+  const lost = afterSave(null, "mine", "newer");
+  assert.deepEqual(Object.keys(lost), ["toast"]);
+  assert.match(lost.toast.text, /Your edit is still here/);
+});
+
+test("docKeep: while the editor is open its pane is never replaced, so the text and its base stay together", () => {
+  const edit = { text: "a", base: "a", file: "d.md", branch: "b" }, place = { track: "/w", tab: "design" };
+  const old = { place, pane: { kind: "doc", edit } }, data = { place, pane: { kind: "doc", edit: null, html: "<p>x</p>" }, rail: 1 };
+  assert.equal(docKeep(old, data, true).pane, old.pane);
+  assert.equal(docKeep(old, data, true).rail, 1);
+  assert.equal(docKeep(old, data, false), data); // the address has no edit: the editor is gone
+  assert.equal(docKeep({ place, pane: { kind: "doc", edit: null } }, data, true), data); // nothing is open yet
+  assert.equal(docKeep(old, { ...data, place: { ...place, tab: "plan" } }, true).pane, data.pane); // another tab
+  assert.equal(docKeep(null, data, true), data);
+});
+
+const DOCED = { text: "# d\nnew\n", base: "# d\n", file: "docs/d.md", branch: "feat/x" }, DPLACE = { repo: "/r/forge", track: "/w/feat-x", tab: "design" };
+test("Doc: one form to /doc with the identity as hidden fields, the text and the base as defaultValue, keyed on the file", async () => {
+  const tree = all(html`<${Doc} edit=${DOCED} place=${DPLACE} />`), form = one(tree, "form", "docedit");
+  assert.equal(form.props.action, "/doc");
+  assert.equal(form.props.method, "post");
+  assert.deepEqual({ ...hidden(form), base: undefined }, { base: undefined, repo: "/r/forge", track: "/w/feat-x", tab: "design", file: "docs/d.md", branch: "feat/x" });
+  const base = walk(form.kids).find((n) => n.props.name === "base");
+  assert.equal(base.props.defaultValue, "# d\n"); // never value: Preact would write it back over a base that main.js moved
+  assert.ok(!("value" in base.props));
+  const area = tree.find((n) => n.tag === "textarea");
+  assert.equal(area.props.name, "text");
+  assert.equal(area.props.defaultValue, DOCED.text);
+  assert.ok(!("value" in area.props));
+  assert.equal(tree.find((n) => n.tag === "button").props.class, "primary");
+  assert.equal(tree.find((n) => n.tag === "a").props.href, at("design")); // Cancel: the tab without edit
+  const real = await trackData({ edit: "1" }), drawn = trackTree(real);
+  assert.equal(drawn.filter((n) => n.props.class === "docedit").length, 1);
+  assert.equal(drawn.filter((n) => n.props.href?.includes("edit=1")).length, 0); // no Edit link while the form is open
+});

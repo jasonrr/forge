@@ -1,6 +1,6 @@
 // The app in the browser: it draws Home from GET /api/home and a track from GET /api/track, and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, dropped, elsewhere, unanswered, UNREACHED } from "./logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, docTooBig, afterSave, docKeep, matches, leftPlace, startLabel, dropped, elsewhere, unanswered, UNREACHED } from "./logic.js";
 import { Home, Toasts, Confirm, Backlog, Start, Track } from "./views.js";
 
 const root = document.getElementById("app");
@@ -83,6 +83,11 @@ const loadHome = async (auto) => {
 };
 
 // An answer for a tab the person has left is dropped too: each tap on a tab is a route of its own.
+// The open editor holds text that is not its base: the track going away must not take it.
+const draftKept = () => {
+  const form = state.route.params.edit && root.querySelector("form.docedit");
+  return !!form && form.querySelector("[name=text]").value !== form.querySelector("[name=base]").value;
+};
 const loadTrack = async (auto) => {
   const n = ++asked, { route } = state, { repo, path, tab, edit } = route.params;
   const q = new URLSearchParams(Object.entries({ repo, path, tab, edit, auto: auto ? "1" : undefined }).filter(([, v]) => v !== undefined));
@@ -98,12 +103,14 @@ const loadTrack = async (auto) => {
   data.toasts?.forEach(say); // also from an answer that is dropped: the server gives each message once
   if (n < applied || state.route !== route) return;
   applied = n; failed = false;
+  if (r.status === 404 && draftKept()) return say({ tone: "stop", title: "That track is gone", text: "Paused, merged or removed. Your text is still here; a save will say it was not saved.", sticky: true }); // a typed draft is never taken away
   if (r.status === 404) { // the track is gone: Home says so
     const to = routeOf(data.location);
     history.replaceState(null, "", hrefOf(to));
     return show(to);
   }
   if (!repo) first = data.place.repo;
+  data = docKeep(state.track, data, edit === "1"); // an open editor keeps its pane: the text and the base it began from stay together
   const held = state.track && isBusy("details.reply[open], details.menu.pick[open]"); // only the rail waits: its forms and their agent menus stay as they are
   update({ track: held ? { ...data, rail: state.track.rail, picks: state.track.picks } : data, pending: held ? data : null, dlgFailed: false });
 };
@@ -222,8 +229,35 @@ const send = async (action, body) => {
   return unanswered(status);
 };
 
+// The document editor's save: the form stays (its own text, its own base), so nothing here resets a field.
+const saving = new WeakSet();
+const saveDoc = async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  if (saving.has(form)) return;
+  const text = form.querySelector("[name=text]"), base = form.querySelector("[name=base]"), button = form.querySelector("button.primary"), body = new URLSearchParams(new FormData(form)), before = text.value, at = placeNow();
+  if (docTooBig(body.get("text"), body.get("base"))) return say({ tone: "stop", title: "Save needs attention", text: "The document and its original version must each be at most 1 MiB UTF-8.", sticky: true });
+  saving.add(form); button.disabled = true;
+  let result = null;
+  try {
+    const r = await fetch("/doc", { method: "POST", headers: JSON_HEAD, body });
+    if (r.ok) result = await r.json();
+  } catch { /* null: said below */ }
+  saving.delete(form); button.disabled = false;
+  const out = afterSave(result, before, text.value);
+  say(out.toast);
+  if (!form.isConnected || leftPlace(at, placeNow())) return; // the person left: only the toast
+  if (out.base !== undefined) { base.defaultValue = out.base; text.defaultValue = out.base; } // the typed text stays; the saved text is what it is merged against next
+  if (out.go) {
+    const { edit: _, ...params } = state.route.params, route = { ...state.route, params };
+    history.replaceState(null, "", hrefOf(route));
+    show(route);
+  }
+};
+
 const fieldsOf = (el) => [...el.querySelectorAll("input:not([type=hidden]), textarea")];
 const onSubmit = async (e) => {
+  if (e.target.matches(".docedit")) return saveDoc(e);
   if (e.target.matches(".bsearch")) { e.preventDefault(); return go(routeOf("/backlog?" + new URLSearchParams(new FormData(e.target)))); } // Enter in the search box: a new route
   if (e.target.id === "sf") { // Start's search: the same form, so the address changes in place and Back does not walk through searches
     e.preventDefault();

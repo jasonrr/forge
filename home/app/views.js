@@ -117,11 +117,13 @@ const trackHref = (place, more) => hrefOf({ page: "track", params: { repo: place
 export const Tabs = ({ tabs, place }) => html`<nav class="tabs">${tabs.map(({ key, label, on }) => html`<a key=${key} href=${key === "chat" ? trackHref(place, { tab: key }).replace(TRACK_PATH, "/track") : trackHref(place, { tab: key })} class=${on ? "on" : null}>${label}</a>`)}</nav>`;
 
 const Line = ({ line: l }) => html`<div class="row dense"><span class="ref">${l.ref}</span><span class="t">${l.title}</span><span class="meta">${l.meta}</span><${Out} url=${l.url} label="Open on GitHub" /></div>`;
+// The document editor. text and base are defaultValue: main.js keeps what is typed, and moves the base only with the sent text (a save with newer typing).
+export const Doc = ({ edit, place }) => html`<form key=${edit.file} method="post" action="/doc" class="docedit"><${Hidden} fields=${{ repo: place.repo, track: place.track, tab: place.tab, file: edit.file, branch: edit.branch }} /><input type="hidden" name="base" defaultValue=${edit.base} /><div class="line dbar"><span class="grow"></span><a href=${trackHref(place)} class="btn secondary">Cancel</a><button class="primary">Save</button></div><p class="meta">The document and its original version are each limited to 1 MiB UTF-8.</p><textarea name="text" rows="30" spellcheck="false" defaultValue=${edit.text}></textarea></form>`;
 // steps: the row's own buttons, for an empty tab that the row's step fills.
 export const Pane = ({ pane, place, steps, picks }) => {
   if (pane.invite) return html`<div class="invite"><h3>${pane.invite.title}</h3><p>${pane.invite.text}</p>${pane.invite.step ? html`<${Acts} row=${{ acts: steps }} picks=${picks} />` : null}</div>`;
   const text = pane.html == null ? null : html`<${Markdown} tag="div" cls="doc" text=${pane.html} />`;
-  if (pane.kind === "doc") return html`${pane.tasks.map((k) => html`<${Line} key=${k.n} line=${{ ref: `${k.done ? "✓" : "○"} T${k.n}`, title: k.title, meta: "" }} />`)}${pane.editable && !pane.edit ? html`<div class="row"><a href=${trackHref(place, { edit: "1" })} class="btn secondary">Edit</a></div>` : null}${text}`;
+  if (pane.kind === "doc") return html`${pane.tasks.map((k) => html`<${Line} key=${k.n} line=${{ ref: `${k.done ? "✓" : "○"} T${k.n}`, title: k.title, meta: "" }} />`)}${pane.edit ? html`<${Doc} edit=${pane.edit} place=${place} />` : pane.editable ? html`<div class="row"><a href=${trackHref(place, { edit: "1" })} class="btn secondary">Edit</a></div>` : null}${text}`;
   if (pane.kind === "pr") return html`<${Line} line=${pane.row} />${text}`;
   return pane.kind === "issues" ? pane.rows.map((r) => html`<${Line} key=${r.ref} line=${r} />`) : null;
 };

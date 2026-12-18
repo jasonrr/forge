@@ -236,3 +236,27 @@ test("an older form without a branch retains its text and refuses", async () => 
   assert.match(response.body, /kept text/);
   assert.equal(f.files.get(P), "# d\n");
 });
+
+test("POST /doc with the JSON header answers JSON for every outcome: a gone track, a refusal, a save and a busy server", async () => {
+  const { f, app } = setup();
+  const json = (body) => ({ ...POST(body), headers: { accept: "application/json" } });
+  const said = async (body) => { const r = await app(json(body)); assert.equal(r.status, 200); assert.match(r.headers["content-type"], /application\/json/); return JSON.parse(r.body); };
+  const gone = await said({ track: "/w/nowhere" });
+  assert.equal(gone.ok, false);
+  assert.match(gone.said, /gone/);
+  assert.equal((await said({ branch: "other" })).ok, false); // a refusal
+  assert.equal((await said({ text: "x".repeat(1048577) })).ok, false);
+  assert.equal(f.files.get(P), "# d\n");
+  const saved = await said({});
+  assert.equal(saved.ok, true);
+  assert.match(saved.said, /Saved/);
+  assert.match(saved.location, /^\/track\?/);
+  let release; const w = f.A.writeText;
+  f.A.writeText = async (...a) => { await new Promise((r) => { release = r; }); return w(...a); };
+  const slow = app(json({ base: "# d\nnew\n", text: "# d\nnewer\n" }));
+  await new Promise((r) => setTimeout(r, 20));
+  const busy = await said({ base: "# d\nnew\n" }); // the catch: another action runs
+  assert.equal(busy.ok, false);
+  assert.match(busy.said, /Another action/);
+  release(); await slow;
+});

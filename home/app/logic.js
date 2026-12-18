@@ -79,6 +79,24 @@ export function dropped(on, was, now) {
   return out.join(" ");
 }
 
+// The document editor's save (home.js has the same rule for the server's page). Each text is at most 1 MiB UTF-8 with its line ends as \n, the way the server counts.
+const MIB = 1048576, bytes = (s) => new TextEncoder().encode(String(s ?? "").replaceAll("\r\n", "\n")).length;
+export const docTooBig = (text, base) => bytes(text) > MIB || bytes(base) > MIB;
+
+// What the editor does when a save is answered. result: POST /doc's JSON ({ ok, said }), or null when the request failed. before: the text that was sent; now: the textarea's text now.
+// Gives { toast, base?, go? }: base, newer typing stays and the sent text is the next merge base; go, the editor closes.
+export function afterSave(result, before, now) {
+  const stop = (text) => ({ tone: "stop", title: "Save needs attention", text, sticky: true });
+  if (!result) return { toast: stop("The save could not be confirmed. Your edit is still here.") };
+  if (!result.ok) return { toast: stop(result.said) };
+  if (now !== before) return { toast: stop(result.said + " Newer typing remains unsaved."), base: before };
+  return { toast: { tone: "done", title: result.said, text: "", sticky: false }, go: true }; // the same toast the server's own message makes (toastOf), so the next load's copy is dropped as a duplicate
+}
+
+// New data of a track while its editor is open (the address has edit): the pane stays as it was, so a live update never changes the base under the text being typed, and the form never goes
+// because the newer answer has none. data: the new answer; old: the one on screen.
+export const docKeep = (old, data, editing) => (editing && old?.pane?.edit && old.place.track === data.place.track && old.place.tab === data.place.tab ? { ...data, pane: old.pane } : data);
+
 // What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, leave?: an address the browser loads, reload }. route: where the app is now, whose repository stays when the answer names none.
 // moved: the person went to another repository while the POST ran, so the answer only says what happened.
 export function afterPost({ ok, toast, confirm, location }, route, moved = false) {
