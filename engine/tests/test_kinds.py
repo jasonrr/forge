@@ -635,6 +635,7 @@ def test_a_pi_role_on_a_pi_login_gets_the_renewed_access_token_and_never_the_ref
     ({"expires": True}, "runs out in less than 60 minutes"),
     ({"type": "api_key", "key": "sk-new"}, "no longer holds the anthropic login"),
     ({"type": "api_key", "key": "!security find-generic-password"}, "no longer holds the anthropic login"),
+    ({"access": None}, "has no access token"), ({"access": 5}, "has no access token"),
     ({"accountId": "x-r-pi-x"}, "would carry its refresh token"),
 ])
 def test_a_pi_login_that_cannot_be_carried_is_refused_and_no_agent_dir_is_made(harness, tmp_path, renewed, match):
@@ -656,6 +657,23 @@ def test_a_failed_pi_renewal_names_only_its_status_and_leaves_no_agent_dir(harne
     assert f"pi auth print-bearer-token failed ({status})" in said and "pi auth login anthropic" in said
     assert "r-pi" not in said and "a-secret" not in said
     assert not (tmp_path / "run" / "pi-agent-1").exists()
+
+
+def test_a_pi_login_is_renewed_and_checked_before_any_card_and_nothing_is_kept(harness, tmp_path):
+    assert pi.check_role([OMP_LOGIN, PI_CONTRACT["model"]], None, None) is None
+    assert harness["calls"] == [(["auth", "print-bearer-token"], None, pi.PI_TIMEOUT)]
+    harness["renew"].append(lambda: pi_login(tmp_path, expires=None))
+    with pytest.raises(core.LaunchError, match="runs out in less than 60 minutes"):
+        pi.check_role([OMP_LOGIN], None, None)
+    assert not (tmp_path / "run").exists()
+
+
+def test_a_retried_start_on_a_pi_login_renews_again_and_replaces_the_sessions_entry(harness, tmp_path):
+    pi.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
+    harness["renew"].append(lambda: pi_login(tmp_path, access="a-second"))
+    pi.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
+    auth = json.loads((tmp_path / "run" / "pi-agent-1" / "auth.json").read_text())
+    assert auth["anthropic"]["access"] == "a-second" and len(harness["calls"]) == 2
 
 
 def test_a_pi_role_on_an_api_key_runs_no_pi_command(harness, tmp_path):

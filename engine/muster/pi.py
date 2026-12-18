@@ -139,7 +139,7 @@ def need_credential(kind, model, found):
     head = provider(kind, model)
     entry = found.get(head)
     if entry is None:
-        raise core.LaunchError(f"this pi role has no login or API key for {head}: sign in with `pi auth login {head}`"
+        raise core.LaunchError(f"this pi role has no login or API key for {head}: sign in to {head} with pi auth login"
                                if kind == "pi" else
                                f"this omp role has no login or API key for {head}: sign in to {head} with omp's /login")
     return head
@@ -190,7 +190,8 @@ def carried(exe, head, entry):
     the lock is an access token that expires and no refresh token, so the agent can never renew it, and a copy can
     never sign the user out. pi uses the token as it is until 5 minutes before it expires (pi-ai's
     dist/auth/resolve.js, pi 1.10); a request after that fails, and nothing refreshes it. An openrouter login
-    is a key that never expires, with no refresh token: it is carried the same way, and stays good for ever."""
+    is a key that never expires, with no refresh token (read in pi 1.10's openrouter.js, not run): what goes in
+    for it never runs out."""
     if entry.get("type") != "oauth":
         return entry
     args = ["auth", "print-bearer-token", "--provider", head, "--min-expiry", f"{MIN_LEFT // 60}m"]
@@ -204,6 +205,8 @@ def carried(exe, head, entry):
     entry = credentials().get(head)
     if not entry or entry.get("type") != "oauth":
         raise core.LaunchError(f"pi's store no longer holds the {head} login: start again")
+    if not isinstance(entry.get("access"), str) or not entry["access"]:
+        raise core.LaunchError(f"pi's {head} login has no access token: {again}")
     if expires(entry) - time.time() < MIN_LEFT:
         raise core.LaunchError(f"pi's {head} login runs out in less than {MIN_LEFT // 60} minutes even after pi "
                                f"renewed it: {again}")
@@ -283,10 +286,11 @@ def forget(directory, settings=None):
 def check_role(models, clone, base):
     """Refuses, before any card or worktree, what a pi role cannot start with (write checks again at each start)."""
     domains()  # first: no credential is read for a role that cannot reach its model
-    harness(NAME)
+    exe, _ = harness(NAME)
     found = credentials()
     for model in models:
-        need_credential(NAME, model, found)
+        head = need_credential(NAME, model, found)
+        carried(exe, head, found[head])  # a login pi cannot renew is refused here, before any card; nothing is kept
     return None
 
 
