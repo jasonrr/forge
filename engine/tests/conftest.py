@@ -37,7 +37,8 @@ def pytest_collection_modifyitems(config, items):
     own machine, so the suite takes the time of one part. It is an option and not an environment variable, which a
     test that starts pytest itself would pass on. tests/test_shard.py holds that the parts are the whole suite, each
     test once."""
-    part = config.getoption("--part")
+    items.sort(key=lambda i: not i.get_closest_marker("xdist_group"))  # a grouped module runs on one worker, one test
+    part = config.getoption("--part")  # after the other: started first, it does not run on alone at the end
     if not part:
         return
     k, n = (int(x) for x in part.split("/"))

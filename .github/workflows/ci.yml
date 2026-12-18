@@ -57,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false # each part says what failed in it
       matrix:
-        part: [1, 2, 3, 4] # each machine runs a quarter of the suite (--part in engine/tests/conftest.py)
+        part: [1, 2, 3, 4, 5, 6] # each machine runs a sixth of the suite (--part in engine/tests/conftest.py)
     steps:
       - uses: actions/checkout@v5
       - run: |
@@ -74,4 +74,4 @@ jobs:
       - name: Engine suite
         working-directory: engine
         timeout-minutes: 12 # under the job's 15, so a hang ends here, named, after faulthandler has printed its stacks
-        run: uv run --no-sync pytest -q --part ${{ matrix.part }}/4 -n auto --dist loadgroup -o tmp_path_retention_policy=failed -o faulthandler_timeout=600
+        run: uv run --no-sync pytest -q --part ${{ matrix.part }}/6 -n auto --dist loadgroup -o tmp_path_retention_policy=failed -o faulthandler_timeout=600
