@@ -1,0 +1,45 @@
+# Web Home as a client-side app
+
+Followed: `2026-12-06-web-home.md`, `2026-12-12-web-home-track-page.md`, `2026-12-14-acp-relay.md`, `2026-12-15-home-clarity-redesign.md`, `2026-12-15-web-home-live-and-edit.md`, `2026-12-17-terminal-chat.md`, `home/AGENTS.md`. This design replaces two of their rules: "no framework" and "every form still works with no script".
+
+## Problem
+
+- Web Home is HTML made by the server (`home/page.js`). Most taps are a form post, a 303 and a full page load. `live.js` swaps `<main>`, and falls back to `location.reload()`.
+- Chat shows a sent message only when the stream sends it back (about 2 s). Chat carries no picture in either direction: the relay prompt is text only (`engine/muster/relay.py`), `muster reply` types text, and `markdown.js` has pictures off.
+- At 390 px wide, content runs off the right side, a card has a large empty gap, and side paddings are 4, 12, 16, 18 and 20 px. Nothing uses the safe-area insets.
+- Bug: the Backlog repository menu (`page.js`, `others.length > 1`) never shows on a host whose Home knows one repository. Home finds repositories from open Herdr spaces, `~/.herdr/worktrees` and the unwritten `forge-repos` file, not from muster's `repos` list. The Backlog page has no menu at all.
+- The person wants a framework that can grow. The earlier designs refused one because a bad vendor script on a page that can tap Release now is a real threat. So the design must make Release safe with vendor code present.
+
+## Chosen approach
+
+**Safety first, in three layers.**
+1. *Little vendor code, held still.* Preact, htm and `@preact/signals` are copied into `home/vendor/` as their built ES module files, unchanged, with no build step and no npm at run time. They need no other package. A test holds the sha256 of each file (as `markdown-it.cjs` is held now); an update is a pull request a person reviews. Threat: a vendor release that turns bad reaches Home with no person seeing it.
+2. *Nothing leaves.* Every answer carries `content-security-policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'`. The CSS moves from the inline `<style>` to `GET /home.css`. Threat: a script sends chat text or the release code to another server. Known limit: a script can still navigate the top window to another address.
+3. *Release and Roll back live on their own origin.* The server listens on two more 127.0.0.1 ports (local port + 2, and + 3 for the tailnet; `scripts/install-home.sh` prints the second `tailscale serve` line). That origin serves only the confirm page for a Release or Roll back answer: plain server HTML, `script-src 'none'`, `frame-ancestors 'none'`. The release code is typed there, and `POST /answer` for those two choices is accepted only with that origin's `Origin`. The app links to the page; this is the one full page navigation left. Threat: a script in the app reads the code as it is typed, or draws a false code box. With this, it cannot read the page, cannot post as it, and a code it tricked out of the person does nothing from the app's origin. The existing lock controls (host check, allow list, five wrong codes) stay on all ports.
+
+*Accepted, as today:* a script in the app can still start an agent or send chat text, and a Full access agent has the person's logins. Layers 1 and 2 are the guard for that. Putting Start and chat on the plain origin would end the smooth app the person asked for.
+
+**The app.** The server keeps every rule (`load.js`, `model.js`, `actions.js` unchanged in role) and answers JSON: `GET /api/home`, `/api/track`, `/api/backlog`, `/api/start`, each the view the page functions get today, with markdown already made into safe HTML on the server. Every POST route keeps its checks (an id, never a path; the server finds the object again) and answers JSON. The client is ES modules under `home/app/`: one shell page, components in htm, routes with the History API, signals for state. `/events` says `changed` and the client gets the JSON again; a field with text or focus is never replaced. No `location.reload()`, no meta refresh, no iframe behind Start. Confirm steps are dialogs in the app, with the same `confirmed` digest. The app needs JavaScript; only the Release page works without it.
+
+**Chat.** A sent message shows at once, marked "Sending…", and is matched to the stream's copy when that arrives; a refusal marks it failed with the reason and puts the text back in the box. The log keeps its place and its pieces across live updates.
+- *Pictures from the person:* paste, drop or pick (PNG, JPEG, GIF, WebP by magic bytes; at most 4 for a message, 10 MiB each; SVG refused). Home saves each under its own folder in the temp dir and passes the path: `muster relay send --image <path>` sends an ACP image block when the agent's `promptCapabilities.image` is true, else names the path in the text; `muster reply --image <path>` names the path in the typed text. Both chat kinds get the same treatment.
+- *Pictures from the agent:* an ACP image block, or a markdown picture whose target is a file of an allowed type that resolves (real path) inside the track's worktree. Home serves it from `GET /chat/image` with a fixed content type and `nosniff`; the server finds the worktree from its own row. A picture at a web address is shown as a link and never loaded.
+
+**Layout.** One spacing scale from the `--s-*` tokens in `design.js`: 16 px side margin under 520 px, on every page. No element is wider than the screen; long text wraps or is cut with an ellipsis. Cards size to their content. The bar, toasts, the New data pill and the chat box respect `env(safe-area-inset-*)` (`viewport-fit=cover`). Desktop keeps the two-column Track page. A headless Chrome script draws Home, Backlog, Start, Track and Chat at 390 and 1280 px and fails on sideways overflow.
+
+**Backlog repositories.** `muster status --json` gains an optional `repos` list (`owner/name` and the clone's path under `clone_root`, only when that folder exists). Home adds those folders to its sources. The repository menu shows on Home's Backlog line and on the Backlog page whenever Home knows more than one repository; a pick changes the list in place.
+
+**Order.** Stages merge one at a time, each leaving Home working: (1) Backlog repositories; (2) the CSS file, the CSP and the layout; (3) the Release origin; (4) the JSON routes and the app for Home, Backlog and Start; (5) Track and Chat in the app; (6) pictures. Vendor code enters at stage 4, after the Release origin exists. `home/AGENTS.md` and root `AGENTS.md` change with each stage (`load.test.js` holds their words).
+
+## Cut and why
+
+- **React, a bundler, assistant-ui's code.** Hundreds of build packages, each able to change the output; Preact gives the same component model with three files.
+- **A no-script copy of every page.** Two renderers of each screen; the person chose a client-side app.
+- **Service worker, offline use, push.** Nobody asked; a service worker is also one more thing a bad script could hold on to.
+- **Trusted Types.** Agent text is escaped on the server and enters through one component; add it when a second place takes HTML.
+- **Pictures from web addresses, SVG, video and other files.** A loaded web picture tells its server who reads the chat; SVG can carry script.
+- **Start and chat on the plain origin.** See *Accepted* above.
+
+## Open questions
+
+None.
