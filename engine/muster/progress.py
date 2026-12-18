@@ -235,13 +235,13 @@ def checks_age(reading, now):
     return f" (read {hm(reading['at'])})" if now - reading.get("at", now) >= 600 else ""
 
 
-def why_line(state, actor, run_card, now):
+def why_line(state, actor, run_card, now, activity=None):
     """status's why for a covered run: the table's line (states.why), and at recommended the check words of the run's
     build request, the same words told() puts in the text. None for a pair the table lacks."""
     from . import states  # lazy: states imports this module's neighbours
 
-    if pending := states.recording(states.stored(run_card)):
-        return pending[1]
+    if activity:
+        return activity
     line = states.why(state, actor)
     if line is None or state != "recommended":
         return line
@@ -272,9 +272,8 @@ def told(got, run_card, now, waits, m, read, rel, who):
     )
 
     state = got[0]
-    if pending := states.recording(states.stored(run_card)):
-        line = pending[1]
-        return f"{state}:recording:{pending[0]}", line[:1].upper() + line[1:], False
+    if len(got) > 5 and (line := got[5]):
+        return f"{state}:applying:{got[1]}", line[:1].upper() + line[1:], False
     actor = who_acts(got, waits, run_card)
     pr = pr_name(read("review")) if "review" in m else "the pull request"
     rel_words = release.words(rel) if rel else None
@@ -358,8 +357,8 @@ def who_acts(got, waits, run_card):
         states,  # lazy: states imports this module's neighbours
     )
 
-    if pending := states.recording(states.stored(run_card)):
-        return pending[0]
+    if len(got) > 5 and got[5]:
+        return got[1]
     state, actor = got[0], states.acts(got[0], got[1], got[3])
     if waits and state in HELD_BY_OTHERS and actor in ("session", "coordinator", None):
         return "human"  # a permission, a role's question, a send-back retry: open requests the table does not read

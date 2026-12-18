@@ -534,6 +534,16 @@ def recording(whole):
                       else "recording engine check facts")
 
 
+def applying_answer(whole, rec):
+    if whole.get("name") != "asking" or whole.get("next"):
+        return None
+    pj = rec["pipeline"] or {}
+    rid = pj.get("request")
+    if rid and (pj.get("decision") or any(r["id"] == rid and r["status"] == "answered" for r in rec["requests"])):
+        return "engine", "applying the answer"
+    return None
+
+
 def why(state, actor):
     """One short line for a state and the actor acts() gave, or None for a pair the table does not have."""
     return WHY.get((state, actor))
@@ -578,13 +588,13 @@ def live(run, pj, unknown):
 
 
 def check(card, now, requests=None, confirm=True):
-    """(state, who acts next, problem, facts, age) for one Sandboxed run, or None for a run this check does not cover:
+    """(state, who acts next, problem, facts, age, activity) for one Sandboxed run, or None for a run this check does not cover:
     one with Full access, or one cleanup retired. state is the stored name: None for a run with no stored state, and
     then nobody acts and no problem is told here (the flush tells unread). problem: None, "differs" (the records do not
     fit the stored state's row, the state was stored SETTLE s ago or more, no move is cut off and no hook event
     waits), "stuck" (the state's limit passed), "orphan" (a pipeline.json with no run.json) or "open-agent" (the run is
     gone and an agent still works). confirm=False reads no multiplexer: a stuck session is then not confirmed, and an
-    open agent is not looked for."""
+    open agent is not looked for. activity is the saved answer or unfinished publication's reason, if one is under way."""
     from . import runs  # lazy: runs.flush calls this module
 
     try:
@@ -598,12 +608,13 @@ def check(card, now, requests=None, confirm=True):
     if rec["run"] is None:
         if not (runs.run_dir(card) / "pipeline.json").is_file():  # left by the old code (#380)
             return None
-        return None, None, "orphan" if age >= SETTLE else None, {}, age
+        return None, None, "orphan" if age >= SETTLE else None, {}, age, None
     found = facts(rec)
-    whole = stored(card) or {}
+    whole = rec["run"].get("state")
+    whole = whole if isinstance(whole, dict) else {}
     state = whole.get("name")
-    if pending := recording(whole):
-        return state, pending[0], None, found, age
+    if pending := recording(whole) or applying_answer(whole, rec):
+        return state, pending[0], None, found, age, pending[1]
     actor, problem = placed(state, found, age)
     if state == "gone":
         if confirm:
@@ -617,7 +628,7 @@ def check(card, now, requests=None, confirm=True):
     elif problem == "stuck" and actor == "session":
         if confirm and key(card, state, problem) not in told(card) and live(rec["run"], rec["pipeline"], True):
             problem = None  # an agent works, or the multiplexer could not say: unknown is never stuck
-    return state, actor, problem, found, age
+    return state, actor, problem, found, age, None
 
 
 def notify(card, run, state, problem, facts, age):

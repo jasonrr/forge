@@ -184,7 +184,7 @@ def entry(card, rec, file, now, waits, requests, presence=None):
             run_state = got[0]
             if got[0] is not None:
                 actor = progress.who_acts(got, waits.get(card, []), card)
-                why = progress.why_line(got[0], actor, card, now)  # the table's line, and at recommended the check words
+                why = progress.why_line(got[0], actor, card, now, activity=got[5] if len(got) > 5 else None)
             # what the sweep told: a difference, or a stuck state whose actor is not a session
             shown = got and (got[2] == "differs" or got[2] == "stuck" and got[1] != "session")
             if shown and states.key(card, got[0], got[2]) in states.told(card):  # a session's agent is not asked here

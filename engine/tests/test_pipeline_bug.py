@@ -698,3 +698,62 @@ def test_record_publication_retry_and_recovery_status(bug, monkeypatch):
     assert got["why"] == "recording engine check facts failed: recover it or archive it"
     assert got["text"] == "Recording engine check facts failed: recover it or archive it"
     assert states.check(bug["card"], time.time(), confirm=False)[1] == "human"
+
+
+@pytest.mark.parametrize("succeeds", [False, True])
+def test_one_status_row_keeps_its_record_retry_projection(bug, monkeypatch, succeeds):
+    from muster import progress, status
+
+    calls = 0
+
+    def record(*args):
+        nonlocal calls
+        calls += 1
+        if succeeds and calls == states.TRIES:
+            return "https://github.com/o/r/issues/99"
+        raise core.CommandError("outage")
+
+    monkeypatch.setattr(publish, "record_check", record)
+    asked(bug)
+    answer(bug, "Record it")
+    for _ in range(states.TRIES - 1):
+        advance(bug)
+    real = progress.who_acts
+
+    def interleaved(*args, **kwargs):
+        actor = real(*args, **kwargs)
+        if calls == states.TRIES - 1:
+            advance(bug)
+        return actor
+
+    monkeypatch.setattr(progress, "who_acts", interleaved)
+    row = next(r for r in status.snapshot()["runs"] if r["card"] == bug["card"])
+    assert calls == states.TRIES
+    assert row["actor"] == "engine" and row["run_state"] == "asking"
+    assert row["why"] == "retrying publication of engine check facts"
+    assert row["text"] == "Retrying publication of engine check facts"
+    next_row = next(r for r in status.snapshot()["runs"] if r["card"] == bug["card"])
+    assert next_row["actor"] == (None if succeeds else "human")
+    assert next_row["run_state"] == ("recorded" if succeeds else "asking")
+
+
+@pytest.mark.parametrize("value", ["Record it", "Fix it", "Dismiss it"])
+@pytest.mark.parametrize("saved", [False, True])
+def test_answer_queued_before_a_move_is_applying(bug, monkeypatch, value, saved):
+    from muster import status
+
+    asked(bug)
+    rid = answer(bug, value)
+    if saved:
+        def crash(*args):
+            raise KeyboardInterrupt()
+        monkeypatch.setattr(pipeline, "act", crash)
+        with pytest.raises(KeyboardInterrupt):
+            advance(bug)
+    assert states.stored(bug["card"])["next"] is None
+    got = status.snapshot()
+    assert not any(r["id"] == rid for r in got["requests"])
+    row = next(r for r in got["runs"] if r["card"] == bug["card"])
+    assert row["run_state"] == "asking" and row["can_stop"]
+    assert row["actor"] == "engine"
+    assert row["why"] == "applying the answer" and row["text"] == "Applying the answer"
