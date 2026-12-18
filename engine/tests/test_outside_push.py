@@ -1,4 +1,4 @@
-"""A push from another checkout is re-reviewed after a send-back (issue 227). Real git in a temporary folder; the board,
+"""A push from another checkout is re-reviewed after a send-back (issue 227). Real git in a temporary folder; the machine,
 GitHub and the multiplexer are test_runs' fakes."""
 
 import os
@@ -14,7 +14,7 @@ import muster.progress as progress
 import muster.runs as runs
 import muster.states as states
 from tests import stored
-from tests.test_runs import CARD, PR, RUN, board, review_due, sent_back  # noqa: F401 - board: fixture
+from tests.test_runs import CARD, PR, RUN, machine, review_due, sent_back  # noqa: F401 - machine: fixture
 
 ENV = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "a",
        "GIT_AUTHOR_EMAIL": "a@a", "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@a"}
@@ -33,7 +33,7 @@ def commit(where, name):
 
 
 @pytest.fixture
-def outside(board, tmp_path, monkeypatch):
+def outside(machine, tmp_path, monkeypatch):
     """A closed run, reviewed and sent back at `old`, its agent idle. `other` is a second clone of its branch."""
     origin, clone, tree, other = (tmp_path / name for name in ("origin.git", "clone", "tree", "other"))
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
@@ -49,7 +49,7 @@ def outside(board, tmp_path, monkeypatch):
     def run(argv, env=None, timeout=300):
         if argv[0] != "git":
             return fake(argv, env)
-        board["calls"].append(argv)
+        machine["calls"].append(argv)
         done = subprocess.run(argv, env={**(env or os.environ), **ENV}, capture_output=True, text=True)
         if done.returncode:
             raise core.CommandError(f"{argv}: {done.stderr}")
@@ -60,16 +60,16 @@ def outside(board, tmp_path, monkeypatch):
                 "git_dir": str(clone / ".git"), "git_pointer": (tree / ".git").read_text()}
     core.save_json(runs.run_dir(CARD) / "run.json", states.start(CARD, {**RUN, **git_dirs, "worktree": str(tree), "closed": True}))
     stored.put(CARD, "revising")
-    board["prs"], board["agent"] = [{**PR, "headRefOid": old}], "idle"
+    machine["prs"], machine["agent"] = [{**PR, "headRefOid": old}], "idle"
     sent_back(CARD, old)
-    return {"board": board, "clone": clone, "tree": tree, "other": other, "old": old}
+    return {"machine": machine, "clone": clone, "tree": tree, "other": other, "old": old}
 
 
 def push(outside, name="more", *flags):
     """Another checkout pushes a commit; GitHub's pull request shows it."""
     new = commit(outside["other"], name)
     git(outside["other"], "push", "-q", *flags, "origin", "fix/x")
-    outside["board"]["prs"][0]["headRefOid"] = new
+    outside["machine"]["prs"][0]["headRefOid"] = new
     return new
 
 
@@ -97,9 +97,9 @@ def test_a_second_push_after_the_recommendation_is_re_reviewed_too(outside):
 
 
 def test_no_new_push_reads_neither_the_board_nor_the_pull_request(outside):
-    board = outside["board"]
+    machine = outside["machine"]
     runs.flush()
-    assert [c for c in board["calls"] if c[0] not in ("git", "herdr")] == [] and review_due() is None
+    assert [c for c in machine["calls"] if c[0] not in ("git", "herdr")] == [] and review_due() is None
 
 
 def test_a_push_already_recommended_on_is_followed_and_makes_no_second_review(outside):
@@ -112,7 +112,7 @@ def test_a_push_already_recommended_on_is_followed_and_makes_no_second_review(ou
 
 
 def test_the_worktree_of_an_agent_at_work_does_not_move(outside):
-    outside["board"]["agent"] = "working"
+    outside["machine"]["agent"] = "working"
     push(outside)
     runs.flush()
     assert review_due() is None and at(outside) == outside["old"]
@@ -120,7 +120,7 @@ def test_the_worktree_of_an_agent_at_work_does_not_move(outside):
 
 def test_a_merged_pull_request_is_not_re_reviewed(outside):
     push(outside)
-    outside["board"]["prs"][0]["state"] = "MERGED"
+    outside["machine"]["prs"][0]["state"] = "MERGED"
     runs.flush()
     assert review_due() is None and at(outside) == outside["old"]
 
@@ -185,7 +185,7 @@ def test_a_rewritten_branch_is_not_followed_and_is_logged(outside, monkeypatch):
 def test_a_branch_reset_to_an_older_commit_is_not_followed_and_is_logged(outside, monkeypatch):
     git(outside["other"], "reset", "-q", "--hard", "HEAD~1")
     git(outside["other"], "push", "-q", "--force", "origin", "fix/x")
-    outside["board"]["prs"][0]["headRefOid"] = git(outside["other"], "rev-parse", "HEAD")
+    outside["machine"]["prs"][0]["headRefOid"] = git(outside["other"], "rev-parse", "HEAD")
     assert "or the branch was reset there" in not_followed(outside, monkeypatch)
 
 

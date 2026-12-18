@@ -6,7 +6,7 @@ import pytest
 
 from muster import carries, core, progress, runs, states
 from tests import stored
-from tests.test_runs import CARD, board, run1  # noqa: F401 - fixtures
+from tests.test_runs import CARD, machine, run1  # noqa: F401 - fixtures
 
 HELD = ("done", "blocked")
 AFTER = (None,)

@@ -70,7 +70,7 @@ from tests.test_orchestrator_hold import answers
 from tests.test_pipeline_branch import br, to_conclude  # noqa: F401 - br is a fixture
 from tests.test_pipeline_loop import PLAN, PR, agents, fakes, pipe, stop_sessions  # noqa: F401 - pipe is a fixture
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import CARD, board, clone, launch, run1  # noqa: F401 - fixtures
+from tests.test_runs import CARD, clone, launch, machine, run1  # noqa: F401 - fixtures
 from tests.test_state_walk import (  # noqa: F401 - ship, rship and recommended_run are fixtures
     RUN_DEPLOY,
     at,
@@ -349,7 +349,7 @@ def test_cleanup_dies_between_the_saved_warning_and_its_request(warning_due, mon
     assert tc.saved_warnings()[warning_due.path] == {"sig": sig, "request": req["id"]}
 
 
-def test_launch_dies_between_the_id_and_the_run_record(board, clone, srt, monkeypatch):  # noqa: F811
+def test_launch_dies_between_the_id_and_the_run_record(machine, clone, srt, monkeypatch):  # noqa: F811
     """A launch killed after it drew its id and before runs.create: runs/<id>/ holds only its launch.lock. Nothing reads
     it, nothing is told, and the next launch on the branch draws a new id and starts."""
     real = runs.create
@@ -359,7 +359,7 @@ def test_launch_dies_between_the_id_and_the_run_record(board, clone, srt, monkey
     monkeypatch.setattr(runs, "create", create)
     with pytest.raises(Died):
         launch(clone)
-    [left] = board["made"]
+    [left] = machine["made"]
     assert [p.name for p in runs.run_dir(left).iterdir()] == ["launch.lock"]
     monkeypatch.setattr(runs, "create", real)
     runs.flush()

@@ -12,17 +12,17 @@ import muster.progress as progress
 import muster.runs as runs
 import muster.states as states
 from tests.test_role_runs import coder, srt  # noqa: F401 - fixtures
-from tests.test_runs import CARD, board, fire, run1  # noqa: F401 - fixtures
+from tests.test_runs import CARD, fire, machine, run1  # noqa: F401 - fixtures
 
 
 def stored():
     return runs.load(CARD)["state"]["name"]
 
 
-def idle_page(board, coder):
+def idle_page(machine, coder):
     """A coder that wrote BLOCKED.md and stays idle past ten minutes: four real flushes open its idle page."""
     (coder["tree"] / "BLOCKED.md").write_text("The brief names a table that does not exist.\n")
-    board["agent"] = "idle"
+    machine["agent"] = "idle"
     runs.flush()  # adopt: the coder fixture's run has no stored state yet, so the records give it working
     assert stored() == "working"
     runs.flush()
@@ -32,8 +32,8 @@ def idle_page(board, coder):
     runs.flush()  # its delivery opens the wait
 
 
-def test_a_blocked_coder_left_idle_moves_to_asking(board, coder):
-    idle_page(board, coder)
+def test_a_blocked_coder_left_idle_moves_to_asking(machine, coder):
+    idle_page(machine, coder)
     [wait] = decisions.waits()
     assert wait["detail"].startswith(
         "The agent has been idle for 10 minutes and is not finished: the coder is blocked: The brief names")
@@ -41,7 +41,7 @@ def test_a_blocked_coder_left_idle_moves_to_asking(board, coder):
     assert stored() == "asking", f"run problems {problems}"
 
 
-def test_the_coders_question_moves_to_asking(board, coder, monkeypatch):
+def test_the_coders_question_moves_to_asking(machine, coder, monkeypatch):
     runs.flush()  # adopt: working
     assert stored() == "working"
     fire(monkeypatch, "notification", message="Claude needs your permission")
@@ -50,7 +50,7 @@ def test_the_coders_question_moves_to_asking(board, coder, monkeypatch):
     assert stored() == "asking"
 
 
-def test_the_coders_question_keeps_its_questions_on_the_wait(board, coder):
+def test_the_coders_question_keeps_its_questions_on_the_wait(machine, coder):
     runs.flush()  # adopt: working
     runs.enqueue(CARD, "notification", "The agent asks you.",
                  ask=[{"question": "Which table?", "options": [{"label": "orders", "description": "The orders table."}]}])
@@ -60,7 +60,7 @@ def test_the_coders_question_keeps_its_questions_on_the_wait(board, coder):
     assert question == {"question": "Which table?", "options": [{"label": "orders", "description": "The orders table."}]}
 
 
-def test_a_revising_coders_question_moves_to_asking_and_its_answer_back_to_revising(board, coder, monkeypatch):
+def test_a_revising_coders_question_moves_to_asking_and_its_answer_back_to_revising(machine, coder, monkeypatch):
     core.save_json(coder["dir"] / "run.json", {**coder["run"], "state": {"name": "revising", "since": time.time(),
                                                                           "count": 0, "next": None}, "carried": True})
     progress.touch(CARD, "launched")  # makes the activity folder
@@ -75,18 +75,18 @@ def test_a_revising_coders_question_moves_to_asking_and_its_answer_back_to_revis
     assert stored() == "revising"
 
 
-def test_the_answer_after_the_idle_page_moves_back_to_working(board, coder, monkeypatch):
-    idle_page(board, coder)
+def test_the_answer_after_the_idle_page_moves_back_to_working(machine, coder, monkeypatch):
+    idle_page(machine, coder)
     assert stored() == "asking"
     (coder["tree"] / "BLOCKED.md").unlink()
-    board["agent"] = "working"
+    machine["agent"] = "working"
     fire(monkeypatch, "prompt", prompt="The table is called orders.")  # the human's answer reaches the agent
     runs.flush()
     assert decisions.wait(CARD) is None
     assert stored() == "working"
 
 
-def test_a_prompt_after_the_session_ended_leaves_the_run_asking(board, coder, monkeypatch):
+def test_a_prompt_after_the_session_ended_leaves_the_run_asking(machine, coder, monkeypatch):
     runs.flush()  # adopt: working
     fire(monkeypatch, "session-end")
     runs.drain(CARD)

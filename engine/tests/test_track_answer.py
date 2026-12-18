@@ -8,7 +8,7 @@ import time
 import pytest
 
 from muster import bridge, cli, config, core, decisions, runs
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 from tests.test_track import tree  # noqa: F401 - fixture
 from tests.test_track_sessions import QUESTION, card, hook, saved  # noqa: F401 - fixtures
 

@@ -28,7 +28,7 @@ from tests.test_orchestrator_hold import (  # noqa: F401
 )
 from tests.test_pipeline_loop import PR, advance, answer, closed, pipe, requests, run, state  # noqa: F401
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 
 ROOT_OPTIONS = [{"label": "Fix it", "description": "Muster plans a fix from this cause, builds it and opens a pull "
                                                   "request. You approve the cause, not the plan. To add a note for "

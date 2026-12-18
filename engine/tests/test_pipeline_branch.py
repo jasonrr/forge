@@ -34,7 +34,7 @@ from tests.test_pipeline_loop import (
     to_review,
 )
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone, fire  # noqa: F401 - fixtures
+from tests.test_runs import clone, fire, machine  # noqa: F401 - fixtures
 
 LENSES = Path(__file__).resolve().parent / "golden" / "review-lenses.md"
 

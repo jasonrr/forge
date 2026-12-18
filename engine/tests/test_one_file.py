@@ -15,7 +15,7 @@ import muster.runs as runs
 import muster.states as states
 from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import CARD, RUN, board, clone  # noqa: F401 - fixtures
+from tests.test_runs import CARD, RUN, clone, machine  # noqa: F401 - fixtures
 
 MUSTER = Path(__file__).resolve().parent.parent / "muster"
 OLD = {**RUN, "pipeline": True, "launched": False}  # not launched: pipeline.advance leaves it alone
@@ -29,7 +29,7 @@ def test_a_launched_pipeline_run_keeps_its_steps_record_in_run_json(pipe):
     assert pipeline.load(pipe["card"]) == run["pipeline_state"] and pipeline.exists(pipe["card"])
 
 
-def test_a_patch_keeps_a_key_another_writer_changed(board):
+def test_a_patch_keeps_a_key_another_writer_changed(machine):
     core.save_json(runs.run_dir(CARD) / "run.json", RUN)
     stale = runs.load(CARD)
     with launcher.launch_lock(runs.run_dir(CARD)):
@@ -40,7 +40,7 @@ def test_a_patch_keeps_a_key_another_writer_changed(board):
     assert got["verify"] == "true" and got["closed"] is True and "pane" not in got
 
 
-def test_writes_outside_the_lock_and_reserved_keys_are_refused(board):
+def test_writes_outside_the_lock_and_reserved_keys_are_refused(machine):
     core.save_json(runs.run_dir(CARD) / "run.json", RUN)
     with pytest.raises(AssertionError, match=CARD):
         runs.patch(CARD, verify="true")
@@ -56,7 +56,7 @@ def test_writes_outside_the_lock_and_reserved_keys_are_refused(board):
     assert not launcher.holds(runs.run_dir(CARD))
 
 
-def test_create_refuses_a_run_that_exists(board):
+def test_create_refuses_a_run_that_exists(machine):
     with launcher.launch_lock(runs.run_dir(CARD)):
         runs.create(CARD, {**OLD, "pipeline_state": {"step": "coder"}})
         with pytest.raises(FileExistsError):
@@ -64,7 +64,7 @@ def test_create_refuses_a_run_that_exists(board):
     assert runs.load(CARD)["pipeline_state"] == {"step": "coder"}
 
 
-def test_states_check_survives_a_non_dict_pipeline_state(board):
+def test_states_check_survives_a_non_dict_pipeline_state(machine):
     directory = runs.run_dir(CARD)
     core.save_json(directory / "run.json", {**OLD, "pipeline_state": "{torn"})
     assert not pipeline.exists(CARD)

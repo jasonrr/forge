@@ -9,7 +9,7 @@ import muster.runs as runs
 from tests.test_pipeline_design import dz, env, findings_of, planned, reviewed  # noqa: F401 - dz and env are fixtures
 from tests.test_pipeline_loop import advance, answer, requests, run, settle, state
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 
 
 def record(p):

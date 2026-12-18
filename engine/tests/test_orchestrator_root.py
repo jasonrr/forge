@@ -11,7 +11,7 @@ from tests.test_pipeline_bug import CAUSE, asked, headed, report  # noqa: F401
 from tests.test_pipeline_design import env  # noqa: F401 - fixture
 from tests.test_pipeline_loop import advance, closed, state
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 
 
 def bug_at(env, monkeypatch, mode):

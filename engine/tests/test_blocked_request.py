@@ -10,18 +10,18 @@ from muster import adhoc, core, decisions, events, progress, runs, states, statu
 from tests import stored
 from tests.test_blocked_revision import note  # noqa: F401 - fixture
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
-from tests.test_runs import CARD, board, files, fire, run1  # noqa: F401 - board, run1: fixtures
+from tests.test_runs import CARD, files, fire, machine, run1  # noqa: F401 - machine, run1: fixtures
 
 NOTE = ("Doing: the parser\nStuck on: two readers disagree\n"
         "Need: pick one: A) keep both, B) drop the old, C) ask upstream\n")
 
 
-def asked(board, coder, monkeypatch):  # noqa: F811 - board, coder: fixtures
+def asked(machine, coder, monkeypatch):  # noqa: F811 - machine, coder: fixtures
     """The coder wrote a note and stopped, and the idle clock ran out: the request is open."""
     monkeypatch.setattr(core, "display", lambda text, prose=False: text)
     (coder["tree"] / "BLOCKED.md").write_text(NOTE)
     with_launch()
-    board["agent"] = "idle"
+    machine["agent"] = "idle"
     runs.flush()
     idle = coder["dir"] / "idle.json"
     idle.write_text(json.dumps(json.loads(idle.read_text()) | {"since": int(time.time()) - adhoc.IDLE_AFTER - 1}))
@@ -52,8 +52,8 @@ def typed(monkeypatch):
     return sent
 
 
-def test_a_blocked_coder_that_stops_opens_one_held_question_with_the_whole_note(board, coder, monkeypatch):
-    asked(board, coder, monkeypatch)
+def test_a_blocked_coder_that_stops_opens_one_held_question_with_the_whole_note(machine, coder, monkeypatch):
+    asked(machine, coder, monkeypatch)
     runs.flush()  # never two
     [req] = blocked("open")
     assert states.stored(CARD)["name"] == "asking" and req["held"] and req["kind"] == "question"
@@ -64,8 +64,8 @@ def test_a_blocked_coder_that_stops_opens_one_held_question_with_the_whole_note(
     assert req["id"] in [r["id"] for r in status.snapshot()["requests"]]
 
 
-def test_a_typed_answer_reaches_the_pane_and_the_run_goes_back_to_work(board, coder, typed, monkeypatch):
-    asked(board, coder, monkeypatch)
+def test_a_typed_answer_reaches_the_pane_and_the_run_goes_back_to_work(machine, coder, typed, monkeypatch):
+    asked(machine, coder, monkeypatch)
     [req] = blocked("open")
     answer(req, "Take A")
     runs.flush()
@@ -73,8 +73,8 @@ def test_a_typed_answer_reaches_the_pane_and_the_run_goes_back_to_work(board, co
     assert [r["status"] for r in blocked()] == ["done"] and decisions.wait(CARD) is None
 
 
-def test_stop_archives_the_run_and_types_nothing(board, coder, typed, monkeypatch):
-    asked(board, coder, monkeypatch)
+def test_stop_archives_the_run_and_types_nothing(machine, coder, typed, monkeypatch):
+    asked(machine, coder, monkeypatch)
     [req] = blocked("open")
     answer(req, "Stop the run")
     runs.flush()
@@ -82,8 +82,8 @@ def test_stop_archives_the_run_and_types_nothing(board, coder, typed, monkeypatc
     assert [r["status"] for r in blocked()] == ["done"]
 
 
-def test_an_answer_the_pane_cannot_take_asks_again_with_the_reason(board, coder, monkeypatch):
-    asked(board, coder, monkeypatch)
+def test_an_answer_the_pane_cannot_take_asks_again_with_the_reason(machine, coder, monkeypatch):
+    asked(machine, coder, monkeypatch)
     [req] = blocked("open")
     monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text, since=0: "Not sent: the agent's session is gone")
     answer(req, "Take A")
@@ -95,15 +95,15 @@ def test_an_answer_the_pane_cannot_take_asks_again_with_the_reason(board, coder,
     assert decisions.load(req["id"])["status"] == "done"
 
 
-def test_a_run_that_left_asking_another_way_keeps_no_request(board, coder, monkeypatch):
-    asked(board, coder, monkeypatch)
+def test_a_run_that_left_asking_another_way_keeps_no_request(machine, coder, monkeypatch):
+    asked(machine, coder, monkeypatch)
     fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")  # the human typed in the pane
     runs.flush()
     assert states.stored(CARD)["name"] == "working" and [r["status"] for r in blocked()] == ["stale"]
 
 
-def test_a_stop_tapped_after_a_prompt_moved_the_run_still_archives_it(board, coder, typed, monkeypatch):
-    asked(board, coder, monkeypatch)
+def test_a_stop_tapped_after_a_prompt_moved_the_run_still_archives_it(machine, coder, typed, monkeypatch):
+    asked(machine, coder, monkeypatch)
     [req] = blocked("open")
     states.write_state(CARD, name="working")  # a prompt hook moved the run; the bridge has not ended the request yet
     answer(req, "Stop the run")
@@ -111,16 +111,16 @@ def test_a_stop_tapped_after_a_prompt_moved_the_run_still_archives_it(board, cod
     assert states.stored(CARD)["name"] == "gone" and [r["status"] for r in blocked()] == ["done"]
 
 
-def test_the_typed_word_stop_is_typed_not_a_stop(board, coder, typed, monkeypatch):
-    asked(board, coder, monkeypatch)
+def test_the_typed_word_stop_is_typed_not_a_stop(machine, coder, typed, monkeypatch):
+    asked(machine, coder, monkeypatch)
     [req] = blocked("open")
     answer(req, "Stop")  # through shape: only the option's own label is a tap
     runs.flush()
     assert typed == ["Stop"] and states.stored(CARD)["name"] == "working"
 
 
-def test_a_stop_tapped_after_the_run_finished_ends_stale_and_archives_nothing(board, coder, typed, monkeypatch):
-    asked(board, coder, monkeypatch)
+def test_a_stop_tapped_after_the_run_finished_ends_stale_and_archives_nothing(machine, coder, typed, monkeypatch):
+    asked(machine, coder, monkeypatch)
     [req] = blocked("open")
     states.write_state(CARD, name="finished")
     answer(req, "Stop the run")
@@ -129,9 +129,9 @@ def test_a_stop_tapped_after_the_run_finished_ends_stale_and_archives_nothing(bo
     assert [r["status"] for r in blocked()] == ["stale"] and typed == []
 
 
-def test_an_answer_that_repeats_an_earlier_prompt_is_still_typed(board, coder, monkeypatch):
+def test_an_answer_that_repeats_an_earlier_prompt_is_still_typed(machine, coder, monkeypatch):
     import hashlib
-    asked(board, coder, monkeypatch)
+    asked(machine, coder, monkeypatch)
     [req] = blocked("open")
     evidence = decisions.run_of(CARD)["evidence_dir"]
     sha = hashlib.sha256(b"ok").hexdigest()
@@ -150,8 +150,8 @@ def test_an_answer_that_repeats_an_earlier_prompt_is_still_typed(board, coder, m
     assert typed_text == ["ok"]  # the old line is not evidence for this answer
 
 
-def test_a_typed_answer_the_agent_saw_before_a_hook_moved_the_run_ends_sent(board, coder, monkeypatch):
-    asked(board, coder, monkeypatch)
+def test_a_typed_answer_the_agent_saw_before_a_hook_moved_the_run_ends_sent(machine, coder, monkeypatch):
+    asked(machine, coder, monkeypatch)
     [req] = blocked("open")
     states.write_state(CARD, name="working")
     events.close_wait(CARD, "prompt")
@@ -162,8 +162,8 @@ def test_a_typed_answer_the_agent_saw_before_a_hook_moved_the_run_ends_sent(boar
     assert done["status"] == "done" and done["outcome"] == adhoc.SENT
 
 
-def test_a_kill_after_the_pane_took_the_answer_finishes_the_move_without_typing_again(board, coder, monkeypatch):
-    asked(board, coder, monkeypatch)
+def test_a_kill_after_the_pane_took_the_answer_finishes_the_move_without_typing_again(machine, coder, monkeypatch):
+    asked(machine, coder, monkeypatch)
     [req] = blocked("open")
     seen = []
     monkeypatch.setattr(adhoc.launcher, "seen", lambda evidence, sha, since=0: bool(seen))  # the hook's evidence, once typed
@@ -188,15 +188,15 @@ def test_a_kill_after_the_pane_took_the_answer_finishes_the_move_without_typing_
     assert [r["status"] for r in blocked()] == ["done"]
 
 
-def test_a_run_with_no_blocked_request_reads_no_decisions(board, coder, monkeypatch):
+def test_a_run_with_no_blocked_request_reads_no_decisions(machine, coder, monkeypatch):
     reads = []
     monkeypatch.setattr(adhoc, "blocked_questions", lambda *a, **k: reads.append(a) or [])
     runs.flush()
     assert reads == [] and "blocked_request" not in runs.load(CARD)
 
 
-def test_the_mark_is_dropped_when_the_request_ends(board, coder, typed, monkeypatch):
-    asked(board, coder, monkeypatch)
+def test_the_mark_is_dropped_when_the_request_ends(machine, coder, typed, monkeypatch):
+    asked(machine, coder, monkeypatch)
     assert runs.load(CARD)["blocked_request"]
     answer(blocked("open")[0], "Stop the run")
     runs.flush()
@@ -251,7 +251,7 @@ BOTH = pytest.mark.parametrize("pipeline", [False, True], ids=["small-job", "pip
 
 
 @BOTH
-def test_a_failed_stop_with_a_newer_prompt_opens_no_late_wait(note, board, monkeypatch, pipeline):  # noqa: F811
+def test_a_failed_stop_with_a_newer_prompt_opens_no_late_wait(note, machine, monkeypatch, pipeline):  # noqa: F811
     """#171: the human answered in the pane, so the old stop must not say "blocked" at the next flush."""
     revising(pipeline)
     note.write_text(NOTE)
@@ -268,7 +268,7 @@ def test_a_failed_stop_with_a_newer_prompt_opens_no_late_wait(note, board, monke
 
 
 @BOTH
-def test_a_failed_stop_with_no_newer_prompt_is_tried_again(note, board, monkeypatch, pipeline):  # noqa: F811
+def test_a_failed_stop_with_no_newer_prompt_is_tried_again(note, machine, monkeypatch, pipeline):  # noqa: F811
     revising(pipeline)
     note.write_text(NOTE)
     runs.enqueue(CARD, "prompt", "")  # older than the stop: no reason to drop it
@@ -282,7 +282,7 @@ def test_a_failed_stop_with_no_newer_prompt_is_tried_again(note, board, monkeypa
     assert files(runs.run_dir(CARD), "outbox") == []
 
 
-def test_a_failed_question_with_a_newer_prompt_stays_queued(board, run1, monkeypatch):  # noqa: F811
+def test_a_failed_question_with_a_newer_prompt_stays_queued(machine, run1, monkeypatch):  # noqa: F811
     runs.enqueue(CARD, "notification", "Which?")
     runs.enqueue(CARD, "prompt", "")
     stored.break_waits(monkeypatch, 9)  # fails every try
@@ -293,7 +293,7 @@ def test_a_failed_question_with_a_newer_prompt_stays_queued(board, run1, monkeyp
 # Issue #171: the note arrives while another wait is open. A run has one wait, so the question carries the note.
 
 @pytest.fixture(params=[False, True], ids=["small-job", "pipeline"])
-def behind(request, note, board, monkeypatch):  # noqa: F811 - note, board: fixtures
+def behind(request, note, machine, monkeypatch):  # noqa: F811 - note, machine: fixtures
     """The open Blocked request of a sent-back coder whose stop found another wait open."""
     revising(request.param)
     events.open_wait(adhoc.as_link(runs.load(CARD)), "Muster is stuck on the merge conflicts of x.",
@@ -314,7 +314,7 @@ def test_a_note_behind_another_wait_reaches_the_human_whole(behind):
     assert [r["id"] for r in blocked()] == [behind["id"]] and runs.load(CARD)["blocked_request"]
 
 
-def test_a_typed_answer_behind_another_wait_resumes_the_revision(behind, board, note, monkeypatch):  # noqa: F811
+def test_a_typed_answer_behind_another_wait_resumes_the_revision(behind, machine, note, monkeypatch):  # noqa: F811
     sent = []
 
     def pane_takes(rid, run, text, since=0):  # the pane's prompt hook marks the typed words, as the real one does
@@ -329,7 +329,7 @@ def test_a_typed_answer_behind_another_wait_resumes_the_revision(behind, board, 
     assert "blocked_request" not in runs.load(CARD)
 
 
-def test_stop_the_run_behind_another_wait_archives_the_run(behind, board, typed):  # noqa: F811
+def test_stop_the_run_behind_another_wait_archives_the_run(behind, machine, typed):  # noqa: F811
     answer(behind, "Stop the run")
     runs.flush()
     assert typed == [] and states.stored(CARD)["name"] == "gone"
@@ -337,7 +337,7 @@ def test_stop_the_run_behind_another_wait_archives_the_run(behind, board, typed)
     assert [(r["status"], r["outcome"]) for r in blocked()] == [("done", adhoc.STOPPED)]
 
 
-def test_a_prompt_in_the_pane_behind_another_wait_answers_the_note(behind, board, typed, monkeypatch):  # noqa: F811
+def test_a_prompt_in_the_pane_behind_another_wait_answers_the_note(behind, machine, typed, monkeypatch):  # noqa: F811
     fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")  # its hook ends the question, and saves the prompt
     runs.flush()  # not runs.drain: the flush looks at the question before it delivers the prompt
     assert states.stored(CARD)["name"] == "revising" and stored.waits(CARD) == ["done"]
@@ -345,7 +345,7 @@ def test_a_prompt_in_the_pane_behind_another_wait_answers_the_note(behind, board
     assert [r["status"] for r in blocked()] == ["stale"] and typed == [] and "blocked_request" not in runs.load(CARD)
 
 
-def test_a_finished_pipelines_prompt_leaves_another_wait_open_when_no_note_asks(note, board, monkeypatch):  # noqa: F811
+def test_a_finished_pipelines_prompt_leaves_another_wait_open_when_no_note_asks(note, machine, monkeypatch):  # noqa: F811
     revising(True)
     events.open_wait(adhoc.as_link(runs.load(CARD)), "Muster is stuck on the merge conflicts of x.",
                      f"{CARD}:conflicts:x", "conflicts")
@@ -355,7 +355,7 @@ def test_a_finished_pipelines_prompt_leaves_another_wait_open_when_no_note_asks(
     assert stored.waits(CARD) == ["open"] and states.stored(CARD)["name"] == "asking"
 
 
-def test_a_question_that_was_not_saved_makes_a_prompt_close_no_other_wait(note, board, monkeypatch):  # noqa: F811
+def test_a_question_that_was_not_saved_makes_a_prompt_close_no_other_wait(note, machine, monkeypatch):  # noqa: F811
     """The mark is set before the move that makes the request. The move fails, so the mark stays with no request."""
     revising(True)
     events.open_wait(adhoc.as_link(runs.load(CARD)), "Muster is stuck on the merge conflicts of x.",

@@ -5,7 +5,7 @@ import time
 import pytest
 
 from muster import chat, cli, config, core, decisions, multiplexers, runs, track
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 from tests.test_track import tree  # noqa: F401 - fixture
 from tests.test_track_sessions import QUESTION, hook, saved
 
@@ -30,7 +30,7 @@ class Bare(Fake):
 
 
 @pytest.fixture
-def card(standalone_home, board, tree, monkeypatch):  # noqa: F811
+def card(standalone_home, machine, tree, monkeypatch):  # noqa: F811
     config.load_file()
     track.make(tree["wt"])
     monkeypatch.setattr(chat, "INTERRUPT", frozenset({("herdr-core", "claude")}))

@@ -17,7 +17,7 @@ import muster.runs as runs
 from tests import steps
 from tests.test_pipeline_loop import PLAN, PR, advance, answer, closed, fakes, requests, run, state  # noqa: F401
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 
 STUCK = "the coder changed nothing for this task"
 CHOICES = ["Retry", "Skip", "Stop the pipeline"]
@@ -31,8 +31,8 @@ def dies(*a, **kw):
     raise Died("muster died")
 
 
-def launched(board, clone, srt, tmp_path, monkeypatch, mode):
-    p = fakes(board, srt, monkeypatch)
+def launched(machine, clone, srt, tmp_path, monkeypatch, mode):
+    p = fakes(machine, srt, monkeypatch)
     clone["path"].mkdir(exist_ok=True)
     plan = clone["path"] / "plan.md"
     plan.write_text(PLAN)
@@ -43,13 +43,13 @@ def launched(board, clone, srt, tmp_path, monkeypatch, mode):
 
 
 @pytest.fixture
-def auto(board, clone, srt, tmp_path, monkeypatch):
-    return launched(board, clone, srt, tmp_path, monkeypatch, "auto")
+def auto(machine, clone, srt, tmp_path, monkeypatch):
+    return launched(machine, clone, srt, tmp_path, monkeypatch, "auto")
 
 
 @pytest.fixture
-def ask(board, clone, srt, tmp_path, monkeypatch):
-    return launched(board, clone, srt, tmp_path, monkeypatch, None)
+def ask(machine, clone, srt, tmp_path, monkeypatch):
+    return launched(machine, clone, srt, tmp_path, monkeypatch, None)
 
 
 def stopped(p, code="unchanged", detail=""):

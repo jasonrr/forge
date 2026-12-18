@@ -39,7 +39,7 @@ def cleanup_state(tmp_path, monkeypatch):
 
 class World:
     """Fakes core.run: one merged, clean, quiet worktree of run t_1 on branch muster/15 (a run started for issue 15),
-    the board, and any analysis workspaces in self.spaces. self.card is the run's run.json: no role and no stored
+    the machine, and any analysis workspaces in self.spaces. self.card is the run's run.json: no role and no stored
     state (states.standing is None) until standing() makes it a Sandboxed run."""
 
     def __init__(self, tmp_path):

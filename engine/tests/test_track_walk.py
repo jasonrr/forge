@@ -16,7 +16,7 @@ import pytest
 from muster import adhoc, cli, config, core, decisions, events, multiplexers, release, runs, status, track
 from tests.test_events import ns
 from tests.test_release import FakeGh, deploy_run
-from tests.test_runs import board, clone, srt  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine, srt  # noqa: F401 - fixtures
 from tests.test_track_merge import URL
 from tests.test_track_merge import Gh as MergeGh
 from tests.test_track_sessions import QUESTION
@@ -228,7 +228,7 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
     assert runs.load(card)["retired"]["reason"] == "worktree gone"
 
 
-def test_a_removed_worktree_ends_and_a_sandboxed_launch_takes_the_branch(board, clone, srt, tmp_path, monkeypatch, capsys):  # noqa: F811
+def test_a_removed_worktree_ends_and_a_sandboxed_launch_takes_the_branch(machine, clone, srt, tmp_path, monkeypatch, capsys):  # noqa: F811
     sim = core.run
     real = tmp_path / "real"
     main, wt = real / "clone", real / "wt"
@@ -252,7 +252,7 @@ def test_a_removed_worktree_ends_and_a_sandboxed_launch_takes_the_branch(board, 
     assert [r["card"] for r in on_branch] == [launched["card"]] and on_branch[0]["kind"] != "full-access"
 
 
-def test_a_sandboxed_launch_waits_for_the_release_of_a_merged_run(board, clone, srt, tmp_path, monkeypatch):  # noqa: F811
+def test_a_sandboxed_launch_waits_for_the_release_of_a_merged_run(machine, clone, srt, tmp_path, monkeypatch):  # noqa: F811
     sim = core.run
     real = tmp_path / "real"
     main, wt = real / "clone", real / "wt"
@@ -282,7 +282,7 @@ def test_a_sandboxed_launch_waits_for_the_release_of_a_merged_run(board, clone, 
     assert runs.load(card)["retired"]["reason"] == "a Sandboxed run took the branch"
 
 
-def test_muster_archive_ends_a_full_access_run(standalone_home, board, clone, srt, tmp_path, monkeypatch, capsys):  # noqa: F811
+def test_muster_archive_ends_a_full_access_run(standalone_home, machine, clone, srt, tmp_path, monkeypatch, capsys):  # noqa: F811
     sim = core.run
     real = tmp_path / "real"
     main, wt = real / "clone", real / "wt"

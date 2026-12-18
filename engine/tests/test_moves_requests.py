@@ -15,7 +15,7 @@ from tests.test_moves_pipeline import same
 from tests.test_pipeline_branch import br  # noqa: F401 - fixture
 from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 from tests.test_state_walk import (  # noqa: F401 - ship, rship and recommended_run are fixtures
     PR,
     cleaner,

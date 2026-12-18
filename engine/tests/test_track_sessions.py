@@ -13,12 +13,12 @@ import muster.progress as progress
 import muster.track as track
 from tests.test_events import ns
 from tests.test_redact import KEYS
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 from tests.test_track import tree  # noqa: F401 - fixture
 
 
 @pytest.fixture
-def card(board, tree):  # noqa: F811
+def card(machine, tree):  # noqa: F811
     track.make(tree["wt"])
     return {"card": track.make(tree["wt"]), "cwd": str(tree["wt"])}
 

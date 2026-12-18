@@ -15,7 +15,7 @@ import muster.runs as runs
 import muster.states as states
 import muster.status as status
 from tests import steps
-from tests.test_runs import CARD, RUN, board  # noqa: F401 - fixture
+from tests.test_runs import CARD, RUN, machine  # noqa: F401 - fixture
 
 REAL = states.notify  # the fixture state_problems replaces it per test
 
@@ -52,12 +52,12 @@ TWO = ("checked_step", "once_step")
 
 
 @pytest.fixture
-def run(board):
+def run(machine):
     SEEN.clear()
     PLAN.clear()
     with steps.lock(CARD):
         runs.create(CARD, states.start(CARD, {**RUN, "role": "coder"}))
-    return board
+    return machine
 
 
 def stored():

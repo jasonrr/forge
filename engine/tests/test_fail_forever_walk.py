@@ -62,7 +62,7 @@ from tests.test_pipeline_design import dz, env, planned  # noqa: F401 - dz, env 
 from tests.test_pipeline_loop import findings, pipe, settle, state, to_review  # noqa: F401 - pipe is a fixture
 from tests.test_pipeline_unfixed import at_the_limit, issues  # noqa: F401 - issues is a fixture
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 from tests.test_state_walk import at, finished_run, recommend, ship, tap  # noqa: F401 - ship is a fixture
 
 FLUSHES = 10
@@ -263,13 +263,13 @@ def told_once(card, kind):
 
 
 @pytest.fixture
-def orphan(board, clone, srt, tmp_path, monkeypatch):
+def orphan(machine, clone, srt, tmp_path, monkeypatch):
     """A --plan launch whose write of run.json fails (a full disk), with the pipeline.json the old code saved before it
     (#380): run.json now holds the steps record, so only a run folder from before can still be an orphan."""
     import muster.adhoc as adhoc
     from tests.test_pipeline_loop import PLAN, fakes
 
-    p = fakes(board, srt, monkeypatch)
+    p = fakes(machine, srt, monkeypatch)
     clone["path"].mkdir(exist_ok=True)
     plan = clone["path"] / "plan.md"
     plan.write_text(PLAN)

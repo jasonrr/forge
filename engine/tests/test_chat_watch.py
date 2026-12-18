@@ -6,7 +6,7 @@ import time
 import pytest
 
 from muster import chat, runs, track
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 from tests.test_track import tree  # noqa: F401 - fixture
 from tests.test_track_reply import ADDRESS, card, waiting  # noqa: F401 - fixtures
 from tests.test_track_sessions import QUESTION, hook, saved

@@ -1,5 +1,5 @@
 """A finished pull request that conflicts with its base gets a run that resolves it and lands on it. Real git in a
-temporary folder, the marker check run for real; the board, the agents and GitHub's answers are fakes."""
+temporary folder, the marker check run for real; the machine, the agents and GitHub's answers are fakes."""
 
 import json
 import os
@@ -23,7 +23,7 @@ from tests import steps, stored
 from tests.test_outside_push import git
 from tests.test_pipeline_loop import stop_sessions
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import CARD, RUN, board, clone  # noqa: F401 - fixtures
+from tests.test_runs import CARD, RUN, clone, machine  # noqa: F401 - fixtures
 
 URL = "https://github.com/o/r/pull/7"
 NASTY = "a b's $x.txt"
@@ -39,7 +39,7 @@ def commit(where, **files):
 
 
 @pytest.fixture
-def w(board, clone, srt, tmp_path, monkeypatch):
+def w(machine, clone, srt, tmp_path, monkeypatch):
     """A finished run whose pull request conflicts with main: in one file's text, and in one that main deleted."""
     origin, here, tree = tmp_path / "origin.git", clone["path"], tmp_path / "tree"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
@@ -55,8 +55,8 @@ def w(board, clone, srt, tmp_path, monkeypatch):
     git(tree, "push", "-q", "origin", "fix/x")
     theirs = commit(here, **{NASTY: "three\n", "gone": None, "more": "m\n"})
     git(here, "push", "-q", "origin", "main")
-    fake, world = core.run, board["world"]
-    s = {"board": board, "world": world, "here": here, "tree": tree, "origin": origin, "head": head, "theirs": theirs,
+    fake, world = core.run, machine["world"]
+    s = {"machine": machine, "world": world, "here": here, "tree": tree, "origin": origin, "head": head, "theirs": theirs,
          "pr": {"url": URL, "state": "OPEN", "isDraft": False, "mergeable": "CONFLICTING", "baseRefName": "main"},
          "gh": [], "crash": None}
 
@@ -484,7 +484,7 @@ def test_a_launch_that_was_killed_is_resumed_by_the_next_flush(w):
     steps.save(run["card"], {**state, "sessions": []})
     core.save_json(runs.run_dir(run["card"]) / "run.json",
                    {k: v for k, v in run.items() if k not in ("launched", "pane", "workspace", "worktree")})
-    w["board"]["calls"].clear()
+    w["machine"]["calls"].clear()
     pipeline.advance(runs.load(run["card"]))
     assert runs.load(run["card"])["launched"] and len(pipeline.load(run["card"])["sessions"]) == 1
 

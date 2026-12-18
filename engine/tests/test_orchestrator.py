@@ -13,7 +13,7 @@ import muster.roles as roles
 import muster.runs as runs
 from tests.test_pipeline_loop import PLAN, fakes
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 
 
 def test_a_stops_class_is_its_row_in_stops():
@@ -34,31 +34,31 @@ def test_the_table():
     assert orchestrator.mode({}) == "ask"
 
 
-def launch(board, clone, srt, tmp_path, monkeypatch, text=PLAN, **kw):
-    fakes(board, srt, monkeypatch)
+def launch(machine, clone, srt, tmp_path, monkeypatch, text=PLAN, **kw):
+    fakes(machine, srt, monkeypatch)
     clone["path"].mkdir(exist_ok=True)
     plan = clone["path"] / "plan.md"
     plan.write_text(text)
     return adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan), **kw)
 
 
-def test_the_mode_is_kept_in_run_json(board, clone, srt, tmp_path, monkeypatch):
-    run = launch(board, clone, srt, tmp_path, monkeypatch, mode="auto")
+def test_the_mode_is_kept_in_run_json(machine, clone, srt, tmp_path, monkeypatch):
+    run = launch(machine, clone, srt, tmp_path, monkeypatch, mode="auto")
     assert runs.load(run["card"])["mode"] == "auto"
 
 
-def test_no_decide_keeps_no_key(board, clone, srt, tmp_path, monkeypatch):
-    run = launch(board, clone, srt, tmp_path, monkeypatch)
+def test_no_decide_keeps_no_key(machine, clone, srt, tmp_path, monkeypatch):
+    run = launch(machine, clone, srt, tmp_path, monkeypatch)
     assert "mode" not in runs.load(run["card"])
 
 
-def test_an_unknown_mode_is_refused(board, clone, srt, tmp_path, monkeypatch):
+def test_an_unknown_mode_is_refused(machine, clone, srt, tmp_path, monkeypatch):
     with pytest.raises(core.LaunchError, match="ask, auto, yolo"):
-        launch(board, clone, srt, tmp_path, monkeypatch, mode="sometimes")
+        launch(machine, clone, srt, tmp_path, monkeypatch, mode="sometimes")
 
 
-def test_a_brief_launch_takes_only_ask(board, clone, srt, tmp_path, monkeypatch):
-    fakes(board, srt, monkeypatch)
+def test_a_brief_launch_takes_only_ask(machine, clone, srt, tmp_path, monkeypatch):
+    fakes(machine, srt, monkeypatch)
     args = (clone["path"], "fix/x", "Build it", clone["brief"])
     with pytest.raises(core.LaunchError, match="--mode goes with --plan, --design or --bug"):
         adhoc.launch_run(*args, role="coder", verify="true", mode="auto")
@@ -69,10 +69,10 @@ SONNETS = PLAN.replace("haiku", "sonnet").replace("opus", "sonnet")
 
 
 @pytest.mark.parametrize("text,mode,reached", [(PLAN, "auto", True), (SONNETS, None, False)])
-def test_the_model_reach_includes_the_orchestrators(board, clone, srt, tmp_path, monkeypatch, text, mode, reached):
+def test_the_model_reach_includes_the_orchestrators(machine, clone, srt, tmp_path, monkeypatch, text, mode, reached):
     seen = []
     monkeypatch.setattr(roles, "mapped_model", lambda kind, model: seen.append(model) or model)
-    launch(board, clone, srt, tmp_path, monkeypatch, text, mode=mode)
+    launch(machine, clone, srt, tmp_path, monkeypatch, text, mode=mode)
     assert (orchestrator.MODEL in seen) is reached
 
 
@@ -85,6 +85,6 @@ def test_the_cli_flag():
         parser.parse_args(base + ["--mode", "never"])
 
 
-def test_an_orchestrator_runs_only_inside_a_pipeline(board, clone, srt):
+def test_an_orchestrator_runs_only_inside_a_pipeline(machine, clone, srt):
     with pytest.raises(core.LaunchError, match="runs only inside a pipeline"):
         adhoc.launch_run(clone["path"], "fix/x", "t", clone["brief"], role="orchestrator")

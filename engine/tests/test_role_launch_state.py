@@ -8,10 +8,10 @@ import muster.core as core
 import muster.runs as runs
 import muster.states as states
 from tests.test_role_runs import coder, launch, srt  # noqa: F401 - fixtures
-from tests.test_runs import CARD, board, clone, fire, recover, run1  # noqa: F401 - fixtures
+from tests.test_runs import CARD, clone, fire, machine, recover, run1  # noqa: F401 - fixtures
 
 
-def test_a_role_launch_stores_working_from_launching(board, clone, srt):
+def test_a_role_launch_stores_working_from_launching(machine, clone, srt):
     run = launch(clone)
     state = states.stored(run["card"])
     assert state["name"] == "working" and state["count"] == 1 and state["next"] is None
@@ -19,19 +19,19 @@ def test_a_role_launch_stores_working_from_launching(board, clone, srt):
     assert states.stored(run["card"])["count"] == 1
 
 
-def test_a_failed_role_launch_stores_launch_failed_and_recover_moves_it_to_working(board, clone, srt):
-    board["world"].prompt = "lost"
+def test_a_failed_role_launch_stores_launch_failed_and_recover_moves_it_to_working(machine, clone, srt):
+    machine["world"].prompt = "lost"
     with pytest.raises(core.LaunchError, match="launch failed at prompt"):
         launch(clone)
     assert states.stored("t_wait1")["name"] == "launch-failed"
     assert states.blocked("t_wait1")["kind"] == "capability"
-    board["world"].prompt = "working"
+    machine["world"].prompt = "working"
     assert recover("t_wait1", resend=True) == 0
     assert states.stored("t_wait1")["name"] == "working"
     assert states.blocked("t_wait1") is None
 
 
-def test_recover_refuses_a_role_run_whose_session_ended_and_it_stays_asking(board, coder, monkeypatch, capsys):
+def test_recover_refuses_a_role_run_whose_session_ended_and_it_stays_asking(machine, coder, monkeypatch, capsys):
     runs.flush()  # adopt: the coder fixture's run has no stored state yet, so the records give it working
     fire(monkeypatch, "session-end")
     runs.drain(CARD)

@@ -21,7 +21,7 @@ from tests.test_pipeline_design import env  # noqa: F401 - fixture
 from tests.test_pipeline_loop import advance, answer, pipe, requests, run, state, stuck  # noqa: F401 - fixtures
 from tests.test_prompts import role_prompt
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 
 
 def text_of(p):

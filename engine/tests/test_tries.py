@@ -9,7 +9,7 @@ import muster.runs as runs
 import muster.states as states
 import muster.status as status
 from tests.test_move import run  # noqa: F401 - fixture
-from tests.test_runs import CARD, board  # noqa: F401 - fixture
+from tests.test_runs import CARD, machine  # noqa: F401 - fixture
 
 
 def failing(card=CARD):
@@ -65,7 +65,7 @@ def test_one_try_is_enough_when_asked(run):
     assert len(failing()) == 1
 
 
-def test_a_card_with_no_run_keeps_problems_json(board):
+def test_a_card_with_no_run_keeps_problems_json(machine):
     card = "t_norun"
     fail(1, card=card, tries=1)
     path = runs.run_dir(card) / "problems.json"
@@ -74,14 +74,14 @@ def test_a_card_with_no_run_keeps_problems_json(board):
     assert not path.exists()
 
 
-def test_worked_and_due_make_no_folder(board):
+def test_worked_and_due_make_no_folder(machine):
     card = "t_nofolder"
     assert states.due(card, "gh tick")
     states.worked(card, "gh tick")
     assert not runs.run_dir(card).exists()
 
 
-def test_a_keyed_problem_is_told_by_its_key_and_clear_forgets_it(board):
+def test_a_keyed_problem_is_told_by_its_key_and_clear_forgets_it(machine):
     card = "t_orphan"
     states.problem(card, "orphan", "gone", key="state:X:orphan")
     assert states.told(card) == {"state:X:orphan"}

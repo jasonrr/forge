@@ -19,7 +19,7 @@ from tests.test_pipeline_loop import (
     to_review,
 )
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 
 
 @pytest.fixture(autouse=True)
