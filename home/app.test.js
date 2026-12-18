@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeKey, busy, afterPost, matches } from "./app/logic.js";
+import { routeOf, hrefOf, homeKey, busy, afterPost, matches, leftPlace } from "./app/logic.js";
 import { Home, Row, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog } from "./app/views.js";
 import { html } from "./vendor/htm-preact.mjs";
 
@@ -113,11 +113,18 @@ test("afterPost: what the app does with a POST's answer", () => {
   for (const location of ["https://evil.example/track?x", "//evil.example/", "/trackers", "/release", "javascript:alert(1)"]) assert.deepEqual(afterPost({ ok: true, toast, location }, at), { toast, reload: true }, location);
 });
 
+test("leftPlace: another page or another repository is a move; the same place is not", () => {
+  const at = { page: "home", repo: "/r/a" };
+  assert.equal(leftPlace(at, { page: "home", repo: "/r/a" }), false);
+  assert.equal(leftPlace(at, { page: "backlog", repo: "/r/a" }), true);
+  assert.equal(leftPlace(at, { page: "home", repo: "/r/b" }), true);
+});
+
 test("afterPost: a person who moved to another repository stays there, and a confirm for the old one says nothing ran", () => {
   const at = { page: "home", params: { repo: "/q" } }, toast = { tone: "done", title: "Done." };
   for (const location of ["/?repo=/r", "/track?repo=/r&path=/w"]) assert.deepEqual(afterPost({ ok: true, toast, location }, at, true), { toast, reload: false });
   assert.deepEqual(afterPost({ ok: false, toast }, at, true), { toast, reload: false });
-  assert.deepEqual(afterPost({ ok: false, confirm: { text: "Sure?" } }, at, true), { toast: { tone: "stop", title: "Not done: it asks first.", text: "Go back to that repository and tap again.", sticky: true }, reload: false });
+  assert.deepEqual(afterPost({ ok: false, confirm: { text: "Sure?" } }, at, true), { toast: { tone: "stop", title: "Not done: it asks first.", text: "Go back to where you tapped and tap again.", sticky: true }, reload: false });
 });
 
 // The components use no hook, so a vnode tree opens with plain calls. Each node: { tag, props, kids }, or a text.

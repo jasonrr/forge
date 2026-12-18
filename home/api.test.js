@@ -306,6 +306,16 @@ test("GET /api/backlog: a label, a search and the agent filter narrow the rows",
   assert.deepEqual(nums(await backlog(app, "repo=/r/forge&by=yours")), [1, 2, 3, 4]); // no login: Yours is All
 });
 
+test("GET /api/backlog waits for the first load, as Home does, so a real repository is not a 404", async () => {
+  const f = fakeCore();
+  f.core.loaded = false;
+  f.core.repos = [];
+  f.A.cache.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: ISSUES });
+  f.core.refreshHome = async () => { await new Promise((r) => setTimeout(r, 40)); f.core.repos = [{ root: "/r/forge", on: null, error: null, data: { ...emptyData(), nwo: "o/forge" } }]; f.core.loaded = true; };
+  const app = createApp({ core: f.core, A: f.A, auto: true, script: "/x/dev-loop.sh" });
+  assert.deepEqual(nums(await backlog(app)), [1, 2, 3, 4]);
+});
+
 test("GET /api/backlog: Yours with a login, no data, no multiplexer, two repositories, an unknown one", async () => {
   const { f, app } = blApp(["/r/forge", "/c/rcai"]);
   f.A.cache.set("forge.gh.me:", { data: "bot" });

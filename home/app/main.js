@@ -1,6 +1,6 @@
 // The app in the browser: it draws Home from GET /api/home and sends every form as a POST that answers JSON. The server keeps every rule; logic.js holds the app's own.
 import { html, render, useState, useEffect } from "../vendor/htm-preact.mjs";
-import { routeOf, hrefOf, homeKey, busy, afterPost, matches } from "./logic.js";
+import { routeOf, hrefOf, homeKey, busy, afterPost, matches, leftPlace } from "./logic.js";
 import { Home, Toasts, Confirm, Backlog } from "./views.js";
 
 const root = document.getElementById("app"), base = location.pathname.startsWith("/app") ? "/app" : "";
@@ -56,7 +56,7 @@ const load = async (auto = false) => {
   applied = n; failed = false;
   if (!repo) first = home.here?.root;
   const same = state.home && state.home.here?.root === home.here?.root;
-  if (home.countKnown || !same) document.title = home.title; // also while a field holds the data back; an unknown count keeps the last title of the same repository
+  if ((home.countKnown || !same) && state.route.page === "home") document.title = home.title; // also while a field holds the data back; an unknown count keeps the last title of the same repository; the title is the page on screen's (a closed Backlog sets it back)
   const held = same && isBusy("details.reply[open], details.menu.pick[open]");
   update(held ? { pending: home, home: { ...state.home, codeChanged: home.codeChanged } } : { home, pending: null });
   if (gone && !auto && state.route.params.gone) { // its toast shows once
@@ -112,7 +112,12 @@ const closeDialog = () => {
   show(to);
 };
 const show = (route) => {
-  const moved = route.params.repo !== state.route.params.repo, backlog = route.page === "backlog";
+  const prev = state.route, moved = route.params.repo !== prev.params.repo, backlog = route.page === "backlog";
+  if (backlog) {
+    const repo = route.params.repo ?? first, drawn = state.backlog?.here.root;
+    if (drawn && repo !== undefined && repo !== drawn) update({ backlog: null, blFailed: false }); // another repository's rows (and Start links) are never drawn: Loading, or the failure
+    if ((route.params.q ?? "") !== (prev.params.q ?? "")) { const box = root.querySelector(".bsearch [name=q]"); if (box) box.value = route.params.q ?? ""; } // another search: the box says it; typing after this stays
+  }
   if (moved) update({ route, confirm: null, pending: null }); else { update({ route }); closeConfirm(); }
   if (!backlog) { askedB++; update({ backlog: null, blFailed: false }); if (state.home) document.title = state.home.title; } // the dialog is closed: no answer for it is drawn
   if (moved || failed) load(); // failed: the same repository again is a retry
@@ -143,7 +148,7 @@ const onSubmit = async (e) => {
   const form = e.target, by = e.submitter, body = new URLSearchParams(new FormData(form)), action = form.getAttribute("action"); // getAttribute: a field named "action" would hide form.action
   e.preventDefault();
   if (by?.name) body.append(by.name, by.value);
-  const from = repoNow(), confirm = form.closest(".dlg") ? state.confirm : null, request = confirm ? confirm.request : form.closest(".rq");
+  const at = { page: state.route.page, repo: repoNow() }, from = at.repo, confirm = form.closest(".dlg") ? state.confirm : null, request = confirm ? confirm.request : form.closest(".rq");
   if (!body.has("repo") || action === "/refresh") body.set("repo", from ?? ""); // Refresh is for the address's repository, also when its data did not load
   const sent = fieldsOf(form).map((f) => [f, f.value, f.checked]), buttons = [...form.querySelectorAll("button:not(:disabled)")];
   for (const b of buttons) b.disabled = true;
@@ -162,14 +167,14 @@ const onSubmit = async (e) => {
     }
     if (request) for (const f of fieldsOf(request)) if (!kept.includes(f)) left.set(f, f.value);
   }
-  const next = afterPost(result, state.route, repoNow() !== from);
+  const away = leftPlace(at, { page: state.route.page, repo: repoNow() }), next = afterPost(result, state.route, away);
   if (next.confirm) update({ confirm: { ...next.confirm, request } });
   else if (confirm && state.confirm === confirm) update({ confirm: null });
   if (next.toast) say(next.toast);
   if (next.leave) return location.assign(next.leave);
   // The repository on screen needs no new address, only new data.
   if (next.go && (next.go.page !== "home" || (next.go.params.repo ?? repoNow()) !== repoNow())) return go(next.go);
-  if (next.reload) load();
+  if (next.reload || (away && result.ok && repoNow() === from)) load(); // elsewhere on the same repository: Home's data is still new
 };
 
 const onClick = (e) => {
@@ -245,10 +250,10 @@ function App() {
   useEffect(() => { // behind a dialog nothing takes the focus or a tap; the dialog takes the focus when it opens
     for (const e of root.querySelectorAll(":scope > header, :scope > main")) e.inert = dialog;
     if (confirm) root.querySelector(".dlg .line [data-close]").focus();
-    else if (dialog) root.querySelector(".dlg [data-close]")?.focus();
-  }, [confirm, dialog]);
+    else if (dialog && !root.querySelector(".dlg").contains(document.activeElement)) root.querySelector(".dlg [data-close]").focus();
+  }, [confirm, dialog, !!home]); // Home's first data replaces the Loading header and main: they are inert too
   return html`${home ? html`<${Home} home=${home} base=${base} />` : html`<header class="bar"><h1>Forge</h1></header><main data-home><p class="note">Loading…</p></main>`}
-    <${Toasts} list=${toasts} />${pending && !confirm ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ home: state.pending, pending: null })}>New data</button>` : null}
+    <${Toasts} list=${toasts} />${pending && !dialog ? html`<button type="button" id="newdata" class="pill" onClick=${() => update({ home: state.pending, pending: null })}>New data</button>` : null}
     ${route.page === "backlog" ? html`<${Backlog} data=${backlog} failed=${blFailed} retry=${hrefOf(route, base)} base=${base} />` : null}${confirm ? html`<${Confirm} confirm=${confirm} back=${hrefOf(route, base)} />` : null}`;
 }
 

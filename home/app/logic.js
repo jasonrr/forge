@@ -52,9 +52,12 @@ export const busy = ({ fields = [], openMenus = 0 }) => openMenus > 0 || fields.
 
 // What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, leave?: an address the browser loads, reload }. route: where the app is now, whose repository stays when the answer names none.
 // moved: the person went to another repository while the POST ran, so the answer only says what happened.
+// The person left the page or the repository a form was sent from: its answer then only says what happened. at, now: { page, repo }.
+export const leftPlace = (at, now) => at.page !== now.page || at.repo !== now.repo;
+
 export function afterPost({ ok, toast, confirm, location }, route, moved = false) {
   const out = { reload: false, ...(toast ? { toast } : {}) };
-  if (moved) return confirm ? { ...out, toast: { tone: "stop", title: "Not done: it asks first.", text: "Go back to that repository and tap again.", sticky: true } } : out;
+  if (moved) return confirm ? { ...out, toast: { tone: "stop", title: "Not done: it asks first.", text: "Go back to where you tapped and tap again.", sticky: true } } : out;
   if (confirm) return { ...out, confirm };
   if (!ok) return out;
   out.reload = true;

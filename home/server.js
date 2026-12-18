@@ -288,7 +288,6 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (core.repos.length === 1 ? core.repos[0] : null);
   // What the Backlog page and GET /api/backlog both draw from: null when no repository is known.
   const backlogOf = async (query) => {
-    await A.look();
     const here = hereOf(query);
     if (!here) return null;
     let all = A.cache.get(core.issuesKey(null, here.root))?.data;
@@ -357,6 +356,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     }
     // The Backlog as data: what backlogPage draws. A repository that is named and unknown is a 404, not the first one.
     if (method === "GET" && path === "/api/backlog") {
+      await (core.loaded ? A.look() : open(query)); // before the first load has ended the repositories are not known yet: wait for it as Home does
       const b = core.repos.some((r) => r.root === query.get("repo")) || !query.has("repo") ? await backlogOf(query) : null;
       if (!b) return { status: 404, headers: JSON_HEAD, body: JSON.stringify({ error: "No such repository." }) };
       const { here, issues, shown, picked, q, by, me, stale } = b, now = Date.now(), up = A.up();
@@ -659,6 +659,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       return home;
     }, gone);
     if (method === "GET" && path === "/backlog") {
+      await A.look();
       const b = await backlogOf(query);
       if (!b) return go("/");
       return { status: 200, body: backlogPage({ ...b, up: A.up(), now: Date.now(), repos: core.repos }) };
