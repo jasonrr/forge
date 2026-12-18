@@ -45,12 +45,10 @@ test("the page shows the design, the agents and the commits, and escapes them", 
   assert.ok(b.includes('http-equiv="refresh" content="60;url=/track?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x&amp;tab=design&amp;auto=1"'));
 });
 
-test("a Track page follows the stream and has the New data pill; a framed page and a refused save do not", async () => {
+test("a Track page follows the stream and has the New data pill; a refused save does not", async () => {
   const { app } = setup(), pill = '<button type="button" id="newdata" class="pill" hidden>New data</button>';
   const track = (await app(GET("/track", { ...at, tab: "plan" }))).body;
   assert.ok(track.includes('<meta name="forge-events" content="/events?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x&amp;tab=plan&amp;at=track">') && track.includes(pill));
-  const framed = (await app(GET("/track", { ...at, frame: "1" }))).body;
-  assert.ok(!framed.includes("forge-events") && !framed.includes('id="newdata"'));
   const refused = (await app(POST("/doc", { ...from, text: "x", base: "stale" }))).body;
   assert.ok(!refused.includes("forge-events") && !refused.includes('id="newdata"') && refused.includes("data-keep"));
 });
@@ -118,7 +116,7 @@ test("a step from the page comes back to it, and a line waits for the page that 
   const { f, app } = setup();
   const r = await app(POST("/next", { ...from, key: "t::/w/feat-x", step: "Nope" }));
   assert.equal(r.headers.location, back); assert.equal(f.opened.length, 0);
-  assert.ok(!(await app(GET("/track", { ...at, frame: "1" }))).body.includes("This row changed"));
+  assert.ok(!(await app(GET("/track", { ...at, auto: "1" }))).body.includes("This row changed"));
   assert.ok((await app(GET("/track", at))).body.includes("This row changed"));
 });
 

@@ -532,7 +532,7 @@ test("several questions are a column: each question a block, each choice a line 
 });
 
 test("one question keeps its buttons and shows each hint under them", () => {
-  const h = requestBlock(Q([{ text: "Go?", multi: false, hints: ["now", ""] }], [["Yes", "No"]]), "/r");
+  const h = requestBlock(Q([{ text: "Go?", multi: false, hints: ["now", ""] }], [["Yes", "No"]]));
   assert.ok(h.includes('<button class="outline" name="pick" value="Yes"'));
   assert.ok(h.includes('<p class="hints"><b>Yes</b>: now</p>'));
   assert.ok(!h.includes("<b>No</b>"));

@@ -4,9 +4,9 @@ import net from "node:net";
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { createApp, gate, serve, muxes, linksOf, agentOf, otherOrigin, CSP, RELEASE_CSP } from "./server.js";
-import { esc, link, post, matchQ, requestBlock, confirmPage, homePage, homeTitle, trackPage, backlogPage } from "./page.js";
+import { esc, link, post, requestBlock, confirmPage } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
-import { tracks, homeRow, EMPTY } from "./model.js";
+import { matchQ, homeTitle, EMPTY } from "./model.js";
 
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const mk = (f) => createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
@@ -106,9 +106,6 @@ test("a row in Needs you and In progress is a card with its tone, title, reason 
   assert.equal(by("run::c1:/r/forge").card.label, "Your move");
   assert.equal(by("t::/w/feat-x").href, "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x");
   assert.deepEqual([by("backlog:#7").title, by("backlog:#7").dense, by("backlog:#7").card], ["Seven", true, null]);
-  const fact = homePage({ lanes: [{ key: "flight", title: "In progress", count: 1, rows: [{ key: "k", lane: "flight", dense: false, tone: "idle", title: "T", meta: "m",
-    item: { group: "flight", repo: "forge", reason: "Building", progress: { done: 2, total: 5 }, pr: { number: 3, checks: { failed: 1 } } } }] }], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null });
-  assert.ok(fact.includes('<span class="fact t-stop">1 checks failed</span>') && fact.includes("2 of 5 tasks") && /<i class="d"><\/i><i class="d"><\/i><i class="n"><\/i>/.test(fact));
 });
 
 test("homeTitle puts the Needs-you count first, and none when it is zero or not known", () => {
@@ -117,41 +114,6 @@ test("homeTitle puts the Needs-you count first, and none when it is zero or not 
   assert.equal(homeTitle(v({ lanes: [{ key: "needs", rows: [] }] })), "Home · forge");
   assert.equal(homeTitle(v({ here: null })), "(2) Home");
   for (const o of [{ errs: ["gh failed"] }, { musterErrs: ["status exited 1"] }, { loaded: false }]) assert.equal(homeTitle(v(o)), "Home · forge");
-  const page = (o) => homePage({ lanes: [], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null, ...o });
-  const ok = page({});
-  assert.ok(ok.includes("<title>Home</title>") && !ok.includes("forge-count"));
-  for (const o of [{ errs: ["x"] }, { musterErrs: ["x"] }, { loaded: false }]) assert.ok(page(o).includes('<meta name="forge-count" content="unknown">'));
-});
-
-test("Home's page carries data-home, with no rows too; the Backlog and Track pages do not", () => {
-  const home = homePage({ lanes: [], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null });
-  assert.ok(home.includes("<main data-home>"));
-  const row = { title: "T", item: { repo: "o/forge", branch: "feat/x", reason: "r", agents: [], issues: [], design: "d.md" }, requests: [] };
-  const track = trackPage({ place: { repo: "/r", track: "/w/x", tab: "design" }, row, detail: { text: null, issues: [], log: [], error: null } });
-  const back = backlogPage({ here: { root: "/r/forge" }, issues: [], shown: [], picked: [], q: "", up: true, now: 0 });
-  assert.ok(!track.includes("data-home") && !back.includes("data-home"));
-});
-
-test("refreshing draws a hidden marker inside main and a Refresh icon that can turn, not a line", () => {
-  const v = (refreshing) => homePage({ lanes: [], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing, up: true, said: null });
-  const on = v(true);
-  assert.ok(on.includes('<main data-home><i id="loading" hidden></i>') && on.includes('class="icon rf"') && !on.includes("Showing the last data"));
-  assert.ok(!v(false).includes('id="loading"'));
-});
-
-test("the first button of a card whose tone is you is yellow, and no other card's", () => {
-  const lane = (key) => ({ key, title: "L", count: 1, rows: [{ key: "k", lane: key, dense: false, tone: "blocked", title: "T", meta: "m", item: { group: key, reason: "r" } }] });
-  const html = (key) => homePage({ lanes: [lane(key)], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null, actions: () => '<form method="post"><button>Merge</button></form><button>Other</button>' });
-  assert.ok(html("needs").includes('<button class="you">Merge</button></form><button>Other</button>'));
-  assert.ok(!html("flight").includes('class="you"'));
-});
-
-test("Home's Backlog line has the repository menu only with more than one repository", () => {
-  const home = (repos) => homePage({ lanes: [{ key: "backlog", title: "Backlog · forge", count: 0, rows: [] }], errs: [], musterErrs: [], repos, here: { root: "/r/forge", on: null }, loaded: true, refreshing: false, up: true, said: null, actions: () => "" });
-  const two = home([{ root: "/r/forge", on: null }, { root: "/c/rcai", on: null }]);
-  assert.ok(two.includes('title="Show another repository\'s backlog"') && two.includes('href="/?repo=%2Fc%2Frcai"'));
-  const one = home([{ root: "/r/forge", on: null }]);
-  assert.ok(!one.includes('title="Show another repository\'s backlog"') && one.includes("Backlog · forge"));
 });
 
 test("Home's data gives a Full access row its Reply", async () => {
@@ -160,34 +122,6 @@ test("Home's data gives a Full access row its Reply", async () => {
   f.store.get("forge.muster.").files.runs.push({ card: "f1", backend: "files", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", reply: true, state: "running", title: "Full", repo: "o/forge", clone: "/r/forge", worktree: "/w/full-x", branch: "feat/full-x", base: "main" });
   const row = rowsOf(await homeOf(mk(f))).find((r) => r.key.startsWith("run::f1"));
   assert.deepEqual(row.ask, { reply: { card: "f1", expectAsk: "", questions: [] } });
-});
-
-test("each Home row carries its key and lane; a button with a class nokey keeps it", () => {
-  const home = (lane, rows, o = {}) => homePage({ lanes: [{ key: lane, title: "L", count: rows.length, rows }], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null, ...o });
-  const row = { key: 'k"1', lane: "flight", dense: false, tone: "idle", title: "T", meta: "m" };
-  const flight = home("flight", [row]);
-  assert.ok(flight.includes('data-row="k&quot;1"') && flight.includes('data-lane="flight"'));
-  const needs = home("needs", [{ ...row, lane: "needs", tone: "blocked", item: { group: "needs", repo: "forge", reason: "Stuck" } }]);
-  assert.ok(/<article class="wcard[^>]*data-row="k&quot;1" data-lane="needs"/.test(needs));
-  const backlog = home("backlog", [{ ...row, lane: "backlog", dense: true }]);
-  assert.ok(/<div class="row dense" data-row=/.test(backlog));
-  assert.ok(home("flight", [row], { actions: () => post("/next", {}, "Remove worktree", "nokey") }).includes('class="nokey"'));
-});
-
-test("a link that is not https is not drawn", () => {
-  const html = homePage({ lanes: [{ key: "flight", title: "In progress", count: 1, rows: [{ key: "k", lane: "flight", dense: false, tone: "idle", title: "T", meta: "m", url: "javascript:alert(1)" }] }],
-    errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null });
-  assert.ok(!html.includes("javascript:"));
-});
-
-test("a full access run's why is escaped: no tag, no link", () => {
-  const why = "the agent asks you: <b>x</b> & [a](http://b)";
-  const t = tracks({ root: "/r", nwo: "me/r", now: 1e12, worktrees: [{ path: "/r", branch: "main", main: true }, { path: "/w/f", branch: "feat/f", main: false }], prs: [],
-    runs: [{ card: "t_1", backend: "files", branch: "feat/f", clone: "/r", repo: "me/r", kind: "full-access", state: "asking", runState: "asking", actor: "human", why, text: "", at: 1 }], requests: [] }).find((x) => x.branch === "feat/f");
-  const row = homeRow("needs", t, 1e12);
-  const html = homePage({ lanes: [{ key: "needs", title: "Needs you", count: 1, rows: [row] }], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null });
-  assert.ok(row.meta.includes("full access"));
-  assert.ok(html.includes("&lt;b&gt;x&lt;/b&gt;") && !html.includes("<b>x</b>") && !html.includes('href="http://b'));
 });
 
 test("a failed refresh is said once", async () => {
@@ -309,7 +243,7 @@ test("serve: a target that is not a URL answers 400 and the server stays up", po
     assert.match(answer, /^HTTP\/1\.1 400 /);
     const nope = await fetch(`http://127.0.0.1:${p}/nope`);
     assert.equal(nope.status, 404);
-    const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'self'; frame-ancestors 'self'"; // no other site frames Home, and only Home's own scripts and styles load
+    const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'"; // no other site frames Home, and only Home's own scripts and styles load
     assert.equal(nope.headers.get("content-security-policy"), CSP);
     assert.equal((await fetch(`http://127.0.0.1:${p}/`)).headers.get("content-security-policy"), CSP);
   } finally { await s.close(); }
@@ -636,7 +570,7 @@ test("serve: the stream head, the pieces, and the end when the reader leaves", p
     const r = await fetch(`http://127.0.0.1:${p}/s`, { signal: ac.signal });
     assert.equal(r.headers.get("content-type"), "text/event-stream");
     assert.equal(r.headers.get("cache-control"), "no-store");
-    assert.equal(r.headers.get("content-security-policy"), "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'self'; frame-ancestors 'self'");
+    assert.equal(r.headers.get("content-security-policy"), "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'");
     push("event: piece\ndata: {}\n\n");
     const reader = r.body.getReader();
     assert.match(new TextDecoder().decode((await reader.read()).value), /event: piece/);

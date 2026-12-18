@@ -82,6 +82,10 @@ function inPage(width, label) {
     if (visible(d) && (b.left !== 0 || b.right !== cw || b.top !== 0)) out.push("e: dialog is not the whole screen (" + [b.left, b.top, b.right].map(Math.round) + "): " + name(d));
   }
   for (const e of document.body.querySelectorAll("*")) if (getComputedStyle(e).position === "fixed" && visible(e) && (box(e).left < 0 || box(e).right > cw || (width < 600 && !(box(e).left === 0 && box(e).right === cw) && (box(e).left < 15.5 || box(e).right > cw - 15.5)))) out.push("f: fixed element outside the screen or nearer than 16 px to its edge (" + Math.round(box(e).left) + " to " + Math.round(box(e).right) + " of " + cw + "): " + name(e));
+  if (label.endsWith("backlog")) { // at every size: the rows reach the foot of the dialog, so no part of it stays empty while more rows wait
+    const d = document.querySelector(".dlg"), list = document.querySelector("#bl"), foot = d && box(d).bottom - parseFloat(getComputedStyle(d).paddingBottom) - parseFloat(getComputedStyle(d).borderBottomWidth);
+    if (!list || Math.abs(box(list).bottom - foot) > 1) out.push("i: the Backlog list ends at " + (list ? Math.round(box(list).bottom) : "none") + ", not at the foot of its dialog (" + Math.round(foot) + "): #bl");
+  }
   if (label.endsWith("start")) { // at every size: the issue list can be used, and nothing is drawn over a control
     const list = document.querySelector(".p-issue .list");
     if (!list || !visible(list) || box(list).height < 88) out.push("g: issue list is not visible or is under 88 px high (" + (list ? Math.round(box(list).height) : "none") + "): .p-issue .list");

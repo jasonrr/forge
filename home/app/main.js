@@ -134,7 +134,7 @@ const syncStart = () => {
   form.querySelector("button.primary").firstChild.data = startLabel(on.from === "issue" ? on.issue : null); // the text node is Preact's own: it stays
 };
 
-// Typing hides the rows that miss the words at once (home.js does the same on the old page); after each draw the box's text applies again.
+// Typing hides the rows that miss the words at once; after each draw the box's text applies again.
 const filterBacklog = () => {
   const box = root.querySelector(".bsearch [name=q]"), list = root.querySelector("#bl");
   if (!box || !list) return;

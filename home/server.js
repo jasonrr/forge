@@ -9,8 +9,8 @@ import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces, queueToken, CHAT_CSS } from "./chat-page.js";
-import { CSS, esc, link, layout, post, pickMenu, pickRows, homePage, startPage, homeTitle, countKnown, withEmpty, laneSays, cardOf, httpsOnly, repoLabel, URL_LABEL, ROW_ICON, confirmPage, releasePage, askUnder, askFor, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
-import { toastOf, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+import { CSS, esc, link, layout, post, pickMenu, pickRows, httpsOnly, confirmPage, releasePage, askUnder, askFor, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
+import { toastOf, rowCard, homeTitle, countKnown, withEmpty, laneSays, repoLabel, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, WHERE, MODE_Q, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
@@ -32,8 +32,8 @@ export function gate(req, { tailnet, allow, origins, names }) {
 
 // Every answer's policy. default-src 'none' blocks anything not named below; script-src and style-src 'self' let only Home's own scripts and styles run (no inline script or style anywhere);
 // img-src 'self' blob: loads only Home's own pictures; connect-src and form-action 'self' let a script fetch and post only to Home; base-uri 'none' stops an injected <base>;
-// frame-ancestors 'self' stops every other site framing Home; frame-src 'self' stays while a dialog draws Home behind it in a frame.
-export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'self'; frame-ancestors 'self'";
+// frame-ancestors 'self' stops every other site framing Home. Home draws no frame itself: default-src 'none' refuses one.
+export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'self'";
 // The release page (Release now, Roll back) runs no script, loads only Home's own CSS, posts only to itself and is framed by nobody.
 export const RELEASE_CSP = "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 // The address of the other origin: the same address with the port moved by `by` (the release origin is the app's ports plus 2).
@@ -77,7 +77,7 @@ export function actOf(lane, row, { here, up, started = () => false, agents = nul
 
 // Every button of a row as data, in the order Home draws them: the step, "Remove worktree", Stop, Try again, Archive, Done. The pages draw their HTML from this list and GET /api/home sends it.
 // Each is { label } with done (a text: the step was started), href (a link), post and fields (a form), or focus (the fields of a POST /focus).
-// nokey: Enter never presses it (home.js). pick: the agent menu stands beside it. extra: the Track page's place, so that a tap there comes back there.
+// nokey: Enter never presses it (app/main.js). pick: the agent menu stands beside it. extra: the Track page's place, so that a tap there comes back there.
 export function actsOf(lane, row, { here, up, started, agents, extra = {} }) {
   const a = actOf(lane, row, { here, up, started, agents }), o = rowAction(lane, row, here), r = removeAct(a, o), f = { card: row.item?.run?.card, repo: here?.root ?? "", ...extra };
   const step = !a ? null : a.done ? a : a.href ? { label: a.label, cls: "btn", href: a.href } : a.post === "/focus" ? { label: a.label, focus: { ...a.fields, ...extra } }
@@ -175,8 +175,9 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return m.refused ? { refused: m.refused } : { agent, model: m.name, loop };
   };
   const rowActs = (lane, row, here, extra = {}) => actsOf(lane, row, { here, up: A.up(), started, agents: A.agents(null), extra });
-  const actions = (here, extra = {}, texts = null) => (lane, row) => rowActs(lane, row, here, extra).map((a) => (a.done ? a.label : a.href ? link(a.href, a.label, a.cls)
-    : post(a.focus ? "/focus" : a.post, a.focus ?? a.fields, a.label, a.nokey ? "nokey" : "", null, a.pick ? pick(texts?.get(rootOf(row, here)) ?? null) : ""))).join("");
+  // A row's buttons as the Track page draws them. text: the dev-loop text of the row's own repository.
+  const actsHtml = (lane, row, here, extra, text) => rowActs(lane, row, here, extra).map((a) => (a.done ? a.label : a.href ? link(a.href, a.label, a.cls)
+    : post(a.focus ? "/focus" : a.post, a.focus ?? a.fields, a.label, a.nokey ? "nokey" : "", null, a.pick ? pick(text) : ""))).join("");
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
   const trackOf = (here, path) => {
     for (const lane of core.homeLanes(here).lanes) for (const row of lane.rows) if (path && row.item?.path === path) return { lane, row };
@@ -189,13 +190,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     : A.relays().filter((r) => (Object.hasOwn(r, "track") ? r.track : r.cwd) === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
   // The Track page of a found row. edit: true draws the form with the file as read; { text, base } draws it with those; live: false for a page whose address no GET serves.
   const chatOf = (row) => { const r = relayOf(row); return r && r.state !== "gone" ? r : termOf(row) ?? r; }; // a live relay wins when a track has both; an ended one does not hide the terminal chat
-  const trackView = async (here, found, tab, { quiet, framed, edit = null, live = true, releaseBase = "" }) => {
+  const trackView = async (here, found, tab, { quiet, edit = null, live = true, releaseBase = "" }) => {
     const { lane, row } = found, texts = await loopTexts(here), text = texts.get(rootOf(row, here)) ?? null;
     const it = { ...row.item }, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
     const relay = chatOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab], branch: it.branch } : null; // a CRLF file gets no form: a browser sends back \n
-    const stepForm = actions(here, extra, texts)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary", null, pick(text));
-    const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at, releaseBase), framed, refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live, codeChanged: changedCode() });
+    const stepForm = actsHtml(lane, row, here, extra, text), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary", null, pick(text));
+    const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at, releaseBase), refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live, codeChanged: changedCode() });
     if (!quiet) said = null;
     return { status: 200, body };
   };
@@ -211,26 +212,18 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     await Promise.race([pending, new Promise((r) => setTimeout(r, 8000))]);
     return hereOf(query);
   };
-  // What Home shows, from a place that has opened already: it never calls open, so it starts no gh command. homeData gives it as data.
-  const homeNow = async (here, query, { quiet, issues = true }) => { // issues: false for a stream's draw, which must start no gh command
+  // Home as data (GET /api/home): every text, link, button and field, in the order the app draws them. Only a question's html holds markup.
+  // The caller has opened the page already (open): this starts no refresh. issues: false for a stream's draw, which must start no gh command at all.
+  const homeData = async (here, query, { quiet, issues = true, releaseBase = "" }) => {
     const texts = await loopTexts(here);
     // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
     const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
     if (issues) core.homeIssues(call, () => here);
     const view = { ...core.homeLanes(here), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), said: (quiet ? null : said) ?? lost, links, codeChanged: changedCode() }; // a line that waits says more: what the tap that ended the track did
     if (!quiet) said = null;
-    return { view, texts };
-  };
-  const homeView = async (here, query, { releaseBase = "", ...how }) => {
-    const { view, texts } = await homeNow(here, query, how);
-    return homePage({ ...view, actions: actions(here, {}, texts), under: (lane, row) => askUnder(lane, row, here?.root ?? "", releaseBase), framed: false });
-  };
-  // Home as data (GET /api/home): what homePage draws, every text, link, button and field, in the same order. Only a question's html holds markup.
-  const homeData = async (here, query, { releaseBase = "", ...how }) => {
-    const { view, texts } = await homeNow(here, query, how);
-    const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, title: row.title, href: row.item?.path && here ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? URL_LABEL,
-      dense: !!row.dense, ref: row.ref ?? "", meta: row.meta ?? "", icon: row.icon ?? ROW_ICON, tone: row.tone ?? null, root: rootOf(row, here),
-      card: cardOf(lane, row), deliveries: deliveryLines(row.item?.run), acts: rowActs(lane, row, here), ask: askFor(lane, row, here?.root ?? "", releaseBase) });
+    const rowData = (lane) => (row) => ({ key: row.key, lane: lane.key, title: row.title, href: row.item?.path && here ? trackHref(here.root, row.item.path) : null, url: httpsOnly(row.url), urlLabel: row.urlLabel ?? "Open on GitHub",
+      dense: !!row.dense, ref: row.ref ?? "", meta: row.meta ?? "", icon: row.icon ?? "circle", tone: row.tone ?? null, root: rootOf(row, here),
+      card: lane.key === "backlog" || lane.key === "done" ? null : rowCard(lane, row), deliveries: deliveryLines(row.item?.run), acts: rowActs(lane, row, here), ask: askFor(lane, row, here?.root ?? "", releaseBase) });
     return {
       title: homeTitle(view), countKnown: countKnown(view), here: here && { root: here.root, name: here.root.split("/").pop() }, repos: view.repos.map((r) => ({ root: r.root, label: repoLabel(r, view.repos) })),
       loaded: !!view.loaded, refreshing: !!view.refreshing, up: !!view.up, codeChanged: !!view.codeChanged, warns: [...view.errs, ...view.musterErrs], links: view.links,
@@ -246,7 +239,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const here = hereOf(s.query);
     if (s.at === "home") return JSON.stringify(await homeData(here, s.query, { quiet: true, issues: false }));
     const found = trackOf(here, s.query.get("path"));
-    return found ? (await trackView(here, found, tabOf(s.query), { quiet: true, framed: false })).body : "gone";
+    return found ? (await trackView(here, found, tabOf(s.query), { quiet: true })).body : "gone";
   };
   const check = async () => {
     if (checking) { again = true; return; }
@@ -288,7 +281,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const kindsNow = () => { const k = (core.agentList(null) ?? []).filter((a) => a.installed); if (!k.length) k.push(CLAUDE); return k; };
   // The repository a Start form or address names. With no name, the only one; a name that is not known is never another one.
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (!params.get("repo") && core.repos.length === 1 ? core.repos[0] : null);
-  // What the Backlog page and GET /api/backlog both draw from: null when no repository is known.
+  // What GET /api/backlog draws from: null when no repository is known.
   const backlogOf = async (query) => {
     const here = hereOf(query);
     if (!here) return null;
@@ -298,7 +291,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const me = core.snap(here.root, null)?.data?.me ?? null, asked = query.get("by"), by = BACKLOG_FILTERS.some(([k]) => k === asked) && (asked !== "yours" || me) ? asked : "all";
     return { here, issues, shown: withLabels(issues.filter((i) => backlogPass(i, by, me)), picked).filter((i) => matchQ(i, q)), picked, q, by, me, stale: !all };
   };
-  // What the Start page and GET /api/start both draw from: { repos } when no repository is picked, { gone } for a draft that is gone, else startPage's view.
+  // What GET /api/start draws from: { repos } when no repository is picked, { gone } for a draft that is gone, else the form's facts.
   // A value in the address that is not a choice gives the default.
   const startOf = async (query) => {
     const repo = repoOf(query);
@@ -321,7 +314,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return { repo, repos: core.repos, draft, issues, q, picked: Number(sent.issue) || null, kinds, def, offer, typed: sent, models, none, build: buildModel(text),
       way: offer ? wayOf(one(WAYS, sent.way), dl?.buildWith ?? null) : "full-access", mode: modeFor(one(MODES, sent.mode), dl?.fileMode ?? null) };
   };
-  // That view as data: the defaults are startPage's own (which tab, which model of each kind).
+  // Those facts as data, with the defaults: which tab, and which model of each kind.
   const startData = (v) => {
     const repos = v.repos.map((r) => ({ root: r.root, label: repoLabel(r, v.repos) })), now = Date.now();
     if (!v.repo) return { repo: null, repos };
@@ -379,10 +372,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (own) said = null;
     return json(r.status === 303 ? { ok, toast, location: r.headers.location } : { ok: false, toast: toast ?? { tone: "stop", title: "Nothing ran.", text: "", sticky: false } });
   };
-  const handle = async (req) => { const was = said; return asJson(req, await route(req), was); };
-  // ponytail: only app.test.js reads this, to hold the app's views equal to the pages that homePage and startPage still draw; Task 7 deletes the pages, this and that test together.
-  handle.pages = { home: async (query, other = "") => homeView(hereOf(query), query, { quiet: true, releaseBase: other }), start: async (query) => startPage({ ...(await startOf(query)), said: null }) };
-  return handle;
+  return async (req) => { const was = said; return asJson(req, await route(req), was); };
   async function route(req) {
     const { method, path, query, form } = req, release = req.release === true, other = req.other ?? "";
     if (release) return releaseApp(req);
@@ -398,7 +388,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const here = await open(query);
       return { status: 200, headers: JSON_HEAD, body: JSON.stringify(await homeData(here, query, { quiet: query.get("auto") === "1", releaseBase: other })) };
     }
-    // The Backlog as data: what backlogPage draws. A repository that is named and unknown is a 404, not the first one.
+    // The Backlog as data. A repository that is named and unknown is a 404, not the first one.
     if (method === "GET" && path === "/api/backlog") {
       await (core.loaded ? A.look() : open(query)); // before the first load has ended the repositories are not known yet: wait for it as Home does
       const b = core.repos.some((r) => r.root === query.get("repo")) || !query.has("repo") ? await backlogOf(query) : null;
@@ -415,7 +405,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         labels: labelCounts(issues).map(([name, count]) => ({ name, count, on: picked.includes(name) })), total: issues.length,
         invite: issues.length ? EMPTY.backlog(q, picked.join(" + ")) : null, rows }) };
     }
-    // The Start form as data: what startPage draws. A repository that is named and unknown is a 404, a draft that is gone a 410 (its repository is still there).
+    // The Start form as data. A repository that is named and unknown is a 404, a draft that is gone a 410 (its repository is still there).
     if (method === "GET" && path === "/api/start") {
       await (core.loaded ? A.look() : open(query));
       const v = await startOf(query);
@@ -423,7 +413,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (!v.repo && (query.get("repo") || !core.loaded)) return missing("No such repository.");
       return { status: 200, headers: JSON_HEAD, body: JSON.stringify(startData(v)) };
     }
-    if (method === "GET" && SHELL[path]) return { status: 200, body: layout(SHELL[path], '<div id="app"></div>', '<script type="module" src="/app/main.js"></script>', true) }; // the app's shell: main.js draws the rest from GET /api/home, /api/backlog and /api/start
+    if (method === "GET" && SHELL[path]) return { status: 200, body: layout(SHELL[path], '<div id="app"></div>', '<script type="module" src="/app/main.js"></script>') }; // the app's shell: main.js draws the rest from GET /api/home, /api/backlog and /api/start
     if (method === "GET" && path === "/events") {
       const text = (status, body) => ({ status, headers: { "content-type": "text/plain; charset=utf-8" }, body });
       const site = req.headers["sec-fetch-site"];
@@ -459,8 +449,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "GET" && path === "/track") {
       const here = await open(query), found = trackOf(here, query.get("path"));
       if (!found) return go("/", { repo: query.get("repo"), auto: query.get("auto"), gone: "1" }); // auto: maybe nobody reads Home either
-      const tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design", framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
-      return trackView(here, found, tab, { quiet, framed, releaseBase: other, edit: query.get("edit") === "1" && (tab === "design" || tab === "plan") });
+      const tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design";
+      return trackView(here, found, tab, { quiet: query.get("auto") === "1", releaseBase: other, edit: query.get("edit") === "1" && (tab === "design" || tab === "plan") });
     }
     if (method === "GET" && path === "/home.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./home.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/vendor/htm-preact.mjs") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./vendor/htm-preact.mjs", import.meta.url), "utf8") };
@@ -589,7 +579,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const tab = form.get("tab"), text = (form.get("text") ?? "").replaceAll("\r\n", "\n"), base = (form.get("base") ?? "").replaceAll("\r\n", "\n"); // a browser sends a textarea's line ends as CRLF
       const r = !form.get("branch") || form.get("branch") !== found.row.item.branch ? { refused: "The branch changed or was not recorded. Nothing was saved. Copy your text and reopen the editor." } : Buffer.byteLength(text) > 1048576 || Buffer.byteLength(base) > 1048576 ? { refused: "The document and its original version must each be at most 1 MiB. Nothing was saved." } : await core.saveDoc(found.row.item, tab, text, base, { on: null, file: form.get("file") ?? "" });
       const problem = r.refused ?? (r.done?.bad ? r.done.text : null);
-      if (problem) { if (json) return answer({ ok: false, said: problem }); said = { text: problem, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, framed: false, edit: { text, base, file: form.get("file") ?? "", branch: form.get("branch") ?? "" }, live: false, releaseBase: other }); } // no redirect: the text stays in the box
+      if (problem) { if (json) return answer({ ok: false, said: problem }); said = { text: problem, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, edit: { text, base, file: form.get("file") ?? "", branch: form.get("branch") ?? "" }, live: false, releaseBase: other }); } // no redirect: the text stays in the box
       said = { text: r.done.text, bad: r.done.bad };
       core.force = true; try { await core.trackDetail(found.row.item, tab); } finally { core.force = false; }
       return json ? answer({ ok: true, location: home.headers.location, said: r.done.text }) : home;
@@ -704,12 +694,11 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       await fresh(here); // it says its own failure (refresh catches it): nothing to catch here
       return home;
     }, gone);
-    // Back to the form with every value the person sent. Node refuses an address near 16 KB (431), so a long brief is answered with the form itself, not a redirect.
+    // A refused start. The app keeps its form. A form with no script's help (an old page that was left open) goes back to Start with its values in the address, and the app draws them.
     const back = (text) => {
       said = { text, bad: true };
       if (json) return { status: 200, body: "" }; // the app keeps its form as it is: asJson sends the reason alone
-      const r = go("/start", Object.fromEntries(form));
-      return r.headers.location.length > MAX_LINK ? route({ ...req, method: "GET", query: form }) : r;
+      return go("/start", Object.fromEntries(form));
     };
     const no = json ? back : gone; // a refusal that leads the page Home: the app's form gets the reason
     if (method === "POST" && path === "/start") return act(async () => {
@@ -765,7 +754,6 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   };
 }
 
-const MAX_LINK = 8000;
 const MAX_BODY = 64 * 1024, MAX_DOC_BODY = 20 * 1024 * 1024;
 
 function handler(app, opts) {

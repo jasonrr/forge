@@ -1,4 +1,4 @@
-// A page follows GET /events: on "changed" it gets itself again and swaps <main> in place (on the Chat tab, which has its own stream, only the rail and the tab bar). Without it the page loads itself again each minute (home.js).
+// The Track page follows GET /events: on "changed" it gets itself again and swaps <main> in place (on the Chat tab, which has its own stream, only the rail and the tab bar). Without it the page loads itself again each minute (home.js).
 const tag = document.querySelector("meta[name=forge-events]");
 if (tag && typeof EventSource !== "undefined") {
   const es = new EventSource(tag.content), newdata = document.getElementById("newdata");
@@ -6,7 +6,7 @@ if (tag && typeof EventSource !== "undefined") {
   es.addEventListener("open", () => { document.documentElement.dataset.live = "1"; if (opened) swap(); opened = true; }); // the 60 s reload stops
   es.addEventListener("error", () => { if (es.readyState === 2) delete document.documentElement.dataset.live; }); // closed for good: the reload runs again; else the browser connects again by itself
   // A field being typed in is never lost to a swap.
-  // an open agent menu is lost to a swap, as typed text is; home.js has its own busy for the keys
+  // An open agent menu is lost to a swap, as typed text is.
   const busy = () => !!document.querySelector("details.reply[open]") || !!document.querySelector("details.menu.pick[open]") || [...document.querySelectorAll("input, textarea")].some((f) =>
     f === document.activeElement || (f.value && !["hidden", "radio", "checkbox", "submit"].includes(f.type) && !f.hasAttribute("hidden")));
   const SCROLLERS = ".tpane, .twork, [data-scroll]";
@@ -18,7 +18,7 @@ if (tag && typeof EventSource !== "undefined") {
     const response = await fetch(url, { headers: { accept: "text/html" } });
     if (!response.ok || new URL(response.url).pathname !== location.pathname) return reload(force); // a redirect: the track is gone
     const fresh = new DOMParser().parseFromString(await response.text(), "text/html");
-    if (!fresh.querySelector("meta[name=forge-count][content=unknown]")) document.title = fresh.title; // the count is known also while a field holds the swap back; an unknown count keeps the last title
+    document.title = fresh.title; // also while a field holds the swap back
     const warning = document.querySelector("[data-code-warning]"), nextWarning = fresh.querySelector("[data-code-warning]");
     if (warning && nextWarning) { warning.innerHTML = nextWarning.innerHTML; warning.hidden = nextWarning.hidden; }
     if (!force && busy()) { newdata.hidden = false; return; } // typing began during the fetch: hold, as on changed
@@ -34,7 +34,6 @@ if (tag && typeof EventSource !== "undefined") {
       old.scrollTop = top;
     }
     newdata.hidden = true;
-    document.dispatchEvent(new Event("forge-swap")); // home.js puts the key selection back
   };
   let swapping = false, more = false;
   const swap = async (force = false) => { // force: the person asked for it (the pill)

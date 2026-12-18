@@ -13,12 +13,12 @@ const el = (o = {}) => ({ innerHTML: "", scrollTop: 0, hidden: false, open: fals
   set html(v) { this.innerHTML = v; this.after?.(); }, ...o });
 
 // A page at /track?...; tag: has the forge-events meta; fields: what querySelectorAll("input, textarea") gives.
-const page = ({ tag = true, search = "?repo=%2Fr&path=%2Fw&tab=plan", fields = [], replyOpen = false, picking = false, keep = false, respond, unknown = false } = {}) => {
+const page = ({ tag = true, search = "?repo=%2Fr&path=%2Fw&tab=plan", fields = [], replyOpen = false, picking = false, keep = false, respond } = {}) => {
   const main = el({ innerHTML: "old" }), rail = el({ innerHTML: "old rail" }), tabs = el({ innerHTML: "old tabs" }), newdata = el({ hidden: true });
   const warning = el({ hidden: true }), freshWarning = el({ hidden: false, innerHTML: "restart" });
   const fresh = { title: "New title", main: el({ innerHTML: "new" }), rail: el({ innerHTML: "new rail" }), tabs: el({ innerHTML: "new tabs" }) };
-  const freshDoc = { title: fresh.title, querySelector: (s) => ({ "[data-code-warning]": freshWarning, main: fresh.main, "aside.rail": fresh.rail, "nav.tabs": fresh.tabs, "meta[name=forge-count][content=unknown]": unknown ? {} : null })[s] ?? null };
-  const live = {}, events = [], doc = { activeElement: null, dispatchEvent: (e) => { events.push(e.type); }, title: "Old", documentElement: { dataset: {} }, mine: { main, rail, tabs },
+  const freshDoc = { title: fresh.title, querySelector: (s) => ({ "[data-code-warning]": freshWarning, main: fresh.main, "aside.rail": fresh.rail, "nav.tabs": fresh.tabs })[s] ?? null };
+  const live = {}, doc = { activeElement: null, title: "Old", documentElement: { dataset: {} }, mine: { main, rail, tabs },
     querySelector: (s) => ({ "meta[name=forge-events]": tag ? { content: "/events?at=track" } : null, "details.reply[open]": replyOpen ? {} : null, "details.menu.pick[open]": picking ? {} : null, "[data-keep]": keep ? {} : null,
       "[data-code-warning]": warning, main, "aside.rail": rail, "nav.tabs": tabs })[s] ?? null,
     querySelectorAll: (s) => (s === "input, textarea" ? fields : []), getElementById: (id) => (id === "newdata" ? newdata : null) };
@@ -28,8 +28,8 @@ const page = ({ tag = true, search = "?repo=%2Fr&path=%2Fw&tab=plan", fields = [
   const fetch = async (url, init) => { fetches.push([String(url), init]); return respond ? respond(url) : { ok: true, url: "http://h" + path + "?x=1", text: async () => "<html>" }; };
   class DOMParser { parseFromString() { return freshDoc; } }
   const location = { href: "http://h" + path + search, search, pathname: path, reload: () => { reloads.n++; } };
-  vm.runInNewContext(SRC, { document: doc, EventSource, fetch, DOMParser, location, URL, URLSearchParams, confirm: (m) => { asked.push(m); return page.answer; }, Event: class { constructor(type) { this.type = type; } } });
-  return { events, doc, main, rail, tabs, newdata, warning, fresh, es: sources[0], sources, fetches, reloads, asked, live };
+  vm.runInNewContext(SRC, { document: doc, EventSource, fetch, DOMParser, location, URL, URLSearchParams, confirm: (m) => { asked.push(m); return page.answer; } });
+  return { doc, main, rail, tabs, newdata, warning, fresh, es: sources[0], sources, fetches, reloads, asked, live };
 };
 page.answer = true;
 const changed = (p) => p.es.on.changed({});
@@ -105,16 +105,6 @@ test("a busy page swaps nothing and shows the New data pill", async () => {
     await changed(p); await tick();
     assert.equal(p.fetches.length, 1, name);
   }
-});
-
-test("an unknown count keeps the last title; a swap fires forge-swap once", async () => {
-  const u = page({ unknown: true });
-  await changed(u); await tick();
-  assert.equal(u.main.innerHTML, "new");
-  assert.equal(u.doc.title, "Old");
-  const p = page();
-  await changed(p); await tick();
-  assert.deepEqual(p.events, ["forge-swap"]);
 });
 
 test("a click on #newdata swaps and hides it; with [data-keep] and a no from confirm nothing is fetched", async () => {

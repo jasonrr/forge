@@ -1,8 +1,10 @@
-// Home's components: props in, htm vnodes out, no hook. The markup is page.js's, element for element: CSS, the keys and layout-check.mjs read its classes and names.
+// Home's components: props in, htm vnodes out, no hook. CSS (page.js), the keys and layout-check.mjs read the classes and names.
 // A field a person can change gets its first state by defaultChecked or defaultValue, never checked or value: Preact would write those over what the person picked or typed.
 import { html } from "../vendor/htm-preact.mjs";
 import { ICONS, SVG_ATTRS } from "./icons.js";
-import { hrefOf, CODE_CHANGED, NO_MULTIPLEXER } from "./logic.js";
+import { hrefOf, CODE_CHANGED } from "./logic.js";
+
+const NO_MULTIPLEXER = "No multiplexer answers on this machine. Buttons that start an agent are hidden.";
 
 // Icon and Markdown are the only places that set HTML: an icon is ours, and the server made a question's html safe (markdown.js).
 const SVG = Object.fromEntries([...SVG_ATTRS.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
@@ -102,7 +104,7 @@ export const Bar = ({ home }) => html`<header class="bar"><h1>Forge</h1><span cl
 
 export const Home = ({ home }) => html`<${Bar} home=${home} /><main data-home>${home.refreshing ? html`<i id="loading" hidden></i>` : null}<div data-code-warning hidden=${!home.codeChanged}><${Note} text=${CODE_CHANGED} /></div>${home.up ? null : html`<${Note} text=${NO_MULTIPLEXER} />`}${home.lanes.map((lane) => html`<${Lane} key=${lane.key} lane=${lane} home=${home} />`)}</main>`;
 
-// The Backlog dialog over Home: backlogPage's markup, as data (GET /api/backlog). data: null while it loads. retry: the address of this view, for a failed load.
+// The Backlog dialog over Home. data: GET /api/backlog's, null while it loads. retry: the address of this view, for a failed load.
 // The search box is defaultValue: main.js hides the rows as the person types and Preact must not write over the text.
 export const Backlog = ({ data, failed = false, retry }) => {
   const home = hrefOf({ page: "home", params: { repo: data?.here.root } }), d = data;
@@ -122,7 +124,7 @@ export const Backlog = ({ data, failed = false, retry }) => {
 // One question as segments. A choice's key is its value up to the ":": a model keeps its place (and the person's pick) when its name starts another model.
 const Seg = ({ list, name, on, cls = "" }) => html`<div class=${"seg" + (cls ? " " + cls : "")}>${list.map(([k, label]) => html`<label key=${k.split(":")[0]}><input type="radio" name=${name} value=${k} defaultChecked=${k === on} /><span>${label}</span></label>`)}</div>${list.map(([k, , text]) => html`<p class="seg-hint" data-for=${k}>${text}</p>`)}`;
 
-// The Start dialog over Home: startPage's markup, as data (GET /api/start). data: null while it loads. said: { text, bad } beside the button. form: the form's name; another one is drawn new.
+// The Start dialog over Home. data: GET /api/start's, null while it loads. said: { text, bad } beside the button. form: the form's name; another one is drawn new.
 // params: the route's. A failed start that came back by an address brings what the person typed (title, brief, also, custom) as the fields' first state.
 export const Start = ({ data: d, failed = false, retry, said = null, form = "", params = {} }) => {
   const repo = d?.repo, home = hrefOf({ page: "home", params: { repo: repo?.root } });

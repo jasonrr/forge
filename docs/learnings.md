@@ -705,7 +705,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## web-home-look (PR #352, 2026-12-06)
 
 - A `<select>` with `appearance:none` and a drawn arrow → some browsers keep their own arrow too, and headless Chrome does not show it. A menu that must look the same everywhere is radios in a `<details>`, with the picked name shown through `:has()`.
-- A page shown in a frame behind a window still runs its GET → it used up the one-time `said` line that the person never saw. A frame asks for `/?frame=1`, and that request shows and clears nothing.
+- A page shown in a frame behind a window still runs its GET → it used up the one-time `said` line that the person never saw. A read that no person sees must say so (`auto=1`) and clear nothing.
 - The terminal browser needs a terminal that draws pictures → it cannot open in a Herdr app pane ("Unsupported terminal"). Screenshots for a look check came from headless Chrome with `--force-dark-mode`; its smallest window is 500px wide.
 
 ## worktree-from-the-start (PR #355, 2026-12-06)

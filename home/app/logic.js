@@ -1,8 +1,7 @@
 // The app's rules with no DOM: tests import them in node. main.js does what they say.
 
-// Words that the server's page (page.js) and the app both draw.
+// What a warning about changed code says. The app and the Track page (page.js) both draw it.
 export const CODE_CHANGED = "Home is running different code than its checkout. Restart Home on the server machine: run forge restart home (for launchd; the same as launchctl kickstart -k gui/$(id -u)/com.forge.home); for a manually started server, stop and rerun its original command.";
-export const NO_MULTIPLEXER = "No multiplexer answers on this machine. Buttons that start an agent are hidden.";
 
 const PAGES = { "/": "home", "/backlog": "backlog", "/start": "start" }, SELF = "http://home.invalid";
 

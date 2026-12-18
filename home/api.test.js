@@ -89,6 +89,13 @@ test("a Full access row gives its reply, its questions or its approval", async (
   assert.deepEqual(await ask({ reply: false, runState: "asking", approve: { text: "Bash: touch <x>", id: "s1" } }), { approve: { card: "f1", id: "s1", text: "Bash: touch <x>" } });
 });
 
+test("a Full access run's why is plain text in its card: its markup stays as typed", async () => {
+  const why = "the agent asks you: <b>x</b> & [a](http://b)";
+  const row = (await home(setup({ full: { runState: "asking", why } }).app)).lanes.flatMap((l) => l.rows).find((r) => r.key.startsWith("run::f1"));
+  assert.ok(row.meta.includes("full access"));
+  assert.ok(row.card.text.includes("<b>x</b> & [a](http://b)"), row.card.text);
+});
+
 test("rows carry their place, their card and their buttons", async () => {
   const { files, app } = setup();
   launchFailed(files);
@@ -257,7 +264,7 @@ test("without the JSON header, and on the release origin, a POST answers as befo
   assert.match(r.body, /^<!doctype html>/);
 });
 
-// GET /api/backlog: what backlogPage draws, as data. The issues are backlog.test.js's.
+// GET /api/backlog. The issues are backlog.test.js's.
 const mk = (i) => ({ url: `https://github.com/o/forge/issues/${i.number}`, createdAt: "2026-12-01T00:00:00Z", body: "", ...i });
 const ISSUES = [
   mk({ number: 1, title: "Alpha", labels: [{ name: "bug" }] }),
@@ -340,7 +347,7 @@ test("GET /api/backlog and /api/start: a first load that has not ended is a 503,
   }
 });
 
-// GET /api/start: what startPage draws, as data. The setups are start.test.js's.
+// GET /api/start. The setups are start.test.js's.
 const LOOP = "build-model: opus\ncodex-models: haiku=gpt-6-luna opus=gpt-6.2-sol\n";
 const gitOk = (cmd, args) => (cmd === "git" ? { code: args.includes("show-ref") ? 1 : args.includes("ls-remote") ? 2 : 0 } : {});
 const withLoop = (text, run = () => ({})) => (cmd, args, opts) => (cmd === "cat" ? { code: 0, stdout: "echo" } : cmd === "bash" ? { code: 0, stdout: text } : run(cmd, args, opts));
@@ -436,7 +443,6 @@ test("GET /, /backlog and /start answer the app's shell with the page's title; /
     shells.push(r.body.replace(/<title>.*<\/title>/, ""));
   }
   assert.equal(new Set(shells).size, 1);
-  assert.equal((await get("/", "repo=/r/forge&frame=1")).body, (await get("/")).body);
   for (const p of ["/app", "/app/backlog", "/app/start"]) assert.equal((await get(p)).status, 404, p);
 });
 
