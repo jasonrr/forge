@@ -592,7 +592,7 @@ def test_delivery_summary_preserves_unresolved_and_latest_terminal_by_scope(home
     add("waiting", "waiting", {"kind": "question"}, 7)
     open_question = question()
     assert [r["id"] for r in inbox.requests()] == [open_question["id"]]
-    assert [d["id"] for d in inbox.deliveries("t_1")] == ["late", "waiting", "v3", "other", "ready"]
+    assert [d["id"] for d in inbox.deliveries("t_1")] == ["late", "waiting", "other"]  # a delivered answer hides its scope's older failure and shows no line
     assert all(d["reason"] == "[redacted]" for d in inbox.deliveries("t_1"))
 
 
@@ -623,3 +623,22 @@ def test_status_keeps_waiting_and_archived_delivery_separate_from_open_requests(
     assert [r["id"] for r in got["requests"]] == [open_question["id"]]
     if kind == "full-access":
         assert entry["text"] == "Answer waiting for delivery"
+
+
+def test_status_gives_a_delivered_held_answer_no_line_but_its_text(home, capsys, monkeypatch):
+    card = "t_1"
+    stored.make(card, {"card": card, "kind": "full-access", "repo": "o/r", "worktree": str(home),
+                       "launch": {"path": str(home), "branch": "fix/x", "kind": "claude"}}, "working")
+    monkeypatch.setattr(track, "fill", lambda *_: None)
+    monkeypatch.setattr(track, "worktree_presence", lambda *_: "available")
+    monkeypatch.setattr(track, "branch_refusal", lambda *_: None)
+    sent = question(rid="sent", session="original", hook_binding={"phase": "waiting", "target": {"session": "original"}})
+    decisions.transition(sent["id"], ("open",), "done", answer={"Which db?": "pg"},
+                         delivery={"phase": "delivered", "reason": "Sent through the hook.", "action": ""})
+    core.save_json(track.session_dir(card) / "original.json", {
+        "session": "original", "state": "asking", "at": sent["created_at"],
+        "ask": {"kind": "question", "held": True, "text": "Which db?"}})
+    _, out, _ = run(capsys, "status", "--json")
+    entry = next(r for r in json.loads(out)["runs"] if r["card"] == card)
+    assert "deliveries" not in entry  # the session still says asking: the card says the answer went, in one place
+    assert entry["text"] == "Sent through the hook."

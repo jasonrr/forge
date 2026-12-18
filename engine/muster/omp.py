@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 from . import core, multiplexers, pi
-from .pi import DIALOG, EXTENSION, PROVIDER_MODELS  # noqa: F401 - part of the adapter contract (core.adapter)
+from .pi import DIALOG, EXTENSION, PROVIDER_MODELS, expires  # noqa: F401 - part of the adapter contract (core.adapter)
 
 NAME = "omp"
 # omp 19.3 --help, "Built-in Tools". No find (it needs a judge model), task, eval, ask, web_search, lsp or debug.
@@ -112,12 +112,6 @@ def credentials():
         elif cred.get("type") == "api_key" and isinstance(cred.get("key"), str) and cred["key"] and name not in found:
             found[name] = entry
     return found
-
-
-def expires(cred):
-    """A login's expiry in seconds since the epoch (omp writes milliseconds); 0 when it names none."""
-    value = cred.get("expires")
-    return value / 1000 if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
 
 
 def session_env(root):

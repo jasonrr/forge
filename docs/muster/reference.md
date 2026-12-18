@@ -24,7 +24,7 @@ You run few of these by hand. Your timer runs `tick`, `cleanup` and `flush`; the
 | `muster serve` | started by the first `muster relay` command that needs it, or by you | The one engine process that stays up: it starts, restarts and ends relays and carries a client's `watch`, `send`, `answer`, `cancel` and `unqueue` to one. It keeps no state between requests: every fact is in the registry files, so a restart of it loses nothing. It keeps the code it started with. A start request with a field it does not know is refused, and `muster relay start` then ends that server (found from its socket) and asks a new one; relays keep running. |
 | `muster relay start --kind claude\|codex\|pi\|omp --cwd <dir> [--model <model>]` | Home, you | Starts a relay (an ACP agent with no terminal) in a folder and prints its id. Refused when a relay already runs in the same git worktree, in any of its folders. `--model` names the model the agent starts with; a model the agent refuses ends the relay and a task sent to it never runs: the command prints the reason and exits 1 when it hears of it within 20 seconds, and after that the reason is the relay's `why` (omp takes the model on its own command line; on a Restart a refused model is a notice and the session goes on). When the server's answer does not name that model (a `muster serve` from before `--model`), the command ends the relay it got, ends that server, and starts again on a new one; when one of those fails it prints why and exits 1. |
 | `muster relay list [--json]` | Home | Prints every relay from its registry file as JSON; wakes no process. |
-| `muster relay watch <id>` | Home | Prints the relay's events, one JSON object a line, secrets redacted, until closed. |
+| `muster relay watch <id>` | Home | Prints the relay's events, one JSON object a line, secrets redacted, until closed. A tool call carries only its id, title, kind and status. |
 | `muster relay send <id> --text=<words>` | Home | Sends the agent a message; one sent while a turn runs waits in the relay. Refused when `MUSTER_RELAY` or `MUSTER_PANE` is set. |
 | `muster relay answer <id> --request <token> --allow\|--deny\|--choice <n>` | Home | Answers one of the agent's requests. `--allow` and `--deny` answer a plain permission (one allow-once option, at most one reject-once); any other request has several answers, which the request event lists in `options` (names and kinds), and `--choice <n>` picks `options[n]` (an "always" option is refused). Refused when `MUSTER_RELAY` or `MUSTER_PANE` is set. |
 | `muster relay cancel <id>` | Home | Cancels the running turn, and answers each open request as cancelled. Refused when `MUSTER_RELAY` or `MUSTER_PANE` is set. |
@@ -103,7 +103,7 @@ The coordinator agent's `coordinate` skill writes your request to a brief file a
   `_` and `-`. Each branch can be used for one run only.
 - **Base:** `--base`, else the repository's `@base` in `repos`, else origin's default branch.
 - **Model:** `--model`, else `agent_model`; for a role or pipeline on a kind other than claude, `haiku`/`sonnet`/`opus` go through `model_names` (an entry for that agent, `codex:sonnet=…`, wins over one for every agent).
-- **Agent:** `--agent`, else `agent_kind`. A role (`--role`, `--plan`, `--design`, `--bug`) on pi or omp needs the multiplexer herdr-core, `role_agent_domains`, a provider/model, and a credential for that provider in the harness's own store (omp: a login or an API key; pi: an API key); otherwise it is refused before any card.
+- **Agent:** `--agent`, else `agent_kind`. A role (`--role`, `--plan`, `--design`, `--bug`) on pi or omp needs the multiplexer herdr-core, `role_agent_domains`, a provider/model, and a credential for that provider in the harness's own store (a login or an API key); otherwise it is refused before any card.
 - **Output:** the run as JSON (exit 0), or the reason on stderr (exit 1). A failed step blocks the run;
   the retry is yours with `recover`.
 - **Brief:** your brief, then a footer naming the run's id, branch and base, and the rule never to push to the base, merge, deploy or force-push.
@@ -170,7 +170,7 @@ What the wall does not cover:
   key instead, as an agent's push does. Git LFS is not supported in a role run.
 - Removing a finished run's worktree (cleanup) runs git in it with no extra guard: it relies on the wall having
   kept the worktree's `.git` file intact.
-- A pi or omp role can read the credential it runs on (the harness needs it in its process) and could write it into a file it commits: an omp login's access token, which expires and cannot be renewed from inside, or an API key; use a scoped key. Its event files are untrusted: muster reads only an event name, a prompt and a session end's reason from them.
+- A pi or omp role can read the credential it runs on (the harness needs it in its process) and could write it into a file it commits: a pi or omp login's access token, which expires and cannot be renewed from inside, or an API key; use a scoped key. Its event files are untrusted: muster reads only an event name, a prompt and a session end's reason from them.
 - A pi or omp role has a terminal (`allowPty`), and srt opens `/dev/ptmx` and every `/dev/ttys*` for reading and writing with it, so a shut-in pi or omp role could write into another terminal window of yours. Nothing stops that.
 
 #### Pipeline runs
@@ -563,10 +563,10 @@ send requires inspecting the original session before sending anything again. A h
 its output, while the agent's acceptance remains unconfirmed. Approval with changes calls for a revision and fresh
 explicit approval before building.
 
-`muster status --json` includes `deliveries` on a run with recorded answer outcomes. Each entry carries
-`id`, `phase`, `reason` and `action`. Waiting, sending and uncertain outcomes appear first. The latest delivered or
-failed outcome for each proposal, pull request or standalone question follows. Home shows these outcomes on the
-run alongside any new questions.
+`muster status --json` includes `deliveries` on a run with an answer that is unresolved or failed. Each entry carries
+`id`, `phase`, `reason` and `action`. Waiting, sending and uncertain outcomes appear first. The latest failed
+outcome for each proposal, pull request or standalone question follows, unless a later answer of that scope was
+delivered. A delivered answer has no entry. Home shows these outcomes on the run alongside any new questions.
 
 `list --json` prints one object:
 

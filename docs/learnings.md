@@ -1512,3 +1512,17 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - `json.loads` on a line of 200 000 `[` raises `RecursionError`, which is not a `ValueError` → a reader of agent-written lines that catches only `ValueError` stops; catch both.
 - A reader of agent-written folders checked only that a file resolves inside the agent's sessions folder → a symlink to another session's file in the same folder passed, and its lines would show in this chat; compare the resolved path with the path itself (`resolve() == real / relative_to(root)`), so no link is followed at all.
 - A child's id came from a file or folder name and went into an event id with no redaction → a name an agent chose is agent text; redact every string that leaves, ids too.
+## pi-role-login (PR #774, 2026-12-18)
+
+- A plan step said "after the `print(f\"--- {kind} exit ...\")` line" in a file where two functions have that line → the coder put the block in the wrong function and two live runs passed without the new check. Name the function and quote a line that is in it only once.
+- muster: pi stops using a login's access token 5 minutes before it runs out, and a session entry with an empty `refresh` cannot renew → a minimum taken from omp (10 minutes) would have promised a role 5 minutes. Read the harness's own cut-off before you reuse another harness's number.
+- muster: a new refusal at a session start (`write`) with no twin in the check before the card (`check_role`) → the run gets a card and a worktree, then blocks, on every start for a credential that can never pass. Put each start-time refusal in the early check too.
+## relay-chat-slow-replay (2026-12-18)
+
+- muster: a filter that runs on every stored event at each read (the relay watch redacted 20 MB of events on every connect, at about 1 MB a second, and 17 MB of it was tool output that Home never draws) → each page load and each reconnect emptied the chat and took 20 to 30 s to draw it again, so sent messages looked dropped. Before making slow work faster, check who reads its result: dropping what no reader draws took the replay from 20 s to 2 s. Measure a replay of a long real chat.
+- A post that takes seconds with no change on the page reads as "not sent" → show the wait at the tap (`#posting` in `home/chat.js`), whatever the server's speed.
+- muster: slow CPU work moved into the relay's process, first under its lock and then in a watcher's thread (redaction: 38 s for 1 MB of base64) → both stall a send, a hook and an answer, because Python runs one thread at a time; a hook gives up after 2 s. Keep such work in the reader's own process, and time the worst input before it goes anywhere requests wait.
+
+## delivered-answer-lines (PR #785, 2026-12-18)
+
+- A status list that keeps "the latest outcome per scope" where each standalone question is its own scope → the list grows by one entry with each answer for the life of the run; list only the outcomes that ask the person to act.

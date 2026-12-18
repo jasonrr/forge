@@ -17,8 +17,14 @@ GITHUB = re.compile(r"(?:\b|(?<=\\[nrt])|(?<=\\x[0-9a-fA-F]{2})|(?<=\\u[0-9a-fA-
 # An escape repr or json.dumps writes. `secrets` reads the text once more with each one blanked (same length, so a span
 # found there is a span of the text): every gitleaks rule that starts at a word break then sees its secret start.
 ESCAPE = re.compile(r"\\(?:[nrt]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})")
+# The login tokens gitleaks lacks. An Anthropic login's access and refresh token (sk-ant-oat01-…, sk-ant-ort01-…), at
+# any length and wherever it starts: a pi or omp role runs on the access token and can print it
+# (docs/muster/reference.md). An OpenAI (ChatGPT, Codex) login's refresh token: `rt.` and 40 or more token characters
+# (measured 2026-12-18, pi 1.10: 196); its access token is a JWT, which gitleaks hides.
+LOGINS = re.compile(r"sk-ant-o[ar]t\d\d-[\w-]+|\brt\.[\w.-]{40,}")
 OWN = (
     GITHUB,
+    LOGINS,
     # scheme://user:password@host. Digits and then `?` or `#` are a port, so the host ends there
     re.compile(r"""://[^\s/?#:@"'`]*:(?!\d+[?#])([^\s/"'`]+)@"""),
 )

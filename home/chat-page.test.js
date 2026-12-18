@@ -227,7 +227,7 @@ test("the tab: send form, empty chat, script tag, noscript, End session, and a r
   const g = chatTab({ place, relay: { ...relay, state: "gone", why: "it exited" } });
   assert.ok(g.includes('action="/chat/restart"') && g.includes("it exited"));
   assert.ok(CHAT_CSS.includes(".chat"));
-  for (const id of ["latest", "reconnecting", "said"]) assert.ok(h.includes(`id="${id}" `) || h.includes(`id="${id}"`), id);
+  for (const id of ["latest", "reconnecting", "said", "posting"]) assert.ok(h.includes(`id="${id}" `) || h.includes(`id="${id}"`), id);
   assert.ok(CHAT_CSS.includes("[hidden]{display:none!important}"));
 });
 
