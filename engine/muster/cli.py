@@ -92,8 +92,15 @@ def setup(parser):
                    "'Merge triggers: …' and 'After merge: …'")
     p.add_argument("--activation", required=True, help="file with the checked activation handoff; its text is "
                                                          "'none: <why>' when there is nothing to activate")
-    sub.add_parser("track", help="make the record of a Full access run for a linked worktree").add_argument(
-        "--cwd", required=True)
+    p = sub.add_parser("track", help="make or bind a Full access track")
+    p.add_argument("--cwd")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--bind", action="store_true")
+    mode.add_argument("--resolve", action="store_true")
+    p.add_argument("--multiplexer", choices=("orca", "herdr"))
+    p.add_argument("--pane")
+    p.add_argument("--agent", choices=("claude", "codex", "pi", "omp"))
+    p.add_argument("--reporter", type=int)
     p = sub.add_parser("reply", help="send the human's text to the agent of a Full access run")
     p.add_argument("card")
     p.add_argument("--text", required=True)

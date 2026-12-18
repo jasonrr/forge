@@ -920,6 +920,25 @@ def skill_entry(payload):
 
 
 def hooked(link, event, payload, closed=False, held=False, bridged=False):
+    if payload.get("native_track") is True and (payload.get("address") or {}).get("multiplexer") in ("orca", "herdr"):
+        address = payload["address"]
+        if payload.get("agent_id") or not isinstance(address.get("pane"), str):
+            return 0
+        path = binding_path(address["multiplexer"], address["pane"])
+        try:
+            with open(path.with_suffix(".lock"), "w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                state, top = resolve_binding(address["multiplexer"], address["pane"], payload.get("agent"),
+                                             payload.get("native_reporter"))
+                if state != "bound" or top != link.get("worktree"):
+                    return 0
+                return _hooked(link, event, payload, closed, held, bridged)
+        except (OSError, ValueError, TypeError):
+            return 0
+    return _hooked(link, event, payload, closed, held, bridged)
+
+
+def _hooked(link, event, payload, closed=False, held=False, bridged=False):
     """Record one hook event of one session of the run; always 0. closed: this event ended the session's held dialog
     (bridge.settle). held: a held dialog of the session is still open after it. bridged: this ask is held as a request
     (bridge.wait), so the request says whether its dialog is still open."""
@@ -1124,14 +1143,93 @@ def make(cwd):
     return card
 
 
+def native_owner(multiplexer, pane, kind, reporter):
+    from . import multiplexers
+
+    if (multiplexer not in ("orca", "herdr") or not isinstance(pane, str) or not pane
+            or kind not in ("claude", "codex", "pi", "omp") or type(reporter) is not int or reporter <= 1):
+        return None
+    return multiplexers.get(multiplexer).track_owner(pane, kind, reporter)
+
+
+def binding_path(multiplexer, pane):
+    key = hashlib.sha256(json.dumps([multiplexer, pane]).encode()).hexdigest()
+    return runs.runs_dir() / "bindings" / (key + ".json")
+
+
+def resolve_binding(multiplexer, pane, kind, reporter):
+    try:
+        owner = native_owner(multiplexer, pane, kind, reporter)
+        if not owner:
+            return "invalid", None
+        path = binding_path(multiplexer, pane)
+        if not path.exists():
+            return "absent", None
+        saved = json.loads(path.read_text())
+        if saved["owner"] != owner:
+            return "invalid", None
+        top = str(git_path(saved["track"], "--show-toplevel").resolve())
+        if top != saved["track"]:
+            return "invalid", None
+        if saved.get("card") and not owns_link(git_path(top, "--absolute-git-dir"), top, saved["card"]):
+            return "invalid", None
+        return "bound", top
+    except (OSError, ValueError, KeyError, TypeError, core.CommandError):
+        return "invalid", None
+
+
+def bind_native(multiplexer, pane, kind, reporter, cwd):
+    at = time.time()
+    owner = native_owner(multiplexer, pane, kind, reporter)
+    if not owner:
+        return False
+    top = str(git_path(cwd, "--show-toplevel").resolve())
+    git_dir = git_path(top, "--absolute-git-dir")
+    common = git_path(top, "--git-common-dir")
+    path = binding_path(multiplexer, pane)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_suffix(".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if native_owner(multiplexer, pane, kind, reporter) != owner:
+            return False
+        try:
+            previous = json.loads(path.read_text())
+        except FileNotFoundError:
+            previous = {}
+        if previous.get("owner") == owner and previous.get("at", 0) > at:
+            return False
+        card = make(top) if git_dir != common else None
+        if git_dir != common and not card:
+            return False
+        if native_owner(multiplexer, pane, kind, reporter) != owner:
+            return False
+        core.save_json(path, {"owner": owner, "track": top, "card": card, "at": at})
+    return True
+
+
 def track(args):
     """The hook's entry: print the run's id; never fail the agent."""
     try:
+        if getattr(args, "bind", False) or getattr(args, "resolve", False):
+            if not all((args.multiplexer, args.pane, args.agent, args.reporter)):
+                return 2
+            if args.resolve:
+                state, path = resolve_binding(args.multiplexer, args.pane, args.agent, args.reporter)
+                if path:
+                    print(path)
+                return {"bound": 0, "absent": 1, "invalid": 2}[state]
+            if not args.cwd:
+                return 2
+            return 0 if bind_native(args.multiplexer, args.pane, args.agent, args.reporter, args.cwd) else 2
+        if not args.cwd:
+            return 2
         card = make(args.cwd)
         if card:
             print(card)
     except Exception as error:  # noqa: BLE001 - a hook must exit 0 and never block the agent
         core.log("track", f"{args.cwd}: {error}")
+        if getattr(args, "bind", False) or getattr(args, "resolve", False):
+            return 2
     return 0
 
 

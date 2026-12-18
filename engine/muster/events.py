@@ -193,6 +193,28 @@ def hook(args):
         payload["address"] = {"multiplexer": "relay", "pane": id}
     elif isinstance(address, dict) and address.get("multiplexer") == "relay":
         return 0
+    address = payload.get("address") or {}
+    native = payload.get("native_track") is True and address.get("multiplexer") in ("orca", "herdr")
+    if native:
+        if payload.get("agent_id") or not isinstance(address.get("pane"), str):
+            return 0
+        path = track.binding_path(address["multiplexer"], address["pane"])
+        try:
+            with open(path.with_suffix(".lock"), "w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                state, bound = track.resolve_binding(address["multiplexer"], address["pane"], payload.get("agent"),
+                                                     payload.get("native_reporter"))
+                if state != "bound" or bound != cwd:
+                    return 0
+                result = _full_access_hook(event, payload, cwd, native=True)
+        except (OSError, ValueError, TypeError):
+            return 0
+    else:
+        result = _full_access_hook(event, payload, cwd)
+    return bridge.wait(result[0], result[1], payload, session=result[2]) if result else 0
+
+
+def _full_access_hook(event, payload, cwd, native=False):
     try:
         found = context(cwd, recover=payload.get("recover_link") is True)
     except (OSError, ValueError) as caught:  # an unreadable links file or no git: a hook never fails the agent
@@ -217,10 +239,11 @@ def hook(args):
     except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
         log(f"settle {event}: {' '.join(str(caught).split())}")
     try:
-        track.hooked(link, "ask" if event == "permission" else event, payload, closed=bool(ended), held=still, bridged=held)
+        (track._hooked if native else track.hooked)(link, "ask" if event == "permission" else event, payload,
+                                                       closed=bool(ended), held=still, bridged=held)
     except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
         log(f"track {event}: {' '.join(str(caught).split())}")
-    return bridge.wait(git_dir, link, payload, session=session) if held else 0
+    return (git_dir, link, session) if held else None
 
 
 # A shut-in pi or omp role's events (pi_events.ts, MUSTER_EVENTS): the hook names each file may carry, per event.
