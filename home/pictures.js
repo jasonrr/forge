@@ -29,7 +29,10 @@ export async function uploadsDir(tmp = tmpdir()) {
     if (/[^\x21-\x7e]/.test(dir)) return { off: `Pictures are off: Home's temporary folder has a space in its path (${dir}).` };
     await fs.mkdir(dir, { mode: 0o700 }).catch((e) => { if (e.code !== "EEXIST") throw e; });
     const info = await fs.lstat(dir);
-    if (info.isDirectory() && info.uid === process.getuid()) return { dir };
+    if (info.isDirectory() && info.uid === process.getuid()) {
+      if (info.mode & 0o077) await fs.chmod(dir, 0o700); // an older folder that others can open
+      return { dir };
+    }
   } catch { /* not a folder Home can use */ }
   return { off: `Pictures are off: Home's picture folder is not its own (${dir}).` };
 }
@@ -50,7 +53,7 @@ export async function save(dir, buf, maxFiles = MAX_FILES) {
   const kind = kindOf(buf);
   if (!kind) return { refused: "Not a PNG, JPEG, GIF or WebP picture (SVG is not accepted)." };
   // ponytail: a count cap, not bytes; 200 x the limit is the ceiling. A picture that waits in a relay's queue can be
-  // deleted here; the engine then says "(the file is gone)"
+  // deleted here; the engine then says "(the file is gone)". Saves at the same moment can pass the cap; the next save deletes the excess.
   const files = await filesOf(dir);
   await remove(files.slice(0, Math.max(0, files.length - maxFiles + 1)));
   const id = `${randomUUID()}.${kind.ext}`;

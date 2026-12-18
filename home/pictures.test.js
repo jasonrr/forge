@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { basename, join } from "node:path";
-import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { ID, KEEP_MS, MAX_PICTURE, MAX_SERVED, kindOf, pathOf, read, save, sweep, uploadsDir } from "./pictures.js";
 
@@ -31,7 +31,9 @@ test("uploadsDir: a private folder of its own, the same one again", async (t) =>
   const dir = join(tmp, "forge-chat-pictures");
   assert.deepEqual(await uploadsDir(tmp), { dir });
   assert.equal((await lstat(dir)).mode & 0o777, 0o700);
+  await chmod(dir, 0o777);
   assert.deepEqual(await uploadsDir(tmp), { dir });
+  assert.equal((await lstat(dir)).mode & 0o777, 0o700);
 });
 
 test("uploadsDir: off for a planted symlink, a file in its place, a path with a space, no temporary folder", async (t) => {
