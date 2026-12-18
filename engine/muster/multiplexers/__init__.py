@@ -250,6 +250,21 @@ def track_owner(multiplexer, pane, root, table, kind, reporter=None, foreground=
     if foreground is not None and (not foreground or any(p != pid and p not in children for p in foreground)):
         return None
     started = track.start_time(pid)
-    if not started or track.start_time(pid) != started:
+    if not started:
+        return None
+    current = processes()
+    observed = [(root, 0, current[root][1])] + under(root, current) if root in current else []
+    agents = [p for p, _, command in observed
+              if any(runs(command.split(), name) for name in ("claude", "codex", "pi", "omp"))]
+    if agents != candidates:
+        return None
+    for child in (pid, *([reporter] if reporter is not None else []), *(foreground or [])):
+        while child != root:
+            if child not in table or current.get(child) != table[child]:
+                return None
+            child = table[child][0]
+        if current.get(root) != table.get(root):
+            return None
+    if track.start_time(pid) != started:
         return None
     return {"multiplexer": multiplexer, "pane": pane, "pid": pid, "started": started}
