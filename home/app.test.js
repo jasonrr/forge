@@ -98,8 +98,8 @@ test("homeKey: moves, acts, and keys that are not Home's", () => {
 
 test("busy: typed text, the focus or an open menu holds new data back", () => {
   const f = (over) => ({ type: "text", value: "", hidden: false, focused: false, ...over });
-  for (const s of [{ fields: [f({ value: "hi" })] }, { fields: [f({ focused: true })] }, { fields: [f({ type: "radio", focused: true })] }, { fields: [f(), f({ type: "textarea", value: "x" })] }, { openMenus: 1 }]) assert.equal(busy(s), true, JSON.stringify(s));
-  for (const s of [{}, { fields: [], openMenus: 0 }, { fields: [f(), f({ type: "hidden", value: "id" }), f({ type: "radio", value: "a" }), f({ type: "checkbox", value: "a" }), f({ value: "base", hidden: true })] }]) assert.equal(busy(s), false, JSON.stringify(s));
+  for (const s of [{ fields: [f({ value: "hi" })] }, { fields: [f({ focused: true })] }, { fields: [f({ type: "radio", focused: true })] }, { fields: [f(), f({ type: "textarea", value: "x" })] }, { fields: [f({ value: "note more", left: "note" })] }, { openMenus: 1 }]) assert.equal(busy(s), true, JSON.stringify(s));
+  for (const s of [{}, { fields: [], openMenus: 0 }, { fields: [f(), f({ type: "hidden", value: "id" }), f({ type: "radio", value: "a" }), f({ type: "checkbox", value: "a" }), f({ value: "base", hidden: true })] }, { fields: [f({ value: "note", left: "note" }), f({ left: "", focused: true })] }]) assert.equal(busy(s), false, JSON.stringify(s));
 });
 
 test("afterPost: what the app does with a POST's answer", () => {
@@ -111,6 +111,13 @@ test("afterPost: what the app does with a POST's answer", () => {
   assert.deepEqual(afterPost({ ok: false, confirm }, at), { confirm, reload: false });
   assert.deepEqual(afterPost({ ok: false, toast, location: "/?repo=/r" }, at), { toast, reload: false });
   for (const location of ["https://evil.example/track?x", "//evil.example/", "/trackers", "/release", "javascript:alert(1)"]) assert.deepEqual(afterPost({ ok: true, toast, location }, at), { toast, reload: true }, location);
+});
+
+test("afterPost: a person who moved to another repository stays there, and a confirm for the old one says nothing ran", () => {
+  const at = { page: "home", params: { repo: "/q" } }, toast = { tone: "done", title: "Done." };
+  for (const location of ["/?repo=/r", "/track?repo=/r&path=/w"]) assert.deepEqual(afterPost({ ok: true, toast, location }, at, true), { toast, reload: false });
+  assert.deepEqual(afterPost({ ok: false, toast }, at, true), { toast, reload: false });
+  assert.deepEqual(afterPost({ ok: false, confirm: { text: "Sure?" } }, at, true), { toast: { tone: "stop", title: "Not done: it asks first.", text: "Go back to that repository and tap again.", sticky: true }, reload: false });
 });
 
 // The components use no hook, so a vnode tree opens with plain calls. Each node: { tag, props, kids }, or a text.

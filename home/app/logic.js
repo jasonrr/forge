@@ -43,12 +43,15 @@ export function homeKey(key, rows, cur, { held = false, toast = false } = {}) {
   return rows[i].lane === "done" ? {} : { act: "run" }; // never "Remove worktree" from the keyboard
 }
 
-// True while new data must wait: a field has the focus or holds text, or a menu or a Reply is open. fields: { type, value, hidden, focused }.
-export const busy = ({ fields = [], openMenus = 0 }) => openMenus > 0 || fields.some((f) => f.focused || (!!f.value && !["hidden", "radio", "checkbox", "submit"].includes(f.type) && !f.hidden));
+// True while new data must wait: a field has the focus or holds text, or a menu or a Reply is open. fields: { type, value, hidden, focused, left }.
+// left: what the field held when its request was answered; with that same text it holds nothing back.
+export const busy = ({ fields = [], openMenus = 0 }) => openMenus > 0 || fields.some((f) => f.value !== f.left && (f.focused || (!!f.value && !["hidden", "radio", "checkbox", "submit"].includes(f.type) && !f.hidden)));
 
 // What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, leave?: an address the browser loads, reload }. route: where the app is now, whose repository stays when the answer names none.
-export function afterPost({ ok, toast, confirm, location }, route) {
+// moved: the person went to another repository while the POST ran, so the answer only says what happened.
+export function afterPost({ ok, toast, confirm, location }, route, moved = false) {
   const out = { reload: false, ...(toast ? { toast } : {}) };
+  if (moved) return confirm ? { ...out, toast: { tone: "stop", title: "Not done: it asks first.", text: "Go back to that repository and tap again.", sticky: true } } : out;
   if (confirm) return { ...out, confirm };
   if (!ok) return out;
   out.reload = true;

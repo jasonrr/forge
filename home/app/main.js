@@ -27,14 +27,17 @@ const say = (t) => {
   if (!toast.sticky) setTimeout(() => closeToast(toast), 6000);
 };
 
+// A field of an answered request -> the text left in it, which holds no new data back; the person who goes back into the field takes it up again (focusin).
+const left = new WeakMap();
 // menus: which open menus count. New data waits for a Reply and an agent menu (as in live.js); for the keys, any open menu has the keyboard.
 const isBusy = (menus) => busy({
-  fields: [...root.querySelectorAll("input, textarea")].map((f) => ({ type: f.type, value: f.value, hidden: f.hasAttribute("hidden"), focused: f === document.activeElement })),
+  fields: [...root.querySelectorAll("input, textarea")].map((f) => ({ type: f.type, value: f.value, hidden: f.hasAttribute("hidden"), focused: f === document.activeElement, left: left.get(f) })),
   openMenus: root.querySelectorAll(menus).length,
 });
 
 // Every fetch takes the next number, and an answer older than the one applied last is dropped. auto: nobody asked for it, so the server keeps its one-time message.
-let asked = 0, applied = 0, failed = false;
+let asked = 0, applied = 0, failed = false, first; // first: the repository the server shows for an address that names none
+const repoNow = () => state.route.params.repo ?? first;
 const load = async (auto = false) => {
   const n = ++asked, { repo, gone } = state.route.params, q = new URLSearchParams(Object.entries({ repo, gone: auto ? undefined : gone, auto: auto ? "1" : undefined }).filter(([, v]) => v !== undefined));
   let home;
@@ -49,8 +52,10 @@ const load = async (auto = false) => {
   home.toasts.forEach(say); // also from an answer that is dropped: the server gives each message once
   if (n < applied || repo !== state.route.params.repo) return;
   applied = n; failed = false;
-  if (home.countKnown) document.title = home.title; // also while a field holds the data back; an unknown count keeps the last title
-  const held = state.home && state.home.here?.root === home.here?.root && isBusy("details.reply[open], details.menu.pick[open]");
+  if (!repo) first = home.here?.root;
+  const same = state.home && state.home.here?.root === home.here?.root;
+  if (home.countKnown || !same) document.title = home.title; // also while a field holds the data back; an unknown count keeps the last title of the same repository
+  const held = same && isBusy("details.reply[open], details.menu.pick[open]");
   update(held ? { pending: home, home: { ...state.home, codeChanged: home.codeChanged } } : { home, pending: null });
   if (gone && !auto && state.route.params.gone) { // its toast shows once
     const { gone: _, ...params } = state.route.params, route = { ...state.route, params };
@@ -59,10 +64,12 @@ const load = async (auto = false) => {
   }
 };
 
+let running = null; // the confirm whose POST is on its way: closing it would look like a cancel
+const closeConfirm = () => { if (state.confirm !== running) update({ confirm: null }); };
 const show = (route) => {
   const moved = route.params.repo !== state.route.params.repo;
-  update({ route, confirm: null, ...(moved ? { pending: null } : {}) });
-  if (moved) load();
+  if (moved) update({ route, confirm: null, pending: null }); else { update({ route }); closeConfirm(); }
+  if (moved || failed) load(); // failed: the same repository again is a retry
 };
 // Only Home is the app's yet: the browser loads Backlog and Start, the server's own pages.
 const go = (route) => {
@@ -72,39 +79,48 @@ const go = (route) => {
   show(route);
 };
 
+// The network cannot tell a POST that never left from one whose answer was lost.
 const send = async (action, body) => {
-  let r;
-  try { r = await fetch(action, { method: "POST", headers: JSON_HEAD, body }); } catch { return { ok: false, unsent: true, toast: { tone: "stop", title: UNREACHED, text: "Nothing ran.", sticky: true } }; }
+  let title = UNREACHED;
   try {
+    const r = await fetch(action, { method: "POST", headers: JSON_HEAD, body });
+    title = "That failed.";
     if (r.status === 200 && r.headers.get("content-type")?.startsWith("application/json")) return await r.json();
-  } catch { /* the answer was cut off */ }
-  return { ok: false, toast: { tone: "stop", title: "That failed.", text: MAY_HAVE_RUN, sticky: true } };
+  } catch { /* said below */ }
+  return { ok: false, toast: { tone: "stop", title, text: MAY_HAVE_RUN, sticky: true } };
 };
 
+const fieldsOf = (el) => [...el.querySelectorAll("input:not([type=hidden]), textarea")];
 const onSubmit = async (e) => {
-  const form = e.target, by = e.submitter, body = new URLSearchParams(new FormData(form));
+  const form = e.target, by = e.submitter, body = new URLSearchParams(new FormData(form)), action = form.getAttribute("action"); // getAttribute: a field named "action" would hide form.action
   e.preventDefault();
   if (by?.name) body.append(by.name, by.value);
-  if (!body.has("repo")) body.set("repo", state.home?.here?.root ?? "");
-  const buttons = [...form.querySelectorAll("button:not(:disabled)")], asking = !!form.closest(".dlg");
+  const from = repoNow(), confirm = form.closest(".dlg") ? state.confirm : null, request = confirm ? confirm.request : form.closest(".rq");
+  if (!body.has("repo") || action === "/refresh") body.set("repo", from ?? ""); // Refresh is for the address's repository, also when its data did not load
+  const sent = fieldsOf(form).map((f) => [f, f.value, f.checked]), buttons = [...form.querySelectorAll("button:not(:disabled)")];
   for (const b of buttons) b.disabled = true;
-  const result = await send(form.getAttribute("action"), body); // getAttribute: a field named "action" would hide form.action
+  if (confirm) running = confirm;
+  const result = await send(action, body);
+  if (confirm && running === confirm) running = null;
   for (const b of buttons) b.disabled = false;
-  if (result.unsent) return say(result.toast);
   for (const d of form.querySelectorAll("details[open]")) d.open = false; // the agent menu it was picked from
-  if (result.ok) { // sent: its text holds no new data back
-    form.reset();
-    if (form.contains(document.activeElement)) document.activeElement.blur();
-    const reply = form.closest("details.reply");
-    if (reply) reply.open = false;
+  if (result.ok) {
+    const kept = sent.filter(([f, value, checked]) => f.value !== value || f.checked !== checked).map(([f]) => f); // changed while the POST ran: the person's next text
+    for (const [f] of sent) if (!kept.includes(f)) { if (["radio", "checkbox"].includes(f.type)) f.checked = f.defaultChecked; else f.value = f.defaultValue; }
+    if (!kept.length) {
+      if (form.contains(document.activeElement)) document.activeElement.blur();
+      const reply = form.closest("details.reply");
+      if (reply) reply.open = false;
+    }
+    if (request) for (const f of fieldsOf(request)) if (!kept.includes(f)) left.set(f, f.value);
   }
-  const next = afterPost(result, state.route);
-  if (next.confirm || asking) update({ confirm: next.confirm ?? null });
+  const next = afterPost(result, state.route, repoNow() !== from);
+  if (next.confirm) update({ confirm: { ...next.confirm, request } });
+  else if (confirm && state.confirm === confirm) update({ confirm: null });
   if (next.toast) say(next.toast);
   if (next.leave) return location.assign(next.leave);
   // The repository on screen needs no new address, only new data.
-  const shown = state.route.params.repo ?? state.home?.here?.root;
-  if (next.go && (next.go.page !== "home" || (next.go.params.repo ?? shown) !== shown)) return go(next.go);
+  if (next.go && (next.go.page !== "home" || (next.go.params.repo ?? repoNow()) !== repoNow())) return go(next.go);
   if (next.reload) load();
 };
 
@@ -113,7 +129,7 @@ const onClick = (e) => {
   const a = e.target.closest("a");
   if (!a || a.target || a.origin !== location.origin) return;
   if (a.matches(".toast .x")) { e.preventDefault(); return closeToast(state.toasts.find((t) => t.key === a.closest(".toast").dataset.key)); }
-  if (a.hasAttribute("data-close")) { e.preventDefault(); return update({ confirm: null }); }
+  if (a.hasAttribute("data-close")) { e.preventDefault(); return closeConfirm(); }
   const route = routeOf(a.pathname + a.search, base);
   if (route?.page !== "home") return;
   e.preventDefault();
@@ -135,7 +151,7 @@ const mark = (key, moved = false) => { // moved: the person moved the selection;
 };
 const onKey = (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (state.confirm) { if (e.key === "Escape") { e.preventDefault(); update({ confirm: null }); } return; }
+  if (state.confirm) { if (e.key === "Escape") { e.preventDefault(); closeConfirm(); } return; }
   if (state.route.page !== "home" || isBusy("details.reply[open], details.menu[open]")) return;
   if (e.key !== "Escape" && e.target.closest?.("a, button, summary, select, [contenteditable]")) return; // a control that has the focus keeps its own Enter and its own keys
   const cur = root.querySelector(".cur"), toast = state.toasts.at(-1);
@@ -158,6 +174,7 @@ function App() {
     draw = set;
     root.addEventListener("submit", onSubmit);
     root.addEventListener("click", onClick);
+    root.addEventListener("focusin", (e) => left.delete(e.target));
     document.addEventListener("keydown", onKey);
     addEventListener("popstate", () => { const to = here(); if (to?.page === "home") show(to); else location.reload(); });
     setInterval(() => { if (failed || live?.readyState !== EventSource.OPEN) load(true); }, 60000);
