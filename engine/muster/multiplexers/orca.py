@@ -361,11 +361,8 @@ def session(rec, *, recheck=False):
 
 
 def start_agent(name, kind, pane_id, argv, env, clean=False, *, creation=None):
-    """Type `export <env>; <argv>` into the pane's shell, or `env -i … <argv>` when clean (multiplexers.clean_env),
+    """Replace the pane's shell with the agent, using clean_env for a clean launch,
     then wait until the agent is ready or shows a dialog (herdr's start contract)."""
-    # ponytail: a crash after typing and before the agent shows (up to START_WAIT) leaves recovery typing the line
-    # again, into Claude this time; it then reads busy and a person recovers. Check the shell's children first if
-    # that ever happens.
     row = live(pane_id)
     empty = (fresh_shell(row, creation) if creation else
              own(row) in observed_empty_shells(row["worktreeId"], [row]))
@@ -373,9 +370,12 @@ def start_agent(name, kind, pane_id, argv, env, clean=False, *, creation=None):
         raise Unknown(f"orca: the shell for {pane_id} can no longer be confirmed empty")
     line = " ".join(shlex.quote(a) for a in argv)
     if clean:
-        line = clean_env(env) + " " + line
-    elif env:
-        line = "export " + " ".join(shlex.quote(pair) for pair in env) + "; " + line
+        line = "exec " + clean_env(env) + " " + line
+    else:
+        # env bypasses Orca shell functions, which keep the interactive zsh process alive.
+        line = "exec env " + line
+        if env:
+            line = "export " + " ".join(shlex.quote(pair) for pair in env) + "; " + line
     result("terminal", "send", "--terminal", row["handle"], "--text", line, "--enter")
     deadline = clock() + START_WAIT
     while clock() < deadline:
@@ -476,16 +476,13 @@ def fresh_shell(row, creation):
             and program(children[0][2]) in SHELLS)
 
 
-def observed_empty_shells(workspace, rows):
-    """Orca's native memory census identifies each terminal's login PID by its PTY and pane key."""
-    if not rows:
-        return set()
+def terminal_processes(workspace, rows):
+    """Map exact live PTY and pane keys to the login's current process tree."""
     from .. import track
 
     snapshot = result("diagnostics", "memory")
     sessions = [session for worktree in snapshot["worktrees"] if worktree["worktreeId"] == workspace
                 for session in worktree["sessions"]]
-    empty = set()
     for row in rows:
         if row.get("orphaned") or row.get("connected") is False:
             continue
@@ -493,10 +490,33 @@ def observed_empty_shells(workspace, rows):
         if len(matches) != 1 or not isinstance(matches[0].get("pid"), int):
             continue
         pid = matches[0]["pid"]
-        proof = {**row, "processId": pid, "started": track.start_time(pid)}
-        if fresh_shell(row, proof):
+        started = track.start_time(pid)
+        if not started:
+            continue
+        table = processes()
+        if program(table.get(pid, (0, ""))[1]) == "login" and track.start_time(pid) == started:
+            yield row, pid, table
+
+
+def observed_empty_shells(workspace, rows):
+    """Orca's native memory census identifies each terminal's login PID by its PTY and pane key."""
+    if not rows:
+        return set()
+    empty = set()
+    for row, pid, table in terminal_processes(workspace, rows):
+        children = under(pid, table)
+        if len(children) == 1 and children[0][1] == 1 and program(children[0][2]) in SHELLS:
             empty.add(own(row))
     return empty
+
+
+def owned_agent(row, kind):
+    """The login has replaced its only direct child with the agent or its known sandbox wrapper."""
+    for _, pid, table in terminal_processes(row["worktreeId"], [row]):
+        children = [(p, command) for p, depth, command in under(pid, table) if depth == 1]
+        if len(children) == 1 and runs(children[0][1].split(), kind):
+            return True
+    return False
 
 
 # ponytail: an analysis folder's own terminals (not only muster's) count too, so a folder the human works in stays
@@ -531,7 +551,8 @@ def quiet(workspace):
     # An Orca terminal's shell is a child of a /usr/bin/login wrapper (live check); ps shows it, lsof does not.
     # ponytail: an Orca shell that left and an outside login shell in the checkout at the same moment balance out;
     # attributing shells to terminals needs a shell pid from Orca's terminal list.
-    odd = [p for p in roots if program(table[p][1]) not in QUIET or program(table.get(table[p][0], (0, ""))[1]) != "login"]
+    odd = [p for p in roots if (program(table[p][1]) not in QUIET and not any(runs(table[p][1].split(), kind) for kind in config.KINDS))
+           or program(table.get(table[p][0], (0, ""))[1]) != "login"]
     if odd:
         raise NotReady(f"{path}: {table[odd[0]][1][:80]} runs outside any terminal's shell")
     if len(roots) < len(rows):
@@ -541,6 +562,8 @@ def quiet(workspace):
     agents_running = 0
     for shell in roots:
         tree = under(shell, table)
+        if any(runs(table[shell][1].split(), kind) for kind in config.KINDS):
+            agents_running += 1
         for _, depth, command in tree:
             # No record here: a workspace runs one run's agent, of whichever kind (multiplexers.runs: pi runs under node).
             if depth == 1 and any(runs(command.split(), kind) for kind in config.KINDS):

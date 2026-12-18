@@ -2,6 +2,7 @@
 (docs/plans/2026-11-12-orca-host.md, "Live check"). Built on fake_herdr.World for git and `gh pr list`."""
 
 import json
+import shlex
 from pathlib import Path
 
 import muster.core as core
@@ -242,6 +243,20 @@ class OrcaWorld(World):
                 self.typed.append(text)
                 if self.agent_start != "none":
                     self.claude(handle, self.boot[0] if self.boot else self.agent_start)
+                    if "exec " in text:
+                        t = self.terminals[handle]
+                        child = t["agent_pid"]
+                        argv = shlex.split(text.split("exec ", 1)[1])
+                        if argv[0] == "env":
+                            argv = argv[1:]
+                        if argv and argv[0] == "-i":
+                            argv = argv[1:]
+                        while argv and "=" in argv[0]:
+                            argv.pop(0)
+                        command = self.procs.pop(child)[1]
+                        self.procs[t["shell"]] = (t["login"], " ".join(argv) if argv else command)
+                        self.cwds.pop(child)
+                        t["agent_pid"] = t["shell"]
                     self.orca_agents[handle]["boot"] = [*self.boot[1:], self.agent_start] if self.boot else []
                 return ok({"send": {"handle": handle, "accepted": True}})
             if self.orca_agents[handle]["state"] == "waiting" or self.send_mode == "blocked":

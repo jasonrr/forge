@@ -102,6 +102,7 @@ def test_live_new_branch_start_and_remove(clone):
         orca.start_agent(name, "claude", p, ["claude", "--model", "haiku"], [])
         # a worktree of a trusted repo: no dialog, Claude starts idle
         assert orca.agent(p)["agent_status"] in orca.READY
+        assert orca.owned_agent(orca.live(p), "claude")
     finally:
         if made:
             remove(clone, made)
@@ -127,6 +128,53 @@ def test_live_existing_branch_keeps_its_name(clone):
         assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=made["path"]) == "muster-live/2"
         # as a launch does next: a terminal in a git-made checkout (open_tab makes it visible to Orca)
         assert orca.agent(orca.open_tab(made["workspace"], made["path"], "l", [], f"muster-live-{secrets.token_hex(3)}")) is None
+    finally:
+        if made:
+            remove(clone, made)
+
+
+def test_live_exec_retires_handle_on_exit_and_failed_exec(clone):
+    made = None
+    try:
+        made = orca.create_worktree(clone, "muster-live/1", "main", orca.worktree_path(clone, "muster-live/1"), "l")
+        creation = {}
+        p = orca.open_tab(made["workspace"], made["path"], "l", [], "owner-proof", creation=creation)
+        row = orca.live(p)
+        handle, login = row["handle"], creation["processId"]
+        from muster import track
+
+        child = next(pid for pid, depth, _ in orca.under(login, orca.processes()) if depth == 1)
+        started = track.start_time(child)
+        orca.result("terminal", "send", "--terminal", handle, "--text", "exec /bin/sleep 4", "--enter")
+        deadline = time.time() + 3
+        while time.time() < deadline and "/bin/sleep 4" not in orca.processes().get(child, (0, ""))[1]:
+            time.sleep(0.1)
+        assert orca.processes()[child][1] == "/bin/sleep 4"
+        assert track.start_time(child) == started
+        assert track.start_time(login) == creation["started"]
+        assert orca.live(p)["ptyId"] == row["ptyId"]
+        deadline = time.time() + 10
+        while time.time() < deadline and track.start_time(login):
+            time.sleep(0.2)
+        assert not track.start_time(login)
+        with pytest.raises(core.CommandError, match="terminal_not_writable|terminal_handle_stale"):
+            orca.result("terminal", "send", "--terminal", handle, "--text", "echo ORCA_LATE_CANARY", "--enter")
+
+        replacement = orca.result("terminal", "create", "--worktree", f"id:{made['workspace']}", "--title",
+                                  "owner-proof")["terminal"]
+        assert replacement["handle"] != handle and replacement["ptyId"] != row["ptyId"]
+        with pytest.raises(core.CommandError, match="terminal_not_writable|terminal_handle_stale"):
+            orca.result("terminal", "send", "--terminal", handle, "--text", "echo ORCA_STALE_CANARY", "--enter")
+        assert "ORCA_STALE_CANARY" not in screen(replacement["handle"])
+        orca.result("terminal", "send", "--terminal", replacement["handle"], "--text",
+                    "exec /no-such-orca-proof-command", "--enter")
+        deadline = time.time() + 10
+        while time.time() < deadline and track.start_time(replacement["processId"]):
+            time.sleep(0.2)
+        assert not track.start_time(replacement["processId"])
+        with pytest.raises(core.CommandError, match="terminal_not_writable|terminal_handle_stale"):
+            orca.result("terminal", "send", "--terminal", replacement["handle"], "--text",
+                        "echo ORCA_FAILED_CANARY", "--enter")
     finally:
         if made:
             remove(clone, made)

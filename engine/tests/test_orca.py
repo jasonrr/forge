@@ -129,7 +129,8 @@ def test_a_clean_start_types_env_minus_i_and_no_export(world):
     world.boot = ["working"]
     _, p = tab(world)
     orca.start_agent("run-x", "claude", p, ["claude", "--model", "opus"], ["HERMES_HOME=/h", "GH_TOKEN="], clean=True)
-    assert world.typed == [f"{multiplexers.clean_env(['HERMES_HOME=/h', 'GH_TOKEN='])} claude --model opus"]
+    assert world.typed == [f"exec {multiplexers.clean_env(['HERMES_HOME=/h', 'GH_TOKEN='])} claude --model opus"]
+    assert orca.owned_agent(orca.live(p), "claude")
 
 
 def test_start_types_claude_with_its_env_and_waits_until_ready(world):
@@ -138,8 +139,32 @@ def test_start_types_claude_with_its_env_and_waits_until_ready(world):
     orca.start_agent("run-x", "claude", p, ["claude", "--model", "opus", "--settings", "/s"], ["HERMES_HOME=/h", "GH_TOKEN="])
     env = " ".join(map(shlex.quote, ["HERMES_HOME=/h", "GH_TOKEN="]))
     line = " ".join(map(shlex.quote, ["claude", "--model", "opus", "--settings", "/s"]))
-    assert world.typed == [f"export {env}; {line}"]
+    assert world.typed == [f"export {env}; exec env {line}"]
     assert orca.agent(p)["agent_status"] == "done"
+
+
+def test_plain_start_replaces_shell_with_exact_argv(world):
+    _, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude", "--model", "a b"], [])
+    row = orca.find(p)
+    assert world.typed == ["exec env claude --model 'a b'"]
+    assert orca.owned_agent(row, "claude")
+    assert orca.quiet(row["worktreeId"])
+
+
+def test_clean_wrapped_start_keeps_exact_wrapper_and_owns_terminal(world):
+    world.kind = "pi"
+    _, p = tab(world)
+    argv = ["node", "/srt", "--settings", "/a b", "--", "pi", "--model", "a b"]
+    orca.start_agent("run-x", "pi", p, argv, [], clean=True)
+    assert world.typed == ["exec " + multiplexers.clean_env([]) + " " + shlex.join(argv)]
+    assert orca.owned_agent(orca.live(p), "pi")
+
+
+def test_nested_agent_is_not_terminal_owner(world):
+    _, h = world.orca_live(world.clone, "muster/7", "run-x")
+    row = orca.find(h)
+    assert not orca.owned_agent(row, "claude")
 
 
 def test_start_that_never_gets_ready_raises(world, monkeypatch):
@@ -540,14 +565,11 @@ def test_stale_raw_handle_after_restart_is_unknown(world):
     assert orca.session({"pane": p}) == (None, None)
 
 
-def test_known_empty_shell_after_agent_exit(world):
+def test_owned_terminal_is_gone_after_agent_exit(world):
     _, p = tab(world)
     orca.start_agent("run-x", "claude", p, ["claude"], [])
     handle = orca.find(p)["handle"]
-    world.orca_agents.pop(handle)
-    pid = world.terminals[handle]["agent_pid"]
-    world.procs.pop(pid)
-    world.cwds.pop(pid)
+    world.close(handle)
     assert orca.agent(p) is None
 
 
