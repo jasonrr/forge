@@ -747,8 +747,7 @@ def test_a_pi_or_omp_sessions_env_names_the_agent_dir_beside_its_settings_file(m
     assert f"PI_CONFIG_DIR={omp.config_dir(directory / 'omp-4')}" in adhoc.role_env("t_x", "omp", None, directory / "settings-4.json")
 
 
-@pytest.mark.parametrize("kind, model, match", [("pi", "anthropic/claude-haiku-4-5", "a pi login is not carried"),
-                                                ("pi", "mistral/large", "no API key for mistral"),
+@pytest.mark.parametrize("kind, model, match", [("pi", "mistral/large", "no login or API key for mistral"),
                                                 ("omp", "mistral/large", "no login or API key for mistral")])
 def test_a_pi_or_omp_role_with_no_usable_credential_for_its_provider_is_refused_before_any_card(
         machine, hc_clone, srt, kind, model, match):

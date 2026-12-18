@@ -7,8 +7,8 @@ extensions and login load, as Claude Code's do. Like prompts/, the file is found
 install, docs/muster/setup.md).
 
 A role runs whole inside srt: the contract's profile (sandbox.profile) plus what the harness needs, on a new agent
-directory per session that holds only its model's provider's API key and a copy of the extension, which it loads from
-there (save_role). Inside the lock `muster hook` cannot run, so
+directory per session that holds only its model's provider's API key or login access token and a copy of the extension, which it
+loads from there (save_role). Inside the lock `muster hook` cannot run, so
 the extension writes each event as a file in the run's cache (MUSTER_EVENTS) and events.drain feeds them to the hook's
 code outside. omp.py shares this.
 """
@@ -18,6 +18,7 @@ import os
 import re
 import shlex
 import shutil
+import time
 from pathlib import Path
 
 from . import config, core, multiplexers, roles, sandbox
@@ -45,8 +46,12 @@ ENV_REFERENCE = re.compile(r"[A-Z][A-Z0-9_]*")  # a key pi reads from that env v
 # pi also interpolates $NAME and ${NAME} inside a key, from the entry's own "env" map or the environment; $$ and $!
 # are a literal $ and ! (pi's dist/core/resolve-config-value.js).
 INTERPOLATION = re.compile(r"\$[$!]|\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))", re.ASCII)
-# Where carrying a pi login into a role is tracked.
-PI_LOGIN_ISSUE = "https://github.com/jasonrr/forge/issues/146"
+MIN_LEFT = 60 * 60  # seconds a login's access token must still have at a start: pi stops using it 5 minutes before it runs out
+PI_TIMEOUT = 30  # seconds for pi auth print-bearer-token: pi gives a refresh 15 s of its own (measured: 0.14 s with nothing to renew)
+# The fields of a pi login a role's pi may get, each only when present; "refresh" is added empty. A request reads
+# only access and enterpriseUrl (pi-ai's dist/auth/oauth/*.js toAuth, pi 1.10); clientId, scopes and dpopKey are
+# read only by a refresh, which a role never does.
+LOGIN_FIELDS = ("type", "access", "expires", "accountId", "enterpriseUrl")
 
 
 def agent_dir(settings):
@@ -134,13 +139,9 @@ def need_credential(kind, model, found):
     head = provider(kind, model)
     entry = found.get(head)
     if entry is None:
-        raise core.LaunchError(f"this pi role has no API key for {head}: add one with pi's /login (API key)"
+        raise core.LaunchError(f"this pi role has no login or API key for {head}: sign in with `pi auth login {head}`"
                                if kind == "pi" else
                                f"this omp role has no login or API key for {head}: sign in to {head} with omp's /login")
-    if kind == "pi" and entry.get("type") == "oauth":
-        raise core.LaunchError(f"this pi role's provider {head} has only a pi login, and a pi login is not carried into "
-                               f"a role yet ({PI_LOGIN_ISSUE}): add an API key for {head} with pi's /login, or run the "
-                               f"role on omp")
     return head
 
 
@@ -155,9 +156,8 @@ def literal(entry):
 
 
 def credentials():
-    """{provider: entry} of the user's pi auth.json: each API key that works inside the lock (literal), and each login
-    (type "oauth"), which need_credential refuses for now (pi has no command that renews a login outside the lock, and
-    none was measured)."""
+    """{provider: entry} of the user's pi auth.json: each API key that works inside
+    the lock (literal), and each login (type "oauth"), which write carries as carried says."""
     store = Path(os.environ.get("PI_CODING_AGENT_DIR") or "~/.pi/agent").expanduser() / "auth.json"
     try:
         data = json.loads(store.read_text())
@@ -170,6 +170,48 @@ def credentials():
         if entry.get("type") == "oauth" or (entry.get("type") == "api_key" and literal(entry)):
             found[name] = entry
     return found
+
+
+def expires(entry):
+    """A login's expiry in seconds since the epoch (pi and omp write milliseconds); 0 when it names none."""
+    value = entry.get("expires")
+    return value / 1000 if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
+
+
+def carried(exe, head, entry):
+    """What of the provider's entry goes into a session's auth.json, outside the lock: an API key entry as it is.
+    A login is renewed first: `pi auth print-bearer-token` (pi renews the access token in the user's own store,
+    under its own store lock, when under MIN_LEFT is left; its output is discarded), then the entry is read again,
+    refused when it is no longer a login or has under MIN_LEFT left, and rebuilt from LOGIN_FIELDS with an empty
+    refresh: built, never copied. Refused if the login's refresh token appears anywhere in what was built. A failed
+    command names only its status, never what pi printed.
+
+    Cut test: without it a person whose pi holds only logins cannot start a run with pi at all. What goes inside
+    the lock is an access token that expires and no refresh token, so the agent can never renew it, and a copy can
+    never sign the user out. pi uses the token as it is until 5 minutes before it expires (pi-ai's
+    dist/auth/resolve.js, pi 1.10); a request after that fails, and nothing refreshes it. An openrouter login
+    is a key that never expires, with no refresh token: it goes in as it is, like an API key."""
+    if entry.get("type") != "oauth":
+        return entry
+    args = ["auth", "print-bearer-token", "--provider", head, "--min-expiry", f"{MIN_LEFT // 60}m"]
+    again = f"run `pi auth login {head}`, then start again"
+    try:
+        core.run([exe, *args], timeout=PI_TIMEOUT)
+    except core.CommandError as error:
+        status = str(error).splitlines()[0].rsplit(": ", 1)[-1]
+        raise core.LaunchError(f"pi {' '.join(args[:2])} failed ({status}), so this role has no credential: "
+                               f"{again}") from None
+    entry = credentials().get(head)
+    if not entry or entry.get("type") != "oauth":
+        raise core.LaunchError(f"pi's store no longer holds the {head} login: start again")
+    if expires(entry) - time.time() < MIN_LEFT:
+        raise core.LaunchError(f"pi's {head} login runs out in less than {MIN_LEFT // 60} minutes even after pi "
+                               f"renewed it: {again}")
+    built = {**{k: entry[k] for k in LOGIN_FIELDS if k in entry}, "refresh": ""}
+    refresh = entry.get("refresh")
+    if isinstance(refresh, str) and refresh and refresh in json.dumps(built):
+        raise core.LaunchError(f"pi's {head} login would carry its refresh token into the role: refused")
+    return built
 
 
 def in_use(agent, settings):
@@ -251,17 +293,18 @@ def check_role(models, clone, base):
 def write(hook_cmd, settings, contract=None, cwd=None):
     """A plain run: nothing (the extension is this package's own file, the hook command an env pair). A role: the
     checks, in an order that reads and writes no key before a refusal, then the session's agent directory with its
-    one key, and its lock; any failure after the directory exists removes it, key and all, and re-raises. A session
-    whose agent still runs keeps what it has (in_use)."""
+    one key or its login's access token (carried), and its lock; any failure after the directory exists removes it,
+    key and all, and re-raises. A session whose agent still runs keeps what it has (in_use)."""
     if contract is None or in_use(agent_dir(settings), settings):
         return
     domains()
     exe, reads = harness(NAME)
     found = credentials()
     head = need_credential(NAME, contract["model"], found)
+    entry = carried(exe, head, found[head])  # before fresh: a refusal leaves no directory
     agent = fresh(NAME, contract, agent_dir(settings))
     try:
-        secret(agent / "auth.json", json.dumps({head: found[head]}))
+        secret(agent / "auth.json", json.dumps({head: entry}))
         save_role(settings, contract, agent, reads, [exe, *OFF], TOOLS.get(contract["prompt"], OTHER_TOOLS))
     except BaseException:
         shutil.rmtree(agent, ignore_errors=True)
