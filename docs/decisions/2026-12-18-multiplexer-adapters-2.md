@@ -34,3 +34,4 @@ Live checks must establish Orca delivery guarantees, wrapped agent detection and
 - T1 commit 6561eb00 — deviation: none — not fixed: none
 - T2 commit 6c380133 — deviation: approved conflict cleanup caller and regression tests to prevent forced Git removal after a stale native address; require saved run ownership for targeted lookup after re-registration — not fixed: none
 - T3 commit 399e0d82 — deviation: approved launcher change passes native terminal-creation evidence for fresh multi-pane startup; missing agent observation in a mixed workspace without exact process evidence remains unknown — not fixed: none
+- review commit 61dcf3c4 — deviation: native diagnostics memory ties each recovered terminal to its login PID, replacing the ambiguous checkout shell census and preserving mixed-pane crash recovery — not fixed: none

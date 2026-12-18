@@ -1545,3 +1545,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Native workspace ID changes affect direct conflict cleanup as well as quiet cleanup → trace every remove_argv caller before replacing a path selector with an ID selector.
 - A model-pinned worker returned without beginning implementation, and follow-up dispatch reported "aborted before dispatch" → check worker status and retry a fresh default-model worker on a clean worktree.
 - Orca's visible agent list and process census can disagree across panes → aggregate matching counts cannot establish the absence of an agent in one missing pane; pass the native create reply locally for newly made shells.
+- Orca 1.4.312 diagnostics memory reports sessionId (PTY ID), paneKey and login PID → verify the specific terminal's process tree to recover an empty shell even when another pane is live.
