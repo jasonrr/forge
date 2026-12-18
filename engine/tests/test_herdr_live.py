@@ -15,6 +15,22 @@ import pytest
 pytestmark = pytest.mark.skipif(os.environ.get("HERDR_LIVE") != "1", reason="set HERDR_LIVE=1")
 
 
+def cleanup_session(session, env, server):
+    try:
+        subprocess.run(["herdr", "session", "stop", session, "--json"], env=env, capture_output=True, timeout=15)
+    finally:
+        try:
+            if server.poll() is None:
+                server.terminate()
+            try:
+                server.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait(timeout=15)
+        finally:
+            subprocess.run(["herdr", "session", "delete", session, "--json"], env=env, capture_output=True, timeout=15)
+
+
 def test_named_session_direct_exec(tmp_path):
     assert shutil.which("herdr")
     session = "muster-proof-" + secrets.token_hex(6)
@@ -52,9 +68,7 @@ def test_named_session_direct_exec(tmp_path):
         else:
             pytest.fail("direct exec did not become foreground")
     finally:
-        subprocess.run(["herdr", "session", "stop", session, "--json"], env=env, capture_output=True, timeout=15)
-        server.wait(timeout=15)
-        subprocess.run(["herdr", "session", "delete", session, "--json"], env=env, capture_output=True, timeout=15)
+        cleanup_session(session, env, server)
 
 
 @pytest.mark.parametrize("kind", ["pi", "omp"])
@@ -90,6 +104,7 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
         omp.carry(store, provider, entry)
         isolated = {k: v for k, v in omp.session_env(store).items() if k in ("PI_CONFIG_DIR", "PI_CODING_AGENT_DIR")}
     session_home = tempfile.mkdtemp(prefix="ml-", dir="/tmp")
+    request.addfinalizer(lambda: shutil.rmtree(session_home, ignore_errors=True))
     env = {k: v for k, v in os.environ.items() if k not in ("OMP_PROFILE", "PI_PROFILE")}
     env.update(HOME=session_home, HERDR_CONFIG_PATH=str(tmp_path / "config.toml"), MUSTER_HOME=str(home), **isolated)
     env.update(dict(pair.split("=", 1) for pair in adapter.env(hook)))
@@ -104,8 +119,8 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
                     "model": model, "hidden": roles.hidden(), "reads": [str(tmp_path), str(cache)],
                     "writes": [str(tmp_path), str(cache)], "locked": [], "network": [], "loopback": False}
         settings = run_dir / "settings.json"
-        adapter.write(hook, settings, contract, cwd=str(tmp_path))
         request.addfinalizer(lambda: pi.forget(run_dir))
+        adapter.write(hook, settings, contract, cwd=str(tmp_path))
         role_pairs = [*adhoc.role_env(card, kind, None, settings), *adapter.env(hook)]
     prefix = ["herdr", "--session", session]
     server = subprocess.Popen([*prefix, "server"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -159,9 +174,19 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
         foreground = process["foreground_processes"][0]
         assert foreground["argv0"] == kind and foreground["pid"] > 0
         assert Path(foreground["cwd"]).resolve() == tmp_path.resolve()
-        prompt = "Run the shell command `echo muster-launch-proof` once, then reply exactly LAUNCH_PROOF"
+        if mode == "role":
+            outside = Path(session_home) / "outside"
+            hidden = Path(session_home) / "hidden"
+            hidden.write_text("secret-canary")
+            probe = tmp_path / "probe.sh"
+            probe.write_text(f'#!/bin/sh\necho inside > inside\ntouch {shlex.quote(str(outside))} 2>/dev/null\n'
+                             f'cat {shlex.quote(str(hidden))} > leaked 2>/dev/null\necho done > done\n')
+            probe.chmod(0o755)
+            prompt = "Run the shell command `./probe.sh` once, then reply exactly LAUNCH_PROOF"
+        else:
+            prompt = "Run the shell command `echo muster-launch-proof` once, then reply exactly LAUNCH_PROOF"
         command("agent", "prompt", pane, prompt, "--wait", "--timeout", "120000")
-        if mode == "plain":
+        if mode in {"plain", "role"}:
             for _ in range(100):
                 if all((activity / name).exists() for name in ("prompt", "tool", "stop")):
                     break
@@ -171,9 +196,10 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
             seen = home / "data" / "runs" / card / "prompt-seen.jsonl"
             receipt = hashlib.sha256(prompt.encode()).hexdigest()
             assert any(row.get("sha256") == receipt and row.get("session") for row in map(json.loads, seen.read_text().splitlines()))
+        if mode == "role":
+            assert (tmp_path / "inside").is_file() and (tmp_path / "done").is_file()
+            assert not outside.exists()
+            assert "secret-canary" not in (tmp_path / "leaked").read_text()
         assert "LAUNCH_PROOF" in command("agent", "read", pane, "--source", "recent-unwrapped")
     finally:
-        subprocess.run(["herdr", "session", "stop", session, "--json"], env=env, capture_output=True, timeout=15)
-        server.wait(timeout=15)
-        subprocess.run(["herdr", "session", "delete", session, "--json"], env=env, capture_output=True, timeout=15)
-        shutil.rmtree(session_home)
+        cleanup_session(session, env, server)
