@@ -15,6 +15,7 @@
 
 - The socket protocol is private to `muster/relay.py` and `muster/serve.py`. Every other caller uses `relay.call` or a `muster relay` command.
 - Sockets live in `relay.sockets()`, a short folder of its own under `/tmp` (never `TMPDIR`: every shell must find the same folder; its owner, mode and type are checked), because a Unix socket path is at most 104 bytes on macOS and a data dir can be longer. Registry files stay in the data dir.
+- `muster relay watch` prints a tool call with only what Home draws (`slim`: its id, title, kind and status) and redacts the rest in its own process. Never redact in the relay's process: 1 MB of base64 takes 38 s, Python runs one thread at a time, and a send, a hook and an answer then wait. Home needing more of a tool call is a new key in `TOOL_KEYS`, with a timed replay of a long real chat.
 - The session lives in the relay's memory, and on disk only in the agent's own session file. Design: `docs/decisions/2026-12-14-acp-relay.md`.
 
 ## Tests inside a sandbox
