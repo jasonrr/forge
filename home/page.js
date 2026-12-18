@@ -141,7 +141,8 @@ export const layout = (title, body, head = "", framed = false) =>
 // The bar at the top of every page: the title, a small line beside it, and its buttons at the right (right is HTML).
 const bar = (title, sub, right = "", left = "") => `<header class="bar">${left}<h1>${esc(title)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${right}</header>`;
 const note = (text) => `<p class="note">${esc(text)}</p>`;
-const out = (url, label) => (typeof url === "string" && url.startsWith("https://") ? `<a class="btn icon" href="${esc(url)}" target="_blank" rel="noreferrer" title="${esc(label)}" aria-label="${esc(label)}">${icon("external")}</a>` : "");
+export const httpsOnly = (url) => (typeof url === "string" && url.startsWith("https://") ? url : null); // a link that leaves Home
+const out = (url, label) => (httpsOnly(url) ? `<a class="btn icon" href="${esc(url)}" target="_blank" rel="noreferrer" title="${esc(label)}" aria-label="${esc(label)}">${icon("external")}</a>` : "");
 
 const CAPTION = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back", cleanup: "Cleanup" };
 const hid = (id) => `<input type="hidden" name="id" value="${esc(id)}">`;
@@ -153,31 +154,42 @@ export const trackHref = (repo, path, tab = "") => `/track?repo=${encodeURICompo
 // With no script (the noscript tag) the reload can still close an open Reply.
 const typing = (html) => /<textarea|<input type="(?:text|search|radio|checkbox)"/.test(html.replace(/<details class="(?:reply|menu pick)">.*?<\/details>/gs, ""));
 
+// A request as data: every text, choice and condition that requestBlock draws. GET /api/home sends it as it is. html is markdownLines' output, the one value that holds markup.
+// repo: the repository Home shows now, or on the Track page its place (repoField). releaseBase: the release origin's address:
+// a release choice is a link (href) to the release page there, never a button: this origin refuses it (RELEASE_ELSEWHERE).
+export function reqOf(q, repo = "", releaseBase = "") {
+  const permission = q.kind === "permission", one = q.questions.length === 1, buttons = one && !q.questions[0].multi; // buttons: a tap on a choice answers, so a choice can be recommended, disabled or a link
+  return {
+    id: q.id, kind: q.kind, caption: CAPTION[q.kind] ?? q.kind, tool: q.tool || null, note: q.note || null,
+    permission: permission ? { command: q.card?.command || null, why: q.card?.why || null } : null,
+    questions: permission ? [] : q.questions.map((x, i) => ({ html: markdownLines(x.text), multi: !!x.multi, choices: (q.choices[i] ?? []).map((label, j) => ({
+      label, hint: x.hints?.[j] || "", rec: buttons && !!q.recommended && q.actions?.[j] === q.recommended, disabled: buttons && q.unready?.label === label,
+      ...(buttons && q.release && releaseBase && RELEASE_PICKS.includes(label) && q.unready?.label !== label ? { href: `${releaseBase}/release?${new URLSearchParams({ id: q.id, ...(typeof repo === "string" ? { repo } : repo), pick: label })}` } : {}),
+    })) })),
+    typed: !permission && q.kind !== "cleanup" && one && !q.release ? (q.kind === "question" ? "or type an answer" : "or type what to change: it is sent back") : null,
+    cleanup: q.kind !== "cleanup" ? null : { worktree: q.worktree || null, workspace: q.workspace || null,
+      guidance: q.questions.some((x) => x.text.includes("cannot preserve:")) ? "Resolve the preservation problem above in this folder, then retry cleanup." : "Commit and push work you want to keep, then retry cleanup." },
+  };
+}
+
 // One request under its row, as forms. Every answer is POST /answer with the request's id.
-// repo: the repository Home shows now, so that the answer comes back to it; on the Track page, its place (repoField).
-// releaseBase: the release origin's address. A release choice is a link to the release page there, never a button: this origin refuses it (RELEASE_ELSEWHERE).
 export function requestBlock(q, repo = "", releaseBase = "") {
-  const head = `<div class="cap"><b>${esc(CAPTION[q.kind] ?? q.kind)}</b>${q.tool ? ` <code>${esc(q.tool)}</code>` : ""}${q.note ? ` ${esc(q.note)}` : ""}</div>`;
-  const box = (inner) => `<div class="rq">${head}${inner}</div>`;
-  const form = (inner) => `<form method="post" action="/answer">${hid(q.id)}${repoField(repo)}${inner}</form>`;
-  const one = q.questions.length === 1;
+  const r = reqOf(q, repo, releaseBase), form = (inner) => `<form method="post" action="/answer">${hid(r.id)}${repoField(repo)}${inner}</form>`;
+  const title = (c) => (c.hint ? ` title="${esc(c.hint)}"` : "");
   let main;
-  if (q.kind === "permission") {
-    main = `${q.card?.command ? `<div><code>${esc(q.card.command)}</code></div>` : ""}${q.card?.why ? `<div>${esc(q.card.why)}</div>` : ""}${form(`<button class="primary" name="act" value="allow">Allow</button><button class="outline" name="act" value="deny">Deny</button><input type="text" name="message" placeholder="reason, if you deny">`)}`;
-  } else if (one && !q.questions[0].multi) {
-    const x = q.questions[0];
-    main = `<div class="q">${markdownLines(x.text)}</div>${form((q.choices[0] ?? []).map((label, j) => {
-      const rec = q.recommended && q.actions?.[j] === q.recommended, title = x.hints?.[j] ? ` title="${esc(x.hints[j])}"` : "";
-      if (q.release && releaseBase && RELEASE_PICKS.includes(label) && q.unready?.label !== label)
-        return `<a class="btn ${rec ? "rec" : "outline"}" href="${esc(`${releaseBase}/release?${new URLSearchParams({ id: q.id, ...(typeof repo === "string" ? { repo } : repo), pick: label })}`)}"${title}>${esc(label)}</a>`;
-      return `<button class="${rec ? "rec" : "outline"}" name="pick" value="${esc(label)}"${title}${q.unready?.label === label ? " disabled" : ""}>${esc(label)}</button>`;
-    }).join(""))}${(q.choices[0] ?? []).map((label, j) => x.hints?.[j] ? `<p class="hints"><b>${esc(label)}</b>: ${esc(x.hints[j])}</p>` : "").join("")}`;
+  if (r.permission) {
+    main = `${r.permission.command ? `<div><code>${esc(r.permission.command)}</code></div>` : ""}${r.permission.why ? `<div>${esc(r.permission.why)}</div>` : ""}${form(`<button class="primary" name="act" value="allow">Allow</button><button class="outline" name="act" value="deny">Deny</button><input type="text" name="message" placeholder="reason, if you deny">`)}`;
+  } else if (r.questions.length === 1 && !r.questions[0].multi) {
+    const { html, choices } = r.questions[0];
+    main = `<div class="q">${html}</div>${form(choices.map((c) => c.href
+      ? `<a class="btn ${c.rec ? "rec" : "outline"}" href="${esc(c.href)}"${title(c)}>${esc(c.label)}</a>`
+      : `<button class="${c.rec ? "rec" : "outline"}" name="pick" value="${esc(c.label)}"${title(c)}${c.disabled ? " disabled" : ""}>${esc(c.label)}</button>`).join(""))}${choices.map((c) => c.hint ? `<p class="hints"><b>${esc(c.label)}</b>: ${esc(c.hint)}</p>` : "").join("")}`;
   } else {
-    main = form(`<div class="qs">${q.questions.map((x, i) => `<fieldset class="qb"><legend class="q">${markdownLines(x.text)}</legend>${(q.choices[i] ?? []).map((label, j) => `<label class="opt"><input type="${x.multi ? "checkbox" : "radio"}" name="q${i}" value="${esc(label)}"><span>${esc(label)}${x.hints?.[j] ? `<small class="hint">${esc(x.hints[j])}</small>` : ""}</span></label>`).join("")}</fieldset>`).join("")}<div class="line"><span class="grow"></span><button class="primary">Answer</button></div></div>`);
+    main = form(`<div class="qs">${r.questions.map((x, i) => `<fieldset class="qb"><legend class="q">${x.html}</legend>${x.choices.map((c) => `<label class="opt"><input type="${x.multi ? "checkbox" : "radio"}" name="q${i}" value="${esc(c.label)}"><span>${esc(c.label)}${c.hint ? `<small class="hint">${esc(c.hint)}</small>` : ""}</span></label>`).join("")}</fieldset>`).join("")}<div class="line"><span class="grow"></span><button class="primary">Answer</button></div></div>`);
   }
-  const typed = q.kind !== "permission" && q.kind !== "cleanup" && one && !q.release ? form(`<input type="text" name="text" placeholder="${q.kind === "question" ? "or type an answer" : "or type what to change: it is sent back"}"><button>Send note</button>`) : "";
-  const location = q.kind === "cleanup" ? `${q.worktree ? `<div>Folder: <code>${esc(q.worktree)}</code></div>` : ""}${q.workspace ? `<div>Workspace: <code>${esc(q.workspace)}</code></div>` : ""}<p>${q.questions.some((x) => x.text.includes("cannot preserve:")) ? "Resolve the preservation problem above in this folder, then retry cleanup." : "Commit and push work you want to keep, then retry cleanup."}</p>` : "";
-  return box(`${main}${location}${typed}`);
+  const typed = r.typed ? form(`<input type="text" name="text" placeholder="${r.typed}"><button>Send note</button>`) : "", k = r.cleanup;
+  const location = k ? `${k.worktree ? `<div>Folder: <code>${esc(k.worktree)}</code></div>` : ""}${k.workspace ? `<div>Workspace: <code>${esc(k.workspace)}</code></div>` : ""}<p>${k.guidance}</p>` : "";
+  return `<div class="rq"><div class="cap"><b>${esc(r.caption)}</b>${r.tool ? ` <code>${esc(r.tool)}</code>` : ""}${r.note ? ` ${esc(r.note)}` : ""}</div>${main}${location}${typed}</div>`;
 }
 
 // A window over Home: Home sits behind it in a frame that takes no clicks, and a click beside the window goes back.
@@ -199,17 +211,17 @@ export const releasePage = ({ title, text, fields, label, back, code = false, sa
   ? confirmForm({ text, action: "/answer", fields, label, back, code })
   : `<div class="pad confirm">${said.title ? `<p><b>${esc(said.title)}</b></p>` : ""}${said.text ? `<p>${esc(said.text)}</p>` : ""}<div class="line">${said.again ? link(said.again, "Try again", "btn secondary") : ""}${link(back, "Back to Home", "btn secondary")}</div></div>`}</div>`, "", true);
 
-const replyForm = (card, place, inner, ask = null) => `<form method="post" action="/reply"><input type="hidden" name="card" value="${esc(card)}">${repoField(place)}<input type="hidden" name="expectAsk" value="${esc(ask?.id ?? "")}">${inner}</form>`;
+const replyForm = ({ card, expectAsk }, place, inner) => `<form method="post" action="/reply"><input type="hidden" name="card" value="${esc(card)}">${repoField(place)}<input type="hidden" name="expectAsk" value="${esc(expectAsk)}">${inner}</form>`;
 const replyText = '<input type="text" name="text" placeholder="message to the agent"><button>Send</button>';
-const replyQuestions = (card, place, ask) => {
-  const form = (inner) => replyForm(card, place, inner, ask);
+const replyQuestions = (reply, place) => {
+  const { questions } = reply, form = (inner) => replyForm(reply, place, inner);
   const field = (text, controls) => `<fieldset class="qb"><legend class="q">${esc(text)}</legend>${controls}</fieldset>`;
   let choices;
-  if (ask.questions.length === 1) {
-    const [{ text, options }] = ask.questions;
+  if (questions.length === 1) {
+    const [{ text, options }] = questions;
     choices = field(text, options.length ? form(options.map((option) => `<button name="text" value="${esc(`${text} ${option}`)}">${esc(option)}</button>`).join("")) : "");
   } else {
-    const blocks = ask.questions.map(({ text, options }, i) => {
+    const blocks = questions.map(({ text, options }, i) => {
       const controls = options.length
         ? options.map((option, j) => `<label class="opt"><input type="radio" name="q${i}" value="${j}" required><span>${esc(option)}</span></label>`).join("")
         : `<input type="text" name="q${i}" aria-label="${esc(text)}" required>`;
@@ -220,22 +232,30 @@ const replyQuestions = (card, place, ask) => {
   return `<div class="ask"><div class="rq">${choices}${form(replyText)}</div></div>`;
 };
 
+// What a row asks, as data: its open requests, else the command its agent wants approved, else the Reply box (with the agent's questions, when it named them). null: nothing.
+export const askFor = (lane, row, repo = "", releaseBase = "") => (row.requests?.length ? { requests: row.requests.map((q) => reqOf(q, repo, releaseBase)) }
+  : row.approve ? { approve: { card: row.approve.card, id: row.approve.id, text: row.approve.text } }
+  : row.reply ? { reply: { card: row.reply, expectAsk: row.ask?.id ?? "", questions: row.ask?.questions ?? [] } } : null);
 // Native Home opens this block with the row's Answer button. A page with no script shows it open.
-export const askUnder = (lane, row, repo = "", releaseBase = "") => (row.requests?.length ? `<div class="ask">${row.requests.map((q) => requestBlock(q, repo, releaseBase)).join("")}</div>`
-  : row.approve ? `<div class="ask"><div class="rq"><div class="cap"><b>${esc(CAPTION.permission)}</b></div><div><code>${esc(row.approve.text)}</code></div><form method="post" action="/approve"><input type="hidden" name="card" value="${esc(row.approve.card)}"><input type="hidden" name="expect" value="${esc(row.approve.id)}">${repoField(repo)}<button class="primary" name="act" value="allow">Allow</button><button class="outline" name="act" value="deny">Deny</button><input type="text" name="message" placeholder="reason, if you deny"></form></div></div>`
-  : row.reply && row.ask ? replyQuestions(row.reply, repo, row.ask)
-  : row.reply ? `<details class="reply"><summary class="btn">Reply</summary>${replyForm(row.reply, repo, replyText)}</details>` : "");
+export const askUnder = (lane, row, repo = "", releaseBase = "") => { const { requests, approve, reply } = askFor(lane, row, repo, releaseBase) ?? {}; return requests ? `<div class="ask">${row.requests.map((q) => requestBlock(q, repo, releaseBase)).join("")}</div>`
+  : approve ? `<div class="ask"><div class="rq"><div class="cap"><b>${esc(CAPTION.permission)}</b></div><div><code>${esc(approve.text)}</code></div><form method="post" action="/approve"><input type="hidden" name="card" value="${esc(approve.card)}"><input type="hidden" name="expect" value="${esc(approve.id)}">${repoField(repo)}<button class="primary" name="act" value="allow">Allow</button><button class="outline" name="act" value="deny">Deny</button><input type="text" name="message" placeholder="reason, if you deny"></form></div></div>`
+  : reply?.questions.length ? replyQuestions(reply, repo)
+  : reply ? `<details class="reply"><summary class="btn">Reply</summary>${replyForm(reply, repo, replyText)}</details>` : ""; };
 
 // The first button of a card whose tone is you is the yellow one.
 const youify = (h) => h.replace(/<button(?![^>]*\bclass=)|class="btn"/, (m) => (m === 'class="btn"' ? 'class="btn you"' : '<button class="you"'));
 const factHtml = (f) => `<span class="fact${f.tone ? " t-" + esc(f.tone) : ""}">${f.progress ? `<span class="mini">${Array.from({ length: f.progress.total }, (_, i) => `<i${i < f.progress.done ? ' class="d"' : i === f.progress.done ? ' class="n"' : ""}></i>`).join("")}</span>` : ""}${esc(f.text)}</span>`;
 
+// The label of a row's link out, its picture, and its card (null in the Backlog and Done lanes, which draw a line).
+export const URL_LABEL = "Open on GitHub", ROW_ICON = "circle";
+export const cardOf = (lane, row) => (lane.key === "backlog" || lane.key === "done" ? null : rowCard(lane, row));
+
 function rowHtml(view, lane, row) {
-  const acts = `<span class="acts">${view.actions ? view.actions(lane, row) : ""}${out(row.url, row.urlLabel ?? "Open on GitHub")}</span>`, under = view.under ? view.under(lane, row) : "";
-  const glyph = row.tone === "working" ? icon("loader", "spin tone-working") : icon(row.icon ?? "circle", { blocked: "tone-blocked", done: "tone-done" }[row.tone] ?? "tone-idle");
+  const acts = `<span class="acts">${view.actions ? view.actions(lane, row) : ""}${out(row.url, row.urlLabel ?? URL_LABEL)}</span>`, under = view.under ? view.under(lane, row) : "";
+  const glyph = row.tone === "working" ? icon("loader", "spin tone-working") : icon(row.icon ?? ROW_ICON, { blocked: "tone-blocked", done: "tone-done" }[row.tone] ?? "tone-idle");
   const title = row.item?.path && view.here ? link(trackHref(view.here.root, row.item.path), row.title, "t") : `<span class="t">${esc(row.title)}</span>`; // a row with a worktree is a track: it opens the Track page
   const at = ` data-row="${esc(row.key)}" data-lane="${esc(lane.key)}"`;
-  const card = lane.key === "backlog" || lane.key === "done" ? null : rowCard(lane, row);
+  const card = cardOf(lane, row);
   const deliveries = deliveryLines(row.item?.run).map(note).join("");
   if (card) {
     const reply = under.startsWith('<details class="reply"');
@@ -249,7 +269,7 @@ function rowHtml(view, lane, row) {
 
 // The loader core leaves an empty In progress or Done lane out; Home draws it, to say what to do (EMPTY).
 const ORDER = ["needs", "flight", "planned", "backlog", "done"];
-const withEmpty = (view) => {
+export const withEmpty = (view) => {
   const lanes = [...view.lanes];
   if (view.loaded) for (const [key, title] of HOME_GROUPS) if ((key === "flight" || key === "done") && !lanes.some((l) => l.key === key)) {
     const at = lanes.findIndex((l) => ORDER.indexOf(l.key) > ORDER.indexOf(key));
@@ -258,10 +278,22 @@ const withEmpty = (view) => {
   return lanes;
 };
 
+// The short name of a repository: two folders with one name get as many of their last segments as tell them apart.
+export const repoLabel = (r, repos) => { const last = (x, n) => x.root.split("/").slice(-n).join("/"); let n = 1; while (n < r.root.split("/").length && repos.some((o) => o !== r && last(o, n) === last(r, n))) n++; return last(r, n); };
+
 // The repository as a menu: picking another one shows that repository's backlog. hrefOf(root) is the link of one repository. "" with one repository or none.
 export const repoMenu = (here, repos, hrefOf) => {
-  const last = (r, n) => r.root.split("/").slice(-n).join("/"), short = (r) => { let n = 1; while (n < r.root.split("/").length && repos.some((o) => o !== r && last(o, n) === last(r, n))) n++; return last(r, n); }; // two folders with one name: as many of the last segments as tell them apart
+  const short = (r) => repoLabel(r, repos);
   return (repos ?? []).length > 1 ? `<details class="menu"><summary class="btn" title="Show another repository's backlog">${esc(short(repos.find((r) => r.root === here.root) ?? here))}${icon("chevron-down")}</summary><div class="pop down">${repos.map((r) => link(hrefOf(r.root), short(r), r.root === here.root ? "opt on" : "opt")).join("")}</div></details>` : "";
+};
+
+// What a lane says besides its rows: lines (notes), the block of an empty In progress lane (empty: { title, text } or null), and how many rows it leaves out (more: a number).
+export const laneSays = (view, lane) => {
+  const none = !lane.rows.length, notes = [];
+  if (lane.key === "needs" && none) notes.push(!view.loaded ? "Loading…" : view.errs.length ? `Can't tell: ${view.errs[0]}` : EMPTY.needs);
+  if (lane.key === "done" && none) notes.push(EMPTY.done);
+  if (lane.key === "backlog" && (lane.loading || none)) notes.push(lane.loading ? "Loading…" : "No open issues.");
+  return { notes, empty: lane.key === "flight" && none ? { title: EMPTY.flightTitle, text: EMPTY.flightText } : null, more: lane.key === "backlog" ? Math.max(0, lane.count - lane.rows.length) : 0 };
 };
 
 function laneHtml(view, lane) {
@@ -271,16 +303,10 @@ function laneHtml(view, lane) {
   // The backlog's line names its repository as a menu: picking another one shows that repository's backlog on Home.
   const menu = backlog && view.here ? repoMenu(view.here, view.repos, (root) => "/?repo=" + encodeURIComponent(root)) : "";
   const title = menu ? `<span>Backlog ·</span>${menu}` : `<span>${esc(lane.title)}</span>`;
-  const head = `<${done ? "summary" : "div"} class="sec">${title}${count}${right}</${done ? "summary" : "div"}>`, rows = [];
-  if (!lane.rows.length) {
-    if (lane.key === "needs") rows.push(note(!view.loaded ? "Loading…" : view.errs.length ? `Can't tell: ${view.errs[0]}` : EMPTY.needs));
-    else if (done) rows.push(note(EMPTY.done));
-    else if (lane.key === "flight") rows.push(`<div class="wempty"><h3>${esc(EMPTY.flightTitle)}</h3><p>${esc(EMPTY.flightText)}</p>${view.up ? link("/start" + (view.here ? "?repo=" + encodeURIComponent(view.here.root) : ""), "+ Start work", "btn primary") : ""}</div>`);
-  }
-  if (backlog && lane.loading) rows.push(note("Loading…"));
-  if (backlog && !lane.loading && !lane.rows.length) rows.push(note("No open issues."));
-  rows.unshift(...lane.rows.map((row) => rowHtml(view, lane, row)));
-  if (backlog && lane.count > lane.rows.length) rows.push(note(`${lane.count - lane.rows.length} more in the backlog`));
+  const head = `<${done ? "summary" : "div"} class="sec">${title}${count}${right}</${done ? "summary" : "div"}>`, { notes, empty, more } = laneSays(view, lane);
+  const rows = [...lane.rows.map((row) => rowHtml(view, lane, row)), ...notes.map(note)];
+  if (empty) rows.push(`<div class="wempty"><h3>${esc(empty.title)}</h3><p>${esc(empty.text)}</p>${view.up ? link("/start" + (view.here ? "?repo=" + encodeURIComponent(view.here.root) : ""), "+ Start work", "btn primary") : ""}</div>`);
+  if (more) rows.push(note(`${more} more in the backlog`));
   return done ? `<details class="done">${head}${rows.join("")}</details>` : head + rows.join("");
 }
 
@@ -296,7 +322,9 @@ const segs = (list, name, on, cls = "") => `<div class="seg${cls ? " " + cls : "
 // Each button starts the step at once with that kind and model; the step's own button starts the default kind. No radios: a form sent by the step
 // button has no pick. No <select> either: each browser draws its own arrow on one.
 // ponytail: the menu opens downward (.pop.down.r); a row at the foot of the page can need a scroll to see it.
-export const pickMenu = (rows) => `<details class="menu pick"><summary class="btn icon" title="Run with another agent or model" aria-label="Run with another agent or model">${icon("chevron-down")}</summary><div class="pop down r grid">${rows.map((a) => `<b>${esc(a.name)}</b><span>${[{ name: "", label: "Default" }, ...a.models].map((m) => `<button name="pick" value="${esc(a.key + ":" + (m.name && pickValue(m)))}">${esc(m.label)}</button>`).join("")}${a.models.length ? "" : `<i>${esc(a.why)}</i>`}</span>`).join("")}</div></details>`;
+// pickRows: that menu as data. A model's value is what its button sends (pick); the first one is the kind's own model.
+export const pickRows = (rows) => rows.map((a) => ({ key: a.key, name: a.name, why: a.models.length ? "" : a.why, models: [{ name: "", label: "Default" }, ...a.models].map((m) => ({ value: a.key + ":" + (m.name && pickValue(m)), label: m.label })) }));
+export const pickMenu = (rows) => `<details class="menu pick"><summary class="btn icon" title="Run with another agent or model" aria-label="Run with another agent or model">${icon("chevron-down")}</summary><div class="pop down r grid">${pickRows(rows).map((a) => `<b>${esc(a.name)}</b><span>${a.models.map((m) => `<button name="pick" value="${esc(m.value)}">${esc(m.label)}</button>`).join("")}${a.models.length > 1 ? "" : `<i>${esc(a.why)}</i>`}</span>`).join("")}</div></details>`;
 export function startPage(view) {
   const { repo, draft, issues, q = "", picked, kinds, def, offer, way, mode, said, repos = [], typed = {}, models = {}, none = {}, build = null } = view; // typed: what a start that failed sent
   if (!repo) return dialog("Start work", "Start work", "pick a repo", "/", `<div class="list fill"><p class="note">Start work in…</p>${repos.map((r) => `<a class="opt" href="${esc("/start?repo=" + encodeURIComponent(r.root))}"><b>${esc(r.root.split("/").pop())}</b><span class="meta">${esc(r.root)}</span></a>`).join("")}</div>${saidToast(said)}`);
@@ -349,7 +377,7 @@ export function backlogPage({ here, issues, shown, picked, q, by = "all", me = n
 }
 
 // Home's title: the Needs-you count, then the repository. No count when it is zero or not known (a failed source, or nothing loaded yet).
-const countKnown = (view) => !!view.loaded && !view.errs.length && !view.musterErrs.length; // requests come from the engine's read: a failed one hides Needs-you rows
+export const countKnown = (view) => !!view.loaded && !view.errs.length && !view.musterErrs.length; // requests come from the engine's read: a failed one hides Needs-you rows
 export const homeTitle = (view) => {
   const n = countKnown(view) ? view.lanes.find((l) => l.key === "needs")?.rows.length ?? 0 : 0, name = view.here ? view.here.root.split("/").pop() : "";
   return `${n ? `(${n}) ` : ""}Home${name ? ` · ${name}` : ""}`;
