@@ -265,7 +265,7 @@ test("serve: a target that is not a URL answers 400 and the server stays up", po
     assert.match(answer, /^HTTP\/1\.1 400 /);
     const nope = await fetch(`http://127.0.0.1:${p}/nope`);
     assert.equal(nope.status, 404);
-    const CSP = "frame-ancestors 'self'; script-src 'self'"; // no other site frames Home, and only Home's own script runs
+    const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'self'; frame-ancestors 'self'"; // no other site frames Home, and only Home's own scripts and styles load
     assert.equal(nope.headers.get("content-security-policy"), CSP);
     assert.equal((await fetch(`http://127.0.0.1:${p}/`)).headers.get("content-security-policy"), CSP);
   } finally { await s.close(); }
@@ -411,6 +411,17 @@ const open = async (app, req = EQ()) => {
   return { r, out, texts: () => out.map((o) => o[0]).join(""), close: () => closers.forEach((fn) => fn()) };
 };
 const dataOf = (text) => [...text.matchAll(/^event: piece\ndata: (.*)$/gm)].map((m) => JSON.parse(m[1]));
+
+test("GET /home.css and /chat.css answer the styles, and the page links only /home.css", async () => {
+  const app = mk(fakeCore());
+  const h = await app(rq({ path: "/home.css" })), c = await app(rq({ path: "/chat.css" }));
+  for (const r of [h, c]) { assert.equal(r.status, 200); assert.equal(r.headers["content-type"], "text/css; charset=utf-8"); }
+  assert.ok(h.body.startsWith(":root{") && h.body.includes("--s-4:16px"));
+  assert.ok(c.body.includes("@scope (.chatbox)"));
+  const b = (await app(rq())).body;
+  assert.ok(b.includes('<link rel="stylesheet" href="/home.css">'));
+  for (const s of ["<style", ' style="', "/chat.css"]) assert.ok(!b.includes(s), s);
+});
 
 test("GET /chat.js answers the script", async () => {
   const r = await mk(fakeCore())(rq({ path: "/chat.js" }));
@@ -619,7 +630,7 @@ test("serve: the stream head, the pieces, and the end when the reader leaves", p
     const r = await fetch(`http://127.0.0.1:${p}/s`, { signal: ac.signal });
     assert.equal(r.headers.get("content-type"), "text/event-stream");
     assert.equal(r.headers.get("cache-control"), "no-store");
-    assert.equal(r.headers.get("content-security-policy"), "frame-ancestors 'self'; script-src 'self'");
+    assert.equal(r.headers.get("content-security-policy"), "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'self'; frame-ancestors 'self'");
     push("event: piece\ndata: {}\n\n");
     const reader = r.body.getReader();
     assert.match(new TextDecoder().decode((await reader.read()).value), /event: piece/);

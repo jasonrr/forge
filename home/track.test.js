@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
-import { trackPage } from "./page.js";
+import { trackPage, CSS } from "./page.js";
 import { EMPTY } from "./model.js";
 import { TONE_LABEL } from "./design.js";
 
@@ -60,6 +60,7 @@ test("each tab shows its own part, and an unknown tab is the design", async () =
   assert.ok((await tab("pr")).includes("About <strong>it</strong>"));
   assert.ok((await tab("issues")).includes('href="https://github.com/o/forge/issues/7"'));
   assert.ok((await tab("nope")).includes("<h1>The design</h1>"));
+  for (const x of [plan, await tab("design")]) assert.ok(!x.includes("<style") && !x.includes(' style="'));
 });
 
 test("a path that is no track of the server reads nothing and goes Home", async () => {
@@ -268,7 +269,7 @@ test("the Chat tab shows only with a relay, and tab=chat without one is the desi
   assert.match(warning, /<aside class="rail">[\s\S]*forge restart home/);
   assert.match(warning, /stop and rerun its original command/);
   const on = page(relay, "chat");
-  assert.ok(on.includes("tab=chat") && on.includes('action="/chat/send"') && on.includes(".compose") && !on.includes("http-equiv"));
+  assert.ok(on.includes("tab=chat") && on.includes('action="/chat/send"') && on.includes('<link rel="stylesheet" href="/chat.css">') && !on.includes("<style") && !on.includes(" style=\"") && !on.includes("http-equiv"));
   assert.ok(page(relay, "design").includes("tab=chat") && !page(relay, "design").includes("/chat/send"));
   for (const tab of ["design", "chat"]) {
     const off = page(null, tab);
@@ -362,7 +363,7 @@ test("a terminal chat with an open request: the Answer block is in the rail and 
 test("the narrow rail puts the question block under the headline, full width", () => {
   const row = { title: "T", item: { repo: "o/forge", branch: "feat/x", path: "/w/x", reason: "r", agents: [], issues: [] }, requests: [] };
   const b = trackPage({ place: { repo: "/r/forge", track: "/w/x", tab: "design" }, row, detail: { text: null, issues: [], log: [], error: null } });
-  assert.ok(b.includes(".rstate>p,.rstate>.rq{display:none}.rstate>.ask{grid-column:1/-1;padding-left:0}"));
+  assert.ok(CSS.includes(".rstate>p,.rstate>.rq{display:none}.rstate>.ask{grid-column:1/-1;padding-left:0}"));
 });
 
 test("Home and Track display the loop phase next to activity", async () => {

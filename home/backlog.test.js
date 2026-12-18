@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createApp } from "./server.js";
 import { fakeCore } from "./fake.js";
 import { emptyData } from "./load.js";
+import { CSS } from "./page.js";
 
 const mk = (i) => ({ url: `https://github.com/o/forge/issues/${i.number}`, createdAt: "2026-12-01T00:00:00Z", body: "", ...i });
 const ISSUES = [
@@ -28,6 +29,7 @@ test("GET /backlog lists every issue, the chips and Start", async () => {
   assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], String(at));
   assert.ok(r.body.includes(`<a ${START(1)} class="btn">Start</a>`));
   assert.ok(r.body.includes(`<a ${START(3)} class="btn">Resume</a>`));
+  assert.ok(!r.body.includes("<style") && !r.body.includes(' style="'));
 });
 
 const repoOf = (root, n) => ({ root, on: null, error: null, data: { ...emptyData(), nwo: "o/" + n } });
@@ -164,5 +166,5 @@ test("a row shows its sub, From and By, and the header names the columns", async
   assert.ok(b.includes('<span class="tag">bug</span>'));
   assert.ok(b.includes('data-text="11 [p2] agent made found in review. bug"'));
   for (const c of ["Issue", "Title", "Labels", "From", "By", "Age"]) assert.ok(b.includes(`>${c}</span>`), c);
-  assert.ok(b.includes("container:bl/inline-size") && b.includes("@container bl (max-width:900px)") && b.includes("@container bl (max-width:640px)"));
+  assert.ok(CSS.includes("container:bl/inline-size") && CSS.includes("@container bl (max-width:900px)") && CSS.includes("@container bl (max-width:640px)"));
 });

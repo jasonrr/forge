@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { markdown, markdownLines } from "./markdown.js";
+import { CSS } from "./page.js";
 
 test("headings, lists and tables become HTML", () => {
   const h = markdown("# Title\n\n- one\n\n| a | b |\n|---|---|\n| 1 | 2 |\n");
@@ -28,4 +29,14 @@ test("markdownLines keeps a single newline as a line break, and markdown does no
   assert.ok(markdownLines("one\ntwo").includes("<br>"));
   assert.ok(!markdown("one\ntwo").includes("<br>"));
   assert.ok(markdownLines('<script>alert(1)</script>').includes("&lt;script&gt;"));
+});
+
+test("a table's column alignment is a class, never a style attribute (style-src 'self')", () => {
+  const src = "| a | b | c | d |\n|:--|:-:|--:|---|\n| 1 | 2 | 3 | 4 |\n";
+  for (const f of [markdown, markdownLines]) {
+    const h = f(src);
+    assert.ok(!h.includes(" style="), h);
+    for (const s of ['<th class="al-left">', '<th class="al-center">', '<th class="al-right">', '<td class="al-right">3</td>', "<td>4</td>"]) assert.ok(h.includes(s), s);
+  }
+  for (const k of ["left", "center", "right"]) assert.ok(CSS.includes(`:is(.doc,.q) :is(th,td).al-${k}{text-align:${k}}`), k);
 });
