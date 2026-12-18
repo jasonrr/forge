@@ -4,6 +4,7 @@ Each agent writes its own file format; Web Home draws only the relay's events
 (design docs/decisions/2026-12-17-terminal-chat.md).
 """
 
+import hashlib
 import json
 import os
 import pathlib
@@ -40,6 +41,9 @@ _TITLE_KEYS = ("command", "file_path", "path", "pattern", "description", "query"
 _STOP = {"kind": "turn", "stop": "cancelled"}
 TAIL = 2 * 1024 * 1024  # bytes of a session file the first read looks at
 FIRST = 200  # events the first read keeps
+CHILD_STEPS = 20  # tool calls of a working child the first read keeps
+CHILD_FRESH = 120  # seconds: a child file changed this recently at the start is of a child that works
+OUT_OF_VIEW = "This agent's child agents work out of view."
 GONE = {"kind": "state", "state": "gone", "why": "The agent's session has ended."}
 
 
@@ -62,6 +66,101 @@ def find(kind, session_id, home=None):
         except OSError:
             continue
     return max(hits, key=lambda h: h[0])[1] if hits else None
+
+
+# engine/tests/contract/chat/gate.json key "children" holds the proofs; tests/test_chat.py holds this equal to it
+CHILDREN = frozenset({"claude", "codex", "pi", "omp"})
+
+
+def _plain(path, root, real):
+    """True for a plain file under root that no symlink leads to: a link, also one that stays inside the sessions
+    folder, could show another session's lines."""
+    return path.is_file() and path.resolve() == real / path.relative_to(root)
+
+
+def _json(path, root, real, whole=False, limit=1 << 20):
+    """A JSON file (whole) or its first line, as a dict; {} when it is JSON of another shape. None when it is not a
+    plain file under root (`_plain`), cannot be read, or is not complete yet (a first line with no newline at its end)."""
+    # ponytail: a first line over 1 MiB reads as not complete for ever; raise limit if an agent writes one
+    try:
+        if not _plain(path, root, real):  # never through a symlink, never a pipe
+            return None
+        with open(path, "rb") as f:
+            data = f.read(limit) if whole else f.readline(limit)
+        if not whole and not data.endswith(b"\n"):
+            return None
+        row = json.loads(data)
+    except (OSError, ValueError, RecursionError):  # RecursionError: a line of 200 000 "[" is not a ValueError
+        return None
+    return row if isinstance(row, dict) else {}
+
+
+def _text(value):
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def children(kind, session_id, path, home=None, judged=None):
+    """The child agents of the session whose main file is path: (child id, name, file), by file. Only files inside
+    the agent's sessions folder. judged: Codex and omp files already read, kept by the caller, {file: what the first line said}."""
+    if kind not in CHILDREN or kind not in _ROOTS or not ok_id(session_id) or path is None:
+        return []
+    path = pathlib.Path(path)
+    root = (pathlib.Path(home) if home else pathlib.Path.home()) / _ROOTS[kind][0]
+    real = root.resolve()
+    base = path.with_suffix("")
+    found = []
+    try:
+        if kind == "claude":
+            for p in (base / "subagents").glob("agent-*.jsonl"):
+                meta = _json(p.with_suffix(".meta.json"), root, real, whole=True) or {}
+                found.append((p.stem, _text(meta.get("description")), p))
+        elif kind == "omp":
+            judged = {} if judged is None else judged
+            for p in base.glob("*.jsonl"):
+                if p not in judged:  # omp keeps other files here too (changes.jsonl): a session starts with its title
+                    row = _json(p, root, real)
+                    if row is None:  # not written yet: look again in the next round
+                        continue
+                    judged[p] = row.get("type") in ("title", "session")
+                if judged[p]:
+                    found.append((p.stem, p.stem, p))
+        elif kind == "pi":
+            metas = {m.name.split("_")[0]: m for m in sorted((path.parent / "subagent-artifacts").glob("*_meta.json"),
+                                                             reverse=True)}  # one listing a round; a run id has no "_"
+            for p in base.glob("*/run-*/session.jsonl"):
+                run = p.parent.parent.name
+                meta = (_json(metas[run], root, real, whole=True) if run in metas else None) or {}
+                found.append((f"{run}-{p.parent.name}", _text(meta.get("agent")) or f"child {run[:8]}", p))
+        elif kind == "codex":
+            judged = {} if judged is None else judged
+            mine = path.relative_to(root)
+            day = mine.parent.as_posix()
+            for folder in root.glob("*/*/*"):  # YYYY/MM/DD: a child starts on its parent's day or later
+                if folder.relative_to(root).as_posix() < day:
+                    continue
+                for p in folder.glob("rollout-*.jsonl"):
+                    if p == path or p.relative_to(root).as_posix() < mine.as_posix():
+                        continue
+                    if p not in judged:
+                        row = _json(p, root, real)
+                        if row is None:  # not written yet: look again in the next round
+                            continue
+                        meta = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+                        is_child = meta.get("parent_thread_id") == session_id and ok_id(meta.get("id"))
+                        judged[p] = ((meta["id"], _text(meta.get("agent_nickname")) or _text(meta.get("agent_role")))
+                                     if is_child else None)
+                    if judged[p]:
+                        found.append((*judged[p], p))
+    except (OSError, ValueError):  # ValueError: path is not under root
+        return []
+    out = []
+    for cid, name, p in found:
+        try:
+            if _plain(p, root, real):
+                out.append((cid, name or "child", p))
+        except (OSError, ValueError):
+            continue
+    return sorted(out, key=lambda c: str(c[2]))
 
 
 def _said(text):
@@ -244,8 +343,8 @@ def state_of(run, now, presence=None, session=None):
 class _Tail:
     """What a watch has read of one session file: the byte offset, the bytes after the last newline, the said counter."""
 
-    def __init__(self, kind):
-        self.kind, self.offset, self.rest, self.q, self.first = kind, 0, b"", 0, True
+    def __init__(self, kind, child=False):
+        self.kind, self.offset, self.rest, self.q, self.first, self.child = kind, 0, b"", 0, True, child
 
     def read(self, path):
         """The events of the new complete lines, numbered, with the notice of the first read when it cut."""
@@ -271,8 +370,10 @@ class _Tail:
         for line in lines:
             try:
                 row = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):  # RecursionError: a line of 200 000 "[" is not a ValueError
                 continue
+            if self.child and isinstance(row, dict):
+                row = {**row, "isSidechain": False}  # Claude marks every line of a child's file
             found += events(self.kind, row)
         notice = []
         if self.first and (cut or len(found) > FIRST):
@@ -284,6 +385,67 @@ class _Tail:
                 self.q += 1
                 e["q"] = self.q
         return notice + found
+
+
+def _step(event, cid, label):
+    """A child's chat event as the parent's chat shows it: a tool call or its result, or None."""
+    update = event.get("update") if event.get("kind") == "update" else None
+    if not isinstance(update, dict) or update.get("sessionUpdate") not in ("tool_call", "tool_call_update"):
+        return None
+    if not isinstance(update.get("toolCallId"), str) or not update["toolCallId"]:
+        return None
+    update = {**update, "toolCallId": f"{cid}:{update['toolCallId']}"}
+    if "title" in update:
+        update["title"] = f"{label} › {update['title']}"
+    return {"kind": "update", "update": update}
+
+
+class _Children:
+    """What a watch has read of the child agents' files of one session."""
+
+    def __init__(self, kind, session_id, home=None):
+        self.kind, self.sid, self.home = kind, session_id, home
+        self.tails, self.judged, self.sent, self.parent, self.first = {}, {}, set(), set(), True
+
+    def read(self, path, now=None, parent=()):
+        """The tool calls of the children's new lines, each with the child's id in its id and its name in its title.
+        parent: the events just read from the main file. A forked child's file (Codex) starts with a copy of its
+        parent's lines, so a call the main file already showed is not shown again under the child's name."""
+        self.parent.update(e["update"].get("toolCallId") for e in parent
+                           if e.get("kind") == "update" and isinstance(e.get("update"), dict))
+        now = time.time() if now is None else now
+        out = []
+        for cid, name, p in children(self.kind, self.sid, path, self.home, self.judged):
+            tail = self.tails.get(p)
+            new = tail is None
+            if new:
+                try:
+                    stat = p.stat()
+                except OSError:
+                    continue  # no tail kept: the next round meets it as new again
+                tail = self.tails[p] = _Tail(self.kind, child=True)
+                if self.first and now - stat.st_mtime > CHILD_FRESH:
+                    tail.offset, tail.first = stat.st_size, False  # a child of the past: only what it writes from now
+            # redacted before the cut, as _call does
+            label = redact.secrets(" ".join(str(name).split()))[:40]
+            cid = redact.secrets(cid)  # a file or folder name an agent chose
+            if ":" in cid or len(cid) > 80:  # "<child id>:<call id>" must have one reading, and stay short
+                cid = hashlib.sha256(cid.encode()).hexdigest()[:16]
+            own = [e for e in tail.read(p) if (e.get("update") or {}).get("toolCallId") not in self.parent]
+            steps = [s for s in (_step(e, cid, label) for e in own) if s]
+            if new:  # also a child met in a later round: a forked child's copy of old parent lines stays short
+                calls = [s["update"]["toolCallId"] for s in steps if s["update"]["sessionUpdate"] == "tool_call"]
+                keep = set(calls[-CHILD_STEPS:])
+                steps = [s for s in steps if s["update"]["toolCallId"] in keep]
+            for s in steps:
+                if s["update"]["sessionUpdate"] == "tool_call":
+                    self.sent.add(s["update"]["toolCallId"])
+                    out.append(s)
+                elif s["update"]["toolCallId"] in self.sent:  # a result whose call was never sent draws an empty row
+                    out.append(s)
+        if path is not None:
+            self.first = False
+        return out
 
 
 def _state(card, session):
@@ -322,9 +484,11 @@ def watch(card, emit, sleep=time.sleep, rounds=None, home=None, want=None):
         return 0
     initial = session
     sid, tail = initial["session"], _Tail(initial.get("agent"))
+    kids = _Children(tail.kind, sid, home)
 
     def batch(path):
         events = tail.read(path) if path else []
+        events += kids.read(path, parent=events) if path else []
         if not track.session_owns_track(card, initial):
             out({**GONE, "changed": True})
             return False
@@ -337,6 +501,8 @@ def watch(card, emit, sleep=time.sleep, rounds=None, home=None, want=None):
         out({"kind": "notice", "text": "No session file was found for this agent. The chat shows nothing, and Send and Stop still work."})
     elif not batch(path):
         return 0
+    if tail.kind in _ROOTS and tail.kind not in CHILDREN:
+        out({"kind": "notice", "text": OUT_OF_VIEW})
     last = _state(card, sid)
     if last:
         out({"kind": "state", "state": last, "why": None})

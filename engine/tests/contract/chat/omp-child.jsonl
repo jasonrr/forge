@@ -1,0 +1,6 @@
+{"type": "title"}
+{"type": "session"}
+{"type": "message", "message": {"role": "user", "content": [{"type": "text", "text": "Complete assignment thoroughly:\n\nRun shell command `sleep 45`, then run `echo done`, then answer done. Do not do anything else."}]}}
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "toolCall", "id": "call_c6a99ac592844617b2f4f88dda8c56f0|fc_023c7593f7f78ec8016b25423c0bc487d191053b764e846118", "name": "bash", "arguments": {"command": "sleep 45 && echo done", "pty": false, "notify": null, "name": null, "ready": null}}], "stopReason": "toolUse"}}
+{"type": "message", "message": {"role": "toolResult", "content": [{"type": "text", "text": "done\n\n\n[took 45.01s]"}], "toolCallId": "call_c6a99ac592844617b2f4f88dda8c56f0|fc_023c7593f7f78ec8016b25423c0bc487d191053b764e846118", "isError": false}}
+{"type": "message", "message": {"role": "assistant", "content": [{"type": "text", "text": "done"}], "stopReason": "stop"}}

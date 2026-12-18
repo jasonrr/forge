@@ -1505,6 +1505,13 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Counting only publication failures leaves local completion retrying forever → apply the existing failure records and TRIES cap around the whole fallback action, and derive both paths’ words through recording().
 - A request’s selected facts may fail to save before a retry is counted → recognize the existing failure counter for projection and Recover instead of requiring the later publication record.
 
+## background-agent-progress (PR #776, 2026-12-18)
+
+- A design named a file for a working child from samples of finished children (pi's `_meta.json`) → that file is written only when the child ends; prove a "while it works" fact with a child that sleeps, before the design names the file.
+- A forked Codex child's rollout file starts with a copy of its parent's lines (a second `session_meta`, then the parent's calls up to `spawn_agent`) → a reader of child files shows the parent's old calls under the child's name; drop a child call whose id the main file already gave.
+- `json.loads` on a line of 200 000 `[` raises `RecursionError`, which is not a `ValueError` → a reader of agent-written lines that catches only `ValueError` stops; catch both.
+- A reader of agent-written folders checked only that a file resolves inside the agent's sessions folder → a symlink to another session's file in the same folder passed, and its lines would show in this chat; compare the resolved path with the path itself (`resolve() == real / relative_to(root)`), so no link is followed at all.
+- A child's id came from a file or folder name and went into an event id with no redaction → a name an agent chose is agent text; redact every string that leaves, ids too.
 ## pi-role-login (PR #774, 2026-12-18)
 
 - A plan step said "after the `print(f\"--- {kind} exit ...\")` line" in a file where two functions have that line → the coder put the block in the wrong function and two live runs passed without the new check. Name the function and quote a line that is in it only once.

@@ -32,3 +32,19 @@ def test_samples_are_clean_json_lines():
             assert isinstance(json.loads(line), dict), kind
             for text in banned:
                 assert text not in line, (kind, text)
+
+
+def test_children_gate():
+    gate = json.loads((DIR / "gate.json").read_text())
+    assert set(gate["children"]) == KINDS
+    assert set(gate["children"].values()) <= {"pass", "fail", "not-run"}
+    banned = ["AGENTS.md instructions", "/Users/", "/home/", getpass.getuser()]
+    for kind in sorted(KINDS):
+        if gate["children"][kind] != "pass":
+            continue
+        lines = (DIR / f"{kind}-child.jsonl").read_text().splitlines()
+        assert len(lines) >= 3, kind
+        for line in lines:
+            assert isinstance(json.loads(line), dict), kind
+            for text in banned:
+                assert text not in line, (kind, text)

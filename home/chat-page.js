@@ -68,7 +68,8 @@ const done = (t) => t.status === "completed" || t.status === "failed";
 const line1 = (title) => esc(String(title ?? "").trim().split("\n")[0] || "tool"); // a tool with no title yet still gets a row label
 const groupHtml = (g, tools) => {
   const ts = g.ids.map((i) => tools.get(i)), run = ts.findLast((t) => !done(t));
-  const head = run ? `Running ${line1(run.title)}` : `${ts.length} tool call${ts.length === 1 ? "" : "s"} · ${line1(ts.at(-1).title)}`;
+  const last = ts.at(-1), count = `${ts.length} tool call${ts.length === 1 ? "" : "s"} · ${line1(last.title)}`;
+  const head = !run ? count : run === last ? `Running ${line1(run.title)}` : `Running ${line1(run.title)} · ${count}`;
   const rows = ts.map((t) => `<details class="trow${pickClass("st", STATUS, t.status)}${pickClass("k", KINDS, t.kind)}"><summary><span class="tg">${line1(t.title)}</span><span class="mono">${esc(t.status)}</span>${t.status === "completed" ? I.ok : t.status === "failed" ? I.fail : I.spin}</summary><div class="field cmd">${esc(t.title)}</div></details>`).join("");
   return `<details class="tools${run ? " live" : ""}" id="${g.id}"><summary><span class="t1">${head}</span></summary>${rows}</details>`;
 };
