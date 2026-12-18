@@ -1,0 +1,74 @@
+"""The one check of a picture file, shared by `muster reply --image` and a chat's send: both refuse the same files
+with the same words."""
+import os
+import stat
+
+MAX_COUNT = 4
+MAX_BYTES = 10 * 1024 * 1024
+
+
+class Refused(Exception):
+    """The message says why a picture is refused."""
+
+
+def kind(head):
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if head.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def read(path, whole=False):
+    """(mime, data) of a picture file, opened once: its size, type and bytes all come from that descriptor, so a file
+    swapped after the check cannot pass. data is the first 16 bytes, or the whole file with whole=True."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:  # a missing file, or a symlink (O_NOFOLLOW)
+        raise Refused(f"no such picture file: {path}") from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise Refused(f"no such picture file: {path}")
+        if info.st_size > MAX_BYTES:
+            raise Refused(f"a picture is at most 10 MiB: {path}")
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            head = f.read(16)
+            mime = kind(head)
+            if mime is None:
+                raise Refused(f"not a PNG, JPEG, GIF or WebP picture: {path}")
+            if not whole:
+                return mime, head
+            data = head + f.read(MAX_BYTES + 1 - len(head))
+        if len(data) > MAX_BYTES:  # grew while it was read
+            raise Refused(f"a picture is at most 10 MiB: {path}")
+        return mime, data
+    except OSError:
+        raise Refused(f"cannot read the picture: {path}") from None
+    finally:
+        os.close(fd)
+
+
+def checked(paths):
+    """[(path, mime)] for pictures that pass every rule, else raises Refused."""
+    if len(paths) > MAX_COUNT:
+        raise Refused(f"at most {MAX_COUNT} pictures in one message")
+    for path in paths:
+        if not os.path.isabs(path):
+            raise Refused(f"a picture path must be absolute: {path}")
+        # an ESC ends a bracketed paste early and Ctrl-C stops the agent: neither may be typed into a terminal
+        if any(ch.isspace() or ch < " " or "\x7f" <= ch <= "\x9f" for ch in path):
+            raise Refused("a picture path must have no white space or control character")
+    return [(path, read(path)[0]) for path in paths]
+
+
+def named(text, paths, lines):
+    """The text with each picture path named: on a line of its own where the message keeps its lines, else after the words."""
+    named = [f"Picture: {p}" for p in paths]
+    if lines:
+        return "\n".join(([text, ""] if text and named else [text] if text else []) + named)
+    return " ".join(([text] if text else []) + named)

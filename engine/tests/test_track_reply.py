@@ -72,6 +72,55 @@ def test_waiting_takes_a_prompt(card, fake, monkeypatch, capsys):
     assert snap(card)["approve"] is None
 
 
+def png(tmp_path, name="p.png"):
+    path = tmp_path / name
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"rest")
+    return str(path)
+
+
+def send_image(card, text, *images):
+    return cli.standalone(["reply", card["card"], "--text", text] + [a for i in images for a in ("--image", i)])
+
+
+def test_a_picture_is_named_after_the_words(card, fake, monkeypatch, tmp_path):
+    p = png(tmp_path)
+    waiting(monkeypatch, card, address=ADDRESS)
+    assert send_image(card, "look", p) == 0
+    assert fake.calls == [("prompt", "t1", "look Picture: " + p)]
+
+
+def test_a_picture_is_named_on_its_own_line_where_lines_are_kept(card, fake, monkeypatch, tmp_path):
+    p = png(tmp_path)
+    monkeypatch.setattr(chat, "LINES", frozenset({("herdr-core", "claude")}))
+    waiting(monkeypatch, card, address=HERD, agent="claude")
+    assert send_image(card, "look", p) == 0
+    assert fake.calls == [("prompt", "t1", "look\n\nPicture: " + p)]
+
+
+def test_a_picture_alone_is_a_message(card, fake, monkeypatch, tmp_path):
+    p = png(tmp_path)
+    waiting(monkeypatch, card, address=ADDRESS)
+    assert send_image(card, "", p) == 0
+    assert fake.calls == [("prompt", "t1", "Picture: " + p)]
+
+
+def test_a_file_that_is_no_picture_sends_nothing(card, fake, monkeypatch, tmp_path, capsys):
+    bad = tmp_path / "x.png"
+    bad.write_text("hello")
+    waiting(monkeypatch, card, address=ADDRESS)
+    assert send_image(card, "look", str(bad)) == 1
+    assert capsys.readouterr().out.strip() == f"Not sent: not a PNG, JPEG, GIF or WebP picture: {bad}"
+    assert fake.calls == []
+
+
+def test_five_pictures_are_refused(card, fake, monkeypatch, tmp_path, capsys):
+    p = png(tmp_path)
+    waiting(monkeypatch, card, address=ADDRESS)
+    assert send_image(card, "look", *[p] * 5) == 1
+    assert capsys.readouterr().out.strip() == "Not sent: at most 4 pictures in one message"
+    assert fake.calls == []
+
+
 def test_working_queues(card, fake, monkeypatch, capsys):
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=ADDRESS)
     fake.status = "working"
