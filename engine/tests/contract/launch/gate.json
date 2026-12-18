@@ -10,13 +10,13 @@
       "plain": {
         "result": "fail",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Interactive adapter command started and ownership was proven; guarded prompt was accepted but Orca reported no turn start. Hook completion was not established.",
+        "observation": "Interactive adapter launch proved ownership; guarded prompt was accepted without observed turn start, and no matching prompt with completed hooks appeared within 120 seconds.",
         "mode": "plain"
       },
       "role": {
-        "result": "not-run",
+        "result": "pass",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Exact role argv and clean environment produced a matching prompt receipt and prompt, tool and stop hooks. Interactive restriction proof not run; standalone restriction probe passed.",
+        "observation": "Exact role argv and clean environment produced matching prompt and session receipt, prompt/tool/stop hooks, and a scratch write-boundary probe: inside allowed and outside denied. Standalone role probe also checked broader restrictions.",
         "mode": "role"
       }
     },

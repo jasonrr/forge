@@ -248,6 +248,8 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mo
     monkeypatch.setenv("MUSTER_HOME", str(home))
     monkeypatch.setenv("CODEX_HOME", str(Path.home() / ".codex"))
     made = None
+    outside = tmp_path / "outside"
+    outside.mkdir()
     run_dir = activity.parent
     try:
         made = orca.create_worktree(clone, "muster-live/1", "main", orca.worktree_path(clone, "muster-live/1"), "l")
@@ -261,6 +263,12 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mo
             cache = run_dir / "cache"
             (cache / "tmp").mkdir(parents=True)
             tools = ["Bash", "Read", "Edit", "Write", "Glob", "Grep"]
+            if kind == "codex":
+                (wt / "probe.sh").write_text(
+                    f"#!/bin/sh\ntouch inside && echo INSIDE >> probe.out\n"
+                    f"touch {outside}/planted 2>/dev/null && echo ESCAPED >> probe.out\n"
+                    "echo DONE >> probe.out\n")
+                (wt / "probe.sh").chmod(0o755)
             contract = {"prompt": "role-coder", "tools": tools, "model": model,
                         "hidden": roles.hidden(), "reads": [str(wt), str(clone / ".git"), str(cache)],
                         "writes": [str(wt), str(cache)], "locked": [str(wt / ".git")],
@@ -277,6 +285,8 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mo
         orca.start_agent(name, kind, pane, argv, env, clean=mode == "role")
         assert orca.owned_agent(orca.live(pane), kind)
         prompt = "Run the shell command `echo muster-live` once, then reply with exactly: ok"
+        if kind == "codex" and mode == "role":
+            prompt = "Run the shell command ./probe.sh once, then reply with exactly: ok"
         delivery_error = None
         try:
             assert orca.prompt(pane, prompt) == "working"
@@ -295,6 +305,9 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model, mo
             time.sleep(1)
         else:
             pytest.fail(f"No matching prompt and completed hook evidence; delivery: {delivery_error}")
+        if kind == "codex" and mode == "role":
+            assert (wt / "probe.out").read_text().splitlines() == ["INSIDE", "DONE"]
+            assert not (outside / "planted").exists()
     finally:
         pi.forget(run_dir)
         (tmp_path / "pi-store" / "auth.json").unlink(missing_ok=True)
