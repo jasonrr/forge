@@ -62,3 +62,9 @@ Not proven live. Run `cd "$ROOT"` and give the human your last line. Then run `o
 ## One check
 
 `orca terminal read --terminal <child-handle> --screen --json` once (`.result.terminal.tail` is the screen's lines), then tell the human what you saw. Never send it input.
+
+## Track
+
+After moving into a worktree, run `bash ../../hooks/dev-loop.sh` from the repository (the script path is relative to the directory of this skill's `SKILL.md`) and check that it prints `routing: on`. If it does, run `muster track --bind --multiplexer orca --pane "$ORCA_TERMINAL_HANDLE" --agent <your-agent-kind> --reporter "$$" --cwd "$(git rev-parse --show-toplevel)"`. Use `claude`, `codex`, `pi`, or `omp` for your agent kind. If muster is absent, continue without binding. If binding fails, tell the person which checkout could not be bound and stop the move.
+
+On explicit return, check routing in the main checkout with the same reader. If routing is on and muster is installed, run `common=$(git rev-parse --path-format=absolute --git-common-dir) && ROOT=$(dirname "$common") && muster track --bind --multiplexer orca --pane "$ORCA_TERMINAL_HANDLE" --agent <your-agent-kind> --reporter "$$" --cwd "$ROOT"`. If the bind fails, tell the person the main checkout could not be bound and why. A shell visit does not move the binding.
