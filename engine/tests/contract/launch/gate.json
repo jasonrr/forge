@@ -78,7 +78,7 @@
       "role": {
         "result": "fail",
         "version": "Herdr 0.9.5",
-        "observation": "Herdr 0.9.5 pi 1.10.0: exact srt role argv reached ready, but foreground process-info listed two processes; single-process identity guard could not prove ownership. No prompt sent.",
+        "observation": "Herdr 0.9.5 pi 1.10.0: exact srt role argv reached ready in an isolated session. A node process ran the srt wrapper with pi as its direct child; native process-info did not expose full argv, and agent get detected pi without a name. An earlier run listed two foreground processes. Ownership and safe recovery remain unproved; no prompt sent.",
         "mode": "role"
       }
     },
