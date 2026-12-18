@@ -208,6 +208,25 @@ def test_start_that_never_gets_ready_raises(world, monkeypatch):
         orca.start_agent("run-x", "claude", p, ["claude"], [])
 
 
+@pytest.mark.parametrize("observation", ["wrong-kind", "missing-process"])
+def test_start_requires_expected_owned_agent(world, monkeypatch, observation):
+    _, p = tab(world)
+    original = orca.agent
+
+    def observed(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if result and observation == "wrong-kind":
+            result["agent"] = "pi"
+        return result
+
+    monkeypatch.setattr(orca, "agent", observed)
+    if observation == "missing-process":
+        monkeypatch.setattr(orca, "owned_agent", lambda *_: False)
+    jump(monkeypatch, 0, 0, 1000)
+    with pytest.raises(core.CommandError, match="not ready"):
+        orca.start_agent("run-x", "claude", p, ["claude"], [])
+
+
 def test_a_waiting_agent_reads_blocked_and_refuses_a_prompt(world):
     world.agent_start = "waiting"
     _, p = tab(world)

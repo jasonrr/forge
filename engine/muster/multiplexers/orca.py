@@ -387,10 +387,13 @@ def start_agent(name, kind, pane_id, argv, env, clean=False, *, creation=None, e
     while clock() < deadline:
         try:
             now = agent(row["handle"])
+            current = live(row["handle"])
+            if (now and now["agent"] == kind and now["agent_status"] in (*READY, "blocked")
+                    and same_incarnation(terminal_identity(row), terminal_identity(current))
+                    and owned_agent(current, kind)):
+                return
         except Unknown:
-            now = None
-        if now and now["agent_status"] in (*READY, "blocked"):
-            return
+            pass
         sleep(1)
     raise core.CommandError(f"orca: {kind} was not ready in {pane_id} within {START_WAIT} s")
 
