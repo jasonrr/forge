@@ -436,7 +436,11 @@ def check_facts(repo, facts):
     code = str(code) if type(code) is int else "not captured"
     run_id = facts.get("run_id")
     run_id = str(run_id) if type(run_id) is int and run_id > 0 else "not observed"
-    link = check_link(repo, facts.get("link")) or "not observed"
+    link = check_link(repo, facts.get("link"))
+    if link and "/actions/runs/" in link and check == "deploy workflow":
+        if run_id == "not observed" or not link.endswith(f"/{run_id}"):
+            link = None
+    link = link or "not observed"
     body = (f"Check: {check}\nObserved: {stamp(facts.get('at'))}\n"
             f"Debugger receipt: {stamp(facts.get('received_at'))}\nExit code: {code}\n"
             f"Workflow run ID: {run_id}\nLink: {link}")

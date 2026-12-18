@@ -502,7 +502,8 @@ def question(repo, rec, change, ask, entries, text, options, choices, header=Non
                  "changes": entries},
         questions=[{"text": text, "header": header or HEADER, "multi": False, "options": options}], choices=choices,
         **({"refused": refused} if refused else {}),
-        **({"check_facts": dict(check_facts)} if check_facts is not None else {}))
+        **({"check_facts": dict(check_facts) if isinstance(check_facts, dict) else {}}
+           if check_facts is not None else {}))
 
 
 def ask(repo, rec, change):
@@ -1775,7 +1776,7 @@ def investigate(repo, rec):
                       + quoted_failure(log, d["output"]))
             try:
                 run = adhoc.launch_run(config.repos()[repo][0], branch, f"Not live: {repo} {sha[:7]}", None, bug=report,
-                                       deploy={**aimed(repo, rec), **({"check_facts": dict(d["check_facts"])}
+                                       deploy={**aimed(repo, rec), **({"check_facts": dict(d["check_facts"]) if isinstance(d["check_facts"], dict) else {}}
                                                if d.get("check_facts") is not None else {})})
             except runs.ERRORS as error:
                 d["request"] = ask_failed(repo, rec, adhoc.said(error), log)["id"]

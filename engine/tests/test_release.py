@@ -4150,3 +4150,19 @@ def test_fallback_saves_observation_snapshot(deploying, not_live):
     req = release.ask_failed("o/r", rec, "no debugger", "")
     rec["deploy"]["check_facts"]["exit_code"] = 8
     assert decisions.load(req["id"])["check_facts"]["exit_code"] == 5
+
+
+def test_invalid_fallback_observation_is_unknown(deploying, not_live):
+    rec = not_live()
+    rec["deploy"]["check_facts"] = "invalid observation"
+    req = release.ask_failed("o/r", rec, "no debugger", "")
+    assert decisions.load(req["id"])["check_facts"] == {}
+
+
+def test_invalid_debugger_observation_is_unknown(deploying, not_live):
+    not_live()
+    rec = release.load("o/r")
+    rec["deploy"]["check_facts"] = "invalid observation"
+    release.save(rec)
+    release.rollbacks()
+    assert deploying.launches[0]["deploy"]["check_facts"] == {}

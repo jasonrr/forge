@@ -56,3 +56,73 @@ def test_readback_failure_stays_pending(monkeypatch):
     monkeypatch.setattr(core, "run", lambda *args, **kwargs: pytest.fail("must not create after failed readback"))
     with pytest.raises(core.CommandError):
         publish.record_check({"repo": "o/r"}, {"facts": {}, "issue": None, "marker": "safe", "since": "2020"})
+
+
+def test_workflow_link_must_match_observed_id():
+    _, body = publish.check_facts("a/b", {"check": "deploy workflow", "run_id": 123,
+                                        "link": "https://github.com/a/b/actions/runs/999"})
+    assert "Link: not observed" in body
+
+
+@pytest.mark.parametrize("url", [
+    "https://github.com/other/repo/actions/runs/123",
+    "https://elsewhere.test/owner/repo/actions/runs/123",
+    "https://github.com/owner/repo/actions/runs/123?secret=x",
+    "https://github.com/owner/repo/actions/runs/123#secret",
+    "https://github.com/owner/repo/actions/runs/abc",
+    "https://github.com/owner/repo/actions/runs/0123",
+])
+def test_invalid_observation_links_are_unknown(url):
+    _, body = publish.check_facts("owner/repo", {"check": "deploy workflow", "run_id": 123, "link": url})
+    assert "Link: not observed" in body
+
+
+@pytest.mark.parametrize("lost", ["create", "comment"])
+def test_lost_publication_response_replays_without_duplicates(monkeypatch, lost):
+    import json
+
+    url = "https://github.com/owner/repo/issues/4"
+    issue = None
+    comments = []
+    calls = []
+    lost_once = False
+
+    def gh(argv, env=None):
+        nonlocal issue, lost_once
+        calls.append(argv)
+        assert env == {}
+        if argv[:3] == ["gh", "api", "user"]:
+            return "bot\n"
+        if argv[:3] == ["gh", "api", "--paginate"]:
+            return json.dumps(issue) if issue else ""
+        if argv[:3] == ["gh", "issue", "create"]:
+            issue = {"html_url": url, "body": argv[argv.index("--body") + 1]}
+            if not lost_once:
+                lost_once = True
+                raise core.CommandError("lost response")
+            return url
+        if argv[:3] == ["gh", "issue", "view"]:
+            return json.dumps({"comments": [{"body": text} for text in comments]})
+        if argv[:3] == ["gh", "issue", "comment"]:
+            comments.append(argv[argv.index("--body") + 1])
+            if not lost_once:
+                lost_once = True
+                raise core.CommandError("lost response")
+            return ""
+        pytest.fail(f"unexpected gh operation: {argv[:3]}")
+
+    monkeypatch.setattr(publish, "bot_env", lambda: {})
+    monkeypatch.setattr(core, "run", gh)
+    forbidden = {key: f"FORBIDDEN_{key}" for key in (
+        "command", "script", "stdout", "stderr", "diagnosis", "configuration", "title", "filename", "extra")}
+    run = {"repo": "owner/repo", **forbidden}
+    record = {"facts": {"check": "live check", "at": 1, "exit_code": 2, **forbidden},
+              "issue": None if lost == "create" else url, "marker": "safe", "since": "2020-01-01T00:00:00Z",
+              **forbidden}
+    with pytest.raises(core.CommandError, match="lost response"):
+        publish.record_check(run, record)
+    assert publish.record_check(run, record) == url
+    assert sum(argv[:3] == ["gh", "issue", "create"] for argv in calls) == (1 if lost == "create" else 0)
+    assert sum(argv[:3] == ["gh", "issue", "comment"] for argv in calls) == (1 if lost == "comment" else 0)
+    assert len(comments) == (1 if lost == "comment" else 0)
+    assert all(value not in arg for value in forbidden.values() for argv in calls for arg in argv)
