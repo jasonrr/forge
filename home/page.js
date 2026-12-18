@@ -155,7 +155,8 @@ const typing = (html) => /<textarea|<input type="(?:text|search|radio|checkbox)"
 
 // One request under its row, as forms. Every answer is POST /answer with the request's id.
 // repo: the repository Home shows now, so that the answer comes back to it; on the Track page, its place (repoField).
-export function requestBlock(q, repo = "") {
+// releaseBase: the release origin's address. A release choice is a link to the release page there, never a button: this origin refuses it (RELEASE_ELSEWHERE).
+export function requestBlock(q, repo = "", releaseBase = "") {
   const head = `<div class="cap"><b>${esc(CAPTION[q.kind] ?? q.kind)}</b>${q.tool ? ` <code>${esc(q.tool)}</code>` : ""}${q.note ? ` ${esc(q.note)}` : ""}</div>`;
   const box = (inner) => `<div class="rq">${head}${inner}</div>`;
   const form = (inner) => `<form method="post" action="/answer">${hid(q.id)}${repoField(repo)}${inner}</form>`;
@@ -167,6 +168,9 @@ export function requestBlock(q, repo = "") {
     const x = q.questions[0];
     main = `<div class="q">${markdownLines(x.text)}</div>${form((q.choices[0] ?? []).map((label, j) => {
       const rec = q.recommended && q.actions?.[j] === q.recommended, hint = x.hints?.[j];
+      const hint_ = hint ? ` title="${esc(hint)}"` : "";
+      if (q.release && releaseBase && (label === "Release now" || label === "Roll back") && q.unready?.label !== label)
+        return `<a class="btn ${rec ? "rec" : "outline"}" href="${esc(`${releaseBase}/release?${new URLSearchParams({ id: q.id, ...(typeof repo === "string" ? { repo } : repo), pick: label })}`)}"${hint_}>${esc(label)}</a>`;
       return `<button class="${rec ? "rec" : "outline"}" name="pick" value="${esc(label)}"${hint ? ` title="${esc(hint)}"` : ""}${q.unready?.label === label ? " disabled" : ""}>${esc(label)}</button>`;
     }).join(""))}${(q.choices[0] ?? []).map((label, j) => x.hints?.[j] ? `<p class="hints"><b>${esc(label)}</b>: ${esc(x.hints[j])}</p>` : "").join("")}`;
   } else {
@@ -180,14 +184,21 @@ export function requestBlock(q, repo = "") {
 // A window over Home: Home sits behind it in a frame that takes no clicks, and a click beside the window goes back.
 const dialog = (title, head, sub, back, inner, right = "", cls = "", meta = "") => layout(title, `<iframe class="back" src="${esc(back + (back.includes("?") ? "&" : "?") + "frame=1")}" tabindex="-1" aria-hidden="true"></iframe><a class="shade" href="${esc(back)}" aria-label="Cancel"></a><div class="dlg${cls ? " " + cls : ""}"><header class="bar"><h1>${esc(head)}</h1>${sub?.html ?? (sub ? `<span class="sub">${esc(sub)}</span>` : "")}<span class="grow"></span>${right}${link(back, "✕", "btn secondary")}</header>${inner}</div>`, meta);
 
-// The page that asks before an answer that cannot be taken back. Nothing has run when it is drawn.
-export const confirmPage = ({ text, action, fields, label, back, code = false }) => {
+// The form of a confirm: the hidden fields, the text, the release code when asked, Cancel and the button. confirmPage and releasePage both draw it.
+const confirmForm = ({ text, action, fields, label, back, code = false }) => {
   const hiddens = Object.entries(fields).flatMap(([k, v]) => [v].flat().map((x) => `<input type="hidden" name="${esc(k)}" value="${esc(x)}">`)).join("");
   const ask = code // a Release or a Roll back: the release code to type
     ? `<label class="field">Release code<input type="password" name="code" autocomplete="off" required autofocus></label><p class="hint">Only you know this code. A tap without it releases nothing.</p>`
     : "";
-  return dialog("Confirm", "Confirm", "", back, `<form method="post" action="${esc(action)}">${hiddens}<div class="pad confirm"><p>${esc(text)}</p>${ask}<div class="line"><span class="grow"></span>${link(back, "Cancel", "btn secondary")}<button class="danger">${esc(label)}</button></div></div></form>`, "", "small");
+  return `<form method="post" action="${esc(action)}">${hiddens}<div class="pad confirm"><p>${esc(text)}</p>${ask}<div class="line"><span class="grow"></span>${link(back, "Cancel", "btn secondary")}<button class="danger">${esc(label)}</button></div></div></form>`;
 };
+// The page that asks before an answer that cannot be taken back. Nothing has run when it is drawn.
+export const confirmPage = (o) => dialog("Confirm", "Confirm", "", o.back, confirmForm(o), "", "small");
+
+// The release origin's page: no frame, no shade, no script. fields: a confirm; said: { title, text, again } a result or a refusal.
+export const releasePage = ({ title, text, fields, label, back, code = false, said }) => layout(title, `<div class="dlg small"><header class="bar"><h1>${esc(title)}</h1></header>${fields
+  ? confirmForm({ text, action: "/answer", fields, label, back, code })
+  : `<div class="pad confirm">${said.title ? `<p><b>${esc(said.title)}</b></p>` : ""}${said.text ? `<p>${esc(said.text)}</p>` : ""}<div class="line">${said.again ? link(said.again, "Try again", "btn secondary") : ""}${link(back, "Back to Home", "btn secondary")}</div></div>`}</div>`, "", true);
 
 const replyForm = (card, place, inner, ask = null) => `<form method="post" action="/reply"><input type="hidden" name="card" value="${esc(card)}">${repoField(place)}<input type="hidden" name="expectAsk" value="${esc(ask?.id ?? "")}">${inner}</form>`;
 const replyText = '<input type="text" name="text" placeholder="message to the agent"><button>Send</button>';
@@ -211,7 +222,7 @@ const replyQuestions = (card, place, ask) => {
 };
 
 // Native Home opens this block with the row's Answer button. A page with no script shows it open.
-export const askUnder = (lane, row, repo = "") => (row.requests?.length ? `<div class="ask">${row.requests.map((q) => requestBlock(q, repo)).join("")}</div>`
+export const askUnder = (lane, row, repo = "", releaseBase = "") => (row.requests?.length ? `<div class="ask">${row.requests.map((q) => requestBlock(q, repo, releaseBase)).join("")}</div>`
   : row.approve ? `<div class="ask"><div class="rq"><div class="cap"><b>${esc(CAPTION.permission)}</b></div><div><code>${esc(row.approve.text)}</code></div><form method="post" action="/approve"><input type="hidden" name="card" value="${esc(row.approve.card)}"><input type="hidden" name="expect" value="${esc(row.approve.id)}">${repoField(repo)}<button class="primary" name="act" value="allow">Allow</button><button class="outline" name="act" value="deny">Deny</button><input type="text" name="message" placeholder="reason, if you deny"></form></div></div>`
   : row.reply && row.ask ? replyQuestions(row.reply, repo, row.ask)
   : row.reply ? `<details class="reply"><summary class="btn">Reply</summary>${replyForm(row.reply, repo, replyText)}</details>` : "");

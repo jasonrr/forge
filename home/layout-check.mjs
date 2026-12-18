@@ -35,7 +35,7 @@ function build() {
   const f = fakeCore({ relays: () => [RELAY], stream: st.make, up: () => true, agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
     readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); } },
   (cmd, args) => cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? { code: 0, stdout: "ok" } : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
-  seed(f);
+  seed(f, { release: true }); // rel1: Home's Release now link, and the release page
   const d = f.core.repos[0].data, files = f.store.get("forge.muster.").files;
   d.docs["/w/feat-x"] = { design: "docs/decisions/x.md", plan: "docs/plans/x.md", designText: "" };
   d.prs = [{ id: "P12", number: 12, title: "Feature x", body: "- [ ] T1\n- [ ] T2\n- [ ] T3\ncloses #7", url: "https://github.com/o/forge/pull/12", isDraft: true, state: "OPEN", headRefName: "feat/x" }];
@@ -91,7 +91,9 @@ const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The desi
 const PAGES = [["home", "/", [".wcard"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .row"]], ["start", "/start?repo=/r/forge", ["form.start"]], ["track design", "/track?repo=/r/forge&path=/w/feat-x&tab=design", [".doc"]],
   ["track plan", "/track?repo=/r/forge&path=/w/feat-x&tab=plan", [".tpane .row .ref"]], ["track pr", "/track?repo=/r/forge&path=/w/feat-x&tab=pr", [".tpane .row .ref"]], ["track issues", "/track?repo=/r/forge&path=/w/feat-x&tab=issues", [".tpane .row .ref"]],
   ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
-  ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1"]]];
+  ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1"]],
+  // The fifth field "release": drawn from the release server's own port. (The seeded core has no release code, so no code field.)
+  ["release", "/release?id=rel1&repo=/r/forge&pick=Release+now", ["form .danger"], "working", "release"]];
 
 async function main() {
   const chrome = findChrome();
@@ -101,7 +103,7 @@ async function main() {
   try {
     const seeded = build();
     server = await serve({ port: 0, allow: [], origin: "", app: seeded.app });
-    const base = "http://127.0.0.1:" + server.servers[0].address().port;
+    const base = "http://127.0.0.1:" + server.servers[0].address().port, releaseBase = "http://127.0.0.1:" + server.release[0].address().port;
     proc = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + dir, "--no-first-run", "--no-sandbox", "--disable-gpu", "about:blank"], { stdio: "ignore" });
     let port;
     for (let i = 0; i < 300 && !port; i++) { await new Promise((r) => setTimeout(r, 100)); try { port = readFileSync(join(dir, "DevToolsActivePort"), "utf8").split("\n")[0]; } catch {} }
@@ -119,10 +121,10 @@ async function main() {
     if (shots) mkdirSync(shots, { recursive: true });
     for (const width of WIDTHS) {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 600 });
-      for (const [label, path, must, state = "working"] of PAGES) {
+      for (const [label, path, must, state = "working", origin] of PAGES) {
         seeded.run.state = state;
         events.length = 0;
-        await send("Page.navigate", { url: base + path });
+        await send("Page.navigate", { url: (origin === "release" ? releaseBase : base) + path });
         for (let i = 0; i < 200 && !events.includes("Page.loadEventFired"); i++) await new Promise((r) => setTimeout(r, 50));
         const present = (sel) => "!!document.querySelector(" + JSON.stringify(sel) + ")";
         await until(must.map(present).join(" && "));

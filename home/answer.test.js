@@ -10,8 +10,12 @@ const setup = (run) => {
   const s = seed(f);
   return { f, ...s, app: createApp({ core: f.core, A: f.A, auto: false, script: "/x" }) };
 };
-const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
+const APP = "http://127.0.0.1:8801", REL = "http://127.0.0.1:8803";
+const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, release: false, other: REL, ...over });
 const POST = (path, body) => rq({ method: "POST", path, form: new URLSearchParams(body) });
+// The same request as it comes in on the release origin: the app origin is the other one.
+const R = (req) => ({ ...req, release: true, other: APP });
+const GET = (path, q) => rq({ path, query: new URLSearchParams(q) });
 const musters = (f) => f.calls.filter((c) => c.cmd === "muster");
 const setReq = (f, other) => { f.store.get("forge.muster.").files.requests = [other]; };
 
@@ -198,17 +202,6 @@ test("a q0 Merge asks first, then runs with every choice", async () => {
   assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq1", '--choice=["Merge","Send back"]']]);
 });
 
-test("a hand-made q0 Release now asks first", { todo: "moves to the release origin in the next task" }, async () => {
-  const { f, app } = setup();
-  setReq(f, { id: "rq3", kind: "release", backend: "files", questions: [{ text: "Release?" }], choices: [["Release now", "Later"]], release: { branch: "production", changes: [] } });
-  const r = await app(POST("/answer", "id=rq3&q0=Release now"));
-  assert.equal(r.status, 200);
-  assert.ok(r.body.includes("Release now? This moves production"));
-  assert.equal(musters(f).length, 0);
-  await app(POST("/answer", hidden(r.body, "/answer")));
-  assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq3", "--choice=Release now"]]);
-});
-
 // A Release needs the release code: the page asks for it, the adapter's checkCode says if it is right.
 const relSetup = (verdict) => {
   const f = fakeCore({ checkCode: async () => verdict }, (cmd) => (cmd === "muster" ? { code: 0, stdout: "Released." } : {}));
@@ -216,15 +209,115 @@ const relSetup = (verdict) => {
   return { f, app: createApp({ core: f.core, A: f.A, auto: false, script: "/x" }) };
 };
 
-test("a Release asks for the code, and runs once it is right", { todo: "moves to the release origin in the next task" }, async () => {
+const relAddr = (id, pick, repo = "/r/forge") => `/release?${new URLSearchParams({ id, repo, pick })}`;
+const relGet = (id, pick) => { const [path, q] = relAddr(id, pick).split("?"); return R(rq({ path, query: new URLSearchParams(q) })); };
+
+test("on the app origin a release choice is a link to the release origin, and the other choice stays a button", async () => {
+  const { app } = relSetup("ok");
+  const b = (await app(rq())).body;
+  const m = b.match(/<a class="btn [^"]*" href="([^"]*\/release\?[^"]*)"[^>]*>Release now<\/a>/);
+  assert.ok(m, "no Release now link");
+  const u = new URL(m[1].split("&amp;").join("&"));
+  assert.equal(u.origin, REL);
+  assert.equal(u.pathname, "/release");
+  assert.equal(u.searchParams.get("id"), "rel1");
+  assert.equal(u.searchParams.get("pick"), "Release now");
+  assert.equal(u.searchParams.get("repo"), "/r/forge");
+  assert.ok(!/<button[^>]*value="Release now"/.test(b));
+  assert.ok(/<button[^>]*value="Don&#39;t release"/.test(b));
+});
+
+test("on the app origin a posted release choice is refused and runs nothing", async () => {
   const { f, app } = relSetup("ok");
-  const r = await app(POST("/answer", "id=rel1&pick=Release+now"));
-  assert.equal(r.status, 200);
-  assert.ok(r.body.includes('name="code"') && r.body.includes('autocomplete="off"'));
+  assert.equal((await app(POST("/answer", "id=rel1&pick=Release+now"))).status, 303);
   assert.equal(musters(f).length, 0);
-  const r2 = await app(POST("/answer", plus(hidden(r.body, "/answer"), { code: "orchid-7" })));
-  assert.equal(r2.status, 303);
+  assert.ok((await app(rq())).body.includes(RELEASE_ELSEWHERE));
+});
+
+test("the release page asks for the code, and runs once it is right, with the result on the release page", async () => {
+  const { f, app } = relSetup("ok");
+  const g = await app(relGet("rel1", "Release now"));
+  assert.equal(g.status, 200);
+  const b = g.body;
+  assert.ok(b.includes('name="code"') && b.includes('<form method="post" action="/answer">') && b.includes('name="confirmed"'));
+  assert.ok(b.includes('name="id" value="rel1"') && b.includes('name="pick" value="Release now"'));
+  assert.ok(/<a href="http:\/\/127\.0\.0\.1:8801\/[^"]*" class="btn secondary">Cancel<\/a>/.test(b));
+  assert.ok(!b.includes("<script") && !b.includes("<iframe"));
+  assert.ok(b.includes('<link rel="stylesheet" href="/home.css">'));
+  assert.equal(musters(f).length, 0);
+  const r = await app(R(POST("/answer", plus(hidden(b, "/answer"), { code: "orchid-7" }))));
+  assert.equal(r.status, 200);
   assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rel1", "--choice=Release now"]]);
+  assert.ok(r.body.includes("Released."));
+  assert.ok(/href="http:\/\/127\.0\.0\.1:8801\/[^"]*"[^>]*>Back to Home</.test(r.body));
+  assert.ok(!(await app(rq())).body.includes("Released."));
+});
+
+test("a wrong release code runs nothing, says so on the release page and offers Try again", async () => {
+  const { f, app } = relSetup("wrong");
+  const b = (await app(relGet("rel1", "Release now"))).body;
+  const r = await app(R(POST("/answer", plus(hidden(b, "/answer"), { code: "nope" }))));
+  assert.equal(r.status, 200);
+  assert.equal(musters(f).length, 0);
+  assert.ok(r.body.includes("Wrong release code. Nothing ran."));
+  assert.ok(r.body.includes(`href="${relAddr("rel1", "Release now").split("&").join("&amp;")}"`) && r.body.includes("Try again"));
+});
+
+test("the release origin serves the release page and its stylesheet, and nothing else", async () => {
+  const { f, app } = relSetup("ok");
+  for (const r of [R(rq()), R(rq({ path: "/backlog" })), R(rq({ path: "/events" })), R(POST("/reply", "card=c1&text=x")), R(POST("/start", "repo=/r/forge"))]) {
+    const x = await app(r);
+    assert.equal(x.status, 404);
+    assert.ok(!x.body.includes("<script"));
+  }
+  assert.equal((await app(R(rq({ path: "/home.css" })))).status, 200);
+  assert.equal(musters(f).length, 0);
+  for (const [id, pick] of [["rq1", "Merge"], ["rel1", "Don't release"]]) {
+    const x = await app(relGet(id, pick));
+    assert.equal(x.status, 200);
+    assert.ok(x.body.includes(RELEASE_ONLY) && !x.body.includes("<form"));
+  }
+  const gone = await app(relGet("nope", "Release now"));
+  assert.equal(gone.status, 200);
+  assert.ok(gone.body.includes("That request is gone"));
+  assert.equal((await app(rq({ path: "/release" }))).status, 404);
+});
+
+test("a hand-made q0 Release now on the app origin is refused and runs nothing", async () => {
+  const { f, app } = setup();
+  setReq(f, { id: "rq3", kind: "release", backend: "files", questions: [{ text: "Release?" }], choices: [["Release now", "Later"]], release: { branch: "production", changes: [] } });
+  await app(POST("/answer", "id=rq3&q0=Release now"));
+  assert.equal(musters(f).length, 0);
+  assert.ok((await app(rq())).body.includes(RELEASE_ELSEWHERE));
+});
+
+test("a release answer that comes while another action runs is refused on the release page", async () => {
+  let open;
+  const gate = new Promise((r) => { open = r; });
+  const f = fakeCore({ checkCode: async () => "ok" }, async (cmd, args) => { if (cmd === "muster" && args[2] === "rq1") { await gate; return { code: 0, stdout: "ok" }; } return cmd === "muster" ? { code: 0, stdout: "Released." } : {}; });
+  seed(f, { release: true });
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x" });
+  const p1 = app(POST("/answer", "id=rq1&pick=Send back"));
+  while (!musters(f).length) await new Promise((r) => setTimeout(r, 1));
+  const b = (await app(relGet("rel1", "Release now"))).body;
+  const r = await app(R(POST("/answer", plus(hidden(b, "/answer"), { code: "orchid-7" }))));
+  assert.equal(r.status, 200);
+  assert.ok(r.body.includes("Another action is running. Wait, then try again."));
+  open();
+  await p1;
+  assert.equal(musters(f).length, 1);
+  assert.ok(!(await app(rq())).body.includes("Another action is running"));
+});
+
+test("Roll back asks and runs on the release origin like Release now", async () => {
+  const { f, app } = setup();
+  setReq(f, { id: "nl1", kind: "question", run_card: "c1", questions: [{ text: "Not live." }], choices: [["Roll back", "Leave it"]], release: { ask: "not-live", branch: "production" } });
+  const g = await app(relGet("nl1", "Roll back"));
+  assert.equal(g.status, 200);
+  assert.ok(g.body.includes("Roll back now?"));
+  const r = await app(R(POST("/answer", hidden(g.body, "/answer"))));
+  assert.equal(r.status, 200);
+  assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "nl1", "--choice=Roll back"]]);
 });
 
 // The release choices are answered from the release origin only: the loader core is told by `release`.
@@ -240,14 +333,6 @@ test("the loader core answers a release choice only when told it came from the r
   assert.deepEqual(await f.core.answer("rel1", { picks: ["Don't release"] }, { ...o, release: true }), { refused: RELEASE_ONLY });
   assert.ok((await f.core.answer("rel1", { picks: ["Don't release"] }, o)).done);
   assert.equal(none(), 1);
-});
-
-test("a wrong release code runs nothing and says so", { todo: "moves to the release origin in the next task" }, async () => {
-  const { f, app } = relSetup("wrong");
-  const r = await app(POST("/answer", "id=rel1&pick=Release+now"));
-  await app(POST("/answer", plus(hidden(r.body, "/answer"), { code: "nope" })));
-  assert.equal(musters(f).length, 0);
-  assert.ok((await app(rq())).body.includes("Wrong release code. Nothing ran."));
 });
 
 test("a Merge asks for no code", async () => {
@@ -309,29 +394,30 @@ test("Archive keeps its repository: refused, cancelled and confirmed", async () 
 const release = (n, over = {}) => ({ id: "rq3", kind: "release", backend: "files", questions: [{ text: "Release?" }], choices: [["Release now", "Don't release"]],
   release: { branch: "production", changes: Array.from({ length: n }, (_, i) => ({ number: i + 1, sha: "s" + i })) }, ...over });
 
-test("a confirmed answer to a request that changed asks again and runs nothing", { todo: "moves to the release origin in the next task" }, async () => {
+test("a confirmed answer to a request that changed asks again and runs nothing", async () => {
   for (const changed of [release(3), release(2, { questions: [{ text: "Release? A check failed." }] }), release(2, { choices: [["Release now", "Later"]] })]) {
     const { f, app } = setup();
     setReq(f, release(2));
-    const first = hidden((await app(POST("/answer", "id=rq3&pick=Release now"))).body, "/answer");
+    const first = hidden((await app(R(POST("/answer", "id=rq3&pick=Release now")))).body, "/answer");
     setReq(f, changed);
-    const r = await app(POST("/answer", first));
+    const r = await app(R(POST("/answer", first)));
     assert.equal(r.status, 200);
     assert.ok(r.body.includes(`This request changed. Nothing ran yet. Release now? This moves production and starts the deploy. It releases ${changed.release.changes.length} changes.`));
     assert.equal(musters(f).length, 0);
-    await app(POST("/answer", hidden(r.body, "/answer")));
+    await app(R(POST("/answer", hidden(r.body, "/answer"))));
     assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq3", "--choice=Release now"]]);
   }
 });
 
-test("a confirmed answer runs nothing when the changed request needs no confirm", { todo: "moves to the release origin in the next task" }, async () => {
+test("a confirmed answer runs nothing when the changed request is no release any more", async () => {
   const { f, app } = setup();
   setReq(f, release(2));
-  const fields = hidden((await app(POST("/answer", "id=rq3&pick=Release now"))).body, "/answer");
+  const fields = hidden((await app(R(POST("/answer", "id=rq3&pick=Release now")))).body, "/answer");
   setReq(f, release(2, { release: null }));
-  assert.equal((await app(POST("/answer", fields))).status, 303);
+  const r = await app(R(POST("/answer", fields)));
+  assert.equal(r.status, 200);
   assert.equal(musters(f).length, 0);
-  assert.ok((await app(rq())).body.includes("That request changed. Nothing ran. Read it again, then answer."));
+  assert.ok(r.body.includes(RELEASE_ONLY)); // the release origin answers only a release choice: a request that is none refuses first
 });
 
 test("a Merge whose checks changed after the confirm page asks again, with the checks of now", async () => {

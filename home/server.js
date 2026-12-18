@@ -9,8 +9,8 @@ import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces, queueToken, CHAT_CSS } from "./chat-page.js";
-import { CSS, esc, link, post, pickMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
-import { archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+import { CSS, esc, link, post, pickMenu, homePage, confirmPage, releasePage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
+import { toastOf, RELEASE_ONLY, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT, unavailable } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
@@ -103,6 +103,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const call = { changed() {}, spawn(fn) { Promise.resolve().then(() => fn(call)).catch(() => {}); } }; // a page is drawn once: nothing to redraw
   const hereOf = (params) => { const r = core.repos.find((x) => x.root === params.get("repo")) ?? core.repos[0]; return r ? { root: r.root, on: null } : null; };
   const go = (path, params = {}) => { const q = Object.entries(params).filter(([, v]) => v !== "" && v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&"); return { status: 303, headers: { location: q ? `${path}?${q}` : path } }; };
+  // The way back to Home from a form's or an address's repository, track and tab (a path and query).
+  const homeOf = (get) => (get("track") ? go("/track", { repo: get("repo"), path: get("track"), tab: get("tab") }) : go("/", { repo: get("repo") })).headers.location;
   const refresh = (here) => {
     if (core.refreshing) return pending;
     last = Date.now();
@@ -170,13 +172,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     : A.relays().filter((r) => (Object.hasOwn(r, "track") ? r.track : r.cwd) === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
   // The Track page of a found row. edit: true draws the form with the file as read; { text, base } draws it with those; live: false for a page whose address no GET serves.
   const chatOf = (row) => { const r = relayOf(row); return r && r.state !== "gone" ? r : termOf(row) ?? r; }; // a live relay wins when a track has both; an ended one does not hide the terminal chat
-  const trackView = async (here, found, tab, { quiet, framed, edit = null, live = true }) => {
+  const trackView = async (here, found, tab, { quiet, framed, edit = null, live = true, releaseBase = "" }) => {
     const { lane, row } = found, texts = await loopTexts(here), text = texts.get(rootOf(row, here)) ?? null;
     const it = { ...row.item }, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
     const relay = chatOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab], branch: it.branch } : null; // a CRLF file gets no form: a browser sends back \n
     const stepForm = actions(here, extra, texts)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary", null, pick(text));
-    const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live, codeChanged: changedCode() });
+    const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at, releaseBase), framed, refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live, codeChanged: changedCode() });
     if (!quiet) said = null;
     return { status: 200, body };
   };
@@ -193,12 +195,12 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return hereOf(query);
   };
   // Home as a page, from a place that has opened already: it never calls open, so it starts no gh command.
-  const homeView = async (here, query, { quiet, framed, issues = true }) => { // issues: false for a stream's draw, which must start no gh command
+  const homeView = async (here, query, { quiet, framed, issues = true, releaseBase = "" }) => { // issues: false for a stream's draw, which must start no gh command
     const texts = await loopTexts(here);
     // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
     const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
     if (issues) core.homeIssues(call, () => here);
-    const body = homePage({ ...core.homeLanes(here), actions: actions(here, {}, texts), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost, links, codeChanged: changedCode() }); // a line that waits says more: what the tap that ended the track did
+    const body = homePage({ ...core.homeLanes(here), actions: actions(here, {}, texts), under: (lane, row) => askUnder(lane, row, here?.root ?? "", releaseBase), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost, links, codeChanged: changedCode() }); // a line that waits says more: what the tap that ended the track did
     if (!quiet) said = null;
     return { status: 200, body };
   };
@@ -252,9 +254,32 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const kindsNow = () => { const k = (core.agentList(null) ?? []).filter((a) => a.installed); if (!k.length) k.push(CLAUDE); return k; };
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (core.repos.length === 1 ? core.repos[0] : null);
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
+  // The release origin: the release page and its stylesheet, nothing else. Every outcome is a 200 page of its own and never the server's `said`, so the app origin shows no toast for it.
+  // Threat: a release server that served the whole app would let a script in any page reach the release code's page. Controls: RELEASE_CSP, this route list, and core.answer's `release` flag.
+  const releaseApp = async ({ method, path, query, form, other = "" }) => {
+    if (method === "GET" && path === "/home.css") return { status: 200, headers: { "content-type": "text/css; charset=utf-8" }, body: CSS };
+    if (!(path === "/release" && method === "GET") && !(path === "/answer" && method === "POST")) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Not here." };
+    const get = (k) => (method === "GET" ? query : form).get(k) ?? "";
+    const id = get("id"), pick = get("pick"), back = other + homeOf(get);
+    const keep = Object.fromEntries(["id", "repo", "track", "tab", "pick"].map((k) => [k, get(k)]).filter(([, v]) => v !== ""));
+    const page = (said) => ({ status: 200, body: releasePage({ title: pick, said, back }) });
+    const refuse = (text, retry = true) => page({ text, again: retry ? `/release?${new URLSearchParams(keep)}` : null });
+    const ask = (confirmed, code) => core.answer(id, { picks: [pick] }, { on: null, call, confirmed, code, release: true });
+    const show = (r) => {
+      if (r.confirm) return { status: 200, body: releasePage({ title: r.confirm.label, text: (r.confirm.again ? "This request changed. Nothing ran yet. " : "") + r.confirm.text, fields: { ...keep, confirmed: r.confirm.token }, label: r.confirm.label, back, code: r.confirm.code === true }) };
+      if (r.refused) return refuse(r.refused, r.refused !== RELEASE_ONLY && !r.refused.startsWith("That request is gone"));
+      if (r.done) return page(toastOf(r.done));
+      return { status: 500, body: "Nothing should have run: tell the developer." };
+    };
+    if (method === "GET") return show(await ask(null, null));
+    // a reload of the result page posts the form again: harmless, the request is gone by then and the answer is "That request is gone…"
+    return act(async () => show(await ask(form.get("confirmed"), form.get("code"))), (text) => refuse(text));
+  };
   // ponytail: one `said` line for every browser; with two devices open, the device that loads first shows it. Per-device lines when that hurts.
   return async function app(req) {
-    const { method, path, query, form } = req;
+    const { method, path, query, form } = req, release = req.release === true, other = req.other ?? "";
+    if (release) return releaseApp(req);
+    if (path === "/release") return { status: 404, body: link("/", "Home") };
     // The server keeps no page state: each form sends the repository it was drawn for, and each way back to Home (a redirect, Cancel) names it again.
     // A form on the Track page also sends its worktree (track) and tab: the way back is that page.
     const place = Object.fromEntries(["track", "tab"].filter((k) => form.get(k)).map((k) => [k, form.get(k)]));
@@ -264,7 +289,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const here = await open(query);
       // Home behind a window (page.js dialog), or a page that loaded itself again (its refresh tag): maybe nobody reads it, so it must not use up the one-time line.
       const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
-      return homeView(here, query, { quiet, framed });
+      return homeView(here, query, { quiet, framed, releaseBase: other });
     }
     if (method === "GET" && path === "/events") {
       const text = (status, body) => ({ status, headers: { "content-type": "text/plain; charset=utf-8" }, body });
@@ -302,7 +327,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const here = await open(query), found = trackOf(here, query.get("path"));
       if (!found) return go("/", { repo: query.get("repo"), auto: query.get("auto"), frame: query.get("frame"), gone: "1" }); // auto, frame: maybe nobody reads Home either
       const tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design", framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
-      return trackView(here, found, tab, { quiet, framed, edit: query.get("edit") === "1" && (tab === "design" || tab === "plan") });
+      return trackView(here, found, tab, { quiet, framed, releaseBase: other, edit: query.get("edit") === "1" && (tab === "design" || tab === "plan") });
     }
     if (method === "GET" && path === "/home.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./home.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/live.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./live.js", import.meta.url), "utf8") };
@@ -720,7 +745,6 @@ export async function serve({ port, allow = [], origin, app, multiplexer, links 
     servers.push(s);
     await up(s, port === 0 ? 0 : port + 1);
   }
-  // Task 3 deletes this: until then a release server answers every route like an app server, only with RELEASE_CSP.
   const rel = { tailnet: false, allow: [], names: [], origins: [], release: true, otherPort: p };
   const release = [http.createServer(handler(app, rel))];
   servers.push(release[0]);
