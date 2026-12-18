@@ -73,6 +73,17 @@ test("tool calls in a row are one folded group; a message ends it; an update goe
   assert.ok(!feed(chatState(), [tool("z", "t")]).some((p) => /^t-/.test(p.id)));
 });
 
+test("a working group's top line shows the count and the newest call", () => {
+  const s = chatState();
+  pieces(s, tool("p", "Agent Review task 4"), place);
+  pieces(s, tool("c:1", "Review task 4 › Bash ls"), place);
+  const a = pieces(s, tool("c:1", "Review task 4 › Bash ls", "completed", "tool_call_update"), place)[0];
+  assert.ok(a.html.includes('class="tools live"'));
+  assert.ok(a.html.includes("<summary><span class=\"t1\">Running Agent Review task 4 · 2 tool calls · Review task 4 › Bash ls</span>"));
+  const b = pieces(s, tool("c:2", "Review task 4 › Read chat.py"), place)[0];
+  assert.ok(b.html.includes('<summary><span class="t1">Running Review task 4 › Read chat.py</span>'));
+});
+
 test("a long command is one line when closed and whole when its row is open", () => {
   const title = "python3 - <<'EOF'\nprint(1)\nEOF";
   const h = pieces(chatState(), tool("a", title, "completed"), place)[0].html;
