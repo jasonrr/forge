@@ -17,8 +17,13 @@ GITHUB = re.compile(r"(?:\b|(?<=\\[nrt])|(?<=\\x[0-9a-fA-F]{2})|(?<=\\u[0-9a-fA-
 # An escape repr or json.dumps writes. `secrets` reads the text once more with each one blanked (same length, so a span
 # found there is a span of the text): every gitleaks rule that starts at a word break then sees its secret start.
 ESCAPE = re.compile(r"\\(?:[nrt]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})")
+# An Anthropic login's access and refresh token (sk-ant-oat01-…, sk-ant-ort01-…), at any length: gitleaks knows only
+# the API keys. A pi or omp role runs on the access token and can print it (docs/muster/reference.md).
+ANTHROPIC_LOGIN = re.compile(r"(?:\b|(?<=\\[nrt])|(?<=\\x[0-9a-fA-F]{2})|(?<=\\u[0-9a-fA-F]{4})|(?<=\\U[0-9a-fA-F]{8}))"
+                             r"sk-ant-o[ar]t\d\d-[\w-]+")
 OWN = (
     GITHUB,
+    ANTHROPIC_LOGIN,
     # scheme://user:password@host. Digits and then `?` or `#` are a port, so the host ends there
     re.compile(r"""://[^\s/?#:@"'`]*:(?!\d+[?#])([^\s/"'`]+)@"""),
 )
