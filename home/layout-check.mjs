@@ -1,4 +1,4 @@
-// Draws web Home's pages from a seeded server in headless Chrome at a phone width and a desktop width, and fails on the layout faults no other test sees.
+// Draws web Home's pages from a seeded server in headless Chrome at a phone width, a desktop width and a phone held sideways, and fails on the layout faults no other test sees.
 // node home/layout-check.mjs [--require] [--shots <dir>]. Exit 0: every rule holds (or no Chrome, unless --require). Exit 1: one line for each broken rule.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -8,7 +8,7 @@ import { createApp, serve } from "./server.js";
 import { fakeCore, fakeStream, seed } from "./fake.js";
 
 const argv = process.argv.slice(2), require = argv.includes("--require"), shots = argv.includes("--shots") ? argv[argv.indexOf("--shots") + 1] : null;
-const WIDTHS = [390, 1280];
+const SIZES = [{ w: 390, h: 844 }, { w: 1280, h: 844 }, { w: 844, h: 390 }, { w: 1280, h: 500 }]; // a phone, a desktop, a phone held sideways, a low desktop window
 
 const findChrome = () => {
   const named = [process.env.CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"];
@@ -32,10 +32,10 @@ const issue = (number, title, labels) => ({ number, title, url: "https://github.
 
 function build() {
   const st = fakeStream(CHAT);
-  const f = fakeCore({ relays: () => [RELAY], stream: st.make, up: () => true, agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
+  const f = fakeCore({ checkCode: async () => "ok", relays: () => [RELAY], stream: st.make, up: () => true, agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
     readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); } },
   (cmd, args) => cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? { code: 0, stdout: "ok" } : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
-  seed(f);
+  seed(f, { release: true }); // rel1: Home's Release now link, and the release page
   const d = f.core.repos[0].data, files = f.store.get("forge.muster.").files;
   d.docs["/w/feat-x"] = { design: "docs/decisions/x.md", plan: "docs/plans/x.md", designText: "" };
   d.prs = [{ id: "P12", number: 12, title: "Feature x", body: "- [ ] T1\n- [ ] T2\n- [ ] T3\ncloses #7", url: "https://github.com/o/forge/pull/12", isDraft: true, state: "OPEN", headRefName: "feat/x" }];
@@ -47,7 +47,7 @@ function build() {
 }
 
 // Runs in the page. Returns the broken rules as "<rule>: <element>".
-function inPage(width) {
+function inPage(width, label) {
   const out = [], de = document.documentElement, cw = de.clientWidth;
   const name = (e) => e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + (typeof e.className === "string" && e.className.trim() ? "." + e.className.trim().split(/\s+/).join(".") : "");
   const box = (e) => e.getBoundingClientRect();
@@ -82,6 +82,17 @@ function inPage(width) {
     if (visible(d) && (b.left !== 0 || b.right !== cw || b.top !== 0)) out.push("e: dialog is not the whole screen (" + [b.left, b.top, b.right].map(Math.round) + "): " + name(d));
   }
   for (const e of document.body.querySelectorAll("*")) if (getComputedStyle(e).position === "fixed" && visible(e) && (box(e).left < 0 || box(e).right > cw || (width < 600 && !(box(e).left === 0 && box(e).right === cw) && (box(e).left < 15.5 || box(e).right > cw - 15.5)))) out.push("f: fixed element outside the screen or nearer than 16 px to its edge (" + Math.round(box(e).left) + " to " + Math.round(box(e).right) + " of " + cw + "): " + name(e));
+  if (label === "start") { // at every size: the issue list can be used, and nothing is drawn over a control
+    const list = document.querySelector(".p-issue .list");
+    if (!list || !visible(list) || box(list).height < 88) out.push("g: issue list is not visible or is under 88 px high (" + (list ? Math.round(box(list).height) : "none") + "): .p-issue .list");
+    // Boxes do not tell it: a part squeezed to no height still draws its controls over the next part. So ask what a tap in the middle of each control hits.
+    for (const e of document.querySelectorAll("form.start :is(input,button,textarea)")) if (visible(e)) {
+      e.scrollIntoView({ block: "center" });
+      const b = box(e), hit = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+      if (!hit || !(hit === e || e.contains(hit) || e.closest("label")?.contains(hit))) out.push("h: a tap on " + name(e) + "[name=" + e.name + "] hits " + (hit ? name(hit) : "nothing"));
+    }
+    for (const e of document.querySelectorAll(".dlg, .dlg .list")) e.scrollTop = 0; // the picture shows the top
+  }
   for (const v of window.__csp ?? []) out.push("csp: " + v);
   return out;
 }
@@ -91,7 +102,9 @@ const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The desi
 const PAGES = [["home", "/", [".wcard"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .row"]], ["start", "/start?repo=/r/forge", ["form.start"]], ["track design", "/track?repo=/r/forge&path=/w/feat-x&tab=design", [".doc"]],
   ["track plan", "/track?repo=/r/forge&path=/w/feat-x&tab=plan", [".tpane .row .ref"]], ["track pr", "/track?repo=/r/forge&path=/w/feat-x&tab=pr", [".tpane .row .ref"]], ["track issues", "/track?repo=/r/forge&path=/w/feat-x&tab=issues", [".tpane .row .ref"]],
   ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
-  ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1"]]];
+  ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1"]],
+  // The fifth field "release": drawn from the release server's own port.
+  ["release", "/release?id=rel1&repo=/r/forge&pick=Release+now", ["form .danger", '[name="code"]'], "working", "release"]];
 
 async function main() {
   const chrome = findChrome();
@@ -101,7 +114,7 @@ async function main() {
   try {
     const seeded = build();
     server = await serve({ port: 0, allow: [], origin: "", app: seeded.app });
-    const base = "http://127.0.0.1:" + server.servers[0].address().port;
+    const base = "http://127.0.0.1:" + server.servers[0].address().port, releaseBase = "http://127.0.0.1:" + server.release[0].address().port;
     proc = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + dir, "--no-first-run", "--no-sandbox", "--disable-gpu", "about:blank"], { stdio: "ignore" });
     let port;
     for (let i = 0; i < 300 && !port; i++) { await new Promise((r) => setTimeout(r, 100)); try { port = readFileSync(join(dir, "DevToolsActivePort"), "utf8").split("\n")[0]; } catch {} }
@@ -117,12 +130,12 @@ async function main() {
     await send("Page.enable");
     await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__csp=[];addEventListener('securitypolicyviolation',e=>__csp.push(e.violatedDirective+' blocked '+(e.blockedURI||'inline')))" });
     if (shots) mkdirSync(shots, { recursive: true });
-    for (const width of WIDTHS) {
-      await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 600 });
-      for (const [label, path, must, state = "working"] of PAGES) {
+    for (const { w: width, h: height } of SIZES) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 900 });
+      for (const [label, path, must, state = "working", origin] of PAGES) {
         seeded.run.state = state;
         events.length = 0;
-        await send("Page.navigate", { url: base + path });
+        await send("Page.navigate", { url: (origin === "release" ? releaseBase : base) + path });
         for (let i = 0; i < 200 && !events.includes("Page.loadEventFired"); i++) await new Promise((r) => setTimeout(r, 50));
         const present = (sel) => "!!document.querySelector(" + JSON.stringify(sel) + ")";
         await until(must.map(present).join(" && "));
@@ -130,8 +143,8 @@ async function main() {
         if (label === "home") await run("document.body.insertAdjacentHTML('beforeend'," + JSON.stringify(TOAST) + ")");
         await run("document.documentElement.classList.add('still')");
         await until("document.getAnimations().length === 0");
-        for (const l of await run("(" + inPage + ")(" + width + ")")) lines.push(width + " " + label + ": " + l);
-        if (shots) writeFileSync(join(shots, label.replace(" ", "-") + "-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+        for (const l of await run("(" + inPage + ")(" + width + "," + JSON.stringify(label) + ")")) lines.push(width + " " + label + ": " + l);
+        if (shots) writeFileSync(join(shots, label.replace(" ", "-") + "-" + width + "x" + height + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
       }
     }
   } finally {

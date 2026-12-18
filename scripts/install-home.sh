@@ -15,8 +15,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -z "$multiplexer" ] || [ "$multiplexer" = herdr-app ] || [ "$multiplexer" = relay ] || usage
-[[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65534 ] || usage
+[[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1 ] && [ "$port" -le 65532 ] || usage
 tport=$((port + 1))
+rport=$((port + 3))
 label=com.forge.home
 plist="$HOME/Library/LaunchAgents/$label.plist"
 uid=$(id -u)
@@ -26,7 +27,7 @@ if [ "$remove" = 1 ]; then
   launchctl bootout "gui/$uid/$label" 2>/dev/null || true
   rm -f "$plist"
   echo "Removed. Web Home is off."
-  if command -v tailscale >/dev/null; then echo "To stop sharing it: tailscale serve --https=<port> off"; fi
+  if command -v tailscale >/dev/null; then echo "To stop sharing it: tailscale serve --https=<port + 1> off, then tailscale serve --https=<port + 3> off"; fi
   exit 0
 fi
 
@@ -84,7 +85,8 @@ launchctl bootstrap "gui/$uid" "$plist" || { echo "install-home.sh: launchctl co
 
 echo "Web Home runs at http://127.0.0.1:$port (it starts at login). Log: $log"
 if [ -n "$allow" ]; then
-  echo "For your other devices, run this once:"
+  echo "For your other devices, run these once (the second is the Release page):"
   echo "  tailscale serve --bg --https=$tport http://127.0.0.1:$tport"
+  echo "  tailscale serve --bg --https=$rport http://127.0.0.1:$rport"
   echo "Then open https://$name:$tport"
 fi

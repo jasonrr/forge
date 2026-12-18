@@ -891,22 +891,29 @@ def tailnet_port(m):
     return int(home_arg(m, "--port") or 8801) + 1
 
 
+def release_port(m):
+    """The port of the Release page on the tailnet: two after the app's tailnet port."""
+    return tailnet_port(m) + 2
+
+
 def tailnet_check(m, a):
-    """tailscale serve shares web Home's tailnet port."""
+    """tailscale serve shares web Home's tailnet port and the Release page's."""
     if not m.which("tailscale"):
         return "cannot", ("Web Home on the tailnet: the tailscale command is not on the PATH "
                           "(https://tailscale.com/download). Web Home still runs on this machine.")
     if home_arg(m, "--allow") is None:
         return "cannot", "Web Home on the tailnet: web Home is set for this machine only"
-    port = tailnet_port(m)
-    there = ":%d" % port in m.run(["tailscale", "serve", "status"])[1]
-    return ("done" if there else "missing"), "Web Home on the tailnet (port %d)" % port
+    port, rport = tailnet_port(m), release_port(m)
+    status = m.run(["tailscale", "serve", "status"])[1]
+    there = ":%d" % port in status and ":%d" % rport in status
+    return ("done" if there else "missing"), "Web Home on the tailnet (ports %d and %d)" % (port, rport)
 
 
 def tailnet_act(m, a, ask):
-    """Share web Home's tailnet port, the command install-home.sh prints."""
-    port = tailnet_port(m)
-    return m.run(["tailscale", "serve", "--bg", "--https=%d" % port, "http://127.0.0.1:%d" % port])[0] == 0
+    """Share web Home's tailnet port and the Release page's, the commands install-home.sh prints."""
+    codes = [m.run(["tailscale", "serve", "--bg", "--https=%d" % p, "http://127.0.0.1:%d" % p])[0]
+             for p in (tailnet_port(m), release_port(m))]
+    return codes == [0, 0]
 
 
 def adapter_part(agent):

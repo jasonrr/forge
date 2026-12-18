@@ -36,6 +36,7 @@ run || fail "rerun: exit $?"
 run --allow me@example.com --port 9000 || fail "allow: exit $?"
 has "$plist" '<string>9000</string>'; has "$plist" '<string>me@example.com</string>'; has "$plist" '<string>https://m.example.ts.net:9001</string>'
 has "$t/out" 'tailscale serve --bg --https=9001 http://127.0.0.1:9001'
+has "$t/out" 'tailscale serve --bg --https=9003 http://127.0.0.1:9003'
 
 run --allow a@example.com,b@example.com --name other.ts.net || fail "name: exit $?"
 has "$plist" '<string>a@example.com,b@example.com</string>'; has "$plist" https://other.ts.net:8802
@@ -48,7 +49,7 @@ has "$t/err" 'give --name'
 ROOT="$t/empty" run && fail "empty root should fail"
 has "$t/err" 'is not there yet'
 
-for bad in "--port 65535" "--port abc" "--bogus" "--multiplexer orca" "--link mini" "--link mini=ftp://x"; do
+for bad in "--port 65533" "--port abc" "--bogus" "--multiplexer orca" "--link mini" "--link mini=ftp://x"; do
   set +e; run $bad; rc=$?; set -e
   [ "$rc" = 2 ] || fail "$bad: exit $rc, want 2"
 done
@@ -65,7 +66,9 @@ set +e; run --link 'my mini=https://x'; rc=$?; set -e
 PATH="$t/a&b:$PATH" run || fail "amp path: exit $?"
 has "$plist" 'a&amp;b'
 
+run --port 65532 || fail "port 65532: exit $?"
 run --remove || fail "remove: exit $?"
+has "$t/out" 'To stop sharing it: tailscale serve --https=<port + 1> off, then tailscale serve --https=<port + 3> off'
 [ ! -e "$plist" ] || fail "plist left after --remove"
 has "$t/launchctl.log" bootout
 

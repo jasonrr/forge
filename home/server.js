@@ -9,13 +9,13 @@ import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
 import { chatState, pieces, queueToken, CHAT_CSS } from "./chat-page.js";
-import { CSS, esc, link, post, pickMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
-import { archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+import { CSS, esc, link, post, pickMenu, homePage, confirmPage, releasePage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
+import { toastOf, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT, unavailable } from "./model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
-// - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
-// - tailnet port: the request must carry a Tailscale-User-Login from the allow list. Threat: the tailnet's second user, or a tagged device, merges or releases.
+// - every port listens on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
+// - tailnet ports: the request must carry a Tailscale-User-Login from the allow list. Threat: the tailnet's second user, or a tagged device, merges or releases.
 //   Tailscale Serve strips this header from what a client sends, and the port listens on 127.0.0.1 only, so only Serve can set it.
 // - any POST: its Origin must be one of this port's own addresses. Threat: a web page open in the person's browser posts to this server.
 // - local port: the Host must be this port's own name. Threat: a web page the person visits points its own name at 127.0.0.1 (DNS rebinding) and reads Home:
@@ -33,7 +33,11 @@ export function gate(req, { tailnet, allow, origins, names }) {
 // Every answer's policy. default-src 'none' blocks anything not named below; script-src and style-src 'self' let only Home's own scripts and styles run (no inline script or style anywhere);
 // img-src 'self' blob: loads only Home's own pictures; connect-src and form-action 'self' let a script fetch and post only to Home; base-uri 'none' stops an injected <base>;
 // frame-ancestors 'self' stops every other site framing Home; frame-src 'self' stays while a dialog draws Home behind it in a frame.
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'self'; frame-ancestors 'self'";
+export const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'self'; frame-ancestors 'self'";
+// The release page (Release now, Roll back) runs no script, loads only Home's own CSS, posts only to itself and is framed by nobody.
+export const RELEASE_CSP = "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+// The address of the other origin: the same address with the port moved by `by` (the release origin is the app's ports plus 2).
+export const otherOrigin = (origin, by) => { const u = new URL(origin); const port = Number(u.port) + by; if (!u.port) throw new Error("--origin needs a port"); if (port < 1 || port > 65535) throw new Error("--origin needs a port of 65533 or lower"); u.port = String(port); return u.origin; }; // a port out of range is ignored by URL, which would give the app's own origin back
 
 // tapKey: what a tap on a row is remembered by. A track's is its worktree, never the row's key, which changes when an engine run for its branch appears.
 const tapKey = (row) => (row.item.path ? `track:${row.item.path}` : row.key);
@@ -99,6 +103,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const call = { changed() {}, spawn(fn) { Promise.resolve().then(() => fn(call)).catch(() => {}); } }; // a page is drawn once: nothing to redraw
   const hereOf = (params) => { const r = core.repos.find((x) => x.root === params.get("repo")) ?? core.repos[0]; return r ? { root: r.root, on: null } : null; };
   const go = (path, params = {}) => { const q = Object.entries(params).filter(([, v]) => v !== "" && v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&"); return { status: 303, headers: { location: q ? `${path}?${q}` : path } }; };
+  // The way back to Home from a form's or an address's repository, track and tab (a path and query).
+  const homeOf = (get) => (get("track") ? go("/track", { repo: get("repo"), path: get("track"), tab: get("tab") }) : go("/", { repo: get("repo") })).headers.location;
   const refresh = (here) => {
     if (core.refreshing) return pending;
     last = Date.now();
@@ -166,13 +172,13 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     : A.relays().filter((r) => (Object.hasOwn(r, "track") ? r.track : r.cwd) === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
   // The Track page of a found row. edit: true draws the form with the file as read; { text, base } draws it with those; live: false for a page whose address no GET serves.
   const chatOf = (row) => { const r = relayOf(row); return r && r.state !== "gone" ? r : termOf(row) ?? r; }; // a live relay wins when a track has both; an ended one does not hide the terminal chat
-  const trackView = async (here, found, tab, { quiet, framed, edit = null, live = true }) => {
+  const trackView = async (here, found, tab, { quiet, framed, edit = null, live = true, releaseBase = "" }) => {
     const { lane, row } = found, texts = await loopTexts(here), text = texts.get(rootOf(row, here)) ?? null;
     const it = { ...row.item }, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
     const relay = chatOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab], branch: it.branch } : null; // a CRLF file gets no form: a browser sends back \n
     const stepForm = actions(here, extra, texts)(lane, row), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary", null, pick(text));
-    const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live, codeChanged: changedCode() });
+    const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at, releaseBase), framed, refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live, codeChanged: changedCode() });
     if (!quiet) said = null;
     return { status: 200, body };
   };
@@ -189,12 +195,12 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return hereOf(query);
   };
   // Home as a page, from a place that has opened already: it never calls open, so it starts no gh command.
-  const homeView = async (here, query, { quiet, framed, issues = true }) => { // issues: false for a stream's draw, which must start no gh command
+  const homeView = async (here, query, { quiet, framed, issues = true, releaseBase = "" }) => { // issues: false for a stream's draw, which must start no gh command
     const texts = await loopTexts(here);
     // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
     const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
     if (issues) core.homeIssues(call, () => here);
-    const body = homePage({ ...core.homeLanes(here), actions: actions(here, {}, texts), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost, links, codeChanged: changedCode() }); // a line that waits says more: what the tap that ended the track did
+    const body = homePage({ ...core.homeLanes(here), actions: actions(here, {}, texts), under: (lane, row) => askUnder(lane, row, here?.root ?? "", releaseBase), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost, links, codeChanged: changedCode() }); // a line that waits says more: what the tap that ended the track did
     if (!quiet) said = null;
     return { status: 200, body };
   };
@@ -248,9 +254,41 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   const kindsNow = () => { const k = (core.agentList(null) ?? []).filter((a) => a.installed); if (!k.length) k.push(CLAUDE); return k; };
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (core.repos.length === 1 ? core.repos[0] : null);
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
+  let releasing = null; // the release answer that runs now: { key, page }
+  // The release origin: the release page and its stylesheet, nothing else. Every outcome is a 200 page of its own and never the server's `said`, so the app origin shows no toast for it.
+  // Threat: a release server that served the whole app would let a script in any page reach the release code's page. Controls: RELEASE_CSP, this route list, and core.answer's `release` flag.
+  const releaseApp = async ({ method, path, query, form, other = "" }) => {
+    if (method === "GET" && path === "/home.css") return { status: 200, headers: { "content-type": "text/css; charset=utf-8" }, body: CSS };
+    if (!(path === "/release" && method === "GET") && !(path === "/answer" && method === "POST")) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Not here." };
+    const get = (k) => (method === "GET" ? query : form).get(k) ?? "";
+    const id = get("id"), pick = get("pick"), back = other + homeOf(get);
+    const keep = Object.fromEntries(["id", "repo", "track", "tab", "pick"].map((k) => [k, get(k)]).filter(([, v]) => v !== ""));
+    const page = (said) => ({ status: 200, body: releasePage({ title: RELEASE_PICKS.includes(pick) ? pick : "Release", said, back }) });
+    const refuse = (text, retry = true) => page({ text, again: retry ? `/release?${new URLSearchParams(keep)}` : null });
+    const ask = (confirmed, code) => core.answer(id, { picks: [pick] }, { on: null, call, confirmed, code, release: true });
+    const show = (r) => {
+      if (r.confirm) return { status: 200, body: releasePage({ title: r.confirm.label, text: (r.confirm.again ? "This request changed. Nothing ran yet. " : "") + r.confirm.text, fields: { ...keep, confirmed: r.confirm.token }, label: r.confirm.label, back, code: r.confirm.code === true }) };
+      if (r.refused) return refuse(r.refused, r.refused !== RELEASE_ONLY && !r.refused.startsWith("That request is gone"));
+      if (r.done) return page(toastOf(r.done));
+      return { status: 500, body: "Nothing should have run: tell the developer." };
+    };
+    try {
+      if (method === "GET") return show(await ask(null, null));
+      // a reload of the result page posts the form again: harmless, the request is gone by then and the answer is "That request is gone…"
+      // A second tap while the first runs gets the first one's result: the browser shows only the last answer, and Home shows none.
+      const key = form.toString();
+      if (releasing?.key === key) return await releasing.page;
+      return await act(async () => {
+        releasing = { key, page: ask(form.get("confirmed"), form.get("code")).then(show) };
+        try { return await releasing.page; } finally { releasing = null; }
+      }, (text) => refuse(text));
+    } catch (e) { return page({ title: "That failed", text: `${e?.message ?? e}. It may have run: look at Home before you try again.` }); }
+  };
   // ponytail: one `said` line for every browser; with two devices open, the device that loads first shows it. Per-device lines when that hurts.
   return async function app(req) {
-    const { method, path, query, form } = req;
+    const { method, path, query, form } = req, release = req.release === true, other = req.other ?? "";
+    if (release) return releaseApp(req);
+    if (path === "/release") return { status: 404, body: link("/", "Home") };
     // The server keeps no page state: each form sends the repository it was drawn for, and each way back to Home (a redirect, Cancel) names it again.
     // A form on the Track page also sends its worktree (track) and tab: the way back is that page.
     const place = Object.fromEntries(["track", "tab"].filter((k) => form.get(k)).map((k) => [k, form.get(k)]));
@@ -260,7 +298,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const here = await open(query);
       // Home behind a window (page.js dialog), or a page that loaded itself again (its refresh tag): maybe nobody reads it, so it must not use up the one-time line.
       const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
-      return homeView(here, query, { quiet, framed });
+      return homeView(here, query, { quiet, framed, releaseBase: other });
     }
     if (method === "GET" && path === "/events") {
       const text = (status, body) => ({ status, headers: { "content-type": "text/plain; charset=utf-8" }, body });
@@ -298,7 +336,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const here = await open(query), found = trackOf(here, query.get("path"));
       if (!found) return go("/", { repo: query.get("repo"), auto: query.get("auto"), frame: query.get("frame"), gone: "1" }); // auto, frame: maybe nobody reads Home either
       const tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design", framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
-      return trackView(here, found, tab, { quiet, framed, edit: query.get("edit") === "1" && (tab === "design" || tab === "plan") });
+      return trackView(here, found, tab, { quiet, framed, releaseBase: other, edit: query.get("edit") === "1" && (tab === "design" || tab === "plan") });
     }
     if (method === "GET" && path === "/home.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./home.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/live.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./live.js", import.meta.url), "utf8") };
@@ -425,7 +463,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const tab = form.get("tab"), text = (form.get("text") ?? "").replaceAll("\r\n", "\n"), base = (form.get("base") ?? "").replaceAll("\r\n", "\n"); // a browser sends a textarea's line ends as CRLF
       const r = !form.get("branch") || form.get("branch") !== found.row.item.branch ? { refused: "The branch changed or was not recorded. Nothing was saved. Copy your text and reopen the editor." } : Buffer.byteLength(text) > 1048576 || Buffer.byteLength(base) > 1048576 ? { refused: "The document and its original version must each be at most 1 MiB. Nothing was saved." } : await core.saveDoc(found.row.item, tab, text, base, { on: null, file: form.get("file") ?? "" });
       const problem = r.refused ?? (r.done?.bad ? r.done.text : null);
-      if (problem) { if (json) return answer({ ok: false, said: problem }); said = { text: problem, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, framed: false, edit: { text, base, file: form.get("file") ?? "", branch: form.get("branch") ?? "" }, live: false }); } // no redirect: the text stays in the box
+      if (problem) { if (json) return answer({ ok: false, said: problem }); said = { text: problem, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, framed: false, edit: { text, base, file: form.get("file") ?? "", branch: form.get("branch") ?? "" }, live: false, releaseBase: other }); } // no redirect: the text stays in the box
       said = { text: r.done.text, bad: r.done.bad };
       core.force = true; try { await core.trackDetail(found.row.item, tab); } finally { core.force = false; }
       return json ? answer({ ok: true, location: home.headers.location, said: r.done.text }) : home;
@@ -639,12 +677,15 @@ const MAX_BODY = 64 * 1024, MAX_DOC_BODY = 20 * 1024 * 1024;
 
 function handler(app, opts) {
   return async (request, response) => {
-    const send = (status, headers, body) => { response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers, "cache-control": "no-store", "content-security-policy": CSP }); response.end(body); };
+    const csp = opts.release ? RELEASE_CSP : CSP;
+    const send = (status, headers, body) => { response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers, "cache-control": "no-store", "content-security-policy": csp }); response.end(body); };
     let url;
     try { url = new URL(request.url, "http://x"); } catch { return send(400, { "content-type": "text/plain; charset=utf-8" }, "Bad address."); }
-    const req = { method: request.method, path: url.pathname, query: url.searchParams, form: new URLSearchParams(""), headers: request.headers };
+    const req = { method: request.method, path: url.pathname, query: url.searchParams, form: new URLSearchParams(""), headers: request.headers, release: opts.release === true };
     const no = gate(req, opts);
     if (no) return send(no.status, { "content-type": "text/plain; charset=utf-8" }, no.body);
+    // a local server's gate has checked that the host is its own name: 127.0.0.1 or localhost
+    req.other = opts.tailnet ? opts.other : `http://${String(request.headers.host ?? "").split(":")[0]}:${opts.otherPort}`;
     if (req.method === "POST") {
       const chunks = []; let size = 0;
       try {
@@ -659,7 +700,7 @@ function handler(app, opts) {
     try {
       const r = await app(req);
       if (r.stream) {
-        response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", "content-security-policy": CSP });
+        response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", "content-security-policy": csp });
         response.flushHeaders();
         const closers = [], closeAll = () => closers.splice(0).forEach((fn) => fn());
         response.on("close", closeAll);
@@ -701,31 +742,47 @@ export async function serve({ port, allow = [], origin, app, multiplexer, links 
     const A = nodeAdapter(muxes(multiplexer, run, process.env)); const core = createLoader(A);
     app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, events: A.events }), links });
   }
-  const local = { tailnet: false, allow: [], names: [], origins: [] };
+  const local = { tailnet: false, allow: [], names: [], origins: [], release: false };
   const servers = [http.createServer(handler(app, local))];
-  const p = await listen(servers[0], port);
+  const up = (s, at) => listen(s, at).catch((e) => { servers.forEach((x) => x.close()); throw e; }); // one port in use: none stays open
+  const p = await up(servers[0], port);
   local.names.push(`127.0.0.1:${p}`, `localhost:${p}`);
   local.origins.push(`http://127.0.0.1:${p}`, `http://localhost:${p}`);
+  const list = allow.map((x) => x.trim().toLowerCase());
   if (allow.length) {
-    const s = http.createServer(handler(app, { tailnet: true, allow: allow.map((x) => x.trim().toLowerCase()), names: [], origins: [origin] }));
+    const s = http.createServer(handler(app, { tailnet: true, allow: list, names: [], origins: [origin], other: otherOrigin(origin, 2) }));
     servers.push(s);
-    await listen(s, port === 0 ? 0 : port + 1);
+    await up(s, port === 0 ? 0 : port + 1);
+  }
+  const rel = { tailnet: false, allow: [], names: [], origins: [], release: true, otherPort: p };
+  const release = [http.createServer(handler(app, rel))];
+  servers.push(release[0]);
+  const rp = await up(release[0], port === 0 ? 0 : port + 2);
+  rel.names.push(`127.0.0.1:${rp}`, `localhost:${rp}`);
+  rel.origins.push(`http://127.0.0.1:${rp}`, `http://localhost:${rp}`);
+  local.otherPort = rp;
+  if (allow.length) {
+    const s = http.createServer(handler(app, { tailnet: true, allow: list, names: [], origins: [otherOrigin(origin, 2)], release: true, other: origin }));
+    release.push(s); servers.push(s);
+    await up(s, port === 0 ? 0 : port + 3);
   }
   const close = () => Promise.all(servers.map((s) => new Promise((r) => { s.close(() => r()); s.closeAllConnections?.(); })));
-  return { servers, close };
+  return { servers, release, close };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const argv = process.argv.slice(2), arg = (name) => { const i = argv.indexOf(name); return i < 0 ? undefined : argv[i + 1]; };
   const fail = (text) => { process.stderr.write(text + "\n"); process.exit(2); };
   const portText = arg("--port") ?? "8801", port = Number(portText);
-  if (!/^\d+$/.test(portText) || port < 1 || port > 65534) fail("--port must be 1 to 65534");
+  if (!/^\d+$/.test(portText) || port < 1 || port > 65532) fail("--port must be 1 to 65532");
   const allow = (arg("--allow") ?? "").split(",").map((s) => s.trim()).filter(Boolean), origin = arg("--origin");
   if (allow.length && !origin) fail("--origin is required with --allow");
+  if (allow.length) try { otherOrigin(origin, 2); } catch (e) { fail(e.message); }
   const multiplexer = arg("--multiplexer");
   try { muxes(multiplexer, run, process.env); } catch (e) { fail(e.message); }
   let links;
   try { links = linksOf(argv); } catch (e) { fail(e.message); }
-  const s = await serve({ port, allow, origin, multiplexer, links });
-  process.stdout.write(`Web Home on http://127.0.0.1:${s.servers[0].address().port}${allow.length ? ` and the tailnet port ${s.servers[1].address().port}` : ""}\n`);
+  let s;
+  try { s = await serve({ port, allow, origin, multiplexer, links }); } catch (e) { fail("web Home could not listen: " + e.message); }
+  process.stdout.write(`Web Home on http://127.0.0.1:${s.servers[0].address().port}${allow.length ? ` and the tailnet port ${s.servers[1].address().port}` : ""}; Release and Roll back on port ${s.release[0].address().port}${allow.length ? ` and the tailnet port ${s.release[1].address().port}` : ""}\n`);
 }
