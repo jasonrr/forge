@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createApp } from "./server.js";
 import { fakeCore } from "./fake.js";
 import { emptyData } from "./load.js";
+import { CSS } from "./page.js";
 
 const mk = (i) => ({ url: `https://github.com/o/forge/issues/${i.number}`, createdAt: "2026-12-01T00:00:00Z", body: "", ...i });
 const ISSUES = [
@@ -28,6 +29,44 @@ test("GET /backlog lists every issue, the chips and Start", async () => {
   assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], String(at));
   assert.ok(r.body.includes(`<a ${START(1)} class="btn">Start</a>`));
   assert.ok(r.body.includes(`<a ${START(3)} class="btn">Resume</a>`));
+  assert.ok(!r.body.includes("<style") && !r.body.includes(' style="'));
+});
+
+const repoOf = (root, n) => ({ root, on: null, error: null, data: { ...emptyData(), nwo: "o/" + n } });
+
+test("one repository: no repository menu on the Backlog page, the name stays", async () => {
+  const r = await setup()(GET("repo=/r/forge"));
+  assert.ok(!r.body.includes('<details class="menu">'));
+  assert.ok(r.body.includes("Backlog · forge") && r.body.includes('<span class="sub">forge</span>'));
+});
+
+test("two repositories whose folders share a name: the menu labels them with two path segments", async () => {
+  const f = fakeCore();
+  f.core.repos = [repoOf("/h/Code/forge", "forge"), repoOf("/h/clones/forge", "forge"), repoOf("/c/rcai", "rcai")];
+  f.core.loaded = true;
+  f.A.cache.set(f.core.issuesKey(null, "/h/Code/forge"), { at: Date.now(), data: ISSUES });
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
+  const b = (await app(GET("repo=/h/Code/forge"))).body;
+  assert.ok(b.includes(">Code/forge<") && b.includes(">clones/forge<") && b.includes(">rcai<"));
+  assert.ok(/<summary[^>]*>Code\/forge/.test(b));
+  f.core.repos = [repoOf("/a/Code/forge", "forge"), repoOf("/b/Code/forge", "forge")];
+  const same = (await app(GET("repo=/a/Code/forge"))).body;
+  assert.ok(same.includes(">a/Code/forge<") && same.includes(">b/Code/forge<"));
+});
+
+test("two repositories: the Backlog page has the repository menu", async () => {
+  const f = fakeCore();
+  f.core.repos = [repoOf("/r/forge", "forge"), repoOf("/c/rcai", "rcai")];
+  f.core.loaded = true;
+  f.A.cache.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: ISSUES });
+  const app = createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
+  const b = (await app(GET("repo=/r/forge"))).body;
+  assert.ok(b.includes('<details class="menu">') && b.includes('title="Show another repository\'s backlog"'));
+  assert.ok(b.includes('<a href="/backlog?repo=%2Fc%2Frcai" class="opt">'));
+  assert.ok(b.includes('<a href="/backlog?repo=%2Fr%2Fforge" class="opt on">'));
+  const o = await app(GET("repo=/c/rcai"));
+  assert.equal(o.status, 200);
+  assert.ok(o.body.includes("Backlog · rcai"));
 });
 
 test("labels and search narrow the list", async () => {
@@ -127,5 +166,5 @@ test("a row shows its sub, From and By, and the header names the columns", async
   assert.ok(b.includes('<span class="tag">bug</span>'));
   assert.ok(b.includes('data-text="11 [p2] agent made found in review. bug"'));
   for (const c of ["Issue", "Title", "Labels", "From", "By", "Age"]) assert.ok(b.includes(`>${c}</span>`), c);
-  assert.ok(b.includes("container:bl/inline-size") && b.includes("@container bl (max-width:900px)") && b.includes("@container bl (max-width:640px)"));
+  assert.ok(CSS.includes("container:bl/inline-size") && CSS.includes("@container bl (max-width:900px)") && CSS.includes("@container bl (max-width:640px)"));
 });

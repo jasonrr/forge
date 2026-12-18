@@ -1,0 +1,148 @@
+// Draws web Home's pages from a seeded server in headless Chrome at a phone width and a desktop width, and fails on the layout faults no other test sees.
+// node home/layout-check.mjs [--require] [--shots <dir>]. Exit 0: every rule holds (or no Chrome, unless --require). Exit 1: one line for each broken rule.
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { createApp, serve } from "./server.js";
+import { fakeCore, fakeStream, seed } from "./fake.js";
+
+const argv = process.argv.slice(2), require = argv.includes("--require"), shots = argv.includes("--shots") ? argv[argv.indexOf("--shots") + 1] : null;
+const WIDTHS = [390, 1280];
+
+const findChrome = () => {
+  const named = [process.env.CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"];
+  for (const n of ["google-chrome", "chromium", "chromium-browser"]) for (const d of (process.env.PATH ?? "").split(delimiter)) named.push(join(d, n));
+  return named.find((p) => p && existsSync(p));
+};
+
+// The seed: Home with a Needs-you request, the Full access track /w/feat-x (pull request, tasks, agent, relay chat), and twelve backlog issues.
+// Not drawn: a Sandboxed run, a second repository (no repository menu), a draft row with a plan, a confirm page, the plan editor. The design editor needs a run that no longer owns the tree: its page sets the run to "reviewed" and back.
+const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
+const upd = (n, update) => JSON.stringify({ n, at: 1, kind: "update", update });
+const tool = (n, id, title, sessionUpdate = "tool_call", status = "completed") => upd(n, { sessionUpdate, toolCallId: id, title, kind: "read", status });
+const CHAT = [
+  JSON.stringify({ n: 1, at: 1, kind: "said", q: 1, text: "Please make the phone layout use one side margin everywhere.", queued: false }),
+  upd(2, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "I read the stylesheet first.\n\n- the bar uses 12 px\n- the chat uses 4 px\n\n" + "```js\nconst margin = 16;\n```\n" } }),
+  tool(3, "a", "Read home/page.js"), tool(4, "b", "Read home/chat-page.js"), tool(5, "c", "Edit home/page.js"),
+];
+const FILES = { "/w/feat-x/docs/decisions/x.md": "# The design\n\nOne margin on a phone.\n\n- one\n- two\n", "/w/feat-x/docs/plans/x.md": "# Plan\n\n## Task 1\n**First**\n\n## Task 2\n**Second**\n\n## Task 3\n**Third**\n" };
+const LONG = "A backlog title that runs on and on so that it has to wrap on a phone and still keep its margin, and then goes past one hundred and twenty characters";
+const issue = (number, title, labels) => ({ number, title, url: "https://github.com/o/forge/issues/" + number, createdAt: "2026-12-01T00:00:00Z", labels: labels.map((name) => ({ name })), author: null, body: "" });
+
+function build() {
+  const st = fakeStream(CHAT);
+  const f = fakeCore({ relays: () => [RELAY], stream: st.make, up: () => true, agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
+    readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); } },
+  (cmd, args) => cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? { code: 0, stdout: "ok" } : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
+  seed(f);
+  const d = f.core.repos[0].data, files = f.store.get("forge.muster.").files;
+  d.docs["/w/feat-x"] = { design: "docs/decisions/x.md", plan: "docs/plans/x.md", designText: "" };
+  d.prs = [{ id: "P12", number: 12, title: "Feature x", body: "- [ ] T1\n- [ ] T2\n- [ ] T3\ncloses #7", url: "https://github.com/o/forge/pull/12", isDraft: true, state: "OPEN", headRefName: "feat/x" }];
+  const run = { card: "c9", backend: "files", kind: "full-access", state: "working", phase: "plan", title: "Feature x", repo: "o/forge", clone: "/r/forge", branch: "feat/x", base: "main", pr: "https://github.com/o/forge/pull/12", tasks: { done: 0, total: 3 } };
+  files.runs.push(run);
+  const labels = [["bug"], ["ui", "design"], ["bug", "ui", "paused"]];
+  f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 12 }, (_, i) => issue(i + 1, i === 3 || i === 8 ? LONG : "Issue number " + (i + 1), labels[i % 3])) });
+  return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" }), run };
+}
+
+// Runs in the page. Returns the broken rules as "<rule>: <element>".
+function inPage(width) {
+  const out = [], de = document.documentElement, cw = de.clientWidth;
+  const name = (e) => e.tagName.toLowerCase() + (e.id ? "#" + e.id : "") + (typeof e.className === "string" && e.className.trim() ? "." + e.className.trim().split(/\s+/).join(".") : "");
+  const box = (e) => e.getBoundingClientRect();
+  const visible = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && box(e).width > 0 && box(e).height > 0;
+  const clipped = (e) => { for (let a = e.parentElement; a && a !== document.body && a !== de; a = a.parentElement) { const s = getComputedStyle(a); if (/auto|scroll|hidden/.test(s.overflowX) && a.scrollWidth > a.clientWidth) return true; } return false; };
+  const all = [...document.body.querySelectorAll("*")].filter((e) => !/^(SCRIPT|STYLE|IFRAME)$/.test(e.tagName) && visible(e) && !clipped(e));
+  if (de.scrollWidth > cw) out.push("a: page scrolls sideways (" + de.scrollWidth + " > " + cw + "): html");
+  for (const e of all) if (getComputedStyle(e).position !== "fixed" && box(e).right > cw + 0.5) out.push("b: reaches past the right edge (" + Math.round(box(e).right) + "): " + name(e));
+  if (width < 600) for (const e of all) {
+    const t = [...e.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim());
+    if (!t.length) continue;
+    const r = document.createRange(); let l = Infinity, rt = -Infinity;
+    for (const n of t) { r.selectNodeContents(n); for (const q of r.getClientRects()) { l = Math.min(l, q.left); rt = Math.max(rt, q.right); } }
+    if (l < 15.5 || rt > cw - 15.5) out.push("c: text " + Math.round(l) + " px from the left and " + Math.round(cw - rt) + " px from the right: " + name(e));
+  }
+  if (width < 600) for (const sel of [".chat .asst p", ".chat .tools .t1"]) { // the chat's own text has the same 16 px as every page: rule c alone lets 24 pass
+    const n = document.querySelector(sel);
+    if (!n || !visible(n)) continue;
+    const r = document.createRange(); r.selectNodeContents(n);
+    const l = r.getBoundingClientRect().left;
+    if (Math.abs(l - 16) > 0.5) out.push("c: chat text starts " + Math.round(l * 10) / 10 + " px from the left, not 16: " + name(n));
+  }
+  for (const body of document.querySelectorAll(".wcard .wbody")) {
+    const top = body.closest(".wtop");
+    if (!top || getComputedStyle(top).flexDirection !== "column" || !visible(body)) continue;
+    const kids = [...body.children].filter(visible);
+    const gap = kids.length ? box(body).bottom - Math.max(...kids.map((k) => box(k).bottom)) : box(body).height;
+    if (gap > 2) out.push("d: empty gap of " + Math.round(gap) + " px in the card: " + name(body));
+  }
+  if (width < 600) for (const d of document.querySelectorAll(".dlg")) {
+    const b = box(d);
+    if (visible(d) && (b.left !== 0 || b.right !== cw || b.top !== 0)) out.push("e: dialog is not the whole screen (" + [b.left, b.top, b.right].map(Math.round) + "): " + name(d));
+  }
+  for (const e of document.body.querySelectorAll("*")) if (getComputedStyle(e).position === "fixed" && visible(e) && (box(e).left < 0 || box(e).right > cw || (width < 600 && !(box(e).left === 0 && box(e).right === cw) && (box(e).left < 15.5 || box(e).right > cw - 15.5)))) out.push("f: fixed element outside the screen or nearer than 16 px to its edge (" + Math.round(box(e).left) + " to " + Math.round(box(e).right) + " of " + cw + "): " + name(e));
+  for (const v of window.__csp ?? []) out.push("csp: " + v);
+  return out;
+}
+
+const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The design was saved to docs/decisions.</p></output></div>';
+// Each page's selectors must be present once it has loaded: a 404, a load that timed out or a chat that never filled is "not drawn", not a pass.
+const PAGES = [["home", "/", [".wcard"]], ["backlog", "/backlog?repo=/r/forge", ["#bl .row"]], ["start", "/start?repo=/r/forge", ["form.start"]], ["track design", "/track?repo=/r/forge&path=/w/feat-x&tab=design", [".doc"]],
+  ["track plan", "/track?repo=/r/forge&path=/w/feat-x&tab=plan", [".tpane .row .ref"]], ["track pr", "/track?repo=/r/forge&path=/w/feat-x&tab=pr", [".tpane .row .ref"]], ["track issues", "/track?repo=/r/forge&path=/w/feat-x&tab=issues", [".tpane .row .ref"]],
+  ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
+  ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1"]]];
+
+async function main() {
+  const chrome = findChrome();
+  if (!chrome) { console.log("layout-check: no Chrome found, skipped"); return require ? 1 : 0; }
+  const dir = mkdtempSync(join(tmpdir(), "layout-check-")), lines = [];
+  let server, proc, ws;
+  try {
+    const seeded = build();
+    server = await serve({ port: 0, allow: [], origin: "", app: seeded.app });
+    const base = "http://127.0.0.1:" + server.servers[0].address().port;
+    proc = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + dir, "--no-first-run", "--no-sandbox", "--disable-gpu", "about:blank"], { stdio: "ignore" });
+    let port;
+    for (let i = 0; i < 300 && !port; i++) { await new Promise((r) => setTimeout(r, 100)); try { port = readFileSync(join(dir, "DevToolsActivePort"), "utf8").split("\n")[0]; } catch {} }
+    if (!port) throw new Error("Chrome did not start");
+    const pages = await (await fetch("http://127.0.0.1:" + port + "/json")).json();
+    ws = new WebSocket(pages.find((p) => p.type === "page").webSocketDebuggerUrl);
+    await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error("DevTools socket failed")); });
+    let id = 0; const wait = new Map(), events = [];
+    ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { wait.get(d.id)?.(d); wait.delete(d.id); } else events.push(d.method); };
+    const send = (method, params = {}) => new Promise((r, j) => { wait.set(++id, (d) => (d.error ? j(new Error(method + ": " + d.error.message)) : r(d.result))); ws.send(JSON.stringify({ id, method, params })); });
+    const run = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result.value;
+    const until = async (cond, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms && !(await run(cond))) await new Promise((r) => setTimeout(r, 50)); };
+    await send("Page.enable");
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__csp=[];addEventListener('securitypolicyviolation',e=>__csp.push(e.violatedDirective+' blocked '+(e.blockedURI||'inline')))" });
+    if (shots) mkdirSync(shots, { recursive: true });
+    for (const width of WIDTHS) {
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 600 });
+      for (const [label, path, must, state = "working"] of PAGES) {
+        seeded.run.state = state;
+        events.length = 0;
+        await send("Page.navigate", { url: base + path });
+        for (let i = 0; i < 200 && !events.includes("Page.loadEventFired"); i++) await new Promise((r) => setTimeout(r, 50));
+        const present = (sel) => "!!document.querySelector(" + JSON.stringify(sel) + ")";
+        await until(must.map(present).join(" && "));
+        for (const sel of must) if (!(await run(present(sel)))) lines.push(width + " " + label + ": not drawn: " + sel);
+        if (label === "home") await run("document.body.insertAdjacentHTML('beforeend'," + JSON.stringify(TOAST) + ")");
+        await run("document.documentElement.classList.add('still')");
+        await until("document.getAnimations().length === 0");
+        for (const l of await run("(" + inPage + ")(" + width + ")")) lines.push(width + " " + label + ": " + l);
+        if (shots) writeFileSync(join(shots, label.replace(" ", "-") + "-" + width + ".png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+      }
+    }
+  } finally {
+    try { ws?.close(); } catch {}
+    proc?.kill();
+    if (server) { server.servers.forEach((s) => s.closeAllConnections?.()); await server.close(); }
+    await new Promise((r) => setTimeout(r, 300));
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // Chrome can still write there for a moment
+  }
+  for (const l of new Set(lines)) console.log(l);
+  return lines.length ? 1 : 0;
+}
+
+process.exit(await main());

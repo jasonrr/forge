@@ -8,8 +8,8 @@ import { nodeAdapter, run } from "./adapter.js";
 import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
-import { chatState, pieces, queueToken } from "./chat-page.js";
-import { esc, link, post, pickMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
+import { chatState, pieces, queueToken, CHAT_CSS } from "./chat-page.js";
+import { CSS, esc, link, post, pickMenu, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
 import { archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, OPEN_AGENT, unavailable } from "./model.js";
 
@@ -30,8 +30,10 @@ export function gate(req, { tailnet, allow, origins, names }) {
   return origins.includes(String(req.headers.origin ?? "")) ? null : { status: 403, body: "Wrong origin." };
 }
 
-// Every answer's policy: no other site frames Home (frame-ancestors), and only Home's own scripts run (home.js on every page, chat.js on the Chat tab; no inline script anywhere).
-const CSP = "frame-ancestors 'self'; script-src 'self'";
+// Every answer's policy. default-src 'none' blocks anything not named below; script-src and style-src 'self' let only Home's own scripts and styles run (no inline script or style anywhere);
+// img-src 'self' blob: loads only Home's own pictures; connect-src and form-action 'self' let a script fetch and post only to Home; base-uri 'none' stops an injected <base>;
+// frame-ancestors 'self' stops every other site framing Home; frame-src 'self' stays while a dialog draws Home behind it in a frame.
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'self'; frame-ancestors 'self'";
 
 // tapKey: what a tap on a row is remembered by. A track's is its worktree, never the row's key, which changes when an engine run for its branch appears.
 const tapKey = (row) => (row.item.path ? `track:${row.item.path}` : row.key);
@@ -301,6 +303,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     if (method === "GET" && path === "/home.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./home.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/live.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./live.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/chat.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./chat.js", import.meta.url), "utf8") };
+    if (method === "GET" && path === "/home.css") return { status: 200, headers: { "content-type": "text/css; charset=utf-8" }, body: CSS };
+    if (method === "GET" && path === "/chat.css") return { status: 200, headers: { "content-type": "text/css; charset=utf-8" }, body: CHAT_CSS };
     if (method === "GET" && path === "/chat/events") {
       const site = req.headers["sec-fetch-site"];
       if (site !== undefined && site !== "same-origin") return { status: 403, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Wrong site." };
@@ -544,7 +548,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (all === undefined) { await core.loadIssues(here.root, null); all = A.cache.get(core.issuesKey(null, here.root))?.data; }
       const issues = all ?? [], picked = query.getAll("label"), q = query.get("q") ?? "";
       const me = core.snap(here.root, null)?.data?.me ?? null, asked = query.get("by"), by = BACKLOG_FILTERS.some(([k]) => k === asked) && (asked !== "yours" || me) ? asked : "all";
-      const body = backlogPage({ here, issues, shown: withLabels(issues.filter((i) => backlogPass(i, by, me)), picked).filter((i) => matchQ(i, q)), picked, q, by, me, up: A.up(), now: Date.now(), stale: !all });
+      const body = backlogPage({ here, issues, shown: withLabels(issues.filter((i) => backlogPass(i, by, me)), picked).filter((i) => matchQ(i, q)), picked, q, by, me, up: A.up(), now: Date.now(), stale: !all, repos: core.repos });
       return { status: 200, body };
     }
     if (method === "GET" && path === "/start") {

@@ -1,6 +1,7 @@
 """status: the one read-only picture of every live run and of what waits on a person (surface API v3)."""
 import json
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -350,8 +351,24 @@ def test_a_run_is_listed_by_its_stored_state_not_its_card(home):
 def test_status_prints_one_object_with_the_api(home, capsys):
     assert cli.standalone(["status", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert list(out) == ["api", "backend", "runs", "complete", "omitted", "releases", "requests", "reviews", "blocked", "problems"]
+    assert list(out) == ["api", "backend", "runs", "complete", "omitted", "releases", "requests", "reviews", "blocked", "problems", "repos"]
     assert out["api"] == 3 and out["backend"] == "files"
+
+
+def test_status_lists_each_configured_repository_that_has_a_clone(home, monkeypatch):
+    found = config.repos()
+    assert status.snapshot()["repos"] == [{"repo": slug, "path": str(clone)} for slug, (clone, _, _) in found.items()]
+    first = next(iter(found))
+    shutil.rmtree(found[first][0])
+    assert first not in [r["repo"] for r in status.snapshot()["repos"]]  # no folder: not listed
+    assert status.is_clone(Path("/nonexistent/x")) is False
+    bare = found[first][0]
+    bare.mkdir()  # the folder is back, with no git data: not a clone
+    assert first not in [r["repo"] for r in status.snapshot()["repos"]]
+    (bare / ".git").write_text("gitdir: elsewhere")  # a linked worktree's file
+    assert first in [r["repo"] for r in status.snapshot()["repos"]]
+    monkeypatch.setattr(Path, "exists", lambda self: (_ for _ in ()).throw(PermissionError("no")))
+    assert status.is_clone(found[first][0]) is False  # a folder that cannot be read is not listed, and the status still prints
 
 
 def test_a_wait_is_under_blocked_not_under_requests(home, capsys):
