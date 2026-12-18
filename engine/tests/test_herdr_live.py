@@ -4,7 +4,9 @@ import os
 import secrets
 import shutil
 import subprocess
+import tempfile
 import time
+from pathlib import Path
 
 import pytest
 
@@ -51,3 +53,83 @@ def test_named_session_direct_exec(tmp_path):
         subprocess.run(["herdr", "session", "stop", session, "--json"], env=env, capture_output=True, timeout=15)
         server.wait(timeout=15)
         subprocess.run(["herdr", "session", "delete", session, "--json"], env=env, capture_output=True, timeout=15)
+
+
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+@pytest.mark.parametrize("mode", ["native", "plain"])
+def test_interactive_launch(tmp_path, kind, mode, request):
+    """Observe native readiness and, for muster commands, a hook-proven turn."""
+    from muster import core, omp, pi
+
+    model = os.environ.get(f"KINDS_LIVE_MODEL_{kind.upper()}")
+    assert model and "/" in model, f"set KINDS_LIVE_MODEL_{kind.upper()} to provider/model"
+    session = "muster-proof-" + secrets.token_hex(6)
+    home = tmp_path / "home"
+    home.mkdir()
+    card = f"t_live_{kind}"
+    activity = home / "data" / "runs" / card / "activity"
+    activity.mkdir(parents=True)
+    (home / "config.toml").write_text("")
+    muster = str(Path(__file__).resolve().parent.parent / ".venv/bin/muster")
+    hook = [muster, "hook", "--card", card]
+    adapter = core.adapter(kind)
+    provider = model.split("/", 1)[0]
+    store = tmp_path / "agent-store"
+    store.mkdir()
+    request.addfinalizer(lambda: shutil.rmtree(store, ignore_errors=True))
+    if kind == "pi":
+        entry = pi.credentials().get(provider)
+        assert entry, f"no pi credential for {provider}"
+        pi.secret(store / "auth.json", json.dumps({provider: pi.carried("pi", provider, entry)}))
+        isolated = {"PI_CODING_AGENT_DIR": str(store)}
+    else:
+        entry = omp.credentials().get(provider)
+        assert entry, f"no omp credential for {provider}"
+        omp.carry(store, provider, entry)
+        isolated = {k: v for k, v in omp.session_env(store).items() if k in ("PI_CONFIG_DIR", "PI_CODING_AGENT_DIR")}
+    session_home = tempfile.mkdtemp(prefix="ml-", dir="/tmp")
+    env = {k: v for k, v in os.environ.items() if k not in ("OMP_PROFILE", "PI_PROFILE")}
+    env.update(HOME=session_home, HERDR_CONFIG_PATH=str(tmp_path / "config.toml"), MUSTER_HOME=str(home), **isolated)
+    env.update(dict(pair.split("=", 1) for pair in adapter.env(hook)))
+    prefix = ["herdr", "--session", session]
+    server = subprocess.Popen([*prefix, "server"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    def command(*args, timeout=150):
+        result = subprocess.run([*prefix, *args], env=env, capture_output=True, text=True, timeout=timeout)
+        if result.returncode:
+            try:
+                error = json.loads(result.stderr).get("error", {})
+                pytest.fail(f"Herdr command refused: {error.get('code', 'unknown')}")
+            except json.JSONDecodeError:
+                pytest.fail(f"Herdr command failed with exit {result.returncode}")
+        return result.stdout
+
+    try:
+        for _ in range(50):
+            status = subprocess.run([*prefix, "status", "server"], env=env, capture_output=True, text=True, timeout=5)
+            if "status: running" in status.stdout:
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("named server did not start")
+        assert f"/sessions/{session}/herdr.sock" in status.stdout
+        made = json.loads(command("workspace", "create", "--cwd", str(tmp_path), "--no-focus"))
+        pane = made["result"]["root_pane"]["pane_id"]
+        argv = [kind, "--model", model] if mode == "native" else adapter.command(model, hook, tmp_path / "settings.json")
+        command("agent", "start", f"proof-{kind}", "--kind", kind, "--pane", pane, "--timeout", "120000", "--", *argv[1:])
+        agent = json.loads(command("agent", "get", pane))["result"]["agent"]
+        assert agent["agent_status"] in {"idle", "done"}
+        command("agent", "prompt", pane, "Reply with exactly LAUNCH_PROOF", "--wait", "--timeout", "120000")
+        if mode == "plain":
+            for _ in range(100):
+                if (activity / "prompt").exists() and (activity / "stop").exists():
+                    break
+                time.sleep(0.1)
+            else:
+                pytest.fail("prompt and stop hooks did not both arrive")
+        assert "LAUNCH_PROOF" in command("agent", "read", pane, "--source", "recent-unwrapped")
+    finally:
+        subprocess.run(["herdr", "session", "stop", session, "--json"], env=env, capture_output=True, timeout=15)
+        server.wait(timeout=15)
+        subprocess.run(["herdr", "session", "delete", session, "--json"], env=env, capture_output=True, timeout=15)
+        shutil.rmtree(session_home)

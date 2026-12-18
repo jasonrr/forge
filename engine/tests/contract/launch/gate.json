@@ -66,13 +66,13 @@
       "native": {
         "result": "not-run",
         "version": "Herdr 0.9.5",
-        "observation": "No launch evidence recorded.",
+        "observation": "Herdr 0.9.5 isolated session: pi 1.10.0 explicit model started and guarded prompt settled; plain emitted prompt and stop hooks. Checkout and foreground identity not yet verified.",
         "mode": "native"
       },
       "plain": {
         "result": "not-run",
         "version": "Herdr 0.9.5",
-        "observation": "No launch evidence recorded.",
+        "observation": "Herdr 0.9.5 isolated session: pi 1.10.0 explicit model started and guarded prompt settled; plain emitted prompt and stop hooks. Checkout and foreground identity not yet verified.",
         "mode": "plain"
       },
       "role": {
@@ -84,15 +84,15 @@
     },
     "omp": {
       "native": {
-        "result": "not-run",
+        "result": "fail",
         "version": "Herdr 0.9.5",
-        "observation": "No launch evidence recorded.",
+        "observation": "Herdr 0.9.5 isolated session: omp 19.7.1 explicit model became ready; guarded prompt returned agent_prompt_stalled, so no turn is proved.",
         "mode": "native"
       },
       "plain": {
-        "result": "not-run",
+        "result": "fail",
         "version": "Herdr 0.9.5",
-        "observation": "No launch evidence recorded.",
+        "observation": "Herdr 0.9.5 isolated session: omp 19.7.1 explicit model became ready; guarded prompt returned agent_prompt_stalled, so no turn is proved.",
         "mode": "plain"
       },
       "role": {
