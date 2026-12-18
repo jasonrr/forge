@@ -136,9 +136,9 @@ def shown(row):
     return None if row.get("orphaned") else row.get("paneTitle") or row.get("title")
 
 
-def re_registered(old, new, *, clone=None, branch=None, owner=None, pane=None):
+def re_registered(old, new, *, clone, branch, owner, pane=None):
     """Prove a repo ID changed while the linked checkout stayed registered."""
-    if "::" not in old or "::" not in new:
+    if not (clone and branch and owner) or "::" not in old or "::" not in new:
         return False
     old_id, old_path = old.split("::", 1)
     new_id, path = new.split("::", 1)
@@ -151,21 +151,20 @@ def re_registered(old, new, *, clone=None, branch=None, owner=None, pane=None):
     if len(matches) != 1:
         return False
     native_clone = matches[0]["path"]
-    if clone is not None and os.path.realpath(clone) != os.path.realpath(native_clone):
+    if os.path.realpath(clone) != os.path.realpath(native_clone):
         return False
     if sum(os.path.realpath(repo["path"]) == os.path.realpath(native_clone) for repo in repos) != 1:
         return False
     entries = [wt for wt in git_worktrees(native_clone)
                if wt["is_linked_worktree"] and os.path.realpath(wt["path"]) == os.path.realpath(path)
-               and wt["prunable"] is None and (branch is None or wt["branch"] == branch)]
+               and wt["prunable"] is None and wt["branch"] == branch]
     if len(entries) != 1:
         return False
-    if owner is not None:
-        from .. import launcher
+    from .. import launcher
 
-        _, marker = launcher.owner_of(path)
-        if not marker or (marker.get("owner"), marker.get("branch")) != (owner, branch):
-            return False
+    _, marker = launcher.owner_of(path)
+    if not marker or (marker.get("owner"), marker.get("branch")) != (owner, branch):
+        return False
     if pane:
         candidates = terminals(new)
         if pane.startswith("orca:"):
@@ -178,6 +177,30 @@ def re_registered(old, new, *, clone=None, branch=None, owner=None, pane=None):
     return True
 
 
+def recorded_owner(pane, path):
+    """The run whose launch or pipeline session recorded this exact pane."""
+    from .. import launcher, runs
+
+    try:
+        _, marker = launcher.owner_of(path)
+        owner = (marker or {}).get("owner")
+        if not isinstance(owner, str) or not owner.startswith("t_") or Path(owner).name != owner:
+            return None
+        run = runs.load(owner)
+        if run["card"] != owner:
+            return None
+        state = run.get("pipeline_state") or {}
+        records = [run.get("launch"), *state.get("sessions", []), state.get("orchestrator")]
+        for rec in records:
+            if (rec and rec.get("pane") == pane and rec.get("multiplexer") == NAME
+                    and (rec["owner"], rec["clone"], rec["branch"]) == (owner, run["clone"], run["branch"])
+                    and os.path.realpath(rec["path"]) == os.path.realpath(path)):
+                return {"clone": rec["clone"], "branch": rec["branch"], "owner": owner}
+    except (core.CommandError, OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    return None
+
+
 def find(pane):
     """Orca's terminal row for a pane key (orphaned or not) or a terminal handle (a Full access session's address), or None."""
     if not pane.startswith("orca:"):
@@ -187,8 +210,10 @@ def find(pane):
     rows = [t for t in terminals(workspace) if own(t) == pane_key or t.get("recordedPaneKey") == pane_key]
     if not rows and "::" in workspace and not any(repo["id"] == workspace.split("::", 1)[0]
                                                    for repo in result("repo", "list")["repos"]):
-        candidates = [t for t in terminals() if own(t) == pane_key or t.get("recordedPaneKey") == pane_key]
-        rows = [t for t in candidates if re_registered(workspace, t["worktreeId"])]
+        owner = recorded_owner(pane, workspace.split("::", 1)[1])
+        if owner:
+            candidates = [t for t in terminals() if own(t) == pane_key or t.get("recordedPaneKey") == pane_key]
+            rows = [t for t in candidates if re_registered(workspace, t["worktreeId"], **owner)]
         if not rows:
             raise core.CommandError(f"orca: checkout identity for {pane} cannot be confirmed")
     if len({t["handle"] for t in rows}) > 1:

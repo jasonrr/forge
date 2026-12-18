@@ -211,12 +211,21 @@ def test_saved_pane_does_not_adopt_replacement_by_title(w):
     assert rec["pane"] == old
 
 
-def test_repo_reregistration_keeps_saved_pane(w):
+@pytest.mark.parametrize("recorded_at", ["launch", "sessions", "orchestrator"])
+def test_repo_reregistration_keeps_saved_pane(w, recorded_at):
+    from muster import runs
+
     rec = new_rec(w)
     launcher.take_worktree(rec, lambda r: None, None)
     launcher.take_pane(rec, lambda r: None, [])
-    old = rec['pane']
-    handle = orca.find(old)['handle']
+    old = rec["pane"]
+    run = {"card": rec["owner"], "clone": rec["clone"], "branch": rec["branch"]}
+    if recorded_at == "launch":
+        run["launch"] = rec
+    else:
+        run["pipeline_state"] = {recorded_at: [rec] if recorded_at == "sessions" else rec}
+    core.save_json(runs.run_dir(rec["owner"]) / "run.json", run)
+    handle = orca.find(old)["handle"]
     w.claude(handle, 'done')
     w.repos[str(w.clone)] = 'new-repo'
     for row in w.terminals.values():
@@ -260,8 +269,9 @@ def test_reconcile_proves_checkout_after_repo_reregistration(w, monkeypatch):
     w.repos[str(w.clone)] = "new-repo"
     for row in w.terminals.values():
         row["worktreeId"] = w.wid(rec["path"])
-    run = {"card": "t_1", "launched": True, "launch": rec, "clone": rec["clone"],
+    run = {"card": rec["owner"], "launched": True, "launch": rec, "clone": rec["clone"],
            "branch": rec["branch"], "workspace": rec["workspace"], "pane": rec["pane"]}
+    core.save_json(runs.run_dir(rec["owner"]) / "run.json", run)
     monkeypatch.setattr(stopping, "pending", lambda _: False)
     monkeypatch.setattr(runs, "owned", lambda _: False)
     monkeypatch.setattr(decisions, "wait", lambda _: False)
@@ -271,6 +281,34 @@ def test_reconcile_proves_checkout_after_repo_reregistration(w, monkeypatch):
     adhoc.reconcile(run)
     assert events == []
     w.worktrees[rec["path"]]["branch"] = "different"
-    with pytest.raises(core.CommandError, match="checkout identity cannot be confirmed"):
+    with pytest.raises(core.CommandError, match="checkout identity.*cannot be confirmed"):
         adhoc.reconcile(run)
     assert events == []
+
+
+@pytest.mark.parametrize("change", ["branch", "owner", "record"])
+def test_targeted_reregistration_refuses_unproven_checkout(w, change):
+    from muster import runs
+
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    old = rec["pane"]
+    w.claude(orca.find(old)["handle"], "done")
+    if change != "record":
+        core.save_json(runs.run_dir(rec["owner"]) / "run.json",
+                       {"card": rec["owner"], "clone": rec["clone"], "branch": rec["branch"], "launch": rec})
+    w.repos[str(w.clone)] = "new-repo"
+    for row in w.terminals.values():
+        row["worktreeId"] = w.wid(rec["path"])
+    if change == "branch":
+        w.worktrees[rec["path"]]["branch"] = "different"
+    elif change == "owner":
+        git_dir, _ = launcher.owner_of(rec["path"])
+        (git_dir / launcher.OWNER_FILE).unlink()
+    for action in (lambda: orca.find(old), lambda: orca.agent(old), lambda: orca.close_argv({"pane": old}),
+                   lambda: orca.prompt(old, "do not send")):
+        with pytest.raises(core.CommandError, match="checkout identity.*cannot be confirmed"):
+            action()
+    assert not w.submitted
+    assert not calls(w, "orca", "terminal", "close")
