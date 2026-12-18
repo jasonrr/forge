@@ -48,3 +48,4 @@ None.
 
 - T1 commit a8a1fe64 — deviation: the test of an unreadable folder checks `status.is_clone`, the fallback the plan names — not fixed: none
 - T2 commit 970aa3df and the one after it — deviation: the ordering test expects `RC-Data-Tools` before `aaa`, because the sort puts capitals first; the clones are asked about all at once, not one by one; one existing test waits one tick more, because the engine is read first — not fixed: none
+- T3 commit a1fdf49e and the one after it — deviation: the menu is not inside the `.sub` text of the dialog's bar, so it has the same letters as Home's menu and needs no CSS rule; picture check done at 1280 and 390 px: every repository name shows whole — not fixed: none
