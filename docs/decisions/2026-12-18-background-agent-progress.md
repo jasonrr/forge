@@ -47,3 +47,4 @@ Deferred: the brief-size rule (an issue is opened at approval).
 - T2 commit 1552d32e, review fix dda1650a — deviation: `_json` also catches `RecursionError` (a first line of very deep JSON raised out of `children`; found in review) — not fixed: none
 - T3 commit a8196d62 — deviation: none — not fixed: none
 - T4 commit 02bccb0b — deviation: `make.mjs` loads the Home files with `await import(new URL(…))` (a static import takes no computed path) — not fixed: none
+- T3 review fix d0a649a6 — deviation: a forked Codex child's file starts with a copy of its parent's lines (seen live), so a call the main file already showed is not sent again under the child's name, and every newly met child is cut to its last 20 calls; a deeply nested line in a session file is skipped (it raised `RecursionError` and stopped the watch) — not fixed: none
