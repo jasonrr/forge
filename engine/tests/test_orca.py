@@ -215,20 +215,19 @@ def test_two_terminals_with_one_title_do_not_confuse_a_pane_key(world):
         orca.open_tab(ws, "/unused", "l", [], "run-x")
 
 
-def test_an_agent_is_found_by_name_anywhere(world):
-    _, p = tab(world)
+def test_an_agent_is_found_by_name_in_its_workspace(world):
+    ws, p = tab(world)
     orca.start_agent("run-x", "claude", p, ["claude"], [])
-    assert orca.agent("run-x")["pane_id"] == p
+    assert orca.agent("run-x", workspace=ws)["pane_id"] == p
 
 
 def test_two_terminals_with_one_title_is_an_error(world):
     _, p = tab(world)
     orca.start_agent("run-x", "claude", p, ["claude"], [])
-    other = orca.worktree_path(world.clone, "muster/8")
-    world.worktree(world.clone, "muster/8", other)
-    world.terminal(world.wid(other), other, "run-x")
+    ws = orca.parse(p)[0]
+    world.terminal(ws, ws.split("::", 1)[1], "run-x")
     with pytest.raises(core.CommandError, match="close the extra one"):
-        orca.agent("run-x")
+        orca.agent("run-x", workspace=ws)
 
 
 def test_an_unknown_orca_state_is_neither_ready_nor_delivered(world):
@@ -244,7 +243,7 @@ def test_an_orphan_elsewhere_does_not_stall_a_name_lookup(world):
     _, p = tab(world)
     orca.start_agent("run-x", "claude", p, ["claude"], [])
     world.restart()
-    assert orca.agent("run-y") is None
+    assert orca.agent("run-y", workspace=orca.parse(p)[0]) is None
 
 
 def test_a_delivered_prompt_stays_delivered_if_the_state_read_fails(world, monkeypatch):
@@ -300,7 +299,7 @@ def test_a_terminal_handle_is_an_address(world):
     assert orca.find(handle)["handle"] == handle
     assert orca.find("term_nope") is None
     assert orca.agent(handle)["agent"] == "claude"
-    assert orca.agent("run-x")["agent"] == "claude"  # a title and a pane key behave as before
+    assert orca.agent("run-x", workspace=orca.parse(p)[0])["agent"] == "claude"
     assert orca.agent(p)["agent"] == "claude"
     orca.prompt(handle, "x")
     orca.queue(handle, "y")
@@ -485,3 +484,12 @@ def test_handle_wins_over_another_terminal_title(world):
     world.terminal(ws, ws.split("::", 1)[1], handle)
     world.claude(handle, "done")
     assert orca.agent(handle)["pane_id"] == p
+
+
+def test_stale_handle_does_not_match_replacement_title(world):
+    ws, p = tab(world)
+    handle = orca.find(p)["handle"]
+    world.close(handle)
+    replacement = world.terminal(ws, ws.split("::", 1)[1], handle)
+    world.claude(replacement, "done")
+    assert orca.agent(handle) is None

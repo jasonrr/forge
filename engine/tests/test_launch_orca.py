@@ -62,7 +62,7 @@ def test_a_launch_on_a_headless_orca_serve_runs_on_the_tab_title(w):
     assert ensure(w, rec) == "working"
     assert w.submitted == [rec["text"]]
     assert not calls(w, "orca", "terminal", "set-pane-title")
-    assert orca.agent(rec["name"])["pane_id"] == rec["pane"]
+    assert orca.agent(rec["name"], workspace=rec["workspace"])["pane_id"] == rec["pane"]
 
 
 def test_a_crash_after_tab_create_on_a_headless_orca_reuses_the_terminal(w):
@@ -196,3 +196,16 @@ def test_launch_ignores_same_title_agent_in_another_checkout(w):
     handle = w.terminal(w.wid(other), other, rec["name"])
     w.claude(handle, "done")
     assert ensure(w, rec) == "working"
+
+
+def test_saved_pane_does_not_adopt_replacement_by_title(w):
+    rec = new_rec(w)
+    launcher.take_worktree(rec, lambda r: None, None)
+    launcher.take_pane(rec, lambda r: None, [])
+    old = rec["pane"]
+    w.close(orca.find(old)["handle"])
+    replacement = w.terminal(rec["workspace"], rec["path"], rec["name"])
+    w.claude(replacement, "done")
+    with pytest.raises(launcher.LaunchFailure, match="gone"):
+        launcher.take_pane(rec, lambda r: None, [])
+    assert rec["pane"] == old

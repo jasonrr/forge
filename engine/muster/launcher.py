@@ -381,6 +381,8 @@ def take_pane(rec, save, env):
         pane = multiplexer.pane(rec["pane"])
         if pane and pane.get("workspace_id") == rec["workspace"]:
             return
+        if multiplexer.NAME == "orca":
+            raise LaunchFailure("refused", f"recorded pane {rec['pane']} is gone; check it before recovering")
         note(rec, f"recorded pane {rec['pane']} is gone; opening a new tab")
         rec["pane"] = None
     agent = (multiplexer.agent(rec["name"], workspace=rec["workspace"]) if multiplexer.NAME == "orca"

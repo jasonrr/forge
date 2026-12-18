@@ -211,10 +211,9 @@ def close_tab(pane):
 
 
 def agent(target, *, workspace=None):
-    """The agent in a pane (a key) or under a name (a pane title anywhere), in herdr's shape; None when there is
-    none. Raises when Orca cannot tell (an orphaned terminal). A pane key's name is the title in the key, which
-    Claude's own terminal title updates cannot change."""
-    if target.startswith("orca:"):
+    """The agent at an exact address, or under a title in workspace for launch recovery, in herdr's shape.
+    Raises when Orca cannot tell (an orphaned terminal). A pane key retains its original title."""
+    if workspace is None:
         row = find(target)
     else:
         # ponytail: an orphaned terminal has no title, so a name lookup cannot see it. Every fresh launch looks its
@@ -222,10 +221,6 @@ def agent(target, *, workspace=None):
         # after a crash between open_tab and its save AND an Orca restart; record the workspace with the name if
         # that ever happens.
         rows = [t for t in terminals(workspace) if shown(t) == target and t.get("connected") is not False]
-        if workspace is None:
-            exact = [t for t in terminals() if t.get("handle") == target]
-            if exact:
-                rows = exact
         if len(rows) > 1:
             raise core.CommandError(f"orca: {len(rows)} terminals in Orca are titled {target}; close the extra one")
         row = rows[0] if rows else None
