@@ -28,9 +28,9 @@
         "mode": "native"
       },
       "plain": {
-        "result": "not-run",
+        "result": "fail",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "No launch evidence recorded.",
+        "observation": "Interactive openai/gpt-5.4-nano adapter launch proved ownership. Guarded prompt was accepted without observed turn start; no matching prompt and completed hook evidence within 120 seconds.",
         "mode": "plain"
       },
       "role": {
@@ -48,9 +48,9 @@
         "mode": "native"
       },
       "plain": {
-        "result": "not-run",
+        "result": "fail",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "No launch evidence recorded.",
+        "observation": "Interactive openai-codex/gpt-6.1-terra adapter launch proved ownership. Guarded prompt was accepted without observed turn start; no matching prompt and completed hook evidence within 120 seconds.",
         "mode": "plain"
       },
       "role": {

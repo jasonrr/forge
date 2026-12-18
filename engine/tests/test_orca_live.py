@@ -7,6 +7,8 @@ own dialog, so its worktrees inherit the trust. The fixed path also keeps Orca's
 (test_an_untrusted_checkout_stops_as_readiness): Orca does not reliably report an agent at that dialog.
 """
 
+import hashlib
+import json
 import os
 import secrets
 import shutil
@@ -227,10 +229,11 @@ def test_live_guarded_prompt_queue_and_exit(clone, monkeypatch):
             remove(clone, made)
 
 
-@pytest.mark.parametrize("kind,model", [("codex", "gpt-6.1-terra")])
+@pytest.mark.parametrize("kind,model", [("codex", "gpt-6.1-terra"), ("pi", "openai/gpt-5.4-nano"),
+                                        ("omp", "openai-codex/gpt-6.1-terra")])
 def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model):
     """Prove the interactive adapter command and guarded delivery reach a real hook."""
-    from muster import codex
+    adapter = core.adapter(kind)
 
     home = tmp_path / "orca-probe-home"
     home.mkdir()
@@ -246,14 +249,28 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, kind, model):
         made = orca.create_worktree(clone, "muster-live/1", "main", orca.worktree_path(clone, "muster-live/1"), "l")
         name = f"muster-live-{secrets.token_hex(3)}"
         pane = orca.open_tab(made["workspace"], made["path"], "l", [], name)
-        argv = codex.command(model, hook, tmp_path / "settings.json", cwd=made["path"])
-        orca.start_agent(name, kind, pane, argv, codex.env(hook))
+        argv = adapter.command(model, hook, tmp_path / "settings.json", cwd=made["path"])
+        orca.start_agent(name, kind, pane, argv, adapter.env(hook))
         assert orca.owned_agent(orca.live(pane), kind)
-        assert orca.prompt(pane, "Run the shell command `echo muster-live` once, then reply with exactly: ok") == "working"
+        prompt = "Run the shell command `echo muster-live` once, then reply with exactly: ok"
+        delivery_error = None
+        try:
+            assert orca.prompt(pane, prompt) == "working"
+        except core.CommandError as error:
+            if "accepted; no turn start was seen" not in str(error):
+                raise
+            delivery_error = error
+        seen = activity.parent / "prompt-seen.jsonl"
+        digest = hashlib.sha256(prompt.encode()).hexdigest()
         deadline = time.time() + 120
-        while time.time() < deadline and not all((activity / event).exists() for event in ("prompt", "tool", "stop")):
+        while time.time() < deadline:
+            receipts = [json.loads(line) for line in seen.read_text().splitlines()] if seen.exists() else []
+            matching = any(row.get("sha256") == digest and row.get("session") for row in receipts)
+            if matching and all((activity / event).exists() for event in ("prompt", "tool", "stop")):
+                break
             time.sleep(1)
-        assert all((activity / event).exists() for event in ("prompt", "tool", "stop"))
+        else:
+            pytest.fail(f"No matching prompt and completed hook evidence; delivery: {delivery_error}")
     finally:
         if made:
             remove(clone, made)
