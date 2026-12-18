@@ -134,3 +134,10 @@ def test_associated_link_without_check_is_preserved(kind):
     url = f"https://github.com/a/b/{kind}/5"
     _, body = publish.check_facts("a/b", {"link": url})
     assert f"Link: {url}" in body
+
+
+@pytest.mark.parametrize("kind", ["pull", "issues"])
+def test_associated_link_with_workflow_path_as_repo(kind):
+    url = f"https://github.com/actions/runs/{kind}/5"
+    _, body = publish.check_facts("actions/runs", {"run_id": 123, "link": url})
+    assert f"Link: {url}" in body

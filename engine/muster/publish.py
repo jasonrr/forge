@@ -437,7 +437,7 @@ def check_facts(repo, facts):
     run_id = facts.get("run_id")
     run_id = str(run_id) if type(run_id) is int and run_id > 0 else "not observed"
     link = check_link(repo, facts.get("link"))
-    if link and "/actions/runs/" in link and run_id != "not observed" and not link.endswith(f"/{run_id}"):
+    if link and link.startswith(f"https://github.com/{repo}/actions/runs/") and run_id != "not observed" and not link.endswith(f"/{run_id}"):
         link = None
     link = link or "not observed"
     body = (f"Check: {check}\nObserved: {stamp(facts.get('at'))}\n"
