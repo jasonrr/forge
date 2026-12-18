@@ -150,7 +150,7 @@ def children(kind, session_id, path, home=None, judged=None):
         try:
             if _plain(p, root, real):
                 out.append((cid, name or "child", p))
-        except OSError:
+        except (OSError, ValueError):
             continue
     return sorted(out, key=lambda c: str(c[2]))
 
