@@ -1625,3 +1625,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - tmux -c expands format syntax, including a trailing #, and kill-server can leave a socket file → escape literal hashes in launch paths and establish absence using saved server identity and native errors.
 - Native tmux origin options survive respawn and creation command lists are not transactional → persist intent before launch, verify origin and process incarnation after launch, refuse uncertain adoption rather than launch a duplicate.
+- tmux display-message can emit blank fields after a pane disappears → use a single list-panes sample with server identity and a controlled fixture exit at the observed boundary; an empty response alone is not proof of loss.
