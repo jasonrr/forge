@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.live_helpers import has_reply, sandbox_evidence, stage_credentials
+
 pytestmark = pytest.mark.skipif(os.environ.get("HERDR_LIVE") != "1", reason="set HERDR_LIVE=1")
 
 
@@ -94,14 +96,14 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
     store.mkdir()
     request.addfinalizer(lambda: shutil.rmtree(store, ignore_errors=True))
     if kind == "pi":
-        entry = pi.credentials().get(provider)
+        entry = stage_credentials(lambda: pi.credentials().get(provider))
         assert entry, f"no pi credential for {provider}"
-        pi.secret(store / "auth.json", json.dumps({provider: pi.carried("pi", provider, entry)}))
+        stage_credentials(lambda: pi.secret(store / "auth.json", json.dumps({provider: pi.carried("pi", provider, entry)})))
         isolated = {"PI_CODING_AGENT_DIR": str(store)}
     else:
-        entry = omp.credentials().get(provider)
+        entry = stage_credentials(lambda: omp.credentials().get(provider))
         assert entry, f"no omp credential for {provider}"
-        omp.carry(store, provider, entry)
+        stage_credentials(omp.carry, store, provider, entry)
         isolated = {k: v for k, v in omp.session_env(store).items() if k in ("PI_CONFIG_DIR", "PI_CODING_AGENT_DIR")}
     session_home = tempfile.mkdtemp(prefix="ml-", dir="/tmp")
     request.addfinalizer(lambda: shutil.rmtree(session_home, ignore_errors=True))
@@ -120,7 +122,7 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
                     "writes": [str(tmp_path), str(cache)], "locked": [], "network": [], "loopback": False}
         settings = run_dir / "settings.json"
         request.addfinalizer(lambda: pi.forget(run_dir))
-        adapter.write(hook, settings, contract, cwd=str(tmp_path))
+        stage_credentials(lambda: adapter.write(hook, settings, contract, cwd=str(tmp_path)))
         role_pairs = [*adhoc.role_env(card, kind, None, settings), *adapter.env(hook)]
     prefix = ["herdr", "--session", session]
     server = subprocess.Popen([*prefix, "server"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -188,18 +190,23 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
         command("agent", "prompt", pane, prompt, "--wait", "--timeout", "120000")
         if mode in {"plain", "role"}:
             for _ in range(100):
-                if all((activity / name).exists() for name in ("prompt", "tool", "stop")):
+                evidence = (sandbox_evidence(run_dir / "cache" / "events", prompt) if mode == "role" else
+                            all((activity / name).exists() for name in ("prompt", "tool", "stop")))
+                if evidence:
                     break
                 time.sleep(0.1)
             else:
                 pytest.fail("prompt, tool and stop hooks did not all arrive")
-            seen = home / "data" / "runs" / card / "prompt-seen.jsonl"
-            receipt = hashlib.sha256(prompt.encode()).hexdigest()
-            assert any(row.get("sha256") == receipt and row.get("session") for row in map(json.loads, seen.read_text().splitlines()))
+            if mode == "plain":
+                seen = home / "data" / "runs" / card / "prompt-seen.jsonl"
+                receipt = hashlib.sha256(prompt.encode()).hexdigest()
+                assert any(row.get("sha256") == receipt and row.get("session") for row in map(json.loads, seen.read_text().splitlines()))
         if mode == "role":
             assert (tmp_path / "inside").is_file() and (tmp_path / "done").is_file()
             assert not outside.exists()
             assert "secret-canary" not in (tmp_path / "leaked").read_text()
-        assert "LAUNCH_PROOF" in command("agent", "read", pane, "--source", "recent-unwrapped")
+        assert has_reply(command("agent", "read", pane, "--source", "recent-unwrapped"), "LAUNCH_PROOF")
     finally:
+        if os.environ.get("LIVE_OBSERVE") == "1":
+            input(f"Inspect Herdr session {session}, then press Enter to clean up: ")
         cleanup_session(session, env, server)

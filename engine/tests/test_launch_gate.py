@@ -2,6 +2,8 @@
 import copy
 import getpass
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -77,3 +79,58 @@ def test_probe_secret_cleanup_removes_files_and_reports_errors(tmp_path, monkeyp
         patch.setattr(test_orca_live.shutil, "rmtree", refused)
         with pytest.raises(PermissionError, match="cleanup refused"):
             test_orca_live.remove_probe_secrets(secret_dir)
+
+
+def test_credential_failure_hides_exception_and_arguments():
+    from tests.live_helpers import stage_credentials
+
+    def fail(value):
+        raise ValueError(value)
+
+    with pytest.raises(pytest.fail.Exception) as error:
+        stage_credentials(fail, "fake-token-canary")
+    assert "fake-token-canary" not in str(error.value)
+    assert error.value.pytrace is False
+
+
+def test_credential_failure_report_hides_locals(tmp_path):
+    probe = tmp_path / "test_probe.py"
+    probe.write_text('''\nfrom tests.live_helpers import stage_credentials\ndef test_probe():\n    secret = "fake-token-canary"\n    def fail(value):\n        raise ValueError(value)\n    stage_credentials(fail, secret)\n''')
+    result = subprocess.run([sys.executable, "-m", "pytest", "-q", "--showlocals", str(probe)],
+                            capture_output=True, text=True)
+    assert result.returncode == 1
+    assert "Credential setup failed" in result.stdout
+    assert "fake-token-canary" not in result.stdout + result.stderr
+
+
+def test_sandbox_evidence_requires_ordered_matching_session_and_prompt(tmp_path):
+    from tests.live_helpers import sandbox_evidence
+
+    events = tmp_path / "events"
+    events.mkdir()
+    rows = [
+        {"hook_event_name": "UserPromptSubmit", "session_id": "session", "prompt": "expected"},
+        {"hook_event_name": "PostToolUse", "session_id": "session", "tool_name": "bash"},
+        {"hook_event_name": "Stop", "session_id": "session"},
+    ]
+    def write():
+        for i, row in enumerate(rows):
+            (events / str(i)).write_text(json.dumps(row))
+    write()
+    assert sandbox_evidence(events, "expected")
+    for index, key, value in [(0, "prompt", "stale"), (1, "session_id", "other"),
+                              (1, "tool_name", ""), (2, "hook_event_name", "Heartbeat")]:
+        old = rows[index][key]
+        rows[index][key] = value
+        write()
+        assert not sandbox_evidence(events, "expected")
+        rows[index][key] = old
+    (events / "2").unlink()
+    assert not sandbox_evidence(events, "expected")
+
+
+def test_echoed_prompt_is_not_a_reply():
+    from tests.live_helpers import has_reply
+
+    assert not has_reply("Reply exactly LAUNCH_PROOF", "LAUNCH_PROOF")
+    assert has_reply("Reply exactly LAUNCH_PROOF\nLAUNCH_PROOF\n", "LAUNCH_PROOF")

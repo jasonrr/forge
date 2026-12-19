@@ -1,0 +1,38 @@
+"""Small helpers for the opt-in interactive launch checks."""
+import json
+
+import pytest
+
+
+def stage_credentials(function, *args):
+    try:
+        return function(*args)
+    except Exception:  # noqa: BLE001 - credential-bearing exceptions must not reach pytest
+        raise pytest.fail.Exception("Credential setup failed", pytrace=False) from None
+
+
+def sandbox_evidence(folder, prompt):
+    session = None
+    tool = False
+    for path in sorted(folder.iterdir()) if folder.exists() else ():
+        if path.name.startswith("."):
+            continue
+        try:
+            row = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(row, dict):
+            continue
+        event = row.get("hook_event_name")
+        if event == "UserPromptSubmit" and row.get("prompt") == prompt and row.get("session_id"):
+            session, tool = row["session_id"], False
+        elif session and row.get("session_id") == session:
+            if event == "PostToolUse" and row.get("tool_name"):
+                tool = True
+            elif event == "Stop" and tool:
+                return True
+    return False
+
+
+def has_reply(screen, reply):
+    return reply in (line.strip() for line in screen.splitlines())

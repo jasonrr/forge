@@ -20,6 +20,7 @@ import pytest
 
 from muster import core
 from muster.multiplexers import Unknown, orca
+from tests.live_helpers import has_reply, sandbox_evidence, stage_credentials
 
 ORCA_BIN = "/Applications/Orca.app/Contents/Resources/bin"
 CLONE = Path("~/.cache/muster-orca-live/muster-live").expanduser()  # worktrees: ~/orca/workspaces/muster-live/
@@ -39,7 +40,7 @@ def screen(handle):
 
 
 def trust(clone):
-    """Start Claude in the clone's own checkout and answer its trust dialog once; Claude keeps the answer."""
+    """Wait for the operator to answer any trust dialog in the visible terminal."""
     p = orca.open_tab(orca.open_worktree(clone, str(clone), "l"), str(clone), "l", [], "muster-live-trust")
     handle = orca.live(p)["handle"]
     try:
@@ -51,13 +52,8 @@ def trust(clone):
                     return
             except Unknown:
                 pass  # Agent visibility while its process starts is transient.
-            shown = screen(handle)
-            if "❯ Yes, I trust this folder" in shown:
-                orca.result("terminal", "send", "--terminal", handle, "--enter")
-            elif "Yes, I trust this folder" in shown:  # the menu starts on "No, exit"
-                orca.result("terminal", "send", "--terminal", handle, "--text", "\x1b[B")  # Down
             time.sleep(2)
-        raise AssertionError(f"Claude did not start in {clone}:\n{screen(handle)}")
+        raise AssertionError("Claude did not become ready; inspect the visible terminal")
     finally:
         orca.result("terminal", "close", "--terminal", handle)
 
@@ -241,6 +237,7 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
     """Prove the interactive adapter command and guarded delivery reach a real hook."""
     from muster import adhoc, config, launcher, omp, pi, roles
 
+    model = os.environ.get(f"KINDS_LIVE_MODEL_{kind.upper()}", model)
     adapter = core.adapter(kind)
 
     secrets_dir = tmp_path / "orca-probe-secrets"
@@ -255,6 +252,8 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
     hook = [str(Path(__file__).resolve().parent.parent / ".venv/bin/muster"), "hook", "--card", card]
     monkeypatch.setenv("MUSTER_HOME", str(home))
     real_home = Path.home()
+    provider = model.split("/", 1)[0] if kind != "codex" else None
+    entry = stage_credentials(lambda: (pi if kind == "pi" else omp).credentials().get(provider)) if provider else None
     real_auth = real_home / ".codex" / "auth.json"
     scratch_home = secrets_dir / "agent-home"
     scratch_home.mkdir(mode=0o700)
@@ -274,24 +273,32 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
 
     monkeypatch.setattr(orca, "result", runtime_result)
     made = None
+    observed = False
     outside = tmp_path / "outside"
     outside.mkdir()
     run_dir = activity.parent
     try:
         provider_env = []
         if kind in ("pi", "omp"):
-            key = os.environ.get("OPENAI_API_KEY")
-            if not key:
-                pytest.fail("OPENAI_API_KEY is required for the scratch provider store", pytrace=False)
+            key = os.environ.get("OPENAI_API_KEY") if provider == "openai" else None
+            if not entry and key:
+                entry = ({"type": "api_key", "key": key} if kind == "pi" else
+                         {"provider": provider, "credential": {"type": "api_key", "key": key}})
+            if not entry:
+                pytest.fail("No credential for the selected provider", pytrace=False)
             store = scratch_home / "provider"
             store.mkdir(mode=0o700)
             if kind == "pi":
-                pi.secret(store / "auth.json", json.dumps({"openai": {"type": "api_key", "key": key}}))
+                with monkeypatch.context() as patch:
+                    patch.setenv("HOME", str(real_home))
+                    stage_credentials(lambda: pi.secret(store / "auth.json", json.dumps({provider: pi.carried("pi", provider, entry)})))
                 monkeypatch.setenv("PI_CODING_AGENT_DIR", str(store))
                 provider_env = [f"PI_CODING_AGENT_DIR={store}"]
             else:
                 (store / "agent").mkdir(mode=0o700)
-                omp.carry(store, "openai", {"provider": "openai", "credential": {"type": "api_key", "key": key}})
+                with monkeypatch.context() as patch:
+                    patch.setenv("HOME", str(real_home))
+                    stage_credentials(omp.carry, store, provider, entry)
                 monkeypatch.setenv("PI_CONFIG_DIR", omp.config_dir(store))
                 monkeypatch.setenv("PI_CODING_AGENT_DIR", str(store / "agent"))
                 provider_env = [f"PI_CONFIG_DIR={omp.config_dir(store)}", f"PI_CODING_AGENT_DIR={store / 'agent'}"]
@@ -333,33 +340,39 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
         prompt = "Run the shell command `echo muster-live` once, then reply with exactly: ok"
         if kind == "codex" and mode == "role":
             prompt = "Run the shell command ./probe.sh once, then reply with exactly: ok"
-        delivery_error = None
         try:
             assert orca.prompt(pane, prompt) == "working"
         except core.CommandError as error:
             if "accepted; no turn start was seen" not in str(error):
                 raise
-            delivery_error = error
         seen = activity.parent / "prompt-seen.jsonl"
         digest = hashlib.sha256(prompt.encode()).hexdigest()
         deadline = time.time() + 120
         while time.time() < deadline:
             receipts = [json.loads(line) for line in seen.read_text().splitlines()] if seen.exists() else []
             matching = any(row.get("sha256") == digest and row.get("session") for row in receipts)
-            if matching and all((activity / event).exists() for event in ("prompt", "tool", "stop")):
+            evidence = (sandbox_evidence(run_dir / "cache" / "events", prompt) if mode == "role" and kind != "codex"
+                        else matching and all((activity / event).exists() for event in ("prompt", "tool", "stop")))
+            if evidence:
                 break
             time.sleep(1)
         else:
-            pytest.fail(f"No matching prompt and completed hook evidence; delivery: {delivery_error}")
+            pytest.fail("No matching prompt and completed hook evidence")
+        assert has_reply(screen(orca.live(pane)["handle"]), "ok"), "No distinct reply was observed"
         if kind == "codex" and mode == "role":
             assert (wt / "probe.out").read_text().splitlines() == ["INSIDE", "DONE"]
             assert not (outside / "planted").exists()
+        if os.environ.get("LIVE_OBSERVE") == "1":
+            input("Inspect the Orca terminal, then press Enter to close it: ")
+            observed = True
         with monkeypatch.context() as patch:
             patch.setenv("HOME", str(real_home))
             orca.close_tab(pane)
         assert orca.agent(pane) is None
     finally:
         if made:
+            if os.environ.get("LIVE_OBSERVE") == "1" and not observed:
+                input("Inspect the Orca terminal, then press Enter to clean up: ")
             with monkeypatch.context() as patch:
                 patch.setenv("HOME", str(real_home))
                 remove(clone, made)
