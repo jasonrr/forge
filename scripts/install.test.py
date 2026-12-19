@@ -719,6 +719,16 @@ def herdr_mods_check_does_not_schedule_retirement_for_custom_entries():
 
 
 @test
+def tmux_only_installed_when_selected():
+    a = {"agents": ["claude"], "multiplexers": ["herdr"], "starts": "herdr", "home": False, "sandboxed": False}
+    assert "tmux" not in {part.key for part, _, _ in install.listing(Fake(), a)}
+    a["multiplexers"] = ["tmux"]
+    assert "tmux" in {part.key for part, _, _ in install.listing(Fake(), a)}
+    assert find("tmux").check(Fake(), a)[0] == "missing"
+    assert find("tmux").check(Fake(bins=("tmux",)), a)[0] == "done"
+
+
+@test
 def listing_only_picked_multiplexers():
     a = {"agents": ["claude"], "multiplexers": ["herdr"], "starts": "herdr", "home": False, "sandboxed": False}
     keys = {part.key for part, _, _ in install.listing(Fake(), a)}

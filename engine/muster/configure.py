@@ -12,7 +12,7 @@ from . import config, release_code
 
 NEEDS = ("muster configure needs questionary and tomlkit: reinstall muster "
          "(uv tool install --editable <checkout>/engine --reinstall)")
-MULTIPLEXERS = ("herdr", "orca", "herdr-core", "relay")
+MULTIPLEXERS = ("herdr", "orca", "herdr-core", "relay", "tmux")
 
 
 def names_of(entries, agent):

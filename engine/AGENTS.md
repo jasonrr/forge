@@ -29,3 +29,7 @@
 ## Orca terminal delivery
 
 Orca launches replace a verified empty shell with the agent (or known sandbox wrapper), using `exec env` for an inherited environment and `exec env -i` for a clean one. The saved native PTY and incarnation bind recovery and role prompts to their original terminal. All engine text delivery uses `multiplexers/orca.py`'s guarded send, which requires a connected, writable agent-owned terminal and writes to its exact handle. A native refusal, a dialog, an accepted queue and uncertain prompt delivery are distinct outcomes. Never replay an uncertain send. A Full access agent nested under an interactive shell cannot take engine messages until agent ownership is proven. The coordinator uses `muster message` for a recorded Orca run and `muster analysis-start` for the raw handle returned by `muster open`.
+
+## tmux ownership
+
+The tmux adapter records the native socket, server, pane and process incarnation. Engine prompt delivery and roles remain unsupported; do not type into a pane as a fallback. `muster analysis-start` uses the filename-safe terminal from `muster open` and verifies the recorded pane before starting Claude.
