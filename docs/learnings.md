@@ -1625,3 +1625,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - muster: An observation pause can raise EOF or interrupt during teardown → put cleanup in finally and test both exits.
 - muster: A probe module is also imported through runpy from an isolated working directory → import test-only helpers inside the live entry point.
+- muster: Orca can accept long startup text into the Codex input box without submitting it → preserve uncertain delivery, let the operator submit the exact buffered text once, and recover the original launch from matching hook evidence without replay.
+- muster: omp 19.7.1 encrypts new credential stores using the OS vault by default → configure the disposable role import and runtime consistently to carry only the short-lived credential without vault dependency; preserve operator store settings.
+- muster: Herdr directly execs srt with node as the shell PID and the agent as a direct foreground child → check the exact wrapper, child identity, checkout and assigned name; native action acknowledgments are not necessarily JSON.
+- muster: Herdr omp can report a stalled native prompt wait after the actual turn completes → settle uncertain delivery only from matching evidence of the original session.
