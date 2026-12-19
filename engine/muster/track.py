@@ -718,6 +718,15 @@ def analysis_start(args):
         if os.environ.get("MUSTER_PANE") or not handle or Path(handle).name != handle or handle.startswith("orca:"):
             raise core.CommandError("invalid analysis terminal")
         record = json.loads((cleanup.owned_dir() / f"{handle}.json").read_text())
+        if record.get("kind") != "analysis" or record.get("terminal") != handle:
+            raise core.CommandError("the terminal does not match its analysis record")
+        if record.get("multiplexer") == "tmux":
+            from .multiplexers import tmux
+
+            record["pane"] = tmux.analysis_start(record)
+            core.save_json(cleanup.owned_dir() / f"{handle}.json", record)
+            print("Claude started in the analysis terminal.")
+            return 0
         row = orca.live(handle)
         if (record.get("kind") != "analysis" or record.get("multiplexer") != "orca" or
                 record.get("terminal") != handle or record.get("workspace") != row["worktreeId"] or

@@ -429,3 +429,27 @@ def test_native_role_entry_refuses_unproved_tmux(server, monkeypatch, kind):
 
     monkeypatch.setitem(config.settings, "multiplexer", "tmux")
     assert roles.multiplexer_refusal(kind) == "tmux role delivery has not been proven"
+
+
+def test_analysis_start_live(server, monkeypatch, tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    from muster import cleanup, track
+
+    socket, cwd, command = server
+    binary = tmp_path / "claude"
+    source = tmp_path / "claude.c"
+    source.write_text("#include <unistd.h>\nint main(void) { for (;;) sleep(10); }\n")
+    subprocess.run(["cc", str(source), "-o", str(binary)], check=True, capture_output=True)
+    command("set-environment", "-g", "PATH", f"{tmp_path}:/usr/bin:/bin")
+    monkeypatch.setattr(tmux, "socket_path", lambda: socket)
+    monkeypatch.setattr(cleanup.multiplexers, "configured", lambda: tmux)
+    monkeypatch.setattr(cleanup, "owned_dir", lambda: tmp_path / "owned")
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    rec = cleanup.open_one(cwd, "analysis")
+    assert track.analysis_start(SimpleNamespace(terminal=rec["terminal"])) == 0
+    saved = json.loads((tmp_path / "owned" / f"{rec['terminal']}.json").read_text())
+    assert saved["pane"] != rec["pane"]
+    subprocess.run(tmux.close_argv(saved), check=True, capture_output=True)
+    assert tmux.observe(socket, "%0") is not None

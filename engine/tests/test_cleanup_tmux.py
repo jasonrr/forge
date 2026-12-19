@@ -49,3 +49,47 @@ def test_analysis_passes_saved_pane_to_quiet(monkeypatch):
     monkeypatch.setattr(tmux, "quiet", lambda workspace, *, address: seen.append(address) or [])
     cleanup.analysis({"multiplexer": "tmux", "pane": "recorded", "workspace": "/tmp/work"})
     assert seen == ["recorded"]
+
+
+def test_open_one_records_filename_safe_tmux_terminal(monkeypatch, tmp_path):
+    import json
+
+    from muster import cleanup
+
+    monkeypatch.setattr(cleanup.multiplexers, "configured", lambda: tmux)
+    monkeypatch.setattr(cleanup, "owned_dir", lambda: tmp_path / "owned")
+    monkeypatch.setattr(tmux, "socket_path", lambda: "/tmp/socket")
+    monkeypatch.setattr(tmux, "launch_direct", lambda *args, **kwargs: "%0")
+    monkeypatch.setattr(tmux, "observe", lambda socket, pane: {"workspace_id": str(tmp_path), "name": "analysis"})
+    monkeypatch.setattr(tmux, "verify_origin", lambda row: None)
+    monkeypatch.setattr(tmux, "key", lambda row: "/tmp/socket:123:%0")
+    rec = cleanup.open_one(tmp_path, "analysis")
+    assert rec["terminal"].startswith("muster-")
+    assert rec["pane"] == "/tmp/socket:123:%0"
+    assert json.loads((tmp_path / "owned" / (rec["terminal"] + ".json")).read_text()) == rec
+
+
+def test_analysis_start_refuses_busy_shell_before_native(monkeypatch):
+    rec = {"pane": "saved", "workspace": "/tmp/work", "cwd": "/tmp/work"}
+    row = {"pid": 42, "workspace_id": "/tmp/work", "cwd": "/tmp/work"}
+    monkeypatch.setattr(tmux, "live", lambda address: row)
+    monkeypatch.setattr(tmux, "processes", lambda: {42: (1, "sh"), 43: (42, "other")})
+    monkeypatch.setattr(tmux, "under", lambda pid, table: [43])
+    monkeypatch.setattr("muster.multiplexers.orca.foreground_pids", lambda pid, table: [42])
+    with pytest.raises((NotReady, tmux.Refused)):
+        tmux.analysis_start(rec)
+
+
+def test_analysis_start_refuses_native_guard_failure(monkeypatch):
+    proof = {"socket": "/tmp/socket", "server_pid": 1, "server_started": "a", "pane_id": "%0", "pid": 42, "started": "b"}
+    address = tmux.key(proof)
+    row = {**proof, "workspace_id": "/tmp/work", "cwd": "/tmp/work", "origin": "1/%0/42"}
+    monkeypatch.setattr(tmux, "live", lambda address: row)
+    monkeypatch.setattr(tmux, "processes", lambda: {42: (1, "sh")})
+    monkeypatch.setattr(tmux, "under", lambda pid, table: [])
+    monkeypatch.setattr("muster.multiplexers.orca.foreground_pids", lambda pid, table: [42])
+    calls = []
+    monkeypatch.setattr(tmux, "native", lambda *args: calls.append(args) or "muster-refused")
+    with pytest.raises(tmux.Unknown):
+        tmux.analysis_start({"pane": address, "workspace": "/tmp/work", "cwd": "/tmp/work"})
+    assert calls and "synchronize-panes" in str(calls[0])

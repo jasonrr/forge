@@ -407,6 +407,43 @@ def analysis_check(rec):
         raise NotReady("tmux: original analysis pane is gone or in another checkout")
 
 
+def analysis_start(rec):
+    from .orca import foreground_pids
+
+    row = live(rec["pane"])
+    table = processes()
+    if (row["workspace_id"] != rec["workspace"] or row["cwd"] != rec["cwd"]
+            or row["pid"] not in table or program(table[row["pid"]][1]) not in SHELLS
+            or under(row["pid"], table) or foreground_pids(row["pid"], table) != [row["pid"]]):
+        raise Refused("tmux: analysis shell ownership is not proven")
+    proof = parse(rec["pane"])
+    verify_origin({**row, "pane_id": proof["pane_id"]})
+    if live(rec["pane"]) is None:
+        raise Unknown("tmux: analysis pane changed")
+    target = proof["pane_id"]
+    condition = (f"#{{&&:#{{==:#{{pid}},{proof['server_pid']}}},"
+                 f"#{{&&:#{{==:#{{pane_id}},{target}}},"
+                 f"#{{&&:#{{==:#{{pane_pid}},{proof['pid']}}},"
+                 "#{==:#{synchronize-panes},0}}}}}")
+    command = (f"respawn-pane -k -t {target} -- env claude ; "
+               f"set-option -pF -t {target} @muster-origin '#{{pid}}/#{{pane_id}}/#{{pane_pid}}' ; "
+               "display-message -p muster-started")
+    result = native(proof["socket"], "if-shell", "-F", "-t", target, condition,
+                    command, "display-message -p muster-refused")
+    if result != "muster-started":
+        raise Unknown("tmux: analysis startup was refused or uncertain")
+    new = observe(proof["socket"], target)
+    if (not new or new["server_pid"] != proof["server_pid"]
+            or new["server_started"] != proof["server_started"]
+            or (new["pid"], new["started"]) == (proof["pid"], proof["started"])
+            or new["workspace_id"] != rec["workspace"] or new["cwd"] != rec["cwd"]):
+        raise Unknown("tmux: new analysis process cannot be proven")
+    verify_origin(new)
+    if kind(new) != "claude" or not track_owner(key(new), "claude"):
+        raise Unknown("tmux: new analysis agent cannot be proven")
+    return key(new)
+
+
 def open_workspace(cwd, label):
     socket = socket_path()
     session = "muster-" + secrets.token_hex(16)
@@ -417,7 +454,7 @@ def open_workspace(cwd, label):
         raise Unknown("tmux: cannot prove analysis pane ownership")
     verify_origin(row)
     address = key(row)
-    return {"workspace": cwd, "terminal": address, "pane": address}
+    return {"workspace": cwd, "terminal": session, "pane": address}
 
 
 def analysis_gone(rec):
