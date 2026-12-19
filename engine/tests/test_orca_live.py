@@ -675,8 +675,8 @@ def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode, lost_resu
 
     monkeypatch.setattr(orca, "result", runtime_result)
     original_delivered = launcher.delivered
-    monkeypatch.setattr(launcher, "delivered", lambda rec, directory: trace_startup_delivery(
-        original_delivered, rec, directory, report, monkeypatch))
+    monkeypatch.setattr(launcher, "delivered", lambda rec, directory, **kwargs: trace_startup_delivery(
+        lambda r, d: original_delivered(r, d, **kwargs), rec, directory, report, monkeypatch))
     suffix = secrets.token_hex(4)
     card = "t_startup"
     branch = f"muster-live/startup-{suffix}"

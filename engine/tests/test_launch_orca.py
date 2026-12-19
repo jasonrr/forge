@@ -22,6 +22,9 @@ def w(tmp_path, monkeypatch):
         return out
     monkeypatch.setattr(core, "run", run)
     monkeypatch.setattr(orca, "sleep", lambda s: None)
+    world.receipt_clock = 0.0
+    monkeypatch.setattr(launcher, "receipt_clock", lambda: world.receipt_clock)
+    monkeypatch.setattr(launcher, "receipt_sleep", lambda s: setattr(world, "receipt_clock", world.receipt_clock + s))
     monkeypatch.setitem(config.settings, "multiplexer", "orca")
     world.clone = tmp_path / "clone"
     world.clone.mkdir()
@@ -478,6 +481,102 @@ def test_codex_ensure_recovers_accepted_prompt_without_another_turn(w):
     assert saved["text"] == rec["text"]
     assert w.submitted == [rec["text"]]
     assert len(w.typed) == 1
+
+
+@pytest.mark.parametrize("native_elapsed", [0, 29])
+def test_codex_receipt_after_first_empty_read(w, monkeypatch, native_elapsed):
+    w.kind = "codex"
+    w.send_mode = "accepted"
+    submitted = w.on_submit
+    w.on_submit = None
+    original = launcher.first_prompt_session
+    native = orca.guarded_send
+
+    def slow_send(*args, **kwargs):
+        proof = native(*args, **kwargs)
+        w.receipt_clock += native_elapsed
+        return proof
+
+    monkeypatch.setattr(orca, "guarded_send", slow_send)
+
+    def late_receipt(directory, launch, **kwargs):
+        session = original(directory, launch, **kwargs)
+        if not session:
+            submitted(launch["text"])
+        return session
+
+    monkeypatch.setattr(launcher, "first_prompt_session", late_receipt)
+    assert ensure(w, new_rec(w, kind="codex")) == "done"
+    assert ensure(w, last(w)) == "done"
+    assert w.submitted == [last(w)["text"]]
+    assert w.receipt_clock == native_elapsed + 0.25
+
+
+@pytest.mark.parametrize("native_elapsed", [0, 29, 30, 35])
+def test_codex_receipt_wait_has_only_original_budget(w, monkeypatch, native_elapsed):
+    w.kind = "codex"
+    w.send_mode = "accepted"
+    w.on_submit = None
+    original = orca.guarded_send
+
+    def slow_send(*args, **kwargs):
+        result = original(*args, **kwargs)
+        w.receipt_clock += native_elapsed
+        w.orca_agents[orca.find(args[0])["handle"]]["state"] = "working"
+        return result
+
+    monkeypatch.setattr(orca, "guarded_send", slow_send)
+    with pytest.raises(launcher.LaunchFailure) as caught:
+        ensure(w, new_rec(w, kind="codex"))
+    assert caught.value.kind == "delivery-unknown"
+    elapsed = w.receipt_clock
+    assert native_elapsed <= elapsed <= max(30, native_elapsed)
+    if native_elapsed == 0:
+        assert elapsed == 30
+    saved = last(w)
+    with pytest.raises(launcher.LaunchFailure) as caught:
+        ensure(w, saved)
+    assert caught.value.kind == "delivery-unknown"
+    assert w.receipt_clock == elapsed
+    launcher.prompt_seen(w.dir, {"prompt": saved["text"], "session_id": "s1"})
+    assert ensure(w, last(w)) == "working"
+    assert w.submitted == [saved["text"]]
+
+
+@pytest.mark.parametrize("change", ["ambiguous", "ended", "replacement", "dialog", "ownership", "conflicting-known"])
+def test_codex_receipt_wait_stops_on_invalid_evidence(w, monkeypatch, change):
+    w.kind = "codex"
+    w.send_mode = "accepted"
+    w.on_submit = None
+    original = launcher.first_prompt_session
+
+    def invalid_after_empty(directory, launch, **kwargs):
+        session = original(directory, launch, **kwargs)
+        if session is False:
+            handle = orca.find(launch["pane"])["handle"]
+            if change == "conflicting-known":
+                launch["prompt"]["session"] = "s1"
+                launcher.prompt_seen(directory, {"prompt": "different prompt", "session_id": "s1"})
+                return session
+            launcher.prompt_seen(directory, {"prompt": launch["text"], "session_id": "s1"})
+            if change == "ambiguous":
+                launcher.prompt_seen(directory, {"prompt": launch["text"], "session_id": "s2"})
+            elif change == "ended":
+                launcher.session_ended(directory, {"session_id": "s1"})
+            elif change == "replacement":
+                w.terminals[handle]["incarnationId"] = "changed"
+            elif change == "dialog":
+                w.orca_agents[handle]["state"] = "waiting"
+            elif change == "ownership":
+                monkeypatch.setattr(orca, "owned_agent", lambda *_args: False)
+        return session
+
+    monkeypatch.setattr(launcher, "first_prompt_session", invalid_after_empty)
+    with pytest.raises(launcher.LaunchFailure) as caught:
+        ensure(w, new_rec(w, kind="codex"))
+    assert caught.value.kind == "delivery-unknown"
+    assert w.receipt_clock == 0.25
+    assert w.submitted == [last(w)["text"]]
 
 
 def test_codex_ensure_recovers_operator_submitted_buffered_prompt(w):

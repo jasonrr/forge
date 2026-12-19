@@ -128,15 +128,20 @@ def decoded(data, errors="strict"):
 
 
 LIMIT = contextvars.ContextVar("limit", default=None)  # seconds every outside call may take, while set
+DEADLINE = contextvars.ContextVar("deadline", default=None)  # absolute monotonic bound, including timeout cleanup
 
 
 @contextlib.contextmanager
-def limited(seconds):
-    """Every run() inside takes at most `seconds`, whatever its own timeout says."""
-    token = LIMIT.set(seconds)
+def limited(seconds=None, *, deadline=None):
+    """Cap every run() by seconds and, if specified, the remaining monotonic deadline."""
+    inherited = DEADLINE.get()
+    token = LIMIT.set(seconds if seconds is not None else LIMIT.get())
+    bound = DEADLINE.set(min(inherited, deadline) if inherited is not None and deadline is not None
+                         else deadline if deadline is not None else inherited)
     try:
         yield
     finally:
+        DEADLINE.reset(bound)
         LIMIT.reset(token)
 
 
@@ -152,6 +157,11 @@ def run(argv, env=None, timeout=300, cwd=None, *, keep_newlines=False, result=No
     if result is not None:
         result.pop("returncode", None)
     timeout = min(timeout, LIMIT.get() or timeout)
+    if (deadline := DEADLINE.get()) is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise CommandError("Command deadline reached")
+        timeout = min(timeout, remaining)
     with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=cwd,
                           start_new_session=True) as proc:
         try:
@@ -165,7 +175,8 @@ def run(argv, env=None, timeout=300, cwd=None, *, keep_newlines=False, result=No
                 proc.wait()  # not communicate(): a grandchild that left the group (setsid) may hold the pipes for ever
                 raise
             try:  # what it printed before it hung (issue 364): the group is dead, so the pipes close at once
-                out, err = proc.communicate(timeout=KILLED_WAIT)
+                cleanup = KILLED_WAIT if deadline is None else min(KILLED_WAIT, max(0, deadline - time.monotonic()))
+                out, err = proc.communicate(timeout=cleanup)
             except subprocess.TimeoutExpired:  # a grandchild that left the group (setsid) holds the pipes
                 proc.wait()
                 out, err = b"", b""

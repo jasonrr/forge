@@ -352,8 +352,8 @@ def seen_at(directory, sha, since=0, session=None):
     return seen if seen is not None and (ended is None or seen < ended) else None
 
 
-def first_prompt_session(directory, launch):
-    """Provider identity from the exact launch's first prompt. Ambiguous evidence grants no authority."""
+def first_prompt_session(directory, launch, *, missing=None):
+    """Provider identity from the exact first prompt; missing distinguishes absent from invalid evidence."""
     prompt = launch.get("prompt") or {}
     if not prompt.get("at") or not launch.get("sha256"):
         return None
@@ -363,6 +363,14 @@ def first_prompt_session(directory, launch):
         if not valid_session(session):
             return None
         sessions.add(session)
+    if not sessions:
+        known = prompt.get("session")
+        if known and (ended_at(directory, known, 0) is not None or any(
+                record.get("session") == known and record.get("sha256")
+                and launch["sha256"] not in (record.get("sha256"), record.get("inner"))
+                for record in session_events(directory, prompt["at"]))):
+            return None
+        return missing
     if len(sessions) != 1:
         return None
     session = sessions.pop()
@@ -622,8 +630,8 @@ def take_agent(rec, save, hook, env, creation=None):
                                 f"its prompt. Check the pane, then recover")
 
 
-def delivered(rec, directory):
-    """What the evidence says happened to a prompt whose sending was not confirmed: a delivered state, or None."""
+def delivered(rec, directory, *, waiting=False):
+    """Delivered state, None for unusable evidence, or False for an absent receipt during a wait."""
     from . import events, stopping
 
     multiplexer = multiplexers.of(rec)
@@ -639,11 +647,16 @@ def delivered(rec, directory):
         if (not agent or not is_ours(agent, rec)
                 or not multiplexer.same_incarnation(rec.get("terminal"), rec["prompt"].get("terminal"))):
             return None
+        if waiting:
+            row = multiplexer.live(rec["pane"])
+            if (status == "blocked" or not multiplexer.same_incarnation(rec["prompt"]["terminal"], multiplexer.terminal_identity(row))
+                    or not multiplexer.owned_agent(row, core.kind_of(rec))):
+                return None
         if events.drain(directory) is False:
             return None  # a pending event could end the matching session
-        session = first_prompt_session(directory, rec)
+        session = first_prompt_session(directory, rec, missing=False) if waiting else first_prompt_session(directory, rec)
         if not session:
-            return None
+            return session
         rec["prompt"]["session"] = session
         return "done" if status in READY else status if status in ("working", "blocked") else None
     if status in ("working", "blocked"):
@@ -656,8 +669,29 @@ def delivered(rec, directory):
     return None
 
 
+receipt_clock, receipt_sleep = time.monotonic, time.sleep
+
+
+def wait_for_receipt(rec, directory, deadline):
+    """Observe only the remainder of the original submission window; never replay input."""
+    from . import stopping
+
+    while receipt_clock() < deadline:
+        stopping.check(rec["owner"])
+        try:
+            with core.limited(deadline=deadline):
+                state = delivered(rec, directory, waiting=True)
+        except core.CommandError:
+            return None
+        if state is not False:
+            return state if receipt_clock() < deadline else None
+        receipt_sleep(min(0.25, max(0, deadline - receipt_clock())))
+    return None
+
+
 def send_prompt(rec, save, directory, agent):
     from . import stopping
+    from .multiplexers import orca
 
     name = core.adapter(core.kind_of(rec)).NAME
     multiplexer = multiplexers.of(rec)
@@ -695,8 +729,12 @@ def send_prompt(rec, save, directory, agent):
     if multiplexer.NAME == "orca":
         rec["prompt"]["terminal"] = agent.get("terminal")
         binding = {"expected_agent": agent}
+    receipt_wait = multiplexer.NAME == "orca" and core.kind_of(rec) == "codex" and bool(rec.get("startup_file"))
+    if receipt_wait:
+        binding["receipt_wait"] = True
     save(rec)
     stopping.check(rec["owner"])
+    deadline = receipt_clock() + orca.SUBMIT_WAIT if receipt_wait else None
     try:
         target = rec["pane"]
         if wrapped_herdr:
@@ -723,7 +761,9 @@ def send_prompt(rec, save, directory, agent):
                                          f"Answer it in the pane, then recover") from None
     except core.CommandError as error:
         note(rec, f"agent prompt: {error}")
-        state = delivered(rec, directory)
+        state = (wait_for_receipt(rec, directory, deadline)
+                 if receipt_wait and isinstance(error, orca.AcceptedWithoutTurn)
+                 else delivered(rec, directory))
         if not state:
             rec["prompt"] = {**rec["prompt"], "state": "unknown"}
             save(rec)

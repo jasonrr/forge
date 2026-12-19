@@ -337,8 +337,9 @@ def test_startup_read_deadline_preserves_first_failure(monkeypatch):
     assert observations[-1] == {"complete": False, "native_read_failed": True, "elapsed": 120}
 
 
+@pytest.mark.parametrize("waiting", [False, True])
 @pytest.mark.parametrize("reject, received", [(True, False), (False, False), (False, True)])
-def test_startup_delivery_traces_actual_dependencies(monkeypatch, tmp_path, reject, received):
+def test_startup_delivery_traces_actual_dependencies(monkeypatch, tmp_path, reject, received, waiting):
     from muster import events, launcher, multiplexers
     from muster.multiplexers import orca
     from tests.live_helpers import trace_startup_delivery
@@ -358,15 +359,25 @@ def test_startup_delivery_traces_actual_dependencies(monkeypatch, tmp_path, reje
     monkeypatch.setattr(multiplexers, "of", lambda _rec: orca)
     monkeypatch.setattr(orca, "agent", lambda _pane: called("agent", agent))
     monkeypatch.setattr(launcher, "is_ours", lambda *_args: called("ownership", True))
+    monkeypatch.setattr(orca, "live", lambda _pane: called("live", terminal))
+    monkeypatch.setattr(orca, "owned_agent", lambda *_args: called("native-ownership", True))
     monkeypatch.setattr(events, "drain", lambda _directory: called("drain", None))
-    monkeypatch.setattr(launcher, "first_prompt_session", lambda *_args: called("receipt", "hidden-session" if received else None))
-    result = trace_startup_delivery(launcher.delivered, rec, tmp_path, reports.append, monkeypatch, clock=lambda: 0)
-    assert result == ("working" if received else None)
-    expected_calls = ["agent"] if reject else ["agent", "ownership", "drain", "receipt"]
+    monkeypatch.setattr(launcher, "first_prompt_session", lambda *_args, missing=None: called("receipt", "hidden-session" if received else missing))
+    result = trace_startup_delivery(lambda r, d: launcher.delivered(r, d, waiting=waiting),
+                                    rec, tmp_path, reports.append, monkeypatch, clock=lambda: 0)
+    if received:
+        assert result == "working"
+    else:
+        assert result is (False if waiting and not reject else None)
+    expected_calls = ["agent"] if reject else ["agent", "ownership",
+                                               *(["live", "native-ownership"] if waiting else []), "drain", "receipt"]
     assert calls == expected_calls
     assert reports == [{"decision_elapsed": 0, "agent_state": "working", "agent_present": True,
                         "prompt_terminal_matches": not reject,
                         "record_terminal_matches": None if reject else True,
+                        "live_terminal_matches": True if waiting and not reject else None,
+                        "native_owned": True if waiting and not reject else None,
+                        "receipt_pending": None if reject else waiting and not received,
                         "is_ours": None if reject else True, "decision_drain": "not-checked" if reject else "no-op",
                         "matching_session": None if reject else received,
                         "delivery_state": "working" if received else "unconfirmed", "decision_read_failed": False}]

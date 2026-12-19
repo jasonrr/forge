@@ -145,7 +145,8 @@ def trace_startup_delivery(deliver, rec, directory, report, monkeypatch, *, cloc
         return value if value in ("working", "done", "idle", "blocked") else "other" if value else "unconfirmed"
 
     evidence = {"agent_state": "unconfirmed", "agent_present": None, "prompt_terminal_matches": None,
-                "record_terminal_matches": None, "is_ours": None, "decision_drain": "not-checked",
+                "record_terminal_matches": None, "live_terminal_matches": None, "is_ours": None,
+                "native_owned": None, "receipt_pending": None, "decision_drain": "not-checked",
                 "matching_session": None, "delivery_state": "unconfirmed", "decision_read_failed": False}
     continuity = []
     began = clock()
@@ -169,9 +170,11 @@ def trace_startup_delivery(deliver, rec, directory, report, monkeypatch, *, cloc
             observe(patch, orca, "agent", agent_result)
             observe(patch, orca, "same_incarnation", continuity.append)
             observe(patch, launcher, "is_ours", lambda value: evidence.update(is_ours=bool(value)))
+            observe(patch, orca, "owned_agent", lambda value: evidence.update(native_owned=bool(value)))
             observe(patch, events, "drain", lambda value: evidence.update(
                 decision_drain="incomplete" if value is False else "complete" if value is True else "no-op"))
-            observe(patch, launcher, "first_prompt_session", lambda value: evidence.update(matching_session=bool(value)))
+            observe(patch, launcher, "first_prompt_session", lambda value: evidence.update(
+                matching_session=bool(value), receipt_pending=value is False))
             result = deliver(rec, directory)
             evidence["delivery_state"] = state(result)
             return result
@@ -180,6 +183,6 @@ def trace_startup_delivery(deliver, rec, directory, report, monkeypatch, *, cloc
         raise
     finally:
         # The file-backed Orca decision checks prompt-to-agent continuity first, then record-to-prompt.
-        for field, value in zip(("prompt_terminal_matches", "record_terminal_matches"), continuity, strict=False):
+        for field, value in zip(("prompt_terminal_matches", "record_terminal_matches", "live_terminal_matches"), continuity, strict=False):
             evidence[field] = bool(value)
         report({**evidence, "decision_elapsed": round(clock() - began, 3)})
