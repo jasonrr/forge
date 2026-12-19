@@ -24,5 +24,80 @@ const md = instance(false);
 // A request's question is an agent's or the engine's text, plain lines included (the engine's blocked note is labelled lines): one newline stays one line break.
 const mdLines = instance(true);
 
+const { escapeHtml } = md.utils; // not esc: page.js imports this file
+
+// One picture of a chat. It opens in a new tab.
+export const pic = (url, alt) => `<a class="pic" href="${escapeHtml(url)}" target="_blank" rel="noreferrer"><img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" loading="lazy"></a>`;
+
+// The agent's message in a chat: markdown(), plus a picture for each file it names, as ![alt](file) or as a bare path.
+// The rule reads an inline token's words as one string (src), because markdown-it splits dir/_x_.png into emphasis. In it CUT stands for what is not plain text
+// (code, a link) and US for each "_" that became emphasis. An address (https://…) is matched first, so no part of it is taken for a path. A bare path begins
+// only where no character of a path is before it, so a long line is not read again from each of its characters.
+const CUT = "\u{fffc}", US = "\u{e000}";
+const NAMED = /(?<![\w+.-])[a-z][\w+.-]*:\/\/[^\s\u{fffc}]*|!\[([^\[\]\u{fffc}]*)\]\(([^\s()<>\u{fffc}]+)\)|(?<![\w@%+.,\/:~\u{fffc}\u{e000}-])([\w@%+.,\/\u{e000}-]+\.(?:png|jpe?g|gif|webp))(?![\w\/])/giu;
+const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+const words = (s) => s.replaceAll(US, "_");
+
+const drawPictures = (state) => {
+  for (const block of state.tokens) {
+    if (block.type !== "inline") continue;
+    const parts = [], open = [], marks = new Map(); // parts: each child and its place in src; mate: the other end of an emphasis; marks: the emphasis at a place
+    let src = "", links = 0;
+    for (const token of block.children) {
+      const part = { token, at: src.length };
+      if (token.type === "link_open") links++;
+      if (links === 0 && token.type === "text") { part.text = true; src += token.content; }
+      else if (links === 0 && token.type === "softbreak") src += "\n";
+      else if (links === 0 && /^(em|strong|s)_(open|close)$/.test(token.type)) {
+        src += token.markup.replaceAll("_", US);
+        marks.set(part.at, part);
+        if (token.nesting === 1) open.push(part);
+        else { part.mate = open.pop(); part.mate.mate = part; }
+      } else src += CUT;
+      if (token.type === "link_close") links--;
+      part.end = src.length;
+      parts.push(part);
+    }
+    const found = [];
+    for (const m of src.matchAll(NAMED)) {
+      const end = m.index + m[0].length, target = m[2] ?? m[3];
+      if (target === undefined || SCHEME.test(target)) continue;
+      let at = m.index;
+      while (marks.get(at)?.mate.at >= end) at = marks.get(at).end; // _shots/a.png_ is a path in emphasis; _x_/a.png is a path that begins with "_"
+      const file = words(m[2] ?? src.slice(at, end));
+      found.push({ at, end, html: pic(state.env.urlOf(file), words(m[1] || file)) });
+    }
+    if (!found.length) continue;
+    let i = 0;
+    for (const p of marks.values()) {
+      while (found[i]?.end <= p.at) i++;
+      p.inPath = found[i]?.at < p.end;
+    }
+    const out = [], put = (type, content) => { if (content) out.push(Object.assign(new state.Token(type, "", 0), { content })); };
+    i = 0;
+    for (const p of parts) {
+      if (p.inPath) continue;
+      if (p.mate?.inPath) { put("text", p.token.markup); continue; } // the other end of this emphasis is a part of a path
+      if (!p.text) { out.push(p.token); continue; }
+      let at = p.at;
+      while (found[i]?.at < p.end) {
+        const f = found[i];
+        put("text", src.slice(at, f.at));
+        put("html_inline", f.html);
+        f.html = ""; // drawn once, at its first words
+        at = Math.min(f.end, p.end);
+        if (f.end > p.end) break;
+        i++;
+      }
+      put("text", src.slice(at, p.end));
+    }
+    block.children = out;
+  }
+};
+const mdChat = instance(false);
+// After text_join: pictures are off and validateLink refuses a file's name, so by then ![x](a.png) is plain text in one token.
+mdChat.core.ruler.after("text_join", "pictures", drawPictures);
+
+export const chatMarkdown = (text, urlOf) => mdChat.render(String(text ?? ""), { urlOf });
 export const markdown = (text) => md.render(String(text ?? ""));
 export const markdownLines = (text) => mdLines.render(String(text ?? ""));
