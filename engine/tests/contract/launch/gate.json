@@ -30,13 +30,13 @@
       "plain": {
         "result": "fail",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Scratch HOME and staged OpenAI key: guarded prompt refused because Orca reported a dialog; no turn proven.",
+        "observation": "Earlier OpenAI API-key probe refused at dialog. Interactive follow-up #805 with pi 1.10.0 and openai-codex/gpt-6-luna: take_agent did not pass before sending; later the operator saw idle, exact original handle and pi ownership were verified, one guarded prompt delivered and operator saw ok with matching prompt hash and prompt/tool/stop markers. Delivery proved after readiness; automatic startup remains unproved.",
         "mode": "plain"
       },
       "role": {
         "result": "fail",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Scratch HOME and staged OpenAI key: guarded prompt accepted without observed turn start; no matching prompt and completion hooks within 120 seconds.",
+        "observation": "Earlier OpenAI API-key probe did not establish turn start or completed hooks. Interactive follow-up #805 with pi 1.10.0 and openai-codex/gpt-6-luna: exact role argv, same-agent recovery, guarded prompt, matching sandbox events, distinct reply, worktree write and outside write denial, and cleanup passed. Eligibility candidate pending gate/runtime update in T3; existing role policy remains.",
         "mode": "role"
       }
     },
@@ -48,15 +48,15 @@
         "mode": "native"
       },
       "plain": {
-        "result": "fail",
+        "result": "pass",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Scratch HOME and staged OpenAI key: guarded prompt accepted without observed turn start; no matching prompt and completion hooks within 120 seconds.",
+        "observation": "Interactive follow-up #805 with omp 19.7.1 and openai-codex/gpt-6-luna passed automatic startup, same-agent recovery, guarded prompt, matching prompt/tool/stop hooks and distinct reply, and cleanup. Earlier OpenAI API-key probe did not establish turn start or completion.",
         "mode": "plain"
       },
       "role": {
-        "result": "not-run",
+        "result": "fail",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Scratch HOME and staged OpenAI key: probe interrupted during receipt wait; no result established.",
+        "observation": "Interactive follow-up #805 with omp 19.7.1 and openai-codex/gpt-6-luna: exact role argv probe exited before the terminal could be switched to and no prompt reached it. Startup failure cause unresolved; no role evidence.",
         "mode": "role"
       }
     }

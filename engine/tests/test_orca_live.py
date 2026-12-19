@@ -402,9 +402,11 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
             pane = rec["pane"]
             prompt = rec["text"]
         else:
+            print("Orca probe: creating scratch checkout and terminal.", flush=True)
             made = orca.create_worktree(clone, "muster-live/1", "main", orca.worktree_path(clone, "muster-live/1"), "l")
             pane = orca.open_tab(made["workspace"], made["path"], "l", [], name)
             if mode == "role":
+                print("Orca probe: preparing isolated role profile.", flush=True)
                 prepare_role(Path(made["path"]))
             env.extend(adapter.env(hook))
             rec.update(path=made["path"], workspace=made["workspace"], pane=pane,
@@ -413,9 +415,18 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
             if mode == "role":
                 core.save_json(run_dir / "run.json", {"card": card, "repo": rec["repo"], "branch": rec["branch"],
                                                     "role": "coder", "launch": rec})
-            launcher.take_agent(rec, lambda _: None, hook, env)
-            launcher.take_agent(rec, lambda _: None, hook, env)
-            assert orca.owned_agent(orca.live(pane), kind)
+            stage = "agent startup"
+            try:
+                print(f"Orca probe: starting {kind} agent.", flush=True)
+                launcher.take_agent(rec, lambda _: None, hook, env)
+                stage = "agent recovery"
+                print("Orca probe: checking same-agent recovery.", flush=True)
+                launcher.take_agent(rec, lambda _: None, hook, env)
+                stage = "agent ownership"
+                assert orca.owned_agent(orca.live(pane), kind)
+            except (core.CommandError, core.LaunchError, AssertionError) as error:
+                print(f"Orca probe: {stage} failed ({type(error).__name__}); no prompt sent.", flush=True)
+                raise
             observe(f"Inspect Orca terminal {orca.live(pane)['handle']} and answer dialogs; press Enter to send: ")
             print("Orca probe: ownership and recovery passed; sending prompt.", flush=True)
             try:
