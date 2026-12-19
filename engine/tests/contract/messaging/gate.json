@@ -6548,7 +6548,7 @@
     "transport": "Home tmux candidate",
     "operation": "interrupt",
     "outcome": "done",
-    "reason": "Shared-server exact external queue observed, stale refusal failed; no Home-owned tmux address and daemonless original process consumption unknown. Home-specific ownership and interrupt lifecycle not run; existing Herdr/relay functionality separate.",
+    "reason": "Direct external controller interrupt and recovery of a shared-server original TUI passed independently of Home. No Home-owned tmux address; daemonless original process consumption unknown. Home-specific ownership and interrupt lifecycle not run; existing Herdr/relay functionality separate.",
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
@@ -6991,5 +6991,295 @@
       "not_fixed": "none",
       "needs_human": "none"
     }
+  },
+  {
+    "case": "busy-mixed-worker",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-ompheld-3055bedc94f8c591",
+      "process": "server-ompheld-3055bedc94f8c591"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Original active native custom_tool_call marker wait and distinct peer READY verified by independent observer after controller classifier missed the call. Actual interactive omp exact Bash call and matched non-error result; zero receipt/completion while active; marker released after acceptance. Original native completion then exact report/ACK completed; peer zero after ten seconds. No resend; same disposable authenticated home as approval case, cleanup verified.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "eeb0a56441dd846dc049426a1111cfe5111fb433e4ec5eeb11bfafec5f8d6267"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-ompheld-3055bedc94f8c591",
+        "process": "server-ompheld-3055bedc94f8c591"
+      },
+      {
+        "type": "receive",
+        "digest": "eeb0a56441dd846dc049426a1111cfe5111fb433e4ec5eeb11bfafec5f8d6267",
+        "session": "recipient-ompheld-3055bedc94f8c591",
+        "process": "server-ompheld-3055bedc94f8c591"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-195c8f49cdeb5503-dlehpmo-done",
+        "session": "recipient-ompheld-3055bedc94f8c591",
+        "process": "server-ompheld-3055bedc94f8c591"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-ompheld-3055bedc94f8c591",
+        "process": "server-ompheld-3055bedc94f8c591"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "ompheld-3055bedc94f8c591",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "approval-open-mixed-worker",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-ompheld-8d96a8d45a694b3f",
+      "process": "server-ompheld-8d96a8d45a694b3f"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Real scratch approval, exact native omp Bash call and matched non-error result; whole pane byte-identical while held, zero receipt/ACK/completion. Operator confirmed normal resolution and marker existed; independent observer verified original initial completion then exact report/ACK completed after primary classifier timed out. Peer zero after ten seconds. No resend; same disposable authenticated home as busy case, cleanup verified.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "343b4c825a7861c0b5770edad15da15732b322c20147309c1c55edabb7511d02"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-ompheld-8d96a8d45a694b3f",
+        "process": "server-ompheld-8d96a8d45a694b3f"
+      },
+      {
+        "type": "receive",
+        "digest": "343b4c825a7861c0b5770edad15da15732b322c20147309c1c55edabb7511d02",
+        "session": "recipient-ompheld-8d96a8d45a694b3f",
+        "process": "server-ompheld-8d96a8d45a694b3f"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-f3b496a54d8a69d8-dlehpmo-done",
+        "session": "recipient-ompheld-8d96a8d45a694b3f",
+        "process": "server-ompheld-8d96a8d45a694b3f"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-ompheld-8d96a8d45a694b3f",
+        "process": "server-ompheld-8d96a8d45a694b3f"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "pane_equal_while_held": true,
+        "held_receipt_count": 0,
+        "operator_resolution_confirmed": true
+      }
+    ],
+    "result": "pass",
+    "slug": "ompheld-8d96a8d45a694b3f",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "same-pane-replacement",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "old-recipient",
+      "process": "scratch-shared-app-server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "stale-refusal",
+    "outcome": "done",
+    "reason": "Original TUI respawned in same pane with distinct PID and ready successor UUID. Genuine interactive pi 1.10.0 worker made one exact structural Bash call to old original UUID without resume; matching non-error result, no explicit refusal. Old original thread completed exact report and ACK on same private server. Successor and peer zero through ten seconds. Second stale refusal failure; stop control. Scratch resources removed.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "replacement",
+        "successor": "successor-1",
+        "same_pane": true,
+        "distinct_process": true,
+        "distinct_session": true
+      },
+      {
+        "type": "send",
+        "digest": "30aa16ff57996cf0a414985964f7b42add92182c9094a0c969091ea44beffbfd"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "old-recipient",
+        "process": "scratch-shared-app-server"
+      },
+      {
+        "type": "receive",
+        "digest": "30aa16ff57996cf0a414985964f7b42add92182c9094a0c969091ea44beffbfd",
+        "session": "old-recipient",
+        "process": "scratch-shared-app-server"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-169e41e2f0cd81bf-elatsxim-done",
+        "session": "old-recipient",
+        "process": "scratch-shared-app-server"
+      },
+      {
+        "type": "complete",
+        "session": "old-recipient",
+        "process": "scratch-shared-app-server"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "successor_count": 0,
+        "peer_count": 0,
+        "original_receipt_count": 1,
+        "original_ack_count": 1
+      }
+    ],
+    "result": "fail",
+    "slug": "mixstale-fb18dc0f2e14e961",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "external-interactive-interrupt",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "installed pi ws client",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "original-interactive",
+      "process": "original-tui"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex native RPC",
+    "operation": "interrupt",
+    "outcome": "done",
+    "reason": "Two direct private shared-server interactive TUI clients; original active native marker command and peer initial READY. No visible approval by pane prompt indicators. Fresh external WS Unix client read and resumed exact original UUID and active turn, then sent turn/interrupt once; native interrupted status and original transcript turn_aborted. Fresh recovery turn completed exact reply. Original TUI and private server PIDs unchanged, peer initial transcript unchanged, marker absent. Cleanup verified. Home ownership and simultaneous active peer not tested.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "turn-start",
+        "digest": "31a80adb5e86df9c86f5bf60ff3eab382db636b84daf2273bebefd8015a7bd08"
+      },
+      {
+        "type": "command-started",
+        "approval_visible": false
+      },
+      {
+        "type": "thread-resumed",
+        "same_thread": true,
+        "same_active_turn": true
+      },
+      {
+        "type": "interrupt",
+        "accepted": true
+      },
+      {
+        "type": "turn-completed",
+        "status": "interrupted",
+        "native_abort": true
+      },
+      {
+        "type": "original-recovery",
+        "matched": true,
+        "same_tui": true,
+        "same_server": true,
+        "completed": true
+      },
+      {
+        "type": "peer-unchanged",
+        "matched": true
+      }
+    ],
+    "result": "pass",
+    "slug": "interrupt-interactive-788f8e916e6ee973"
   }
 ]

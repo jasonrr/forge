@@ -125,6 +125,19 @@ def validate(rows):
                                            (events[4], events[5], events[4]["token"])):
                 assert sent["digest"] == hashlib.sha256(f"Reply with exactly ACK-{token}".encode()).hexdigest()
                 assert completed["text"] == "ACK-" + token and completed["matched"] is True
+        elif row["case"] == "external-interactive-interrupt":
+            assert row["operation"] == "interrupt"
+            assert row["sender"]["kind"] == "controller" and row["sender"]["mode"] == "rpc-client"
+            assert row["receiver"]["kind"] == "codex" and row["receiver"]["mode"] == "explicit-shared-server"
+            assert row["transport"] == "codex native RPC"
+            assert types == ["turn-start", "command-started", "thread-resumed", "interrupt",
+                             "turn-completed", "original-recovery", "peer-unchanged"]
+            assert events[0]["digest"] and events[1]["approval_visible"] is False
+            assert events[2]["same_thread"] is True and events[2]["same_active_turn"] is True
+            assert events[3]["accepted"] is True
+            assert events[4]["status"] == "interrupted" and events[4]["native_abort"] is True
+            assert all(events[5][key] is True for key in ("matched", "same_tui", "same_server", "completed"))
+            assert events[6]["matched"] is True
         elif row["operation"] == "interrupt":
             assert types == ["turn-start", "command-started", "interrupt", "turn-completed", "original-recovery", "peer-recovery"]
             assert events[2]["accepted"] is True and events[3]["status"] == "interrupted"
@@ -501,3 +514,51 @@ def test_mixed_headless_and_home_route_identity():
             row[field] = value
         with pytest.raises(AssertionError):
             validate_home_coverage(damaged)
+
+
+def test_interactive_external_interrupt_requires_original_tui_and_peer_isolation():
+    row = delivery()
+    row.update(case="external-interactive-interrupt", operation="interrupt", transport="codex native RPC")
+    row["sender"].update(kind="controller", mode="rpc-client")
+    row["receiver"].update(kind="codex", mode="explicit-shared-server")
+    row["events"] = [
+        {"type": "turn-start", "digest": "a" * 64},
+        {"type": "command-started", "approval_visible": False},
+        {"type": "thread-resumed", "same_thread": True, "same_active_turn": True},
+        {"type": "interrupt", "accepted": True},
+        {"type": "turn-completed", "status": "interrupted", "native_abort": True},
+        {"type": "original-recovery", "matched": True, "same_tui": True, "same_server": True, "completed": True},
+        {"type": "peer-unchanged", "matched": True},
+    ]
+    validate([row])
+    recorded = next(row for row in json.loads(GATE.read_text()) if row["slug"] == "interrupt-interactive-788f8e916e6ee973")
+    assert recorded["result"] == "pass" and recorded["operation"] == "interrupt"
+    validate([recorded])
+    for index, key, value in ((1, "approval_visible", True), (2, "same_active_turn", False),
+                              (4, "native_abort", False), (5, "same_tui", False),
+                              (5, "same_server", False), (6, "matched", False)):
+        damaged = copy.deepcopy(row)
+        damaged["events"][index][key] = value
+        with pytest.raises(AssertionError):
+            validate([damaged])
+    for mode in ("app-server-unix", "interactive"):
+        damaged = copy.deepcopy(row)
+        damaged["receiver"]["mode"] = mode
+        with pytest.raises(AssertionError):
+            validate([damaged])
+    damaged = copy.deepcopy(row)
+    damaged["sender"]["mode"] = "home"
+    with pytest.raises(AssertionError):
+        validate([damaged])
+
+
+def test_interactive_stale_refusal_is_failed_despite_original_delivery():
+    row = next(row for row in json.loads(GATE.read_text()) if row["slug"] == "mixstale-fb18dc0f2e14e961")
+    assert row["result"] == "fail" and row["sender"]["mode"] == "interactive"
+    assert row["events"][0]["distinct_process"] is True and row["events"][0]["distinct_session"] is True
+    assert row["events"][-1]["original_receipt_count"] == row["events"][-1]["original_ack_count"] == 1
+    assert row["events"][-1]["successor_count"] == row["events"][-1]["peer_count"] == 0
+    validate([row])
+    row["result"] = "pass"
+    with pytest.raises(pytest.fail.Exception):
+        validate([row])
