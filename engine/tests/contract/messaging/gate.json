@@ -876,7 +876,7 @@
     "slug": "omp-peer-prerequisite"
   },
   {
-    "case": "idle-mixed-worker",
+    "case": "idle-mixed-worker-print",
     "sender": {
       "kind": "pi",
       "mode": "print",
@@ -917,7 +917,7 @@
     "slug": "mixed-47987227ac54de97"
   },
   {
-    "case": "idle-mixed-worker",
+    "case": "idle-mixed-worker-print-json",
     "sender": {
       "kind": "pi",
       "mode": "print-json",
@@ -976,7 +976,7 @@
     "slug": "mixed-52fafdb8f7f1ddef"
   },
   {
-    "case": "idle-mixed-worker",
+    "case": "idle-mixed-worker-rpc",
     "sender": {
       "kind": "omp",
       "mode": "rpc",
@@ -1257,7 +1257,7 @@
     "slug": "mixed-1fc1631c0419cb3b"
   },
   {
-    "case": "idle-mixed-worker",
+    "case": "idle-mixed-worker-rpc",
     "sender": {
       "kind": "omp",
       "mode": "rpc",
@@ -1804,7 +1804,7 @@
     }
   },
   {
-    "case": "idle-mixed-worker",
+    "case": "idle-mixed-worker-interactive",
     "sender": {
       "kind": "pi",
       "mode": "interactive",
@@ -1876,7 +1876,7 @@
     }
   },
   {
-    "case": "idle-mixed-worker",
+    "case": "idle-mixed-worker-interactive",
     "sender": {
       "kind": "omp",
       "mode": "interactive",
@@ -2730,7 +2730,7 @@
     }
   },
   {
-    "case": "idle-mixed-worker",
+    "case": "idle-mixed-worker-interactive",
     "sender": {
       "kind": "omp",
       "mode": "interactive",
@@ -4415,17 +4415,17 @@
     "case": "persistent-route-prerequisite",
     "sender": {
       "kind": "claude",
-      "mode": "interactive-peer",
-      "version": "2.1.353",
-      "session": "unavailable",
-      "process": "unavailable"
-    },
-    "receiver": {
-      "kind": "claude",
       "mode": "sdk",
       "version": "2.1.353",
       "session": "claude-session-1",
       "process": "claude-process-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive-peer",
+      "version": "2.1.353",
+      "session": "unavailable",
+      "process": "unavailable"
     },
     "machine": {
       "version": "macOS 26.6.2 arm64"
@@ -4527,17 +4527,17 @@
     "case": "persistent-route-prerequisite",
     "sender": {
       "kind": "codex",
-      "mode": "interactive-peer",
-      "version": "0.179.0",
-      "session": "unavailable",
-      "process": "unavailable"
-    },
-    "receiver": {
-      "kind": "codex",
       "mode": "app-server-stdio",
       "version": "0.179.0",
       "session": "codex-session-1",
       "process": "codex-process-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "interactive-peer",
+      "version": "0.179.0",
+      "session": "unavailable",
+      "process": "unavailable"
     },
     "machine": {
       "version": "macOS 26.6.2 arm64"
@@ -4667,17 +4667,17 @@
     "case": "persistent-route-prerequisite",
     "sender": {
       "kind": "pi",
-      "mode": "interactive-peer",
-      "version": "1.10.0",
-      "session": "unavailable",
-      "process": "unavailable"
-    },
-    "receiver": {
-      "kind": "pi",
       "mode": "rpc",
       "version": "1.10.0",
       "session": "pi-session-1",
       "process": "pi-process-1"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "interactive-peer",
+      "version": "1.10.0",
+      "session": "unavailable",
+      "process": "unavailable"
     },
     "machine": {
       "version": "macOS 26.6.2 arm64"
@@ -4779,17 +4779,17 @@
     "case": "persistent-route-prerequisite",
     "sender": {
       "kind": "omp",
-      "mode": "interactive-peer",
-      "version": "19.7.1",
-      "session": "unavailable",
-      "process": "unavailable"
-    },
-    "receiver": {
-      "kind": "omp",
       "mode": "rpc",
       "version": "19.7.1",
       "session": "omp-session-1",
       "process": "omp-process-1"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive-peer",
+      "version": "19.7.1",
+      "session": "unavailable",
+      "process": "unavailable"
     },
     "machine": {
       "version": "macOS 26.6.2 arm64"
@@ -5286,7 +5286,7 @@
     }
   },
   {
-    "case": "idle-mixed-worker",
+    "case": "idle-mixed-worker-interactive",
     "sender": {
       "kind": "pi",
       "mode": "interactive",
@@ -5358,7 +5358,7 @@
     }
   },
   {
-    "case": "idle-mixed-worker",
+    "case": "idle-mixed-worker-interactive",
     "sender": {
       "kind": "pi",
       "mode": "interactive",
@@ -5504,7 +5504,7 @@
     }
   },
   {
-    "case": "idle-mixed-worker",
+    "case": "idle-mixed-worker-interactive",
     "sender": {
       "kind": "omp",
       "mode": "interactive",
@@ -5576,7 +5576,7 @@
     }
   },
   {
-    "case": "idle-mixed-worker",
+    "case": "idle-mixed-worker-interactive",
     "sender": {
       "kind": "omp",
       "mode": "interactive",

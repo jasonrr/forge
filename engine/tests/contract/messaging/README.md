@@ -23,7 +23,7 @@ bash scripts/test-engine.sh tests/test_messaging_gate.py tests/test_chat_gate.py
 - `RELAY_LIVE=1 bash scripts/test-engine.sh --tb=no tests/test_relay_live.py` exited zero with output suppressed, as requested for the ACP baseline. Individual skip and pass counts were not retained. This does not establish native peer messaging.
 - `node --test home/adapter.test.js home/herdr-app.test.js home/relay.test.js` passed 36 cases. Home can start interactive terminal agents through its existing Herdr desktop adapter from the local server; relay launch is a separate headless route, and Codex is excluded from that route. Tmux launch and fresh-caller continuation remain unproven. No browser support established by these checks.
 
-This is partial evidence. Task 1 has a recorded negative standalone capability result; Tasks 2–7 remain open. The native messaging, ownership and human-witness cases still need execution.
+At this stage, Task 1 had a recorded negative standalone capability result. Tasks 2–7 remained open. Later native messaging, ownership and human-witness observations follow below.
 
 The operator authenticated a fresh private Claude home in a private tmux server. Both attempts to launch the two intended recipients through the exported pinned helper (same revision above; `launch <scratch-socket> <absolute-scratch-checkout> claude haiku <brief>`) returned exit 1. No standalone delivery was attempted. The control was stopped after two failures, the private server was killed, and the scratch directory was removed. This establishes a launch failure, without establishing whether Claude's messaging tools work independently.
 

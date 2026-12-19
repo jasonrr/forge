@@ -33,8 +33,9 @@ def validate(rows):
         assert all(identity) and identity not in seen
         seen.add(identity)
         serialized = json.dumps(row)
-        for forbidden in ("/Users/", "/home/", getpass.getuser(), "fake-token-canary"):
+        for forbidden in ("/Users/", "/home/", "/tmp/", "/var/folders/", "/private/", getpass.getuser(), "fake-token-canary"):
             assert forbidden not in serialized
+        assert not re.search(r"(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", serialized)
         events = row["events"]
         assert isinstance(events, list)
         for event in events:
@@ -56,7 +57,9 @@ def validate(rows):
                 assert events[1] == {"type": "masked-result", "status": 17, "acceptance_observed": False, "calls": 1}
             else:
                 assert types == DELIVERY
-                assert events[1].get("status") == 0 or events[1].get("tool_error") is False
+                accept = events[1]
+                assert "status" in accept or "tool_error" in accept
+                assert accept.get("status", 0) == 0 and accept.get("tool_error", False) is False
             assert all(e["session"] == row["receiver"]["session"] and e["process"] == row["receiver"]["process"] for e in events[2:6])
             report = report_text(row)
             assert "\n" not in report and "\r" not in report
@@ -65,13 +68,27 @@ def validate(rows):
             assert events[4]["text"] == ack
             assert ack not in report
             assert events[-1]["seconds"] >= 10 and events[-1]["duplicate_count"] == events[-1]["peer_count"] == 0
+            if (row["case"].startswith(("idle-mixed-worker", "busy-mixed-worker", "approval-open-mixed-worker"))
+                    or row["case"] in {"blocked-then-done", "blocked-then-failed", "lost-sender-result"}):
+                sender = row["sender"]
+                assert sender["kind"] in {"pi", "omp"}
+                assert sender["version"] == {"pi": "1.10.0", "omp": "19.7.1"}[sender["kind"]]
+                assert row["receiver"]["kind"] == "codex" and row["receiver"]["mode"] == "explicit-shared-server"
+                assert row["receiver"]["version"] == "0.179.0"
+                assert row["transport"] == "codex queue explicit scratch Unix endpoint"
+                if row["case"].startswith("idle-mixed-worker"):
+                    assert row["operation"] == "delivery"
+                    mode = row["case"].removeprefix("idle-mixed-worker-")
+                    assert mode == sender["mode"]
+                    assert mode == "interactive" or (sender["kind"], mode) == ("omp", "rpc")
+                elif row["case"] in {"blocked-then-done", "blocked-then-failed", "lost-sender-result"}:
+                    assert sender["mode"] == "interactive"
+                    assert row["operation"] == ("lost-ack" if row["case"] == "lost-sender-result" else "delivery")
             if row["case"].startswith(("busy-mixed-worker", "approval-open-mixed-worker")):
                 assert row["operation"] == "delivery"
                 mode = row["case"].removeprefix("busy-mixed-worker-").removeprefix("approval-open-mixed-worker-")
-                assert mode in {"interactive", "print-json"} and row["sender"]["mode"] == mode
-                assert row["sender"]["kind"] in {"pi", "omp"}
-                assert row["receiver"]["kind"] == "codex" and row["receiver"]["mode"] == "explicit-shared-server"
-                assert row["transport"] == "codex queue explicit scratch Unix endpoint"
+                assert row["sender"]["mode"] == mode
+                assert mode == "interactive" or (row["sender"]["kind"], mode) == ("pi", "print-json")
             if row["case"].startswith("busy-mixed-worker-"):
                 assert all(events[-1].get(key) is True for key in ("marker_tool_observed_before_send",
                            "marker_released_after_acceptance", "original_completed_before_delivery"))
@@ -179,6 +196,9 @@ def validate(rows):
         final = case.removeprefix("blocked-then-")
         assert [row["outcome"] for row in sequence] == ["blocked", final]
         assert sequence[0]["receiver"] == sequence[1]["receiver"]
+        first, second = (row["sender"] for row in sequence)
+        assert all(first[key] == second[key] for key in ("kind", "mode", "version"))
+        assert all(first[key] != second[key] for key in ("process", "session"))
         for row in sequence:
             assert row["events"][-1]["total_sequence_reports"] == 2
             assert row["events"][-1]["latest_outcome"] == final
@@ -212,6 +232,13 @@ def test_rejects_damaged_delivery():
     for mutation in (
         lambda r: r["events"].pop(2),
         lambda r: r["events"][1].update(status=1),
+        lambda r: r["events"][1].update(status=1, tool_error=False),
+        lambda r: r["events"][1].update(status=0, tool_error=True),
+        lambda r: r.update(reason="/tmp/synthetic-scratch"),
+        lambda r: r.update(reason="/var/folders/synthetic-scratch"),
+        lambda r: r.update(reason="/private/synthetic-scratch"),
+        lambda r: r["sender"].update(session="12345678-1234-1234-1234-123456789abc"),
+        lambda r: r["events"][2].update(event_id="12345678-1234-1234-1234-123456789abc"),
         lambda r: r["events"][2].update(session="s3"),
         lambda r: r["events"][4].update(process="successor"),
         lambda r: r["events"].insert(5, r["events"][2]),
@@ -253,6 +280,29 @@ def test_rejects_incomplete_or_reordered_successful_outcome_sequence():
     damaged[1]["events"][-1]["latest_outcome"] = "blocked"
     with pytest.raises(AssertionError):
         validate(damaged)
+    for mutation in (
+        {"mode": "rpc"},
+        {"kind": "omp", "version": "19.7.1"},
+        {"process": rows[0]["sender"]["process"]},
+    ):
+        damaged = copy.deepcopy(rows)
+        damaged[1]["sender"].update(mutation)
+        with pytest.raises(AssertionError):
+            validate(damaged)
+
+
+def test_idle_mixed_worker_route():
+    row = next(row for row in json.loads(GATE.read_text()) if row["slug"] == "probe8c4c993738782bb1")
+    validate([row])
+    for mutation in (
+        {"sender": dict(row["sender"], mode="rpc")},
+        {"sender": dict(row["sender"], version="test")},
+        {"transport": "ACP"},
+    ):
+        damaged = copy.deepcopy(row)
+        damaged.update(mutation)
+        with pytest.raises(AssertionError):
+            validate([damaged])
 
 
 def validate_interactive_route_dispositions(rows):
@@ -354,12 +404,14 @@ def validate_persistent_coverage(rows):
     dispositions = [row for row in rows if row["case"] == "persistent-route-prerequisite"]
     keys = []
     for row in dispositions:
-        kind = row["receiver"]["kind"]
-        assert row["receiver"]["mode"] in PERSISTENT_MODES[kind]
+        persistent, other = ((row["sender"], row["receiver"]) if row["operation"] == "outbound-delivery"
+                             else (row["receiver"], row["sender"]))
+        kind = persistent["kind"]
+        assert persistent["mode"] in PERSISTENT_MODES[kind]
         if row["operation"] in {"external-delivery", "outbound-delivery"}:
-            assert row["sender"]["kind"] == kind and row["sender"]["mode"] == "interactive-peer"
+            assert other["kind"] == kind and other["mode"] == "interactive-peer"
         else:
-            assert row["sender"]["kind"] == "controller" and row["sender"]["mode"] == "rpc-client"
+            assert other["kind"] == "controller" and other["mode"] == "rpc-client"
         assert row["operation"] in PERSISTENT_OPERATIONS
         assert row["result"] == "not-run" and not row["events"] and row["reason"]
         keys.append((kind, row["operation"]))
@@ -388,10 +440,21 @@ def validate_persistent_coverage(rows):
 def test_persistent_mode_coverage():
     rows = json.loads(GATE.read_text())
     validate_persistent_coverage(rows)
-    for field, value in (("operation", "controller-prompt"), ("sender", {"kind": "omp", "mode": "rpc"})):
+    outbound = [row for row in rows if row["case"] == "persistent-route-prerequisite"
+                and row["operation"] == "outbound-delivery"]
+    assert len(outbound) == 4
+    for row in outbound:
+        assert row["sender"]["mode"] in PERSISTENT_MODES[row["sender"]["kind"]]
+        assert row["receiver"]["mode"] == "interactive-peer"
+        damaged = copy.deepcopy(rows)
+        swapped = next(r for r in damaged if r["slug"] == row["slug"])
+        swapped["sender"], swapped["receiver"] = swapped["receiver"], swapped["sender"]
+        with pytest.raises(AssertionError):
+            validate_persistent_coverage(damaged)
+    for field, value in (("operation", "controller-prompt"), ("receiver", {"kind": "omp", "mode": "rpc"})):
         damaged = copy.deepcopy(rows)
         row = next(row for row in damaged if row["case"] == "persistent-route-prerequisite"
-                   and row["receiver"]["kind"] == "omp" and row["operation"] == "outbound-delivery")
+                   and row["sender"]["kind"] == "omp" and row["operation"] == "outbound-delivery")
         row[field] = value
         with pytest.raises(AssertionError):
             validate_persistent_coverage(damaged)
@@ -649,3 +712,44 @@ def test_orca_alternate_submission_passes_are_route_bound():
             damaged["events"].insert(1, {"type": "accept", "input_accepted": True})
             with pytest.raises(AssertionError):
                 validate([damaged])
+
+
+def test_stop_group_kills_remaining_owned_descendant():
+    import os
+    import select
+    import signal
+    import subprocess
+    import sys
+
+    from tests.test_messaging_live import stop_group
+
+    proc = subprocess.Popen([sys.executable, "-c", """
+import os, signal, time
+if os.fork() == 0:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    print("ready", flush=True)
+    time.sleep(30)
+"""], stdout=subprocess.PIPE, start_new_session=True, text=True)
+    try:
+        assert select.select([proc.stdout], [], [], 5)[0]
+        assert proc.stdout.readline().strip() == "ready"
+        assert proc.wait(timeout=5) == 0
+        stop_group(proc)
+        with pytest.raises(ProcessLookupError):
+            os.killpg(proc.pid, 0)
+    finally:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait(timeout=5)
+        proc.stdout.close()
+
+
+def test_malformed_app_server_line_is_reported_without_provider_text():
+    from tests.test_messaging_live import app_server_message
+
+    with pytest.raises(pytest.fail.Exception, match="Malformed app-server message") as error:
+        app_server_message("fake-token-canary malformed provider output")
+    assert "fake-token-canary" not in str(error.value)
+    assert error.value.pytrace is False

@@ -596,8 +596,14 @@ def observe_messaging_payload(tmp_path, request, *, length=None, case=None):
         reply = has_reply(screen(orca.live(pane)["handle"]), token)
         print(f"Threshold {label}: hook_receipt={matching} same_session_stop={stopped} reply={reply}", flush=True)
         assert matching and stopped and reply, "No exact completed threshold receipt"
+    except (core.CommandError, core.LaunchError, subprocess.CalledProcessError):
+        pytest.fail("Scratch Orca native operation failed", pytrace=False)
     finally:
         if made:
-            remove(clone, made)
-            assert made["path"] not in git("worktree", "list", cwd=clone)
-            git("branch", "-d", branch, cwd=clone)
+            try:
+                remove(clone, made)
+                if made["path"] in git("worktree", "list", cwd=clone):
+                    pytest.fail("Scratch Orca worktree still exists", pytrace=False)
+                git("branch", "-d", branch, cwd=clone)
+            except (core.CommandError, subprocess.CalledProcessError):
+                pytest.fail("Scratch Orca cleanup failed", pytrace=False)

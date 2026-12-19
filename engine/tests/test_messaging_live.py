@@ -5,6 +5,7 @@ import secrets
 import shutil
 import signal
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -59,8 +60,24 @@ def stop_group(proc):
     try:
         proc.wait(timeout=5)
     except subprocess.TimeoutExpired:
+        pass
+    # The leader can exit before a descendant that ignores SIGTERM.
+    try:
         os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    try:
         proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pytest.fail("Scratch process did not exit", pytrace=False)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            os.killpg(proc.pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(.05)
+    pytest.fail("Scratch process group still exists", pytrace=False)
 
 
 @pytest.fixture
@@ -107,10 +124,19 @@ def test_codex_caller_capture(codex_scratch):
     assert proc.returncode == 0 and match, "Caller did not retain the exact expected structured result"
 
 
+def app_server_message(line):
+    try:
+        message = json.loads(line)
+    except ValueError:
+        pytest.fail("Malformed app-server message", pytrace=False)
+    if not isinstance(message, dict):
+        pytest.fail("Malformed app-server message", pytrace=False)
+    return message
+
+
 def test_codex_app_server_control(codex_scratch):
     import queue
     import threading
-    import time
 
     exe, home, env = codex_scratch
     proc = subprocess.Popen([exe, "app-server", "--listen", "stdio://"], cwd=home, env=env,
@@ -129,7 +155,7 @@ def test_codex_app_server_control(codex_scratch):
         deadline = time.monotonic() + 150
         while True:
             try:
-                message = json.loads(messages.get(timeout=max(0, deadline - time.monotonic())))
+                message = app_server_message(messages.get(timeout=max(0, deadline - time.monotonic())))
             except queue.Empty:
                 pytest.fail("Timed out waiting for app-server", pytrace=False)
             if "method" in message and "id" in message:
@@ -186,7 +212,6 @@ def test_pi_interactive_to_codex_idle(codex_scratch, tmp_path, request):
     import hashlib
     import shlex
     import tempfile
-    import time
 
     codex, home, env = codex_scratch
     pi, tmux = shutil.which("pi"), shutil.which("tmux")
@@ -211,7 +236,10 @@ def test_pi_interactive_to_codex_idle(codex_scratch, tmp_path, request):
                               start_new_session=True)
 
     def tm(*args):
-        return subprocess.run([tmux, "-S", str(socket), *args], env=env, capture_output=True)
+        try:
+            return subprocess.run([tmux, "-S", str(socket), *args], env=env, capture_output=True, timeout=10)
+        except subprocess.TimeoutExpired:
+            pytest.fail("Scratch tmux command timed out", pytrace=False)
 
     def sessions():
         rows = {}
@@ -309,7 +337,18 @@ def test_pi_interactive_to_codex_idle(codex_scratch, tmp_path, request):
             pytest.fail("Expected successful matching tool result", pytrace=False)
         print(f"pi interactive to codex: slug={slug} digest={hashlib.sha256(report.encode()).hexdigest()} matched=True")
     finally:
-        tm("kill-server")
-        stop_group(server)
-        remove_scratch(socket_dir)
-        remove_scratch(store)
+        try:
+            result = tm("kill-server")
+            if result.returncode != 0 and socket.exists():
+                pytest.fail("Scratch tmux shutdown failed", pytrace=False)
+            deadline = time.monotonic() + 5
+            while socket.exists() and time.monotonic() < deadline:
+                time.sleep(.05)
+            if socket.exists():
+                pytest.fail("Scratch tmux endpoint still exists", pytrace=False)
+        finally:
+            try:
+                stop_group(server)
+            finally:
+                remove_scratch(socket_dir)
+                remove_scratch(store)
