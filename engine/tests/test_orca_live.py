@@ -503,6 +503,16 @@ def threshold_receipt(directory, digest, since):
 @pytest.mark.parametrize("length", (32, 999, 1001, None), ids=("short", "999", "1001", "envelope"))
 def test_messaging_payload_threshold(tmp_path, request, length):
     """Observe the native submission once, even if the input remains buffered."""
+    observe_messaging_payload(tmp_path, request, length=length)
+
+
+@pytest.mark.skipif(os.environ.get("MESSAGING_LIVE") != "1", reason="Opt-in messaging reference and initial argument measurements")
+@pytest.mark.parametrize("case", ("file-reference", "initial-argv"))
+def test_messaging_reference_and_initial_argument(tmp_path, request, case):
+    observe_messaging_payload(tmp_path, request, case=case)
+
+
+def observe_messaging_payload(tmp_path, request, *, length=None, case=None):
     from muster import launcher
 
     if CLONE.exists():
@@ -531,7 +541,12 @@ def test_messaging_payload_threshold(tmp_path, request, length):
     model = os.environ.get("KINDS_LIVE_MODEL_CODEX", "gpt-6.1-terra")
     token = secrets.token_hex(4)
     brief = f"Reply only {token}."
-    payload = launcher.startup_prompt(brief) if length is None else brief.ljust(length, ".")
+    if case == "file-reference":
+        payload = "Read brief.txt and follow it exactly."
+    elif case == "initial-argv":
+        payload = brief
+    else:
+        payload = launcher.startup_prompt(brief) if length is None else brief.ljust(length, ".")
     assert payload.isascii() and (length is None or len(payload.encode()) == length)
     digest = hashlib.sha256(payload.encode()).hexdigest()
     suffix = secrets.token_hex(4)
@@ -539,33 +554,47 @@ def test_messaging_payload_threshold(tmp_path, request, length):
     made = None
     try:
         made = orca.create_worktree(clone, branch, "main", orca.worktree_path(clone, branch), "l")
+        if case == "file-reference":
+            (Path(made["path"]) / "brief.txt").write_text(brief + "\n")
         pane = orca.open_tab(made["workspace"], made["path"], "l", [], f"threshold-{suffix}")
         argv = core.adapter("codex").command(model, hook, run_dir / "settings.json", cwd=made["path"])
         # Plain adapter flags bypass approvals; this observation uses ordinary approvals.
         argv = [arg for arg in argv if arg not in {"--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust"}]
         argv += ["-a", "on-request", "-s", "read-only"]
+        if case == "initial-argv":
+            argv.append(payload)
         print(f"Threshold scratch terminal {orca.live(pane)['handle']}; resolve only actual startup dialogs.", flush=True)
+        sent_at = time.time()
+        initial_deadline = time.monotonic() + 150
         orca.start_agent(f"threshold-{suffix}", "codex", pane, argv,
                          [f"HOME={agent_home}", f"CODEX_HOME={codex_home}", f"MUSTER_HOME={muster_home}"])
         if (orca.agent(pane) or {}).get("agent_status") == "blocked":
             pytest.fail("Scratch startup dialog remains open; no payload sent", pytrace=False)
-        sent_at = time.time()
-        try:
-            proof = orca.guarded_send(pane, payload, wait=True)
-        except core.CommandError:
-            print(f"Threshold {length}: bytes={len(payload.encode())} digest={digest} native receipt unavailable", flush=True)
-            proof = {}
+        proof = {}
+        label = case or length
+        if case != "initial-argv":
+            sent_at = time.time()
+            try:
+                proof = orca.guarded_send(pane, payload, wait=True)
+            except core.CommandError:
+                print(f"Threshold {label}: bytes={len(payload.encode())} digest={digest} native receipt unavailable", flush=True)
+        else:
+            print("Initial argv launched; no separate prompt send", flush=True)
         stages = proof.get("stages", [])
-        print(f"Threshold {length}: bytes={len(payload.encode())} digest={digest} "
-              f"input_accepted={'input_accepted' in stages} turn_started={'turn_started' in stages} "
-              f"enteredAt_present={bool(proof.get('enteredAt'))} withheldFor_present={bool(proof.get('withheldFor'))}", flush=True)
-        deadline = time.monotonic() + 110
+        if case == "initial-argv":
+            print(f"Threshold {label}: bytes={len(payload.encode())} digest={digest} native_send=not-applicable", flush=True)
+            deadline = initial_deadline
+        else:
+            print(f"Threshold {label}: bytes={len(payload.encode())} digest={digest} "
+                  f"input_accepted={'input_accepted' in stages} turn_started={'turn_started' in stages} "
+                  f"enteredAt_present={bool(proof.get('enteredAt'))} withheldFor_present={bool(proof.get('withheldFor'))}", flush=True)
+            deadline = time.monotonic() + 110
         matching, stopped = threshold_receipt(run_dir, digest, sent_at)
         while not (matching and stopped) and time.monotonic() < deadline:
             time.sleep(1)
             matching, stopped = threshold_receipt(run_dir, digest, sent_at)
         reply = has_reply(screen(orca.live(pane)["handle"]), token)
-        print(f"Threshold {length}: hook_receipt={matching} same_session_stop={stopped} reply={reply}", flush=True)
+        print(f"Threshold {label}: hook_receipt={matching} same_session_stop={stopped} reply={reply}", flush=True)
         assert matching and stopped and reply, "No exact completed threshold receipt"
     finally:
         if made:
