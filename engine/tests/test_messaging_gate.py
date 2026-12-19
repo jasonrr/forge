@@ -45,9 +45,12 @@ def validate(rows):
             continue
         types = [e["type"] for e in events]
         if row["operation"] in {"delivery", "lost-ack", "mixed-headless-delivery"}:
-            if row["operation"] == "mixed-headless-delivery":
+            if row["operation"] == "mixed-headless-delivery" or row["case"] in {"external-headless-worker", "external-headless-lost-result"}:
+                assert row["operation"] == ("lost-ack" if row["case"] == "external-headless-lost-result" else "mixed-headless-delivery")
                 assert row["sender"]["kind"] == "pi" and row["sender"]["mode"] == "interactive"
+                assert row["sender"]["version"] == "1.10.0"
                 assert row["receiver"]["kind"] == "codex" and row["receiver"]["mode"] == "app-server-unix"
+                assert row["transport"] == "codex queue explicit scratch Unix endpoint"
             if row["operation"] == "lost-ack":
                 assert types == ["send", "masked-result", *DELIVERY[2:]]
                 assert events[1] == {"type": "masked-result", "status": 17, "acceptance_observed": False, "calls": 1}
@@ -426,8 +429,7 @@ def test_threshold_stop_requires_exact_prompt_session(tmp_path):
     assert threshold_receipt(tmp_path, digest, 9) == (False, False)
 
 
-def test_home_and_threshold_dispositions():
-    rows = json.loads(GATE.read_text())
+def validate_home_coverage(rows):
     home = [row for row in rows if row["case"] == "home-route-prerequisite"]
     assert {(row["receiver"]["kind"], row["operation"]) for row in home} == {
         (kind, operation) for kind in ("claude", "codex", "pi", "omp")
@@ -435,7 +437,13 @@ def test_home_and_threshold_dispositions():
     }
     assert len(home) == 24
     assert all(row["sender"]["kind"] == "controller" and row["sender"]["mode"] == "home"
+               and row["receiver"]["mode"] == "interactive" and row["transport"] == "Home tmux candidate"
                and row["result"] == "not-run" and not row["events"] for row in home)
+
+
+def test_home_and_threshold_dispositions():
+    rows = json.loads(GATE.read_text())
+    validate_home_coverage(rows)
     threshold = [row for row in rows if row["case"] == "orca-payload-threshold"]
     assert {row["payload"]: row["result"] for row in threshold} == {
         "short-32": "fail", "999": "fail", "1001": "not-run", "startup-envelope": "not-run"
@@ -469,3 +477,27 @@ def test_threshold_failed_evidence_cannot_credit_delivery():
     row["result"] = "pass"
     with pytest.raises(pytest.fail.Exception):
         validate([row])
+
+
+def test_mixed_headless_and_home_route_identity():
+    rows = json.loads(GATE.read_text())
+    for case in ("external-headless-worker", "external-headless-lost-result"):
+        row = next(row for row in rows if row["case"] == case and row["result"] == "pass")
+        validate([row])
+        for field, value in (("sender", {"version": "1.5.0"}), ("transport", "ACP")):
+            damaged = copy.deepcopy(row)
+            if field == "sender":
+                damaged[field].update(value)
+            else:
+                damaged[field] = value
+            with pytest.raises(AssertionError):
+                validate([damaged])
+    for field, value in (("receiver", {"mode": "rpc"}), ("transport", "ACP")):
+        damaged = copy.deepcopy(rows)
+        row = next(row for row in damaged if row["case"] == "home-route-prerequisite")
+        if field == "receiver":
+            row[field].update(value)
+        else:
+            row[field] = value
+        with pytest.raises(AssertionError):
+            validate_home_coverage(damaged)
