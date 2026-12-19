@@ -28,7 +28,7 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null 
     replaceChildren(...cs) { for (const c of this.children) { byId.delete(c.id); c.up = null; } this.children = []; this.append(...cs); },
     setAttribute(k, v) { this[k] = v; },
     remove() { byId.delete(this.id); if (this.up) this.up.children = this.up.children.filter((x) => x !== this); this.up = null; } });
-  const context = vm.createContext({ settle, unanswered, sendable, takeable, html: () => null, useEffect() {}, useRef() {}, document: { createElement: (tag) => Object.assign(el(""), { tag }) }, URL: { createObjectURL: (f) => { blobs.made.push("blob:" + f.name); return "blob:" + f.name; }, revokeObjectURL: (u) => { blobs.gone.push(u); } }, EventSource, fetch, setTimeout: (fn, ms) => { const t = { fn, at: clock.t + ms }; clock.timers.push(t); return t; }, clearTimeout: (t) => { clock.timers = clock.timers.filter((x) => x !== t); }, Date: { now: () => clock.t }, FormData: function (f) { return f.fields; }, URLSearchParams, AbortController,
+  const context = vm.createContext({ settle, unanswered, sendable, takeable, html: () => null, useEffect() {}, useRef() {}, document: { createElement: (tag) => Object.assign(el(""), { tag }), createTextNode: (text) => ({ text }) }, URL: { createObjectURL: (f) => { blobs.made.push("blob:" + f.name); return "blob:" + f.name; }, revokeObjectURL: (u) => { blobs.gone.push(u); } }, EventSource, fetch, setTimeout: (fn, ms) => { const t = { fn, at: clock.t + ms }; clock.timers.push(t); return t; }, clearTimeout: (t) => { clock.timers = clock.timers.filter((x) => x !== t); }, Date: { now: () => clock.t }, FormData: function (f) { return f.fields; }, URLSearchParams, AbortController,
     localStorage: { getItem: (k) => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, v) }, matchMedia: () => ({ matches: false }), ...extra });
   vm.runInContext(SRC, context);
   const mount = ({ chat = "ab12cd34", track = "/w" } = {}) => {
@@ -43,8 +43,8 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null 
     context.root = root; context.on = { onToast: (t) => { toasts.push(t); return () => { t.closed = true; }; }, onChanged: async () => { changes.n++; } };
     const unmount = vm.runInContext("mountChat(root, on)", context), es = sources.at(-1);
     const submit = (f = form) => listeners.submit({ target: f, preventDefault() { f.prevented = (f.prevented ?? 0) + 1; } });
-    const thumbs = () => ids.get("thumbs").children, paste = (...files) => { const e = { target: box, clipboardData: { files }, preventDefault() { e.prevented = true; } }; listeners.paste(e); return tick().then(() => !!e.prevented); };
-    return { classes, attach, captured, thumbs, paste, form, box, btn, keys, byId: ids, log, es, listeners, unmount, submit, send: (p) => sources.at(-1).on.piece({ data: JSON.stringify(p) }), open: () => sources.at(-1).on.open(),
+    const thumbs = () => ids.get("thumbs").children, pasteText = (text, ...files) => { const e = { target: box, clipboardData: { files, getData: (k) => (k === "text/plain" ? text : "") }, preventDefault() { e.prevented = true; } }; listeners.paste(e); return tick().then(() => !!e.prevented); }, paste = (...files) => pasteText("", ...files);
+    return { classes, attach, captured, thumbs, paste, pasteText, form, box, btn, keys, byId: ids, log, es, listeners, unmount, submit, send: (p) => sources.at(-1).on.piece({ data: JSON.stringify(p) }), open: () => sources.at(-1).on.open(),
       type: (text) => { box.value = text; return submit(); }, bubble: () => { const b = ids.get("chat").children.find((c) => /^user /.test(c.className)); return b ? [b.className, ...b.children.map((c) => c.textContent)] : null; } };
   };
   const other = (action) => ({ action: "http://h" + action, fields: [["x", "1"]] });
@@ -395,6 +395,17 @@ test("the stream's copy before the answer replaces the message; one that was in 
   assert.equal(p.bubble(), null);
 });
 
+test("a message of only pictures is not taken for another one of only pictures, and its refusal brings its thumbs back", async () => {
+  const p = page();
+  await p.paste(img("b.png")); await tick();
+  const done = later(p), sent = p.type("");
+  assert.equal(p.thumbs().length, 0);
+  p.send({ id: "u-1-1", said: "", pics: ["a-queued.png"], html: '<div class="user" id="u-1-1"><span class="pics"></span></div>' }); // the queued A is taken now
+  assert.equal(p.bubble()?.[0], "user pend");
+  done({ ok: false, said: "The relay refused." }); await sent;
+  assert.deepEqual([p.bubble()?.[0], p.thumbs().length], ["user failed", 1]);
+});
+
 test("the answer before the stream's copy: the message waits without its line, and goes with the next message of a person", async () => {
   const p = page();
   await p.type("/review");
@@ -534,6 +545,12 @@ test("a pasted picture is a thumb at once and one upload of the file itself; pas
   done({ ok: true, id: "one.png" }); await tick();
   assert.deepEqual([state(p), p.btn.disabled], [["thumb ok"], false]);
   assert.equal(await p.paste(), false);
+  const q = page();
+  assert.equal(await page().pasteText("a.png\n", img()), true); // Finder puts the file's name in the text
+  assert.equal(await q.pasteText("see this", img()), false); // a picture and words: the words go in the box
+  assert.equal(q.thumbs().length, 1);
+  assert.equal(await q.pasteText("a.png\nsee this", img()), false);
+  assert.equal(await page().pasteText("  \n", img()), true);
   assert.equal(await p.paste(img("a.pdf", "application/pdf")), false);
   assert.deepEqual([p.ups.length, p.thumbs().length], [1, 1]);
 });
@@ -639,7 +656,7 @@ test("the answer was lost and the copy comes after it: its pictures go with its 
   p.box.value = "\nmore";
   done(new Error("offline")); await sent;
   assert.equal(p.thumbs().length, 2);
-  p.send(said("u-1", ""));
+  p.send({ ...said("u-1", ""), pics: ["id1.png"] }); // the first upload's id
   assert.deepEqual([p.thumbs().map((t) => t.children[0].src), p.box.value, p.blobs.gone], [["blob:b.png"], "\nmore", ["blob:a.png"]]);
 });
 
@@ -666,15 +683,18 @@ test("a picture that loads late keeps a reader at the end there, and leaves one 
 });
 
 test("a picture of the log that failed is asked for once more after 1.5 s; none after the chat went or the piece was drawn again", () => {
-  const p = page(), pic = (isConnected = true) => { const t = { dataset: {}, isConnected, asked: 0, matches: (s) => s === ".pic img", get src() { return "/chat/image?f=a"; }, set src(u) { assert.equal(u, "/chat/image?f=a"); t.asked++; } }; return t; };
+  const p = page(), pic = (isConnected = true) => { const link = { replaceWith(n) { link.was = n; } }, t = { dataset: {}, isConnected, asked: 0, alt: "a logo.png", link, closest: (s) => (s === "a.pic" ? link : null), matches: (s) => s === ".pic img", get src() { return "/chat/image?f=a"; }, set src(u) { assert.equal(u, "/chat/image?f=a"); t.asked++; } }; return t; };
   const a = pic(), gone = pic(false), thumb = { ...pic(), matches: () => false };
   for (const target of [a, gone, thumb]) p.listeners.error({ target });
   p.advance(1499);
   assert.equal(a.asked, 0);
   p.advance(1);
   assert.deepEqual([a.asked, gone.asked], [1, 0]);
-  p.listeners.error({ target: a });
+  assert.equal(a.link.was, undefined);
+  p.listeners.error({ target: a }); // it failed twice: the words of its alt take its place
   assert.equal(p.clock.timers.length, 0);
+  assert.equal(a.link.was.text, "a logo.png");
+  assert.doesNotThrow(() => p.listeners.error({ target: { ...gone, dataset: { again: "1" }, closest: () => null } })); // nothing left to replace
   p.listeners.error({ target: pic() });
   p.unmount();
   assert.equal(p.clock.timers.length, 0);

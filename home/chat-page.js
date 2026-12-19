@@ -28,7 +28,9 @@ const HOW = ["allowed", "denied", "elsewhere"];
 // chat: the relay the page was drawn for. The server only compares it with its own find (#603).
 const fields = (place, more = {}) => ({ repo: place.repo, track: place.track, tab: "chat", chat: place.chat, ...more });
 const piece = (id, html) => ({ id, html });
-const mine = (id, html, said) => ({ id, html, said }); // a person's message: its text too, so the app can match it to what it sent
+const base = (f) => f.slice(f.lastIndexOf("/") + 1);
+// A person's message: its text too, and the base names of its pictures (Home's upload ids), so the app can match it to what it sent.
+const mine = (id, html, said, images = []) => ({ id, html, said, ...(images.length ? { pics: images.map(base) } : {}) });
 const row = (id, html, cls = "") => piece(id, `<div class="row2${cls}" id="${id}">${html}</div>`);
 
 // Pictures. Nothing here looks at a path: GET /chat/image decides what it serves, and a refused one shows its alt text.
@@ -39,7 +41,13 @@ const pics = (place, list, alt) => (list.length ? `<span class="pics">${list.map
 const notKept = (s) => row("n-" + ++s.n, "Picture (not kept)");
 const lost = (block) => block.type === "image" && (block.dropped === true || !str(block.path));
 // The lines with which the engine names a person's pictures to the agent (`named` in engine/muster/pictures.py, `start_turn` in relay.py).
-const NAMED = /(?:^|\s)Picture: (\/\S+)(?: \(the file is gone\))?/g;
+const NAMED_END = /(?:^|\s)Picture: (\/\S+)(?: \(the file is gone\))?\s*$/;
+// The text of a terminal chat's person message without the run of Picture lines at its end, and the paths of that run. A line in the middle is what the person typed.
+function unnamed(text) {
+  const paths = [];
+  for (let m; (m = NAMED_END.exec(text)); text = text.slice(0, m.index)) paths.unshift(m[1]);
+  return { text: paths.length ? text.trim() : text, paths };
+}
 
 const metaPiece = (s) => piece("meta", `<span class="mono" id="meta">${esc([s.model, s.pct == null ? null : s.pct + "% of context"].filter(Boolean).join(" · "))}</span>`);
 
@@ -105,7 +113,7 @@ export function pieces(s, event, place) {
   }
   const q = qn(ev.q);
   switch (ev.kind) {
-    case "update": return update(s, u, kind, place, files(ev.pictures));
+    case "update": return update(s, u, kind, place, files(ev.pictures), ev.dropped === true);
     case "request": {
       const tool = obj(ev.tool), token = str(ev.request), title = str(tool.title);
       const opts = Array.isArray(ev.options) ? ev.options.map((o) => ({ name: str(obj(o).name), kind: str(obj(o).kind) })) : null;
@@ -121,17 +129,18 @@ export function pieces(s, event, place) {
     case "request-ended": return [ended(s, str(ev.request), ev.how)].filter(Boolean);
     case "said": {
       if (q === null) return [];
-      const text = str(ev.text), images = files(ev.images), n = images.length;
-      if (ev.queued !== true) return [mine("u-" + q, bubble("u-" + q, text, pics(place, images, YOURS)), text)];
+      const own = Array.isArray(ev.images), { text, paths } = place.term && !own ? unnamed(str(ev.text)) : { text: str(ev.text), paths: [] };
+      const images = own ? files(ev.images) : paths, n = images.length;
+      if (ev.queued !== true) return [mine("u-" + q, bubble("u-" + q, text, pics(place, images, YOURS)), text, images)];
       s.queued.set(q, { text, images });
       const remove = queueToken(q) ? post("/chat/unqueue", fields(place, { q }), "Remove", "gh", I.x) : "";
-      return [mine("q-" + q, `<div class="qit" id="q-${q}"><span class="mono">${String(q).split("-").at(-1)}</span><span class="t1">${esc(text)}</span>${n ? `<span class="mono">+${n} picture${n === 1 ? "" : "s"}</span>` : ""}${remove}</div>`, text)];
+      return [mine("q-" + q, `<div class="qit" id="q-${q}"><span class="mono">${String(q).split("-").at(-1)}</span><span class="t1">${esc(text)}</span>${n ? `<span class="mono">+${n} picture${n === 1 ? "" : "s"}</span>` : ""}${remove}</div>`, text, images)];
     }
     case "sent": {
       if (q === null) return [];
       const was = s.queued.get(q);
       s.queued.delete(q);
-      return [piece("q-" + q, ""), ...(was ? [mine("u-" + q, bubble("u-" + q, was.text, pics(place, was.images, YOURS)), was.text)] : [])];
+      return [piece("q-" + q, ""), ...(was ? [mine("u-" + q, bubble("u-" + q, was.text, pics(place, was.images, YOURS)), was.text, was.images)] : [])];
     }
     case "unqueued": if (q === null) return []; s.queued.delete(q); return [piece("q-" + q, "")];
     case "state": {
@@ -149,7 +158,7 @@ export function pieces(s, event, place) {
 
 const bubble = (id, text, pictures) => `<div class="user" id="${id}">${text || !pictures ? `<div>${esc(text)}</div>` : ""}${pictures}</div>`;
 
-function update(s, u, kind, place, pictures) {
+function update(s, u, kind, place, pictures, dropped) { // dropped: the engine cut a tool's content that held a picture it did not keep
   const block = obj(u.content);
   if (block.type === "image" && kind.endsWith("_chunk")) {
     if (kind !== "user_message_chunk") s.msg = s.thought = null; // the words after the picture come after it; a person's message stays one bubble
@@ -160,8 +169,8 @@ function update(s, u, kind, place, pictures) {
   switch (kind) {
     case "agent_message_chunk": return [grow(s, "msg", str(block.text), (m) => piece(m.id, `<div class="asst" id="${m.id}">${chatMarkdown(m.text, urlOf(place))}</div>`))];
     case "user_message_chunk": return [grow(s, "user", str(block.text), (m) => {
-      const named = [...m.text.matchAll(NAMED)].map((x) => x[1]), text = named.length ? m.text.replace(NAMED, "").trim() : m.text;
-      return mine(m.id, bubble(m.id, text, pics(place, named, YOURS)), text);
+      const { text, paths } = unnamed(m.text);
+      return mine(m.id, bubble(m.id, text, pics(place, paths, YOURS)), text, paths);
     })];
     case "agent_thought_chunk": return [grow(s, "thought", str(block.text), (m) => piece(m.id, `<details class="reason" id="${m.id}"><summary>${I.think}<span>Reasoning</span></summary><div>${esc(m.text)}</div></details>`))];
     case "plan": {
@@ -178,7 +187,7 @@ function update(s, u, kind, place, pictures) {
       for (const k of ["title", "kind", "status"]) if (typeof u[k] === "string") t[k] = u[k];
       if (pictures.length) t.pictures = pictures; // an update's content replaces the content before it
       const g = s.groups.get(t.gid), out = [piece(g.id, groupHtml(g, s.tools, place))];
-      if (!t.lost && Array.isArray(u.content) && u.content.some((c) => lost(obj(obj(c).content)))) { t.lost = true; out.push(notKept(s)); }
+      if (!t.lost && dropped) { t.lost = true; out.push(notKept(s)); }
       return out;
     }
     case "usage_update": {

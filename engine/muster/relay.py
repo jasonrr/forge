@@ -1050,7 +1050,11 @@ def slim(event):
     the agent's own session file."""
     update = event.get("update")
     if isinstance(update, dict) and str(update.get("sessionUpdate")).startswith("tool_call"):
-        return {**event, "update": {key: update[key] for key in TOOL_KEYS if key in update}}
+        content = update.get("content")
+        lost = isinstance(content, list) and any(
+            isinstance(item, dict) and isinstance(item.get("content"), dict)
+            and item["content"].get("type") == "image" and item["content"].get("dropped") is True for item in content)
+        return {**event, "update": {key: update[key] for key in TOOL_KEYS if key in update}, **({"dropped": True} if lost else {})}
     tool = event.get("tool")
     if event.get("kind") == "request" and isinstance(tool, dict):
         return {**event, "tool": {key: tool[key] for key in TOOL_KEYS if key in tool}}

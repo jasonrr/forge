@@ -47,6 +47,13 @@ const drawn = (text) => [...chatMarkdown(text, urlOf).matchAll(/<a class="pic" h
   return [new URLSearchParams(src.slice(3)).get("f"), alt];
 });
 
+test("chatMarkdown: a long run of the character that stands for emphasis costs linear time, and a path still starts after one", () => {
+  const t0 = Date.now(), out = chatMarkdown("\u{e000}".repeat(200000), urlOf);
+  assert.ok(Date.now() - t0 < 2000 && typeof out === "string");
+  assert.ok(chatMarkdown("_x_/a.png", urlOf).includes('<a class="pic"'));
+  assert.ok(chatMarkdown("dir/_x_.png", urlOf).includes('<a class="pic"'));
+});
+
 test("chatMarkdown draws a file that the agent names", () => {
   for (const [text, ...want] of [
     ["see shots/a.png.", ["shots/a.png", "shots/a.png"]], ["./a.png", ["./a.png", "./a.png"]], ["../x/a.JPEG", ["../x/a.JPEG", "../x/a.JPEG"]], ["(/abs/a.webp)", ["/abs/a.webp", "/abs/a.webp"]],

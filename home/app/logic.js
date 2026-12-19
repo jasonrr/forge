@@ -102,6 +102,7 @@ export const norm = (text) => text.replace(/\s+/g, " ").trim();
 
 // The chat message shown at once, from Send to the stream's copy of it. pending: { text, state: "sending" | "sent" | "failed", why }, or null. event: { piece: { id, said, known } } (a piece of the stream; said: the text
 // when it is a person's message; known: its id was drawn before; in a replay a copy with its words is only remembered, as seen), { open: true } (the stream opened, and replays), { ok: true } or { refused: why, lost } (the post's answer; lost: none came, so it may have been sent). Gives the next pending, the same object when nothing changes.
+const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 export function settle(pending, { piece, open, refused, lost }) {
   if (!pending || (pending.state === "failed" && !pending.lost)) return pending; // a refused one goes on the next send; a lost one also when the stream shows it
   if (refused !== undefined) return { ...pending, state: "failed", why: refused, ...(lost ? { lost } : {}) };
@@ -109,8 +110,9 @@ export function settle(pending, { piece, open, refused, lost }) {
   if (!piece) return pending.seen ? null : { ...pending, state: "sent" }; // seen: its copy came in the replay before the answer, so nothing is left to wait for
   if (piece.said === undefined || piece.known) return pending;
   if (pending.state === "sent") return null; // a terminal chat can rewrite the text
-  if (!pending.replay) return norm(piece.said) === norm(pending.text) ? null : pending;
-  return pending.state === "sending" && !pending.seen && norm(piece.said) === norm(pending.text) ? { ...pending, seen: true } : pending; // a replay: the bubble stays until the post answers
+  const same = norm(piece.said) === norm(pending.text) && sameList(piece.pics ?? [], (pending.pics ?? []).map((t) => t.id)); // a message of only pictures has no words: its pictures tell it from another
+  if (!pending.replay) return same ? null : pending;
+  return pending.state === "sending" && !pending.seen && same ? { ...pending, seen: true } : pending; // a replay: the bubble stays until the post answers
 }
 
 // The pictures of a chat message. MAX_PICTURE is the page's copy of the limit in pictures.js, which a browser cannot import: app.test.js holds them equal. The server still decides.
@@ -132,6 +134,7 @@ export function takeable(files, have) {
 export function sendable(text, thumbs) {
   if (thumbs.some((t) => t.state === "up")) return { ok: false, why: "A picture is still uploading." };
   if (thumbs.some((t) => t.state === "bad")) return { ok: false, why: "Remove the picture that failed." };
+  if (thumbs.length > MAX_PICTURES) return { ok: false, why: "At most 4 pictures in one message." };
   return { ok: !!text.trim() || thumbs.length > 0 };
 }
 

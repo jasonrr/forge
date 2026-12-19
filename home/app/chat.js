@@ -238,7 +238,9 @@ export function mountChat(root, { onToast, onChanged }) {
   root.addEventListener("paste", (e) => {
     const files = [...e.clipboardData.files];
     if (e.target !== box || !files.some((f) => takeable([f], 0).take.length)) return;
-    e.preventDefault();
+    // The words stay in the box, unless they are only the names of the files (Finder puts them in the text).
+    const lines = e.clipboardData.getData("text/plain").split("\n").map((l) => l.trim()).filter(Boolean);
+    if (lines.every((l) => files.some((f) => f.name === l))) e.preventDefault();
     add(files);
   }, listen);
   const drags = (e) => [...e.dataTransfer.types].includes("Files") && (e.preventDefault(), true); // not prevented, the browser leaves Home for the file
@@ -257,7 +259,8 @@ export function mountChat(root, { onToast, onChanged }) {
   // The first picture an agent sends in a chat can be a 404 for about a second, until Home has read the relay's record.
   root.addEventListener("error", (e) => {
     const img = e.target;
-    if (!img.matches?.(".pic img") || img.dataset.again) return;
+    if (!img.matches?.(".pic img")) return;
+    if (img.dataset.again) { img.closest("a.pic")?.replaceWith(document.createTextNode(img.alt)); return; } // a name in a sentence that is no file: its words stay
     img.dataset.again = "1";
     const timer = setTimeout(() => { if (img.isConnected) img.src = img.src; }, AGAIN); // the same address set again is fetched again
     over.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });

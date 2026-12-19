@@ -597,6 +597,20 @@ test("the chat's colours, on every page now, set no custom property of Home's", 
 
 test("norm: runs of white space are one space", () => assert.equal(norm("  a\r\n\tb  c\n"), "a b c"));
 
+test("settle: a message of only pictures is matched by its pictures too, and a pending without pictures only by a piece without", () => {
+  const b = { text: "", pics: [{ id: "b1.png" }, { id: "b2.png" }], state: "sending", why: null }, said = (text, pics) => ({ piece: { id: "u-1", said: text, ...(pics ? { pics } : {}) } });
+  assert.equal(settle(b, said("", ["a1.png"])), b); // another picture-only message: not this one
+  assert.equal(settle(b, said("")), b);
+  assert.equal(settle(b, said("", ["b2.png", "b1.png"])), b); // the order is the message's
+  assert.equal(settle(b, said("", ["b1.png", "b2.png"])), null);
+  const t = { text: "x", state: "sending", why: null };
+  assert.equal(settle(t, said("x", ["a.png"])), t);
+  assert.equal(settle(t, said("x")), null);
+  const again = settle(b, { open: true });
+  assert.equal(settle(again, said("", ["a1.png"])), again);
+  assert.equal(settle(again, said("", ["b1.png", "b2.png"])).seen, true);
+});
+
 test("settle: the message shown at once, from Send to the stream's copy of it", () => {
   const p = { text: "do  it\n", state: "sending", why: null }, said = (text, more) => ({ piece: { id: "u-1", said: text, ...more } });
   assert.equal(settle(p, said("do it")), null); // 2: the stream's copy, before the answer
@@ -713,4 +727,6 @@ test("sendable: a text or a picture, and no picture that is on its way or failed
   assert.deepEqual(sendable("x", [t("ok"), t("up")]), { ok: false, why: "A picture is still uploading." });
   assert.deepEqual(sendable("x", [t("bad")]), { ok: false, why: "Remove the picture that failed." });
   assert.deepEqual(sendable(" \n", []), { ok: false });
+  assert.deepEqual(sendable("x", [1, 2, 3, 4, 5].map(() => t("ok"))), { ok: false, why: "At most 4 pictures in one message." });
+  assert.deepEqual(sendable("x", [1, 2, 3, 4].map(() => t("ok"))), { ok: true });
 });

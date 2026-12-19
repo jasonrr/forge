@@ -34,7 +34,7 @@ export const pic = (url, alt) => `<a class="pic" href="${escapeHtml(url)}" targe
 // (code, a link) and US for each "_" that became emphasis. An address (https://…) is matched first, so no part of it is taken for a path. A bare path begins
 // only where no character of a path is before it, so a long line is not read again from each of its characters.
 const CUT = "\u{fffc}", US = "\u{e000}";
-const NAMED = /(?<![\w+.-])[a-z][\w+.-]*:\/\/[^\s\u{fffc}]*|!\[([^\[\]\u{fffc}]*)\]\(([^\s()<>\u{fffc}]+)\)|(?<![\w@%+.,\/:~\u{fffc}-])([\w@%+.,\/\u{e000}-]+\.(?:png|jpe?g|gif|webp))(?![\w\/])/giu;
+const NAMED = /(?<![\w+.-])[a-z][\w+.-]*:\/\/[^\s\u{fffc}]*|!\[([^\[\]\u{fffc}]*)\]\(([^\s()<>\u{fffc}]+)\)|(?<![\w@%+.,\/:~\u{fffc}\u{e000}-])([\w@%+.,\/\u{e000}-]+\.(?:png|jpe?g|gif|webp))(?![\w\/])/giu;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const words = (s) => s.replaceAll(US, "_");
 

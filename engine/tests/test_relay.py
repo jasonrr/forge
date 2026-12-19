@@ -1049,6 +1049,18 @@ def test_an_agent_picture_reaches_watchers_as_a_file(start):
     assert len(os.listdir(entry["pictures"])) == 1
 
 
+def test_slim_says_when_a_tool_calls_picture_was_not_kept():
+    def call(content):
+        return {"kind": "update", "update": {"sessionUpdate": "tool_call_update", "toolCallId": "t", "status": "completed", "content": content}}
+
+    lost = relay.slim(call([{"type": "content", "content": {"type": "image", "dropped": True}}]))
+    assert lost["dropped"] is True and "content" not in lost["update"]
+    for content in (None, "x", {}, [], [None, 3, {"type": "content", "content": "x"}, {"type": "content", "content": {"type": "image", "path": "/p/a.png"}}]):
+        assert "dropped" not in relay.slim(call(content))
+    chunk = {"kind": "update", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "image", "dropped": True}}}
+    assert "dropped" not in relay.slim(chunk)
+
+
 def test_a_tool_calls_pictures_ride_beside_its_update(start):
     run = idle(start)
     seen = sent(run, "TOOLPICTURE")

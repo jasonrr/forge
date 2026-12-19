@@ -420,6 +420,33 @@ test("a picture that was not kept is one line of words", () => {
   assert.deepEqual([n.id, n.said], [m.id, "a b"]);
 });
 
+test("a terminal chat's person message names its pictures at its end: the words stay, the pictures are drawn, in the queue too", () => {
+  const tp = { ...place, term: true }, say = (text, more = {}, at = tp) => pieces(chatState(), { kind: "said", q: 1, text, queued: false, ...more }, at)[0];
+  const a = say("look at this\n\nPicture: /t/1.png");
+  assert.deepEqual([a.said, srcs(a.html), a.pics], ["look at this", ["/t/1.png"], ["1.png"]]);
+  assert.ok(!a.html.includes("Picture: "));
+  const b = say("look at this Picture: /t/1.png Picture: /t/2.png (the file is gone)");
+  assert.deepEqual([b.said, srcs(b.html), b.pics], ["look at this", ["/t/1.png", "/t/2.png"], ["1.png", "2.png"]]);
+  const c = say("Picture: /t/1.png\nPicture: /t/2.png");
+  assert.deepEqual([c.said, srcs(c.html)], ["", ["/t/1.png", "/t/2.png"]]);
+  assert.ok(!c.html.includes("<div></div>"));
+  const mid = say("The Big Picture: /home is slow");
+  assert.deepEqual([mid.said, srcs(mid.html), mid.pics], ["The Big Picture: /home is slow", [], undefined]);
+  const both = say("a Picture: /x/y.png then Picture: /t/1.png");
+  assert.deepEqual([both.said, srcs(both.html)], ["a Picture: /x/y.png then", ["/t/1.png"]]);
+  const rl = say("hi\n\nPicture: /t/1.png", {}, place); // a relay's message names its pictures in images, so its words are what was typed
+  assert.deepEqual([rl.said, srcs(rl.html)], ["hi\n\nPicture: /t/1.png", []]);
+  const own = say("hi Picture: /t/1.png", { images: ["/t/9.png"] });
+  assert.deepEqual([own.said, srcs(own.html), own.pics], ["hi Picture: /t/1.png", ["/t/9.png"], ["9.png"]]);
+  const s = chatState(), q = pieces(s, { kind: "said", q: "1-1", text: "later\n\nPicture: /t/1.png", queued: true }, tp)[0];
+  assert.ok(q.html.includes("later") && q.html.includes("+1 picture<") && !q.html.includes("Picture: "));
+  assert.equal(q.said, "later");
+  const sent = pieces(s, { kind: "sent", q: "1-1" }, tp)[1];
+  assert.deepEqual([sent.said, srcs(sent.html), sent.pics], ["later", ["/t/1.png"], ["1.png"]]);
+  const s2 = chatState(), chunks = ["The Big Picture: /home", " is slow"].flatMap((t) => pieces(s2, chunk(t, "user_message_chunk"), tp));
+  assert.deepEqual([chunks.at(-1).said, srcs(chunks.at(-1).html)], ["The Big Picture: /home is slow", []]);
+});
+
 test("a tool's pictures are under its own row, stay on a later update, and one not kept is said once", () => {
   const s = chatState(), t = (id, more, rest = {}) => pieces(s, { ...upd({ sessionUpdate: "tool_call_update", toolCallId: id, title: "shot " + id, ...more }), ...rest }, place);
   t("a", { status: "pending" });
@@ -429,9 +456,10 @@ test("a tool's pictures are under its own row, stay on a later update, and one n
   assert.equal(g.length, 1);
   assert.match(g[0].html, /shot a<\/div><\/details><span class="pics"><a .*<\/a><\/span><details class="trow/);
   assert.deepEqual(srcs(g[0].html), ["/p/a.png"]);
-  const content = [{ type: "content", content: { type: "image", dropped: true } }], d = t("b", { content });
+  const content = [{ type: "content", content: { type: "image", dropped: true } }], d = t("b", { content }, { dropped: true });
   assert.ok(d.length === 2 && d[1].html.includes("Picture (not kept)"));
-  assert.equal(t("b", { content }).length, 1);
+  assert.equal(t("b", { content }, { dropped: true }).length, 1);
+  assert.equal(t("c", { content }).length, 1); // the event says it: the engine cuts a tool's content
 });
 
 test("a picture that the agent names in its message is drawn from this chat's address", () => {
