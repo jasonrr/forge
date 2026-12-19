@@ -173,7 +173,7 @@ def test_codex_app_server_control(codex_scratch):
         stop_group(proc)
 
 
-def test_pi_interactive_to_codex_idle(codex_scratch, tmp_path):
+def test_pi_interactive_to_codex_idle(codex_scratch, tmp_path, request):
     """One native pi sender addresses one of two direct Codex sessions."""
     import hashlib
     import shlex
@@ -186,8 +186,12 @@ def test_pi_interactive_to_codex_idle(codex_scratch, tmp_path):
         pytest.skip("pi, tmux and an OpenAI API key are required")
     store = tmp_path / "pi-store"
     store.mkdir()
+    request.addfinalizer(lambda: remove_scratch(store))
+    for key in ("PI_PROFILE", "PI_CONFIG_DIR", "PI_CODING_AGENT_SESSION_DIR", "OMP_PROFILE"):
+        env.pop(key, None)
     env.update(PI_CODING_AGENT_DIR=str(store))
     socket_dir = Path(tempfile.mkdtemp(prefix="msg-", dir="/tmp"))
+    request.addfinalizer(lambda: remove_scratch(socket_dir))
     socket, server_socket = socket_dir / "tmux.sock", socket_dir / "server.sock"
     endpoint = "unix://" + str(server_socket)
     slug = "mixed-" + secrets.token_hex(8)
@@ -233,7 +237,9 @@ def test_pi_interactive_to_codex_idle(codex_scratch, tmp_path):
         while time.monotonic() < deadline:
             rows = sessions()
             found = [[identity for identity, lines in rows.items() if matching(lines, "assistant", token)] for token in tokens]
-            if all(len(group) == 1 for group in found) and found[0][0] != found[1][0]:
+            if (all(len(group) == 1 for group in found) and found[0][0] != found[1][0] and
+                    all(any(row.get("type") == "event_msg" and row.get("payload", {}).get("type") == "task_complete"
+                            for row in rows[group[0]]) for group in found)):
                 identities = [group[0] for group in found]
                 break
             time.sleep(.5)
@@ -247,7 +253,9 @@ def test_pi_interactive_to_codex_idle(codex_scratch, tmp_path):
         while time.monotonic() < deadline:
             rows = sessions()
             target = rows.get(identities[0], [])
-            if matching(target, "user", report) == matching(target, "assistant", ack) == 1:
+            completed = sum(row.get("type") == "event_msg" and row.get("payload", {}).get("type") == "task_complete"
+                            for row in target)
+            if matching(target, "user", report) == matching(target, "assistant", ack) == 1 and completed >= 2:
                 break
             time.sleep(.5)
         time.sleep(10)
@@ -264,6 +272,27 @@ def test_pi_interactive_to_codex_idle(codex_scratch, tmp_path):
                 sequence.append("ack")
         assert sequence == ["task_started", "task_complete", "task_started", "report", "ack", "task_complete"]
         assert matching(peer, "user", report) == matching(peer, "assistant", ack) == 0
+        for lines in (target, peer):
+            reports = [row for row in lines if row.get("type") == "response_item" and
+                       row.get("payload", {}).get("role") == "user" and
+                       any(slug + ":" in part.get("text", "") for part in row["payload"].get("content", [])
+                           if isinstance(part, dict))]
+            assert len(reports) == (1 if lines is target else 0), "Unexpected report delivery"
+        messages = []
+        for path in store.glob("**/*.jsonl"):
+            try:
+                messages.extend(row.get("message", {}) for row in
+                                (json.loads(line) for line in path.read_text().splitlines())
+                                if row.get("type") == "message")
+            except (OSError, ValueError):
+                continue
+        calls = [part for message in messages if message.get("role") == "assistant"
+                 for part in message.get("content", []) if isinstance(part, dict) and
+                 part.get("type") == "toolCall" and part.get("name") == "bash"]
+        assert len(calls) == 1 and calls[0].get("arguments", {}).get("command") == command, "Expected one exact bash call"
+        results = [message for message in messages if message.get("role") == "toolResult" and
+                   message.get("toolCallId") == calls[0].get("id")]
+        assert len(results) == 1 and results[0].get("isError") is False, "Expected successful matching tool result"
         print(f"pi interactive to codex: slug={slug} digest={hashlib.sha256(report.encode()).hexdigest()} matched=True")
     finally:
         tm("kill-server")
