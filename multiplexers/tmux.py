@@ -147,18 +147,25 @@ def launch(socket, cwd, kind, model, brief):
     if model:
         args.extend(['--model', model])
     args.extend(['--', brief])
+    stage = 'native create'
     try:
         pane = command('tmux', '-S', socket, '-f', '/dev/null', 'new-session', '-d', '-s', name,
                        '-P', '-F', '#{pane_id}', '-c', cwd.replace('#', '##'), *args,
                        ';', 'set-option', '-pF', '-t', f'={name}:', '@forge-origin', '#{pid}/#{pane_id}/#{pane_pid}')
+        stage = 'pane observation'
         row = observe(socket, pane)
+        stage = 'origin read'
         origin = command('tmux', '-S', socket, '-f', '/dev/null', 'display-message', '-p', '-t', pane,
                          '-F', '#{session_name}\t#{pane_start_path}\t#{@forge-origin}')
-        if origin != f"{name}\t{cwd}\t{row['server_pid']}/{pane}/{row['pid']}" or not owned(row, kind):
+        stage = 'origin mismatch'
+        if origin != f"{name}\t{cwd}\t{row['server_pid']}/{pane}/{row['pid']}":
+            raise ValueError('launch outcome uncertain')
+        stage = 'direct owner unproved'
+        if not owned(row, kind):
             raise ValueError('launch outcome uncertain')
         return row
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-        raise LaunchUncertain(name) from None
+        raise LaunchUncertain(f"{name}; {stage}") from None
 
 def main():
     try:

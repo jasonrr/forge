@@ -24,8 +24,24 @@ class DetectTest(unittest.TestCase):
         with patch.object(tmux.secrets, 'token_hex', return_value='a' * 24), patch.object(tmux, 'command', side_effect=OSError('secret')):
             with self.assertRaises(tmux.LaunchUncertain) as caught:
                 tmux.launch('/tmp/socket', '/tmp', 'claude', '', 'secret brief')
-            self.assertEqual(str(caught.exception), 'forge-' + 'a' * 24)
+            self.assertIn('forge-' + 'a' * 24, str(caught.exception))
 
+
+    def test_launch_diagnostics_are_fixed(self):
+        row = {'server_pid': 10, 'pid': 11}
+        cases = [
+            ([OSError('CANARY')], row, True, 'native create'),
+            (['%1'], OSError('CANARY'), True, 'pane observation'),
+            (['%1', OSError('CANARY')], row, True, 'origin read'),
+            (['%1', 'CANARY'], row, True, 'origin mismatch'),
+            (['%1', 'forge-abc\t/tmp\t10/%1/11'], row, False, 'direct owner unproved'),
+        ]
+        for commands, observation, owner, reason in cases:
+            with self.subTest(reason=reason), patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=commands), patch.object(tmux, 'observe', side_effect=observation if isinstance(observation, Exception) else None, return_value=row), patch.object(tmux, 'owned', return_value=owner):
+                with self.assertRaises(tmux.LaunchUncertain) as caught:
+                    tmux.launch('/tmp/s', '/tmp', 'claude', '', 'CANARY')
+                self.assertIn(reason, str(caught.exception))
+                self.assertNotIn('CANARY', str(caught.exception))
 
     def test_linux_socket_path_keeps_spaces(self):
         with tempfile.TemporaryDirectory() as tmp:
