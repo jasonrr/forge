@@ -619,6 +619,7 @@ def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode, lost_resu
         startup_file_evidence,
         startup_read_deadline,
         trace_startup_delivery,
+        trace_startup_tab,
     )
 
     clone = CLONE
@@ -820,7 +821,7 @@ def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode, lost_resu
         }
 
     try:
-        if not observe_startup_attempt(start, sample, report):
+        if not observe_startup_attempt(lambda: trace_startup_tab(start, rec, report, monkeypatch), sample, report):
             pytest.fail(f"Startup proof incomplete ({mode}, recovery={lost_result})", pytrace=False)
         output = Path(rec["path"], "probe.out")
         launcher.verify_startup(Path(rec["startup_file"]), rec["startup_sha256"])

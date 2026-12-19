@@ -382,3 +382,90 @@ def test_startup_delivery_traces_actual_dependencies(monkeypatch, tmp_path, reje
                         "matching_session": None if reject else received,
                         "delivery_state": "working" if received else "unconfirmed", "decision_read_failed": False}]
     assert "hidden" not in json.dumps(reports)
+
+
+@pytest.mark.parametrize("damage, reason, descendants, direct", [
+    ("identity", "terminal-changed", None, None),
+    ("pid", "missing-login-pid-or-pty", None, None),
+    ("start", "login-start-changed", None, None),
+    ("login", "not-login", None, None),
+    ("extra", "descendant-count", 2, 1),
+    ("non-shell", "not-shell", 1, 0),
+    ("none", None, 1, 1),
+])
+def test_tab_trace_observes_fresh_shell(monkeypatch, damage, reason, descendants, direct):
+    from muster import track
+    from muster.multiplexers import Unknown, orca
+    from tests.live_helpers import trace_startup_tab
+
+    row = {"handle": "private", "ptyId": "private", "worktreeId": "private", "tabId": "private", "leafId": "private"}
+    creation = {**row, "processId": 10, "started": "private"}
+    table = {10: (1, "/private/login"), 11: (10, "/private/zsh -l")}
+    if damage == "identity":
+        creation["handle"] = "different-private"
+    elif damage == "pid":
+        creation["processId"] = None
+    elif damage == "start":
+        creation["started"] = "different-private"
+    elif damage == "login":
+        table[10] = (1, "/private/worker")
+    elif damage == "extra":
+        table[12] = (11, "/private/worker")
+    elif damage == "non-shell":
+        table[11] = (10, "/private/worker")
+    reads = []
+    reports = []
+    monkeypatch.setattr(orca, "find", lambda _target: row)
+    monkeypatch.setattr(orca, "agents", lambda _workspace: {})
+    monkeypatch.setattr(track, "start_time", lambda _pid: "private")
+
+    def processes():
+        reads.append(True)
+        return table
+
+    monkeypatch.setattr(orca, "processes", processes)
+
+    def start():
+        return orca.agent("private", creation=creation)
+
+    if reason is None:
+        assert trace_startup_tab(start, {"phase": "tab"}, reports.append, monkeypatch) is None
+        assert reports == []
+    else:
+        with pytest.raises(Unknown):
+            trace_startup_tab(start, {"phase": "tab"}, reports.append, monkeypatch)
+        assert reports == [{"tab_operation": "agent", "tab_reason": "terminal-changed" if damage == "identity"
+                            else "agent-visibility", "fresh_shell_reason": None if damage == "identity" else reason,
+                            "descendants": descendants, "direct_shells": direct}]
+    assert len(reads) == int(damage in ("login", "extra", "non-shell", "none"))
+    assert "private" not in json.dumps(reports)
+
+
+@pytest.mark.parametrize("operation, failure", [
+    ("live", "disconnected"),
+    ("open_tab", "terminal-list-incomplete"),
+    ("agent", "other-unknown"),
+])
+def test_tab_trace_labels_other_unknowns(monkeypatch, operation, failure):
+    from muster.multiplexers import Unknown, orca
+    from tests.live_helpers import trace_startup_tab
+
+    reports = []
+    if operation == "live":
+        monkeypatch.setattr(orca, "find", lambda _pane: {"connected": False})
+        args = ("private",)
+    elif operation == "open_tab":
+        monkeypatch.setattr(orca, "result", lambda *args: {"truncated": True})
+        args = ("private", "/private", "private", [], "private")
+    else:
+        def fail(*args, **kwargs):
+            raise Unknown("private")
+
+        monkeypatch.setattr(orca, "find", fail)
+        args = ("private",)
+
+    with pytest.raises(Unknown):
+        trace_startup_tab(lambda: getattr(orca, operation)(*args), {"phase": "tab"}, reports.append, monkeypatch)
+    assert reports == [{"tab_operation": operation, "tab_reason": failure, "fresh_shell_reason": None,
+                        "descendants": None, "direct_shells": None}]
+    assert "private" not in json.dumps(reports)

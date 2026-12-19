@@ -186,3 +186,97 @@ def trace_startup_delivery(deliver, rec, directory, report, monkeypatch, *, cloc
         for field, value in zip(("prompt_terminal_matches", "record_terminal_matches", "live_terminal_matches"), continuity, strict=False):
             evidence[field] = bool(value)
         report({**evidence, "decision_elapsed": round(clock() - began, 3)})
+
+
+def trace_startup_tab(start, rec, report, monkeypatch):
+    """Capture the actual tab call's failed observation, without any extra native reads."""
+    from muster import track
+    from muster.multiplexers import Unknown, orca
+
+    evidence = {}
+    reason = {
+        " is uncertain": "agent-visibility",
+        " has changed": "terminal-changed",
+        " is detached or disconnected": "detached-or-disconnected",
+        " is disconnected": "disconnected",
+        "open its workspace in Orca": "detached",
+        "terminal list is incomplete": "terminal-list-incomplete",
+        "agent list is incomplete": "agent-list-incomplete",
+        " missing from agent list": "workspace-missing",
+        "a detached terminal may have replaced the old handle": "old-handle-detached",
+    }
+
+    def observe(patch, module, name, record):
+        original = getattr(module, name)
+
+        def call(*args, **kwargs):
+            value = original(*args, **kwargs)
+            record(value)
+            return value
+
+        patch.setattr(module, name, call)
+
+    def fresh_shell(row, creation):
+        if rec.get("phase") != "tab":
+            return original_fresh(row, creation)
+        identity, started, programs = [], [], []
+        counts = {}
+        program = orca.program
+
+        def children(value):
+            counts["descendants"] = len(value)
+            counts["direct_shells"] = sum(depth == 1 and program(command) in orca.SHELLS
+                                          for _, depth, command in value)
+
+        # Count the same descendants the real predicate saw. Do not ask for another process table.
+        with monkeypatch.context() as patch:
+            observe(patch, orca, "same_created_terminal", identity.append)
+            observe(patch, track, "start_time", started.append)
+            observe(patch, orca, "under", children)
+            observe(patch, orca, "program", programs.append)
+            result = original_fresh(row, creation)
+        if result:
+            failure = None
+        elif not creation:
+            failure = "missing-creation"
+        elif identity == [False]:
+            failure = "terminal-changed"
+        elif not isinstance(creation.get("processId"), int) or not row.get("ptyId"):
+            failure = "missing-login-pid-or-pty"
+        elif not started or started[0] != creation.get("started"):
+            failure = "login-start-changed"
+        elif programs == ["login"]:
+            failure = "descendant-count" if counts["descendants"] != 1 else "not-direct-child"
+        elif programs and programs[0] != "login":
+            failure = "not-login"
+        else:
+            failure = "not-shell"
+        evidence.update(fresh_shell_reason=failure, **counts)
+        return result
+
+    def operation(name, original):
+        def call(*args, **kwargs):
+            if rec.get("phase") != "tab":
+                return original(*args, **kwargs)
+            evidence.clear()
+            evidence.update(tab_operation=name, fresh_shell_reason=None, descendants=None, direct_shells=None)
+            try:
+                return original(*args, **kwargs)
+            except Unknown as error:
+                # Only fixed labels leave the test, never exception text or arguments.
+                evidence["tab_reason"] = next((label for ending, label in reason.items()
+                                               if str(error).endswith(ending)), "other-unknown")
+                raise
+        return call
+
+    original_fresh = orca.fresh_shell
+    with monkeypatch.context() as patch:
+        patch.setattr(orca, "fresh_shell", fresh_shell)
+        for name in ("agent", "open_tab", "live", "pane"):
+            patch.setattr(orca, name, operation(name, getattr(orca, name)))
+        try:
+            return start()
+        except Unknown:
+            if rec.get("phase") == "tab":
+                report(evidence)
+            raise
