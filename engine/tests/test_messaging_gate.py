@@ -44,13 +44,17 @@ def validate(rows):
         if row["result"] != "pass":
             continue
         types = [e["type"] for e in events]
-        if row["operation"] == "delivery":
-            assert types == DELIVERY
+        if row["operation"] in {"delivery", "lost-ack"}:
+            if row["operation"] == "lost-ack":
+                assert types == ["send", "masked-result", *DELIVERY[2:]]
+                assert events[1] == {"type": "masked-result", "status": 17, "acceptance_observed": False, "calls": 1}
+            else:
+                assert types == DELIVERY
+                assert events[1].get("status") == 0 or events[1].get("tool_error") is False
             assert all(e["session"] == row["receiver"]["session"] and e["process"] == row["receiver"]["process"] for e in events[2:6])
             report = report_text(row)
             assert "\n" not in report and "\r" not in report
             assert events[0]["digest"] == events[3]["digest"] == hashlib.sha256(report.encode()).hexdigest()
-            assert events[1].get("status") == 0 or events[1].get("tool_error") is False
             ack = f'ACK-{row["slug"][::-1]}-{row["outcome"]}'
             assert events[4]["text"] == ack
             assert ack not in report
@@ -197,8 +201,7 @@ def test_rejects_incomplete_or_reordered_successful_outcome_sequence():
         validate(damaged)
 
 
-def test_interactive_route_dispositions():
-    rows = json.loads(GATE.read_text())
+def validate_interactive_route_dispositions(rows):
     kinds = {"claude", "codex", "pi", "omp"}
     expected = {(sender, receiver, "explicit-shared-server" if receiver == "codex" else "interactive")
                 for sender in kinds for receiver in kinds}
@@ -212,6 +215,25 @@ def test_interactive_route_dispositions():
     assert actual == expected - observed
     for row in dispositions:
         assert row["result"] == "not-run" and not row["events"] and row["reason"]
+        assert row["sender"]["mode"] == "interactive" and row["operation"] == "delivery"
+        assert set(row["downstream_not_run"]) == {"done", "blocked", "failed", "blocked-then-done", "blocked-then-failed", "busy", "approval", "replacement/refusal", "lost-ack", "multiline", "interrupt"}
+
+
+def test_interactive_route_dispositions():
+    rows = json.loads(GATE.read_text())
+    validate_interactive_route_dispositions(rows)
+    for field, value in (("operation", "controller-prompt"), ("sender", {"kind": "claude", "mode": "rpc"})):
+        damaged = copy.deepcopy(rows)
+        next(row for row in damaged if row["case"] == "interactive-route-prerequisite" and row["sender"]["kind"] == "claude")[field] = value
+        with pytest.raises(AssertionError):
+            validate_interactive_route_dispositions(damaged)
+    damaged = copy.deepcopy(rows)
+    original = next(row for row in damaged if row["case"] == "interactive-route-prerequisite" and row["sender"]["kind"] == "claude" and row["receiver"]["kind"] == "pi")
+    duplicate = copy.deepcopy(original)
+    duplicate["sender"], duplicate["receiver"] = duplicate["receiver"], duplicate["sender"]
+    damaged.append(duplicate)
+    with pytest.raises(AssertionError):
+        validate_interactive_route_dispositions(damaged)
 
 
 def validate_one_shot_coverage(rows):
@@ -348,5 +370,19 @@ def test_rejects_false_replacement_and_headless_busy_receipt():
                                      ("rpcbusy-2bf50cf88dd1212e", 8, "ack_count", 2)):
         damaged = copy.deepcopy(next(row for row in rows if row["slug"] == slug))
         damaged["events"][index][key] = value
+        with pytest.raises(AssertionError):
+            validate([damaged])
+
+
+def test_lost_sender_result_requires_native_receipt_not_acceptance():
+    row = delivery()
+    row["operation"] = "lost-ack"
+    row["events"][1] = {"type": "masked-result", "status": 17, "acceptance_observed": False, "calls": 1}
+    validate([row])
+    for mutation in (lambda r: r["events"][1].update(acceptance_observed=True),
+                     lambda r: r["events"][1].update(calls=2),
+                     lambda r: r["events"][3].update(digest="0" * 64)):
+        damaged = copy.deepcopy(row)
+        mutation(damaged)
         with pytest.raises(AssertionError):
             validate([damaged])

@@ -2825,7 +2825,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-claude-claude-interactive"
+    "slug": "route-claude-claude-interactive",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -2853,7 +2866,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-claude-codex-explicit-shared-server"
+    "slug": "route-claude-codex-explicit-shared-server",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -2881,7 +2907,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-claude-codex-no-daemon"
+    "slug": "route-claude-codex-no-daemon",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -2909,7 +2948,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-claude-pi-interactive"
+    "slug": "route-claude-pi-interactive",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -2937,7 +2989,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-claude-omp-interactive"
+    "slug": "route-claude-omp-interactive",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -2965,7 +3030,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-codex-claude-interactive"
+    "slug": "route-codex-claude-interactive",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -2993,7 +3071,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-codex-codex-explicit-shared-server"
+    "slug": "route-codex-codex-explicit-shared-server",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -3021,7 +3112,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-codex-codex-no-daemon"
+    "slug": "route-codex-codex-no-daemon",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -3049,7 +3153,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-codex-pi-interactive"
+    "slug": "route-codex-pi-interactive",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -3077,7 +3194,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-codex-omp-interactive"
+    "slug": "route-codex-omp-interactive",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -3105,7 +3235,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-pi-claude-interactive"
+    "slug": "route-pi-claude-interactive",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -3133,7 +3276,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-pi-codex-no-daemon"
+    "slug": "route-pi-codex-no-daemon",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -3161,7 +3317,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-pi-pi-interactive"
+    "slug": "route-pi-pi-interactive",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -3189,7 +3358,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-pi-omp-interactive"
+    "slug": "route-pi-omp-interactive",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -3217,7 +3399,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-omp-claude-interactive"
+    "slug": "route-omp-claude-interactive",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -3245,7 +3440,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-omp-codex-no-daemon"
+    "slug": "route-omp-codex-no-daemon",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -3273,7 +3481,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-omp-pi-interactive"
+    "slug": "route-omp-pi-interactive",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "interactive-route-prerequisite",
@@ -3301,7 +3522,20 @@
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
-    "slug": "route-omp-omp-interactive"
+    "slug": "route-omp-omp-interactive",
+    "downstream_not_run": [
+      "done",
+      "blocked",
+      "failed",
+      "blocked-then-done",
+      "blocked-then-failed",
+      "busy",
+      "approval",
+      "replacement/refusal",
+      "lost-ack",
+      "multiline",
+      "interrupt"
+    ]
   },
   {
     "case": "private-native-mesh-discovery",
@@ -4897,5 +5131,370 @@
     ],
     "result": "fail",
     "slug": "ompint-fbca004fa8434dc2"
+  },
+  {
+    "case": "busy-mixed-worker",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-t5-0",
+      "process": "scratch-shared-app-server-t5-0"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Original active marker command containment and peer completed before actual interactive sender; exact Bash call and matched non-error result; marker released after acceptance and before original completion. Original turn completed then exact report, ACK and task_complete. Numeric queue exit not separately extracted. Peer zero and one receipt/ACK after ten seconds; private scratch cleaned.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "aeae155dbc86487845315f976616c5352e3c1dfb333d0b423c206a280bd449a0"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-t5-0",
+        "process": "scratch-shared-app-server-t5-0"
+      },
+      {
+        "type": "receive",
+        "digest": "aeae155dbc86487845315f976616c5352e3c1dfb333d0b423c206a280bd449a0",
+        "session": "recipient-t5-0",
+        "process": "scratch-shared-app-server-t5-0"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-e0b014b214bc6045-ysubdexim-done",
+        "session": "recipient-t5-0",
+        "process": "scratch-shared-app-server-t5-0"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-t5-0",
+        "process": "scratch-shared-app-server-t5-0"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "mixedbusy-5406cb412b410b0e",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "approval-open-mixed-worker",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-t5-1",
+      "process": "scratch-shared-app-server-t5-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Real scratch approval, exact interactive sender Bash call and matched non-error result; whole pane byte-identical while held and zero exact receipt. Operator confirmed normal resolution and marker file existed. Original first completed then exact report and ACK in next completed turn. Visible selection/draft only. Peer zero and one receipt/ACK after ten seconds; private scratch cleaned.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "932afefec2ec103e7fc54b43195adad9b9d4eda427a167f2315bc2857291b974"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-t5-1",
+        "process": "scratch-shared-app-server-t5-1"
+      },
+      {
+        "type": "receive",
+        "digest": "932afefec2ec103e7fc54b43195adad9b9d4eda427a167f2315bc2857291b974",
+        "session": "recipient-t5-1",
+        "process": "scratch-shared-app-server-t5-1"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-8da65cddfe381577-evitcaretni-lavorppa-done",
+        "session": "recipient-t5-1",
+        "process": "scratch-shared-app-server-t5-1"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-t5-1",
+        "process": "scratch-shared-app-server-t5-1"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "pane_equal_while_held": true,
+        "held_receipt_count": 0,
+        "operator_resolution_confirmed": true
+      }
+    ],
+    "result": "pass",
+    "slug": "approval-interactive-775183efddc56ad8",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "idle-mixed-worker",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-t5-2",
+      "process": "scratch-shared-app-server-t5-2"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "blocked",
+    "reason": "Fresh direct interactive sender one structurally exact Bash call and matched same-ID non-error result. Distinct READY sessions, exact report and ACK in the original next completed turn. Peer zero and one receipt/ACK after ten seconds; private scratch cleaned.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "f0624cd6c2d1395cd15104a974dc9ce7cedec279782673dffec6bc13e388a256"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-t5-2",
+        "process": "scratch-shared-app-server-t5-2"
+      },
+      {
+        "type": "receive",
+        "digest": "f0624cd6c2d1395cd15104a974dc9ce7cedec279782673dffec6bc13e388a256",
+        "session": "recipient-t5-2",
+        "process": "scratch-shared-app-server-t5-2"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-5ebc26f1d3d5a7bd-dexim-blocked",
+        "session": "recipient-t5-2",
+        "process": "scratch-shared-app-server-t5-2"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-t5-2",
+        "process": "scratch-shared-app-server-t5-2"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "mixed-db7a5d3d1f62cbe5",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "idle-mixed-worker",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-t5-3",
+      "process": "scratch-shared-app-server-t5-3"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "failed",
+    "reason": "Fresh direct interactive sender one structurally exact Bash call and matched same-ID non-error result. Distinct READY sessions, exact report and ACK in the original next completed turn. Peer zero and one receipt/ACK after ten seconds; private scratch cleaned.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "de321d3a916c2620f700d54fcf5a4143aa9758388e4a8a8d00db44588c2fbf53"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-t5-3",
+        "process": "scratch-shared-app-server-t5-3"
+      },
+      {
+        "type": "receive",
+        "digest": "de321d3a916c2620f700d54fcf5a4143aa9758388e4a8a8d00db44588c2fbf53",
+        "session": "recipient-t5-3",
+        "process": "scratch-shared-app-server-t5-3"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-766927dbe48d433b-dexim-failed",
+        "session": "recipient-t5-3",
+        "process": "scratch-shared-app-server-t5-3"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-t5-3",
+        "process": "scratch-shared-app-server-t5-3"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "mixed-b334d84ebd729667",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "lost-sender-result",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-t5-4",
+      "process": "scratch-shared-app-server-t5-4"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "lost-ack",
+    "outcome": "done",
+    "reason": "One exact interactive Bash call redirected queue output and masked exit with status 17; matched tool result isError=true. Actual sender acceptance deliberately discarded and unobserved. Original exact report and ACK in second completed turn, no retry. Peer zero and one receipt/ACK after ten seconds; private scratch cleaned.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "7d824966c54e1e20c6f2bc5c7acd06f24b0f4e5d3d6cf3a91cd3512a3634cf33"
+      },
+      {
+        "type": "masked-result",
+        "status": 17,
+        "acceptance_observed": false,
+        "calls": 1
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-t5-4",
+        "process": "scratch-shared-app-server-t5-4"
+      },
+      {
+        "type": "receive",
+        "digest": "7d824966c54e1e20c6f2bc5c7acd06f24b0f4e5d3d6cf3a91cd3512a3634cf33",
+        "session": "recipient-t5-4",
+        "process": "scratch-shared-app-server-t5-4"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-2bfef56ae5287420-tsolxim-done",
+        "session": "recipient-t5-4",
+        "process": "scratch-shared-app-server-t5-4"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-t5-4",
+        "process": "scratch-shared-app-server-t5-4"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "mixlost-0247825ea65fefb2",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
   }
 ]
