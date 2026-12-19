@@ -439,3 +439,12 @@ test("a picture that the agent names in its message is drawn from this chat's ad
   assert.deepEqual(srcs(h), ["shots/a.png", "b.png"]);
   assert.ok(h.includes('alt="the &quot;x&quot;"'));
 });
+
+test("the box takes pictures: a picker with no name (no form field carries a file) and a row for them; hidden while Send is off", () => {
+  const tab = (state) => chatTab({ place, relay: { id: "s1", state, kind: "claude", cwd: "/w", term: true, interrupt: true, reply: true } });
+  const h = tab("idle"), input = /<label class="gh attach" title="Add pictures"><input ([^>]*)><svg /.exec(h)?.[1] ?? "";
+  assert.ok(h.includes('<div id="thumbs" class="thumbs" role="list" hidden></div><textarea'));
+  for (const a of ['type="file"', 'class="vh"', 'accept="image/png,image/jpeg,image/gif,image/webp"', "multiple", 'aria-label="Add pictures"']) assert.ok(input.includes(a), a);
+  assert.ok(!input.includes("name="));
+  assert.ok(tab("blocked").includes('<label class="gh attach" title="Add pictures" hidden>')); // a status piece shows it again (app/chat.js)
+});

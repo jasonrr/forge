@@ -113,6 +113,28 @@ export function settle(pending, { piece, open, refused, lost }) {
   return pending.state === "sending" && !pending.seen && norm(piece.said) === norm(pending.text) ? { ...pending, seen: true } : pending; // a replay: the bubble stays until the post answers
 }
 
+// The pictures of a chat message. MAX_PICTURE is the page's copy of the limit in pictures.js, which a browser cannot import: app.test.js holds them equal. The server still decides.
+export const MAX_PICTURE = 7 * 1024 * 1024;
+const MAX_PICTURES = 4, PICTURE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+// files: { name, type, size }; have: how many the message has already. Gives the files it takes and the reason of each refusal.
+export function takeable(files, have) {
+  const take = [], refused = [];
+  for (const f of files) {
+    if (!PICTURE_TYPES.includes(f.type)) refused.push("Not a PNG, JPEG, GIF or WebP picture: " + f.name);
+    else if (f.size > MAX_PICTURE) refused.push("A picture is at most 7 MiB: " + f.name);
+    else take.push(f);
+  }
+  const room = Math.max(0, MAX_PICTURES - have);
+  return { take: take.slice(0, room), refused: take.length > room ? [...refused, "At most 4 pictures in one message."] : refused };
+}
+
+// The one rule that decides whether a chat message can go. thumbs: its pictures, { state: "up" (it uploads) | "ok" | "bad" }. No why: there is nothing to send yet.
+export function sendable(text, thumbs) {
+  if (thumbs.some((t) => t.state === "up")) return { ok: false, why: "A picture is still uploading." };
+  if (thumbs.some((t) => t.state === "bad")) return { ok: false, why: "Remove the picture that failed." };
+  return { ok: !!text.trim() || thumbs.length > 0 };
+}
+
 // What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, reload }. route: where the app is now, whose repository stays when the answer names none.
 // moved: the person went to another repository while the POST ran, so the answer only says what happened.
 export function afterPost({ ok, toast, confirm, location }, route, moved = false) {
