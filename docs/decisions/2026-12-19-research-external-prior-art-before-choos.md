@@ -24,7 +24,7 @@ Words only, in two files. No code, no new file section, no new test.
 
 2. **`skills/plan/SKILL.md`**, one paragraph added at the end of `## Research before tasks`:
 
-   > When the design carries external evidence (links, with each fact marked as documented, a third party's result or verified here), reuse it: do not search again for what it answers. Before you write a task that is an experiment, search outside for what the design left open: the native features and upstream documentation of the versions in use, working implementations, upstream issues and reported failures. Scope the task to the questions still open, and drop an experiment the evidence already answers. If the search finds nothing or you cannot go online, say so in the plan in one line with the assumption you took.
+   > When the design carries external evidence (links, with each fact marked as documented, a third party's result or verified here), reuse it: do not search again for what it answers, or for what it says it searched and did not find. Before you write a task that is an experiment, search outside for what the design left open: the native features and upstream documentation of the versions in use, working implementations, upstream issues and reported failures. Mark each fact you add the same way. Scope the task to the questions still open, and drop an experiment the evidence already answers. If the search finds nothing or you cannot go online, say so in the plan in one line with the assumption you took.
 
 Done when: both texts are in, `bash hooks/standards.test.sh` and `bash hooks/glossary.test.sh` pass, and `bash scripts/test-engine.sh` passes (the change touches `engine/`).
 
