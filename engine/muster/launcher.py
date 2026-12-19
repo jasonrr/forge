@@ -11,7 +11,9 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -429,6 +431,81 @@ def take_pane(rec, save, env):
     return creation or None
 
 
+def take_tmux(rec, save, hook, env):
+    multiplexer = multiplexers.of(rec)
+    if rec.get("pane"):
+        if multiplexer.pane(rec["pane"]) is None:
+            raise LaunchFailure("refused", "the recorded tmux pane changed or is gone")
+        return
+    if rec.get("tmux_intent"):
+        intent = rec["tmux_intent"]
+        session = intent.get("session", "")
+        if re.fullmatch(r"muster-[a-f0-9]+", session):
+            expected = Path(rec["settings"]).parent / f"muster-tmux-env-{session.removeprefix('muster-')}"
+            if intent.get("env_file") == str(expected):
+                try:
+                    info = expected.lstat()
+                    if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o600:
+                        expected.unlink()
+                except FileNotFoundError:
+                    pass
+        multiplexer.recover_direct(rec["tmux_intent"])
+    session = "muster-" + hashlib.sha256(f"{rec['owner']}\0{rec['name']}".encode()).hexdigest()
+    env_path = str(Path(rec["settings"]).parent / f"muster-tmux-env-{session.removeprefix('muster-')}")
+    rec["tmux_intent"] = {"session": session, "socket": multiplexer.socket_path(), "env_file": env_path}
+    rec["step"] = "agent"
+    save(rec)
+    adapter = core.adapter(core.kind_of(rec))
+    argv = adapter.command(rec["model"], hook, rec["settings"], rec.get("tools"), cwd=rec["path"])
+    inherited = ({name: os.environ[name] for name in multiplexers.BASICS if name in os.environ}
+                 if rec.get("tools") is not None else dict(os.environ))
+    inherited.update(pair.split("=", 1) for pair in env)
+    fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w") as file:
+            json.dump(inherited, file)
+        script = ("import json,os,sys; p=sys.argv[1]; f=open(p); e=json.load(f); f.close(); "
+                  "os.unlink(p); os.execvpe(sys.argv[2],sys.argv[2:],e)")
+        pane_id = multiplexer.launch_direct(rec["tmux_intent"]["socket"], rec["path"],
+                                            [sys.executable, "-c", script, env_path, *argv],
+                                            session=session, name=rec["name"])
+        deadline = time.monotonic() + 5
+        while os.path.exists(env_path) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if os.path.exists(env_path):
+            raise LaunchFailure("refused", "tmux launch did not consume its environment")
+    finally:
+        try:
+            os.unlink(env_path)
+        except FileNotFoundError:
+            pass
+    row = multiplexer.observe(rec["tmux_intent"]["socket"], pane_id)
+    if not row or row["workspace_id"] != rec["path"] or row["name"] != rec["name"]:
+        raise LaunchFailure("refused", "tmux launch identity could not be verified")
+    rec["pane"] = multiplexer.key(row)
+    rec["terminal"] = multiplexer.terminal_identity(row)
+    save(rec)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            agent = multiplexer.agent(rec["pane"])
+        except multiplexers.Unknown:
+            if multiplexer.pane(rec["pane"]) is None:
+                raise LaunchFailure("refused", "the tmux pane changed during startup") from None
+            agent = None
+        if agent and agent.get("agent") == core.kind_of(rec):
+            check_agent(rec, agent)
+            from . import stopping
+
+            rec["identity"] = stopping.session_identity(rec)
+            if rec["identity"] is None:
+                raise LaunchFailure("refused", "cannot prove the tmux session identity")
+            save(rec)
+            return
+        time.sleep(0.05)
+    raise LaunchFailure("refused", "cannot prove the launched tmux agent's identity")
+
+
 def is_ours(agent, rec):
     """The multiplexer's agent dict (herdr's shape) is this record's: its kind, its name, in its checkout."""
     if agent.get("agent") != core.kind_of(rec) or agent.get("name") != rec["name"]:
@@ -458,6 +535,8 @@ def take_agent(rec, save, hook, env, creation=None):
     rec["phase"] = "agent"
     options = {"creation": creation} if creation else {}
     agent = multiplexer.agent(rec["pane"], **options)
+    if multiplexer.NAME == "tmux" and agent is None:
+        raise LaunchFailure("refused", "cannot prove the original tmux agent is running")
     started = agent is None or agent.get("startup_dialog", False)
     if started:
         elsewhere = (multiplexer.agent(rec["name"], workspace=rec["workspace"], **options) if multiplexer.NAME == "orca"
@@ -612,7 +691,12 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
     stopping.check(card)
     git_dir = take_worktree(rec, save, known)
     stopping.check(card)
-    creation = take_pane(rec, save, env)
+    if multiplexers.of(rec).NAME == "tmux":
+        prepare(rec, git_dir)
+        take_tmux(rec, save, hook, env)
+        creation = None
+    else:
+        creation = take_pane(rec, save, env)
     stopping.check(card)
     text = prepare(rec, git_dir)  # rewrites the caller's files (links name the pane) every attempt
     if not rec.get("text"):  # fixed once: a retry sends, and checks evidence against, the same bytes

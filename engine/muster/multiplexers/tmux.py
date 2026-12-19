@@ -3,10 +3,11 @@
 import json
 import os
 import re
+import secrets
 from pathlib import Path
 
 from .. import core, track
-from . import SHELLS, Unknown, herdr_core, processes, program, runs, under
+from . import SHELLS, NotReady, Unknown, herdr_core, processes, program, runs, under
 
 NAME = "tmux"
 worktree_path = herdr_core.worktree_path
@@ -158,8 +159,8 @@ def kind(row):
     return None if len(observed) == 1 and program(table[root][1]) in SHELLS else "unknown"
 
 
-def panes(workspace):
-    socket = socket_path()
+def panes(workspace, *, socket=None):
+    socket = socket or socket_path()
     found = []
     for pane_id in pane_ids(socket):
         row = observe(socket, pane_id)
@@ -194,4 +195,94 @@ def session(rec, *, recheck=False):
         row = pane(rec["pane"])
     except Unknown:
         return None, None
-    return (True, terminal_identity(row)) if row else (False, None)
+    return (True, {**terminal_identity(row), "pane": rec["pane"]}) if row else (False, None)
+
+
+def launch_direct(socket, cwd, argv, *, session=None, name=None):
+    options = ["-s", session] if session else []
+    command = ["new-session", "-d", *options, "-P", "-F", "#{pane_id}", "-c",
+               cwd.replace("#", "##"), *(["env", *argv] if len(argv) == 1 else argv)]
+    if session:
+        if not re.fullmatch(r"muster-[a-f0-9]+", session) or not isinstance(name, str):
+            raise Unknown("tmux: invalid launch intent")
+        target = f"={session}:"
+        command += [";", "set-option", "-pF", "-t", target, "@muster-origin", "#{pid}/#{pane_id}/#{pane_pid}",
+                    ";", "set-option", "-p", "-t", target, "@muster-name", name]
+    return native(socket, *command)
+
+
+def recover_direct(intent):
+    raise Unknown("tmux: uncertain creation; inspect the original session before recovering")
+
+
+def analysis_check(rec):
+    row = pane(rec["pane"])
+    if not row or row["workspace_id"] != rec["workspace"]:
+        raise NotReady("tmux: original analysis pane is gone or in another checkout")
+
+
+def open_workspace(cwd, label):
+    socket = socket_path()
+    session = "muster-" + secrets.token_hex(16)
+    shell = os.environ.get("SHELL", "/bin/sh")
+    pane_id = launch_direct(socket, cwd, [shell], session=session, name=label)
+    row = observe(socket, pane_id)
+    if not row or os.path.realpath(row["workspace_id"]) != os.path.realpath(cwd) or row["name"] != label:
+        raise Unknown("tmux: cannot prove analysis pane ownership")
+    address = key(row)
+    return {"workspace": cwd, "terminal": address, "pane": address}
+
+
+def analysis_gone(rec):
+    proof = parse(rec["pane"])
+    if pane(rec["pane"]) is not None:
+        return False
+    if proof["pane_id"] in pane_ids(proof["socket"], proof):
+        raise Unknown("tmux: analysis pane was replaced")
+    return True
+
+
+def quiet(workspace, *, address=None):
+    from .orca import cwd_pids
+
+    if not address:
+        raise NotReady("tmux: server identity is unknown")
+    proof = parse(address)
+    ids = pane_ids(proof["socket"], proof)
+    if ids:
+        server = field(proof["socket"], ids[0], "#{pid}")
+        if server != str(proof["server_pid"]) or track.start_time(proof["server_pid"]) != proof["server_started"]:
+            raise NotReady("tmux: server identity changed")
+    rows = panes(workspace, socket=proof["socket"]) if ids else []
+    table = processes()
+    seen = []
+    for row in rows:
+        pid = row.get("pid")
+        if (row.get("agent") or pid not in table or program(table[pid][1]) not in SHELLS
+                or under(pid, table) or pane(row["pane_id"]) is None):
+            raise NotReady("tmux: pane is busy or its activity is unknown")
+        seen.append([row["pane_id"], pid])
+    if cwd_pids(workspace) - {row["pid"] for row in rows}:
+        raise NotReady("tmux: process runs outside a known pane")
+    return seen
+
+
+def close_argv(rec):
+    analysis_check(rec)
+    proof = parse(rec["pane"])
+    condition = f"#{{&&:#{{==:#{{pid}},{proof['server_pid']}}},#{{==:#{{pane_pid}},{proof['pid']}}}}}"
+    return ["tmux", "-S", proof["socket"], "-f", "/dev/null", "if-shell", "-F", "-t", proof["pane_id"],
+            condition, f"kill-pane -t {proof['pane_id']}"]
+
+
+def close_tab(address):
+    row = live(address)
+    args = close_argv({"pane": address, "workspace": row["workspace_id"]})
+    core.run(args)
+
+
+def remove_argv(workspace, path, force):
+    if os.path.realpath(workspace) != os.path.realpath(path):
+        raise NotReady("tmux: checkout identity changed")
+    common = core.run(["git", "-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"]).strip()
+    return ["git", "-C", common, "worktree", "remove", *(["--force"] if force else []), path]

@@ -92,3 +92,87 @@ def test_dead_pane_keeps_metadata_but_is_gone(server):
     assert command("display-message", "-p", "-t", "%0", "#{@muster-name}") == "retained"
     assert tmux.observe(socket, "%0") is None
     assert tmux.pane(tmux.key(row)) is None
+
+
+def test_direct_launch_records_native_origin(server):
+    socket, cwd, command = server
+    pane_id = tmux.launch_direct(socket, cwd, ["/bin/sleep", "1000"], session="muster-acde", name="worker")
+    row = tmux.observe(socket, pane_id)
+    assert row["name"] == "worker"
+    assert command("display-message", "-p", "-t", pane_id, "#{@muster-origin}") == (
+        f"{row['server_pid']}/{pane_id}/{row['pid']}")
+
+
+def test_analysis_create_and_guarded_close(server, monkeypatch):
+    socket, cwd, command = server
+    monkeypatch.setattr(tmux, "socket_path", lambda: socket)
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    rec = tmux.open_workspace(cwd, "analysis")
+    tmux.analysis_check(rec)
+    assert tmux.pane(rec["pane"])["workspace_id"] == cwd
+    subprocess.run(tmux.close_argv(rec), check=True, capture_output=True)
+    assert tmux.pane(rec["pane"]) is None
+    assert tmux.observe(socket, "%0") is not None
+
+
+def test_analysis_replacement_refuses_close(server, monkeypatch):
+    from muster.multiplexers import NotReady
+
+    socket, cwd, command = server
+    monkeypatch.setattr(tmux, "socket_path", lambda: socket)
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    rec = tmux.open_workspace(cwd, "analysis")
+    pane_id = tmux.parse(rec["pane"])["pane_id"]
+    command("respawn-pane", "-k", "-t", pane_id, "/bin/sleep", "1000")
+    with pytest.raises(NotReady):
+        tmux.close_argv(rec)
+    assert tmux.observe(socket, pane_id) is not None
+
+
+def test_stop_identity_binds_original_pane(server):
+    socket, _, command = server
+    row = tmux.observe(socket, "%0")
+    address = tmux.key(row)
+    present, identity = tmux.session({"pane": address})
+    assert present is True
+    assert identity["pane"] == address
+    command("respawn-pane", "-k", "-t", "%0", "/bin/sleep", "1000")
+    assert tmux.session({"pane": address}) == (False, None)
+
+
+def test_direct_agent_start_keeps_identity_and_environment(server, monkeypatch, tmp_path):
+    from muster import launcher
+
+    socket, cwd, _ = server
+    output = tmp_path / "observed"
+    executable = tmp_path / "codex"
+    executable.write_text("#!/usr/bin/env node\n"
+                          f"require('fs').writeFileSync({str(output)!r}, process.env.FAKE_LAUNCH || '');\n"
+                          "setInterval(() => {}, 1000);\n")
+    executable.chmod(0o755)
+    monkeypatch.setattr(tmux, "socket_path", lambda: socket)
+    adapter = type("Adapter", (), {"NAME": "codex", "command": lambda *a, **kw: [str(executable)]})()
+    monkeypatch.setattr(launcher.core, "adapter", lambda kind: adapter)
+    rec = {"owner": "live-test", "name": "worker", "path": cwd, "pane": None, "model": None,
+           "settings": str(tmp_path / "settings"), "kind": "codex", "multiplexer": "tmux", "workspace": cwd}
+    launcher.take_tmux(rec, lambda row: None, [], ["FAKE_LAUNCH=sanitized"])
+    for _ in range(100):
+        if output.exists():
+            break
+        time.sleep(0.02)
+    assert output.read_text() == "sanitized"
+    row = tmux.pane(rec["pane"])
+    assert row and tmux.terminal_identity(row) == rec["terminal"]
+    assert tmux.kind(row) == "codex", tmux.processes()[row["pid"]]
+    with pytest.raises(launcher.LaunchFailure, match="not ready"):
+        launcher.take_agent(rec, lambda row: None, [], [])
+
+
+def test_quiet_uses_recorded_socket_from_outside_tmux(server, monkeypatch):
+    from muster.multiplexers import NotReady
+
+    socket, cwd, _ = server
+    address = tmux.key(tmux.observe(socket, "%0"))
+    monkeypatch.setattr(tmux, "socket_path", lambda: "/tmp/unrelated-tmux-socket")
+    with pytest.raises(NotReady):
+        tmux.quiet(cwd, address=address)
