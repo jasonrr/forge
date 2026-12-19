@@ -5,6 +5,7 @@ import ctypes
 import struct
 import json
 import secrets
+import shlex
 import sys
 import uuid
 import re
@@ -20,6 +21,19 @@ def command(*args, env=None):
 
 def start_time(pid):
     return command('ps', '-o', 'lstart=', '-p', str(pid), env={**os.environ, 'LC_ALL': 'C', 'TZ': 'UTC0'})
+
+
+def select_server(socket):
+    if not isinstance(socket, str) or not os.path.isabs(socket):
+        raise ValueError('invalid server')
+    pids = command('tmux', '-N', '-S', socket, '-f', '/dev/null', 'list-panes', '-a', '-F', '#{pid}').splitlines()
+    if not pids or any(not pid.isdecimal() or int(pid) <= 0 for pid in pids) or len(set(pids)) != 1:
+        raise ValueError('invalid server')
+    pid = int(pids[0])
+    started = start_time(pid)
+    if not started or start_time(pid) != started:
+        raise ValueError('server changed')
+    return {'socket': socket, 'server_pid': pid, 'server_started': started}
 
 
 def observe(socket, pane):
@@ -104,7 +118,7 @@ def codex_address():
         if (len(args) == 4 and os.path.basename(args[0]) == 'codex'
                 and args[1:3] == ['app-server', '--listen'] and args[3].startswith('unix:///')):
             started = start_time(current)
-            if args[3][7:] in server_sockets(current) and start_time(current) == started:
+            if started and args[3][7:] in server_sockets(current) and start_time(current) == started:
                 matches.append({'endpoint': args[3], 'thread': thread, 'server_pid': current, 'server_started': started})
         current = table[current]
     if len(matches) != 1:
@@ -112,7 +126,7 @@ def codex_address():
     return matches[0]
 
 
-def codex_report(address, message):
+def validate_codex_address(address):
     row = json.loads(address)
     if not isinstance(row, dict) or set(row) != {'endpoint', 'thread', 'server_pid', 'server_started'}:
         raise ValueError('invalid address')
@@ -120,11 +134,18 @@ def codex_report(address, message):
     if (not isinstance(endpoint, str) or not endpoint.startswith('unix:///')
             or not isinstance(thread, str) or str(uuid.UUID(thread)) != thread
             or type(pid) is not int or pid <= 1 or not isinstance(row['server_started'], str)
-            or not row['server_started'] or not isinstance(message, str)):
+            or not row['server_started']):
         raise ValueError('invalid address')
     if start_time(pid) != row['server_started'] or endpoint[7:] not in server_sockets(pid) or start_time(pid) != row['server_started']:
         raise ValueError('server changed')
-    command('codex', 'queue', '--remote', endpoint, '--thread', thread, '--message', message)
+    return row
+
+
+def codex_report(address, message):
+    if not isinstance(message, str):
+        raise ValueError('invalid message')
+    row = validate_codex_address(address)
+    command('codex', 'queue', '--remote', row['endpoint'], '--thread', row['thread'], '--message', message)
 
 
 def detect(kind, reporter):
@@ -220,7 +241,7 @@ class LaunchUncertain(Exception):
     pass
 
 
-def launch(socket, cwd, kind, model, brief):
+def launch(socket, cwd, kind, model, brief, selected=None):
     if kind not in ('claude', 'codex', 'pi', 'omp') or not os.path.isabs(socket) or not os.path.isabs(cwd):
         raise ValueError('invalid launch')
     name = 'forge-' + secrets.token_hex(12)
@@ -232,11 +253,20 @@ def launch(socket, cwd, kind, model, brief):
     args.extend(['--', brief])
     stage = 'native create'
     try:
-        pane = command('tmux', '-S', socket, '-f', '/dev/null', 'new-session', '-d', '-s', name,
-                       '-P', '-F', '#{pane_id}', '-c', cwd.replace('#', '##'), *args,
-                       ';', 'set-option', '-pF', '-t', f'={name}:', '@forge-origin', '#{pid}/#{pane_id}/#{pane_pid}')
+        create = ['new-session', '-d', '-s', name, '-P', '-F', '#{pane_id}', '-c', cwd.replace('#', '##'), *args]
+        metadata = ['set-option', '-pF', '-t', f'={name}:', '@forge-origin', '#{pid}/#{pane_id}/#{pane_pid}']
+        if selected is None:
+            pane = command('tmux', '-S', socket, '-f', '/dev/null', *create, ';', *metadata)
+        else:
+            native = shlex.join(create) + ' ; ' + shlex.join(metadata)
+            pane = command('tmux', '-N', '-S', socket, '-f', '/dev/null', 'if-shell', '-F',
+                           f"#{{==:#{{pid}},{selected['server_pid']}}}", native, 'display-message -p forge-refused')
+            if pane == 'forge-refused':
+                raise ValueError('server changed')
         stage = 'pane observation'
         row = observe(socket, pane)
+        if selected is not None and (row['server_pid'] != selected['server_pid'] or row['server_started'] != selected['server_started']):
+            raise ValueError('server changed')
         stage = 'origin read'
         origin = command('tmux', '-S', socket, '-f', '/dev/null', 'display-message', '-p', '-t', pane,
                          '-F', '#{session_name}\t#{pane_start_path}\t#{@forge-origin}')
@@ -263,7 +293,9 @@ def launch(socket, cwd, kind, model, brief):
 
 def main():
     try:
-        if len(sys.argv) == 4 and sys.argv[1] == 'detect':
+        if len(sys.argv) == 3 and sys.argv[1] == 'select-server':
+            print(json.dumps(select_server(sys.argv[2]), separators=(',', ':')))
+        elif len(sys.argv) == 4 and sys.argv[1] == 'detect':
             row = detect(sys.argv[2], sys.argv[3])
             if row is None:
                 raise ValueError('ownership unavailable')
@@ -273,6 +305,18 @@ def main():
             if observe(row['socket'], row['pane_id']) != row:
                 raise ValueError('identity changed')
             print('live')
+        elif len(sys.argv) == 8 and sys.argv[1] == 'launch-selected':
+            selected = json.loads(sys.argv[2])
+            address = validate_codex_address(sys.argv[3])
+            if not isinstance(selected, dict) or set(selected) != {'socket', 'server_pid', 'server_started'}:
+                raise ValueError('invalid server')
+            if (type(selected['server_pid']) is not int or selected['server_pid'] <= 0
+                    or not isinstance(selected['server_started'], str) or not selected['server_started']
+                    or select_server(selected['socket']) != selected or codex_address() != address):
+                raise ValueError('context changed')
+            if select_server(selected['socket']) != selected:
+                raise ValueError('server changed')
+            print(json.dumps(launch(selected['socket'], *sys.argv[4:], selected=selected), separators=(',', ':')))
         elif len(sys.argv) == 7 and sys.argv[1] == 'launch':
             print(json.dumps(launch(*sys.argv[2:]), separators=(',', ':')))
         elif len(sys.argv) == 2 and sys.argv[1] == 'codex-address':

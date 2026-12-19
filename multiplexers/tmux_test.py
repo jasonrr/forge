@@ -3,6 +3,7 @@ import io
 import json
 import importlib.util
 import os
+import shlex
 import unittest
 import tempfile
 import struct
@@ -15,6 +16,85 @@ spec.loader.exec_module(tmux)
 
 
 class DetectTest(unittest.TestCase):
+    def test_select_server_uses_only_explicit_socket(self):
+        with patch.dict(os.environ, {'TMUX': '/tmp/a,1,0', 'TMUX_PANE': '%1'}), patch.object(tmux, 'command', return_value='42\n42') as run, patch.object(tmux, 'start_time', return_value='start'):
+            self.assertEqual(tmux.select_server('/tmp/b'), {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'})
+            run.assert_called_once_with('tmux', '-N', '-S', '/tmp/b', '-f', '/dev/null', 'list-panes', '-a', '-F', '#{pid}')
+        for output in ('', '42\n43', '0', 'bad'):
+            with self.subTest(output=output), patch.object(tmux, 'command', return_value=output), self.assertRaises(ValueError):
+                tmux.select_server('/tmp/b')
+        with self.assertRaises(ValueError):
+            tmux.select_server('relative')
+
+    def test_selected_launch_guards_creation_and_checks_child_server(self):
+        selected = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'}
+        row = {'server_pid': 42, 'server_started': 'start', 'pid': 11}
+        with patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', 'forge-abc\t/tmp\t42/%1/11']) as run, patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'owned', return_value=True):
+            self.assertEqual(tmux.launch('/tmp/b', '/tmp', 'codex', '', 'brief', selected), row)
+            self.assertEqual(run.call_args_list[0].args[:6], ('tmux', '-N', '-S', '/tmp/b', '-f', '/dev/null'))
+            self.assertIn('#{==:#{pid},42}', run.call_args_list[0].args)
+        with patch.object(tmux, 'command', return_value='forge-refused'), patch.object(tmux, 'observe') as observe, self.assertRaises(tmux.LaunchUncertain):
+            tmux.launch('/tmp/b', '/tmp', 'codex', '', 'brief', selected)
+        observe.assert_not_called()
+        with patch.object(tmux, 'command', return_value='%1'), patch.object(tmux, 'observe', return_value={**row, 'server_started': 'new'}), self.assertRaises(tmux.LaunchUncertain):
+            tmux.launch('/tmp/b', '/tmp', 'codex', '', 'brief', selected)
+
+    def test_selected_cli_requires_original_context_before_creation(self):
+        selected = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'}
+        address = {'thread': 'original'}
+        argv = ['tmux.py', 'launch-selected', json.dumps(selected), json.dumps(address), '/tmp', 'codex', '', 'brief']
+        with patch.object(tmux.sys, 'argv', argv), patch.object(tmux, 'select_server', return_value=selected), patch.object(tmux, 'codex_address', return_value={'thread': 'other'}), patch.object(tmux, 'launch') as launch, contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(tmux.main(), 1)
+            launch.assert_not_called()
+
+    def test_selected_launch_quotes_native_arguments(self):
+        selected = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'}
+        row = {'server_pid': 42, 'server_started': 'start', 'pid': 11}
+        brief = "a ; b\n' $x #y"
+        with patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', 'forge-abc\t/tmp\t42/%1/11']) as run, patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'owned', return_value=True):
+            tmux.launch('/tmp/b', '/tmp', 'codex', 'model', brief, selected)
+            native = run.call_args_list[0].args[-2]
+            self.assertIn(brief, shlex.split(native))
+            self.assertEqual(shlex.split(native).count(';'), 1)
+
+    def test_report_ignores_worker_context_and_does_not_retry(self):
+        row = {'endpoint': 'unix:///tmp/s', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 42, 'server_started': 'start'}
+        with patch.dict(os.environ, {'CODEX_THREAD_ID': 'different'}), patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'server_sockets', return_value=['/tmp/s']), patch.object(tmux, 'command', side_effect=OSError('CANARY')) as run:
+            with self.assertRaises(OSError):
+                tmux.codex_report(json.dumps(row), 'secret')
+            run.assert_called_once_with('codex', 'queue', '--remote', row['endpoint'], '--thread', row['thread'], '--message', 'secret')
+        error = io.StringIO()
+        with patch.object(tmux.sys, 'argv', ['tmux.py', 'codex-report', json.dumps(row), 'secret']), patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'server_sockets', return_value=['/tmp/s']), patch.object(tmux, 'command', side_effect=OSError('CANARY')) as run, contextlib.redirect_stderr(error):
+            self.assertEqual(tmux.main(), 1)
+            self.assertEqual(run.call_count, 1)
+            self.assertNotIn('CANARY', error.getvalue())
+            self.assertNotIn('secret', error.getvalue())
+
+    def test_selected_cli_rejects_wrong_context_and_stale_server(self):
+        selected = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'}
+        address = {'endpoint': 'unix:///tmp/s', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 50, 'server_started': 'codex-start'}
+        argv = ['tmux.py', 'launch-selected', json.dumps(selected), json.dumps(address), '/tmp', 'codex', '', 'brief']
+        for captured in ({**address, 'thread': '12345678-1234-1234-1234-123456789abd'}, {**address, 'server_pid': 51}):
+            with self.subTest(captured=captured), patch.object(tmux.sys, 'argv', argv), patch.object(tmux, 'select_server', return_value=selected), patch.object(tmux, 'validate_codex_address', return_value=address), patch.object(tmux, 'codex_address', return_value=captured), patch.object(tmux, 'launch') as launch, contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(tmux.main(), 1)
+                launch.assert_not_called()
+        with patch.object(tmux.sys, 'argv', argv), patch.object(tmux, 'select_server', side_effect=[selected, {**selected, 'server_started': 'new'}]), patch.object(tmux, 'validate_codex_address', return_value=address), patch.object(tmux, 'codex_address', return_value=address), patch.object(tmux, 'launch') as launch, contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(tmux.main(), 1)
+            launch.assert_not_called()
+        for invalid in ({**address, 'server_started': ''}, {**address, 'thread': 'bad'}):
+            with self.assertRaises(ValueError):
+                tmux.validate_codex_address(json.dumps(invalid))
+
+    def test_selected_launch_preserves_all_worker_arguments(self):
+        selected = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'}
+        row = {'server_pid': 42, 'server_started': 'start', 'pid': 11}
+        for kind in ('claude', 'codex', 'pi', 'omp'):
+            with self.subTest(kind=kind), patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', 'forge-abc\t/tmp\t42/%1/11']) as run, patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'owned', return_value=True):
+                tmux.launch('/tmp/b', '/tmp', kind, 'mapped', ';', selected)
+                words = shlex.split(run.call_args_list[0].args[-2])
+                self.assertEqual(words[words.index(kind) + 1:words.index('--')], (['--dangerously-bypass-approvals-and-sandbox'] if kind == 'codex' else []) + ['--model', 'mapped'])
+                self.assertEqual(words[words.index('--') + 1:words.index('--') + 3], [';', ';'])
+
     def test_procargs_preserves_spaces_and_empty_arguments(self):
         data = struct.pack('=i', 3) + b'/bin/codex\0\0\0codex\0a b\0\0ENV=x\0'
         self.assertEqual(tmux.parse_procargs(data), ['codex', 'a b', ''])
