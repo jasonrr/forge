@@ -131,6 +131,8 @@ def test_analysis_replacement_refuses_close(server, monkeypatch):
     with pytest.raises(NotReady):
         tmux.close_argv(rec)
     assert tmux.observe(socket, pane_id) is not None
+    with pytest.raises(Unknown):
+        tmux.analysis_gone(rec)
 
 
 def test_stop_identity_binds_original_pane(server):

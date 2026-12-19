@@ -73,15 +73,28 @@ def server_gone(proof):
 
 def pane_ids(socket, proof=None):
     try:
-        output = native(socket, "list-panes", "-a", "-F", "#{pane_id}")
+        output = native(socket, "list-panes", "-a", "-F", "#{pid}\t#{pane_id}")
     except Unknown:
         if server_gone(proof):
             return []
         raise
-    ids = output.splitlines()
-    if any(not valid_id(value) for value in ids):
+    if not output:
+        if proof and not server_gone(proof):
+            raise Unknown("tmux: empty server observation")
+        return []
+    rows = [line.split("\t") for line in output.split("\n")]
+    if any(len(row) != 2 or not row[0].isdecimal() or int(row[0]) <= 0 or not valid_id(row[1]) for row in rows):
         raise Unknown("tmux: malformed pane list")
-    return list(dict.fromkeys(ids))
+    servers = {row[0] for row in rows}
+    if len(servers) != 1:
+        raise Unknown("tmux: conflicting server identities")
+    if proof:
+        if int(next(iter(servers))) != proof["server_pid"]:
+            raise Unknown("tmux: server identity changed")
+        started = track.start_time(proof["server_pid"])
+        if started != proof["server_started"]:
+            raise Unknown("tmux: server identity unavailable or changed")
+    return list(dict.fromkeys(row[1] for row in rows))
 
 
 def field(socket, pane_id, fmt):
@@ -348,10 +361,6 @@ def quiet(workspace, *, address=None):
         raise NotReady("tmux: server identity is unknown")
     proof = parse(address)
     ids = pane_ids(proof["socket"], proof)
-    if ids:
-        server = field(proof["socket"], ids[0], "#{pid}")
-        if server != str(proof["server_pid"]) or track.start_time(proof["server_pid"]) != proof["server_started"]:
-            raise NotReady("tmux: server identity changed")
     rows = panes(workspace, socket=proof["socket"]) if ids else []
     table = processes()
     seen = []

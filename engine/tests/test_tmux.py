@@ -120,3 +120,25 @@ def test_sentinel_proves_absence_and_rejects_conflicting_servers(monkeypatch):
     assert tmux.observe('/tmp/socket', '%0', proof=proof) is None
     with pytest.raises(Unknown, match='conflicting'):
         tmux.observe('/tmp/socket', '%0', proof=proof)
+
+
+def test_empty_pane_list_requires_affirmative_server_loss(monkeypatch):
+    proof = {'server_pid': 100, 'server_started': 'old'}
+    monkeypatch.setattr(tmux, 'native', lambda *args: '')
+    monkeypatch.setattr(tmux.track, 'start_time', lambda pid: None)
+    monkeypatch.setattr(tmux, 'processes', lambda: (_ for _ in ()).throw(OSError('ps')))
+    with pytest.raises(Unknown):
+        tmux.pane_ids('/tmp/socket', proof)
+
+
+def test_failed_process_check_preserves_cleanup_uncertainty(monkeypatch):
+    proof = {'socket': '/tmp/socket', 'server_pid': 100, 'server_started': 'server',
+             'pane_id': '%0', 'pid': 101, 'started': 'pane'}
+    address = tmux.key(proof)
+    monkeypatch.setattr(tmux, 'native', lambda *args: (_ for _ in ()).throw(Unknown('socket')))
+    monkeypatch.setattr(tmux.track, 'start_time', lambda pid: None)
+    monkeypatch.setattr(tmux, 'processes', lambda: (_ for _ in ()).throw(OSError('ps')))
+    with pytest.raises(Unknown):
+        tmux.analysis_gone({'pane': address})
+    with pytest.raises(Unknown):
+        tmux.quiet('/tmp/work', address=address)
