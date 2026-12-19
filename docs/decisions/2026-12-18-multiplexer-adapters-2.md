@@ -21,6 +21,14 @@ Keep standalone skills, muster modules and Web Home adapters. Share behavioral t
 
 Follow docs/learnings.md on Orca version skew, the 2026-11-12 Orca host, 2026-12-02 multiplexer adapters and 2026-12-17 terminal chat decisions. Keep capabilities independent, including focus, events, interrupt, screen, approvals and queue.
 
+## Revised tmux approach for PR #804
+
+Approved on 2026-12-18. A pane disappeared between native reads and tmux returned empty fields for a missing target. Assemble each pane observation from one filtered list-panes response. Preserve the server and process start checks and revalidate at each action. A successful empty result means absent. An observation error leaves ownership unknown.
+
+Keep the fresh native address for Full access launches and check it against the reporter before using it. Use discovery only to resolve missing or stale context. Prepare once and start once. Recover from saved identity only when the original process can be proved. A pane option survives respawn, so it cannot authorize adoption on its own.
+
+Use tmux for terminal identity and lifetime. Existing agent hooks establish activity and turn receipts. Test the exit boundary with a controlled process, without racing a sleep. Keep the current records and direct execution. No control-mode service.
+
 ## Cut and why
 
 Existing modules and records suffice. Skip a universal service, plugin registry, new config language and identity database. Standalone skills must work without muster.
