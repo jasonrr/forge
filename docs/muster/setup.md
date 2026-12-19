@@ -456,4 +456,18 @@ release outcomes for archived runs or runs whose local record is gone; it create
 
 ### Using tmux
 
-Select tmux explicitly in the installer to install it when missing, or set `multiplexer = "tmux"` in muster configuration. The default remains herdr. Standalone Forge dispatch has no proved return route, so work in the current session before creating a checkout or dispatching. Engine prompt delivery and sandboxed roles on tmux remain unsupported.
+Select tmux explicitly in the installer to install it when missing, or set `multiplexer = "tmux"` in muster configuration. The default remains herdr. Engine prompt delivery and sandboxed roles on tmux remain unsupported.
+
+For a standalone dispatcher already running with an explicit shared Codex Unix app-server endpoint, the approved return candidate captures the native conversation from the originating tool context. The worker's tmux server is a separate address. Ordinary proven tmux detection still works. When the Codex tool process cannot prove its dispatcher pane, explicitly choose the existing server where the new worker should run.
+
+For example, assume two existing tmux servers at `/tmp/a` and `/tmp/b`. If the intended worker server is `/tmp/b`, run these checks from the original Codex conversation, substituting the installed plugin's absolute path for `forge`.
+
+```bash
+helper="$forge/multiplexers/tmux.py"
+server=$(python3 "$helper" select-server /tmp/b)
+return_address=$(python3 "$helper" codex-address)
+```
+
+The offline selection regression supplies inherited tmux context for `/tmp/a` and explicitly selects `/tmp/b`. Only `/tmp/b` is queried, with no server creation. The server JSON contains the tmux socket, server PID and start time. The return JSON contains the original Codex Unix endpoint, conversation UUID and server process proof. They are distinct. Neither a default daemon, inherited tmux variables nor a guessed conversation can establish this route. If either check fails or the server selection changes, work in-session before creating the checkout or dispatching. Explicitly choosing a different valid tmux server will launch the worker there, so verify the intended socket before proceeding.
+
+Follow the standalone adapter for starting and monitoring the new worker. An unverified dispatcher pane must not be tracked, observed or closed. The worker reports once via the captured conversation address even if the original pane is replaced. The helper uses Codex's native queue without resuming the thread. A queue acknowledgement is acceptance only. The integrated standalone launch and exact automatic receipt remain unverified live. Other harness return paths remain in-session until proven.

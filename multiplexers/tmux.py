@@ -102,6 +102,14 @@ def process_argv(pid):
     return parse_procargs(buffer.raw[:size.value])
 
 
+def codex_endpoint(pid):
+    args = process_argv(pid)
+    if (len(args) == 4 and os.path.basename(args[0]) == 'codex'
+            and args[1:3] == ['app-server', '--listen'] and args[3].startswith('unix:///')):
+        return args[3]
+    return None
+
+
 def codex_address():
     thread = os.environ.get('CODEX_THREAD_ID', '')
     if (not os.environ.get('CODEX_TOOL_CALL_ID') or thread != os.environ.get('CODEX_SESSION_ID')
@@ -114,12 +122,12 @@ def codex_address():
     current, seen, matches = os.getpid(), set(), []
     while current in table and current > 1 and current not in seen and len(seen) < 64:
         seen.add(current)
-        args = process_argv(current)
-        if (len(args) == 4 and os.path.basename(args[0]) == 'codex'
-                and args[1:3] == ['app-server', '--listen'] and args[3].startswith('unix:///')):
+        endpoint = codex_endpoint(current)
+        if endpoint:
             started = start_time(current)
-            if started and args[3][7:] in server_sockets(current) and start_time(current) == started:
-                matches.append({'endpoint': args[3], 'thread': thread, 'server_pid': current, 'server_started': started})
+            if (started and endpoint[7:] in server_sockets(current) and codex_endpoint(current) == endpoint
+                    and start_time(current) == started):
+                matches.append({'endpoint': endpoint, 'thread': thread, 'server_pid': current, 'server_started': started})
         current = table[current]
     if len(matches) != 1:
         raise ValueError('server unavailable')
@@ -136,7 +144,8 @@ def validate_codex_address(address):
             or type(pid) is not int or pid <= 1 or not isinstance(row['server_started'], str)
             or not row['server_started']):
         raise ValueError('invalid address')
-    if start_time(pid) != row['server_started'] or endpoint[7:] not in server_sockets(pid) or start_time(pid) != row['server_started']:
+    if (start_time(pid) != row['server_started'] or codex_endpoint(pid) != endpoint
+            or endpoint[7:] not in server_sockets(pid) or start_time(pid) != row['server_started']):
         raise ValueError('server changed')
     return row
 
@@ -323,7 +332,7 @@ def main():
             print(json.dumps(codex_address(), separators=(',', ':')))
         elif len(sys.argv) == 4 and sys.argv[1] == 'codex-report':
             codex_report(sys.argv[2], sys.argv[3])
-            print('tmux: report accepted')
+            print('tmux: report queued; receipt unconfirmed')
         elif len(sys.argv) == 5 and sys.argv[1] == 'send':
             print('tmux: send is unsupported; work in-session', file=sys.stderr)
             return 1
