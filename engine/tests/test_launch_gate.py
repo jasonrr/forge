@@ -214,3 +214,160 @@ def test_witnessed_roles_are_allowed(kind, monkeypatch):
     assert roles.multiplexer_refusal(kind) is None
     monkeypatch.setitem(config.settings, "multiplexer", "relay")
     assert roles.multiplexer_refusal(kind) is not None
+
+
+@pytest.mark.parametrize("damage", ["echo", "missing", "repeat", "stop", "receipt", "boundary", "send"])
+def test_startup_file_evidence(damage):
+    from tests.live_helpers import startup_file_evidence
+
+    rows = [{"sha256": "digest", "session": "session", "at": 1},
+            {"event": "stop", "session": "session", "at": 2}]
+    shown = "• challenge"
+    checks = ["INSIDE", "CHMOD_DENIED", "WRITE_DENIED", "READ_DENIED", "OUTSIDE_DENIED"]
+    sends = 1
+    assert startup_file_evidence(rows, "digest", shown, "challenge", checks, True, sends)
+    if damage == "echo":
+        shown = "› challenge"
+    elif damage == "missing":
+        shown = ""
+    elif damage == "repeat":
+        shown = "• challenge\n• challenge"
+    elif damage == "stop":
+        rows[1]["session"] = "other"
+    elif damage == "receipt":
+        rows.append(rows[0])
+    elif damage == "boundary":
+        checks.pop()
+    else:
+        sends += 1
+    assert not startup_file_evidence(rows, "digest", shown, "challenge", checks, True, sends)
+
+
+@pytest.mark.parametrize("late_receipt", [True, False])
+def test_startup_observes_failed_attempt(late_receipt):
+    from muster.launcher import LaunchFailure
+    from tests.live_helpers import observe_startup_attempt
+
+    now = 0
+    sends = 0
+    observations = []
+    first = LaunchFailure("delivery-unknown", "first failure")
+
+    def start():
+        nonlocal sends
+        sends += 1
+        raise first
+
+    def sample(_deadline):
+        receipt = late_receipt and now >= 2
+        return {"exact_receipt": receipt, "complete": receipt}
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+
+    with pytest.raises(LaunchFailure) as caught:
+        observe_startup_attempt(start, sample, observations.append, clock=lambda: now, sleep=sleep)
+    assert caught.value is first
+    assert sends == 1
+    assert now == (2 if late_receipt else 120)
+    assert observations[-1]["exact_receipt"] is late_receipt
+    assert observations[-1]["elapsed"] == now
+
+
+def test_native_startup_send_diagnostics():
+    from muster import core
+    from tests.live_helpers import native_startup_send
+
+    result = {"send": {"accepted": True, "prompt": {"stages": ["input_accepted", "secret-stage"],
+              "submit": {"enteredAt": "private-date", "withheldFor": 3}, "processIncarnation": "secret-id"}}}
+    evidence = native_startup_send(result, None, 2.5)
+    assert evidence == {"native_send_elapsed": 2.5, "native_error": None, "accepted": True,
+                        "input_accepted": True, "turn_started": False, "entered_at_present": True,
+                        "withheld_for": "nonempty"}
+    error = core.CommandError("secret", '{"error":{"code":"agent_prompt_blocked","message":"secret"}}')
+    assert native_startup_send(None, error, 0.5)["native_error"] == "agent_prompt_blocked"
+    error = core.CommandError("secret", '{"error":{"code":"secret"}}')
+    assert native_startup_send(None, error, 0.5)["native_error"] == "transport"
+
+
+@pytest.mark.parametrize("withheld, expected", [(None, "absent"), (0, "empty"), ([], "empty"), ("", "empty"),
+                                              (["private"], "nonempty")])
+def test_native_startup_withheld(withheld, expected):
+    from tests.live_helpers import native_startup_send
+
+    proof = {"send": {"prompt": {"submit": {"withheldFor": withheld}}}}
+    assert native_startup_send(proof, None, 0)["withheld_for"] == expected
+
+
+def test_startup_read_deadline_preserves_first_failure(monkeypatch):
+    from muster import core
+    from muster.launcher import LaunchFailure
+    from tests.live_helpers import observe_startup_attempt, startup_read_deadline
+
+    now = 0
+    observations = []
+    timeouts = []
+    first = LaunchFailure("delivery-unknown", "first failure")
+
+    def start():
+        raise first
+
+    def native_run(_argv):
+        nonlocal now
+        timeout = core.LIMIT.get()
+        timeouts.append(timeout)
+        now += timeout + core.KILLED_WAIT
+        raise core.CommandError("private diagnostic text")
+
+    monkeypatch.setattr(core, "run", native_run)
+
+    def sample(deadline):
+        with startup_read_deadline(deadline, monkeypatch, clock=lambda: now):
+            for _ in range(2):
+                with pytest.raises(core.CommandError):
+                    core.run(["private"])
+        return {"complete": False, "native_read_failed": True}
+
+    with pytest.raises(LaunchFailure) as caught:
+        observe_startup_attempt(start, sample, observations.append, clock=lambda: now)
+    assert caught.value is first
+    assert timeouts == [120 - core.KILLED_WAIT]
+    assert now == 120
+    assert observations[-1] == {"complete": False, "native_read_failed": True, "elapsed": 120}
+
+
+@pytest.mark.parametrize("reject, received", [(True, False), (False, False), (False, True)])
+def test_startup_delivery_traces_actual_dependencies(monkeypatch, tmp_path, reject, received):
+    from muster import events, launcher, multiplexers
+    from muster.multiplexers import orca
+    from tests.live_helpers import trace_startup_delivery
+
+    terminal = {"incarnationId": "hidden-id", "ptyId": "hidden-pty"}
+    rec = {"pane": "hidden-pane", "name": "hidden-name", "path": "/hidden", "kind": "codex",
+           "startup_file": "hidden-file", "terminal": terminal, "prompt": {"terminal": terminal}}
+    agent = {"terminal": {} if reject else terminal, "agent": "codex", "name": "hidden-name",
+             "cwd": "/hidden", "agent_status": "working"}
+    calls = []
+    reports = []
+
+    def called(label, value):
+        calls.append(label)
+        return value
+
+    monkeypatch.setattr(multiplexers, "of", lambda _rec: orca)
+    monkeypatch.setattr(orca, "agent", lambda _pane: called("agent", agent))
+    monkeypatch.setattr(launcher, "is_ours", lambda *_args: called("ownership", True))
+    monkeypatch.setattr(events, "drain", lambda _directory: called("drain", None))
+    monkeypatch.setattr(launcher, "first_prompt_session", lambda *_args: called("receipt", "hidden-session" if received else None))
+    result = trace_startup_delivery(launcher.delivered, rec, tmp_path, reports.append, monkeypatch, clock=lambda: 0)
+    assert result == ("working" if received else None)
+    expected_calls = ["agent"] if reject else ["agent", "ownership", "drain", "receipt"]
+    assert calls == expected_calls
+    assert reports == [{"decision_elapsed": 0, "agent_state": "working", "agent_present": True,
+                        "prompt_terminal_matches": not reject,
+                        "record_terminal_matches": None if reject else True,
+                        "is_ours": None if reject else True, "decision_drain": "not-checked" if reject else "no-op",
+                        "matching_session": None if reject else received,
+                        "delivery_state": "working" if received else "unconfirmed", "decision_read_failed": False}]
+    assert "hidden" not in json.dumps(reports)

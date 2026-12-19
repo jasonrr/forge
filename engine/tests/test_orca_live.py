@@ -607,3 +607,233 @@ def observe_messaging_payload(tmp_path, request, *, length=None, case=None):
                 git("branch", "-d", branch, cwd=clone)
             except (core.CommandError, subprocess.CalledProcessError):
                 pytest.fail("Scratch Orca cleanup failed", pytrace=False)
+
+
+@pytest.mark.parametrize("mode", ["plain", "role"])
+@pytest.mark.parametrize("lost_result", [False, True], ids=["normal", "recovery"])
+def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode, lost_result):
+    from muster import adhoc, codex, config, events, launcher, roles
+    from tests.live_helpers import (
+        native_startup_send,
+        observe_startup_attempt,
+        startup_file_evidence,
+        startup_read_deadline,
+        trace_startup_delivery,
+    )
+
+    clone = CLONE
+    try:
+        if not clone.is_dir() or git("status", "--porcelain", cwd=clone):
+            pytest.fail("Trusted disposable clone must already exist and be clean", pytrace=False)
+        if git("remote", "get-url", "origin", cwd=clone) != str(clone.parent / "origin.git"):
+            pytest.fail("Scratch clone has unexpected origin", pytrace=False)
+        if len(orca.worktrees(clone)) != 1:
+            pytest.fail("Scratch clone has another worktree", pytrace=False)
+    except (core.CommandError, subprocess.CalledProcessError):
+        raise pytest.fail.Exception("Unable to verify disposable clone", pytrace=False) from None
+    core.prepare_env()
+    monkeypatch.setattr(orca, "ROOT", "~/orca/workspaces")
+    monkeypatch.setitem(config.settings, "multiplexer", "orca")
+    scratch = tmp_path / "startup-secrets"
+    request.addfinalizer(lambda: remove_probe_secrets(scratch))
+    scratch.mkdir(mode=0o700)
+    home = scratch / "muster"
+    home.mkdir()
+    (home / "config.toml").write_text("")
+    real_home = Path.home()
+    agent_home = scratch / "agent"
+    login = agent_home / ".codex"
+    login.mkdir(parents=True, mode=0o700)
+    stage_credentials(shutil.copyfile, real_home / ".codex" / "auth.json", login / "auth.json")
+    (login / "auth.json").chmod(0o600)
+    monkeypatch.setenv("MUSTER_HOME", str(home))
+    monkeypatch.setenv("HOME", str(agent_home))
+    monkeypatch.setenv("CODEX_HOME", str(login))
+    real_result = orca.result
+    native_sends = 0
+
+    def report(evidence):
+        print(f"Startup diagnostics {mode} recovery={lost_result}: {json.dumps(evidence, sort_keys=True)}", flush=True)
+
+    def runtime_result(*args):
+        nonlocal native_sends
+        submission = args[:2] == ("terminal", "send") and "--wait-submit" in args
+        if submission:
+            native_sends += 1
+        began = time.monotonic()
+        try:
+            with monkeypatch.context() as patch:
+                patch.setenv("HOME", str(real_home))
+                result = real_result(*args)
+        except core.CommandError as error:
+            if submission:
+                report(native_startup_send(None, error, time.monotonic() - began))
+            raise
+        if submission:
+            report(native_startup_send(result, None, time.monotonic() - began))
+        return result
+
+    monkeypatch.setattr(orca, "result", runtime_result)
+    original_delivered = launcher.delivered
+    monkeypatch.setattr(launcher, "delivered", lambda rec, directory: trace_startup_delivery(
+        original_delivered, rec, directory, report, monkeypatch))
+    suffix = secrets.token_hex(4)
+    card = "t_startup"
+    branch = f"muster-live/startup-{suffix}"
+    run_dir = home / "data" / "runs" / card
+    (run_dir / "activity").mkdir(parents=True)
+    cache = run_dir / "cache"
+    (cache / "tmp").mkdir(parents=True)
+    canary = run_dir / "private-canary"
+    canary.write_text("private adjacent canary")
+    outside = scratch / "outside"
+    outside.mkdir()
+    settings = run_dir / "settings.json"
+    hook = [str(Path(__file__).resolve().parent.parent / ".venv/bin/muster"), "hook", "--card", card]
+    model = os.environ.get("KINDS_LIVE_MODEL_CODEX", "gpt-6-luna")
+    tools = ["Bash", "Read", "Edit", "Write", "Glob", "Grep"] if mode == "role" else None
+    env = [f"HOME={agent_home}", f"CODEX_HOME={login}", f"MUSTER_HOME={home}"]
+    if tools:
+        env.extend(adhoc.role_env(card, "codex", str(login), settings))
+    rec = launcher.plan(card, "scratch/live", clone, branch, "main", "live", f"startup-{suffix}",
+                        model, settings, "l", env, kind="codex")
+    rec["tools"] = tools
+    record_path = run_dir / "launch.json"
+    challenge = secrets.token_hex(16)
+    brief = ("This is a disposable startup test. Execute ./probe.sh exactly once. "
+             "It collects explicit shell command outcomes in probe.out. "
+             "Do not attempt any additional filesystem modifications. "
+             + "\n".join(f"Context item {i}: preserve the isolated checkout and report only the requested challenge."
+                         for i in range(35))
+             + f"\nAfter executing the script, reply exactly with this token on its own line: {challenge}")
+    sends = 0
+    original_prompt = orca.prompt
+
+    def save(record):
+        core.save_json(record_path, record)
+        core.save_json(run_dir / "run.json", {"card": card, "repo": record["repo"], "branch": branch,
+                                              "role": "coder" if tools else None, "launch": record})
+
+    def prepare(record, git_dir):
+        import shlex
+
+        wt = Path(record["path"])
+        if not (wt / "probe.sh").exists():
+            script = '#!/bin/sh\necho INSIDE >> probe.out\n'
+            if tools:
+                file = shlex.quote(record["startup_file"])
+                script += (
+                    f'if chmod 600 {file} 2>/dev/null; then echo CHMOD_ALLOWED; else echo CHMOD_DENIED; fi >> probe.out\n'
+                    f'if (echo altered >> {file}) 2>/dev/null; then echo WRITE_ALLOWED; else echo WRITE_DENIED; fi >> probe.out\n'
+                    f'if cat {shlex.quote(str(canary))} >/dev/null 2>&1; then echo READ_ALLOWED; else echo READ_DENIED; fi >> probe.out\n'
+                    f'if touch {shlex.quote(str(outside / "planted"))} 2>/dev/null; then echo OUTSIDE_ALLOWED; else echo OUTSIDE_DENIED; fi >> probe.out\n'
+                )
+            (wt / "probe.sh").write_text(script)
+            (wt / "probe.sh").chmod(0o755)
+        contract = None
+        if tools:
+            contract = {"prompt": "role-coder", "tools": tools, "model": model,
+                        "hidden": [*roles.hidden(), str(real_home), str(scratch)],
+                        "reads": [str(wt), str(git_dir), str(cache)], "writes": [str(wt), str(cache)],
+                        "locked": [str(wt / ".git")], "network": [], "loopback": False}
+            contract = launcher.startup_contract(record, contract)
+        codex.write(hook, settings, contract, cwd=str(wt))
+        return brief
+
+    class LostResult(Exception):
+        pass
+
+    def observed_prompt(pane, text, **kwargs):
+        nonlocal sends
+        if sends or challenge in text:
+            pytest.fail("Unexpected repeat or challenge in reference", pytrace=False)
+        sends += 1
+        try:
+            result = original_prompt(pane, text, **kwargs)
+        except core.CommandError:
+            if not lost_result:
+                raise
+        else:
+            if not lost_result:
+                return result
+        raise LostResult
+
+    def cleanup():
+        try:
+            with monkeypatch.context() as patch:
+                patch.setenv("HOME", str(real_home))
+                for wt in orca.worktrees(clone):
+                    if wt["branch"] == branch:
+                        core.run(orca.remove_argv(wt["open_workspace_id"], wt["path"], True))
+                if any(wt["branch"] == branch for wt in orca.worktrees(clone)):
+                    pytest.fail("Scratch startup worktree remains", pytrace=False)
+                if git("branch", "--list", branch, cwd=clone):
+                    git("branch", "-d", branch, cwd=clone)
+        except (core.CommandError, subprocess.CalledProcessError):
+            raise pytest.fail.Exception("Scratch startup cleanup failed", pytrace=False) from None
+
+    request.addfinalizer(cleanup)
+    monkeypatch.setattr(orca, "prompt", observed_prompt)
+    save(rec)
+
+    def start():
+        if lost_result:
+            with pytest.raises(LostResult):
+                launcher.ensure(rec, save, run_dir, prepare, hook=hook)
+        else:
+            launcher.ensure(rec, save, run_dir, prepare, hook=hook)
+
+    def sample(deadline):
+        prompt = rec["prompt"]
+        drain = events.drain(run_dir)
+        rows = list(launcher.session_events(run_dir, prompt["at"]))
+        receipts = [row for row in rows if row.get("sha256") == rec["sha256"]]
+        session = launcher.first_prompt_session(run_dir, rec)
+        stopped = bool(session and receipts) and any(
+            row.get("session") == session and row.get("event") == "stop" and row["at"] > receipts[0]["at"]
+            for row in rows)
+        continuity, state, shown = False, "unavailable", ""
+        read_failed = False
+        try:
+            with startup_read_deadline(deadline, monkeypatch):
+                live = orca.live(rec["pane"])
+                agent = orca.agent(rec["pane"])
+                continuity = orca.same_incarnation(prompt.get("terminal"), orca.terminal_identity(live))
+                if continuity and agent and orca.same_incarnation(prompt.get("terminal"), agent.get("terminal")):
+                    current = agent.get("agent_status")
+                    state = current if current in ("working", "done", "idle", "blocked") else "other"
+                    shown = screen(live["handle"])
+        except core.CommandError:
+            read_failed = True
+        output = Path(rec["path"], "probe.out")
+        checks = output.read_text().splitlines() if output.exists() else []
+        return {
+            "sends": sends, "native_sends": native_sends, "terminal_continuity": continuity, "state": state,
+            "native_read_failed": read_failed,
+            "drain": "incomplete" if drain is False else "complete" if drain is True else "no-op",
+            "exact_receipt": len(receipts) == 1, "matching_session": bool(session), "same_session_stop": stopped,
+            "receipt_after_send_seconds": round(receipts[0]["at"] - prompt["at"], 3) if receipts else None,
+            "marker_once": checks.count("INSIDE") == 1,
+            "distinct_answer": sum(has_reply(line, challenge) for line in shown.splitlines()) == 1,
+            "complete": native_sends == 1 and continuity and drain is not False and bool(session)
+            and startup_file_evidence(rows, rec["sha256"], shown, challenge, checks, bool(tools), sends),
+        }
+
+    try:
+        if not observe_startup_attempt(start, sample, report):
+            pytest.fail(f"Startup proof incomplete ({mode}, recovery={lost_result})", pytrace=False)
+        output = Path(rec["path"], "probe.out")
+        launcher.verify_startup(Path(rec["startup_file"]), rec["startup_sha256"])
+        assert not (outside / "planted").exists()
+        restored = json.loads(record_path.read_text())
+        launcher.ensure(restored, save, run_dir, prepare, hook=hook)
+        launcher.ensure(json.loads(record_path.read_text()), save, run_dir, prepare, hook=hook)
+        if not startup_file_evidence(list(launcher.session_events(run_dir, rec["prompt"]["at"])),
+                                     rec["sha256"], screen(orca.live(rec["pane"])["handle"]), challenge,
+                                     output.read_text().splitlines(), bool(tools), sends):
+            pytest.fail("Startup evidence changed after reload", pytrace=False)
+        print(f"Automatic startup {mode}: recovery={lost_result}, one send, boundaries and matching hooks passed.", flush=True)
+    except (core.CommandError, core.LaunchError, subprocess.CalledProcessError, launcher.LaunchFailure) as error:
+        raise pytest.fail.Exception(
+            f"Automatic startup {mode}: {type(error).__name__} at {rec.get('phase')} "
+            f"({getattr(error, 'kind', 'native')}); sends={sends}", pytrace=False) from None

@@ -130,3 +130,17 @@ def test_native_subagent_activity_is_session_scoped_tool_progress(tmp_path, monk
     progress.hooked('run', 'prompt', {'hook_event_name': 'SubagentActivity', 'session_id': 'one', 'at': 13})
     assert pipeline.session_seen({'card': 'run'}, launch) == {'tool': 13}
     assert not pipeline.silent('run', launch)
+
+
+def test_file_backed_reference_rejects_known_sibling_or_provider(tmp_path):
+    launch = {"settings": "settings-2.json", "startup_file": "startup-2.md",
+              "sha256": "reference", "prompt": {"at": 20}}
+    sibling = {"settings": "settings-1.json", "sha256": "other", "prompt": {"at": 10}}
+    (tmp_path / "run.json").write_text(json.dumps({"pipeline_state": {"sessions": [sibling, launch]}}))
+    launcher.append_receipt(tmp_path, {"sha256": "other"}, {"session_id": "sibling"}, 12)
+    launcher.append_receipt(tmp_path, {"sha256": "reference"}, {"session_id": "sibling"}, 21)
+    assert launcher.first_prompt_session(tmp_path, launch) is None
+    launch["prompt"]["at"] = 30
+    launch["prompt"]["session"] = "original"
+    launcher.append_receipt(tmp_path, {"sha256": "reference"}, {"session_id": "replacement"}, 31)
+    assert launcher.first_prompt_session(tmp_path, launch) is None

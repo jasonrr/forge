@@ -883,3 +883,42 @@ def test_herdr_wrapped_start_does_not_retry_ambiguous_saved_shell(monkeypatch, t
         herdr.start_agent("run-x", "pi", "pane", ["srt", "--settings", "role.json", "--", "pi"], [], clean=True,
                           checkout=str(tmp_path), shell=shell)
     assert sent == []
+
+
+@pytest.fixture
+def orca_machine(machine, clone, tmp_path, monkeypatch):
+    from muster.multiplexers import orca
+    from tests.fake_orca import OrcaWorld
+
+    world = machine["world"] = OrcaWorld(tmp_path)
+    world.kind = "codex"
+    original = core.run
+
+    def run(argv, env=None, timeout=300):
+        if argv[0] in ("orca", "ps", "lsof") or (
+                argv[0] == "git" and argv[3:] != ["remote", "get-url", "origin"]):
+            result = world.handle(argv)
+            if result is not None:
+                return result
+        return original(argv, env=env, timeout=timeout)
+
+    monkeypatch.setattr(core, "run", run)
+    monkeypatch.setattr(orca, "sleep", lambda _: None)
+    monkeypatch.setitem(config.settings, "multiplexer", "orca")
+    return world
+
+
+def test_orca_codex_role_gets_only_its_private_startup_file(machine, clone, srt, orca_machine):
+    from muster import launcher
+
+    run = codex_launch(clone, machine)
+    directory = runs.run_dir(run["card"])
+    rec = run["launch"]
+    path = launcher.startup_path(directory, rec)
+    argv = json.loads((directory / "settings.json").read_text())["argv"]
+    wall = next(v for v in argv if v.startswith("permissions.muster="))
+    assert json.dumps(str(path)) + '="read"' in wall
+    assert json.dumps(str(config.home().resolve())) + '="deny"' in wall
+    assert str(path) not in roles.resolve(run)["reads"]
+    assert path.read_text() == launcher.startup_prompt((directory / "brief.md").read_text())
+    assert orca_machine.submitted == [launcher.startup_reference(path)]
