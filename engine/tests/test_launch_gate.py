@@ -241,3 +241,51 @@ def test_startup_file_evidence(damage):
     else:
         sends += 1
     assert not startup_file_evidence(rows, "digest", shown, "challenge", checks, True, sends)
+
+
+@pytest.mark.parametrize("late_receipt", [True, False])
+def test_startup_observes_failed_attempt(late_receipt):
+    from muster.launcher import LaunchFailure
+    from tests.live_helpers import observe_startup_attempt
+
+    now = 0
+    sends = 0
+    observations = []
+    first = LaunchFailure("delivery-unknown", "first failure")
+
+    def start():
+        nonlocal sends
+        sends += 1
+        raise first
+
+    def sample():
+        receipt = late_receipt and now >= 2
+        return {"exact_receipt": receipt, "complete": receipt}
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+
+    with pytest.raises(LaunchFailure) as caught:
+        observe_startup_attempt(start, sample, observations.append, clock=lambda: now, sleep=sleep)
+    assert caught.value is first
+    assert sends == 1
+    assert now == (2 if late_receipt else 120)
+    assert observations[-1]["exact_receipt"] is late_receipt
+    assert observations[-1]["elapsed"] == now
+
+
+def test_native_startup_send_diagnostics():
+    from muster import core
+    from tests.live_helpers import native_startup_send
+
+    result = {"send": {"accepted": True, "prompt": {"stages": ["input_accepted", "secret-stage"],
+              "submit": {"enteredAt": "private-date", "withheldFor": 3}, "processIncarnation": "secret-id"}}}
+    evidence = native_startup_send(result, None, 2.5)
+    assert evidence == {"native_send_elapsed": 2.5, "native_error": None, "accepted": True,
+                        "input_accepted": True, "turn_started": False, "entered_at_present": True,
+                        "withheld_for_present": True}
+    error = core.CommandError("secret", '{"error":{"code":"agent_prompt_blocked","message":"secret"}}')
+    assert native_startup_send(None, error, 0.5)["native_error"] == "agent_prompt_blocked"
+    error = core.CommandError("secret", '{"error":{"code":"secret"}}')
+    assert native_startup_send(None, error, 0.5)["native_error"] == "transport"

@@ -612,8 +612,8 @@ def observe_messaging_payload(tmp_path, request, *, length=None, case=None):
 @pytest.mark.parametrize("mode", ["plain", "role"])
 @pytest.mark.parametrize("lost_result", [False, True], ids=["normal", "recovery"])
 def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode, lost_result):
-    from muster import adhoc, codex, config, launcher, roles
-    from tests.live_helpers import startup_file_evidence
+    from muster import adhoc, codex, config, events, launcher, roles
+    from tests.live_helpers import native_startup_send, observe_startup_attempt, startup_file_evidence
 
     clone = CLONE
     try:
@@ -644,11 +644,28 @@ def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode, lost_resu
     monkeypatch.setenv("HOME", str(agent_home))
     monkeypatch.setenv("CODEX_HOME", str(login))
     real_result = orca.result
+    native_sends = 0
+
+    def report(evidence):
+        print(f"Startup diagnostics {mode} recovery={lost_result}: {json.dumps(evidence, sort_keys=True)}", flush=True)
 
     def runtime_result(*args):
-        with monkeypatch.context() as patch:
-            patch.setenv("HOME", str(real_home))
-            return real_result(*args)
+        nonlocal native_sends
+        submission = args[:2] == ("terminal", "send") and "--wait-submit" in args
+        if submission:
+            native_sends += 1
+        began = time.monotonic()
+        try:
+            with monkeypatch.context() as patch:
+                patch.setenv("HOME", str(real_home))
+                result = real_result(*args)
+        except core.CommandError as error:
+            if submission:
+                report(native_startup_send(None, error, time.monotonic() - began))
+            raise
+        if submission:
+            report(native_startup_send(result, None, time.monotonic() - began))
+        return result
 
     monkeypatch.setattr(orca, "result", runtime_result)
     suffix = secrets.token_hex(4)
@@ -749,23 +766,51 @@ def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode, lost_resu
     request.addfinalizer(cleanup)
     monkeypatch.setattr(orca, "prompt", observed_prompt)
     save(rec)
-    try:
+
+    def start():
         if lost_result:
             with pytest.raises(LostResult):
                 launcher.ensure(rec, save, run_dir, prepare, hook=hook)
         else:
             launcher.ensure(rec, save, run_dir, prepare, hook=hook)
-        deadline = time.monotonic() + 120
-        while True:
-            rows = list(launcher.session_events(run_dir, rec["prompt"]["at"]))
-            shown = screen(orca.live(rec["pane"])["handle"])
-            output = Path(rec["path"], "probe.out")
-            checks = output.read_text().splitlines() if output.exists() else []
-            if startup_file_evidence(rows, rec["sha256"], shown, challenge, checks, bool(tools), sends):
-                break
-            if time.monotonic() >= deadline:
-                pytest.fail(f"Startup proof incomplete ({mode}, recovery={lost_result})", pytrace=False)
-            time.sleep(1)
+
+    def sample():
+        prompt = rec["prompt"]
+        drain = events.drain(run_dir)
+        rows = list(launcher.session_events(run_dir, prompt["at"]))
+        receipts = [row for row in rows if row.get("sha256") == rec["sha256"]]
+        session = launcher.first_prompt_session(run_dir, rec)
+        stopped = bool(session and receipts) and any(
+            row.get("session") == session and row.get("event") == "stop" and row["at"] > receipts[0]["at"]
+            for row in rows)
+        continuity, state, shown = False, "unavailable", ""
+        try:
+            live = orca.live(rec["pane"])
+            agent = orca.agent(rec["pane"])
+            continuity = orca.same_incarnation(prompt.get("terminal"), orca.terminal_identity(live))
+            if continuity and agent and orca.same_incarnation(prompt.get("terminal"), agent.get("terminal")):
+                current = agent.get("agent_status")
+                state = current if current in ("working", "done", "idle", "blocked") else "other"
+                shown = screen(live["handle"])
+        except core.CommandError:
+            pass
+        output = Path(rec["path"], "probe.out")
+        checks = output.read_text().splitlines() if output.exists() else []
+        return {
+            "sends": sends, "native_sends": native_sends, "terminal_continuity": continuity, "state": state,
+            "drain": "incomplete" if drain is False else "complete" if drain is True else "no-op",
+            "exact_receipt": len(receipts) == 1, "matching_session": bool(session), "same_session_stop": stopped,
+            "receipt_after_send_seconds": round(receipts[0]["at"] - prompt["at"], 3) if receipts else None,
+            "marker_once": checks.count("INSIDE") == 1,
+            "distinct_answer": sum(has_reply(line, challenge) for line in shown.splitlines()) == 1,
+            "complete": native_sends == 1 and continuity and drain is not False and bool(session)
+            and startup_file_evidence(rows, rec["sha256"], shown, challenge, checks, bool(tools), sends),
+        }
+
+    try:
+        if not observe_startup_attempt(start, sample, report):
+            pytest.fail(f"Startup proof incomplete ({mode}, recovery={lost_result})", pytrace=False)
+        output = Path(rec["path"], "probe.out")
         launcher.verify_startup(Path(rec["startup_file"]), rec["startup_sha256"])
         assert not (outside / "planted").exists()
         restored = json.loads(record_path.read_text())
