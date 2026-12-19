@@ -64,3 +64,39 @@ def test_discover_uses_reporter_ancestry_not_inherited_pane(monkeypatch):
     monkeypatch.setattr(tmux, "observe", lambda socket, pane: row)
     monkeypatch.setattr(tmux, "track_owner", lambda address, kind, reporter: {"pid": reporter})
     assert tmux.discover("codex", 102) == tmux.key(row)
+
+
+def test_observe_uses_one_framed_native_query(monkeypatch):
+    calls = []
+    def native(socket, *args):
+        calls.append(args)
+        return '100\t%0\t101\t0\t/dev/ttys001\t/start \t/current \t\t'
+    monkeypatch.setattr(tmux, 'native', native)
+    monkeypatch.setattr(tmux.track, 'start_time', lambda pid: {100: 'server', 101: 'pane'}[pid])
+    row = tmux.observe('/tmp/socket', '%0')
+    assert row['workspace_id'] == '/start '
+    assert row['cwd'] == '/current '
+    assert row['origin'] == ''
+    assert len(calls) == 1
+    assert calls[0][:2] == ('list-panes', '-a')
+
+
+def test_observe_framing_duplicates_and_missing_process(monkeypatch):
+    line = '100\t%0\t101\t0\t/dev/tty\t/start\t/current\t\torigin'
+    outputs = iter([line + '\n' + line, line, '', line + '\textra'])
+    monkeypatch.setattr(tmux, 'native', lambda *args: next(outputs))
+    starts = iter(['server', 'pane', None, None])
+    monkeypatch.setattr(tmux.track, 'start_time', lambda pid: next(starts))
+    assert tmux.observe('/tmp/socket', '%0')['origin'] == 'origin'
+    assert tmux.observe('/tmp/socket', '%0') is None
+    with pytest.raises(Unknown, match='malformed'):
+        tmux.observe('/tmp/socket', '%0')
+
+
+def test_missing_socket_and_failed_process_query_are_unknown(monkeypatch):
+    proof = {'server_pid': 100, 'server_started': 'old'}
+    monkeypatch.setattr(tmux, 'native', lambda *args: (_ for _ in ()).throw(Unknown('socket')))
+    monkeypatch.setattr(tmux.track, 'start_time', lambda pid: None)
+    monkeypatch.setattr(tmux, 'processes', lambda: (_ for _ in ()).throw(OSError('ps')))
+    with pytest.raises(Unknown):
+        tmux.pane_ids('/tmp/socket', proof)

@@ -1,6 +1,7 @@
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -141,15 +142,22 @@ def test_stop_identity_binds_original_pane(server):
     assert tmux.session({"pane": address}) == (False, None)
 
 
-def test_direct_agent_start_keeps_identity_and_environment(server, monkeypatch, tmp_path):
+@pytest.mark.parametrize("restricted", [False, True])
+def test_direct_agent_start_keeps_identity_and_environment(server, monkeypatch, tmp_path, restricted):
     from muster import launcher
 
     socket, cwd, _ = server
+    if restricted:
+        binary_dir = tmp_path / "bin"
+        binary_dir.mkdir()
+        (binary_dir / "tmux").symlink_to(shutil.which("tmux"))
+        monkeypatch.setenv("PATH", f"{binary_dir}:/usr/bin:/bin")
     output = tmp_path / "observed"
     executable = tmp_path / "codex"
-    executable.write_text("#!/usr/bin/env node\n"
-                          f"require('fs').writeFileSync({str(output)!r}, process.env.FAKE_LAUNCH || '');\n"
-                          "setInterval(() => {}, 1000);\n")
+    executable.write_text(f"#!{sys.executable}\n"
+                          "import os, pathlib, time\n"
+                          f"pathlib.Path({str(output)!r}).write_text(os.environ.get('FAKE_LAUNCH', ''))\n"
+                          "time.sleep(1000)\n")
     executable.chmod(0o755)
     monkeypatch.setattr(tmux, "socket_path", lambda: socket)
     adapter = type("Adapter", (), {"NAME": "codex", "command": lambda *a, **kw: [str(executable)]})()
@@ -183,7 +191,7 @@ def test_discover_real_agent_with_stale_outer_context(server, request, monkeypat
     socket, cwd, command = server
     outer, _, _ = make_server(request)
     script = Path(socket).parent / "codex"
-    script.write_text("#!/usr/bin/env node\nsetInterval(() => {}, 1000);\n")
+    script.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(1000)\n")
     script.chmod(0o755)
     command("respawn-pane", "-k", "-t", "%0", str(script))
     time.sleep(0.3)
@@ -205,7 +213,7 @@ def test_live_binding_move_and_release(server, tmp_path, monkeypatch):
 
     socket, _, command = server
     script = Path(socket).parent / "codex"
-    script.write_text("#!/usr/bin/env node\nsetInterval(() => {}, 1000);\n")
+    script.write_text(f"#!{sys.executable}\nimport time\ntime.sleep(1000)\n")
     script.chmod(0o755)
     command("respawn-pane", "-k", "-t", "%0", str(script))
     time.sleep(0.3)
@@ -236,3 +244,55 @@ def test_live_binding_move_and_release(server, tmp_path, monkeypatch):
     command("respawn-pane", "-k", "-t", "%0", "sleep", "1000")
     with pytest.raises(Unknown):
         track.bind_native("tmux", address, "codex", row["pid"], first)
+
+
+def test_direct_start_refuses_disappeared_agent_without_waiting(server, monkeypatch, tmp_path):
+    from muster import launcher
+
+    socket, cwd, command = server
+    ready, release = tmp_path / "ready", tmp_path / "release"
+    executable = tmp_path / "codex"
+    executable.write_text(f"#!{sys.executable}\nimport pathlib, time\n"
+                          f"pathlib.Path({str(ready)!r}).touch()\n"
+                          f"p = pathlib.Path({str(release)!r})\n"
+                          "while not p.exists(): time.sleep(0.01)\n")
+    executable.chmod(0o755)
+    monkeypatch.setattr(tmux, "socket_path", lambda: socket)
+    adapter = type("Adapter", (), {"NAME": "codex", "command": lambda *a, **kw: [str(executable)]})()
+    monkeypatch.setattr(launcher.core, "adapter", lambda kind: adapter)
+    rec = {"owner": "live-test", "name": "worker", "path": cwd, "pane": None, "model": None,
+           "settings": str(tmp_path / "settings"), "kind": "codex", "multiplexer": "tmux", "workspace": cwd}
+    original_agent = tmux.agent
+    calls = []
+    def agent(address):
+        deadline = time.monotonic() + 5
+        while not ready.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert ready.exists()
+        pane_id = tmux.parse(address)["pane_id"]
+        release.touch()
+        while pane_id in tmux.pane_ids(socket) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert pane_id not in tmux.pane_ids(socket)
+        calls.append("disappeared")
+        result = original_agent(address)
+        calls.append("observed")
+        return result
+    monkeypatch.setattr(tmux, "agent", agent)
+    with pytest.raises(launcher.LaunchFailure):
+        launcher.take_tmux(rec, lambda row: None, [], [])
+    assert calls == ["disappeared", "observed"]
+
+
+def test_unlinked_live_socket_preserves_ownership_uncertainty(server):
+    socket, cwd, _ = server
+    address = tmux.key(tmux.observe(socket, '%0'))
+    moved = socket + '.saved'
+    os.rename(socket, moved)
+    try:
+        with pytest.raises(Unknown):
+            tmux.analysis_gone({'pane': address})
+        with pytest.raises(Unknown):
+            tmux.quiet(cwd, address=address)
+    finally:
+        os.rename(moved, socket)

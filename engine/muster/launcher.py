@@ -494,6 +494,8 @@ def take_tmux(rec, save, hook, env):
             if multiplexer.pane(rec["pane"]) is None:
                 raise LaunchFailure("refused", "the tmux pane changed during startup") from None
             agent = None
+        if agent is None and multiplexer.pane(rec["pane"]) is None:
+            raise LaunchFailure("refused", "the tmux pane changed during startup")
         if agent and agent.get("agent") == core.kind_of(rec):
             check_agent(rec, agent)
             from . import stopping

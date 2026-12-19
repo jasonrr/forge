@@ -116,7 +116,7 @@ def test_fresh_launch_refuses_replaced_process_before_saving(monkeypatch, tmp_pa
     rec = {"owner": "run-origin", "name": "worker", "path": str(tmp_path), "pane": None,
            "model": None, "settings": str(tmp_path / "settings"), "kind": "codex", "multiplexer": "tmux"}
     row = {"socket": "/tmp/socket", "server_pid": 100, "server_started": "s", "pane_id": "%1",
-           "pid": 201, "started": "p", "workspace_id": str(tmp_path), "name": "worker"}
+           "pid": 201, "started": "p", "workspace_id": str(tmp_path), "name": "worker", "origin": "100/%1/200"}
     monkeypatch.setattr(tmux, "socket_path", lambda: "/tmp/socket")
     monkeypatch.setattr(launcher.core, "adapter", lambda kind: type("Adapter", (), {"command": lambda *a, **kw: ["agent"]})())
     def launch(socket, cwd, argv, **kwargs):
@@ -130,10 +130,7 @@ def test_fresh_launch_refuses_replaced_process_before_saving(monkeypatch, tmp_pa
     assert rec["pane"] is None
 
 
-def test_origin_refuses_process_change_during_verification(monkeypatch):
-    row = {"socket": "/tmp/socket", "server_pid": 100, "server_started": "s", "pane_id": "%1",
-           "pid": 200, "started": "original"}
-    monkeypatch.setattr(tmux, "field", lambda *args: "100/%1/200")
-    monkeypatch.setattr(tmux, "incarnation", lambda *args: {**row, "started": "replacement"})
+def test_origin_refuses_mismatched_observation():
+    row = {"server_pid": 100, "pane_id": "%1", "pid": 200, "origin": "100/%1/201"}
     with pytest.raises(tmux.Unknown, match="origin"):
         tmux.verify_origin(row)

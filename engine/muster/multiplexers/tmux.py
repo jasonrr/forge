@@ -59,17 +59,24 @@ def native(socket, *args):
         raise Unknown("tmux: native observation failed") from error
 
 
+def server_gone(proof):
+    if not proof:
+        return False
+    started = track.start_time(proof["server_pid"])
+    if started is not None:
+        return started != proof["server_started"]
+    try:
+        return proof["server_pid"] not in processes()
+    except (core.CommandError, OSError):
+        return False
+
+
 def pane_ids(socket, proof=None):
     try:
         output = native(socket, "list-panes", "-a", "-F", "#{pane_id}")
-    except Unknown as error:
-        cause = error.__cause__
-        if isinstance(cause, core.CommandError):
-            no_server = cause.stderr.strip() == f"no server running on {socket}"
-            missing_socket = not os.path.lexists(socket) and "No such file or directory" in cause.stderr
-            original_gone = proof and track.start_time(proof["server_pid"]) != proof["server_started"]
-            if (no_server or missing_socket) and (original_gone or not os.path.lexists(socket)):
-                return []
+    except Unknown:
+        if server_gone(proof):
+            return []
         raise
     ids = output.splitlines()
     if any(not valid_id(value) for value in ids):
@@ -83,11 +90,27 @@ def field(socket, pane_id, fmt):
     return native(socket, "display-message", "-p", "-t", pane_id, "-F", fmt)
 
 
-def incarnation(socket, pane_id):
+def observe(socket, pane_id, *, proof=None, _retry=True):
+    if not valid_id(pane_id):
+        raise Unknown("tmux: invalid pane target")
+    fmt = "\t".join(("#{pid}", "#{pane_id}", "#{pane_pid}", "#{pane_dead}",
+                     "#{pane_tty}", "#{pane_start_path}", "#{pane_current_path}",
+                     "#{@muster-name}", "#{@muster-origin}"))
     try:
-        target, server, pid, dead = field(socket, pane_id, "#{pane_id}\t#{pid}\t#{pane_pid}\t#{pane_dead}").split("\t")
-    except ValueError:
-        raise Unknown("tmux: malformed pane identity") from None
+        output = native(socket, "list-panes", "-a", "-f", f"#{{==:#{{pane_id}},{pane_id}}}", "-F", fmt)
+    except Unknown:
+        if server_gone(proof):
+            return None
+        raise
+    if not output:
+        return None
+    rows = set(output.split("\n"))
+    if len(rows) != 1:
+        raise Unknown("tmux: conflicting pane observations")
+    fields = rows.pop().split("\t")
+    if len(fields) != 9:
+        raise Unknown("tmux: malformed pane observation")
+    server, target, pid, dead, tty, start, cwd, name, origin = fields
     if target != pane_id or dead not in ("0", "1"):
         raise Unknown("tmux: unexpected pane identity")
     if dead == "1":
@@ -96,30 +119,19 @@ def incarnation(socket, pane_id):
         server, pid = int(server), int(pid)
     except ValueError:
         raise Unknown("tmux: malformed process identity") from None
-    row = {"socket": socket, "pane_id": pane_id, "server_pid": server, "server_started": track.start_time(server),
-           "pid": pid, "started": track.start_time(pid)}
-    key(row)
-    return row
-
-
-def observe(socket, pane_id, *, proof=None):
-    if not valid_id(pane_id):
-        raise Unknown("tmux: invalid pane target")
-    if not isinstance(socket, str) or not Path(socket).is_absolute() or "\0" in socket:
-        raise Unknown("tmux: invalid socket")
-    if pane_id not in pane_ids(socket, proof):
+    current = {"socket": socket, "pane_id": pane_id, "server_pid": server,
+               "server_started": track.start_time(server), "pid": pid, "started": track.start_time(pid)}
+    if not current["server_started"] or not current["started"]:
+        if _retry:
+            return observe(socket, pane_id, proof=proof, _retry=False)
+        raise Unknown("tmux: process identity unavailable")
+    key(current)
+    if proof is not None and current != proof:
         return None
-    current = incarnation(socket, pane_id)
-    if current is None or (proof is not None and current != proof):
-        return None
-    row = {**current, "terminal_id": field(socket, pane_id, "#{pane_tty}"),
-           "cwd": field(socket, pane_id, "#{pane_current_path}"),
-           "workspace_id": field(socket, pane_id, "#{pane_start_path}"),
-           "name": field(socket, pane_id, "#{@muster-name}")}
+    row = {**current, "terminal_id": tty, "workspace_id": start, "cwd": cwd,
+           "name": name, "origin": origin}
     if not all(Path(row[field]).is_absolute() for field in ("terminal_id", "cwd", "workspace_id")):
         raise Unknown("tmux: incomplete pane observation")
-    if incarnation(socket, pane_id) != current:
-        raise Unknown("tmux: pane changed during observation")
     return row
 
 
@@ -150,7 +162,10 @@ def kind(row):
     table = processes()
     root = row["pid"]
     if root not in table:
-        raise Unknown("tmux: pane process vanished")
+        address = row["pane_id"] if row["pane_id"].startswith("tmux:") else key(row)
+        if pane(address) is None:
+            return None
+        raise Unknown("tmux: pane process unavailable")
     observed = [(root, 0, table[root][1]), *under(root, table)]
     candidates = [kind for _, _, command in observed for kind in ("claude", "codex", "pi", "omp")
                   if runs(command.split(), kind)]
@@ -184,8 +199,6 @@ def agent(target, *, workspace=None, creation=None):
         raise Unknown("tmux: agent ownership unknown")
     if found is None:
         return None
-    if pane(row["pane_id"]) is None:
-        raise Unknown("tmux: pane changed during agent observation")
     return {**row, "agent": found, "agent_status": "unknown", "foreground_cwd": row["cwd"],
             "state_change_seq": None, "completion_seq": None, "terminal": terminal_identity(row)}
 
@@ -262,8 +275,7 @@ def recover_direct(intent):
 
 def verify_origin(row):
     expected = f"{row['server_pid']}/{row['pane_id']}/{row['pid']}"
-    if (field(row["socket"], row["pane_id"], "#{@muster-origin}") != expected
-            or incarnation(row["socket"], row["pane_id"]) != {key: row[key] for key in FIELDS}):
+    if row["origin"] != expected:
         raise Unknown("tmux: launch origin does not match the observed process")
 
 
