@@ -917,8 +917,7 @@ def ensure_sessions(run, state):
         if own(rec):
             run["launch"] = rec
             run.update(workspace=rec["workspace"], worktree=rec["path"], pane=rec["pane"])
-        runs.patch(card, **{k: run[k] for k in adhoc.LAUNCH_KEYS if k in run})
-        save(card, state)
+        runs.save_steps(card, state, **{k: run[k] for k in adhoc.LAUNCH_KEYS if k in run})
 
     def hook_of(rec):  # issue 174: the orchestrator's hooks name it, so its session end is never a step's
         return hook if own(rec) else [*hook, "--orchestrator"]

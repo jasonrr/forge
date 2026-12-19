@@ -39,3 +39,36 @@ def test_recover_refuses_a_role_run_whose_session_ended_and_it_stays_asking(mach
     assert recover(CARD, resend=True) == 1  # a needs_input block is a session that ended, not a launch to resume
     assert "only a run at work or one blocked by a launch failure" in capsys.readouterr().err
     assert states.stored(CARD)["name"] == "asking" and states.blocked(CARD)["kind"] == "needs_input"
+
+
+def test_direct_role_preparation_saved_before_intent(machine, clone, srt, monkeypatch):
+    from muster import adhoc, launcher
+
+    machine["world"].start = "timeout"
+    with pytest.raises(core.LaunchError):
+        launch(clone)
+    card = "t_wait1"
+    run = runs.load(card)
+    run["launch"]["multiplexer"] = "tmux"
+    run["launch"]["pane"] = None
+    run["launch"].pop("text", None)
+    calls = []
+    real = adhoc.role_prepare
+
+    def prepare(*args):
+        calls.append("prepare")
+        return real(*args)
+
+    def take(rec, save, *args):
+        saved = runs.load(card)["launch"]
+        assert saved["text"] == rec["text"] and saved["sha256"] == rec["sha256"]
+        raise RuntimeError("before intent")
+
+    monkeypatch.setattr(adhoc, "role_prepare", prepare)
+    monkeypatch.setattr(launcher, "take_worktree", lambda *args: run["tree_git_dir"])
+    monkeypatch.setattr(launcher, "take_tmux", take)
+    with launcher.launch_lock(runs.run_dir(card)), pytest.raises(RuntimeError, match="before intent"):
+        adhoc.relaunch(run, "original brief")
+    with launcher.launch_lock(runs.run_dir(card)), pytest.raises(RuntimeError, match="before intent"):
+        adhoc.relaunch(runs.load(card), "different brief")
+    assert calls == ["prepare"]

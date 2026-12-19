@@ -434,8 +434,13 @@ def take_pane(rec, save, env):
 def take_tmux(rec, save, hook, env):
     multiplexer = multiplexers.of(rec)
     if rec.get("pane"):
-        if multiplexer.pane(rec["pane"]) is None:
-            raise LaunchFailure("refused", "the recorded tmux pane changed or is gone")
+        row = multiplexer.recover_direct(rec)
+        identity = {**multiplexer.terminal_identity(row), "pane": rec["pane"]}
+        if rec.get("identity") and rec["identity"] != identity:
+            raise LaunchFailure("refused", "the recorded tmux identity changed")
+        if not rec.get("identity"):
+            rec["identity"] = identity
+            save(rec)
         return
     if rec.get("tmux_intent"):
         intent = rec["tmux_intent"]
@@ -449,7 +454,7 @@ def take_tmux(rec, save, hook, env):
                         expected.unlink()
                 except FileNotFoundError:
                     pass
-        multiplexer.recover_direct(rec["tmux_intent"])
+        multiplexer.recover_direct(rec)
     session = "muster-" + hashlib.sha256(f"{rec['owner']}\0{rec['name']}".encode()).hexdigest()
     env_path = str(Path(rec["settings"]).parent / f"muster-tmux-env-{session.removeprefix('muster-')}")
     rec["tmux_intent"] = {"session": session, "socket": multiplexer.socket_path(), "env_file": env_path}
@@ -472,6 +477,13 @@ def take_tmux(rec, save, hook, env):
         pane_id = multiplexer.launch_direct(rec["tmux_intent"]["socket"], rec["path"],
                                             [sys.executable, "-c", script, env_path, *argv],
                                             session=session, name=rec["name"])
+        row = multiplexer.observe(rec["tmux_intent"]["socket"], pane_id)
+        if not row or row["workspace_id"] != rec["path"] or row["name"] != rec["name"]:
+            raise LaunchFailure("refused", "tmux launch identity could not be verified")
+        multiplexer.verify_origin(row)
+        rec["pane"] = multiplexer.key(row)
+        rec["terminal"] = multiplexer.terminal_identity(row)
+        save(rec)
         deadline = time.monotonic() + 5
         while os.path.exists(env_path) and time.monotonic() < deadline:
             time.sleep(0.01)
@@ -482,13 +494,6 @@ def take_tmux(rec, save, hook, env):
             os.unlink(env_path)
         except FileNotFoundError:
             pass
-    row = multiplexer.observe(rec["tmux_intent"]["socket"], pane_id)
-    if not row or row["workspace_id"] != rec["path"] or row["name"] != rec["name"]:
-        raise LaunchFailure("refused", "tmux launch identity could not be verified")
-    multiplexer.verify_origin(row)
-    rec["pane"] = multiplexer.key(row)
-    rec["terminal"] = multiplexer.terminal_identity(row)
-    save(rec)
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         try:
@@ -499,11 +504,8 @@ def take_tmux(rec, save, hook, env):
             agent = None
         if agent and agent.get("agent") == core.kind_of(rec):
             check_agent(rec, agent)
-            from . import stopping
-
-            rec["identity"] = stopping.session_identity(rec)
-            if rec["identity"] is None:
-                raise LaunchFailure("refused", "cannot prove the tmux session identity")
+            row = multiplexer.recover_direct(rec)
+            rec["identity"] = {**multiplexer.terminal_identity(row), "pane": rec["pane"]}
             save(rec)
             return
         time.sleep(0.05)
@@ -691,22 +693,30 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
     if state in DELIVERED:
         progress.launched(rec["owner"], directory, rec.get("sha256"), again=True)  # a crash may have come before the first
         return state
+    direct = multiplexers.of(rec).NAME == "tmux"
+    if direct:
+        hook = rec.get("tmux_hook", hook)
     env = [*rec["env"], *core.adapter(core.kind_of(rec)).env(hook)]  # the pane's pairs, then the kind's own
     stopping.check(card)
     git_dir = take_worktree(rec, save, known)
     stopping.check(card)
-    if multiplexers.of(rec).NAME == "tmux":
-        prepare(rec, git_dir)
-        take_tmux(rec, save, hook, env)
+    if direct:
         creation = None
+        text = prepare(rec, git_dir) if not rec.get("text") else None
     else:
         creation = take_pane(rec, save, env)
     stopping.check(card)
-    text = prepare(rec, git_dir)  # rewrites the caller's files (links name the pane) every attempt
+    if not direct:
+        text = prepare(rec, git_dir)  # rewrites the caller's files every attempt
     if not rec.get("text"):  # fixed once: a retry sends, and checks evidence against, the same bytes
         rec["text"] = startup_prompt(text + (reuse_note(rec["reused"]) if rec.get("reused") else ""))
         rec["sha256"] = hashlib.sha256(rec["text"].encode()).hexdigest()
+        if direct:
+            rec["tmux_hook"] = hook
         save(rec)
+    stopping.check(card)
+    if direct:
+        take_tmux(rec, save, hook, env)
     stopping.check(card)
     if state in ("sending", "unknown"):
         agent = multiplexers.of(rec).agent(rec["pane"])

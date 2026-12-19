@@ -192,8 +192,22 @@ def test_direct_agent_start_keeps_identity_and_environment(server, monkeypatch, 
     row = tmux.pane(rec["pane"])
     assert row and tmux.terminal_identity(row) == rec["terminal"]
     assert tmux.kind(row) == "codex", tmux.processes()[row["pid"]]
+    identity = rec.pop("identity")
+    monkeypatch.setattr(tmux, "launch_direct", lambda *args, **kwargs: pytest.fail("duplicate launch"))
+    launcher.take_tmux(rec, lambda row: None, [], [])
+    assert rec["identity"] == identity
+    with pytest.raises(tmux.Unknown, match="checkout"):
+        tmux.recover_direct({**rec, "path": "/tmp/elsewhere"})
+    with pytest.raises(tmux.Unknown):
+        tmux.recover_direct({**rec, "tmux_intent": {**rec["tmux_intent"], "session": "muster-abc"}})
     with pytest.raises(launcher.LaunchFailure, match="not ready"):
         launcher.take_agent(rec, lambda row: None, [], [])
+    from muster import stopping
+
+    assert stopping.same_session(rec, identity) is True
+    assert tmux.close_argv(rec)
+    stopping.close_session(rec)
+    assert stopping.same_session(rec, identity) is False
 
 
 def test_quiet_uses_recorded_socket_from_outside_tmux(server, monkeypatch):

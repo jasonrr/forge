@@ -327,8 +327,26 @@ def launch_direct(socket, cwd, argv, *, session=None, name=None):
     return native(socket, *command)
 
 
-def recover_direct(intent):
-    raise Unknown("tmux: uncertain creation; inspect the original session before recovering")
+def recover_direct(rec):
+    intent = rec.get("tmux_intent") or {}
+    if not rec.get("pane") or not rec.get("terminal"):
+        session = intent.get("session")
+        target = f" {session}" if isinstance(session, str) and re.fullmatch(r"muster-[a-f0-9]+", session) else ""
+        raise Unknown(f"tmux: uncertain creation; inspect the original session{target} before recovering")
+    row = live(rec["pane"])
+    if (terminal_identity(row) != rec["terminal"] or row["socket"] != intent.get("socket")
+            or row["name"] != rec["name"] or row["workspace_id"] != rec["path"]
+            or row["cwd"] != rec["path"]):
+        raise Unknown("tmux: recorded launch identity or checkout changed")
+    pane_id = parse(rec["pane"])["pane_id"]
+    verify_origin({**row, "pane_id": pane_id})
+    session = intent.get("session", "")
+    if not re.fullmatch(r"muster-[a-f0-9]+", session) or native(
+            row["socket"], "list-panes", "-t", f"={session}:", "-F", "#{pane_id}").splitlines() != [pane_id]:
+        raise Unknown("tmux: recorded launch intent changed")
+    if kind(row) != core.kind_of(rec) or not track_owner(rec["pane"], core.kind_of(rec)):
+        raise Unknown("tmux: original foreground agent cannot be proven")
+    return row
 
 
 def verify_origin(row):

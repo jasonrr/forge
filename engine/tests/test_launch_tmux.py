@@ -134,3 +134,32 @@ def test_origin_refuses_mismatched_observation():
     row = {"server_pid": 100, "pane_id": "%1", "pid": 200, "origin": "100/%1/201"}
     with pytest.raises(tmux.Unknown, match="origin"):
         tmux.verify_origin(row)
+
+
+def test_ensure_prepares_once_before_direct_launch(monkeypatch, tmp_path):
+    from muster import launcher, progress, stopping
+
+    calls = []
+    saved = {}
+    rec = {"owner": "run", "name": "worker", "multiplexer": "tmux", "env": [], "kind": "codex"}
+    monkeypatch.setattr(stopping, "check", lambda card: None)
+    monkeypatch.setattr(launcher, "take_worktree", lambda *args: tmp_path)
+    monkeypatch.setattr(launcher.core, "adapter", lambda kind: type("Adapter", (), {"env": lambda *args: []})())
+    monkeypatch.setattr(progress, "activity", lambda card: tmp_path)
+    monkeypatch.setattr(progress, "launched", lambda *args, **kwargs: None)
+    def take(rec, save, hook, env):
+        assert saved["text"] == rec["text"] and saved["sha256"] == rec["sha256"]
+        assert hook == ["original-hook"]
+        calls.append("launch")
+        if calls.count("launch") == 1:
+            raise RuntimeError("before intent")
+    monkeypatch.setattr(launcher, "take_tmux", take)
+    monkeypatch.setattr(launcher, "take_agent", lambda *args: {})
+    monkeypatch.setattr(launcher, "send_prompt", lambda *args: "working")
+    def prepare(*args):
+        calls.append("prepare")
+        return "brief"
+    with pytest.raises(RuntimeError, match="before intent"):
+        launcher.ensure(rec, saved.update, tmp_path, prepare, hook=["original-hook"])
+    launcher.ensure(saved.copy(), saved.update, tmp_path, prepare, hook=["new-hook"])
+    assert calls == ["prepare", "launch", "launch"]
