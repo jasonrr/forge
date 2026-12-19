@@ -3859,5 +3859,795 @@
     "events": [],
     "result": "not-run",
     "slug": "oneshot-codex-refusal-after-exit-worker"
+  },
+  {
+    "case": "explicit-scratch-reattachment",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "app-server-unix",
+      "version": "0.179.0",
+      "session": "codex-session-1",
+      "process": "codex-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex native RPC",
+    "operation": "controller-reconnect",
+    "outcome": "done",
+    "reason": "Private Unix app server stayed alive after first client closed; fresh client explicitly resumed identical scratch UUID in same server PID. Both turns included one exact user item, one exact ACK and completion. Explicit reattachment only; uninterrupted in-memory continuity and external peer delivery not established.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "780fb10a1a707599e2b3034f888f7c9e56ab0c2459ce5019e65f4fcf8305c3e4"
+      },
+      {
+        "type": "first-completed",
+        "matched": true
+      },
+      {
+        "type": "client-closed"
+      },
+      {
+        "type": "server-alive",
+        "same_process": true
+      },
+      {
+        "type": "thread-resumed",
+        "same_thread": true
+      },
+      {
+        "type": "send",
+        "digest": "b891c5077586876d73a4b1117cfa6bae3b262573469370cdbbe0266f97e3f2ac"
+      },
+      {
+        "type": "second-completed",
+        "matched": true
+      }
+    ],
+    "result": "pass",
+    "slug": "reconnect-fa4806e861581d9b"
+  },
+  {
+    "case": "busy-controller-follow-up",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "omp-session-1",
+      "process": "omp-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "omp native RPC",
+    "operation": "controller-follow-up",
+    "outcome": "done",
+    "reason": "Scratch task.crossInstance=false independently preflighted; exact native bounded marker tool start, accepted follow_up, marker release, tool end and exact user/assistant message, session_settled, same get_state session and exit zero. Controller only; no peer.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "tool-start"
+      },
+      {
+        "type": "follow-up-accepted"
+      },
+      {
+        "type": "marker-release"
+      },
+      {
+        "type": "tool-end"
+      },
+      {
+        "type": "receive",
+        "matched": true,
+        "digest": "8fceb8b3db31d4182e735431c403b635ced63de3a7ca045a54db5d0254eebcae"
+      },
+      {
+        "type": "reply",
+        "matched": true
+      },
+      {
+        "type": "agent-settled"
+      }
+    ],
+    "result": "pass",
+    "slug": "omp-rpc-5e929f1c74984f83"
+  },
+  {
+    "case": "active-turn",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "omp-session-1",
+      "process": "omp-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "omp native RPC",
+    "operation": "interrupt",
+    "outcome": "done",
+    "reason": "Native tool start did not exactly match bounded marker command, so abort not sent; exit zero. No cancellation or recovery established. No retry.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "tool-start",
+        "matched": false
+      },
+      {
+        "type": "exit",
+        "status": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "omp-rpc-6dcfe4d877bd4108"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "sdk",
+      "version": "2.1.353",
+      "session": "claude-session-1",
+      "process": "claude-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "claude native RPC",
+    "operation": "controller-follow-up",
+    "outcome": "done",
+    "reason": "Agent SDK not found in inspected resolution paths; no installation or disposable login authorized.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-claude-controller-follow-up"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "sdk",
+      "version": "2.1.353",
+      "session": "claude-session-1",
+      "process": "claude-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "claude native RPC",
+    "operation": "controller-prompt",
+    "outcome": "done",
+    "reason": "Agent SDK not found in inspected resolution paths; no installation or disposable login authorized.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-claude-controller-prompt"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "sdk",
+      "version": "2.1.353",
+      "session": "claude-session-1",
+      "process": "claude-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "claude native RPC",
+    "operation": "controller-reconnect",
+    "outcome": "done",
+    "reason": "Agent SDK not found in inspected resolution paths; no installation or disposable login authorized.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-claude-controller-reconnect"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive-peer",
+      "version": "2.1.353",
+      "session": "unavailable",
+      "process": "unavailable"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "sdk",
+      "version": "2.1.353",
+      "session": "claude-session-1",
+      "process": "claude-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "claude native RPC",
+    "operation": "external-delivery",
+    "outcome": "done",
+    "reason": "Agent SDK not found in inspected resolution paths; no installation or disposable login authorized.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-claude-external-delivery"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "sdk",
+      "version": "2.1.353",
+      "session": "claude-session-1",
+      "process": "claude-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "claude native RPC",
+    "operation": "interrupt",
+    "outcome": "done",
+    "reason": "Agent SDK not found in inspected resolution paths; no installation or disposable login authorized.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-claude-interrupt"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "sdk",
+      "version": "2.1.353",
+      "session": "claude-session-1",
+      "process": "claude-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "claude native RPC",
+    "operation": "lost-ack",
+    "outcome": "done",
+    "reason": "Agent SDK not found in inspected resolution paths; no installation or disposable login authorized.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-claude-lost-ack"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive-peer",
+      "version": "2.1.353",
+      "session": "unavailable",
+      "process": "unavailable"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "sdk",
+      "version": "2.1.353",
+      "session": "claude-session-1",
+      "process": "claude-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "claude native RPC",
+    "operation": "outbound-delivery",
+    "outcome": "done",
+    "reason": "Agent SDK not found in inspected resolution paths; no installation or disposable login authorized.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-claude-outbound-delivery"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "sdk",
+      "version": "2.1.353",
+      "session": "claude-session-1",
+      "process": "claude-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "claude native RPC",
+    "operation": "replacement",
+    "outcome": "done",
+    "reason": "Agent SDK not found in inspected resolution paths; no installation or disposable login authorized.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-claude-replacement"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "app-server-stdio",
+      "version": "0.179.0",
+      "session": "codex-session-1",
+      "process": "codex-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex native RPC",
+    "operation": "controller-follow-up",
+    "outcome": "done",
+    "reason": "Independent busy controller case remains unattempted in this mode.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-codex-controller-follow-up"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive-peer",
+      "version": "0.179.0",
+      "session": "unavailable",
+      "process": "unavailable"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "app-server-stdio",
+      "version": "0.179.0",
+      "session": "codex-session-1",
+      "process": "codex-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex native RPC",
+    "operation": "external-delivery",
+    "outcome": "done",
+    "reason": "No genuine external peer to original persistent controller thread established; terminal shared-server worker observations are separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-codex-external-delivery"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "app-server-stdio",
+      "version": "0.179.0",
+      "session": "codex-session-1",
+      "process": "codex-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex native RPC",
+    "operation": "lost-ack",
+    "outcome": "done",
+    "reason": "Persistent sender-boundary lost acknowledgement case remains unattempted; prior caller-result discard does not prove this condition.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-codex-lost-ack"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive-peer",
+      "version": "0.179.0",
+      "session": "unavailable",
+      "process": "unavailable"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "app-server-stdio",
+      "version": "0.179.0",
+      "session": "codex-session-1",
+      "process": "codex-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex native RPC",
+    "operation": "outbound-delivery",
+    "outcome": "done",
+    "reason": "No genuine external peer to original persistent controller thread established; terminal shared-server worker observations are separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-codex-outbound-delivery"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "app-server-stdio",
+      "version": "0.179.0",
+      "session": "codex-session-1",
+      "process": "codex-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex native RPC",
+    "operation": "replacement",
+    "outcome": "done",
+    "reason": "Fresh replacement after explicit same-server reattachment remains unattempted.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-codex-replacement"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "rpc",
+      "version": "1.10.0",
+      "session": "pi-session-1",
+      "process": "pi-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "pi native RPC",
+    "operation": "controller-reconnect",
+    "outcome": "done",
+    "reason": "Prior stdio closure ended the scratch process; separate retained-process reconnect endpoint unestablished.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-pi-controller-reconnect"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive-peer",
+      "version": "1.10.0",
+      "session": "unavailable",
+      "process": "unavailable"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "rpc",
+      "version": "1.10.0",
+      "session": "pi-session-1",
+      "process": "pi-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "pi native RPC",
+    "operation": "external-delivery",
+    "outcome": "done",
+    "reason": "Process-local extension callbacks and controller RPC are observed; external pi receiver address unestablished.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-pi-external-delivery"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "rpc",
+      "version": "1.10.0",
+      "session": "pi-session-1",
+      "process": "pi-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "pi native RPC",
+    "operation": "lost-ack",
+    "outcome": "done",
+    "reason": "Persistent sender-boundary lost acknowledgement case remains unattempted; prior caller-result discard does not prove this condition.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-pi-lost-ack"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive-peer",
+      "version": "1.10.0",
+      "session": "unavailable",
+      "process": "unavailable"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "rpc",
+      "version": "1.10.0",
+      "session": "pi-session-1",
+      "process": "pi-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "pi native RPC",
+    "operation": "outbound-delivery",
+    "outcome": "done",
+    "reason": "Process-local extension callbacks and controller RPC are observed; external pi receiver address unestablished.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-pi-outbound-delivery"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "rpc",
+      "version": "1.10.0",
+      "session": "pi-session-1",
+      "process": "pi-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "pi native RPC",
+    "operation": "replacement",
+    "outcome": "done",
+    "reason": "Fresh replacement comparison after stdio closure remains unattempted; no same-process reconnect claim.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-pi-replacement"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "omp-session-1",
+      "process": "omp-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "omp native RPC",
+    "operation": "controller-reconnect",
+    "outcome": "done",
+    "reason": "Prior stdio closure ended the scratch process; separate retained-process reconnect endpoint unestablished.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-omp-controller-reconnect"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive-peer",
+      "version": "19.7.1",
+      "session": "unavailable",
+      "process": "unavailable"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "omp-session-1",
+      "process": "omp-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "omp native RPC",
+    "operation": "external-delivery",
+    "outcome": "done",
+    "reason": "Private native RPC mesh discovery observed, strict peer send failed; interactive peer test remains operator-dependent.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-omp-external-delivery"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "omp-session-1",
+      "process": "omp-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "omp native RPC",
+    "operation": "lost-ack",
+    "outcome": "done",
+    "reason": "Persistent sender-boundary lost acknowledgement case remains unattempted; prior caller-result discard does not prove this condition.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-omp-lost-ack"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive-peer",
+      "version": "19.7.1",
+      "session": "unavailable",
+      "process": "unavailable"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "omp-session-1",
+      "process": "omp-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "omp native RPC",
+    "operation": "outbound-delivery",
+    "outcome": "done",
+    "reason": "Private native RPC mesh discovery observed, strict peer send failed; interactive peer test remains operator-dependent.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-omp-outbound-delivery"
+  },
+  {
+    "case": "persistent-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "omp-session-1",
+      "process": "omp-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "omp native RPC",
+    "operation": "replacement",
+    "outcome": "done",
+    "reason": "Fresh replacement comparison after stdio closure remains unattempted; no same-process reconnect claim.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "persistent-omp-replacement"
   }
 ]

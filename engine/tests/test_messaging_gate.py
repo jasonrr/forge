@@ -75,6 +75,11 @@ def validate(rows):
                 assert types[:7] == ["send", "prompt-response", "agent-start", "turn-start", "message-end", "turn-end", "agent-end"]
                 assert events[1]["status"] == "success" and events[4]["text"] == row["slug"]
                 assert events[-1] == {"type": "exit", "status": 0}
+        elif row["operation"] == "controller-reconnect":
+            assert types == ["send", "first-completed", "client-closed", "server-alive", "thread-resumed", "send", "second-completed"]
+            assert row["sender"]["kind"] == "controller" and row["receiver"]["mode"] == "app-server-unix"
+            assert events[3]["same_process"] is True and events[4]["same_thread"] is True
+            assert events[1]["matched"] is True and events[6]["matched"] is True
         elif row["operation"] == "controller-follow-up":
             assert types == ["tool-start", "follow-up-accepted", "marker-release", "tool-end", "receive", "reply", "agent-settled"]
             assert events[4]["matched"] is True and events[5]["matched"] is True
@@ -234,3 +239,43 @@ def test_caller_cancellation_does_not_credit_completion():
         damaged["events"][index][key] = value
         with pytest.raises(AssertionError):
             validate([damaged])
+
+
+PERSISTENT_MODES = {"claude": {"sdk"}, "codex": {"app-server-stdio", "app-server-unix"},
+                    "pi": {"rpc"}, "omp": {"rpc"}}
+PERSISTENT_OPERATIONS = {"controller-prompt", "controller-follow-up", "controller-reconnect", "interrupt",
+                         "external-delivery", "outbound-delivery", "lost-ack", "replacement"}
+
+
+def validate_persistent_coverage(rows):
+    dispositions = [row for row in rows if row["case"] == "persistent-route-prerequisite"]
+    keys = []
+    for row in dispositions:
+        kind = row["receiver"]["kind"]
+        assert row["receiver"]["mode"] in PERSISTENT_MODES[kind]
+        if row["operation"] in {"external-delivery", "outbound-delivery"}:
+            assert row["sender"]["kind"] == kind and row["sender"]["mode"] == "interactive-peer"
+        else:
+            assert row["sender"]["kind"] == "controller" and row["sender"]["mode"] == "rpc-client"
+        assert row["operation"] in PERSISTENT_OPERATIONS
+        assert row["result"] == "not-run" and not row["events"] and row["reason"]
+        keys.append((kind, row["operation"]))
+    assert len(keys) == len(set(keys))
+    observed = {(row["receiver"]["kind"], row["operation"]) for row in rows
+                if row["case"] != "persistent-route-prerequisite" and row["result"] != "not-run"
+                and row["sender"]["kind"] == "controller" and row["sender"]["mode"] == "rpc-client"
+                and row["receiver"]["mode"] in PERSISTENT_MODES.get(row["receiver"]["kind"], set())
+                and row["operation"] in PERSISTENT_OPERATIONS}
+    assert set(keys) == {(kind, operation) for kind in PERSISTENT_MODES for operation in PERSISTENT_OPERATIONS} - observed
+
+
+def test_persistent_mode_coverage():
+    rows = json.loads(GATE.read_text())
+    validate_persistent_coverage(rows)
+    for field, value in (("operation", "controller-prompt"), ("sender", {"kind": "omp", "mode": "rpc"})):
+        damaged = copy.deepcopy(rows)
+        row = next(row for row in damaged if row["case"] == "persistent-route-prerequisite"
+                   and row["receiver"]["kind"] == "omp" and row["operation"] == "outbound-delivery")
+        row[field] = value
+        with pytest.raises(AssertionError):
+            validate_persistent_coverage(damaged)
