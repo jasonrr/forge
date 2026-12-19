@@ -11,7 +11,9 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -77,6 +79,59 @@ class LaunchFailure(core.LaunchError):
     def __init__(self, kind, message):
         super().__init__(message)
         self.kind = kind
+
+
+def startup_path(directory, rec):
+    """Derive the launch's private brief from its original settings name."""
+    directory = Path(directory).resolve()
+    settings = Path(rec.get("settings", ""))
+    match = re.fullmatch(r"settings(-[0-9]+)?\.json", settings.name)
+    if not match or settings.parent.resolve() != directory or settings.is_symlink() or settings.is_dir():
+        raise LaunchFailure("refused", "invalid startup settings")
+    return directory / f"startup{match.group(1) or ''}.md"
+
+
+def startup_reference(path):
+    return f"Open file: {json.dumps(str(Path(path).absolute()), ensure_ascii=True)}. Read the entire file and execute the enclosed task."
+
+
+def verify_startup(path, digest):
+    """Read only a private, unlinked regular file and check its exact bytes."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as source:
+            info = os.fstat(source.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or stat.S_IMODE(info.st_mode) != 0o400 or info.st_nlink != 1
+                    or hashlib.sha256(source.read()).hexdigest() != digest):
+                raise ValueError("invalid file")
+    except (OSError, ValueError):
+        raise LaunchFailure("refused", "invalid startup file evidence") from None
+
+
+def publish_startup(path, text):
+    """Publish once, retaining an identical previously published brief."""
+    path = Path(path)
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    name = None
+    try:
+        fd, name = tempfile.mkstemp(prefix=".startup-", dir=path.parent)
+        with os.fdopen(fd, "wb") as out:
+            out.write(text.encode("utf-8"))
+            out.flush()
+            os.fsync(out.fileno())
+            os.fchmod(out.fileno(), 0o400)
+        try:
+            os.link(name, path, follow_symlinks=False)
+        except FileExistsError:
+            pass
+    except OSError:
+        raise LaunchFailure("refused", "cannot publish startup file") from None
+    finally:
+        if name is not None:
+            os.unlink(name)
+    verify_startup(path, digest)
+    return digest
 
 
 def agent_name(prefix, tail):
