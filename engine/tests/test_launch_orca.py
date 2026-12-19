@@ -97,6 +97,22 @@ def test_an_untrusted_checkout_stops_as_readiness(w):
     assert w.submitted == []
 
 
+def test_plain_pi_recovers_after_project_trust_on_the_original_terminal(w):
+    w.kind = "pi"
+    w.agent_start = "waiting"
+    with pytest.raises(launcher.LaunchFailure) as error:
+        ensure(w, new_rec(w, kind="pi"))
+    saved = last(w)
+    assert error.value.kind == "readiness"
+    assert saved["prompt"] is None and not w.submitted
+    w.orca_agents[saved["terminal"]["handle"]]["state"] = "done"
+    assert ensure(w, last(w)) == "working"
+    assert ensure(w, last(w)) == "working"
+    assert len(w.typed) == 1
+    assert w.submitted == [saved["text"]]
+    assert last(w)["terminal"] == saved["terminal"]
+
+
 def test_a_blocked_prompt_is_not_sent(w):
     w.send_mode = "blocked"
     rec = new_rec(w)

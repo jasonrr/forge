@@ -1669,3 +1669,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: A late exact receipt can arrive after an empty read while the original accepted input is still within its submission window → wait only inside the remaining monotonic budget with ownership and conflict checks. The amended live gate stopped three cases during tab setup before any send; this does not establish a delivery failure.
 - muster: A single instrumented four-case gate passed after intermittent native tab Unknown failures → it establishes all four startup paths in that run, while the tab failure cause remains unobserved; keep the diagnostic on the test only.
 - muster: A pre-grant observation of the fresh-shell predicate occurs earlier than the existing take_agent observation → distinguish an added opportunity for native visibility uncertainty from a proven regression; preserve guard evidence and record the intermittent failure. An exact receipt can settle explicit recovery despite a conflict that blocked the bounded wait → review recovery policy separately (#810).
+
+## Plain pi on Orca (PR #812, 2026-12-19)
+
+- A project trust dialog returns readiness before the first prompt → keep the original terminal, profile and saved launch alive while the operator chooses session-only trust. Recheck identity and ownership, then recover from disk. Starting over with a fresh profile asks for trust again.
