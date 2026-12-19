@@ -54,8 +54,18 @@ class DetectTest(unittest.TestCase):
 
     def test_launch_success_unchanged(self):
         row = {'server_pid': 10, 'pid': 11}
-        with patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', 'forge-abc\t/tmp\t10/%1/11']), patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'owned', return_value=True):
-            self.assertEqual(tmux.launch('/tmp/s', '/tmp', 'claude', '', 'brief'), row)
+        for kind in ('claude', 'codex', 'pi', 'omp'):
+            for model in ('', 'mapped-model'):
+                with self.subTest(kind=kind, model=model), patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', 'forge-abc\t/tmp\t10/%1/11']) as command, patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'owned', return_value=True):
+                    self.assertEqual(tmux.launch('/tmp/s', '/tmp', kind, model, 'brief'), row)
+                    args = [kind]
+                    if kind == 'codex':
+                        args.append('--dangerously-bypass-approvals-and-sandbox')
+                    if model:
+                        args.extend(['--model', model])
+                    args.extend(['--', 'brief'])
+                    native = command.call_args_list[0].args
+                    self.assertEqual(list(native[native.index(kind):native.index(';')]), args)
 
     def test_linux_socket_path_keeps_spaces(self):
         with tempfile.TemporaryDirectory() as tmp:
