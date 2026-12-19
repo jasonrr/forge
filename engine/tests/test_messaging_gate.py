@@ -182,21 +182,48 @@ def test_interactive_route_dispositions():
         assert row["result"] == "not-run" and not row["events"] and row["reason"]
 
 
-def test_one_shot_operation_coverage():
-    rows = json.loads(GATE.read_text())
-    kinds = {"claude", "codex", "pi", "omp"}
-    expected = {(kind, operation) for kind in kinds for operation in
-                ("outbound-before-exit", "inbound-while-alive", "normal-exit", "refusal-after-exit")}
+def validate_one_shot_coverage(rows):
+    operations = {"outbound-before-exit": "delivery", "inbound-while-alive": "delivery",
+                  "normal-exit": "caller-capture", "refusal-after-exit": "stale-refusal"}
+    one_shot_modes = {"claude": {"print", "print-json", "bare-print"}, "codex": {"exec"},
+                      "pi": {"print", "print-json"}, "omp": {"print", "print-json"}}
+    expected = {(kind, case) for kind in one_shot_modes for case in operations}
     actual = set()
     for row in rows:
         case = row["case"]
-        if case not in {operation for _, operation in expected}:
+        if case not in operations:
             continue
-        kind = row["receiver"]["kind"] if case in {"inbound-while-alive", "refusal-after-exit"} else row["sender"]["kind"]
-        actual.add((kind, case))
+        assert row["operation"] == operations[case]
+        inbound = case in {"inbound-while-alive", "refusal-after-exit"}
+        worker, peer = (row["receiver"], row["sender"]) if inbound else (row["sender"], row["receiver"])
+        kind = worker["kind"]
+        assert worker["mode"] in one_shot_modes[kind]
         if row["result"] == "not-run":
             assert not row["events"] and row["reason"]
+        if case == "normal-exit":
+            assert peer["kind"] == "controller" and peer["mode"] == "caller"
+        elif inbound and peer["kind"] == "controller":
+            assert peer["mode"] == "external"
+            continue  # A controller observation cannot satisfy the same-kind worker requirement.
+        else:
+            assert peer["kind"] == kind and peer["mode"] in {"interactive", "explicit-shared-server"}
+        actual.add((kind, case))
     assert actual == expected
+
+
+def test_one_shot_operation_coverage():
+    rows = json.loads(GATE.read_text())
+    validate_one_shot_coverage(rows)
+    for field, value in (("operation", "controller-prompt"), ("sender", {"kind": "codex", "mode": "rpc"})):
+        damaged = copy.deepcopy(rows)
+        outbound = next(row for row in damaged if row["case"] == "outbound-before-exit" and row["sender"]["kind"] == "codex")
+        outbound[field] = value
+        with pytest.raises(AssertionError):
+            validate_one_shot_coverage(damaged)
+    for case in ("inbound-while-alive", "refusal-after-exit"):
+        damaged = [row for row in rows if not (row["case"] == case and row["sender"]["kind"] == "codex")]
+        with pytest.raises(AssertionError):
+            validate_one_shot_coverage(damaged)
 
 
 def test_caller_cancellation_does_not_credit_completion():
