@@ -28,9 +28,9 @@
         "mode": "native"
       },
       "plain": {
-        "result": "fail",
-        "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Earlier OpenAI API-key probe refused at dialog. Interactive follow-up #805 with pi 1.10.0 and openai-codex/gpt-6-luna: take_agent did not pass before sending; later the operator saw idle, exact original handle and pi ownership were verified, one guarded prompt delivered and operator saw ok with matching prompt hash and prompt/tool/stop markers. Delivery proved after readiness; automatic startup remains unproved.",
+        "result": "pass",
+        "version": "Orca CLI 1.4.312, pi 1.10.0",
+        "observation": "Witnessed recovery only (#104). Earlier #805 proved delayed guarded delivery. A later isolated probe lost pi visibility after trust despite ownership. With openai-codex/gpt-6-luna and temporary access only, launcher.ensure stopped at project trust with zero sends. The operator chose session-only trust. Both snapshots had one raw, keyed, exact pi row (waiting then done) and original terminal ownership. Recovery from disk sent one guarded envelope, with one matching digest receipt, tool activity, distinct reply and same-session Stop. Reload kept the send count at one. Scratch cleanup verified. Unattended startup and the earlier intermittent visibility loss remain unverified.",
         "mode": "plain"
       },
       "role": {
