@@ -25,3 +25,4 @@ The live gate must establish that Codex can read one file beneath a hidden paren
 ## Deviations
 
 - T1 commit 395e384f — deviation: none — not fixed: none
+- T2 commit ffe86768, a8c21c63 — deviation: drain pending events before receipt settlement, preserving the live-session evidence boundary — not fixed: none
