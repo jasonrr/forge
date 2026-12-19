@@ -163,3 +163,18 @@ def test_ensure_prepares_once_before_direct_launch(monkeypatch, tmp_path):
         launcher.ensure(rec, saved.update, tmp_path, prepare, hook=["original-hook"])
     launcher.ensure(saved.copy(), saved.update, tmp_path, prepare, hook=["new-hook"])
     assert calls == ["prepare", "launch", "launch"]
+
+
+@pytest.mark.parametrize("status", ["working", "blocked", "idle"])
+@pytest.mark.parametrize("receipt_session", [None, "other", "owner"])
+def test_unbound_tmux_receipt_cannot_settle_delivery(monkeypatch, tmp_path, status, receipt_session):
+    from muster import launcher
+
+    terminal = {"pane_id": "%1"}
+    mux = type("Mux", (), {"NAME": "tmux", "agent": staticmethod(lambda pane: {
+        "terminal": terminal, "agent_status": status}), "same_incarnation": staticmethod(lambda a, b: a == b)})()
+    monkeypatch.setattr(launcher.multiplexers, "of", lambda rec: mux)
+    rec = {"pane": "tmux:probe", "sha256": "digest", "prompt": {"terminal": terminal, "at": 1}}
+    if receipt_session:
+        launcher.append_receipt(tmp_path, {"sha256": "digest"}, {"session_id": receipt_session}, 2)
+    assert launcher.delivered(rec, tmp_path) is None

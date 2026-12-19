@@ -12,7 +12,7 @@ def test_gate_shape():
     gate = json.loads((DIR / "gate.json").read_text())
     assert {"session-id", "multiplexers", "notes"} <= set(gate)
     assert set(gate["session-id"]) == KINDS
-    assert set(gate["multiplexers"]) == {"herdr-core", "herdr", "orca"}
+    assert set(gate["multiplexers"]) == {"herdr-core", "herdr", "orca", "tmux"}
     values = list(gate["session-id"].values())
     for kinds in gate["multiplexers"].values():
         assert set(kinds) == KINDS

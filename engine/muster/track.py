@@ -630,7 +630,7 @@ def reply(args):
         if not session_owns_track(run["card"], target):
             return say("Not sent: the agent changed tracks")
         binding = {"expected_track": run["worktree"]} if relay_target else {}
-        if target["address"]["multiplexer"] == "orca":
+        if target["address"]["multiplexer"] in ("orca", "tmux"):
             binding = {"expected_agent": now}
         if relay_target and images:
             from . import relay

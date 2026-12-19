@@ -97,6 +97,8 @@ def multiplexer_refusal(kind):
     """Why a role of kind cannot start on the configured multiplexer, or None. A pi or omp role runs inside srt, which only
     herdr-core types as given: the herdr TUI starts the kind's own executable (https://github.com/jasonrr/forge/issues/105), and Orca role ownership and delivery are not proved (https://github.com/jasonrr/forge/issues/104). adhoc.launch_run refuses with this; intake.unwalled_reason reads it."""
     multiplexer = config.settings["multiplexer"]
+    if multiplexer == "tmux":
+        return "tmux role delivery has not been proven"
     if multiplexer == "relay":
         return ("a Sandboxed run needs a terminal for its sandbox, and the relay multiplexer has none: "
                 "set multiplexer to herdr, orca or herdr-core")

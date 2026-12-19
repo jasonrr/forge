@@ -4,10 +4,11 @@ import json
 import os
 import re
 import secrets
+import shlex
 from pathlib import Path
 
 from .. import core, track
-from . import SHELLS, NotReady, Unknown, herdr_core, processes, program, runs, under
+from . import SHELLS, NotReady, Refused, Unknown, herdr_core, processes, program, runs, under
 
 NAME = "tmux"
 worktree_path = herdr_core.worktree_path
@@ -196,6 +197,51 @@ def terminal_identity(row):
 
 def same_incarnation(saved, current):
     return saved == current
+
+
+def guarded_send(address, text, *, expected_agent):
+    from .orca import foreground_pids
+
+    proof = parse(address)
+    row = live(address)
+    table = processes()
+    kind_name = (expected_agent or {}).get('agent')
+    if (kind_name not in ('claude', 'codex', 'pi', 'omp')
+            or (expected_agent or {}).get('terminal') != proof
+            or row['pid'] not in table
+            or not runs(table[row['pid']][1].split(), kind_name)
+            or foreground_pids(row['pid'], table) != [row['pid']]):
+        raise Refused('tmux: direct foreground agent ownership is not proven')
+    condition = (f"#{{&&:#{{==:#{{pid}},{proof['server_pid']}}},"
+                 f"#{{&&:#{{==:#{{pane_id}},{proof['pane_id']}}},"
+                 f"#{{&&:#{{==:#{{pane_pid}},{proof['pid']}}},"
+                 "#{==:#{synchronize-panes},0}}}}}")
+    target = proof['pane_id']
+    def write(command):
+        return native(proof['socket'], 'if-shell', '-F', '-t', target, condition,
+                      f'{command} ; display-message -p muster-sent', 'display-message -p muster-refused')
+    try:
+        result = write(f'send-keys -l -t {target} -- {shlex.quote(text)}')
+    except Unknown:
+        raise core.CommandError('tmux: literal delivery is uncertain') from None
+    if result == 'muster-refused':
+        raise Unknown('tmux: pane changed or synchronized; nothing sent')
+    if result != 'muster-sent':
+        raise core.CommandError('tmux: literal delivery is uncertain')
+    try:
+        result = write(f'send-keys -t {target} Enter')
+    except Unknown:
+        raise core.CommandError('tmux: submit delivery is uncertain') from None
+    if result != 'muster-sent':
+        raise core.CommandError('tmux: submit delivery is uncertain')
+
+
+def prompt(pane, text, *, expected_agent=None):
+    raise Refused('tmux: agent readiness and delivery are not yet proven')
+
+
+def queue(pane, text, *, expected_agent=None):
+    raise Refused('tmux: queue acceptance is not yet proven')
 
 
 def kind(row):

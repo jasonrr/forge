@@ -62,6 +62,67 @@ def test_native_identity_paths_and_respawn(server):
     assert tmux.pane(pane) is None
 
 
+def raw_agent(command, cwd, pane, name):
+    root = Path(cwd)
+    script = root.parent / 'codex.py'
+    script.write_text('import os,sys,tty\ntty.setraw(0)\nopen(sys.argv[1], "w").close()\n'
+                      'f=open(sys.argv[2], "ab", buffering=0)\n'
+                      'while True:\n f.write(os.read(0, 4096))\n')
+    ready, output = root / f'{name}.ready', root / f'{name}.out'
+    command('respawn-pane', '-k', '-t', pane, sys.executable, str(script), str(ready), str(output))
+    deadline = time.monotonic() + 5
+    while not ready.exists() and time.monotonic() < deadline:
+        time.sleep(.01)
+    assert ready.exists()
+    return output
+
+
+def test_guarded_send_refuses_synchronized_window(server):
+    socket, cwd, command = server
+    command('split-window', '-d', '-t', '%0', '-c', cwd.replace('#', '##'), 'sleep', '1000')
+    first = raw_agent(command, cwd, '%0', 'first')
+    peer = raw_agent(command, cwd, '%1', 'peer')
+    address = tmux.key(tmux.observe(socket, '%0'))
+    command('set-option', '-w', '-t', '%0', 'synchronize-panes', 'on')
+    with pytest.raises(Unknown):
+        tmux.guarded_send(address, 'canary', expected_agent={'agent': 'codex', 'terminal': tmux.parse(address)})
+    assert first.read_bytes() == peer.read_bytes() == b''
+
+
+def test_guarded_send_refuses_replacement_at_write(server, monkeypatch):
+    socket, cwd, command = server
+    raw_agent(command, cwd, '%0', 'original')
+    address = tmux.key(tmux.observe(socket, '%0'))
+    original = tmux.native
+    def replace(socket, *args):
+        if args[0] == 'if-shell':
+            raw_agent(command, cwd, '%0', 'replacement')
+        return original(socket, *args)
+    monkeypatch.setattr(tmux, 'native', replace)
+    with pytest.raises(Unknown):
+        tmux.guarded_send(address, 'canary', expected_agent={'agent': 'codex', 'terminal': tmux.parse(address)})
+    assert (Path(cwd) / 'replacement.out').read_bytes() == b''
+
+
+def test_guarded_send_submit_replacement_is_uncertain(server, monkeypatch):
+    socket, cwd, command = server
+    raw_agent(command, cwd, '%0', 'original')
+    address = tmux.key(tmux.observe(socket, '%0'))
+    original = tmux.native
+    writes = 0
+    def replace(socket, *args):
+        nonlocal writes
+        if args[0] == 'if-shell':
+            writes += 1
+            if writes == 2:
+                raw_agent(command, cwd, '%0', 'replacement')
+        return original(socket, *args)
+    monkeypatch.setattr(tmux, 'native', replace)
+    with pytest.raises(tmux.core.CommandError):
+        tmux.guarded_send(address, 'canary', expected_agent={'agent': 'codex', 'terminal': tmux.parse(address)})
+    assert (Path(cwd) / 'replacement.out').read_bytes() == b''
+
+
 def test_missing_exact_pane_is_absent_and_unreachable_unknown(server, monkeypatch):
     socket, _, _ = server
     assert tmux.observe(socket, "%99") is None
@@ -330,3 +391,41 @@ def test_unlinked_live_socket_preserves_ownership_uncertainty(server):
             tmux.quiet(cwd, address=address)
     finally:
         os.rename(moved, socket)
+
+
+@pytest.mark.parametrize("kind", ["claude", "codex", "pi", "omp"])
+def test_ensure_native_plain_refuses_unproved_delivery(server, monkeypatch, tmp_path, kind):
+    from muster import launcher, progress, stopping
+
+    if not shutil.which(kind):
+        pytest.skip("provider binary missing")
+    socket, cwd, _ = server
+    monkeypatch.setattr(tmux, "socket_path", lambda: socket)
+    monkeypatch.setattr(launcher, "take_worktree", lambda *args: Path(cwd))
+    monkeypatch.setattr(stopping, "check", lambda *args: None)
+    monkeypatch.setattr(progress, "activity", lambda *args: tmp_path / "activity")
+    monkeypatch.setattr(progress, "launched", lambda *args, **kwargs: None)
+    allowed = {"PATH", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR"}
+    for name in list(os.environ):
+        if name not in allowed:
+            monkeypatch.delenv(name, raising=False)
+    for name in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
+                 "CODEX_HOME", "CLAUDE_CONFIG_DIR", "PI_CODING_AGENT_DIR"):
+        monkeypatch.setenv(name, str(tmp_path / name))
+    rec = {"owner": "scratch", "name": "worker", "path": cwd, "workspace": cwd,
+           "settings": str(tmp_path / "settings"), "model": None, "kind": kind,
+           "tools": None, "env": [], "multiplexer": "tmux", "pane": None}
+    try:
+        launcher.ensure(rec, lambda row: None, tmp_path, lambda *args: "probe", hook=["/bin/true"])
+    except (launcher.LaunchFailure, tmux.Unknown, OSError):
+        pass
+    else:
+        pytest.fail("unproved tmux delivery was accepted")
+
+
+@pytest.mark.parametrize("kind", ["claude", "codex", "pi", "omp"])
+def test_native_role_entry_refuses_unproved_tmux(server, monkeypatch, kind):
+    from muster import config, roles
+
+    monkeypatch.setitem(config.settings, "multiplexer", "tmux")
+    assert roles.multiplexer_refusal(kind) == "tmux role delivery has not been proven"

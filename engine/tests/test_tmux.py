@@ -1,6 +1,39 @@
 import pytest
 
-from muster.multiplexers import Unknown, tmux
+from muster.multiplexers import Refused, Unknown, tmux
+
+
+def test_delivery_refuses_without_provider_proof():
+    with pytest.raises(Refused):
+        tmux.prompt('pane', 'text')
+    with pytest.raises(Refused):
+        tmux.queue('pane', 'text')
+
+
+def test_guarded_send_refuses_replaced_or_synchronized_pane(monkeypatch):
+    from muster.multiplexers import orca
+    address = tmux.key({"socket": "/tmp/socket", "server_pid": 100, "server_started": "server",
+                        "pane_id": "%0", "pid": 101, "started": "pane"})
+    calls = []
+    monkeypatch.setattr(tmux, "live", lambda address: {"pid": 101})
+    monkeypatch.setattr(tmux, "processes", lambda: {101: (100, "codex")})
+    monkeypatch.setattr(orca, "foreground_pids", lambda *args: [101])
+    monkeypatch.setattr(tmux, "native", lambda socket, *args: calls.append(args) or "muster-refused")
+    with pytest.raises(Unknown):
+        tmux.guarded_send(address, "hello", expected_agent={"agent": "codex", "terminal": tmux.parse(address)})
+    assert "#{pane_pid}" in calls[0][4]
+    assert "#{synchronize-panes}" in calls[0][4]
+
+
+def test_guarded_send_refuses_wrong_agent_and_shell(monkeypatch):
+    address = tmux.key({"socket": "/tmp/socket", "server_pid": 100, "server_started": "server",
+                        "pane_id": "%0", "pid": 101, "started": "pane"})
+    monkeypatch.setattr(tmux, "live", lambda address: {"pid": 101})
+    monkeypatch.setattr(tmux, "processes", lambda: {101: (100, "sh -c codex")})
+    with pytest.raises(Refused):
+        tmux.guarded_send(address, "hello", expected_agent={"agent": "codex", "terminal": tmux.parse(address)})
+    with pytest.raises(Refused):
+        tmux.guarded_send(address, "hello", expected_agent={"agent": "other", "terminal": tmux.parse(address)})
 
 
 def test_address_roundtrip_and_rejects_best_match_targets():

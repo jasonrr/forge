@@ -593,6 +593,8 @@ def take_agent(rec, save, hook, env, creation=None):
 
 def delivered(rec, directory):
     """What the evidence says happened to a prompt whose sending was not confirmed: a delivered state, or None."""
+    if multiplexers.of(rec).NAME == "tmux":
+        return None  # tmux has no receipt bound to the original terminal and agent yet
     agent = multiplexers.of(rec).agent(rec["pane"])
     status = agent.get("agent_status") if agent else None
     if rec["prompt"].get("terminal") and not multiplexers.of(rec).same_incarnation(
@@ -629,16 +631,16 @@ def send_prompt(rec, save, directory, agent):
                                                     f"Look at the pane: if it shows no brief, recover with --resend")
         note(rec, "resending: a person chose --resend")
     multiplexer = multiplexers.of(rec)
-    if multiplexer.NAME == "orca":
+    if multiplexer.NAME in ("orca", "tmux"):
         original = rec.get("terminal") or prompt.get("terminal")
-        if (original or rec["pane"].startswith("orca:")) and not multiplexer.same_incarnation(
+        if (original or rec["pane"].startswith(("orca:", "tmux:"))) and not multiplexer.same_incarnation(
                 original, (agent or {}).get("terminal")):
-            raise LaunchFailure("refused", f"Orca terminal for {rec['pane']} changed or has no saved incarnation")
+            raise LaunchFailure("refused", f"{multiplexer.NAME} terminal for {rec['pane']} changed or has no saved incarnation")
     rec.pop("resend", None)
     rec["step"] = "prompt"
     rec["prompt"] = {"state": "sending", "at": time.time(), "seq": agent.get("state_change_seq")}
     binding = {}
-    if multiplexer.NAME == "orca":
+    if multiplexer.NAME in ("orca", "tmux"):
         rec["prompt"]["terminal"] = agent.get("terminal")
         binding = {"expected_agent": agent}
     save(rec)
