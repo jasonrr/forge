@@ -1626,3 +1626,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - An address that answers from a list Home read earlier → the first thing an agent makes can be 404 until the next read; plan the second try in the client with the route, not after it.
 - A flex row squeezed on a phone wraps its text and nothing reaches outside → a layout rule for sideways overflow passes; hold the row's height too.
 - markdown-it splits `dir/_x_.png` into emphasis before a core rule sees it → a rule on single text tokens misses the path; match on the inline token's words joined into one string.
+- A relay and a terminal chat send the same kind of event with other fields (`said` with `images`, or with the paths in its text) → a drawing test fed with hand-made events passes while the real chat is wrong; take the test's event from the engine's own reader.
+- A message matched by its words alone → two messages with no words are the same message; match on what each one has.
+- The relay's `slim` cuts tool events before Home sees them → a test that feeds Home the uncut event proves nothing; look at `slim` before reading a new field.
