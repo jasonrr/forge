@@ -352,7 +352,8 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
         rec = launcher.plan(card, "scratch/live", clone, "muster-live/1", "main", "live", name, model,
                             settings, "l", env, kind=kind)
         rec["tools"] = tools
-        if kind == "codex" and mode == "role":
+        plain_pi = kind == "pi" and mode == "plain"
+        if plain_pi or (kind == "codex" and mode == "role"):
             record_path = run_dir / "launch.json"
             shown = None
             sends = 0
@@ -362,20 +363,25 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
                 nonlocal shown
                 core.save_json(record_path, record)
                 core.save_json(run_dir / "run.json", {"card": card, "repo": record["repo"],
-                                                    "branch": record["branch"], "role": "coder", "launch": record})
+                                                    "branch": record["branch"], "role": "coder" if tools else None,
+                                                    "launch": record})
                 if record.get("terminal") and record["pane"] != shown:
                     shown = record["pane"]
-                    print(f"Inspect Orca terminal {record['terminal']['handle']} and answer any dialog.", flush=True)
+                    action = "leave project trust open" if plain_pi else "answer any dialog"
+                    print(f"Inspect Orca terminal {record['terminal']['handle']} and {action}.", flush=True)
 
             def prepare(record, _git_dir):
-                if not settings.exists():
+                if tools and not settings.exists():
                     prepare_role(Path(record["path"]))
                 return prompt
 
             def observed_prompt(pane, text, **kwargs):
                 nonlocal sends
                 assert sends == 0, "Probe attempted to send the startup prompt again"
-                observe(f"Inspect Orca terminal {orca.live(pane)['handle']} and answer dialogs; press Enter to send: ")
+                if plain_pi:
+                    assert kwargs["expected_agent"]["terminal"] == rec["terminal"]
+                else:
+                    observe(f"Inspect Orca terminal {orca.live(pane)['handle']} and answer dialogs; press Enter to send: ")
                 sends += 1
                 return original_prompt(pane, text, **kwargs)
 
@@ -385,19 +391,41 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
                 state = launcher.ensure(rec, save, run_dir, prepare, hook=hook)
             except launcher.LaunchFailure as error:
                 print(f"Orca probe: ensure failed at {rec.get('phase')} ({error.kind}).", flush=True)
-                if error.kind != "delivery-unknown" or os.environ.get("LIVE_OBSERVE") != "1":
+                if os.environ.get("LIVE_OBSERVE") != "1":
                     raise
-                assert rec["prompt"]["state"] == "unknown" and sends == 1
-                observe("Inspect the agent input box. Only if the exact startup prompt is buffered and unsent, "
-                        "press Enter there once. Never paste or send it again. Press Enter here after inspecting: ")
-                deadline = time.monotonic() + 120
-                while not launcher.first_prompt_session(run_dir, rec):
-                    if time.monotonic() >= deadline:
-                        pytest.fail("Operator observation did not establish a matching prompt receipt", pytrace=False)
-                    time.sleep(1)
+                if plain_pi:
+                    if error.kind != "readiness" or rec["phase"] != "agent" or sends or rec["prompt"] is not None:
+                        raise
+
+                    def check_pi(statuses):
+                        agent = orca.agent(rec["pane"])
+                        assert agent and launcher.is_ours(agent, rec) and agent["agent_status"] in statuses
+                        row = orca.live(rec["pane"])
+                        assert agent["terminal"] == rec["terminal"] == orca.terminal_identity(row)
+                        assert orca.owned_agent(row, kind)
+
+                    check_pi({"blocked"})
+                    observe("Choose session-only trust in the pi project dialog. Do not send anything. "
+                            "Press Enter here once pi is ready: ")
+                    check_pi(orca.READY)
+                    monkeypatch.setattr(orca, "start_agent", lambda *a, **kw: pytest.fail("Second pi start"))
+                elif error.kind == "delivery-unknown":
+                    assert rec["prompt"]["state"] == "unknown" and sends == 1
+                    observe("Inspect the agent input box. Only if the exact startup prompt is buffered and unsent, "
+                            "press Enter there once. Never paste or send it again. Press Enter here after inspecting: ")
+                    deadline = time.monotonic() + 120
+                    while not launcher.first_prompt_session(run_dir, rec):
+                        if time.monotonic() >= deadline:
+                            pytest.fail("Operator observation did not establish a matching prompt receipt", pytrace=False)
+                        time.sleep(1)
+                else:
+                    raise
                 recovered = json.loads(record_path.read_text())
+                if plain_pi:
+                    assert recovered["terminal"] == rec["terminal"] and recovered["prompt"] is None
                 state = launcher.ensure(recovered, save, run_dir, prepare, hook=hook)
-                print("Orca probe: uncertain automatic delivery recovered from matching hook evidence.", flush=True)
+                if not plain_pi:
+                    print("Orca probe: uncertain automatic delivery recovered from matching hook evidence.", flush=True)
             recovered = json.loads(record_path.read_text())
             assert launcher.ensure(recovered, save, run_dir, prepare, hook=hook) == state
             assert sends == 1 and recovered["terminal"] == rec["terminal"]
@@ -448,6 +476,9 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
             matching = any(row.get("sha256") == digest and row.get("session") for row in receipts)
             evidence = (sandbox_evidence(run_dir / "cache" / "events", prompt) if mode == "role" and kind != "codex"
                         else matching and all((activity / event).exists() for event in ("prompt", "tool", "stop")))
+            if plain_pi and evidence:
+                assert sum(row.get("sha256") == digest for row in receipts) == 1
+                evidence = all(threshold_receipt(run_dir, digest, recovered["prompt"]["at"]))
             if evidence:
                 break
             time.sleep(1)
