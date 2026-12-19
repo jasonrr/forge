@@ -202,3 +202,14 @@ def test_discover_rejects_stale_server_and_ambiguous_fallback(monkeypatch):
     monkeypatch.setattr(tmux, "server_sockets", lambda pid: ["/tmp/inner"] if pid == 100 else [])
     monkeypatch.setattr(tmux, "pane_ids", lambda socket: ["%1", "%2"])
     assert tmux.discover("codex", 102) is None
+
+
+def test_linux_server_sockets_preserves_spaces(monkeypatch, tmp_path):
+    fd = tmp_path / '123' / 'fd'
+    fd.mkdir(parents=True)
+    (fd / '3').symlink_to('socket:[456]')
+    (tmp_path / 'net').mkdir()
+    (tmp_path / 'net' / 'unix').write_text('Num RefCount Protocol Flags Type St Inode Path\n000: 2 0 0 1 01 456 /tmp/socket , #\n')
+    monkeypatch.setattr(tmux, 'PROC', tmp_path, raising=False)
+    monkeypatch.setattr(tmux.sys, 'platform', 'linux')
+    assert tmux.server_sockets(123) == ['/tmp/socket , #']

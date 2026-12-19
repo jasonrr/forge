@@ -7,6 +7,9 @@ import secrets
 import sys
 import re
 import subprocess
+from pathlib import Path
+
+PROC = Path("/proc")
 
 
 def command(*args, env=None):
@@ -32,6 +35,16 @@ def observe(socket, pane):
             'pane_id': pane, 'pid': pid, 'started': start_time(pid)}
 
 
+def server_sockets(pid):
+    if sys.platform == 'linux':
+        inodes = {entry.readlink().name[8:-1] for entry in (PROC / str(pid) / 'fd').iterdir()
+                  if entry.is_symlink() and str(entry.readlink()).startswith('socket:[')}
+        return [parts[7] for line in (PROC / 'net/unix').read_text().splitlines()
+                if len(parts := line.split(None, 7)) == 8 and parts[6] in inodes and parts[7].startswith('/')]
+    return [line[1:] for line in command('lsof', '-a', '-U', '-p', str(pid), '-Fn').splitlines()
+            if line.startswith('n/')]
+
+
 def detect(kind, reporter):
     if kind not in ('claude', 'codex', 'pi', 'omp'):
         return None
@@ -54,11 +67,7 @@ def detect(kind, reporter):
         while current in table and current > 1 and current not in seen and len(seen) < 64:
             seen.add(current)
             try:
-                sockets = command('lsof', '-a', '-U', '-p', str(current), '-Fn').splitlines()
-                for item in sockets:
-                    if not item.startswith('n/'):
-                        continue
-                    socket = item[1:]
+                for socket in server_sockets(current):
                     panes = command('tmux', '-S', socket, '-f', '/dev/null', 'list-panes', '-a', '-F', '#{pane_id}').splitlines()
                     for target in set(panes):
                         row = observe(socket, target)

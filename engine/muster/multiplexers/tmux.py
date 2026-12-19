@@ -5,6 +5,8 @@ import os
 import re
 import secrets
 import shlex
+import shutil
+import sys
 from pathlib import Path
 
 from .. import core, track
@@ -15,6 +17,7 @@ worktree_path = herdr_core.worktree_path
 worktrees = herdr_core.worktrees
 create_worktree = herdr_core.create_worktree
 open_worktree = herdr_core.open_worktree
+PROC = Path("/proc")
 FIELDS = ("socket", "server_pid", "server_started", "pane_id", "pid", "started")
 
 
@@ -311,6 +314,11 @@ def track_owner(address, kind, reporter=None):
 
 def server_sockets(pid):
     try:
+        if sys.platform == "linux":
+            inodes = {entry.readlink().name[8:-1] for entry in (PROC / str(pid) / "fd").iterdir()
+                      if entry.is_symlink() and str(entry.readlink()).startswith("socket:[")}
+            return [parts[7] for line in (PROC / "net/unix").read_text().splitlines()
+                    if len(parts := line.split(None, 7)) == 8 and parts[6] in inodes and parts[7].startswith("/")]
         lines = core.run(["lsof", "-a", "-U", "-p", str(pid), "-Fn"]).splitlines()
     except (core.CommandError, OSError):
         return []
@@ -425,7 +433,10 @@ def analysis_start(rec):
                  f"#{{&&:#{{==:#{{pane_id}},{target}}},"
                  f"#{{&&:#{{==:#{{pane_pid}},{proof['pid']}}},"
                  "#{==:#{synchronize-panes},0}}}}}")
-    command = (f"respawn-pane -k -t {target} -- env claude ; "
+    claude = shutil.which("claude")
+    if not claude:
+        raise NotReady("tmux: claude executable not found")
+    command = (f"respawn-pane -k -t {target} -- {shlex.quote(claude)} ; "
                f"set-option -pF -t {target} @muster-origin '#{{pid}}/#{{pane_id}}/#{{pane_pid}}' ; "
                "display-message -p muster-started")
     result = native(proof["socket"], "if-shell", "-F", "-t", target, condition,

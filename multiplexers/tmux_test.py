@@ -1,6 +1,8 @@
 import importlib.util
 import os
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('standalone_tmux', os.path.join(os.path.dirname(__file__), 'tmux.py'))
@@ -9,6 +11,17 @@ spec.loader.exec_module(tmux)
 
 
 class DetectTest(unittest.TestCase):
+    def test_linux_socket_path_keeps_spaces(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = Path(tmp)
+            fd = proc / '123' / 'fd'
+            fd.mkdir(parents=True)
+            (fd / '3').symlink_to('socket:[456]')
+            (proc / 'net').mkdir()
+            (proc / 'net/unix').write_text('header\n000: 2 0 0 1 01 456 /tmp/socket , #\n')
+            with patch.object(tmux, 'PROC', proc), patch.object(tmux.sys, 'platform', 'linux'):
+                self.assertEqual(tmux.server_sockets(123), ['/tmp/socket , #'])
+
     def test_stale_server_hint_is_not_accepted(self):
         row = {'socket': '/tmp/tmux-test', 'pane_id': '%0', 'pid': 10, 'server_pid': 42}
         with patch.dict(os.environ, {'TMUX': '/tmp/tmux-test,99,0', 'TMUX_PANE': '%0'}), patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'owned', return_value=True):

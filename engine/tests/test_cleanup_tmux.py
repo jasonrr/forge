@@ -89,10 +89,12 @@ def test_analysis_start_refuses_native_guard_failure(monkeypatch):
     monkeypatch.setattr(tmux, "under", lambda pid, table: [])
     monkeypatch.setattr("muster.multiplexers.orca.foreground_pids", lambda pid, table: [42])
     calls = []
+    monkeypatch.setattr(tmux.shutil, "which", lambda name: "/tmp/agent path/claude")
     monkeypatch.setattr(tmux, "native", lambda *args: calls.append(args) or "muster-refused")
     with pytest.raises(tmux.Unknown):
         tmux.analysis_start({"pane": address, "workspace": "/tmp/work", "cwd": "/tmp/work"})
     assert calls and "synchronize-panes" in str(calls[0])
+    assert "'/tmp/agent path/claude'" in str(calls[0])
 
 
 def test_cleanup_preserves_record_when_close_did_not_remove_pane(monkeypatch, tmp_path):
