@@ -2577,5 +2577,226 @@
     ],
     "result": "not-run",
     "slug": "mix666a11ee0c6f"
+  },
+  {
+    "case": "blocked-then-done",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "worker-blocked",
+      "process": "worker-blocked"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-10",
+      "process": "scratch-shared-app-server-10"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "blocked",
+    "reason": "Two actual interactive pi senders each exact Bash native call and matched successful result. First completed before second launch. Original native start/complete, start/blocked report/ACK/complete, start/done report/ACK/complete; only two slug-shaped reports, latest done, peer zero after 10s. No trust/permission dialog.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "8b054669ce9587b38862525c92a49328903f89bb6f14fa40b9a6e1b828babdf4"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-10",
+        "process": "scratch-shared-app-server-10"
+      },
+      {
+        "type": "receive",
+        "digest": "8b054669ce9587b38862525c92a49328903f89bb6f14fa40b9a6e1b828babdf4",
+        "session": "recipient-10",
+        "process": "scratch-shared-app-server-10"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-ff0eb4bfcc37aae7-dexim-blocked",
+        "session": "recipient-10",
+        "process": "scratch-shared-app-server-10"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-10",
+        "process": "scratch-shared-app-server-10"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ],
+    "result": "pass",
+    "slug": "mixed-7eaa73ccfb4be0ff",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "blocked-then-done",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "worker-done",
+      "process": "worker-done"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-10",
+      "process": "scratch-shared-app-server-10"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Two actual interactive pi senders each exact Bash native call and matched successful result. First completed before second launch. Original native start/complete, start/blocked report/ACK/complete, start/done report/ACK/complete; only two slug-shaped reports, latest done, peer zero after 10s. No trust/permission dialog.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "3c79fecc07ee3f7a38fe8ac56546d1d6800f70b8348c295ab78488eb2f7780b7"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-10",
+        "process": "scratch-shared-app-server-10"
+      },
+      {
+        "type": "receive",
+        "digest": "3c79fecc07ee3f7a38fe8ac56546d1d6800f70b8348c295ab78488eb2f7780b7",
+        "session": "recipient-10",
+        "process": "scratch-shared-app-server-10"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-ff0eb4bfcc37aae7-dexim-done",
+        "session": "recipient-10",
+        "process": "scratch-shared-app-server-10"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-10",
+        "process": "scratch-shared-app-server-10"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ],
+    "result": "pass",
+    "slug": "mixed-7eaa73ccfb4be0ff",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "idle-mixed-worker",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-11",
+      "process": "scratch-shared-app-server-11"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Operator authenticated disposable native interactive omp sender; original native worker transcript contained exact queue command in assistant tool call and toolResult with status 0, isError false. Original exact start/report/ACK/complete after distinct initial turn; peer zero after 10s. Worker evidence matched via serialized native event text containment, not structural argument equality; cross-stream timestamps not retained.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "b181f446c151ec305f484ee58526e3cf8f21e64a43bdb893f37455093199f34c"
+      },
+      {
+        "type": "accept",
+        "status": 0,
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-11",
+        "process": "scratch-shared-app-server-11"
+      },
+      {
+        "type": "receive",
+        "digest": "b181f446c151ec305f484ee58526e3cf8f21e64a43bdb893f37455093199f34c",
+        "session": "recipient-11",
+        "process": "scratch-shared-app-server-11"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-68434d558e05xim-done",
+        "session": "recipient-11",
+        "process": "scratch-shared-app-server-11"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-11",
+        "process": "scratch-shared-app-server-11"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "mix50e855d43486",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.com/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
   }
 ]

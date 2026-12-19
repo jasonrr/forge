@@ -21,6 +21,7 @@ def report_text(row):
 def validate(rows):
     assert isinstance(rows, list) and rows
     seen = set()
+    sequences = {}
     for row in rows:
         assert row["result"] in {"pass", "fail", "not-run"}
         assert row["reason"] and row["cleanup"] == "complete"
@@ -54,6 +55,8 @@ def validate(rows):
             assert events[4]["text"] == ack
             assert ack not in report
             assert events[-1]["seconds"] >= 10 and events[-1]["duplicate_count"] == events[-1]["peer_count"] == 0
+            if row["case"] in {"blocked-then-done", "blocked-then-failed"}:
+                sequences.setdefault((row["case"], row["slug"]), []).append(row)
         elif row["operation"] == "caller-capture":
             assert types == ["send", "exit", "result"]
             assert events[1]["status"] == 0 and events[2]["matched"] is True
@@ -77,6 +80,14 @@ def validate(rows):
             assert events[4]["matched"] is True and events[5]["matched"] is True
         else:
             pytest.fail(f"Pass evidence is undefined for {row['operation']}")
+
+    for (case, _), sequence in sequences.items():
+        final = case.removeprefix("blocked-then-")
+        assert [row["outcome"] for row in sequence] == ["blocked", final]
+        assert sequence[0]["receiver"] == sequence[1]["receiver"]
+        for row in sequence:
+            assert row["events"][-1]["total_sequence_reports"] == 2
+            assert row["events"][-1]["latest_outcome"] == final
 
 
 def test_recorded_observations():
@@ -134,3 +145,17 @@ def test_rejects_expected_ack_inside_input_even_with_matching_digest():
     row["events"][0]["digest"] = row["events"][3]["digest"] = digest
     with pytest.raises(AssertionError):
         validate([row])
+
+
+def test_rejects_incomplete_or_reordered_successful_outcome_sequence():
+    rows = [row for row in json.loads(GATE.read_text())
+            if row["slug"] == "mixed-7eaa73ccfb4be0ff" and row["result"] == "pass"]
+    validate(rows)
+    with pytest.raises(AssertionError):
+        validate(rows[:1])
+    with pytest.raises(AssertionError):
+        validate(list(reversed(rows)))
+    damaged = copy.deepcopy(rows)
+    damaged[1]["events"][-1]["latest_outcome"] = "blocked"
+    with pytest.raises(AssertionError):
+        validate(damaged)
