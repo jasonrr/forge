@@ -485,6 +485,20 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
                 observe_cleanup("Inspect the Orca terminal, then press Enter to clean up: ", cleanup)
 
 
+def threshold_receipt(directory, digest, since):
+    from muster import launcher
+
+    rows = list(launcher.session_events(directory, since))
+    receipts = [row for row in rows if row.get("sha256") == digest]
+    sessions = {row.get("session") for row in receipts}
+    if len(sessions) != 1 or not launcher.valid_session(next(iter(sessions))):
+        return False, False
+    session = next(iter(sessions))
+    at = min(row["at"] for row in receipts)
+    stopped = any(row.get("session") == session and row.get("event") == "stop" and row["at"] > at for row in rows)
+    return True, stopped
+
+
 @pytest.mark.skipif(os.environ.get("MESSAGING_LIVE") != "1", reason="Opt-in messaging length measurements")
 @pytest.mark.parametrize("length", (32, 999, 1001, None), ids=("short", "999", "1001", "envelope"))
 def test_messaging_payload_threshold(tmp_path, request, length):
@@ -535,6 +549,7 @@ def test_messaging_payload_threshold(tmp_path, request, length):
                          [f"HOME={agent_home}", f"CODEX_HOME={codex_home}", f"MUSTER_HOME={muster_home}"])
         if (orca.agent(pane) or {}).get("agent_status") == "blocked":
             pytest.fail("Scratch startup dialog remains open; no payload sent", pytrace=False)
+        sent_at = time.time()
         try:
             proof = orca.guarded_send(pane, payload, wait=True)
         except core.CommandError:
@@ -545,17 +560,13 @@ def test_messaging_payload_threshold(tmp_path, request, length):
               f"input_accepted={'input_accepted' in stages} turn_started={'turn_started' in stages} "
               f"enteredAt_present={bool(proof.get('enteredAt'))} withheldFor_present={bool(proof.get('withheldFor'))}", flush=True)
         deadline = time.monotonic() + 110
-        seen = run_dir / "prompt-seen.jsonl"
-        matching = False
-        while time.monotonic() < deadline:
-            receipts = [json.loads(line) for line in seen.read_text().splitlines()] if seen.exists() else []
-            matching = any(row.get("sha256") == digest and row.get("session") for row in receipts)
-            if matching and (activity / "stop").exists():
-                break
+        matching, stopped = threshold_receipt(run_dir, digest, sent_at)
+        while not (matching and stopped) and time.monotonic() < deadline:
             time.sleep(1)
+            matching, stopped = threshold_receipt(run_dir, digest, sent_at)
         reply = has_reply(screen(orca.live(pane)["handle"]), token)
-        print(f"Threshold {length}: hook_receipt={matching} stop={(activity / 'stop').exists()} reply={reply}", flush=True)
-        assert matching and (activity / "stop").exists() and reply, "No exact completed threshold receipt"
+        print(f"Threshold {length}: hook_receipt={matching} same_session_stop={stopped} reply={reply}", flush=True)
+        assert matching and stopped and reply, "No exact completed threshold receipt"
     finally:
         if made:
             remove(clone, made)

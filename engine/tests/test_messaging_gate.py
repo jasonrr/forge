@@ -405,3 +405,19 @@ def test_approval_delivery_requires_unchanged_pane_and_operator_resolution():
             damaged["events"][-1][field] = value
             with pytest.raises(AssertionError):
                 validate([damaged])
+
+
+def test_threshold_stop_requires_exact_prompt_session(tmp_path):
+    from muster import launcher
+    from tests.test_orca_live import threshold_receipt
+
+    digest = hashlib.sha256(b"synthetic threshold").hexdigest()
+    launcher.append_receipt(tmp_path, {"sha256": digest}, {"session_id": "original"}, 10)
+    launcher.append_receipt(tmp_path, {"event": "stop"}, {"session_id": "peer"}, 11)
+    assert threshold_receipt(tmp_path, digest, 9) == (True, False)
+    launcher.append_receipt(tmp_path, {"event": "stop"}, {"session_id": "original"}, 8)
+    assert threshold_receipt(tmp_path, digest, 9) == (True, False)
+    launcher.append_receipt(tmp_path, {"event": "stop"}, {"session_id": "original"}, 12)
+    assert threshold_receipt(tmp_path, digest, 9) == (True, True)
+    launcher.append_receipt(tmp_path, {"sha256": digest}, {"session_id": "peer"}, 13)
+    assert threshold_receipt(tmp_path, digest, 9) == (False, False)
