@@ -120,11 +120,15 @@ def codex_socket_identity(endpoint):
     return {'socket_path': path, 'socket_dev': info.st_dev, 'socket_ino': info.st_ino}
 
 
-def codex_listener(pid, endpoint):
+def codex_listener(pid, endpoint, expected=None):
     identity = codex_socket_identity(endpoint)
+    if expected is not None and identity != expected:
+        raise ValueError('listener changed')
     path = identity['socket_path']
     if path not in {os.path.realpath(name) for name in server_sockets(pid)}:
         raise ValueError('listener ownership unavailable')
+    if codex_socket_identity(endpoint) != identity:
+        raise ValueError('listener changed')
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
         peer.settimeout(1)
         peer.connect(path)
@@ -197,7 +201,7 @@ def validate_codex_address(address):
         raise ValueError('invalid address')
     identity = {key: row[key] for key in ('socket_path', 'socket_dev', 'socket_ino')}
     if (start_time(pid) != row['server_started'] or codex_endpoint(pid) != endpoint
-            or codex_listener(pid, endpoint) != identity or codex_endpoint(pid) != endpoint
+            or codex_listener(pid, endpoint, identity) != identity or codex_endpoint(pid) != endpoint
             or start_time(pid) != row['server_started']):
         raise ValueError('server changed')
     return row

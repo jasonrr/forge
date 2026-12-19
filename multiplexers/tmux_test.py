@@ -196,14 +196,20 @@ class DetectTest(unittest.TestCase):
                     alias.unlink()
                     if destination is not None:
                         alias.symlink_to(destination)
-                    with self.subTest(destination=destination), self.assertRaises((OSError, ValueError)):
-                        tmux.codex_report(json.dumps(row), 'message')
+                    with self.subTest(destination=destination), patch.object(tmux.socket, 'socket', wraps=socket.socket) as connect:
+                        with self.assertRaises((OSError, ValueError)):
+                            tmux.codex_report(json.dumps(row), 'message')
+                        connect.assert_not_called()
                     if destination is None:
                         alias.symlink_to(target)
                 alias.unlink()
                 alias.symlink_to(target)
-                for change in ({'socket_ino': row['socket_ino'] + 1}, {'socket_dev': row['socket_dev'] + 1},
-                               {'server_pid': pid + 1}, {'server_started': 'old'}):
+                for change in ({'socket_ino': row['socket_ino'] + 1}, {'socket_dev': row['socket_dev'] + 1}):
+                    with self.subTest(change=change), patch.object(tmux.socket, 'socket', wraps=socket.socket) as connect:
+                        with self.assertRaises((OSError, ValueError)):
+                            tmux.codex_report(json.dumps({**row, **change}), 'message')
+                        connect.assert_not_called()
+                for change in ({'server_pid': pid + 1}, {'server_started': 'old'}):
                     with self.subTest(change=change), self.assertRaises((OSError, ValueError)):
                         tmux.codex_report(json.dumps({**row, **change}), 'message')
                 def changed_alias(_pid):
@@ -211,15 +217,19 @@ class DetectTest(unittest.TestCase):
                     alias.symlink_to(other)
                     return [str(target), str(other)]
 
-                with patch.object(tmux, 'server_sockets', side_effect=changed_alias), self.assertRaises(ValueError):
-                    tmux.codex_report(json.dumps(row), 'message')
+                with patch.object(tmux, 'server_sockets', side_effect=changed_alias), patch.object(tmux.socket, 'socket', wraps=socket.socket) as connect:
+                    with self.assertRaises(ValueError):
+                        tmux.codex_report(json.dumps(row), 'message')
+                    connect.assert_not_called()
                 alias.unlink()
                 alias.symlink_to(target)
                 # Replace the filesystem object while preserving the old bound name.
                 target.unlink()
                 other.rename(target)
-                with self.assertRaises((OSError, ValueError)):
-                    tmux.codex_report(json.dumps(row), 'message')
+                with patch.object(tmux.socket, 'socket', wraps=socket.socket) as connect:
+                    with self.assertRaises((OSError, ValueError)):
+                        tmux.codex_report(json.dumps(row), 'message')
+                    connect.assert_not_called()
                 run.assert_not_called()
 
     def test_codex_address_requires_matching_context_and_owned_explicit_endpoint(self):
