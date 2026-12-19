@@ -1,8 +1,9 @@
 // Draws web Home's pages from a seeded server in headless Chrome at a phone width, a desktop width and a phone held sideways, and fails on the layout faults no other test sees.
 // node home/layout-check.mjs [--require] [--shots <dir>]. Exit 0: every rule holds (or no Chrome, unless --require). Exit 1: one line for each broken rule.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import zlib from "node:zlib";
 import { delimiter, join } from "node:path";
 import { createApp, serve } from "./server.js";
 import { fakeCore, fakeStream, seed } from "./fake.js";
@@ -21,17 +22,17 @@ const findChrome = () => {
 const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
 const upd = (n, update) => JSON.stringify({ n, at: 1, kind: "update", update });
 const tool = (n, id, title, sessionUpdate = "tool_call", status = "completed") => upd(n, { sessionUpdate, toolCallId: id, title, kind: "read", status });
-const CHAT = [
-  JSON.stringify({ n: 1, at: 1, kind: "said", q: 1, text: "Please make the phone layout use one side margin everywhere.", queued: false }),
-  upd(2, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "I read the stylesheet first.\n\n- the bar uses 12 px\n- the chat uses 4 px\n\n" + "```js\nconst margin = 16;\n```\n" } }),
+const chatOf = (png) => [
+  JSON.stringify({ n: 1, at: 1, kind: "said", q: 1, text: "Please make the phone layout use one side margin everywhere.", queued: false, images: [png] }),
+  upd(2, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "I read the stylesheet first.\n\n- the bar uses 12 px\n- the chat uses 4 px\n\n" + "```js\nconst margin = 16;\n```\nThe picture is " + png + "\n" } }),
   tool(3, "a", "Read home/page.js"), tool(4, "b", "Read home/chat-page.js"), tool(5, "c", "Edit home/page.js"),
 ];
 const FILES = { "/w/feat-x/docs/decisions/x.md": "# The design\n\nOne margin on a phone.\n\n- one\n- two\n", "/w/feat-x/docs/plans/x.md": "# Plan\n\n## Task 1\n**First**\n\n## Task 2\n**Second**\n\n## Task 3\n**Third**\n" };
 const LONG = "A backlog title that runs on and on so that it has to wrap on a phone and still keep its margin, and then goes past one hundred and twenty characters";
 const issue = (number, title, labels) => ({ number, title, url: "https://github.com/o/forge/issues/" + number, createdAt: "2026-12-01T00:00:00Z", labels: labels.map((name) => ({ name })), author: null, body: "" });
 
-function build() {
-  const st = fakeStream(CHAT);
+function build(png, dir) {
+  const st = fakeStream(chatOf(png));
   const f = fakeCore({ checkCode: async () => "ok", relays: () => [RELAY], stream: st.make, up: () => true, agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }],
     readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); } },
   (cmd, args) => cmd === "git" ? args.includes("--show-current") ? {} : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd the margin\n" } : cmd === "muster" ? { code: 0, stdout: "ok" } : args[0] === "pr" ? { code: 0, stdout: '{"body":"- [ ] T1"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
@@ -43,7 +44,15 @@ function build() {
   files.runs.push(run);
   const labels = [["bug"], ["ui", "design"], ["bug", "ui", "paused"]];
   f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 12 }, (_, i) => issue(i + 1, i === 3 || i === 8 ? LONG : "Issue number " + (i + 1), labels[i % 3])) });
-  return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", watch: () => ({ sync() {}, stop() {} }), every: () => 0, never() {} }), run }; // GET /events opens, and nothing changes while a page is drawn
+  return { app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", watch: () => ({ sync() {}, stop() {} }), every: () => 0, never() {}, pictures: async () => ({ dir }) }), run }; // GET /events opens, and nothing changes while a page is drawn
+}
+
+// A flat-colour PNG of 2400 x 1600 px: wide enough to overflow a phone if the picture's box does not hold it.
+function flatPng(w = 2400, h = 1600) {
+  const crc = (b) => zlib.crc32(b), chunk = (type, data) => { const t = Buffer.from(type), n = Buffer.alloc(4), c = Buffer.alloc(4); n.writeUInt32BE(data.length); c.writeUInt32BE(crc(Buffer.concat([t, data]))); return Buffer.concat([n, t, data, c]); };
+  const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head.set([8, 2, 0, 0, 0], 8); // 8 bits, RGB
+  const row = Buffer.alloc(1 + w * 3, 0x4a); row[0] = 0; // filter none, then one colour
+  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", head), chunk("IDAT", zlib.deflateSync(Buffer.concat(Array(h).fill(row)))), chunk("IEND", Buffer.alloc(0))]);
 }
 
 // Runs in the page. Returns the broken rules as "<rule>: <element>".
@@ -102,26 +111,42 @@ function inPage(width, label) {
     }
     for (const e of document.querySelectorAll(".dlg, .dlg .list")) e.scrollTop = 0; // the picture shows the top
   }
+  if (label === "track chat") { // pictures: they load, stay inside their message, and every control to add or remove one can be tapped
+    for (const i of document.querySelectorAll(".pic img")) {
+      const m = i.closest(".user, .asst");
+      if (!i.naturalWidth) out.push("k: a picture of the log did not load: " + name(i));
+      else if (m && box(i).width > box(m).width + 0.5) out.push("k: a picture is wider than its message (" + Math.round(box(i).width) + " > " + Math.round(box(m).width) + "): " + name(i));
+    }
+    for (const e of document.querySelectorAll(".thumb button, .attach")) if (visible(e) && (box(e).width < 31.5 || box(e).height < 31.5)) out.push("k: a control for pictures is under 32 px (" + Math.round(box(e).width) + " x " + Math.round(box(e).height) + "): " + name(e));
+    const th = document.querySelector(".thumbs"), ta = document.querySelector(".compose textarea"), form = document.querySelector(".compose form");
+    if (!th || !visible(th)) out.push("k: the thumbs are not drawn: .thumbs");
+    else if (width < 600 && (box(th).bottom > box(ta).top + 0.5 || box(th).left < 15.5 || box(th).right > cw - 15.5)) out.push("k: the thumbs are not above the box or not inside the 16 px margins: .thumbs");
+    const row = document.querySelector(".keyrow");
+    if (width < 600 && row && box(row).height > 34) out.push("k: the key row wraps to " + Math.round(box(row).height) + " px: .keyrow"); // a part squeezed to a narrow column wraps its text, and nothing reaches outside
+    if (width < 600) for (const e of document.querySelectorAll(".keyrow, .keyrow *")) if (visible(e) && (box(e).left < box(form).left - 0.5 || box(e).right > box(form).right + 0.5)) out.push("k: a control of the key row reaches outside the form (" + Math.round(box(e).left) + " to " + Math.round(box(e).right) + " of " + Math.round(box(form).left) + " to " + Math.round(box(form).right) + "): " + name(e));
+  }
   for (const v of window.__csp ?? []) out.push("csp: " + v);
   return out;
 }
 
 // The message shown at once, on its way and refused: what app/chat.js draws.
 const BUBBLES = '<div class="user pend"><div>One side margin, also here.</div><span class="mono">Sending…</span></div><div class="user failed"><div>And the same in the editor.</div><span class="mono">Not sent: the worktree is on another branch than the page showed, /w/feat-x/a/long/path/that/has/no/space/to/wrap/at</span></div>';
+const THUMBS = '<div class="thumb ok" role="listitem"><img alt="a.png"><button type="button" class="gh" aria-label="Remove picture a.png">×</button></div>'.repeat(4); // what app/chat.js draws for four pictures; no src (a data: address is blocked by the CSP)
 const TOAST = '<div class="toasts"><output class="toast"><b>Saved</b><p>The design was saved to docs/decisions.</p></output></div>';
 // Each page's selectors must be present once it has loaded: a 404, a load that timed out or a chat that never filled is "not drawn", not a pass.
 const PAGES = [["home", "/", [".wcard", ".rq form[action='/answer']", "[data-row]"]], ["backlog", "/backlog?repo=/r/forge", [".dlg.wide", "#bl .row", ".wcard"]], ["start", "/start?repo=/r/forge", [".dlg", "form.start", ".wcard"]], ["track editor", "/track?repo=/r/forge&path=/w/feat-x&tab=design&edit=1", ["form.docedit .dbar"], "reviewed"],
-  ...[["design", ".doc"], ["plan", ".tpane .row .ref"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1", ".compose form[action='/chat/send']"]],
+  ...[["design", ".doc"], ["plan", ".tpane .row .ref"], ["pr", ".tpane .row .ref"], ["issues", ".tpane .row .ref"]].map(([tab, must]) => ["track " + tab, "/track?repo=/r/forge&path=/w/feat-x&tab=" + tab, [must]]), ["track chat", "/track?repo=/r/forge&path=/w/feat-x&tab=chat", [".chat .user", ".chat .asst p", ".chat .tools .t1", ".compose form[action='/chat/send']", ".user .pic img", ".asst .pic img"]],
   // The fifth field "release": drawn from the release server's own port.
   ["release", "/release?id=rel1&repo=/r/forge&pick=Release+now", ["form .danger", '[name="code"]'], "working", "release"]];
 
 async function main() {
   const chrome = findChrome();
   if (!chrome) { console.log("layout-check: no Chrome found, skipped"); return require ? 1 : 0; }
-  const dir = mkdtempSync(join(tmpdir(), "layout-check-")), lines = [];
+  const dir = mkdtempSync(join(tmpdir(), "layout-check-")), picDir = mkdtempSync(join(tmpdir(), "layout-pictures-")), png = join(realpathSync(picDir), "shot.png"), lines = [];
+  writeFileSync(png, flatPng());
   let server, proc, ws;
   try {
-    const seeded = build();
+    const seeded = build(png, realpathSync(picDir));
     server = await serve({ port: 0, allow: [], origin: "", app: seeded.app });
     const base = "http://127.0.0.1:" + server.servers[0].address().port, releaseBase = "http://127.0.0.1:" + server.release[0].address().port;
     proc = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + dir, "--no-first-run", "--no-sandbox", "--disable-gpu", "about:blank"], { stdio: "ignore" });
@@ -150,7 +175,11 @@ async function main() {
         await until(must.map(present).join(" && "));
         for (const sel of must) if (!(await run(present(sel)))) lines.push(width + " " + label + ": not drawn: " + sel);
         if (label.endsWith("home")) await run("document.body.insertAdjacentHTML('beforeend'," + JSON.stringify(TOAST) + ")");
-        if (label === "track chat") await run("document.querySelector('#chat').insertAdjacentHTML('beforeend'," + JSON.stringify(BUBBLES) + ")");
+        if (label === "track chat") {
+          await run("document.querySelector('#chat').insertAdjacentHTML('beforeend'," + JSON.stringify(BUBBLES) + ")");
+          await run("(() => { const t = document.querySelector('#thumbs'); t.insertAdjacentHTML('beforeend'," + JSON.stringify(THUMBS) + "); t.hidden = false; for (const i of document.querySelectorAll('.pic img')) { i.loading = 'eager'; i.scrollIntoView(); } })()");
+          await until("(() => { const l = [...document.querySelectorAll('.pic img')]; return l.length >= 2 && l.every((i) => i.complete && i.naturalWidth > 0); })()", 5000);
+        }
         if (label === "track design") {
           if (await run(present("#chat"))) lines.push(width + " " + label + ": a chat nobody opened is drawn");
           const tap = (text) => run("[...document.querySelectorAll('nav.tabs a')].find((x) => x.textContent.includes(" + JSON.stringify(text) + "))?.click()");
@@ -199,6 +228,7 @@ async function main() {
     proc?.kill();
     if (server) { server.servers.forEach((s) => s.closeAllConnections?.()); await server.close(); }
     await new Promise((r) => setTimeout(r, 300));
+    rmSync(picDir, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // Chrome can still write there for a moment
   }
   for (const l of new Set(lines)) console.log(l);
