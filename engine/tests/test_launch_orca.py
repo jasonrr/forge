@@ -460,3 +460,20 @@ def test_recovery_refuses_replacement_at_agent_launch_boundary(w, monkeypatch):
     with pytest.raises((core.CommandError, launcher.LaunchFailure), match="terminal.*changed"):
         ensure(w, rec)
     assert not w.typed and not w.submitted
+
+
+def test_codex_ensure_recovers_accepted_prompt_without_another_turn(w):
+    w.kind = "codex"
+    w.send_mode = "accepted"
+    rec = new_rec(w, kind="codex")
+    w.crash_after = lambda argv: argv[:3] == ["orca", "terminal", "send"] and "--wait-submit" in argv
+    with pytest.raises(KeyboardInterrupt):
+        ensure(w, rec)
+    saved = last(w)
+    assert saved["prompt"]["state"] == "sending"
+    assert ensure(w, saved) in ("working", "done")
+    assert ensure(w, last(w)) in ("working", "done")
+    assert saved["terminal"] == rec["terminal"]
+    assert saved["text"] == rec["text"]
+    assert w.submitted == [rec["text"]]
+    assert len(w.typed) == 1
