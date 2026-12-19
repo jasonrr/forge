@@ -19,8 +19,8 @@ def test_a_record_names_its_multiplexer_itself_or_through_its_launch():
 
 
 def test_an_unknown_multiplexer_is_a_config_error():
-    with pytest.raises(config.ConfigError, match="multiplexer 'tmux' is not one of herdr, orca, herdr-core, relay"):
-        multiplexers.get("tmux")
+    with pytest.raises(config.ConfigError, match="multiplexer 'unknown' is not one of herdr, orca, herdr-core, relay, tmux"):
+        multiplexers.get("unknown")
 
 
 def test_herdr_core_is_a_multiplexer():
@@ -156,3 +156,7 @@ def test_a_clean_line_hides_what_the_shell_exports_and_the_plain_line_does_not(s
         return subprocess.run([*shell, line], env=env, capture_output=True, text=True, check=True).stdout.split()
     assert typed(f"{multiplexers.clean_env(['A=1'])} {probe}") == ["absent", "1", os.environ["HOME"]]
     assert typed(f"env A=1 {probe}") == ["leak", "1", os.environ["HOME"]]  # a launch with no role, as before
+
+
+def test_tmux_is_a_multiplexer():
+    assert multiplexers.get("tmux").NAME == "tmux"

@@ -56,7 +56,7 @@ from pathlib import Path
 from .. import config, core
 from ..config import ConfigError
 
-NAMES = ("herdr", "orca", "herdr-core", "relay")
+NAMES = ("herdr", "orca", "herdr-core", "relay", "tmux")
 READY = ("idle", "done")
 DELIVERED = ("working", "blocked", "done")
 SHELLS = {"zsh", "bash", "sh", "fish"}
