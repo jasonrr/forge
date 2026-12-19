@@ -1631,6 +1631,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - tmux wait-for signals its waiting client, not an agent process in another pane → a report file and successful signal do not establish automatic dispatcher delivery, even when the approval prompt remains untouched.
 - A shared-server tool address refusal can collapse native context, process ancestry and listener ownership failures into one exit → record allowlisted failing predicates before attempting a credential-backed dispatch, because mocked context cannot prove the actual remote tool environment.
 - Matching native Codex tool context, exact app-server argv and ancestral PID still left the private Unix listener name absent from lsof → stop after the second address-capture failure; distinguish native socket name inspection from endpoint/argv identity, and compare process start samples in the same timezone.
+- Codex 0.179.0 creates a requested Unix listen path as a symbolic link to a separate native socket, while lsof preserves the bound target’s literal name → verify resolved socket identity and original process incarnation without changing the conversation’s explicit endpoint. A credential-free listener can isolate this failure before another model-backed run.
 
 ## interactive-role-checks (PR #805, 2026-12-18)
 
