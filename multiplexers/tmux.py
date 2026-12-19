@@ -2,7 +2,6 @@
 
 import os
 import json
-import shlex
 import secrets
 import sys
 import re
@@ -112,7 +111,7 @@ def owned(row, kind, reporter=None):
     return False
 
 
-def guarded(address, kind, text=None):
+def guarded(address, kind):
     row = json.loads(address)
     fields = {'socket', 'server_pid', 'server_started', 'pane_id', 'pid', 'started'}
     if not isinstance(row, dict) or set(row) != fields or kind not in ('claude', 'codex', 'pi', 'omp'):
@@ -129,15 +128,8 @@ def guarded(address, kind, text=None):
         return command('tmux', '-S', row['socket'], '-f', '/dev/null', 'if-shell', '-F', '-t', target,
                        condition, f'{action} ; display-message -p forge-sent', 'display-message -p forge-refused')
 
-    if text is None:
-        result = run(f'kill-pane -t {target}')
-        if result != 'forge-sent':
-            raise ValueError('close uncertain')
-        return
-    if run(f'send-keys -l -t {target} -- {shlex.quote(text)}') != 'forge-sent':
-        raise ValueError('literal delivery uncertain')
-    if run(f'send-keys -t {target} Enter') != 'forge-sent':
-        raise ValueError('submit delivery uncertain')
+    if run(f'kill-pane -t {target}') != 'forge-sent':
+        raise ValueError('close uncertain')
 
 
 
@@ -183,7 +175,8 @@ def main():
         elif len(sys.argv) == 7 and sys.argv[1] == 'launch':
             print(json.dumps(launch(*sys.argv[2:]), separators=(',', ':')))
         elif len(sys.argv) == 5 and sys.argv[1] == 'send':
-            guarded(sys.argv[2], sys.argv[3], sys.argv[4])
+            print('tmux: send is unsupported; work in-session', file=sys.stderr)
+            return 1
         elif len(sys.argv) == 4 and sys.argv[1] == 'close':
             guarded(sys.argv[2], sys.argv[3])
         else:

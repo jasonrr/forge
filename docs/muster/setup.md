@@ -456,4 +456,4 @@ release outcomes for archived runs or runs whose local record is gone; it create
 
 ### Using tmux
 
-Select tmux explicitly in the installer to install it when missing, or set `multiplexer = "tmux"` in muster configuration. The default remains herdr. Standalone Forge dispatch requires verified native pane ownership and falls back to the current session when that proof is unavailable. Engine prompt delivery and sandboxed roles on tmux remain unsupported.
+Select tmux explicitly in the installer to install it when missing, or set `multiplexer = "tmux"` in muster configuration. The default remains herdr. Standalone Forge dispatch has no proved return route, so work in the current session before creating a checkout or dispatching. Engine prompt delivery and sandboxed roles on tmux remain unsupported.

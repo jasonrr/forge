@@ -2,13 +2,13 @@
 
 ## Detect
 
-Use the standalone helper named in `multiplexers/README.md`. Pass the actual agent process PID, not a shell or helper PID. Keep its JSON output as the original address. If proof fails, work in this session before creating a checkout or dispatching. The helper requires a directly executing foreground agent; shell-backed panes are not eligible.
+Use the standalone helper named in `multiplexers/README.md`. Pass the actual agent process PID, not a shell or helper PID. Keep its JSON output as the original address. No return route currently passes: work in this session before creating a checkout or dispatching, even if ownership proof succeeds. The helper requires a directly executing foreground agent; shell-backed panes are not eligible.
 
 ## Open work
 
 ### Checkout
 
-Use the skill's ordinary Git checkout creation. Do this only after Detect proved a safe return address.
+Use the skill's ordinary Git checkout creation. Do this only once a complete return route is proved; none is currently available.
 
 From a skill that is already in the track's worktree: use that checkout; do not create another.
 
@@ -18,7 +18,7 @@ Run `python3 <plugin>/multiplexers/tmux.py launch <absolute-socket> <absolute-ch
 
 ## Return address
 
-Include the original JSON address, original agent kind and absolute helper path in the brief. The child's last action on every exit path is `python3 <plugin>/multiplexers/tmux.py send <original-address> <original-kind> "<slug>: <done|blocked|failed> — PR #<n> <url> | suite <N> OK | not fixed: <issues or none> | needs human: <one line or none>"`. Pass each argument separately. The native guard checks the original server and pane and refuses synchronized panes; failure after a write is uncertain and must not be retried. Native input acceptance does not prove provider receipt.
+No complete return route is proved. Do not dispatch or use terminal input to report.
 
 ## Close
 

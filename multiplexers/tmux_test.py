@@ -1,3 +1,5 @@
+import contextlib
+import io
 import importlib.util
 import os
 import unittest
@@ -11,6 +13,13 @@ spec.loader.exec_module(tmux)
 
 
 class DetectTest(unittest.TestCase):
+    def test_send_refuses_without_native_command(self):
+        error = io.StringIO()
+        with patch.object(tmux.sys, "argv", ["tmux.py", "send", "address", "claude", "report"]), patch.object(tmux, "command") as command, contextlib.redirect_stderr(error):
+            self.assertEqual(tmux.main(), 1)
+        command.assert_not_called()
+        self.assertIn("send is unsupported", error.getvalue())
+
     def test_launch_failure_names_only_generated_session(self):
         with patch.object(tmux.secrets, 'token_hex', return_value='a' * 24), patch.object(tmux, 'command', side_effect=OSError('secret')):
             with self.assertRaises(tmux.LaunchUncertain) as caught:
