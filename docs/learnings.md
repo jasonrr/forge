@@ -1627,6 +1627,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Native tmux origin options survive respawn and creation command lists are not transactional → persist intent before launch, verify origin and process incarnation after launch, refuse uncertain adoption rather than launch a duplicate.
 - tmux display-message can emit blank fields after a pane disappears → use a single list-panes sample with server identity and a controlled fixture exit at the observed boundary; an empty response alone is not proof of loss.
 - A native conditional tmux send can prove delivery of literal bytes but cannot establish a provider turn → retain delivery and role gates until native readiness and owning receipt evidence are available.
+- Linux ps can truncate agent argv and lsof can truncate spaced socket paths → request wide process output and use matching Unix socket inodes and the full procfs path. A false native close condition can still exit zero → verify original pane absence before removing ownership records.
+
 ## interactive-role-checks (PR #805, 2026-12-18)
 
 - muster: An observation pause can raise EOF or interrupt during teardown → put cleanup in finally and test both exits.
