@@ -29,6 +29,14 @@ Keep the fresh native address for Full access launches and check it against the 
 
 Use tmux for terminal identity and lifetime. Existing agent hooks establish activity and turn receipts. Test the exit boundary with a controlled process, without racing a sleep. Keep the current records and direct execution. No control-mode service.
 
+### Codex conversation return and explicit worker server
+
+Approved by Jason on 2026-12-19 after the #808 messaging evidence. The report recipient for shared-server Codex is the original conversation on its original explicit native endpoint. Closing or replacing its tmux pane leaves that conversation valid. This changes stale-pane refusal only for these reports; a successor or peer conversation must receive nothing. A native queue acknowledgement is acceptance, and exact receipt and a distinct response remain separate evidence. Do not resume, archive, shut down, retarget or replay a conversation automatically. Never type a report into a terminal.
+
+The shared Codex server can run tools in a different process tree from its interactive TUI. In that mode, the dispatcher may explicitly select an existing tmux socket for a new worker after proving its server incarnation and the exact native Codex endpoint and conversation from the originating tool context. Do not infer a server from inherited variables, a default or an unverified pane. No Track binding or action on an unverified dispatcher pane. Ordinary automatic detection and all native child launch, observation and close checks still require their existing physical ownership evidence. If either address is absent, changed or ambiguous, work in-session before creating a checkout or dispatching. A valid but mistakenly selected server will receive the new worker; make the selection visible and explicit.
+
+Use the existing standalone native helper and Codex queue, with no new service, persistent store or muster requirement. Other harness recipients and daemonless or unproved Codex configurations remain gated. Preserve the historical #808 observations; its old-thread report after replacement is consistent with the newly chosen conversation boundary, and its stopped control stays stopped. The integrated standalone path still needs end-to-end receipt and response evidence with the actual helper, exact outcomes and final update, peer/successor isolation and unchanged approval dialog before merge.
+
 ## Cut and why
 
 Existing modules and records suffice. Skip a universal service, plugin registry, new config language and identity database. Standalone skills must work without muster.
