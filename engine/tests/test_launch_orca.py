@@ -543,7 +543,10 @@ def test_codex_receipt_wait_has_only_original_budget(w, monkeypatch, native_elap
     assert w.submitted == [saved["text"]]
 
 
-@pytest.mark.parametrize("change", ["ambiguous", "ended", "replacement", "dialog", "ownership", "conflicting-known"])
+@pytest.mark.parametrize("change", [
+    "ambiguous", "ended", "replacement", "dialog", "ownership",
+    "conflicting-known", "conflicting-known-then-match", "conflicting-unknown-then-match",
+])
 def test_codex_receipt_wait_stops_on_invalid_evidence(w, monkeypatch, change):
     w.kind = "codex"
     w.send_mode = "accepted"
@@ -554,9 +557,12 @@ def test_codex_receipt_wait_stops_on_invalid_evidence(w, monkeypatch, change):
         session = original(directory, launch, **kwargs)
         if session is False:
             handle = orca.find(launch["pane"])["handle"]
-            if change == "conflicting-known":
-                launch["prompt"]["session"] = "s1"
+            if change.startswith("conflicting"):
+                if change.startswith("conflicting-known"):
+                    launch["prompt"]["session"] = "s1"
                 launcher.prompt_seen(directory, {"prompt": "different prompt", "session_id": "s1"})
+                if change.endswith("then-match"):
+                    launcher.prompt_seen(directory, {"prompt": launch["text"], "session_id": "s1"})
                 return session
             launcher.prompt_seen(directory, {"prompt": launch["text"], "session_id": "s1"})
             if change == "ambiguous":

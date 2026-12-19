@@ -357,23 +357,27 @@ def first_prompt_session(directory, launch, *, missing=None):
     prompt = launch.get("prompt") or {}
     if not prompt.get("at") or not launch.get("sha256"):
         return None
+    records = list(session_events(directory, prompt["at"]))
     sessions = set()
-    for record in receipts(directory, launch["sha256"], prompt["at"]):
+    for record in records:
+        if launch["sha256"] not in (record.get("sha256"), record.get("inner")):
+            continue
         session = record.get("session")
         if not valid_session(session):
             return None
         sessions.add(session)
-    if not sessions:
-        known = prompt.get("session")
+    if len(sessions) > 1:
+        return None
+    session = next(iter(sessions), None)
+    if missing is False:
+        known = prompt.get("session") or session
         if known and (ended_at(directory, known, 0) is not None or any(
                 record.get("session") == known and record.get("sha256")
                 and launch["sha256"] not in (record.get("sha256"), record.get("inner"))
-                for record in session_events(directory, prompt["at"]))):
+                for record in records)):
             return None
+    if session is None:
         return missing
-    if len(sessions) != 1:
-        return None
-    session = sessions.pop()
     if ended_at(directory, session, 0 if launch.get("startup_file") else prompt["at"]) is not None:
         return None
     if launch.get("startup_file"):
