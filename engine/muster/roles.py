@@ -95,7 +95,7 @@ def get(name):
 
 def multiplexer_refusal(kind):
     """Why a role of kind cannot start on the configured multiplexer, or None.
-    The herdr TUI supports pi through its proved wrapper layout; omp remains gated (#105).
+    Herdr TUI supports pi and omp through their proved wrapper layouts (#105).
     adhoc.launch_run refuses with this; intake.unwalled_reason reads it."""
     multiplexer = config.settings["multiplexer"]
     if multiplexer == "relay":
@@ -104,13 +104,8 @@ def multiplexer_refusal(kind):
     allowed = core.adapter(kind).ROLE_MULTIPLEXERS
     if allowed is None or multiplexer in allowed:
         return None
-    if multiplexer == "herdr":
-        return (f"a {kind} role runs inside srt, and the herdr multiplexer starts {kind} itself (herdr agent start --kind), so "
-                f"it cannot wrap it: use multiplexer herdr-core for --role, --plan, --design and --bug on {kind}, or --agent "
-                f"claude (https://github.com/jasonrr/forge/issues/105)")
     return (f"a {kind} role is not supported on {multiplexer}: use multiplexer "
-            f"herdr-core for --role, --plan, --design and --bug on {kind}, or --agent claude "
-            f"(https://github.com/jasonrr/forge/issues/104)")
+            f"herdr-core for --role, --plan, --design and --bug on {kind}, or --agent claude")
 
 
 def common_git_dir(git_dir):

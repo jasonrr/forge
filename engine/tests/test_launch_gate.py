@@ -205,10 +205,12 @@ def test_herdr_role_process_proof_requires_exact_wrapper_and_child(tmp_path):
 
 
 @pytest.mark.parametrize("kind", ["pi", "omp"])
-def test_orca_witnessed_roles_are_allowed(kind, monkeypatch):
+def test_witnessed_roles_are_allowed(kind, monkeypatch):
     from muster import config, roles
 
     monkeypatch.setitem(config.settings, "multiplexer", "orca")
     assert roles.multiplexer_refusal(kind) is None
     monkeypatch.setitem(config.settings, "multiplexer", "herdr")
-    assert (roles.multiplexer_refusal(kind) is None) == (kind == "pi")
+    assert roles.multiplexer_refusal(kind) is None
+    monkeypatch.setitem(config.settings, "multiplexer", "relay")
+    assert roles.multiplexer_refusal(kind) is not None
