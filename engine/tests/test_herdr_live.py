@@ -235,7 +235,19 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
         else:
             prompt = "Run the shell command `echo muster-launch-proof` once, then reply exactly LAUNCH_PROOF"
         observe(f"Inspect Herdr session {session}, pane {pane}, and answer dialogs; press Enter to send: ")
-        command("agent", "prompt", pane, prompt, "--wait", "--timeout", "120000")
+        print("Herdr probe: ownership and readiness passed; sending prompt.", flush=True)
+        submitted = subprocess.run([*prefix, "agent", "prompt", pane, prompt, "--wait", "--timeout", "120000"],
+                                   env=env, capture_output=True, text=True, timeout=150)
+        if submitted.returncode:
+            try:
+                code = json.loads(submitted.stderr).get("error", {}).get("code")
+            except (ValueError, AttributeError):
+                code = None
+            if code != "agent_prompt_stalled" or os.environ.get("LIVE_OBSERVE") != "1":
+                pytest.fail("Herdr prompt refused or failed")
+            print("Herdr probe: native prompt stalled; inspect evidence without resending.", flush=True)
+        else:
+            print("Herdr probe: native prompt receipt passed.", flush=True)
         if mode in {"plain", "role"}:
             for _ in range(100):
                 evidence = (sandbox_evidence(run_dir / "cache" / "events", prompt) if mode == "role" else
@@ -244,16 +256,20 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
                     break
                 time.sleep(0.1)
             else:
+                print("Herdr probe: matching completed hook evidence missing.", flush=True)
                 pytest.fail("prompt, tool and stop hooks did not all arrive")
             if mode == "plain":
                 seen = home / "data" / "runs" / card / "prompt-seen.jsonl"
                 receipt = hashlib.sha256(prompt.encode()).hexdigest()
                 assert any(row.get("sha256") == receipt and row.get("session") for row in map(json.loads, seen.read_text().splitlines()))
+            print("Herdr probe: matching completed hook evidence passed.", flush=True)
         if mode == "role":
             assert (checkout / "inside").is_file() and (checkout / "done").is_file()
             assert not outside.exists()
             assert "secret-canary" not in (checkout / "leaked").read_text()
-        assert has_reply(command("agent", "read", pane, "--source", "recent-unwrapped"), "LAUNCH_PROOF")
+        reply = has_reply(command("agent", "read", pane, "--source", "recent-unwrapped"), "LAUNCH_PROOF")
+        print(f"Herdr probe: distinct reply={reply}.", flush=True)
+        assert reply
     finally:
         observe_cleanup(f"Inspect Herdr session {session}, then press Enter to clean up: ",
                         lambda: cleanup_session(session, env, server))
