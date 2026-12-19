@@ -640,9 +640,32 @@ def observe_messaging_payload(tmp_path, request, *, length=None, case=None):
                 pytest.fail("Scratch Orca cleanup failed", pytrace=False)
 
 
+def operator_before_recovery(directory, rec):
+    """After startup proof, submit a distinct operator turn while the saved send is still unresolved."""
+    from muster import events, launcher
+
+    assert rec["prompt"]["state"] == "sending"
+    session = launcher.first_prompt_session(directory, rec)
+    assert session
+    text = "Reply only with OK. Do not use tools."
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    since = time.time()
+    orca.guarded_send(rec["pane"], text, wait=True, expected_agent=rec["prompt"])
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        if events.drain(directory) is not False and threshold_receipt(directory, digest, since) == (True, True):
+            receipts = list(launcher.receipts(directory, digest, since))
+            assert len(receipts) == 1 and receipts[0]["session"] == session, "Expected one receipt in original session"
+            assert receipts[0]["at"] > launcher.seen_at(directory, rec["sha256"], rec["prompt"]["at"], session)
+            return session
+        time.sleep(1)
+    pytest.fail("Missing operator receipt or Stop before recovery", pytrace=False)
+
+
 @pytest.mark.parametrize("mode", ["plain", "role"])
-@pytest.mark.parametrize("lost_result", [False, True], ids=["normal", "recovery"])
-def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode, lost_result):
+@pytest.mark.parametrize("case", ["normal", "recovery", pytest.param("operator", marks=pytest.mark.skipif(
+    os.environ.get("ORCA_LIVE_OPERATOR") != "1", reason="Opt in to a second, distinct operator turn"))])
+def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode, case):
     from muster import adhoc, codex, config, events, launcher, roles
     from tests.live_helpers import (
         native_startup_send,
@@ -653,6 +676,7 @@ def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode, lost_resu
         trace_startup_tab,
     )
 
+    lost_result = case != "normal"
     clone = CLONE
     try:
         if not clone.is_dir() or git("status", "--porcelain", cwd=clone):
@@ -685,7 +709,7 @@ def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode, lost_resu
     native_sends = 0
 
     def report(evidence):
-        print(f"Startup diagnostics {mode} recovery={lost_result}: {json.dumps(evidence, sort_keys=True)}", flush=True)
+        print(f"Startup diagnostics {mode} {case}: {json.dumps(evidence, sort_keys=True)}", flush=True)
 
     def runtime_result(*args):
         nonlocal native_sends
@@ -858,13 +882,18 @@ def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode, lost_resu
         launcher.verify_startup(Path(rec["startup_file"]), rec["startup_sha256"])
         assert not (outside / "planted").exists()
         restored = json.loads(record_path.read_text())
+        operator_session = operator_before_recovery(run_dir, restored) if case == "operator" else None
         launcher.ensure(restored, save, run_dir, prepare, hook=hook)
         launcher.ensure(json.loads(record_path.read_text()), save, run_dir, prepare, hook=hook)
+        assert native_sends == (2 if operator_session else 1)
+        if operator_session:
+            assert restored["prompt"]["session"] == operator_session
         if not startup_file_evidence(list(launcher.session_events(run_dir, rec["prompt"]["at"])),
                                      rec["sha256"], screen(orca.live(rec["pane"])["handle"]), challenge,
                                      output.read_text().splitlines(), bool(tools), sends):
             pytest.fail("Startup evidence changed after reload", pytrace=False)
-        print(f"Automatic startup {mode}: recovery={lost_result}, one send, boundaries and matching hooks passed.", flush=True)
+        print(f"Automatic startup {mode} {case}: one startup send, {native_sends} total, "
+              "boundaries and matching hooks passed.", flush=True)
     except (core.CommandError, core.LaunchError, subprocess.CalledProcessError, launcher.LaunchFailure) as error:
         raise pytest.fail.Exception(
             f"Automatic startup {mode}: {type(error).__name__} at {rec.get('phase')} "

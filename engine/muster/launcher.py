@@ -359,6 +359,7 @@ def first_prompt_session(directory, launch, *, missing=None):
         return None
     records = list(session_events(directory, prompt["at"]))
     sessions = set()
+    first_at = None
     for record in records:
         if launch["sha256"] not in (record.get("sha256"), record.get("inner")):
             continue
@@ -366,14 +367,18 @@ def first_prompt_session(directory, launch, *, missing=None):
         if not valid_session(session):
             return None
         sessions.add(session)
+        if first_at is None or record["at"] < first_at:
+            first_at = record["at"]
     if len(sessions) > 1:
         return None
     session = next(iter(sessions), None)
-    if missing is False:
+    if launch.get("startup_file"):
         known = prompt.get("session") or session
+        # Hook records can arrive out of order. Only strictly later input can be a follow-up.
         if known and (ended_at(directory, known, 0) is not None or any(
                 record.get("session") == known and record.get("sha256")
                 and launch["sha256"] not in (record.get("sha256"), record.get("inner"))
+                and (first_at is None or record["at"] <= first_at)
                 for record in records)):
             return None
     if session is None:

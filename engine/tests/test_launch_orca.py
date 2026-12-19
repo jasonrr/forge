@@ -601,6 +601,73 @@ def test_codex_receipt_wait_stops_on_invalid_evidence(w, monkeypatch, change):
     assert w.submitted == [last(w)["text"]]
 
 
+@pytest.mark.parametrize("interrupted", [False, True])
+@pytest.mark.parametrize("history, accepted", [
+    ([(1, "other"), (2, "startup")], False),
+    ([(2, "startup"), (1, "other")], False),
+    ([(1, "startup"), (1, "other")], False),
+    ([(1, "startup"), (2, "other")], True),
+    ([(2, "other"), (3, "startup"), (1, "startup")], True),
+])
+def test_codex_first_prompt_by_event_time(w, interrupted, history, accepted):
+    w.kind = "codex"
+    w.send_mode = "accepted"
+    rec = new_rec(w, kind="codex")
+
+    def submit(text):
+        for offset, kind in history:
+            prompt = text if kind == "startup" else "later operator input"
+            launcher.prompt_seen(w.dir, {"prompt": prompt, "session_id": "s1"}, at=rec["prompt"]["at"] + offset)
+        if interrupted:
+            raise KeyboardInterrupt
+
+    w.on_submit = submit
+    if interrupted:
+        with pytest.raises(KeyboardInterrupt):
+            ensure(w, rec)
+        rec = last(w)
+        assert rec["prompt"]["state"] == "sending"
+    for _ in range(2):
+        if accepted:
+            assert ensure(w, rec) == "done"
+            assert last(w)["prompt"]["session"] == "s1"
+        else:
+            with pytest.raises(launcher.LaunchFailure) as caught:
+                ensure(w, rec)
+            assert caught.value.kind == "delivery-unknown"
+        rec = last(w)
+    assert w.submitted == [rec["text"]]
+
+
+@pytest.mark.parametrize("session", ["s1", "replacement"])
+def test_operator_probe_submits_once_before_recovery(w, session):
+    import time
+
+    from tests.test_orca_live import operator_before_recovery
+
+    w.kind = "codex"
+    w.send_mode = "accepted"
+    w.crash_after = lambda argv: argv[:3] == ["orca", "terminal", "send"] and "--wait-submit" in argv
+    with pytest.raises(KeyboardInterrupt):
+        ensure(w, new_rec(w, kind="codex"))
+    saved = last(w)
+    w.crash_after = None
+
+    def followup(text):
+        at = time.time()
+        launcher.prompt_seen(w.dir, {"prompt": text, "session_id": session}, at=at)
+        launcher.append_receipt(w.dir, {"event": "stop"}, {"session_id": session}, at + 1)
+
+    w.on_submit = followup
+    if session == "s1":
+        assert operator_before_recovery(w.dir, saved) == session
+        assert ensure(w, saved) == ensure(w, last(w)) == "done"
+    else:
+        with pytest.raises(AssertionError, match="original session"):
+            operator_before_recovery(w.dir, saved)
+    assert w.submitted == [saved["text"], "Reply only with OK. Do not use tools."]
+
+
 def test_codex_ensure_recovers_operator_submitted_buffered_prompt(w):
     w.kind = "codex"
     w.send_mode = "accepted"
