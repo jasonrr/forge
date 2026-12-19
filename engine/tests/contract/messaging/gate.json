@@ -3407,5 +3407,457 @@
     ],
     "result": "fail",
     "slug": "ompmesh-ef3a9ae551484734"
+  },
+  {
+    "case": "interrupted-exit",
+    "sender": {
+      "kind": "codex",
+      "mode": "exec",
+      "version": "0.179.0",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "controller",
+      "mode": "caller",
+      "version": "python",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native process SIGINT",
+    "operation": "caller-cancellation",
+    "outcome": "done",
+    "reason": "Native thread.started, turn.started and item.started command_execution containing unique scratch marker command; controller SIGINT exact child PID. No exact completion result observed. Bounded scratch marker wait, marker never created. Leaders exited, groups gone, scratch directories removed.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "d345454d5c6b441eedebfde320d9016e1c6cf6a7afd8aa9802b87b34b865b2c2"
+      },
+      {
+        "type": "active-tool-observed"
+      },
+      {
+        "type": "signal",
+        "signal": "SIGINT"
+      },
+      {
+        "type": "exit",
+        "status": 1
+      },
+      {
+        "type": "result",
+        "completion_credit": false
+      }
+    ],
+    "result": "pass",
+    "slug": "cancel-c54639f4213fce75"
+  },
+  {
+    "case": "interrupted-exit",
+    "sender": {
+      "kind": "omp",
+      "mode": "print-json",
+      "version": "19.7.1",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "controller",
+      "mode": "caller",
+      "version": "python",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native process SIGINT",
+    "operation": "caller-cancellation",
+    "outcome": "done",
+    "reason": "Native tool_execution_start Bash matched unique marker command; controller SIGINT exact child PID. No exact completion result observed in scanned JSON event outer/result/item text; nested omp message content not explicitly examined. Nonzero exit independently excludes completion credit. Bounded scratch marker wait, marker never created. Leaders exited, groups gone, scratch directories removed.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "86f1d2de48caa5285beb059c0abd5f966612cf4be1de5d4eeefa2a6c904d125d"
+      },
+      {
+        "type": "active-tool-observed"
+      },
+      {
+        "type": "signal",
+        "signal": "SIGINT"
+      },
+      {
+        "type": "exit",
+        "status": 130
+      },
+      {
+        "type": "result",
+        "completion_credit": false
+      }
+    ],
+    "result": "pass",
+    "slug": "cancel-65c1cddde161bd90"
+  },
+  {
+    "case": "refusal-after-exit",
+    "sender": {
+      "kind": "controller",
+      "mode": "external",
+      "version": "python",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "exec",
+      "version": "0.179.0",
+      "session": "original-exited",
+      "process": "original-exited"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "separate scratch app-server queue",
+    "operation": "stale-refusal",
+    "outcome": "done",
+    "reason": "Original exec exact READY and native completed turn, exit zero; saved transcript session_meta matched original UUID. Fresh private app-server queue exact stale UUID without resume exited zero; original stayed exited, transcript no report or ACK and task_complete count unchanged 1 at 10s. Explicit refusal expectation failed, separate peer not tested; controller sender only.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "exit",
+        "status": 0
+      },
+      {
+        "type": "send",
+        "digest": "1bad7683625ba81538cb3b8c6a6f5010bde7895f3223d4bbe915aa61e422375c"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "original_receipt_count": 0,
+        "ack_count": 0,
+        "task_complete_count": 1
+      }
+    ],
+    "result": "fail",
+    "slug": "stale-6c8d473191bea86a"
+  },
+  {
+    "case": "outbound-before-exit",
+    "sender": {
+      "kind": "claude",
+      "mode": "print",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native peer route unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Direct native ListAgents/SendMessage control stopped after two attempts with zero receipt; disposable authenticated home removed, no further sign-in without operator. No verified isolated same-kind peer route. This outbound-before-exit same-kind experiment is not run; route absence is not established.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "oneshot-claude-outbound-before-exit"
+  },
+  {
+    "case": "inbound-while-alive",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "print",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native peer route unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Direct native ListAgents/SendMessage control stopped after two attempts with zero receipt; disposable authenticated home removed, no further sign-in without operator. No verified isolated same-kind peer route. This inbound-while-alive same-kind experiment is not run; route absence is not established.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "oneshot-claude-inbound-while-alive"
+  },
+  {
+    "case": "refusal-after-exit",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "print",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native peer route unestablished",
+    "operation": "stale-refusal",
+    "outcome": "done",
+    "reason": "Direct native ListAgents/SendMessage control stopped after two attempts with zero receipt; disposable authenticated home removed, no further sign-in without operator. No verified isolated same-kind peer route. This refusal-after-exit same-kind experiment is not run; route absence is not established.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "oneshot-claude-refusal-after-exit"
+  },
+  {
+    "case": "outbound-before-exit",
+    "sender": {
+      "kind": "pi",
+      "mode": "print",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native peer route unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Installed extension follow-up is process-local. No independently addressable isolated external recipient interface established for interactive or print mode. This outbound-before-exit same-kind experiment is not run; route absence is not established.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "oneshot-pi-outbound-before-exit"
+  },
+  {
+    "case": "inbound-while-alive",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "print",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native peer route unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Installed extension follow-up is process-local. No independently addressable isolated external recipient interface established for interactive or print mode. This inbound-while-alive same-kind experiment is not run; route absence is not established.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "oneshot-pi-inbound-while-alive"
+  },
+  {
+    "case": "refusal-after-exit",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "print",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native peer route unestablished",
+    "operation": "stale-refusal",
+    "outcome": "done",
+    "reason": "Installed extension follow-up is process-local. No independently addressable isolated external recipient interface established for interactive or print mode. This refusal-after-exit same-kind experiment is not run; route absence is not established.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "oneshot-pi-refusal-after-exit"
+  },
+  {
+    "case": "outbound-before-exit",
+    "sender": {
+      "kind": "omp",
+      "mode": "print",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native peer route unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Private native RPC mesh discovery established; strict RPC delivery failed. Print-mode mesh membership and exact session-bound interactive recipient route remain unestablished. No global mesh access. This outbound-before-exit same-kind experiment is not run; route absence is not established.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "oneshot-omp-outbound-before-exit"
+  },
+  {
+    "case": "inbound-while-alive",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "print",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native peer route unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Private native RPC mesh discovery established; strict RPC delivery failed. Print-mode mesh membership and exact session-bound interactive recipient route remain unestablished. No global mesh access. This inbound-while-alive same-kind experiment is not run; route absence is not established.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "oneshot-omp-inbound-while-alive"
+  },
+  {
+    "case": "refusal-after-exit",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "print",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native peer route unestablished",
+    "operation": "stale-refusal",
+    "outcome": "done",
+    "reason": "Private native RPC mesh discovery established; strict RPC delivery failed. Print-mode mesh membership and exact session-bound interactive recipient route remain unestablished. No global mesh access. This refusal-after-exit same-kind experiment is not run; route absence is not established.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "oneshot-omp-refusal-after-exit"
+  },
+  {
+    "case": "inbound-while-alive",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "exec",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "separate scratch app-server queue",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Separate private server controller inbound-while-alive observation accepted queue but no original exec receipt; no verified original-process endpoint or refusal established. Actual interactive same-kind worker variant unattempted. Not a negative capability finding.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "oneshot-codex-inbound-while-alive-worker"
+  },
+  {
+    "case": "refusal-after-exit",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "exec",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "separate scratch app-server queue",
+    "operation": "stale-refusal",
+    "outcome": "done",
+    "reason": "Separate private server controller refusal-after-exit observation accepted queue but no original exec receipt; no verified original-process endpoint or refusal established. Actual interactive same-kind worker variant unattempted. Not a negative capability finding.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "oneshot-codex-refusal-after-exit-worker"
   }
 ]

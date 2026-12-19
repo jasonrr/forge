@@ -60,6 +60,10 @@ def validate(rows):
         elif row["operation"] == "caller-capture":
             assert types == ["send", "exit", "result"]
             assert events[1]["status"] == 0 and events[2]["matched"] is True
+        elif row["operation"] == "caller-cancellation":
+            assert types == ["send", "active-tool-observed", "signal", "exit", "result"]
+            assert events[2]["signal"] == "SIGINT" and events[3]["status"] != 0
+            assert events[4]["completion_credit"] is False
         elif row["operation"] == "controller-prompt":
             assert types[0] == "send" and events[0]["digest"]
             kind = row["receiver"]["kind"]
@@ -176,3 +180,30 @@ def test_interactive_route_dispositions():
     assert actual == expected - observed
     for row in dispositions:
         assert row["result"] == "not-run" and not row["events"] and row["reason"]
+
+
+def test_one_shot_operation_coverage():
+    rows = json.loads(GATE.read_text())
+    kinds = {"claude", "codex", "pi", "omp"}
+    expected = {(kind, operation) for kind in kinds for operation in
+                ("outbound-before-exit", "inbound-while-alive", "normal-exit", "refusal-after-exit")}
+    actual = set()
+    for row in rows:
+        case = row["case"]
+        if case not in {operation for _, operation in expected}:
+            continue
+        kind = row["receiver"]["kind"] if case in {"inbound-while-alive", "refusal-after-exit"} else row["sender"]["kind"]
+        actual.add((kind, case))
+        if row["result"] == "not-run":
+            assert not row["events"] and row["reason"]
+    assert actual == expected
+
+
+def test_caller_cancellation_does_not_credit_completion():
+    row = next(row for row in json.loads(GATE.read_text()) if row["operation"] == "caller-cancellation")
+    validate([row])
+    for index, key, value in ((3, "status", 0), (4, "completion_credit", True)):
+        damaged = copy.deepcopy(row)
+        damaged["events"][index][key] = value
+        with pytest.raises(AssertionError):
+            validate([damaged])
