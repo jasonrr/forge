@@ -2,12 +2,14 @@
 import http from "node:http";
 import { codeChanged } from "./code-check.js";
 import { readFileSync } from "node:fs";
+import { basename, isAbsolute, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE } from "./load.js";
 import { nodeAdapter, run } from "./adapter.js";
 import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
+import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.js";
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, trackParts, trackHref, TABS } from "./page.js";
 import { toastOf, rowCard, homeTitle, countKnown, withEmpty, laneSays, repoLabel, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
@@ -96,7 +98,7 @@ const wantsJson = (req) => String(req.headers?.accept ?? "").includes("applicati
 
 // The chat's routes: each gives { args } to run, { empty }, { ask, args } (asks first), or a string (a bad value: 400).
 const CHAT = {
-  "/chat/send": (f, id) => (f.get("text")?.trim() ? { args: ["relay", "send", id, `--text=${f.get("text")}`] } : { empty: true }),
+  "/chat/send": (f, id, pics = []) => (f.get("text")?.trim() || pics.length ? { args: ["relay", "send", id, `--text=${f.get("text") ?? ""}`, ...pics.map((p) => `--image=${p}`)] } : { empty: true }),
   "/chat/stop": (f, id) => ({ args: ["relay", "cancel", id] }),
   "/chat/unqueue": (f, id) => (queueToken(f.get("q")) ? { args: ["relay", "unqueue", id, "--q", f.get("q")] } : "Bad message token."),
   "/chat/answer": (f, id) => {
@@ -112,7 +114,7 @@ const CHAT = {
 // The app's own files (GET /app/<name>.js): a name outside this list is 404, and a request path is never joined into a file path.
 const SHELL = { "/": "Home", "/backlog": "Backlog", "/start": "Start work", "/track": "Track" }; // the app's shell: one page for each address, with its title
 const APP_FILES = ["icons.js", "logic.js", "chat.js", "views.js", "main.js"];
-export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged }) {
+export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged, pictures = uploadsDir }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   const retrying = new Set(); // cards whose Try again runs now
   // What each button started: a second tap must not start it again. For one minute a tap stops every button of its key, because the data still shows the old state.
@@ -530,6 +532,31 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
         });
       } };
     }
+    // A picture that a chat's log names. Threat: an agent, or a page elsewhere, gets a file that is no picture of this chat out of Home. Every refusal is the same answer.
+    // It runs no command: the row and the relay's record are what Home already holds.
+    if (method === "GET" && path === "/chat/image") {
+      const notHere = { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Not here." };
+      const site = req.headers["sec-fetch-site"], f = query.get("f");
+      if (site !== undefined && site !== "same-origin") return notHere;
+      const found = trackOf(hereOf(query), query.get("path")), chat = found && chatOf(found.row);
+      if (!chat || query.get("chat") !== chat.id || f === null) return notHere;
+      const tree = found.row.item.path, { dir } = await pictures();
+      const kept = typeof chat.pictures === "string" && basename(chat.pictures) === `pictures-${chat.id}` ? chat.pictures : null; // the engine's name for the relay's folder; any other value is ignored
+      const picture = await read(isAbsolute(f) ? f : join(tree, f), [tree, dir, kept].filter(Boolean));
+      if (!picture) return notHere;
+      return { status: 200, headers: { "content-type": picture.mime, "x-content-type-options": "nosniff", "content-disposition": "inline", "cross-origin-resource-policy": "same-origin" }, body: picture.data };
+    }
+    // A person's picture for a chat: raw bytes in, the id of a file in Home's own folder out. What names the chat is in the address, because the body is the picture.
+    if (method === "POST" && path === "/chat/upload") {
+      const answer = (value) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(value) }), no = (text) => answer({ ok: false, said: text });
+      await A.look();
+      const found = trackOf(hereOf(query), query.get("track")), chat = found && chatOf(found.row);
+      if (!chat || query.get("chat") !== chat.id) return no("That chat is gone.");
+      const { dir, off } = await pictures();
+      if (off) return no(off);
+      const r = await save(dir, req.body).catch((e) => ({ refused: `The picture was not saved: ${e.message}` })); // a full disk
+      return r.refused ? no(r.refused) : answer({ ok: true, id: r.id });
+    }
     // The chat's buttons. Not through act: its one busy flag would refuse an Allow tap while a slow Start work runs, and a second tap is safe (the relay refuses a token that has ended).
     // The relay is the server's own find (relayOf), never the form's. The form's chat (the relay the page was drawn for) is only compared with it:
     // a newer relay in the same worktree is another chat, and a tap meant for the old one runs nothing (#603).
@@ -551,14 +578,23 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (send && sending.has(relay.id)) return answer("Not sent: the message before it is still being sent.");
       if (send) sending.add(relay.id);
       try {
+      const ids = send ? form.getAll("image") : [];
+      if (ids.length > 4) return answer("At most 4 pictures in one message.");
+      let pics = [];
+      if (ids.length) {
+        const { dir, off } = await pictures();
+        if (off) return answer(off);
+        pics = await Promise.all(ids.map((id) => pathOf(dir, id)));
+        if (pics.includes(null)) return answer("A picture is missing. Add it again.");
+      }
       if (relay.term) { // a terminal chat: the engine's reply and interrupt, for this session only; the other chat routes are the relay's
         if (!["/chat/send", "/chat/stop"].includes(path)) return answer("This agent runs in a terminal. That action is for a relay session.", 400);
         const text = form.get("text") ?? "";
-        if (path === "/chat/send" && !text.trim()) return answer("Not sent: the message is empty");
-        const r = path === "/chat/send" ? await core.reply(relay.card, text, { on: null, call, session: relay.id }) : await core.interrupt(relay.card, { on: null, call, session: relay.id });
+        if (send && !text.trim() && !pics.length) return answer("Not sent: the message is empty");
+        const r = send ? await core.reply(relay.card, text, { on: null, call, session: relay.id, images: pics }) : await core.interrupt(relay.card, { on: null, call, session: relay.id });
         return answer(r.refused ?? (r.done.bad ? r.done.text : ""));
       }
-      const a = CHAT[path](form, relay.id);
+      const a = CHAT[path](form, relay.id, pics);
       if (typeof a === "string") return answer(a, 400);
       if (a.empty) return answer("Not sent: the message is empty");
       if (a.ask && form.get("confirmed") !== "1") {
@@ -769,6 +805,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
 }
 
 const MAX_BODY = 64 * 1024, MAX_DOC_BODY = 20 * 1024 * 1024;
+const maxBody = (path) => (path === "/doc" ? MAX_DOC_BODY : path === "/chat/upload" ? MAX_PICTURE : MAX_BODY);
 
 function handler(app, opts) {
   return async (request, response) => {
@@ -786,11 +823,13 @@ function handler(app, opts) {
       try {
         for await (const c of request.iterator({ destroyOnReturn: false })) {
           size += c.length;
-          if (size > (req.path === "/doc" ? MAX_DOC_BODY : MAX_BODY)) { send(413, { "content-type": "text/plain; charset=utf-8", connection: "close" }, "Too large."); request.resume(); return; }
+          if (size > maxBody(req.path)) { send(413, { "content-type": "text/plain; charset=utf-8", connection: "close" }, "Too large."); request.resume(); return; }
           chunks.push(c);
         }
       } catch { return; }
-      req.form = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+      const body = Buffer.concat(chunks);
+      if (req.path === "/chat/upload") req.body = body; // a picture is bytes, not a form
+      else req.form = new URLSearchParams(body.toString("utf8"));
     }
     try {
       const r = await app(req);
@@ -834,6 +873,7 @@ export function linksOf(argv) {
 
 export async function serve({ port, allow = [], origin, app, multiplexer, links = [] }) {
   if (!app) {
+    uploadsDir().then(({ dir }) => dir && sweep(dir)).catch(() => {}); // old pictures go; a failure stops nothing
     const A = nodeAdapter(muxes(multiplexer, run, process.env)); const core = createLoader(A);
     app = createApp({ core, A, script: fileURLToPath(new URL("../hooks/dev-loop.sh", import.meta.url)), watch: (o) => follow({ ...o, events: A.events }), links });
   }

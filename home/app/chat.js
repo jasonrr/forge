@@ -1,21 +1,23 @@
 // The chat of a track: mountChat runs the markup the server drew (chatTab in chat-page.js), and Chat is its component, the one outside main.js with hooks.
 // The event stream draws the log piece by piece; the app never draws it again. The rules of the message shown at once are settle's, in logic.js.
 import { html, useEffect, useRef } from "../vendor/htm-preact.mjs";
-import { settle, unanswered } from "./logic.js";
+import { settle, unanswered, sendable, takeable } from "./logic.js";
 
 const WAIT = 5000; // ms between two reopenings of the stream by itself
+const AGAIN = 1500; // ms before a picture that failed is asked for once more
 const atEnd = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 40;
 const toEnd = (log, latest) => { log.scrollTop = log.scrollHeight; latest.hidden = true; };
 
 // Text a person typed outlives its chat: what is in the box when the chat goes (another agent took the track, the engine did not answer once, the person left) waits here for the track's next one.
 const drafts = new Map(), boxes = new Map(); // the track -> the text; the track -> what puts text back in the box on screen
-const giveBack = (track, text) => { const put = boxes.get(track); if (put) put(text); else drafts.set(track, text + (drafts.has(track) ? "\n" + drafts.get(track) : "")); };
+const giveBack = (track, text) => { if (!text) return; const put = boxes.get(track); if (put) put(text); else drafts.set(track, text + (drafts.has(track) ? "\n" + drafts.get(track) : "")); };
 
 // root holds chatTab's markup. Every listener is on root or inside it. onToast(toast): a refusal. onChanged(): the track must be read again; its promise ends when that is drawn. Gives the function that unmounts.
 export function mountChat(root, { onToast, onChanged }) {
   const el = (id) => root.querySelector("#" + id);
   const log = el("log"), chat = el("chat"), queued = el("queued"), latest = el("latest"), reconnecting = el("reconnecting"), said = el("said");
   const form = root.querySelector('form[action="/chat/send"]'), box = form.querySelector("textarea"), btn = form.querySelector("button.round"), place = (name) => form.querySelector(`[name=${name}]`).value;
+  const thumbRow = el("thumbs"), chatbox = root.querySelector(".chatbox"), attach = root.querySelector(".attach");
   const track = place("track"), over = new AbortController(), listen = { signal: over.signal };
 
   // A known id replaces its element, empty html removes it, a new id goes at the end of #chat (a queued message, "q-", at the end of #queued).
@@ -27,6 +29,64 @@ export function mountChat(root, { onToast, onChanged }) {
     (id.startsWith("q-") ? queued : chat).append(div.firstElementChild);
   };
 
+  // A reader at the end of the log stays there when a picture loads late. Asked after the load, the log is taller and nobody is at its end, so the scroll keeps it: only a move up leaves the end.
+  let ended = atEnd(log), top = log.scrollTop;
+  log.onscroll = () => { ended = atEnd(log) || (ended && log.scrollTop >= top); top = log.scrollTop; };
+
+  // The pictures of the next message: { file, url, node, state: "up" | "ok" | "bad", id }. url is a blob address: it is let go when neither the row, nor the message shown at once, uses it.
+  let thumbs = [], urls = [];
+  const freeUrls = () => {
+    const used = over.signal.aborted ? [] : [...thumbs, ...(pending?.pics ?? [])].map((t) => t.url);
+    for (const u of urls) if (!used.includes(u)) URL.revokeObjectURL(u);
+    urls = urls.filter((u) => used.includes(u));
+  };
+  const imgOf = (t) => { const img = document.createElement("img"); img.src = t.url; img.alt = t.file.name; return img; };
+  const setThumbs = (next) => {
+    const stay = log.clientHeight > 0 && atEnd(log); // the row takes its room from the log
+    thumbs = next;
+    thumbRow.replaceChildren(...thumbs.map((t) => t.node));
+    thumbRow.hidden = !thumbs.length;
+    if (stay) toEnd(log, latest);
+    freeUrls();
+    setBtn();
+  };
+  const upload = async (t) => {
+    let r, status;
+    try {
+      const answer = await fetch("/chat/upload?" + new URLSearchParams({ repo: place("repo"), track, chat: place("chat") }), { method: "POST", headers: { accept: "application/json", "content-type": "application/octet-stream" }, body: t.file });
+      status = answer.status;
+      r = await answer.json();
+    } catch { // no JSON
+      r = { said: status === 413 ? "A picture is at most 7 MiB." : status >= 400 ? `Not added: the server refused it (${status}).` : "No answer came from web Home." };
+    }
+    t.state = r.ok ? "ok" : "bad";
+    t.id = r.id;
+    t.node.className = "thumb " + t.state;
+    if (!r.ok) { const why = document.createElement("span"); why.className = "mono"; why.textContent = r.said; t.node.append(why); }
+    setBtn();
+  };
+  const refuse = (title) => onToast({ tone: "stop", title, text: "", sticky: false });
+  const add = (files) => {
+    if (off) return refuse(off);
+    const { take, refused } = takeable(files, thumbs.length);
+    refused.forEach(refuse);
+    const more = take.map((file) => {
+      const t = { file, url: URL.createObjectURL(file), node: document.createElement("div"), state: "up" }, x = document.createElement("button");
+      urls.push(t.url);
+      t.node.className = "thumb up";
+      t.node.setAttribute("role", "listitem");
+      x.type = "button";
+      x.className = "gh";
+      x.textContent = "×";
+      x.setAttribute("aria-label", "Remove picture " + file.name);
+      x.onclick = () => { setThumbs(thumbs.filter((o) => o !== t)); attach.querySelector("input").focus(); }; // the focus does not go with the button
+      t.node.append(imgOf(t), x);
+      return t;
+    });
+    if (more.length) setThumbs([...thumbs, ...more]);
+    more.forEach(upload);
+  };
+
   // The message shown at once: settle says what becomes of it, and it is always the last child of #chat.
   let pending = null, bubble = null, lostToast = null; // lostToast: closes the toast of a send with no answer
   const move = (next) => {
@@ -34,12 +94,14 @@ export function mountChat(root, { onToast, onChanged }) {
     pending = next;
     bubble?.remove();
     bubble = null;
+    freeUrls();
     if (!pending) return;
     const text = document.createElement("div"), line = document.createElement("span");
     bubble = document.createElement("div");
     bubble.className = "user " + (pending.state === "failed" ? "failed" : "pend");
     text.textContent = pending.text;
-    bubble.append(text);
+    if (pending.text || !pending.pics.length) bubble.append(text);
+    if (pending.pics.length) { const pics = document.createElement("span"); pics.className = "pics"; pics.append(...pending.pics.map(imgOf)); bubble.append(pics); }
     line.className = "mono";
     line.textContent = { sending: "Sending…", sent: "", failed: pending.why }[pending.state];
     if (line.textContent) bubble.append(line);
@@ -47,14 +109,15 @@ export function mountChat(root, { onToast, onChanged }) {
   };
 
   // A terminal chat's status piece says why Send is off (data-send-off, empty when it can run); a relay's has no such attribute.
-  let held = false; // a send's post is on its way: the button stays off, whatever the status says
+  let held = false, off = el("status")?.dataset.sendOff; // held: a send's post is on its way, so the button stays off, whatever the status says
+  const setBtn = () => { btn.disabled = !!off || held || !!sendable(box.value, thumbs).why; }; // the one place that sets it; an empty box leaves it on, as typing changes nothing here
   const sendOff = () => {
-    const off = el("status")?.dataset.sendOff;
+    off = el("status")?.dataset.sendOff ?? off;
     if (off === undefined) return;
     box.dataset.ph ??= box.placeholder;
-    box.disabled = !!off;
-    btn.disabled = !!off || held;
+    box.disabled = attach.hidden = !!off;
     box.placeholder = off || box.dataset.ph;
+    setBtn();
   };
 
   let events;
@@ -69,7 +132,8 @@ export function mountChat(root, { onToast, onChanged }) {
       move(settle(was, { piece: { ...p, known: !!old } }));
       if (was?.lost && !pending) { // the answer was lost, but the message was sent: its text must not go twice. Anything typed since stays.
         if (box.value === was.text) box.value = "";
-        else if (box.value.startsWith(was.text + "\n")) box.value = box.value.slice(was.text.length + 1); // what giveBack put in front of it
+        else if (was.text && box.value.startsWith(was.text + "\n")) box.value = box.value.slice(was.text.length + 1); // what giveBack put in front of it
+        setThumbs(thumbs.filter((t) => !was.pics.includes(t)));
         if (said.textContent === was.why) said.hidden = true;
         lostToast?.();
         lostToast = null;
@@ -109,14 +173,18 @@ export function mountChat(root, { onToast, onChanged }) {
     const f = e.target, send = f === form, text = send ? box.value : "";
     if (f.action.endsWith("/chat/end")) return; // main.js posts it: it asks first, in the app's dialog
     e.preventDefault();
-    if (sending.has(f) || (send && !text.trim())) return;
+    if (sending.has(f)) return;
+    const may = send ? sendable(text, thumbs) : { ok: true }, pics = send ? thumbs : [];
+    if (!may.ok) { if (may.why) refuse(may.why); return; }
     const body = new URLSearchParams(new FormData(f));
+    for (const t of pics) body.append("image", t.id);
     sending.add(f);
     said.hidden = true; // the refusal of the send before is not this one's
     if (send) {
-      held = btn.disabled = true;
+      held = true;
       box.value = ""; // it stays usable: what is typed now is the next message
-      move({ text, state: "sending", why: null });
+      move({ text, pics, state: "sending", why: null });
+      setThumbs([]);
       toEnd(log, latest);
     }
     let r, status;
@@ -130,14 +198,14 @@ export function mountChat(root, { onToast, onChanged }) {
     }
     sending.delete(f);
     const echoed = send && !pending; // the stream has shown the message already
-    if (send) { held = btn.disabled = false; sendOff(); }
+    if (send) { held = false; setBtn(); }
     if (r.ok || (r.lost && echoed)) {
       if (send) move(settle(pending, { ok: true }));
       if (f.action.endsWith("/chat/restart") && !over.signal.aborted) await again();
       return;
     }
     const stay = log.clientHeight > 0 && atEnd(log); // before the reason and the line below take room
-    if (send && !echoed) { move(settle(pending, { refused: r.said, lost: r.lost })); giveBack(track, text); }
+    if (send && !echoed) { move(settle(pending, { refused: r.said, lost: r.lost })); giveBack(track, text); if (!over.signal.aborted) setThumbs([...pics, ...thumbs]); }
     said.textContent = r.said;
     said.hidden = false;
     if (stay) toEnd(log, latest);
@@ -157,12 +225,46 @@ export function mountChat(root, { onToast, onChanged }) {
     showMode();
   }, listen);
   root.addEventListener("keydown", (e) => {
-    if (e.target !== box || e.key !== "Enter" || e.shiftKey || e.isComposing || !box.value.trim()) return;
+    if (e.target !== box || e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    const may = sendable(box.value, thumbs);
+    if (!may.ok && !may.why) return;
     if (mode === "mod" && !e.metaKey && !e.ctrlKey) return;
     if (matchMedia("(pointer:coarse)").matches) return;
     e.preventDefault();
-    form.requestSubmit();
+    form.requestSubmit(); // the submit handler says why a picture holds the message back
   }, listen);
+
+  // Pictures come in by paste, drop and the file input.
+  root.addEventListener("paste", (e) => {
+    const files = [...e.clipboardData.files];
+    if (e.target !== box || !files.some((f) => takeable([f], 0).take.length)) return;
+    // The words stay in the box, unless they are only the names of the files (Finder puts them in the text).
+    const lines = e.clipboardData.getData("text/plain").split("\n").map((l) => l.trim()).filter(Boolean);
+    if (lines.every((l) => files.some((f) => f.name === l))) e.preventDefault();
+    add(files);
+  }, listen);
+  const drags = (e) => [...e.dataTransfer.types].includes("Files") && (e.preventDefault(), true); // not prevented, the browser leaves Home for the file
+  root.addEventListener("dragover", (e) => { if (drags(e) && !off) chatbox.classList.add("drag"); }, listen);
+  root.addEventListener("dragleave", (e) => { if (!chatbox.contains(e.relatedTarget)) chatbox.classList.remove("drag"); }, listen);
+  root.addEventListener("drop", (e) => { chatbox.classList.remove("drag"); if (drags(e)) add([...e.dataTransfer.files]); }, listen);
+  root.addEventListener("change", (e) => {
+    if (e.target.type !== "file") return;
+    const files = [...e.target.files];
+    e.target.value = ""; // the same file can be picked again
+    add(files);
+  }, listen);
+
+  // load and error do not bubble, so both are caught on their way down.
+  root.addEventListener("load", () => { if (ended && log.clientHeight > 0) toEnd(log, latest); }, { ...listen, capture: true });
+  // The first picture an agent sends in a chat can be a 404 for about a second, until Home has read the relay's record.
+  root.addEventListener("error", (e) => {
+    const img = e.target;
+    if (!img.matches?.(".pic img")) return;
+    if (img.dataset.again) { img.closest("a.pic")?.replaceWith(document.createTextNode(img.alt)); return; } // a name in a sentence that is no file: its words stay
+    img.dataset.again = "1";
+    const timer = setTimeout(() => { if (img.isConnected) img.src = img.src; }, AGAIN); // the same address set again is fetched again
+    over.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  }, { ...listen, capture: true });
 
   const put = (text) => { box.value = text + (box.value ? "\n" + box.value : ""); };
   boxes.set(track, put);
@@ -173,6 +275,7 @@ export function mountChat(root, { onToast, onChanged }) {
     over.abort();
     clearTimeout(timer);
     events.close();
+    freeUrls();
     if (boxes.get(track) === put) boxes.delete(track);
     if (box.value.trim()) giveBack(track, box.value);
   };

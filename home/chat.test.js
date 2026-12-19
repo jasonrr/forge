@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
-import { settle, unanswered } from "./app/logic.js";
+import { settle, unanswered, sendable, takeable } from "./app/logic.js";
 import { Chat } from "./app/chat.js";
 import { html, render } from "./vendor/htm-preact.mjs";
 
@@ -16,7 +16,8 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null 
   const clock = { t: 0, timers: [] }, advance = (ms) => { clock.t += ms; for (const t of clock.timers.filter((x) => x.at <= clock.t)) { clock.timers = clock.timers.filter((x) => x !== t); t.fn(); } }; // the page's own clock and timers
   const sources = [], posts = [], toasts = [], changes = { n: 0 }, ls = new Map(stored ? [["forge.send", stored]] : []);
   class EventSource { constructor(url) { this.url = url; this.on = {}; this.readyState = 0; sources.push(this); } addEventListener(t, fn) { this.on[t] = fn; } close() { this.readyState = 2; } }
-  const fetch = async (url, init) => { posts.push([url, init]); const a = await fetch.answer; if (a instanceof Error) throw a; return typeof a === "number" ? { status: a, json: async () => JSON.parse("Wrong site.") } : { status: 200, json: async () => a }; }; // a number: that status, with plain text
+  const ups = [], blobs = { made: [], gone: [] };
+  const fetch = async (url, init) => { const up = url.startsWith("/chat/upload?"); (up ? ups : posts).push([url, init]); const a = await (up ? fetch.upload ?? { ok: true, id: "id" + ups.length + ".png" } : fetch.answer); if (a instanceof Error) throw a; return typeof a === "number" ? { status: a, json: async () => JSON.parse("Wrong site.") } : { status: 200, json: async () => a }; }; // a number: that status, with plain text
   fetch.answer = { ok: true };
   let byId, sc;
   const so = (h) => (/data-send-off="([^"]*)"/.test(h) ? { sendOff: /data-send-off="([^"]*)"/.exec(h)[1] } : {});
@@ -24,28 +25,30 @@ const page = ({ top = 0, height = 1000, client = 500, extra = {}, stored = null 
     get lastElementChild() { return this.children.at(-1) ?? null; },
     set innerHTML(x) { this.firstElementChild = el(/id="([^"]*)"/.exec(x)[1], x); },
     append(...cs) { for (const c of cs) { if (c.up) c.up.children = c.up.children.filter((x) => x !== c); else if (sc) sc.scrollHeight += 100; c.up = this; this.children.push(c); if (c.id) byId.set(c.id, c); } },
-    replaceChildren() { for (const c of this.children) { byId.delete(c.id); c.up = null; } this.children = []; },
+    replaceChildren(...cs) { for (const c of this.children) { byId.delete(c.id); c.up = null; } this.children = []; this.append(...cs); },
+    setAttribute(k, v) { this[k] = v; },
     remove() { byId.delete(this.id); if (this.up) this.up.children = this.up.children.filter((x) => x !== this); this.up = null; } });
-  const context = vm.createContext({ settle, unanswered, html: () => null, useEffect() {}, useRef() {}, document: { createElement: () => el("") }, EventSource, fetch, setTimeout: (fn, ms) => { const t = { fn, at: clock.t + ms }; clock.timers.push(t); return t; }, clearTimeout: (t) => { clock.timers = clock.timers.filter((x) => x !== t); }, Date: { now: () => clock.t }, FormData: function (f) { return f.fields; }, URLSearchParams, AbortController,
+  const context = vm.createContext({ settle, unanswered, sendable, takeable, html: () => null, useEffect() {}, useRef() {}, document: { createElement: (tag) => Object.assign(el(""), { tag }), createTextNode: (text) => ({ text }) }, URL: { createObjectURL: (f) => { blobs.made.push("blob:" + f.name); return "blob:" + f.name; }, revokeObjectURL: (u) => { blobs.gone.push(u); } }, EventSource, fetch, setTimeout: (fn, ms) => { const t = { fn, at: clock.t + ms }; clock.timers.push(t); return t; }, clearTimeout: (t) => { clock.timers = clock.timers.filter((x) => x !== t); }, Date: { now: () => clock.t }, FormData: function (f) { return f.fields; }, URLSearchParams, AbortController,
     localStorage: { getItem: (k) => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, v) }, matchMedia: () => ({ matches: false }), ...extra });
   vm.runInContext(SRC, context);
   const mount = ({ chat = "ab12cd34", track = "/w" } = {}) => {
     byId = new Map(); sc = undefined;
-    for (const id of ["chat", "queued", "latest", "reconnecting", "said", "log"]) byId.set(id, el(id));
+    for (const id of ["chat", "queued", "latest", "reconnecting", "said", "log", "thumbs"]) byId.set(id, el(id));
     const ids = byId, log = sc = Object.assign(byId.get("log"), { scrollTop: top, scrollHeight: height, clientHeight: client });
     byId.get("chat").dataset = { chat };
-    const keys = [], listeners = {}, box = { tagName: "TEXTAREA", dataset: {}, placeholder: "Message claude…", disabled: false, value: "" }, btn = { disabled: false }, place = { repo: "/r", track };
+    const keys = [], listeners = {}, captured = [], box = { tagName: "TEXTAREA", dataset: {}, placeholder: "Message claude…", disabled: false, value: "" }, btn = { disabled: false }, place = { repo: "/r", track, chat }, classes = new Set(), attach = { hidden: false, querySelector: () => ({ focus() {} }) };
     const form = { action: "http://h/chat/send", box, btn, get fields() { return [["text", box.value]]; }, querySelector: (s) => (s === "textarea" ? box : s === "button.round" ? btn : { value: place[/name=(\w+)/.exec(s)[1]] }), requestSubmit() { form.asked = (form.asked ?? 0) + 1; } };
     box.form = form;
-    const root = { querySelector: (s) => (s[0] === "#" ? ids.get(s.slice(1)) ?? null : form), querySelectorAll: () => keys, addEventListener: (t, fn) => { listeners[t] = fn; } };
+    const root = { querySelector: (s) => (s[0] === "#" ? ids.get(s.slice(1)) ?? null : s === ".chatbox" ? { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c) }, contains: (x) => x === box } : s === ".attach" ? attach : form), querySelectorAll: () => keys, addEventListener: (t, fn, o) => { listeners[t] = fn; if (o?.capture) captured.push(t); } };
     context.root = root; context.on = { onToast: (t) => { toasts.push(t); return () => { t.closed = true; }; }, onChanged: async () => { changes.n++; } };
     const unmount = vm.runInContext("mountChat(root, on)", context), es = sources.at(-1);
     const submit = (f = form) => listeners.submit({ target: f, preventDefault() { f.prevented = (f.prevented ?? 0) + 1; } });
-    return { form, box, btn, keys, byId: ids, log, es, listeners, unmount, submit, send: (p) => sources.at(-1).on.piece({ data: JSON.stringify(p) }), open: () => sources.at(-1).on.open(),
+    const thumbs = () => ids.get("thumbs").children, pasteText = (text, ...files) => { const e = { target: box, clipboardData: { files, getData: (k) => (k === "text/plain" ? text : "") }, preventDefault() { e.prevented = true; } }; listeners.paste(e); return tick().then(() => !!e.prevented); }, paste = (...files) => pasteText("", ...files);
+    return { classes, attach, captured, thumbs, paste, pasteText, form, box, btn, keys, byId: ids, log, es, listeners, unmount, submit, send: (p) => sources.at(-1).on.piece({ data: JSON.stringify(p) }), open: () => sources.at(-1).on.open(),
       type: (text) => { box.value = text; return submit(); }, bubble: () => { const b = ids.get("chat").children.find((c) => /^user /.test(c.className)); return b ? [b.className, ...b.children.map((c) => c.textContent)] : null; } };
   };
   const other = (action) => ({ action: "http://h" + action, fields: [["x", "1"]] });
-  return { ...mount(), mount, other, sources, posts, fetch, toasts, changes, ls, advance, clock };
+  return { ...mount(), mount, other, sources, posts, ups, blobs, fetch, toasts, changes, ls, advance, clock };
 };
 // A post that answers when the test says so.
 const later = (p) => { let done; p.fetch.answer = new Promise((r) => { done = r; }); return done; };
@@ -308,7 +311,7 @@ test("Enter sends in enter mode, Shift Enter does not, and an empty box never se
 test("Enter in another text box does nothing, and every listener is on the chat's root", () => {
   const p = page(), editor = { tagName: "TEXTAREA", value: "# design", form: { requestSubmit: () => assert.fail("the editor was sent") } };
   assert.deepEqual(key(p, { target: editor }), { sent: 0, prevented: 0 });
-  assert.deepEqual(Object.keys(p.listeners).sort(), ["click", "keydown", "submit"]); // the fake document has no addEventListener: one there would have thrown
+  assert.deepEqual(Object.keys(p.listeners).sort(), ["change", "click", "dragleave", "dragover", "drop", "error", "keydown", "load", "paste", "submit"]); // the fake document has no addEventListener: one there would have thrown
 });
 
 test("in mod mode only Cmd or Ctrl Enter sends; a coarse pointer never sends", () => {
@@ -390,6 +393,17 @@ test("the stream's copy before the answer replaces the message; one that was in 
   assert.equal(p.bubble(), null);
   done({ ok: true }); await sent;
   assert.equal(p.bubble(), null);
+});
+
+test("a message of only pictures is not taken for another one of only pictures, and its refusal brings its thumbs back", async () => {
+  const p = page();
+  await p.paste(img("b.png")); await tick();
+  const done = later(p), sent = p.type("");
+  assert.equal(p.thumbs().length, 0);
+  p.send({ id: "u-1-1", said: "", pics: ["a-queued.png"], html: '<div class="user" id="u-1-1"><span class="pics"></span></div>' }); // the queued A is taken now
+  assert.equal(p.bubble()?.[0], "user pend");
+  done({ ok: false, said: "The relay refused." }); await sent;
+  assert.deepEqual([p.bubble()?.[0], p.thumbs().length], ["user failed", 1]);
 });
 
 test("the answer before the stream's copy: the message waits without its line, and goes with the next message of a person", async () => {
@@ -510,4 +524,178 @@ test("a send with no answer says in its title that it may have been sent, and th
   q.fetch.answer = { ok: false, said: "No pane." };
   await q.type("x");
   assert.equal(q.toasts[0].title, "That did not run"); // a refusal ran nothing
+});
+
+// Pictures in the box.
+const img = (name = "a.png", type = "image/png", size = 9) => ({ name, type, size });
+const state = (p) => p.thumbs().map((t) => t.className);
+const pics = (p) => p.byId.get("chat").children.find((c) => /^user /.test(c.className))?.children.find((c) => c.className === "pics")?.children.map((c) => [c.tag, c.src]) ?? null;
+
+test("a pasted picture is a thumb at once and one upload of the file itself; pasted text is left to the box", async () => {
+  const p = page(), f = img(), done = (() => { let d; p.fetch.upload = new Promise((r) => { d = r; }); return d; })();
+  assert.equal(await p.paste(f), true);
+  assert.deepEqual([state(p), p.byId.get("thumbs").hidden, p.btn.disabled], [["thumb up"], false, true]);
+  const [pic, x] = p.thumbs()[0].children;
+  assert.deepEqual([p.thumbs()[0].role, pic.tag, pic.src, pic.alt, x.type, x["aria-label"]], ["listitem", "img", "blob:a.png", "a.png", "button", "Remove picture a.png"]);
+  assert.equal(p.ups.length, 1);
+  const [url, init] = p.ups[0];
+  assert.equal(url, "/chat/upload?repo=%2Fr&track=%2Fw&chat=ab12cd34");
+  assert.equal(init.body, f);
+  assert.equal(JSON.stringify([init.method, init.headers]), '["POST",{"accept":"application/json","content-type":"application/octet-stream"}]');
+  done({ ok: true, id: "one.png" }); await tick();
+  assert.deepEqual([state(p), p.btn.disabled], [["thumb ok"], false]);
+  assert.equal(await p.paste(), false);
+  const q = page();
+  assert.equal(await page().pasteText("a.png\n", img()), true); // Finder puts the file's name in the text
+  assert.equal(await q.pasteText("see this", img()), false); // a picture and words: the words go in the box
+  assert.equal(q.thumbs().length, 1);
+  assert.equal(await q.pasteText("a.png\nsee this", img()), false);
+  assert.equal(await page().pasteText("  \n", img()), true);
+  assert.equal(await p.paste(img("a.pdf", "application/pdf")), false);
+  assert.deepEqual([p.ups.length, p.thumbs().length], [1, 1]);
+});
+
+test("a drop and a pick add pictures too; a refused file is a toast; with Send off none is taken", async () => {
+  const p = page(), ev = (files, more = {}) => ({ target: p.box, dataTransfer: { types: ["Files"], files }, prevented: false, preventDefault() { this.prevented = true; }, ...more });
+  const over = ev([]);
+  p.listeners.dragover(over);
+  assert.deepEqual([over.prevented, p.classes.has("drag")], [true, true]);
+  p.listeners.dragleave(ev([], { relatedTarget: p.box }));
+  assert.equal(p.classes.has("drag"), true); // only on to a part of the chat
+  p.listeners.dragleave(ev([], { relatedTarget: null }));
+  assert.equal(p.classes.has("drag"), false);
+  const words = ev([], { dataTransfer: { types: ["text/plain"], files: [] } });
+  p.listeners.dragover(words); p.listeners.drop(words);
+  assert.deepEqual([words.prevented, p.classes.has("drag")], [false, false]);
+  p.listeners.dragover(over);
+  const drop = ev([img("a.png"), img("b.pdf", "application/pdf")]);
+  p.listeners.drop(drop);
+  assert.deepEqual([drop.prevented, p.classes.has("drag"), p.thumbs().length], [true, false, 1]);
+  assert.deepEqual(p.toasts.map((t) => [t.tone, t.title]), [["stop", "Not a PNG, JPEG, GIF or WebP picture: b.pdf"]]);
+  const input = { type: "file", value: "C:\\x", get files() { return this.value ? [img("c.png")] : []; } };
+  p.listeners.change({ target: input });
+  assert.deepEqual([input.value, p.thumbs().length], ["", 2]);
+  p.send({ id: "status", html: '<div id="status" data-send-off="A dialog is open.">x</div>' });
+  const late = ev([img("d.png")]);
+  p.listeners.drop(late);
+  assert.deepEqual([p.attach.hidden, late.prevented, p.thumbs().length, p.toasts.at(-1).title], [true, true, 2, "A dialog is open."]);
+  p.send({ id: "status", html: '<div id="status" data-send-off="">x</div>' });
+  assert.equal(p.attach.hidden, false);
+});
+
+test("while a picture uploads, and when one failed, no way to send posts anything; without the failed one it goes", async () => {
+  const p = page(); let done;
+  p.form.requestSubmit = () => p.submit();
+  p.fetch.upload = new Promise((r) => { done = r; });
+  await p.paste(img());
+  const tries = async (why) => {
+    p.box.value = "look";
+    assert.equal(p.btn.disabled, true);
+    p.send({ id: "status", html: '<div id="status" data-send-off=""></div>' }); // the status does not turn the button on
+    assert.equal(p.btn.disabled, true);
+    assert.equal(key(p, { text: "look" }).prevented, 1);
+    await p.submit();
+    assert.deepEqual([p.posts.length, p.box.value, p.toasts.at(-1).title], [0, "look", why]);
+  };
+  await tries("A picture is still uploading.");
+  done({ ok: false, said: "That chat is gone." }); await tick();
+  assert.deepEqual([state(p), p.thumbs()[0].children.at(-1).textContent], [["thumb bad"], "That chat is gone."]);
+  await tries("Remove the picture that failed.");
+  p.thumbs()[0].children[1].onclick();
+  assert.deepEqual([p.thumbs().length, p.byId.get("thumbs").hidden, p.btn.disabled, p.blobs.gone], [0, true, false, ["blob:a.png"]]);
+  await p.submit();
+  assert.equal(String(p.posts[0][1].body), "text=look");
+});
+
+test("an upload with no JSON answer says why in words", async () => {
+  for (const [upload, words] of [[413, "A picture is at most 7 MiB."], [403, /refused it \(403\)/], [new Error("offline"), /No answer came/]]) {
+    const p = page();
+    p.fetch.upload = upload;
+    await p.paste(img());
+    assert.equal(state(p)[0], "thumb bad");
+    assert.match(p.thumbs()[0].children.at(-1).textContent, words instanceof RegExp ? words : new RegExp("^" + words + "$"));
+  }
+});
+
+test("a message of two pictures and no text is sent by the button and by Enter, with their ids and no file; the message shows them", async () => {
+  for (const enter of [false, true]) {
+    const p = page(); let sent;
+    p.form.requestSubmit = () => { sent = p.submit(); };
+    await p.paste(img("a.png"), img("b.png"));
+    const done = later(p);
+    if (enter) key(p, { text: "" }); else { p.box.value = ""; sent = p.submit(); }
+    assert.equal(String(p.posts[0][1].body), "text=&image=id1.png&image=id2.png");
+    assert.deepEqual([pics(p), p.thumbs().length, p.blobs.gone], [[["img", "blob:a.png"], ["img", "blob:b.png"]], 0, []]);
+    assert.deepEqual(p.bubble(), ["user pend", "", "Sending…"]); // the pictures and the line: no empty box for words
+    done({ ok: true }); await sent;
+    assert.deepEqual([pics(p).length, p.blobs.gone], [2, []]);
+    p.send(said("u-1", "")); // its echo
+    assert.deepEqual([p.bubble(), p.blobs.gone], [null, ["blob:a.png", "blob:b.png"]]);
+  }
+});
+
+test("a refused send brings the text and the pictures back, before what was added since, and they can be sent again", async () => {
+  const p = page();
+  await p.paste(img("a.png"));
+  const done = later(p), sent = p.type("look");
+  await p.paste(img("b.png"));
+  done({ ok: false, said: "No pane." }); await sent;
+  assert.deepEqual([p.box.value, p.thumbs().map((t) => t.children[0].src), pics(p), p.blobs.gone], ["look", ["blob:a.png", "blob:b.png"], [["img", "blob:a.png"]], []]);
+  p.fetch.answer = { ok: true };
+  await p.submit();
+  assert.equal(String(p.posts[1][1].body), "text=look&image=id1.png&image=id2.png");
+  p.send(said("u-1", "look"));
+  assert.deepEqual([p.thumbs().length, p.blobs.gone.length], [0, 2]);
+});
+
+test("the answer was lost and the copy comes after it: its pictures go with its text, one added since stays", async () => {
+  const p = page();
+  await p.paste(img("a.png"));
+  const done = later(p), sent = p.type("");
+  await p.paste(img("b.png"));
+  p.box.value = "\nmore";
+  done(new Error("offline")); await sent;
+  assert.equal(p.thumbs().length, 2);
+  p.send({ ...said("u-1", ""), pics: ["id1.png"] }); // the first upload's id
+  assert.deepEqual([p.thumbs().map((t) => t.children[0].src), p.box.value, p.blobs.gone], [["blob:b.png"], "\nmore", ["blob:a.png"]]);
+});
+
+test("leaving the chat lets go of every picture, also of a message on its way", async () => {
+  const p = page();
+  await p.paste(img("a.png"));
+  const done = later(p), sent = p.type("");
+  await p.paste(img("b.png"));
+  p.unmount();
+  assert.deepEqual(p.blobs.gone.sort(), p.blobs.made.sort());
+  done({ ok: false, said: "Gone." }); await sent;
+  assert.deepEqual([p.blobs.gone.length, p.mount().box.value], [2, ""]);
+});
+
+test("a picture that loads late keeps a reader at the end there, and leaves one who scrolled up", () => {
+  for (const [top, stays] of [[500, true], [100, false]]) {
+    const p = page({ top });
+    p.log.scrollTop = top; p.log.onscroll();
+    p.log.scrollHeight += 300;
+    p.listeners.load({ target: {} });
+    assert.equal(p.log.scrollTop, stays ? p.log.scrollHeight : top);
+  }
+  assert.deepEqual(page().captured.sort(), ["error", "load"]);
+});
+
+test("a picture of the log that failed is asked for once more after 1.5 s; none after the chat went or the piece was drawn again", () => {
+  const p = page(), pic = (isConnected = true) => { const link = { replaceWith(n) { link.was = n; } }, t = { dataset: {}, isConnected, asked: 0, alt: "a logo.png", link, closest: (s) => (s === "a.pic" ? link : null), matches: (s) => s === ".pic img", get src() { return "/chat/image?f=a"; }, set src(u) { assert.equal(u, "/chat/image?f=a"); t.asked++; } }; return t; };
+  const a = pic(), gone = pic(false), thumb = { ...pic(), matches: () => false };
+  for (const target of [a, gone, thumb]) p.listeners.error({ target });
+  p.advance(1499);
+  assert.equal(a.asked, 0);
+  p.advance(1);
+  assert.deepEqual([a.asked, gone.asked], [1, 0]);
+  assert.equal(a.link.was, undefined);
+  p.listeners.error({ target: a }); // it failed twice: the words of its alt take its place
+  assert.equal(p.clock.timers.length, 0);
+  assert.equal(a.link.was.text, "a logo.png");
+  assert.doesNotThrow(() => p.listeners.error({ target: { ...gone, dataset: { again: "1" }, closest: () => null } })); // nothing left to replace
+  p.listeners.error({ target: pic() });
+  p.unmount();
+  assert.equal(p.clock.timers.length, 0);
 });

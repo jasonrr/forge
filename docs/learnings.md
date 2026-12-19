@@ -1620,3 +1620,12 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - The plan said "read where `relay.py` unlinks" the relay's registry record, but `serve.py` (`end`) unlinks it, a file the task did not name; the coder stopped at a helper that nothing called, with a test of the helper only → for a clean-up, grep the unlink while planning, name that file, and ask for a test that goes through the command that ends the thing.
 - Code called by the relay's reader loop that writes a file can raise on a full disk, and that ends the chat → each new file write there returns "dropped" on `OSError`, with a test.
 - A `muster serve` from before an update goes on ending relays with its old code → a file that a new relay makes must also be found and removed later by the new code, not only at the end of its own relay.
+
+## web-home-client-app-8 (PR #803, 2026-12-18)
+
+- An address that answers from a list Home read earlier → the first thing an agent makes can be 404 until the next read; plan the second try in the client with the route, not after it.
+- A flex row squeezed on a phone wraps its text and nothing reaches outside → a layout rule for sideways overflow passes; hold the row's height too.
+- markdown-it splits `dir/_x_.png` into emphasis before a core rule sees it → a rule on single text tokens misses the path; match on the inline token's words joined into one string.
+- A relay and a terminal chat send the same kind of event with other fields (`said` with `images`, or with the paths in its text) → a drawing test fed with hand-made events passes while the real chat is wrong; take the test's event from the engine's own reader.
+- A message matched by its words alone → two messages with no words are the same message; match on what each one has.
+- The relay's `slim` cuts tool events before Home sees them → a test that feeds Home the uncut event proves nothing; look at `slim` before reading a new field.

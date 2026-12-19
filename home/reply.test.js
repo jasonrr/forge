@@ -106,6 +106,15 @@ test("reply takes a session", async () => {
   assert.deepEqual(musters(f)[0].args, ["reply", "f1", "--text=a\nb", "--session=s1"]);
 });
 
+test("reply takes pictures, with or without a text", async () => {
+  const { f } = setup({ chat: CHAT });
+  await f.core.loadMuster(null, { changed() {} }, true);
+  await f.core.reply("f1", "look", { session: "s1", images: ["/p/a.png"] });
+  await f.core.reply("f1", "", { session: "s1", images: ["/p/a.png"] });
+  assert.deepEqual(musters(f).map((c) => c.args), [["reply", "f1", "--text=look", "--session=s1", "--image=/p/a.png"], ["reply", "f1", "--text=", "--session=s1", "--image=/p/a.png"]]);
+  assert.equal((await f.core.reply("f1", " ", { session: "s1" })).refused, "Type a message first.");
+});
+
 test("Home and Track bind every question choice and free text to the shown ask", async () => {
   const { app, f } = setup({ ask: { id: "ask-id", questions: [{ text: "<Color?>", options: ["Blue & green"] }, { text: "Size?", options: ["Small"] }] } });
   f.core.repos[0].data.worktrees.push({ path: "/w/full-x", branch: "feat/full-x", main: false });
