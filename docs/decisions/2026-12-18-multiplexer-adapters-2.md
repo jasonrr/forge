@@ -61,3 +61,4 @@ Live checks must establish Orca delivery guarantees, wrapped agent detection and
 ## Interactive follow-up deviations (#805)
 
 - T1 commits ebd3cf02, bca6c298 — deviation: removed automatic trust acceptance, added operator observation and guaranteed cleanup on interrupted observation. Plain hook tool/stop markers lack session identity; distinct reply matching may reject decorated terminal output. Scoped 12 passed, 24 live skipped; lint clean — not fixed: #104, #105 (live checks pending)
+- T1 follow-up 4263eb02 — deviation: whole-engine verification caught isolated runpy import of the probe module; moved the helper import to the live entry point. Whole engine, Ruff and 185 Home model tests passed on rerun. Operator confirmation is pending, so no live cases have run — not fixed: #104, #105

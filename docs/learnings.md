@@ -1620,3 +1620,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - The plan said "read where `relay.py` unlinks" the relay's registry record, but `serve.py` (`end`) unlinks it, a file the task did not name; the coder stopped at a helper that nothing called, with a test of the helper only → for a clean-up, grep the unlink while planning, name that file, and ask for a test that goes through the command that ends the thing.
 - Code called by the relay's reader loop that writes a file can raise on a full disk, and that ends the chat → each new file write there returns "dropped" on `OSError`, with a test.
 - A `muster serve` from before an update goes on ending relays with its old code → a file that a new relay makes must also be found and removed later by the new code, not only at the end of its own relay.
+
+## interactive-role-checks (PR #805, 2026-12-18)
+
+- muster: An observation pause can raise EOF or interrupt during teardown → put cleanup in finally and test both exits.
+- muster: A probe module is also imported through runpy from an isolated working directory → import test-only helpers inside the live entry point.
