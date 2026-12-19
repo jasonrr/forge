@@ -1639,3 +1639,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A relay and a terminal chat send the same kind of event with other fields (`said` with `images`, or with the paths in its text) → a drawing test fed with hand-made events passes while the real chat is wrong; take the test's event from the engine's own reader.
 - A message matched by its words alone → two messages with no words are the same message; match on what each one has.
 - The relay's `slim` cuts tool events before Home sees them → a test that feeds Home the uncut event proves nothing; look at `slim` before reading a new field.
+
+## p2-a-picture-of-8-to-10-mib-sent-from-a (PR #807, 2026-12-18)
+
+- muster: one size constant held two limits, a picture a person sends to a model and a picture the agent made that is only shown → a lower limit in web Home alone left the command line with the old one. A limit that comes from the model's API is its own constant (`MAX_SENT` in `muster/pictures.py`), and each surface that sends is held to it.
