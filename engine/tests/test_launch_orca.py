@@ -477,3 +477,23 @@ def test_codex_ensure_recovers_accepted_prompt_without_another_turn(w):
     assert saved["text"] == rec["text"]
     assert w.submitted == [rec["text"]]
     assert len(w.typed) == 1
+
+
+def test_codex_ensure_recovers_operator_submitted_buffered_prompt(w):
+    w.kind = "codex"
+    w.send_mode = "accepted"
+    w.on_submit = None
+    rec = new_rec(w, kind="codex")
+    with pytest.raises(launcher.LaunchFailure) as caught:
+        ensure(w, rec)
+    assert caught.value.kind == "delivery-unknown"
+    saved = last(w)
+    assert saved["prompt"]["state"] == "unknown"
+    assert w.submitted == [rec["text"]]
+
+    # The operator submits the text already in Codex's input box.
+    launcher.prompt_seen(w.dir, {"prompt": saved["text"], "session_id": "operator-submitted"})
+    assert ensure(w, saved) == "done"
+    assert ensure(w, last(w)) == "done"
+    assert w.submitted == [rec["text"]]
+    assert len(w.typed) == 1

@@ -235,7 +235,16 @@ def remove_probe_secrets(path):
 @pytest.mark.parametrize("kind,model", [("codex", "gpt-6.1-terra"), ("pi", "openai/gpt-5.4-nano"),
                                         ("omp", "openai/gpt-5.4-nano")])
 def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, model, mode):
-    """Prove the interactive adapter command and guarded delivery reach a real hook."""
+    """Prove the interactive adapter command and guarded delivery reach a real hook.
+
+    Candidate native-only reproduction for the Codex role's buffered startup prompt: from the repository root,
+    generate the harmless envelope with engine/.venv/bin/python -c
+    'from muster.launcher import startup_prompt; print(startup_prompt("Reply only ok."))'.
+    In an operator-visible, idle, disposable Codex terminal, use
+    orca terminal send --terminal <scratch-handle> --text "<envelope>" --enter --wait-submit 30 --json.
+    Compare a short plain prompt in a separate scratch terminal. Observe the input box and receipt.
+    If delivery is uncertain, do not send again. This candidate has not been run independently.
+    """
     from muster import adhoc, config, launcher, omp, pi, roles
     from tests.test_kinds_live import PROVIDER_HOSTS
 
@@ -356,11 +365,13 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
                     print(f"Inspect Orca terminal {record['terminal']['handle']} and answer any dialog.", flush=True)
 
             def prepare(record, _git_dir):
-                prepare_role(Path(record["path"]))
+                if not settings.exists():
+                    prepare_role(Path(record["path"]))
                 return prompt
 
             def observed_prompt(pane, text, **kwargs):
                 nonlocal sends
+                assert sends == 0, "Probe attempted to send the startup prompt again"
                 observe(f"Inspect Orca terminal {orca.live(pane)['handle']} and answer dialogs; press Enter to send: ")
                 sends += 1
                 return original_prompt(pane, text, **kwargs)
@@ -371,7 +382,19 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
                 state = launcher.ensure(rec, save, run_dir, prepare, hook=hook)
             except launcher.LaunchFailure as error:
                 print(f"Orca probe: ensure failed at {rec.get('phase')} ({error.kind}).", flush=True)
-                raise
+                if error.kind != "delivery-unknown" or os.environ.get("LIVE_OBSERVE") != "1":
+                    raise
+                assert rec["prompt"]["state"] == "unknown" and sends == 1
+                observe("Inspect the agent input box. Only if the exact startup prompt is buffered and unsent, "
+                        "press Enter there once. Never paste or send it again. Press Enter here after inspecting: ")
+                deadline = time.monotonic() + 120
+                while not launcher.first_prompt_session(run_dir, rec):
+                    if time.monotonic() >= deadline:
+                        pytest.fail("Operator observation did not establish a matching prompt receipt", pytrace=False)
+                    time.sleep(1)
+                recovered = json.loads(record_path.read_text())
+                state = launcher.ensure(recovered, save, run_dir, prepare, hook=hook)
+                print("Orca probe: uncertain automatic delivery recovered from matching hook evidence.", flush=True)
             recovered = json.loads(record_path.read_text())
             assert launcher.ensure(recovered, save, run_dir, prepare, hook=hook) == state
             assert sends == 1 and recovered["terminal"] == rec["terminal"]
