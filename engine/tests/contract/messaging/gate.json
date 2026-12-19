@@ -1329,7 +1329,7 @@
     }
   },
   {
-    "case": "busy-mixed-worker",
+    "case": "busy-mixed-worker-print-json",
     "sender": {
       "kind": "pi",
       "mode": "print-json",
@@ -1387,7 +1387,10 @@
         "type": "observe",
         "seconds": 10,
         "duplicate_count": 0,
-        "peer_count": 0
+        "peer_count": 0,
+        "marker_tool_observed_before_send": true,
+        "marker_released_after_acceptance": true,
+        "original_completed_before_delivery": true
       }
     ],
     "result": "pass",
@@ -1726,7 +1729,7 @@
     }
   },
   {
-    "case": "approval-open-mixed-worker",
+    "case": "approval-open-mixed-worker-print-json",
     "sender": {
       "kind": "pi",
       "mode": "print-json",
@@ -5133,7 +5136,7 @@
     "slug": "ompint-fbca004fa8434dc2"
   },
   {
-    "case": "busy-mixed-worker",
+    "case": "busy-mixed-worker-interactive",
     "sender": {
       "kind": "pi",
       "mode": "interactive",
@@ -5191,7 +5194,10 @@
         "type": "observe",
         "seconds": 10,
         "duplicate_count": 0,
-        "peer_count": 0
+        "peer_count": 0,
+        "marker_tool_observed_before_send": true,
+        "marker_released_after_acceptance": true,
+        "original_completed_before_delivery": true
       }
     ],
     "result": "pass",
@@ -5205,7 +5211,7 @@
     }
   },
   {
-    "case": "approval-open-mixed-worker",
+    "case": "approval-open-mixed-worker-interactive",
     "sender": {
       "kind": "pi",
       "mode": "interactive",
@@ -6993,7 +6999,7 @@
     }
   },
   {
-    "case": "busy-mixed-worker",
+    "case": "busy-mixed-worker-interactive",
     "sender": {
       "kind": "omp",
       "mode": "interactive",
@@ -7051,7 +7057,12 @@
         "type": "observe",
         "seconds": 10,
         "duplicate_count": 0,
-        "peer_count": 0
+        "peer_count": 0,
+        "marker_tool_observed_before_send": true,
+        "marker_released_after_acceptance": true,
+        "original_completed_before_delivery": true,
+        "held_receipt_count": 0,
+        "held_completion_count": 0
       }
     ],
     "result": "pass",
@@ -7065,7 +7076,7 @@
     }
   },
   {
-    "case": "approval-open-mixed-worker",
+    "case": "approval-open-mixed-worker-interactive",
     "sender": {
       "kind": "omp",
       "mode": "interactive",
@@ -7281,5 +7292,105 @@
     ],
     "result": "pass",
     "slug": "interrupt-interactive-788f8e916e6ee973"
+  },
+  {
+    "case": "orca-alternate-submission",
+    "sender": {
+      "kind": "controller",
+      "mode": "external",
+      "version": "python",
+      "session": "scratch-controller",
+      "process": "scratch-controller"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "scratch-original-file-reference",
+      "process": "scratch-codex-file-reference"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Orca native input",
+    "operation": "automatic-submission",
+    "outcome": "done",
+    "reason": "37-byte native input file reference accepted; exact session-bound hook receipt, subsequent same-session Stop and distinct exact reply. Native turn-start stage absent; no manual submit.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "edd820fe9d8f07466bc9c70b768f9e6bd7aa24458c866269b2ae3ecc2d7edaae",
+        "bytes": 37
+      },
+      {
+        "type": "accept",
+        "input_accepted": true
+      },
+      {
+        "type": "hook-receipt",
+        "digest": "edd820fe9d8f07466bc9c70b768f9e6bd7aa24458c866269b2ae3ecc2d7edaae",
+        "matched": true,
+        "session": "scratch-original-file-reference"
+      },
+      {
+        "type": "observe",
+        "distinct_reply": true,
+        "session_bound_stop": true,
+        "manual_submit": false,
+        "native_turn_started": false
+      }
+    ],
+    "result": "pass",
+    "slug": "orca-alternate-file-reference",
+    "payload": "file-reference"
+  },
+  {
+    "case": "orca-alternate-submission",
+    "sender": {
+      "kind": "controller",
+      "mode": "launcher",
+      "version": "python",
+      "session": "scratch-controller",
+      "process": "scratch-controller"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "scratch-original-initial-argv",
+      "process": "scratch-codex-initial-argv"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Orca native initial argv",
+    "operation": "automatic-submission",
+    "outcome": "done",
+    "reason": "20-byte native positional initial argument; no separate prompt send. Exact original hook receipt, subsequent same-session Stop and distinct exact reply; no manual submit.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "launch",
+        "digest": "cd37421e502bcfab801cc0eced5323c7a9662ed922c349612002cb0a7facd121",
+        "bytes": 20
+      },
+      {
+        "type": "hook-receipt",
+        "digest": "cd37421e502bcfab801cc0eced5323c7a9662ed922c349612002cb0a7facd121",
+        "matched": true,
+        "session": "scratch-original-initial-argv"
+      },
+      {
+        "type": "observe",
+        "distinct_reply": true,
+        "session_bound_stop": true,
+        "manual_submit": false,
+        "separate_send": false
+      }
+    ],
+    "result": "pass",
+    "slug": "orca-alternate-initial-argv",
+    "payload": "initial-argv"
   }
 ]

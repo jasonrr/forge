@@ -65,13 +65,43 @@ def validate(rows):
             assert events[4]["text"] == ack
             assert ack not in report
             assert events[-1]["seconds"] >= 10 and events[-1]["duplicate_count"] == events[-1]["peer_count"] == 0
-            if row["case"] == "approval-open-mixed-worker":
+            if row["case"].startswith(("busy-mixed-worker", "approval-open-mixed-worker")):
+                assert row["operation"] == "delivery"
+                mode = row["case"].removeprefix("busy-mixed-worker-").removeprefix("approval-open-mixed-worker-")
+                assert mode in {"interactive", "print-json"} and row["sender"]["mode"] == mode
+                assert row["sender"]["kind"] in {"pi", "omp"}
+                assert row["receiver"]["kind"] == "codex" and row["receiver"]["mode"] == "explicit-shared-server"
+                assert row["transport"] == "codex queue explicit scratch Unix endpoint"
+            if row["case"].startswith("busy-mixed-worker-"):
+                assert all(events[-1].get(key) is True for key in ("marker_tool_observed_before_send",
+                           "marker_released_after_acceptance", "original_completed_before_delivery"))
+                if row["sender"]["kind"] == "omp":
+                    assert events[-1]["held_receipt_count"] == events[-1]["held_completion_count"] == 0
+            if row["case"].startswith("approval-open-mixed-worker-"):
                 assert row["operation"] == "delivery"
                 assert events[-1]["pane_equal_while_held"] is True
                 assert events[-1]["held_receipt_count"] == 0
                 assert events[-1]["operator_resolution_confirmed"] is True
             if row["case"] in {"blocked-then-done", "blocked-then-failed"}:
                 sequences.setdefault((row["case"], row["slug"]), []).append(row)
+        elif row["case"] == "orca-alternate-submission":
+            assert row["operation"] == "automatic-submission"
+            assert row["sender"]["kind"] == "controller"
+            assert row["receiver"]["kind"] == "codex" and row["receiver"]["mode"] == "interactive"
+            if row["payload"] == "file-reference":
+                assert row["sender"]["mode"] == "external" and row["transport"] == "Orca native input"
+                assert types == ["send", "accept", "hook-receipt", "observe"]
+                assert events[0]["bytes"] == 37 and events[1]["input_accepted"] is True
+                assert events[-1]["native_turn_started"] is False
+            else:
+                assert row["payload"] == "initial-argv"
+                assert row["sender"]["mode"] == "launcher" and row["transport"] == "Orca native initial argv"
+                assert types == ["launch", "hook-receipt", "observe"]
+                assert events[0]["bytes"] == 20 and events[-1]["separate_send"] is False
+            assert events[0]["digest"] == events[-2]["digest"]
+            assert events[-2]["matched"] is True and events[-2]["session"] == row["receiver"]["session"]
+            assert events[-1]["session_bound_stop"] is True and events[-1]["distinct_reply"] is True
+            assert events[-1]["manual_submit"] is False
         elif row["operation"] == "caller-capture":
             assert types == ["send", "exit", "result"]
             assert events[1]["status"] == 0 and events[2]["matched"] is True
@@ -414,7 +444,7 @@ def test_lost_sender_result_requires_native_receipt_not_acceptance():
 
 def test_approval_delivery_requires_unchanged_pane_and_operator_resolution():
     rows = [row for row in json.loads(GATE.read_text())
-            if row["case"] == "approval-open-mixed-worker" and row["result"] == "pass"]
+            if row["case"].startswith("approval-open-mixed-worker-") and row["result"] == "pass"]
     assert {row["sender"]["mode"] for row in rows} >= {"print-json", "interactive"}
     for row in rows:
         validate([row])
@@ -562,3 +592,60 @@ def test_interactive_stale_refusal_is_failed_despite_original_delivery():
     row["result"] = "pass"
     with pytest.raises(pytest.fail.Exception):
         validate([row])
+
+
+def test_held_mixed_worker_mode_transport_and_busy_order():
+    rows = [row for row in json.loads(GATE.read_text())
+            if row["case"].startswith(("busy-mixed-worker", "approval-open-mixed-worker")) and row["result"] == "pass"]
+    assert len(rows) == 6
+    for row in rows:
+        for field, value in (("mode", "rpc"), ("mode", "interactive" if row["sender"]["mode"] == "print-json" else "print-json")):
+            damaged = copy.deepcopy(row)
+            damaged["sender"][field] = value
+            with pytest.raises(AssertionError):
+                validate([damaged])
+        damaged = copy.deepcopy(row)
+        damaged["transport"] = "ACP"
+        with pytest.raises(AssertionError):
+            validate([damaged])
+        if row["case"].startswith("busy"):
+            for field in ("marker_tool_observed_before_send", "marker_released_after_acceptance",
+                          "original_completed_before_delivery"):
+                for missing in (False, True):
+                    damaged = copy.deepcopy(row)
+                    if missing:
+                        damaged["events"][-1].pop(field)
+                    else:
+                        damaged["events"][-1][field] = False
+                    with pytest.raises(AssertionError):
+                        validate([damaged])
+
+
+def test_orca_alternate_submission_passes_are_route_bound():
+    rows = [row for row in json.loads(GATE.read_text()) if row["case"] == "orca-alternate-submission"]
+    assert {row["payload"] for row in rows} == {"file-reference", "initial-argv"}
+    for row in rows:
+        assert row["result"] == "pass"
+        validate([row])
+        for field, value in (("transport", "ACP"), ("receiver", {"kind": "codex", "mode": "app-server-unix"})):
+            damaged = copy.deepcopy(row)
+            if field == "receiver":
+                damaged[field].update(value)
+            else:
+                damaged[field] = value
+            with pytest.raises(AssertionError):
+                validate([damaged])
+        for field in ("distinct_reply", "session_bound_stop"):
+            damaged = copy.deepcopy(row)
+            damaged["events"][-1][field] = False
+            with pytest.raises(AssertionError):
+                validate([damaged])
+        damaged = copy.deepcopy(row)
+        damaged["sender"]["mode"] = "home"
+        with pytest.raises(AssertionError):
+            validate([damaged])
+        if row["payload"] == "initial-argv":
+            damaged = copy.deepcopy(row)
+            damaged["events"].insert(1, {"type": "accept", "input_accepted": True})
+            with pytest.raises(AssertionError):
+                validate([damaged])
