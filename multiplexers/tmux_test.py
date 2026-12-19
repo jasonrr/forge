@@ -150,6 +150,34 @@ class DetectTest(unittest.TestCase):
             with patch.object(tmux, 'process_argv', return_value=['codex', 'app-server']), self.assertRaises(ValueError):
                 tmux.codex_address()
 
+    def test_codex_address_refusal_reports_only_safe_stage(self):
+        thread = '12345678-1234-1234-1234-123456789abc'
+        env = {'CODEX_THREAD_ID': thread, 'CODEX_SESSION_ID': thread, 'CODEX_TOOL_CALL_ID': 'call'}
+        endpoint = 'unix:///private/CANARY'
+        with contextlib.ExitStack() as setup:
+            setup.enter_context(patch.dict(os.environ, env, clear=True))
+            setup.enter_context(patch.object(tmux.sys, 'argv', ['tmux.py', 'codex-address']))
+            setup.enter_context(patch.object(tmux.os, 'getpid', return_value=10))
+            setup.enter_context(patch.object(tmux, 'command', return_value='10 20\n20 30\n30 1'))
+            setup.enter_context(patch.object(tmux, 'codex_endpoint', side_effect=lambda pid: endpoint if pid == 20 else None))
+            setup.enter_context(patch.object(tmux, 'start_time', return_value='start'))
+            setup.enter_context(patch.object(tmux, 'server_sockets', return_value=['/private/CANARY']))
+            cases = (
+                (patch.dict(os.environ, {'CODEX_TOOL_CALL_ID': ''}), 'tool context missing'),
+                (patch.dict(os.environ, {'CODEX_SESSION_ID': 'CANARY'}), 'thread identity mismatch'),
+                (patch.dict(os.environ, {'CODEX_THREAD_ID': 'CANARY', 'CODEX_SESSION_ID': 'CANARY'}), 'thread identity invalid'),
+                (patch.object(tmux, 'command', side_effect=OSError('CANARY')), 'ancestry inspection unavailable'),
+                (patch.object(tmux, 'codex_endpoint', side_effect=OSError('CANARY')), 'ancestor arguments unavailable'),
+                (patch.object(tmux, 'codex_endpoint', return_value=None), 'explicit app-server ancestor unavailable'),
+                (patch.object(tmux, 'server_sockets', return_value=[]), 'listener ownership unavailable'),
+                (patch.object(tmux, 'start_time', side_effect=['old', 'new']), 'app-server identity changed'),
+                (patch.object(tmux, 'codex_endpoint', return_value=endpoint), 'ambiguous app-server ancestry'),
+            )
+            for change, expected in cases:
+                with self.subTest(expected=expected), change, contextlib.redirect_stderr(io.StringIO()) as error:
+                    self.assertEqual(tmux.main(), 1)
+                    self.assertEqual(error.getvalue(), f'tmux: Codex address refused; {expected}\n')
+
     def test_codex_report_queues_once_on_original_server(self):
         row = {'endpoint': 'unix:///tmp/server socket', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 42, 'server_started': 'start'}
         with patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'codex_endpoint', return_value=row['endpoint']), patch.object(tmux, 'server_sockets', return_value=['/tmp/server socket']), patch.object(tmux, 'command') as run:

@@ -110,28 +110,45 @@ def codex_endpoint(pid):
     return None
 
 
+class CodexAddressRefused(ValueError):
+    pass
+
+
 def codex_address():
     thread = os.environ.get('CODEX_THREAD_ID', '')
-    if (not os.environ.get('CODEX_TOOL_CALL_ID') or thread != os.environ.get('CODEX_SESSION_ID')
-            or str(uuid.UUID(thread)) != thread):
-        raise ValueError('conversation unavailable')
-    table = {}
-    for line in command('ps', '-A', '-o', 'pid=,ppid=').splitlines():
-        pid, parent = map(int, line.split())
-        table[pid] = parent
-    current, seen, matches = os.getpid(), set(), []
-    while current in table and current > 1 and current not in seen and len(seen) < 64:
-        seen.add(current)
-        endpoint = codex_endpoint(current)
-        if endpoint:
-            started = start_time(current)
-            if (started and endpoint[7:] in server_sockets(current) and codex_endpoint(current) == endpoint
-                    and start_time(current) == started):
-                matches.append({'endpoint': endpoint, 'thread': thread, 'server_pid': current, 'server_started': started})
-        current = table[current]
-    if len(matches) != 1:
-        raise ValueError('server unavailable')
-    return matches[0]
+    if not os.environ.get('CODEX_TOOL_CALL_ID'):
+        raise CodexAddressRefused('tool context missing')
+    if thread != os.environ.get('CODEX_SESSION_ID'):
+        raise CodexAddressRefused('thread identity mismatch')
+    stage = 'thread identity invalid'
+    try:
+        if str(uuid.UUID(thread)) != thread:
+            raise ValueError('invalid thread')
+        stage = 'ancestry inspection unavailable'
+        table = {}
+        for line in command('ps', '-A', '-o', 'pid=,ppid=').splitlines():
+            pid, parent = map(int, line.split())
+            table[pid] = parent
+        current, seen, matches = os.getpid(), set(), []
+        refusal = 'explicit app-server ancestor unavailable'
+        while current in table and current > 1 and current not in seen and len(seen) < 64:
+            seen.add(current)
+            stage = 'ancestor arguments unavailable'
+            endpoint = codex_endpoint(current)
+            if endpoint:
+                stage = refusal = 'listener ownership unavailable'
+                started = start_time(current)
+                if started and endpoint[7:] in server_sockets(current):
+                    stage = refusal = 'app-server identity changed'
+                    if codex_endpoint(current) == endpoint and start_time(current) == started:
+                        matches.append({'endpoint': endpoint, 'thread': thread, 'server_pid': current, 'server_started': started})
+            current = table[current]
+        if len(matches) != 1:
+            stage = 'ambiguous app-server ancestry' if matches else refusal
+            raise ValueError('server unavailable')
+        return matches[0]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        raise CodexAddressRefused(stage) from None
 
 
 def validate_codex_address(address):
@@ -340,6 +357,9 @@ def main():
             guarded(sys.argv[2], sys.argv[3])
         else:
             raise ValueError('invalid arguments')
+    except CodexAddressRefused as error:
+        print(f"tmux: Codex address refused; {error}", file=sys.stderr)
+        return 1
     except LaunchUncertain as error:
         print(f"tmux: launch outcome uncertain; inspect session {error}", file=sys.stderr)
         return 1
