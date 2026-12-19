@@ -40,7 +40,7 @@ def session_owns_track(card, session, *, unknown_raises=False):
     address = session["address"]
     mux = address.get("multiplexer")
     try:
-        if mux in ("orca", "herdr"):
+        if mux in ("orca", "herdr", "tmux"):
             path = binding_path(mux, address["pane"])
             try:
                 binding = json.loads(path.read_text())
@@ -981,7 +981,7 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         if payload.get("native_track") is True:
             saved["native_track"] = True
             address = saved["address"]
-            if address.get("multiplexer") in ("orca", "herdr"):
+            if address.get("multiplexer") in ("orca", "herdr", "tmux"):
                 saved["native_owner"] = native_owner(address["multiplexer"], address["pane"],
                                                        saved["agent"], payload.get("native_reporter"))
                 saved["native_binding_at"] = json.loads(binding_path(address["multiplexer"], address["pane"]).read_text())["at"]
@@ -1153,7 +1153,7 @@ def make(cwd):
 def native_owner(multiplexer, pane, kind, reporter):
     from . import multiplexers
 
-    if (multiplexer not in ("orca", "herdr") or not isinstance(pane, str) or not pane
+    if (multiplexer not in ("orca", "herdr", "tmux") or not isinstance(pane, str) or not pane
             or kind not in ("claude", "codex", "pi", "omp") or type(reporter) is not int or reporter <= 1):
         return None
     return multiplexers.get(multiplexer).track_owner(pane, kind, reporter)
@@ -1221,6 +1221,16 @@ def bind_native(multiplexer, pane, kind, reporter, cwd, release=False):
 def track(args):
     """The hook's entry: print the run's id; never fail the agent."""
     try:
+        if getattr(args, "detect", False):
+            from .multiplexers import tmux
+
+            if not args.agent or not args.reporter:
+                return 2
+            address = tmux.discover(args.agent, args.reporter)
+            if address:
+                print(address)
+                return 0
+            return 1
         if getattr(args, "bind", False) or getattr(args, "resolve", False) or getattr(args, "release", False):
             if not all((args.multiplexer, args.pane, args.agent, args.reporter)):
                 return 2

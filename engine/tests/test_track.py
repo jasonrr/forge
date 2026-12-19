@@ -458,7 +458,7 @@ def test_unbound_hook_rejects_owner_change_during_validation(machine, tree, monk
     assert not list(runs.runs_dir().glob("*/run.json"))
 
 
-@pytest.mark.parametrize("mux", ["orca", "herdr"])
+@pytest.mark.parametrize("mux", ["orca", "herdr", "tmux"])
 def test_native_release_suppresses_linked_checkout(machine, tree, monkeypatch, mux):
     owner = {"multiplexer": mux, "pane": "p", "pid": 42, "started": "start"}
     monkeypatch.setattr(track, "native_owner", lambda *args: owner)

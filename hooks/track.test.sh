@@ -11,7 +11,12 @@ wt() { git -C "$main" worktree add -q -b "$1" "$t/$1"; }
 log="$t/log"
 cat > "$t/bin/muster" <<'EOF'
 #!/usr/bin/env bash
-{ [ "$1 $2" = "relay route" ] || [ "$1 $2" = "track --resolve" ] || printf '%s\n' "$*"; if [ "$1" = hook ]; then cat; echo; fi; } >> "$MLOG"
+{ [ "$1 $2" = "relay route" ] || [ "$1 $2" = "track --resolve" ] || [ "$1 $2" = "track --detect" ] || printf '%s\n' "$*"; if [ "$1" = hook ]; then cat; echo; fi; } >> "$MLOG"
+if [ "$1 $2" = "track --detect" ]; then
+  [ -n "${TMUX_DETECTED:-}" ] || exit 1
+  printf "%s\n" "$TMUX_DETECTED"
+  exit 0
+fi
 if [ "$1 $2" = "relay route" ]; then
   cat >/dev/null
   [ -n "${RELAY_TRACK:-}" ] || exit 1
@@ -114,6 +119,8 @@ addr() { fire Stop "{\"cwd\":\"$w\"}"; sed -n 2p "$log" | jq -c '.address // "no
 [ "$(ORCA_TERMINAL_HANDLE=h addr)" = '{"multiplexer":"orca","pane":"h"}' ] || bad "orca address"
 [ "$(MUSTER_RELAY=r7 RELAY_TRACK="$w" addr)" = '{"multiplexer":"relay","pane":"r7"}' ] || bad "relay address"
 [ "$(MUSTER_RELAY=r7 RELAY_TRACK="$w" HC_TERMINAL_ID=t9 addr)" = '{"multiplexer":"relay","pane":"r7"}' ] || bad "relay address wins over a terminal's"
+[ "$(TMUX=/tmp/unused,1,0 TMUX_DETECTED=proof addr)" = '{"multiplexer":"tmux","pane":"proof"}' ] || bad "tmux address"
+[ "$(TMUX=/tmp/unused,1,0 TMUX_DETECTED=proof ORCA_TERMINAL_HANDLE=stale addr)" = '{"multiplexer":"tmux","pane":"proof"}' ] || bad "tmux beats stale orca"
 [ "$(addr)" = '"none"' ] || bad "no address"
 # a card with no kind: someone else's run
 wt feat-b; gb="$(git -C "$t/feat-b" rev-parse --absolute-git-dir)"; echo '{"card":"t_x","issue":7}' > "$gb/muster-card.json"

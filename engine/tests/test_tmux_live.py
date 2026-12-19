@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 import tempfile
@@ -176,3 +177,62 @@ def test_quiet_uses_recorded_socket_from_outside_tmux(server, monkeypatch):
     monkeypatch.setattr(tmux, "socket_path", lambda: "/tmp/unrelated-tmux-socket")
     with pytest.raises(NotReady):
         tmux.quiet(cwd, address=address)
+
+
+def test_discover_real_agent_with_stale_outer_context(server, request, monkeypatch):
+    socket, cwd, command = server
+    outer, _, _ = make_server(request)
+    script = Path(socket).parent / "codex"
+    script.write_text("#!/usr/bin/env node\nsetInterval(() => {}, 1000);\n")
+    script.chmod(0o755)
+    command("respawn-pane", "-k", "-t", "%0", str(script))
+    time.sleep(0.3)
+    row = tmux.observe(socket, "%0")
+    monkeypatch.setenv("TMUX", f"{outer},1,0")
+    monkeypatch.setenv("TMUX_PANE", "%0")
+    assert tmux.track_owner(tmux.key(row), "codex", row["pid"])
+    assert tmux.discover("codex", row["pid"]) == tmux.key(row)
+    command("respawn-pane", "-k", "-t", "%0", "sleep", "1000")
+    assert tmux.pane(tmux.key(row)) is None
+
+
+def test_live_binding_move_and_release(server, tmp_path, monkeypatch):
+    import argparse
+    import io
+    import json
+
+    from muster import chat, events, track
+
+    socket, _, command = server
+    script = Path(socket).parent / "codex"
+    script.write_text("#!/usr/bin/env node\nsetInterval(() => {}, 1000);\n")
+    script.chmod(0o755)
+    command("respawn-pane", "-k", "-t", "%0", str(script))
+    time.sleep(0.3)
+    row = tmux.observe(socket, "%0")
+    address = tmux.key(row)
+    assert tmux.track_owner(address, "codex", os.getpid()) is None
+    main = tmp_path / "repo"
+    def git(*args):
+        subprocess.run(["git", *args], check=True, capture_output=True)
+    git("init", "-b", "main", str(main))
+    git("-C", str(main), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+        "commit", "--allow-empty", "-m", "initial")
+    git("-C", str(main), "remote", "add", "origin", "https://github.com/example/scratch.git")
+    first, second = tmp_path / "first", tmp_path / "second"
+    git("-C", str(main), "worktree", "add", "-b", "first", str(first))
+    git("-C", str(main), "worktree", "add", "-b", "second", str(second))
+    assert track.bind_native("tmux", address, "codex", row["pid"], first)
+    card = track.make(first)
+    payload = {"cwd": str(first), "agent": "codex", "session_id": "live", "native_track": True,
+               "native_reporter": row["pid"], "address": {"multiplexer": "tmux", "pane": address}, "at": time.time()}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+    assert events.hook(argparse.Namespace(card=None, event="prompt")) == 0
+    assert chat.session_of(card)["session"] == "live"
+    assert track.bind_native("tmux", address, "codex", row["pid"], second)
+    assert chat.session_of(card) is None
+    assert track.bind_native("tmux", address, "codex", row["pid"], main, release=True)
+    assert track.resolve_binding("tmux", address, "codex", row["pid"])[0] == "invalid"
+    command("respawn-pane", "-k", "-t", "%0", "sleep", "1000")
+    with pytest.raises(Unknown):
+        track.bind_native("tmux", address, "codex", row["pid"], first)

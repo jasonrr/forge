@@ -190,6 +190,51 @@ def agent(target, *, workspace=None, creation=None):
             "state_change_seq": None, "completion_seq": None, "terminal": terminal_identity(row)}
 
 
+
+def track_owner(address, kind, reporter=None):
+    from . import track_owner as identify
+    from .orca import foreground_pids
+
+    row = live(address)
+    table = processes()
+    owner = identify(NAME, address, row["pid"], table, kind, reporter,
+                     foreground_pids(row["pid"], table))
+    return owner if pane(address) is not None else None
+
+
+
+def server_sockets(pid):
+    try:
+        lines = core.run(["lsof", "-a", "-U", "-p", str(pid), "-Fn"]).splitlines()
+    except (core.CommandError, OSError):
+        return []
+    return [line[1:] for line in lines if line.startswith("n/")]
+
+
+def discover(kind, reporter):
+    table = processes()
+    current = reporter
+    servers = []
+    seen = set()
+    while current in table and current not in seen and current > 1:
+        seen.add(current)
+        servers.append(current)
+        current = table[current][0]
+    matches = []
+    for server in servers:
+        for socket in server_sockets(server):
+            try:
+                for pane_id in pane_ids(socket):
+                    row = observe(socket, pane_id)
+                    if row and row["server_pid"] == server:
+                        address = key(row)
+                        if track_owner(address, kind, reporter):
+                            matches.append(address)
+            except Unknown:
+                continue
+    return matches[0] if len(matches) == 1 else None
+
+
 def session(rec, *, recheck=False):
     try:
         row = pane(rec["pane"])
