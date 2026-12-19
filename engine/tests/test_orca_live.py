@@ -20,7 +20,7 @@ import pytest
 
 from muster import core
 from muster.multiplexers import Unknown, orca
-from tests.live_helpers import has_reply, sandbox_evidence, stage_credentials
+from tests.live_helpers import has_reply, observe, observe_cleanup, sandbox_evidence, stage_credentials
 
 ORCA_BIN = "/Applications/Orca.app/Contents/Resources/bin"
 CLONE = Path("~/.cache/muster-orca-live/muster-live").expanduser()  # worktrees: ~/orca/workspaces/muster-live/
@@ -45,6 +45,7 @@ def trust(clone):
     handle = orca.live(p)["handle"]
     try:
         orca.result("terminal", "send", "--terminal", handle, "--text", "claude --model haiku", "--enter")
+        print(f"Inspect Orca trust terminal {handle} and answer any dialog.", flush=True)
         deadline = time.time() + orca.START_WAIT
         while time.time() < deadline:
             try:
@@ -334,12 +335,14 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
                             settings, "l", env, kind=kind)
         rec.update(path=made["path"], workspace=made["workspace"], pane=pane,
                    terminal=orca.terminal_identity(orca.live(pane)), tools=tools)
+        print(f"Inspect Orca terminal {orca.live(pane)['handle']} and answer any dialog.", flush=True)
         launcher.take_agent(rec, lambda _: None, hook, env)
         launcher.take_agent(rec, lambda _: None, hook, env)
         assert orca.owned_agent(orca.live(pane), kind)
         prompt = "Run the shell command `echo muster-live` once, then reply with exactly: ok"
         if kind == "codex" and mode == "role":
             prompt = "Run the shell command ./probe.sh once, then reply with exactly: ok"
+        observe(f"Inspect Orca terminal {orca.live(pane)['handle']} and answer dialogs; press Enter to send: ")
         try:
             assert orca.prompt(pane, prompt) == "working"
         except core.CommandError as error:
@@ -371,8 +374,12 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
         assert orca.agent(pane) is None
     finally:
         if made:
-            if os.environ.get("LIVE_OBSERVE") == "1" and not observed:
-                input("Inspect the Orca terminal, then press Enter to clean up: ")
-            with monkeypatch.context() as patch:
-                patch.setenv("HOME", str(real_home))
-                remove(clone, made)
+            def cleanup():
+                with monkeypatch.context() as patch:
+                    patch.setenv("HOME", str(real_home))
+                    remove(clone, made)
+
+            if observed:
+                cleanup()
+            else:
+                observe_cleanup("Inspect the Orca terminal, then press Enter to clean up: ", cleanup)

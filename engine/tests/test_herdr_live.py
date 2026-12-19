@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.live_helpers import has_reply, sandbox_evidence, stage_credentials
+from tests.live_helpers import has_reply, observe, observe_cleanup, sandbox_evidence, stage_credentials
 
 pytestmark = pytest.mark.skipif(os.environ.get("HERDR_LIVE") != "1", reason="set HERDR_LIVE=1")
 
@@ -151,6 +151,7 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
         argv = ([kind, "--model", model] if mode == "native" else
                 adapter.command(model, hook, settings if mode == "role" else tmp_path / "settings.json",
                                 contract["tools"] if mode == "role" else None))
+        print(f"Inspect Herdr session {session}, pane {pane}, and answer any dialog.", flush=True)
         if mode == "role":
             for _ in range(50):
                 info = json.loads(command("pane", "process-info", "--pane", pane))["result"]["process_info"]
@@ -187,6 +188,7 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
             prompt = "Run the shell command `./probe.sh` once, then reply exactly LAUNCH_PROOF"
         else:
             prompt = "Run the shell command `echo muster-launch-proof` once, then reply exactly LAUNCH_PROOF"
+        observe(f"Inspect Herdr session {session}, pane {pane}, and answer dialogs; press Enter to send: ")
         command("agent", "prompt", pane, prompt, "--wait", "--timeout", "120000")
         if mode in {"plain", "role"}:
             for _ in range(100):
@@ -207,6 +209,5 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
             assert "secret-canary" not in (tmp_path / "leaked").read_text()
         assert has_reply(command("agent", "read", pane, "--source", "recent-unwrapped"), "LAUNCH_PROOF")
     finally:
-        if os.environ.get("LIVE_OBSERVE") == "1":
-            input(f"Inspect Herdr session {session}, then press Enter to clean up: ")
-        cleanup_session(session, env, server)
+        observe_cleanup(f"Inspect Herdr session {session}, then press Enter to clean up: ",
+                        lambda: cleanup_session(session, env, server))

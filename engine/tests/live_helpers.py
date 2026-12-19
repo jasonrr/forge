@@ -1,7 +1,20 @@
 """Small helpers for the opt-in interactive launch checks."""
 import json
+import os
 
 import pytest
+
+
+def observe(message):
+    if os.environ.get("LIVE_OBSERVE") == "1":
+        input(message)
+
+
+def observe_cleanup(message, cleanup):
+    try:
+        observe(message)
+    finally:
+        cleanup()
 
 
 def stage_credentials(function, *args):

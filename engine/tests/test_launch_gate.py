@@ -134,3 +134,17 @@ def test_echoed_prompt_is_not_a_reply():
 
     assert not has_reply("Reply exactly LAUNCH_PROOF", "LAUNCH_PROOF")
     assert has_reply("Reply exactly LAUNCH_PROOF\nLAUNCH_PROOF\n", "LAUNCH_PROOF")
+
+
+@pytest.mark.parametrize("error", [EOFError, KeyboardInterrupt])
+def test_observation_interruption_still_cleans_up(monkeypatch, error):
+    from tests.live_helpers import observe_cleanup
+
+    cleaned = []
+    monkeypatch.setenv("LIVE_OBSERVE", "1")
+    def interrupted(_message):
+        raise error()
+    monkeypatch.setattr("builtins.input", interrupted)
+    with pytest.raises(error):
+        observe_cleanup("inspect", lambda: cleaned.append(True))
+    assert cleaned == [True]
