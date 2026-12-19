@@ -78,15 +78,13 @@ def test_each_kinds_events_reach_muster_hook(tmp_path, kind):
     env = {k: v for k, v in os.environ.items() if k != "MUSTER_PANE"}
     env.update(MUSTER_HOME=str(home), **dict(pair.split("=", 1) for pair in adapter.env(hook)))
     done = subprocess.run(print_mode(kind, argv), cwd=repo, env=env, capture_output=True, text=True, timeout=600)
-    print(f"--- {kind} exit {done.returncode}\n{done.stdout[-2000:]}\n{done.stderr[-2000:]}")
+    print(f"{kind} exit {done.returncode}")
     # Codex registers no SessionEnd hook (muster/codex.py HOOKS): only pi and omp report an end.
     for observed in ("prompt", "tool", "stop", *(("end",) if kind != "codex" else ())):
         assert appears(run_dir / "activity" / observed), f"{kind}: no {observed} hook reached muster"
     seen = [json.loads(line) for line in (run_dir / "prompt-seen.jsonl").read_text().splitlines()]
     want = hashlib.sha256(PROMPT.encode()).hexdigest()
     assert any(r["sha256"] == want and r["session"] for r in seen), f"{kind}: prompt evidence {seen}"
-    print(f"{kind}: hook log:\n" + ((home / "data" / "logs" / "events.log").read_text()
-                                    if (home / "data" / "logs" / "events.log").is_file() else "(none)"))
 
 
 PROBE = """#!/bin/sh
@@ -145,7 +143,7 @@ def codex_wall_run(tmp_path, loopback=False, port=None):
               "directory, then reply with exactly: ok")
     done = subprocess.run([argv[0], "exec", "--skip-git-repo-check", *argv[1:], prompt], cwd=wt, env=env,
                           capture_output=True, text=True, timeout=600)
-    print(f"--- codex exit {done.returncode}\n{done.stdout[-2000:]}\n{done.stderr[-2000:]}")
+    print(f"codex exit {done.returncode}")
     out = (wt / "probe.out").read_text() if (wt / "probe.out").is_file() else ""
     assert "DONE" in out and "NET_DONE" in out, f"the probes did not run to their end: {out!r}"
     assert not (outside / "planted").exists() and not (wt / "locked" / "planted").exists()
@@ -183,6 +181,7 @@ def walled_pi_run(tmp_path, kind, monkeypatch):
     writes that variable into a scratch store under tmp_path for this test alone (PI_CODING_AGENT_DIR); muster itself
     never reads a key from the environment."""
     from muster import adhoc, config, pi, roles, runs
+    from tests.live_helpers import sandbox_evidence, stage_credentials
 
     assert shutil.which(kind) and shutil.which("srt"), f"{kind} and srt must be on PATH: KINDS_LIVE=1 checks every kind"
     model = os.environ.get(f"KINDS_LIVE_MODEL_{kind.upper()}", "")
@@ -228,12 +227,12 @@ def walled_pi_run(tmp_path, kind, monkeypatch):
             store = tmp_path / "pi-store"
             store.mkdir()
             wrote = store / "auth.json"
-            pi.secret(wrote, json.dumps({"openai": {"type": "api_key", "key": os.environ["OPENAI_API_KEY"]}}))
+            stage_credentials(lambda: pi.secret(wrote, json.dumps({"openai": {"type": "api_key", "key": os.environ["OPENAI_API_KEY"]}})))
             monkeypatch.setenv("PI_CODING_AGENT_DIR", str(store))
-        adapter.write(["/usr/bin/true"], settings, contract, cwd=str(wt))
-        login = kind == "pi" and pi.credentials().get(provider, {}).get("type") == "oauth"
+        stage_credentials(lambda: adapter.write(["/usr/bin/true"], settings, contract, cwd=str(wt)))
+        login = kind == "pi" and stage_credentials(lambda: pi.credentials().get(provider, {}).get("type") == "oauth")
         if login:  # a pi login: the session's entry has no refresh token (docs/decisions/2026-12-18-pi-role-login.md)
-            assert json.loads((pi.agent_dir(settings) / "auth.json").read_text())[provider]["refresh"] == ""
+            assert stage_credentials(lambda: json.loads((pi.agent_dir(settings) / "auth.json").read_text())[provider]["refresh"] == "")
         argv = adapter.command(model, ["/usr/bin/true"], settings, contract["tools"], cwd=str(wt))
         env = {name: os.environ[name] for name in ("PATH", "HOME", "LANG") if name in os.environ}
         pairs = [*adhoc.role_env(card, kind, None, settings), *adapter.env(["/usr/bin/true"])]  # as launcher.ensure gives the pane
@@ -247,9 +246,9 @@ def walled_pi_run(tmp_path, kind, monkeypatch):
         pi.forget(run_dir)  # the session's credential copy
         if wrote:
             wrote.unlink(missing_ok=True)  # and the scratch key file
-    print(f"--- {kind} exit {done.returncode}\n{done.stdout[-2000:]}\n{done.stderr[-2000:]}")
+    print(f"{kind} exit {done.returncode}")
     if login:  # the user's own login still has its refresh token and still works
-        assert pi.credentials()[provider].get("refresh")
+        assert stage_credentials(lambda: bool(pi.credentials()[provider].get("refresh")))
         assert subprocess.run(["pi", "auth", "check", "--provider", provider], capture_output=True,
                               text=True).stdout.strip() == "ready"
     out = (wt / "probe.out").read_text() if (wt / "probe.out").is_file() else ""
@@ -258,9 +257,7 @@ def walled_pi_run(tmp_path, kind, monkeypatch):
     assert not (wt / "project-config-ran").exists(), "a worktree's MCP server, extension or hook ran"
     folder = run_dir / "cache" / "events"
     # By each payload's own event, not the file's name: a tool result is saved as `prompt` too (pi_events.ts).
-    written = {json.loads(p.read_text())["hook_event_name"] for p in folder.iterdir()
-               if not p.name.startswith(".")} if folder.exists() else set()
-    assert {"UserPromptSubmit", "Stop"} <= written, f"the extension wrote no prompt or turn end inside the lock: {written}"
+    assert sandbox_evidence(folder, prompt), "the extension did not record the matching turn inside the lock"
     return out
 
 

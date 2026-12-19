@@ -459,6 +459,13 @@ def take_agent(rec, save, hook, env, creation=None):
     options = {"creation": creation} if creation else {}
     agent = multiplexer.agent(rec["pane"], **options)
     started = agent is None or agent.get("startup_dialog", False)
+    wrapped_herdr = multiplexer.NAME == "herdr" and multiplexer.wrapped_role(rec)
+    if wrapped_herdr:
+        if rec.get("identity") and stopping.same_session(rec, rec["identity"]) is not True:
+            raise LaunchFailure("readiness", f"cannot prove original wrapped agent ownership of {rec['pane']}")
+        if agent and not rec.get("identity") and not rec.get("role_shell"):
+            raise LaunchFailure("readiness", f"cannot prove original wrapped agent ownership of {rec['pane']}")
+        started = not rec.get("identity")
     if started:
         elsewhere = (multiplexer.agent(rec["name"], workspace=rec["workspace"], **options) if multiplexer.NAME == "orca"
                      else multiplexer.agent(rec["name"])) if agent is None else None
@@ -469,11 +476,17 @@ def take_agent(rec, save, hook, env, creation=None):
         stopping.check(rec["owner"])
         if multiplexer.NAME == "orca":
             options["expected_terminal"] = rec.get("terminal") or (rec.get("prompt") or {}).get("terminal")
+        if wrapped_herdr:
+            def save_shell(proof):
+                rec["role_shell"] = proof
+                save(rec)
+            options.update(checkout=rec["path"], shell=rec.get("role_shell"), save_shell=save_shell)
         try:
-            multiplexer.start_agent(rec["name"], kind, rec["pane"],
+            started_identity = multiplexer.start_agent(rec["name"], kind, rec["pane"],
                              adapter.command(rec["model"], hook, rec["settings"], rec.get("tools"), cwd=rec["path"]), env,
                              clean=rec.get("tools") is not None, **options)
         except core.CommandError as error:
+            started_identity = None
             note(rec, f"agent start: {error}")
             save(rec)
             agent = multiplexer.agent(rec["pane"])
@@ -494,6 +507,9 @@ def take_agent(rec, save, hook, env, creation=None):
             raise LaunchFailure("readiness", f"cannot prove agent ownership of {rec['pane']}")
     if started:
         rec["identity"] = stopping.session_identity(rec)
+        if wrapped_herdr and (not started_identity or rec["identity"] != started_identity):
+            rec.pop("identity", None)
+            raise LaunchFailure("readiness", f"cannot prove wrapped agent ownership of {rec['pane']}")
         save(rec)
     status = agent.get("agent_status")
     if status in READY:
@@ -508,7 +524,12 @@ def take_agent(rec, save, hook, env, creation=None):
 
 def delivered(rec, directory):
     """What the evidence says happened to a prompt whose sending was not confirmed: a delivered state, or None."""
-    agent = multiplexers.of(rec).agent(rec["pane"])
+    from . import stopping
+
+    multiplexer = multiplexers.of(rec)
+    agent = multiplexer.agent(rec["pane"])
+    if multiplexer.NAME == "herdr" and multiplexer.wrapped_role(rec) and stopping.same_session(rec, rec.get("identity")) is not True:
+        return None
     status = agent.get("agent_status") if agent else None
     if rec["prompt"].get("terminal") and not multiplexers.of(rec).same_incarnation(
             rec["prompt"]["terminal"], (agent or {}).get("terminal")):
@@ -528,6 +549,10 @@ def send_prompt(rec, save, directory, agent):
     from . import stopping
 
     name = core.adapter(core.kind_of(rec)).NAME
+    multiplexer = multiplexers.of(rec)
+    wrapped_herdr = multiplexer.NAME == "herdr" and multiplexer.wrapped_role(rec)
+    if wrapped_herdr and stopping.same_session(rec, rec.get("identity")) is not True:
+        raise LaunchFailure("readiness", f"cannot prove original wrapped agent ownership of {rec['pane']}")
     rec["phase"] = "prompt"
     prompt = rec.get("prompt") or {}
     if prompt.get("state") in ("sending", "unknown"):
@@ -543,7 +568,6 @@ def send_prompt(rec, save, directory, agent):
             raise LaunchFailure("delivery-unknown", f"the brief may or may not have reached {name} in pane {rec['pane']}. "
                                                     f"Look at the pane: if it shows no brief, recover with --resend")
         note(rec, "resending: a person chose --resend")
-    multiplexer = multiplexers.of(rec)
     if multiplexer.NAME == "orca":
         original = rec.get("terminal") or prompt.get("terminal")
         if (original or rec["pane"].startswith("orca:")) and not multiplexer.same_incarnation(
@@ -559,7 +583,16 @@ def send_prompt(rec, save, directory, agent):
     save(rec)
     stopping.check(rec["owner"])
     try:
-        state = multiplexer.prompt(rec["pane"], rec["text"], **binding)
+        target = rec["pane"]
+        if wrapped_herdr:
+            target = rec["name"]
+            named = multiplexer.agent(target)
+            if (not named or named.get("pane_id") != rec["pane"] or not is_ours(named, rec)
+                    or stopping.same_session(rec, rec.get("identity")) is not True):
+                raise multiplexers.Refused("herdr: original wrapped agent ownership changed before submission")
+        state = multiplexer.prompt(target, rec["text"], **binding)
+        if wrapped_herdr and stopping.same_session(rec, rec.get("identity")) is not True:
+            raise core.CommandError("herdr: original wrapped agent changed after submission")
         if state not in ("working", "blocked"):
             raise core.CommandError(f"{multiplexer.NAME} agent prompt: matched {state}")
     except multiplexers.Refused as error:

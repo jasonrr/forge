@@ -2,6 +2,8 @@
 import copy
 import getpass
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -77,3 +79,138 @@ def test_probe_secret_cleanup_removes_files_and_reports_errors(tmp_path, monkeyp
         patch.setattr(test_orca_live.shutil, "rmtree", refused)
         with pytest.raises(PermissionError, match="cleanup refused"):
             test_orca_live.remove_probe_secrets(secret_dir)
+
+
+def test_credential_failure_hides_exception_and_arguments():
+    from tests.live_helpers import stage_credentials
+
+    def fail(value):
+        raise ValueError(value)
+
+    with pytest.raises(pytest.fail.Exception) as error:
+        stage_credentials(fail, "fake-token-canary")
+    assert "fake-token-canary" not in str(error.value)
+    assert error.value.pytrace is False
+
+
+def test_credential_failure_report_hides_locals(tmp_path):
+    probe = tmp_path / "test_probe.py"
+    probe.write_text('''\nfrom tests.live_helpers import stage_credentials\ndef test_probe():\n    secret = "fake-token-canary"\n    def fail(value):\n        raise ValueError(value)\n    stage_credentials(fail, secret)\n''')
+    result = subprocess.run([sys.executable, "-m", "pytest", "-q", "--showlocals", str(probe)],
+                            capture_output=True, text=True)
+    assert result.returncode == 1
+    assert "Credential setup failed" in result.stdout
+    assert "fake-token-canary" not in result.stdout + result.stderr
+
+
+def test_sandbox_evidence_requires_ordered_matching_session_and_prompt(tmp_path):
+    from tests.live_helpers import sandbox_evidence
+
+    events = tmp_path / "events"
+    events.mkdir()
+    rows = [
+        {"hook_event_name": "UserPromptSubmit", "session_id": "session", "prompt": "expected"},
+        {"hook_event_name": "PostToolUse", "session_id": "session", "tool_name": "bash"},
+        {"hook_event_name": "Stop", "session_id": "session"},
+    ]
+    def write():
+        for i, row in enumerate(rows):
+            (events / str(i)).write_text(json.dumps(row))
+    write()
+    assert sandbox_evidence(events, "expected")
+    for index, key, value in [(0, "prompt", "stale"), (1, "session_id", "other"),
+                              (1, "tool_name", ""), (2, "hook_event_name", "Heartbeat")]:
+        old = rows[index][key]
+        rows[index][key] = value
+        write()
+        assert not sandbox_evidence(events, "expected")
+        rows[index][key] = old
+    (events / "2").unlink()
+    assert not sandbox_evidence(events, "expected")
+
+
+def test_echoed_prompt_is_not_a_reply():
+    from tests.live_helpers import has_reply
+
+    assert not has_reply("Reply exactly LAUNCH_PROOF", "LAUNCH_PROOF")
+    assert has_reply("Reply exactly LAUNCH_PROOF\nLAUNCH_PROOF\n", "LAUNCH_PROOF")
+    assert has_reply("› Reply exactly ok\n• ok", "ok")
+    assert not has_reply("› Reply exactly ok\n• ran echo ok", "ok")
+    assert not has_reply("› ok", "ok")
+
+
+@pytest.mark.parametrize("error", [EOFError, KeyboardInterrupt])
+def test_observation_interruption_still_cleans_up(monkeypatch, error):
+    from tests.live_helpers import observe_cleanup
+
+    cleaned = []
+    monkeypatch.setenv("LIVE_OBSERVE", "1")
+    def interrupted(_message):
+        raise error()
+    monkeypatch.setattr("builtins.input", interrupted)
+    with pytest.raises(error):
+        observe_cleanup("inspect", lambda: cleaned.append(True))
+    assert cleaned == [True]
+
+
+def test_orca_omp_role_home_matches_native_allowlist(tmp_path, monkeypatch, request):
+    from muster import launcher, omp
+    from muster.multiplexers import orca
+    from tests import test_orca_live
+
+    operator_home = tmp_path / "operator"
+    clone = tmp_path / "clone"
+    checkout = tmp_path / "checkout"
+    for folder in (operator_home, clone, checkout):
+        folder.mkdir()
+    monkeypatch.setenv("HOME", str(operator_home))
+    monkeypatch.setenv("KINDS_LIVE_MODEL_OMP", "openai-codex/gpt-6-luna")
+    captured = {}
+
+    def prepare(_hook, settings, contract, *, cwd):
+        captured.update(native=Path.home() / ".omp" / "natives", hidden=contract["hidden"], settings=settings)
+
+    def start(_record, _save, _hook, env):
+        captured["env"] = dict(pair.split("=", 1) for pair in env)
+        raise RuntimeError("stop before any agent launch")
+
+    monkeypatch.setattr(omp, "write", prepare)
+    monkeypatch.setattr(orca, "create_worktree", lambda *_: {"workspace": "workspace", "path": str(checkout)})
+    monkeypatch.setattr(orca, "open_tab", lambda *_: "pane")
+    monkeypatch.setattr(orca, "live", lambda *_: {"handle": "handle"})
+    monkeypatch.setattr(test_orca_live, "remove", lambda *_: None)
+    monkeypatch.setattr(launcher, "take_agent", start)
+    with pytest.raises(RuntimeError, match="stop before any agent launch"):
+        test_orca_live.test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, "omp", "", "role")
+
+    env = captured["env"]
+    home = Path(env["HOME"])
+    assert home / ".omp" / "natives" == captured["native"]
+    assert (home / env["PI_CONFIG_DIR"]).resolve() == omp.agent_dir(captured["settings"])
+    assert str(operator_home) in captured["hidden"]
+    assert str(tmp_path / "orca-probe-secrets" / "agent-home") in captured["hidden"]
+
+
+def test_herdr_role_process_proof_requires_exact_wrapper_and_child(tmp_path):
+    from tests.test_herdr_live import role_process_proof
+
+    wrapper = ["node", "/opt/srt", "--settings", "/tmp/settings.json", "--", "/opt/pi"]
+    foreground = [{"pid": 10, "argv0": "node", "cwd": str(tmp_path)},
+                  {"pid": 11, "argv0": "pi", "cwd": str(tmp_path)}]
+    table = {10: (1, " ".join(wrapper)), 11: (10, "/opt/pi --model test")}
+    assert role_process_proof(foreground, table, wrapper, "pi", tmp_path)
+    assert not role_process_proof(foreground, {**table, 10: (1, "node /opt/srt -- /opt/pi")}, wrapper, "pi", tmp_path)
+    assert not role_process_proof(foreground, {**table, 11: (1, "/opt/pi")}, wrapper, "pi", tmp_path)
+    assert not role_process_proof([*foreground, {"pid": 12, "argv0": "sh", "cwd": str(tmp_path)}], table, wrapper, "pi", tmp_path)
+
+
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_witnessed_roles_are_allowed(kind, monkeypatch):
+    from muster import config, roles
+
+    monkeypatch.setitem(config.settings, "multiplexer", "orca")
+    assert roles.multiplexer_refusal(kind) is None
+    monkeypatch.setitem(config.settings, "multiplexer", "herdr")
+    assert roles.multiplexer_refusal(kind) is None
+    monkeypatch.setitem(config.settings, "multiplexer", "relay")
+    assert roles.multiplexer_refusal(kind) is not None

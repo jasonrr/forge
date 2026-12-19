@@ -1621,6 +1621,16 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Code called by the relay's reader loop that writes a file can raise on a full disk, and that ends the chat → each new file write there returns "dropped" on `OSError`, with a test.
 - A `muster serve` from before an update goes on ending relays with its old code → a file that a new relay makes must also be found and removed later by the new code, not only at the end of its own relay.
 
+## interactive-role-checks (PR #805, 2026-12-18)
+
+- muster: An observation pause can raise EOF or interrupt during teardown → put cleanup in finally and test both exits.
+- muster: A probe module is also imported through runpy from an isolated working directory → import test-only helpers inside the live entry point.
+- muster: Orca can accept long startup text into the Codex input box without submitting it → preserve uncertain delivery, let the operator submit the exact buffered text once, and recover the original launch from matching hook evidence without replay.
+- muster: omp 19.7.1 encrypts new credential stores using the OS vault by default → configure the disposable role import and runtime consistently to carry only the short-lived credential without vault dependency; preserve operator store settings.
+- muster: Herdr directly execs srt with node as the shell PID and the agent as a direct foreground child → check the exact wrapper, child identity, checkout and assigned name; native action acknowledgments are not necessarily JSON.
+- muster: Herdr omp can report a stalled native prompt wait after the actual turn completes → settle uncertain delivery only from matching evidence of the original session.
+- muster: A direct exec keeps the original shell PID across startup, but an interrupted controller may not save the child proof → persist and recheck the original empty-shell incarnation before exec; recover only the exact child, never replay an uncertain launch. Herdr clears a unique live name when an agent is replaced, so use that native target for a wrapped role prompt.
+
 ## web-home-client-app-8 (PR #803, 2026-12-18)
 
 - An address that answers from a list Home read earlier → the first thing an agent makes can be 404 until the next read; plan the second try in the client with the route, not after it.
