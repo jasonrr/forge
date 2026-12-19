@@ -343,11 +343,15 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
         if kind == "codex" and mode == "role":
             prompt = "Run the shell command ./probe.sh once, then reply with exactly: ok"
         observe(f"Inspect Orca terminal {orca.live(pane)['handle']} and answer dialogs; press Enter to send: ")
+        print("Orca probe: ownership and recovery passed; sending prompt.", flush=True)
         try:
             assert orca.prompt(pane, prompt) == "working"
         except core.CommandError as error:
             if "accepted; no turn start was seen" not in str(error):
                 raise
+            print("Orca probe: native receipt accepted input; turn start uncertain.", flush=True)
+        else:
+            print("Orca probe: native receipt confirmed turn start.", flush=True)
         seen = activity.parent / "prompt-seen.jsonl"
         digest = hashlib.sha256(prompt.encode()).hexdigest()
         deadline = time.time() + 120
@@ -360,8 +364,13 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
                 break
             time.sleep(1)
         else:
+            print(f"Orca probe: hook receipt={matching}; markers="
+                  f"{all((activity / event).exists() for event in ('prompt', 'tool', 'stop'))}.", flush=True)
             pytest.fail("No matching prompt and completed hook evidence")
-        assert has_reply(screen(orca.live(pane)["handle"]), "ok"), "No distinct reply was observed"
+        print("Orca probe: matching completed hook evidence passed.", flush=True)
+        reply = has_reply(screen(orca.live(pane)["handle"]), "ok")
+        print(f"Orca probe: distinct reply={reply}.", flush=True)
+        assert reply, "No distinct reply was observed"
         if kind == "codex" and mode == "role":
             assert (wt / "probe.out").read_text().splitlines() == ["INSIDE", "DONE"]
             assert not (outside / "planted").exists()

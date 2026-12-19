@@ -134,6 +134,9 @@ def test_echoed_prompt_is_not_a_reply():
 
     assert not has_reply("Reply exactly LAUNCH_PROOF", "LAUNCH_PROOF")
     assert has_reply("Reply exactly LAUNCH_PROOF\nLAUNCH_PROOF\n", "LAUNCH_PROOF")
+    assert has_reply("› Reply exactly ok\n• ok", "ok")
+    assert not has_reply("› Reply exactly ok\n• ran echo ok", "ok")
+    assert not has_reply("› ok", "ok")
 
 
 @pytest.mark.parametrize("error", [EOFError, KeyboardInterrupt])

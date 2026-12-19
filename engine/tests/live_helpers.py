@@ -48,4 +48,4 @@ def sandbox_evidence(folder, prompt):
 
 
 def has_reply(screen, reply):
-    return reply in (line.strip() for line in screen.splitlines())
+    return any(line.strip() in (reply, f"• {reply}") for line in screen.splitlines())
