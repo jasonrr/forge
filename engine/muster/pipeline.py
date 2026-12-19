@@ -941,8 +941,9 @@ def ensure_sessions(run, state):
         # A pi or omp role gets no run-wide settings.json: each write makes an agent directory with a
         # credential: one only, which close_tabs removes.
         credential = adapter.SESSION_CREDENTIAL
+        contract = launcher.startup_contract(rec, {**contract, "model": rec["model"]})
         for file in (rec["settings"], *(() if credential or not own(rec) else (directory / "settings.json",))):
-            adapter.write(hook_of(rec), file, {**contract, "model": rec["model"]}, cwd=rec["path"])
+            adapter.write(hook_of(rec), file, contract, cwd=rec["path"])
         return prompt
 
     for rec in [*state["sessions"], *([state["orchestrator"]] if state.get("orchestrator") else [])]:

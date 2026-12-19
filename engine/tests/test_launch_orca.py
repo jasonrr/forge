@@ -26,6 +26,7 @@ def w(tmp_path, monkeypatch):
     world.clone = tmp_path / "clone"
     world.clone.mkdir()
     world.dir = tmp_path / "launch"
+    world.dir.mkdir()
     world.on_submit = lambda text: launcher.prompt_seen(world.dir, {"prompt": text, "session_id": "s1"})
     world.saved = []
     return world
@@ -497,3 +498,108 @@ def test_codex_ensure_recovers_operator_submitted_buffered_prompt(w):
     assert ensure(w, last(w)) == "done"
     assert w.submitted == [rec["text"]]
     assert len(w.typed) == 1
+
+
+def test_codex_new_launch_sends_only_the_private_file_reference(w):
+    w.kind = "codex"
+    rec = new_rec(w, kind="codex")
+    assert ensure(w, rec, "private challenge") == "working"
+    path = launcher.startup_path(w.dir, rec)
+    assert path.read_text() == launcher.startup_prompt("private challenge")
+    assert rec["startup_file"] == str(path)
+    launcher.verify_startup(path, rec["startup_sha256"])
+    assert w.submitted == [launcher.startup_reference(path)]
+    assert rec["text"] == w.submitted[0]
+
+
+@pytest.mark.parametrize("receipt", ["missing", "wrong", "ambiguous", "ended"])
+def test_codex_file_recovery_requires_unique_live_receipt(w, receipt):
+    w.kind = "codex"
+    w.send_mode = "accepted"
+    w.on_submit = None
+    rec = new_rec(w, kind="codex")
+    w.crash_after = lambda argv: argv[:3] == ["orca", "terminal", "send"] and "--wait-submit" in argv
+    with pytest.raises(KeyboardInterrupt):
+        ensure(w, rec)
+    saved = last(w)
+    w.orca_agents[orca.find(saved["pane"])["handle"]]["state"] = "working"
+    if receipt != "missing":
+        launcher.prompt_seen(w.dir, {"prompt": "wrong" if receipt == "wrong" else saved["text"], "session_id": "s1"})
+    if receipt == "ambiguous":
+        launcher.prompt_seen(w.dir, {"prompt": saved["text"], "session_id": "s2"})
+    if receipt == "ended":
+        launcher.session_ended(w.dir, {"session_id": "s1"})
+    with pytest.raises(launcher.LaunchFailure) as caught:
+        ensure(w, saved)
+    assert caught.value.kind == "delivery-unknown"
+    assert w.submitted == [rec["text"]]
+
+
+def test_codex_recovery_refuses_missing_frozen_file(w):
+    w.kind = "codex"
+    rec = new_rec(w, kind="codex")
+    w.crash_after = lambda argv: argv[:3] == ["orca", "terminal", "send"] and "--wait-submit" in argv
+    with pytest.raises(KeyboardInterrupt):
+        ensure(w, rec)
+    launcher.startup_path(w.dir, rec).unlink()
+    with pytest.raises(launcher.LaunchFailure, match="startup file"):
+        ensure(w, last(w))
+    assert w.submitted == [rec["text"]]
+
+
+@pytest.mark.parametrize("change", ["path", "digest", "reference", "link"])
+def test_codex_refuses_changed_frozen_evidence_before_prepare(w, monkeypatch, change):
+    w.kind = "codex"
+    rec = new_rec(w, kind="codex")
+    w.crash_after = lambda argv: argv[:3] == ["orca", "terminal", "send"] and "--wait-submit" in argv
+    with pytest.raises(KeyboardInterrupt):
+        ensure(w, rec)
+    saved = last(w)
+    path = launcher.startup_path(w.dir, saved)
+    if change == "path":
+        saved["startup_file"] += "-other"
+    elif change == "digest":
+        saved["startup_sha256"] = "wrong"
+    elif change == "reference":
+        saved["text"] += " wrong"
+    else:
+        path.unlink()
+        path.symlink_to(w.dir / "adjacent.md")
+    with pytest.raises(launcher.LaunchFailure, match="startup"):
+        launcher.ensure(saved, lambda rec: None, w.dir, lambda *_: pytest.fail("prepare ran"), hook=HOOK)
+    assert w.submitted == [rec["text"]]
+
+
+def test_legacy_codex_frozen_inline_prompt_is_preserved(w):
+    import hashlib
+
+    w.kind = "codex"
+    text = launcher.startup_prompt("Legacy text")
+    rec = new_rec(w, kind="codex", text=text, sha256=hashlib.sha256(text.encode()).hexdigest())
+    assert ensure(w, rec) == "working"
+    assert not rec.get("startup_file")
+    assert w.submitted == [text]
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_codex_reuses_only_identical_file_after_publication_crash(w, monkeypatch, changed):
+    w.kind = "codex"
+    original = launcher.publish_startup
+
+    def crash(path, envelope):
+        original(path, envelope)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(launcher, "publish_startup", crash)
+    with pytest.raises(KeyboardInterrupt):
+        ensure(w, new_rec(w, kind="codex"))
+    saved = last(w)
+    assert saved["startup_file"] and not saved.get("text")
+    monkeypatch.setattr(launcher, "publish_startup", original)
+    if changed:
+        with pytest.raises(launcher.LaunchFailure, match="startup file"):
+            ensure(w, saved, "changed task")
+        assert not w.submitted
+    else:
+        assert ensure(w, saved) == "working"
+        assert w.submitted == [saved["text"]]

@@ -15,7 +15,7 @@ import muster.pipeline as pipeline
 import muster.runs as runs
 import muster.states as states
 from tests import steps, stored
-from tests.test_role_runs import srt  # noqa: F401 - fixture
+from tests.test_role_runs import orca_machine, srt  # noqa: F401 - fixture
 from tests.test_runs import clone, fire, machine  # noqa: F401 - fixtures
 
 
@@ -495,3 +495,25 @@ def test_absolute_plan_reached_through_the_supplied_clone_alias(machine, clone, 
     alias.symlink_to(clone["path"], target_is_directory=True)
     result = adhoc.launch_run(alias, "fix/x", "Build it", None, plan=str(alias / "the-plan.md"))
     assert result["clone"] == str(clone["path"])
+
+
+def test_orca_codex_pipeline_gives_each_session_its_own_startup_read(machine, clone, srt, orca_machine, monkeypatch):
+    monkeypatch.setitem(config.settings, "model_names", ["haiku=a", "sonnet=b", "opus=c"])
+    run = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(clone["path"])), agent="codex")
+    card = run["card"]
+    directory = runs.run_dir(card)
+    state = pipeline.load(card)
+    with launcher.launch_lock(directory):
+        for role in ("reviewer", "reviewer", "orchestrator"):
+            pipeline.start_session(run, state, role, "sonnet", "Separate task.")
+    records = [*state["sessions"], state["orchestrator"]]
+    paths = [launcher.startup_path(directory, rec) for rec in records]
+    assert len(set(paths)) == 4
+    for rec, path in zip(records, paths, strict=True):
+        argv = json.loads((directory / rec["settings"]).read_text())["argv"]
+        wall = next(v for v in argv if v.startswith("permissions.muster="))
+        assert json.dumps(str(path)) + '="read"' in wall
+        assert all(str(other) not in wall for other in paths if other != path)
+    mirror = json.loads((directory / "settings.json").read_text())
+    assert mirror == json.loads((directory / records[-2]["settings"]).read_text())
+    assert orca_machine.submitted == [launcher.startup_reference(path) for path in paths]
