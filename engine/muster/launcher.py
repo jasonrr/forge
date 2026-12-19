@@ -482,6 +482,7 @@ def take_tmux(rec, save, hook, env):
     row = multiplexer.observe(rec["tmux_intent"]["socket"], pane_id)
     if not row or row["workspace_id"] != rec["path"] or row["name"] != rec["name"]:
         raise LaunchFailure("refused", "tmux launch identity could not be verified")
+    multiplexer.verify_origin(row)
     rec["pane"] = multiplexer.key(row)
     rec["terminal"] = multiplexer.terminal_identity(row)
     save(rec)

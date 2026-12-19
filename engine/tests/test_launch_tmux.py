@@ -108,3 +108,32 @@ def test_direct_agent_refuses_wrong_kind_or_checkout(agent):
     rec = {"pane": "saved", "name": "worker", "path": "/tmp/work", "kind": "codex"}
     with pytest.raises(launcher.LaunchFailure, match="not in|not codex"):
         launcher.check_agent(rec, agent)
+
+
+def test_fresh_launch_refuses_replaced_process_before_saving(monkeypatch, tmp_path):
+    from muster import launcher
+
+    rec = {"owner": "run-origin", "name": "worker", "path": str(tmp_path), "pane": None,
+           "model": None, "settings": str(tmp_path / "settings"), "kind": "codex", "multiplexer": "tmux"}
+    row = {"socket": "/tmp/socket", "server_pid": 100, "server_started": "s", "pane_id": "%1",
+           "pid": 201, "started": "p", "workspace_id": str(tmp_path), "name": "worker"}
+    monkeypatch.setattr(tmux, "socket_path", lambda: "/tmp/socket")
+    monkeypatch.setattr(launcher.core, "adapter", lambda kind: type("Adapter", (), {"command": lambda *a, **kw: ["agent"]})())
+    def launch(socket, cwd, argv, **kwargs):
+        __import__("os").unlink(argv[3])
+        return "%1"
+    monkeypatch.setattr(tmux, "launch_direct", launch)
+    monkeypatch.setattr(tmux, "observe", lambda *args, **kwargs: row)
+    monkeypatch.setattr(tmux, "field", lambda *args: "100/%1/200")
+    with pytest.raises(tmux.Unknown, match="origin"):
+        launcher.take_tmux(rec, lambda saved: None, [], [])
+    assert rec["pane"] is None
+
+
+def test_origin_refuses_process_change_during_verification(monkeypatch):
+    row = {"socket": "/tmp/socket", "server_pid": 100, "server_started": "s", "pane_id": "%1",
+           "pid": 200, "started": "original"}
+    monkeypatch.setattr(tmux, "field", lambda *args: "100/%1/200")
+    monkeypatch.setattr(tmux, "incarnation", lambda *args: {**row, "started": "replacement"})
+    with pytest.raises(tmux.Unknown, match="origin"):
+        tmux.verify_origin(row)

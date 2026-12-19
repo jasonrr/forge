@@ -215,6 +215,13 @@ def recover_direct(intent):
     raise Unknown("tmux: uncertain creation; inspect the original session before recovering")
 
 
+def verify_origin(row):
+    expected = f"{row['server_pid']}/{row['pane_id']}/{row['pid']}"
+    if (field(row["socket"], row["pane_id"], "#{@muster-origin}") != expected
+            or incarnation(row["socket"], row["pane_id"]) != {key: row[key] for key in FIELDS}):
+        raise Unknown("tmux: launch origin does not match the observed process")
+
+
 def analysis_check(rec):
     row = pane(rec["pane"])
     if not row or row["workspace_id"] != rec["workspace"]:
@@ -229,6 +236,7 @@ def open_workspace(cwd, label):
     row = observe(socket, pane_id)
     if not row or os.path.realpath(row["workspace_id"]) != os.path.realpath(cwd) or row["name"] != label:
         raise Unknown("tmux: cannot prove analysis pane ownership")
+    verify_origin(row)
     address = key(row)
     return {"workspace": cwd, "terminal": address, "pane": address}
 
