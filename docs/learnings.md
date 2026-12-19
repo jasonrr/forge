@@ -1673,3 +1673,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## Plain pi on Orca (PR #812, 2026-12-19)
 
 - A project trust dialog returns readiness before the first prompt → keep the original terminal, profile and saved launch alive while the operator chooses session-only trust. Recheck identity and ownership, then recover from disk. Starting over with a fresh profile asks for trust again.
+
+## research-external-prior-art-before-choos (PR #814, 2026-12-19)
+
+- A standard under `engine/prompts/standards/` has engine tests that read its words (`tests/test_prompts.py` finds the design sections by their first bold name) → a plan that changes a standard names `bash scripts/test-engine.sh tests/test_prompts.py` in its Verify, not only the hook tests.
