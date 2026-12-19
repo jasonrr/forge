@@ -18,7 +18,7 @@ From a skill that is already in the track's worktree: use that checkout; do not 
 
 ### Agent
 
-Run `python3 <plugin>/multiplexers/tmux.py launch-selected <server-json> <codex-address-json> <absolute-checkout> <kind> <model-or-empty> <brief>` with each argument passed separately. The helper revalidates both addresses and starts a direct worker in a new session on the selected existing server. It returns the full child pane address. Supported worker kinds are `claude`, `codex`, `pi`, and `omp`. Resolve the model from the dev-loop file's corresponding model mapping; pass an empty string for the provider default. Claude uses its selected model. Codex starts with its sandbox and approvals bypassed as in the other Full access adapters. Do not retry if launch fails: its outcome may be uncertain. Record the child address and kind, and put the separate conversation address into the brief.
+Run `python3 <plugin>/multiplexers/tmux.py launch-selected <server-json> <codex-address-json> <absolute-checkout> <kind> <model-or-empty> <brief>` with each argument passed separately. The helper revalidates both addresses and starts a direct worker in a new session on the selected existing server. It returns the full child pane address. Supported worker kinds are `claude`, `codex`, `pi`, and `omp`. Resolve the model from the dev-loop file's corresponding model mapping; pass an empty string for the provider default. Claude uses its selected model. Selected Codex starts a fresh conversation using `--remote` on the verified pinned app-server socket path and requests sandbox and approval bypass as in the other Full access adapters. Its startup allows up to two seconds for the unchanged strict foreground ownership check to pass, sampling every 50 ms while the same selected server, pane, process incarnation and native creation origin are observed. Identity change or timeout refuses launch. Actual remote tool checkout, Full access policy, distinct fresh conversation and report receipt still require authenticated proof. Do not retry if launch fails: its outcome may be uncertain. Record the child address and kind, and put the separate conversation address into the brief.
 
 ## Return address
 
@@ -28,7 +28,7 @@ Include the exact Codex conversation JSON and absolute helper path in the brief.
 
 ### A space you opened
 
-After the skill's gates pass, `python3 <plugin>/multiplexers/tmux.py close <child-address> <child-kind>`. It refuses a changed owner. Remove the checkout only with the skill's normal no-force Git back-out checks; preserve work on any refusal.
+After the skill's gates pass, `python3 <plugin>/multiplexers/tmux.py close <child-address> <child-kind>`. It refuses a changed owner. For a remote Codex worker, require a terminal report and a settled remote turn before closing the verified TUI. Closing the TUI leaves the shared app-server running and may leave a remote turn or conversation alive. Remove the checkout only with the skill's normal no-force Git back-out checks; preserve work on any refusal.
 
 ### The space you are in
 

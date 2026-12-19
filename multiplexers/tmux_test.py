@@ -8,6 +8,7 @@ import unittest
 import tempfile
 import struct
 import socket
+import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
@@ -129,6 +130,71 @@ class DetectTest(unittest.TestCase):
                 words = shlex.split(run.call_args_list[0].args[-2])
                 self.assertEqual(words[words.index(kind) + 1:words.index('--')], (['--dangerously-bypass-approvals-and-sandbox'] if kind == 'codex' else []) + ['--model', 'mapped'])
                 self.assertEqual(words[words.index('--') + 1:words.index('--') + 3], [';', ';'])
+
+    def test_selected_codex_cli_uses_pinned_remote(self):
+        selected = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'}
+        address = {'endpoint': 'unix:///tmp/alias', 'socket_path': '/tmp/pinned'}
+        row = {**selected, 'pane_id': '%1', 'pid': 11, 'started': 'child-start'}
+        argv = ['tmux.py', 'launch-selected', json.dumps(selected), json.dumps(address), '/tmp', 'codex', 'mapped', 'brief']
+        origin = 'forge-abc\t/tmp\t42/%1/11'
+        samples = iter(['11 42 11 11 /bin/codex\n12 11 11 11 helper', '11 42 11 11 /bin/codex'])
+
+        def native(*args, **kwargs):
+            if args[0] == 'ps':
+                return next(samples)
+            return '%1' if 'if-shell' in args else origin
+
+        with patch.object(tmux.sys, 'argv', argv), patch.object(tmux, 'select_server', return_value=selected), patch.object(tmux, 'validate_codex_address', return_value=address), patch.object(tmux, 'codex_address', return_value=address), patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=native) as run, patch.object(tmux, 'observe', return_value=row), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(tmux.main(), 0)
+            self.assertEqual(json.loads(out.getvalue()), row)
+            words = shlex.split(run.call_args_list[0].args[-2])
+            self.assertEqual(words[words.index('codex'):words.index(';')], ['codex', '--remote', 'unix:///tmp/pinned', '--dangerously-bypass-approvals-and-sandbox', '--model', 'mapped', '--', 'brief'])
+            self.assertEqual(sum(call.args[0] == 'ps' for call in run.call_args_list), 2)
+            self.assertEqual(sum('new-session' in str(call.args) for call in run.call_args_list), 1)
+
+    def test_remote_startup_refuses_changed_identity_or_origin(self):
+        selected = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'}
+        row = {**selected, 'pane_id': '%1', 'pid': 11, 'started': 'child-start'}
+        origin = 'forge-abc\t/tmp\t42/%1/11'
+        for changed, metadata in (({**row, 'started': 'replacement'}, origin),
+                                  ({**row, 'server_started': 'replacement'}, origin),
+                                  (row, 'forge-abc\t/other\t42/%1/11'),
+                                  (row, 'other\t/tmp\t42/%1/11'),
+                                  (row, 'forge-abc\t/tmp\t42/%1/12')):
+            with self.subTest(changed=changed, metadata=metadata), patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', origin, metadata]) as run, patch.object(tmux, 'observe', side_effect=[row, changed]), patch.object(tmux, 'owned', return_value=True) as owner, self.assertRaises(tmux.LaunchUncertain):
+                tmux.launch('/tmp/b', '/tmp', 'codex', '', 'brief', selected, remote='unix:///tmp/pinned')
+            self.assertLessEqual(owner.call_count, 1)
+            self.assertEqual(sum('new-session' in str(call.args) for call in run.call_args_list), 1)
+
+    def test_remote_startup_times_out_without_relaunch(self):
+        selected = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'}
+        row = {**selected, 'pane_id': '%1', 'pid': 11, 'started': 'child-start'}
+        origin = 'forge-abc\t/tmp\t42/%1/11'
+        def native(*args, **kwargs):
+            if args[0] == 'ps':
+                return '11 42 11 11 /bin/codex\n12 11 11 11 helper'
+            return '%1' if 'if-shell' in args else origin
+
+        clock = [0.0]
+
+        def advance(seconds):
+            clock[0] += seconds
+
+        with patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=native) as run, patch.object(tmux, 'observe', return_value=row), patch.object(tmux.time, 'monotonic', side_effect=lambda: clock[0]), patch.object(tmux.time, 'sleep', side_effect=advance), self.assertRaisesRegex(tmux.LaunchUncertain, 'direct owner unproved'):
+            tmux.launch('/tmp/b', '/tmp', 'codex', '', 'brief', selected, remote='unix:///tmp/pinned')
+        self.assertAlmostEqual(clock[0], 2.0)
+        self.assertEqual(sum('new-session' in str(call.args) for call in run.call_args_list), 1)
+        self.assertTrue(all(call.kwargs.get('deadline') == 2.0 for call in run.call_args_list[1:]))
+
+    def test_remote_observation_commands_share_startup_deadline(self):
+        with patch.object(tmux.time, 'monotonic', side_effect=[0.0, 0.5, 1.0]), patch.object(tmux.subprocess, 'check_output', side_effect=['42\t%1\t11\t0', 'server', 'worker']) as run:
+            row = tmux.observe('/tmp/b', '%1', deadline=2.0)
+            self.assertEqual(row['started'], 'worker')
+            self.assertEqual([call.kwargs['timeout'] for call in run.call_args_list], [2.0, 1.5, 1.0])
+        with patch.object(tmux.time, 'monotonic', return_value=2.0), patch.object(tmux.subprocess, 'check_output') as run, self.assertRaises(subprocess.TimeoutExpired):
+            tmux.command('ps', deadline=2.0)
+        run.assert_not_called()
+
 
     def test_procargs_preserves_spaces_and_empty_arguments(self):
         data = struct.pack('=i', 3) + b'/bin/codex\0\0\0codex\0a b\0\0ENV=x\0'

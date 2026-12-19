@@ -12,17 +12,21 @@ import re
 import subprocess
 import socket
 import stat
+import time
 from pathlib import Path
 
 PROC = Path("/proc")
 
 
-def command(*args, env=None):
-    return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL, env=env, timeout=10).strip()
+def command(*args, env=None, deadline=None):
+    timeout = 10 if deadline is None else min(10, deadline - time.monotonic())
+    if timeout <= 0:
+        raise subprocess.TimeoutExpired(args, timeout)
+    return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL, env=env, timeout=timeout).strip()
 
 
-def start_time(pid):
-    return command('ps', '-o', 'lstart=', '-p', str(pid), env={**os.environ, 'LC_ALL': 'C', 'TZ': 'UTC0'})
+def start_time(pid, deadline=None):
+    return command('ps', '-o', 'lstart=', '-p', str(pid), env={**os.environ, 'LC_ALL': 'C', 'TZ': 'UTC0'}, deadline=deadline)
 
 
 def select_server(socket):
@@ -38,19 +42,19 @@ def select_server(socket):
     return {'socket': socket, 'server_pid': pid, 'server_started': started}
 
 
-def observe(socket, pane):
+def observe(socket, pane, deadline=None):
     if not os.path.isabs(socket) or not re.fullmatch(r'%[0-9]+', pane):
         raise ValueError('invalid tmux address')
     output = command('tmux', '-S', socket, '-f', '/dev/null', 'display-message', '-p', '-t', pane,
-                     '-F', '#{pid}\t#{pane_id}\t#{pane_pid}\t#{pane_dead}')
+                     '-F', '#{pid}\t#{pane_id}\t#{pane_pid}\t#{pane_dead}', deadline=deadline)
     server, target, pid, dead = output.split('\t')
     if target != pane or dead != '0' or not server.isdecimal() or not pid.isdecimal():
         raise ValueError('invalid pane observation')
     server, pid = int(server), int(pid)
     if server <= 0 or pid <= 0:
         raise ValueError('invalid process identity')
-    return {'socket': socket, 'server_pid': server, 'server_started': start_time(server),
-            'pane_id': pane, 'pid': pid, 'started': start_time(pid)}
+    return {'socket': socket, 'server_pid': server, 'server_started': start_time(server, deadline),
+            'pane_id': pane, 'pid': pid, 'started': start_time(pid, deadline)}
 
 
 def server_sockets(pid):
@@ -251,10 +255,10 @@ def detect(kind, reporter):
         return None
 
 
-def owned(row, kind, reporter=None):
+def owned(row, kind, reporter=None, deadline=None):
     try:
         table = {}
-        for line in command('ps', '-ww', '-A', '-o', 'pid=,ppid=,pgid=,tpgid=,command=').splitlines():
+        for line in command('ps', '-ww', '-A', '-o', 'pid=,ppid=,pgid=,tpgid=,command=', deadline=deadline).splitlines():
             pid, parent, group, foreground, process = line.split(None, 4)
             table[int(pid)] = (int(parent), int(group), int(foreground), process)
         root = row['pid']
@@ -275,7 +279,7 @@ def owned(row, kind, reporter=None):
                 ancestor = table[ancestor][0]
             if ancestor == root and tpgid > 0 and pgid == foreground:
                 members.append(pid)
-        if direct and current == root and foreground > 0 and group == foreground and members == [root] and observe(row['socket'], row['pane_id']) == row:
+        if direct and current == root and foreground > 0 and group == foreground and members == [root] and observe(row['socket'], row['pane_id'], deadline=deadline) == row:
             return True
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
         pass
@@ -308,11 +312,15 @@ class LaunchUncertain(Exception):
     pass
 
 
-def launch(socket, cwd, kind, model, brief, selected=None):
+def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None):
     if kind not in ('claude', 'codex', 'pi', 'omp') or not os.path.isabs(socket) or not os.path.isabs(cwd):
         raise ValueError('invalid launch')
     name = 'forge-' + secrets.token_hex(12)
     args = [kind]
+    if remote is not None:
+        if selected is None or kind != 'codex':
+            raise ValueError('invalid remote launch')
+        args.extend(['--remote', remote])
     if kind == 'codex':
         args.append('--dangerously-bypass-approvals-and-sandbox')
     if model:
@@ -330,13 +338,17 @@ def launch(socket, cwd, kind, model, brief, selected=None):
                            f"#{{==:#{{pid}},{selected['server_pid']}}}", native, 'display-message -p forge-refused')
             if pane == 'forge-refused':
                 raise ValueError('server changed')
+        deadline = time.monotonic() + 2 if remote is not None else None
         stage = 'pane observation'
-        row = observe(socket, pane)
+        row = observe(socket, pane, deadline=deadline)
         if selected is not None and (row['server_pid'] != selected['server_pid'] or row['server_started'] != selected['server_started']):
             raise ValueError('server changed')
         stage = 'origin read'
-        origin = command('tmux', '-S', socket, '-f', '/dev/null', 'display-message', '-p', '-t', pane,
-                         '-F', '#{session_name}\t#{pane_start_path}\t#{@forge-origin}')
+        def read_origin():
+            return command('tmux', '-S', socket, '-f', '/dev/null', 'display-message', '-p', '-t', pane,
+                           '-F', '#{session_name}\t#{pane_start_path}\t#{@forge-origin}', deadline=deadline)
+
+        origin = read_origin()
         stage = 'origin mismatch: malformed'
         session, sep, rest = origin.partition('\t')
         checkout, sep2, native = rest.rpartition('\t')
@@ -352,9 +364,32 @@ def launch(socket, cwd, kind, model, brief, selected=None):
         if native != f"{row['server_pid']}/{pane}/{row['pid']}":
             raise ValueError('launch outcome uncertain')
         stage = 'direct owner unproved'
-        if not owned(row, kind):
-            raise ValueError('launch outcome uncertain')
-        return row
+        if deadline is None:
+            if not owned(row, kind):
+                raise ValueError('launch outcome uncertain')
+            return row
+
+        # Remote Codex can briefly have extra foreground children while starting.
+        # Only the unchanged strict owner predicate can establish readiness.
+        while time.monotonic() < deadline:
+            ready = owned(row, kind, deadline=deadline)
+            stage = 'startup identity changed'
+            if observe(socket, pane, deadline=deadline) != row or read_origin() != origin:
+                raise ValueError('launch outcome uncertain')
+            stage = 'direct owner unproved'
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            if ready:
+                return row
+            time.sleep(min(0.05, remaining))
+            if time.monotonic() >= deadline:
+                break
+            stage = 'startup identity changed'
+            if observe(socket, pane, deadline=deadline) != row or read_origin() != origin:
+                raise ValueError('launch outcome uncertain')
+            stage = 'direct owner unproved'
+        raise ValueError('launch outcome uncertain')
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         raise LaunchUncertain(f"{name}; {stage}") from None
 
@@ -383,7 +418,10 @@ def main():
                 raise ValueError('context changed')
             if select_server(selected['socket']) != selected:
                 raise ValueError('server changed')
-            print(json.dumps(launch(selected['socket'], *sys.argv[4:], selected=selected), separators=(',', ':')))
+            options = {'selected': selected}
+            if sys.argv[5] == 'codex':
+                options['remote'] = 'unix://' + address['socket_path']
+            print(json.dumps(launch(selected['socket'], *sys.argv[4:], **options), separators=(',', ':')))
         elif len(sys.argv) == 7 and sys.argv[1] == 'launch':
             print(json.dumps(launch(*sys.argv[2:]), separators=(',', ':')))
         elif len(sys.argv) == 2 and sys.argv[1] == 'codex-address':
