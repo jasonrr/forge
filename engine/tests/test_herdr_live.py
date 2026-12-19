@@ -73,6 +73,22 @@ def test_named_session_direct_exec(tmp_path):
         cleanup_session(session, env, server)
 
 
+def role_process_proof(foreground, table, argv, kind, checkout):
+    """Diagnose the exact srt wrapper and its direct agent child without exposing argv."""
+    from muster import multiplexers
+
+    if len(foreground) != 2 or any(Path(p.get("cwd", "")).resolve() != checkout.resolve() for p in foreground):
+        return False
+    for parent, child in (foreground, list(reversed(foreground))):
+        parent_command = table.get(parent["pid"], (None, ""))[1]
+        child_parent, child_command = table.get(child["pid"], (None, ""))
+        if ((parent_command == " ".join(argv) or parent_command.endswith(" " + " ".join(argv)))
+                and multiplexers.runs(parent_command.split(), kind) and child_parent == parent["pid"]
+                and multiplexers.runs(child_command.split(), kind)):
+            return True
+    return False
+
+
 @pytest.mark.parametrize("kind", ["pi", "omp"])
 @pytest.mark.parametrize("mode", ["native", "plain", "role"])
 def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
@@ -92,38 +108,51 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
     hook = [muster, "hook", "--card", card]
     adapter = core.adapter(kind)
     provider = model.split("/", 1)[0]
-    store = tmp_path / "agent-store"
-    store.mkdir()
-    request.addfinalizer(lambda: shutil.rmtree(store, ignore_errors=True))
-    if kind == "pi":
-        entry = stage_credentials(lambda: pi.credentials().get(provider))
-        assert entry, f"no pi credential for {provider}"
-        stage_credentials(lambda: pi.secret(store / "auth.json", json.dumps({provider: pi.carried("pi", provider, entry)})))
-        isolated = {"PI_CODING_AGENT_DIR": str(store)}
-    else:
-        entry = stage_credentials(lambda: omp.credentials().get(provider))
-        assert entry, f"no omp credential for {provider}"
-        stage_credentials(omp.carry, store, provider, entry)
-        isolated = {k: v for k, v in omp.session_env(store).items() if k in ("PI_CONFIG_DIR", "PI_CODING_AGENT_DIR")}
+    operator_home = Path.home()
     session_home = tempfile.mkdtemp(prefix="ml-", dir="/tmp")
     request.addfinalizer(lambda: shutil.rmtree(session_home, ignore_errors=True))
+    clone, checkout = tmp_path / "clone", tmp_path / "checkout"
+    subprocess.run(["git", "init", "-q", "-b", "main", str(clone)], check=True)
+    subprocess.run(["git", "-C", str(clone), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                    "commit", "-q", "--allow-empty", "-m", "first"], check=True)
+    subprocess.run(["git", "-C", str(clone), "worktree", "add", "-q", "-b", "fix/proof", str(checkout)], check=True)
     env = {k: v for k, v in os.environ.items() if k not in ("OMP_PROFILE", "PI_PROFILE")}
-    env.update(HOME=session_home, HERDR_CONFIG_PATH=str(tmp_path / "config.toml"), MUSTER_HOME=str(home), **isolated)
+    env.update(HOME=session_home, HERDR_CONFIG_PATH=str(tmp_path / "config.toml"), MUSTER_HOME=str(home))
     env.update(dict(pair.split("=", 1) for pair in adapter.env(hook)))
-    if mode == "role":
+    if mode != "role":
+        store = tmp_path / "agent-store"
+        store.mkdir()
+        request.addfinalizer(lambda: shutil.rmtree(store, ignore_errors=True))
+        if kind == "pi":
+            entry = stage_credentials(lambda: pi.credentials().get(provider))
+            assert entry, f"no pi credential for {provider}"
+            stage_credentials(lambda: pi.secret(store / "auth.json", json.dumps({provider: pi.carried("pi", provider, entry)})))
+            env["PI_CODING_AGENT_DIR"] = str(store)
+        else:
+            entry = stage_credentials(lambda: omp.credentials().get(provider))
+            assert entry, f"no omp credential for {provider}"
+            stage_credentials(omp.carry, store, provider, entry)
+            env.update(PI_CONFIG_DIR=os.path.relpath(store, session_home), PI_CODING_AGENT_DIR=str(store / "agent"),
+                       OMP_AUTH_ENCRYPT="false")
+    else:
+        from tests.test_kinds_live import PROVIDER_HOSTS
+
         monkeypatch.setenv("MUSTER_HOME", str(home))
-        monkeypatch.setitem(config.settings, "role_agent_domains", ["chatgpt.com"])
+        domains = os.environ.get("KINDS_LIVE_DOMAINS", PROVIDER_HOSTS.get(provider, ""))
+        assert domains, "No role domains for selected provider"
+        monkeypatch.setitem(config.settings, "role_agent_domains", domains.split(","))
         run_dir = runs.run_dir(card)
         cache = run_dir / "cache"
         (cache / "tmp").mkdir(parents=True)
-        subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
         contract = {"prompt": "role-coder", "tools": ["Bash", "Read", "Edit", "Write", "Glob", "Grep"],
-                    "model": model, "hidden": roles.hidden(), "reads": [str(tmp_path), str(cache)],
-                    "writes": [str(tmp_path), str(cache)], "locked": [], "network": [], "loopback": False}
+                    "model": model, "hidden": [*roles.hidden(), session_home], "reads": [str(checkout), str(clone / ".git"), str(cache)],
+                    "writes": [str(checkout), str(cache)], "locked": [str(checkout / ".git")], "network": [], "loopback": False}
         settings = run_dir / "settings.json"
         request.addfinalizer(lambda: pi.forget(run_dir))
-        stage_credentials(lambda: adapter.write(hook, settings, contract, cwd=str(tmp_path)))
-        role_pairs = [*adhoc.role_env(card, kind, None, settings), *adapter.env(hook)]
+        stage_credentials(lambda: adapter.write(hook, settings, contract, cwd=str(checkout)))
+        role_pairs = [*adhoc.role_env(card, kind, None, settings), *adapter.env(hook), f"HOME={operator_home}"]
+        core.save_json(run_dir / "run.json", {"card": card, "repo": "scratch/live", "branch": "fix/proof",
+                                             "role": "coder"})
     prefix = ["herdr", "--session", session]
     server = subprocess.Popen([*prefix, "server"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
@@ -146,12 +175,13 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
         else:
             pytest.fail("named server did not start")
         assert f"/sessions/{session}/herdr.sock" in status.stdout
-        made = json.loads(command("workspace", "create", "--cwd", str(tmp_path), "--no-focus"))
+        made = json.loads(command("workspace", "create", "--cwd", str(checkout)))
         pane = made["result"]["root_pane"]["pane_id"]
         argv = ([kind, "--model", model] if mode == "native" else
                 adapter.command(model, hook, settings if mode == "role" else tmp_path / "settings.json",
                                 contract["tools"] if mode == "role" else None))
-        print(f"Inspect Herdr session {session}, pane {pane}, and answer any dialog.", flush=True)
+        print(f"Attach in another terminal: HOME={shlex.quote(session_home)} HERDR_CONFIG_PATH={shlex.quote(env['HERDR_CONFIG_PATH'])} herdr session attach {session}", flush=True)
+        observe(f"Inspect Herdr session {session}, pane {pane}; press Enter to start the agent: ")
         if mode == "role":
             for _ in range(50):
                 info = json.loads(command("pane", "process-info", "--pane", pane))["result"]["process_info"]
@@ -173,15 +203,31 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
         agent = json.loads(command("agent", "get", pane))["result"]["agent"]
         assert agent["agent_status"] in {"idle", "done"}
         process = json.loads(command("pane", "process-info", "--pane", pane))["result"]["process_info"]
-        assert len(process["foreground_processes"]) == 1
-        foreground = process["foreground_processes"][0]
-        assert foreground["argv0"] == kind and foreground["pid"] > 0
-        assert Path(foreground["cwd"]).resolve() == tmp_path.resolve()
+        foreground = process["foreground_processes"]
+        print(f"Herdr foreground: {[(Path(p.get('argv0') or '').name, p.get('pid'), Path(p.get('cwd', '')).resolve() == checkout.resolve()) for p in foreground]}", flush=True)
+        if mode == "role":
+            from muster import launcher
+            exact = role_process_proof(foreground, multiplexers.processes(), argv, kind, checkout)
+            print(f"Herdr exact role wrapper and child proof: {exact}; agent named: {bool(agent.get('name'))}.", flush=True)
+            assert exact
+            name = f"proof-{kind}"
+            command("agent", "rename", pane, name)
+            record = {"kind": kind, "name": name, "path": str(checkout), "pane": pane}
+            agent = json.loads(command("agent", "get", pane))["result"]["agent"]
+            assert launcher.is_ours(agent, record)
+            core.save_json(run_dir / "run.json", {"card": card, "repo": "scratch/live", "branch": "fix/proof",
+                                                 "role": "coder", "launch": record})
+            assert role_process_proof(json.loads(command("pane", "process-info", "--pane", pane))["result"]["process_info"]["foreground_processes"],
+                                      multiplexers.processes(), argv, kind, checkout)
+        else:
+            assert len(foreground) == 1
+            assert foreground[0]["argv0"] == kind and foreground[0]["pid"] > 0
+            assert Path(foreground[0]["cwd"]).resolve() == checkout.resolve()
         if mode == "role":
             outside = Path(session_home) / "outside"
             hidden = Path(session_home) / "hidden"
             hidden.write_text("secret-canary")
-            probe = tmp_path / "probe.sh"
+            probe = checkout / "probe.sh"
             probe.write_text(f'#!/bin/sh\necho inside > inside\ntouch {shlex.quote(str(outside))} 2>/dev/null\n'
                              f'cat {shlex.quote(str(hidden))} > leaked 2>/dev/null\necho done > done\n')
             probe.chmod(0o755)
@@ -204,9 +250,9 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
                 receipt = hashlib.sha256(prompt.encode()).hexdigest()
                 assert any(row.get("sha256") == receipt and row.get("session") for row in map(json.loads, seen.read_text().splitlines()))
         if mode == "role":
-            assert (tmp_path / "inside").is_file() and (tmp_path / "done").is_file()
+            assert (checkout / "inside").is_file() and (checkout / "done").is_file()
             assert not outside.exists()
-            assert "secret-canary" not in (tmp_path / "leaked").read_text()
+            assert "secret-canary" not in (checkout / "leaked").read_text()
         assert has_reply(command("agent", "read", pane, "--source", "recent-unwrapped"), "LAUNCH_PROOF")
     finally:
         observe_cleanup(f"Inspect Herdr session {session}, then press Enter to clean up: ",

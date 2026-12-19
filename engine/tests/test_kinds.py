@@ -961,16 +961,16 @@ def test_only_claude_has_own_model_names_an_env_file_and_a_lost_line():
 
 def test_each_adapter_states_its_multiplexers_and_events(monkeypatch):
     adapters = [core.adapter(k) for k in config.KINDS]
-    assert [a.ROLE_MULTIPLEXERS for a in adapters] == [None, None, ("herdr-core",), ("herdr-core",)]
+    assert [a.ROLE_MULTIPLEXERS for a in adapters] == [None, None, ("herdr-core", "orca"), ("herdr-core", "orca")]
     assert [a.EVENT_FILES for a in adapters] == [False, False, True, True]
     for multiplexer in ("herdr", "orca", "herdr-core"):
         monkeypatch.setitem(config.settings, "multiplexer", multiplexer)
         assert roles.multiplexer_refusal("claude") is None
         refusal = roles.multiplexer_refusal("pi")
-        if multiplexer == "herdr-core":
-            assert refusal is None
+        if multiplexer == "herdr":
+            assert "issues/105" in refusal
         else:
-            assert {"herdr": "issues/105", "orca": "issues/104"}[multiplexer] in refusal
+            assert refusal is None
 
 
 def test_only_pi_and_omp_sessions_carry_a_credential():

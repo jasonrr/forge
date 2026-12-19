@@ -189,3 +189,26 @@ def test_orca_omp_role_home_matches_native_allowlist(tmp_path, monkeypatch, requ
     assert (home / env["PI_CONFIG_DIR"]).resolve() == omp.agent_dir(captured["settings"])
     assert str(operator_home) in captured["hidden"]
     assert str(tmp_path / "orca-probe-secrets" / "agent-home") in captured["hidden"]
+
+
+def test_herdr_role_process_proof_requires_exact_wrapper_and_child(tmp_path):
+    from tests.test_herdr_live import role_process_proof
+
+    wrapper = ["node", "/opt/srt", "--settings", "/tmp/settings.json", "--", "/opt/pi"]
+    foreground = [{"pid": 10, "argv0": "node", "cwd": str(tmp_path)},
+                  {"pid": 11, "argv0": "pi", "cwd": str(tmp_path)}]
+    table = {10: (1, " ".join(wrapper)), 11: (10, "/opt/pi --model test")}
+    assert role_process_proof(foreground, table, wrapper, "pi", tmp_path)
+    assert not role_process_proof(foreground, {**table, 10: (1, "node /opt/srt -- /opt/pi")}, wrapper, "pi", tmp_path)
+    assert not role_process_proof(foreground, {**table, 11: (1, "/opt/pi")}, wrapper, "pi", tmp_path)
+    assert not role_process_proof([*foreground, {"pid": 12, "argv0": "sh", "cwd": str(tmp_path)}], table, wrapper, "pi", tmp_path)
+
+
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_orca_witnessed_roles_are_allowed(kind, monkeypatch):
+    from muster import config, roles
+
+    monkeypatch.setitem(config.settings, "multiplexer", "orca")
+    assert roles.multiplexer_refusal(kind) is None
+    monkeypatch.setitem(config.settings, "multiplexer", "herdr")
+    assert roles.multiplexer_refusal(kind) is not None

@@ -108,7 +108,7 @@ The coordinator agent's `coordinate` skill writes your request to a brief file a
   `_` and `-`. Each branch can be used for one run only.
 - **Base:** `--base`, else the repository's `@base` in `repos`, else origin's default branch.
 - **Model:** `--model`, else `agent_model`; for a role or pipeline on a kind other than claude, `haiku`/`sonnet`/`opus` go through `model_names` (an entry for that agent, `codex:sonnet=…`, wins over one for every agent).
-- **Agent:** `--agent`, else `agent_kind`. A role (`--role`, `--plan`, `--design`, `--bug`) on pi or omp needs the multiplexer herdr-core, `role_agent_domains`, a provider/model, and a credential for that provider in the harness's own store (a login or an API key); otherwise it is refused before any card.
+- **Agent:** `--agent`, else `agent_kind`. A role (`--role`, `--plan`, `--design`, `--bug`) on pi or omp needs herdr-core or Orca, `role_agent_domains`, a provider/model, and a credential for that provider in the harness's own store (a login or an API key); otherwise it is refused before any card.
 - **Output:** the run as JSON (exit 0), or the reason on stderr (exit 1). A failed step blocks the run;
   the retry is yours with `recover`.
 - **Brief:** your brief, then a footer naming the run's id, branch and base, and the rule never to push to the base, merge, deploy or force-push.

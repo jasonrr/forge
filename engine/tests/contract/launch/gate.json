@@ -34,9 +34,9 @@
         "mode": "plain"
       },
       "role": {
-        "result": "fail",
+        "result": "pass",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Earlier OpenAI API-key probe did not establish turn start or completed hooks. Interactive follow-up #805 with pi 1.10.0 and openai-codex/gpt-6-luna: exact role argv, same-agent recovery, guarded prompt, matching sandbox events, distinct reply, worktree write and outside write denial, and cleanup passed. Eligibility candidate pending gate/runtime update in T3; existing role policy remains.",
+        "observation": "Earlier OpenAI API-key probe did not establish turn start or completed hooks. Interactive follow-up #805 with pi 1.10.0 and openai-codex/gpt-6-luna: exact role argv, same-agent recovery, guarded prompt, matching sandbox events, distinct reply, worktree write and outside write denial, and cleanup passed.",
         "mode": "role"
       }
     },
@@ -54,9 +54,9 @@
         "mode": "plain"
       },
       "role": {
-        "result": "fail",
+        "result": "pass",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Interactive follow-up #805 with omp 19.7.1 and openai-codex/gpt-6-luna: exact role argv probe exited before the terminal could be switched to and no prompt reached it. Startup failure cause unresolved; no role evidence.",
+        "observation": "Interactive follow-up #805 with omp 19.7.1 and openai-codex/gpt-6-luna: initial role argv exit fixed by aligning HOME with native addon grant. Next attempt reached readiness but reported no API key because the staged credential was encrypted by default. With session-only encryption disabled, witnessed exact role argv, same-agent recovery, guarded prompt, matching sandbox events, distinct reply, inside write and outside denial, and cleanup passed.",
         "mode": "role"
       }
     }
