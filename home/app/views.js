@@ -3,6 +3,7 @@
 import { html } from "../vendor/htm-preact.mjs";
 import { ICONS, SVG_ATTRS } from "./icons.js";
 import { hrefOf, CODE_CHANGED } from "./logic.js";
+import { Chat } from "./chat.js";
 
 const NO_MULTIPLEXER = "No multiplexer answers on this machine. Buttons that start an agent are hidden.";
 
@@ -19,6 +20,8 @@ const Post = ({ action, fields, children }) => html`<form method="post" action=$
 // rows: home.picks of the row's own repository.
 export const PickMenu = ({ rows }) => html`<details class="menu pick"><summary class="btn icon" title="Run with another agent or model" aria-label="Run with another agent or model"><${Icon} name="chevron-down" /></summary><div class="pop down r grid">${rows.map((a) => html`<b>${a.name}</b><span>${a.models.map((m) => html`<button name="pick" value=${m.value}>${m.label}</button>`)}${a.models.length > 1 ? null : html`<i>${a.why}</i>`}</span>`)}</div></details>`;
 
+const Out = ({ url, label }) => (url ? html`<a class="btn icon" href=${url} target="_blank" rel="noreferrer" title=${label} aria-label=${label}><${Icon} name="external" /></a>` : null);
+
 const withRepo = (fields, repo) => ({ ...fields, repo: fields.repo ?? repo });
 // you: the card waits for the person, so its first button is the yellow one.
 export const Acts = ({ row, picks = [], repo = "", you = false }) => {
@@ -27,15 +30,15 @@ export const Acts = ({ row, picks = [], repo = "", you = false }) => {
     const cls = [a.cls, a.nokey && "nokey", a === first && "you"].filter(Boolean).join(" ") || null;
     return a.done ? a.label : a.href ? html`<a key=${a.label} href=${a.href} class=${cls}>${a.label}</a>`
       : html`<${Post} key=${a.label} action=${a.focus ? "/focus" : a.post} fields=${withRepo(a.focus ?? a.fields, repo)}><button class=${cls}>${a.label}</button>${a.pick ? html`<${PickMenu} rows=${picks} />` : null}</${Post}>`;
-  })}${row.url ? html`<a class="btn icon" href=${row.url} target="_blank" rel="noreferrer" title=${row.urlLabel} aria-label=${row.urlLabel}><${Icon} name="external" /></a>` : null}</span>`;
+  })}<${Out} url=${row.url} label=${row.urlLabel} /></span>`;
 };
 
 // Deny is first: Enter in the reason box presses the form's first button. The CSS (.rq) draws Allow before it.
 const AllowDeny = () => html`<button class="outline" name="act" value="deny">Deny</button><button class="primary" name="act" value="allow">Allow</button><input type="text" name="message" placeholder="reason, if you deny" />`;
 
 // The keys inside hold a picked radio or a typed line to its own question and choice: a new question never inherits them.
-const Request = ({ q, repo }) => {
-  const fields = { id: q.id, repo }, only = q.questions.length === 1 && !q.questions[0].multi ? q.questions[0] : null, k = q.cleanup;
+const Request = ({ q, place }) => {
+  const fields = { id: q.id, ...place }, only = q.questions.length === 1 && !q.questions[0].multi ? q.questions[0] : null, k = q.cleanup;
   const main = q.permission
     ? html`${q.permission.command ? html`<div><code>${q.permission.command}</code></div>` : null}${q.permission.why ? html`<div>${q.permission.why}</div>` : null}<${Post} action="/answer" fields=${fields}><${AllowDeny} /></${Post}>`
     : only
@@ -51,16 +54,17 @@ const Request = ({ q, repo }) => {
 const Question = ({ text, children }) => html`<fieldset class="qb"><legend class="q">${text}</legend>${children}</fieldset>`;
 const ReplyText = () => html`<input type="text" name="text" placeholder="message to the agent" /><button>Send</button>`;
 
-// What a row asks: its open requests, else the command its agent wants approved, else the Reply box. An approval and a Reply are keyed by the id they answer.
-export const Ask = ({ ask, repo = "" }) => {
+// What a row asks: its open requests, else the command its agent wants approved, else the Reply box. An approval and a Reply are keyed by their run and the id they answer.
+// place: the fields that say where a tap comes back to: Home's repository, or a track's { repo, track, tab }.
+export const Ask = ({ ask, repo = "", place = { repo } }) => {
   const { requests, approve, reply } = ask ?? {};
-  if (requests) return html`<div class="ask">${requests.map((q) => html`<${Request} key=${q.id} q=${q} repo=${repo} />`)}</div>`;
-  if (approve) return html`<div class="ask" key=${approve.id}><div class="rq"><div class="cap"><b>Permission</b></div><div><code>${approve.text}</code></div><${Post} action="/approve" fields=${{ card: approve.card, expect: approve.id, repo }}><${AllowDeny} /></${Post}></div></div>`;
+  if (requests) return html`<div class="ask">${requests.map((q) => html`<${Request} key=${q.id} q=${q} place=${place} />`)}</div>`;
+  if (approve) return html`<div class="ask" key=${approve.card + ":" + approve.id}><div class="rq"><div class="cap"><b>Permission</b></div><div><code>${approve.text}</code></div><${Post} action="/approve" fields=${{ card: approve.card, expect: approve.id, ...place }}><${AllowDeny} /></${Post}></div></div>`;
   if (!reply) return null;
-  const { questions } = reply, fields = { card: reply.card, repo, expectAsk: reply.expectAsk };
-  if (!questions.length) return html`<details class="reply" key=${reply.expectAsk}><summary class="btn">Reply</summary><${Post} action="/reply" fields=${fields}><${ReplyText} /></${Post}></details>`;
+  const { questions } = reply, fields = { card: reply.card, ...place, expectAsk: reply.expectAsk };
+  if (!questions.length) return html`<details class="reply" key=${reply.card + ":" + reply.expectAsk}><summary class="btn">Reply</summary><${Post} action="/reply" fields=${fields}><${ReplyText} /></${Post}></details>`;
   const [one] = questions;
-  return html`<div class="ask" key=${reply.expectAsk}><div class="rq">${questions.length === 1
+  return html`<div class="ask" key=${reply.card + ":" + reply.expectAsk}><div class="rq">${questions.length === 1
     ? html`<${Question} text=${one.text}>${one.options.length ? html`<${Post} action="/reply" fields=${fields}>${one.options.map((o) => html`<button name="text" value=${one.text + " " + o}>${o}</button>`)}</${Post}>` : null}</${Question}>`
     : html`<${Post} action="/reply" fields=${fields}><div class="qs">${questions.map((x, i) => html`<${Question} text=${x.text}>${x.options.length
       ? x.options.map((o, j) => html`<label class="opt"><input type="radio" name=${"q" + i} value=${j} required /><span>${o}</span></label>`)
@@ -99,11 +103,54 @@ export const Lane = ({ lane, home }) => {
   return done ? html`<details class="done">${head}${rows}</details>` : html`${head}${rows}`;
 };
 
+const Refresh = ({ fields }) => html`<${Post} action="/refresh" fields=${fields}><button class="icon rf" title="Refresh" aria-label="Refresh"><${Icon} name="refresh-cw" /></button></${Post}>`;
+const CodeWarning = ({ changed }) => html`<div data-code-warning hidden=${!changed}><${Note} text=${CODE_CHANGED} /></div>`;
+
 export const Bar = ({ home }) => html`<header class="bar"><h1>Forge</h1><span class="grow"></span>${home.links.length ? html`<span class="also">Also:${home.links.map((l) => html` <a href=${l.url} target="_blank" rel="noreferrer">${l.name} ↗</a>`)}</span>` : null}${home.warns.length
-  ? html`<span class="warn" title=${home.warns.join(" · ")}><${Icon} name="triangle-alert" /><span class="t">${home.warns.length === 1 ? home.warns[0] : home.warns.length + " sources are stale"}</span></span>` : null}<${Post} action="/refresh" fields=${{ repo: home.here?.root ?? "" }}><button class="icon rf" title="Refresh" aria-label="Refresh"><${Icon} name="refresh-cw" /></button></${Post}>${home.up
+  ? html`<span class="warn" title=${home.warns.join(" · ")}><${Icon} name="triangle-alert" /><span class="t">${home.warns.length === 1 ? home.warns[0] : home.warns.length + " sources are stale"}</span></span>` : null}<${Refresh} fields=${{ repo: home.here?.root ?? "" }} />${home.up
   ? html`<a href=${pageHref("start", home.here)} class="btn primary"><${Icon} name="plus" />Start work</a>` : null}</header>`;
 
-export const Home = ({ home }) => html`<${Bar} home=${home} /><main data-home>${home.refreshing ? html`<i id="loading" hidden></i>` : null}<div data-code-warning hidden=${!home.codeChanged}><${Note} text=${CODE_CHANGED} /></div>${home.up ? null : html`<${Note} text=${NO_MULTIPLEXER} />`}${home.lanes.map((lane) => html`<${Lane} key=${lane.key} lane=${lane} home=${home} />`)}</main>`;
+export const Home = ({ home }) => html`<${Bar} home=${home} /><main data-home>${home.refreshing ? html`<i id="loading" hidden></i>` : null}<${CodeWarning} changed=${home.codeChanged} />${home.up ? null : html`<${Note} text=${NO_MULTIPLEXER} />`}${home.lanes.map((lane) => html`<${Lane} key=${lane.key} lane=${lane} home=${home} />`)}</main>`;
+
+// The Track page (GET /api/track). place: { repo, track, tab }. The classes are its CSS's: under 820 px the rail is a strip above the tabs.
+const trackHref = (place, more) => hrefOf({ page: "track", params: { repo: place.repo, path: place.track, tab: place.tab, ...more } });
+export const Tabs = ({ tabs, place }) => html`<nav class="tabs">${tabs.map(({ key, label, on }) => html`<a key=${key} href=${trackHref(place, { tab: key })} class=${on ? "on" : null}>${label}</a>`)}</nav>`;
+
+const Line = ({ line: l }) => html`<div class="row dense"><span class="ref">${l.ref}</span><span class="t">${l.title}</span><span class="meta">${l.meta}</span><${Out} url=${l.url} label="Open on GitHub" /></div>`;
+// The document editor. text and base are defaultValue: main.js keeps what is typed, and moves the base only with the sent text (a save with newer typing).
+export const Doc = ({ edit, place }) => html`<form key=${edit.file} method="post" action="/doc" class="docedit"><${Hidden} fields=${{ repo: place.repo, track: place.track, tab: place.tab, file: edit.file, branch: edit.branch }} /><input type="hidden" name="base" defaultValue=${edit.base} /><div class="line dbar"><span class="grow"></span><a href=${trackHref(place)} class="btn secondary">Cancel</a><button class="primary">Save</button></div><p class="meta">The document and its original version are each limited to 1 MiB UTF-8.</p><textarea name="text" rows="30" spellcheck="false" defaultValue=${edit.text}></textarea></form>`;
+// steps: the row's own buttons, for an empty tab that the row's step fills.
+export const Pane = ({ pane, place, steps, picks }) => {
+  if (pane.invite) return html`<div class="invite"><h3>${pane.invite.title}</h3><p>${pane.invite.text}</p>${pane.invite.step ? html`<${Acts} row=${{ acts: steps }} picks=${picks} />` : null}</div>`;
+  const text = pane.html == null ? null : html`<${Markdown} tag="div" cls="doc" text=${pane.html} />`;
+  if (pane.kind === "doc") return html`${pane.tasks.map((k) => html`<${Line} key=${k.n} line=${{ ref: `${k.done ? "✓" : "○"} T${k.n}`, title: k.title, meta: "" }} />`)}${pane.edit ? html`<${Doc} edit=${pane.edit} place=${place} />` : pane.editable ? html`<div class="row"><a href=${trackHref(place, { edit: "1" })} class="btn secondary">Edit</a></div>` : null}${text}`;
+  if (pane.kind === "pr") return html`<${Line} line=${pane.row} />${text}`;
+  return pane.kind === "issues" ? pane.rows.map((r) => html`<${Line} key=${r.ref} line=${r} />`) : null;
+};
+
+const Section = ({ title, empty, children }) => html`<section><h3>${title}</h3>${empty ? html`<p class="rnone">${empty}</p>` : children}</section>`;
+const Fields = ({ list }) => html`<dl class="rkv">${list.filter(([, v]) => v).map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl>`;
+const CHECKS = [["passed", "t-done"], ["failed", "t-stop"], ["running", "t-work"]];
+export const Rail = ({ data: { rail, place, picks, refreshing, codeChanged } }) => {
+  const { state: s, log, acts } = rail, { plan, pr, commit } = s, checks = CHECKS.filter(([k]) => pr.checks?.[k] > 0);
+  return html`<aside class="rail">${refreshing ? html`<i id="loading" hidden></i>` : null}<${CodeWarning} changed=${codeChanged} />
+<section class="rstate"><span class=${"rtone t-" + s.tone}>${s.label}</span>${s.phase ? html` <span class="meta">${s.phase}</span>` : null}<h2>${s.headline}</h2><p>${s.text}</p>${s.since ? html`<p class="meta">${s.since}</p>` : null}${rail.deliveries.map((text) => html`<${Note} text=${text} />`)}<${Ask} ask=${rail.ask} place=${place} />${acts.length ? html`<${Acts} row=${{ acts }} picks=${picks} repo=${place.repo} />` : null}</section>
+<${Section} title="Plan" empty=${plan.empty}><div class="rsegs">${Array.from({ length: plan.total ?? 0 }, (_, i) => html`<i class=${i < plan.done ? "d" : i === plan.done ? "n" : null}></i>`)}</div>${plan.current ? html`<p>${plan.done + 1}. ${plan.current}</p>` : null}</${Section}>
+<${Section} title="Pull request" empty=${pr.empty}><${Fields} list=${[["#" + pr.number, pr.state + (typeof pr.ahead === "number" ? `, ${pr.ahead} commits ahead of main` : "")],
+    ["Checks", checks.length ? checks.map(([k, cls], i) => html`${i ? ", " : ""}<span class=${cls}>${pr.checks[k]} ${k}</span>`) : null], ["Review", pr.review]]} /></${Section}>
+<${Section} title="Agents" empty=${s.agents.length ? null : s.emptyAgents}>${s.agents.map((a) => html`<p key=${a.address}><span class=${"rtone t-" + a.tone}></span> <b>${a.address}</b> ${a.status}</p>`)}</${Section}>
+<${Section} title="Latest commit" empty=${commit.empty}><p>${commit.subject}</p><p class="meta">${commit.when}, <code>${commit.hash}</code></p>${commit.more ? html`<details><summary>All ${commit.more + 1} commits</summary>${log.slice(1).map((c) => html`<${Line} key=${c.hash} line=${{ ref: c.hash, title: c.subject, meta: c.when }} />`)}</details>` : null}</${Section}></aside>`;
+};
+
+// data: null while it loads. repo: the address's, for the way Home until then. retry: the address of this view, for a failed load.
+// The chat is a pane of its own beside the tab's, so it stays as it is while another tab shows. It mounts when its tab is first shown (opened: main.js remembers that for this track and chat), not before:
+// each mounted chat holds a stream open, and a browser gives one address 6. onToast, onChanged: mountChat's.
+export const Track = ({ data: d, repo, failed = false, retry, opened = false, onToast, onChanged }) => {
+  const bar = html`<header class="bar"><a href=${hrefOf({ page: "home", params: { repo: d?.place.repo ?? repo } })} class="btn secondary">← Home</a><h1>${d?.title ?? "Track"}</h1>${d ? html`<span class="sub">${d.sub}</span>` : null}<span class="grow"></span>${d ? html`<${Refresh} fields=${d.place} />` : null}</header>`;
+  if (!d) return html`${bar}<main class="track">${failed ? html`<p class="note">Could not load the track. <a href=${retry} class="btn">Try again</a></p>` : html`<${Note} text="Loading…" />`}</main>`;
+  const steps = d.rail.acts.filter((a, i) => a.post !== "/pause" && !(a.done && i)); // Pause is the last one, and a "Started" after another button is Pause's
+  return html`${bar}<main class="track"><div class="split"><div class="twork"><${Tabs} tabs=${d.tabs} place=${d.place} />${d.pane.kind === "chat" ? null : html`<div class="tpane">${d.error ? html`<${Note} text=${d.error} />` : null}<${Pane} pane=${d.pane} place=${d.place} steps=${steps} picks=${d.picks} /></div>`}${d.chat && (opened || d.pane.kind === "chat") ? html`<${Chat} key=${d.chat.id} chat=${d.chat} hidden=${d.pane.kind !== "chat"} onToast=${onToast} onChanged=${onChanged} />` : null}</div><${Rail} data=${d} /></div></main>`;
+};
 
 // The Backlog dialog over Home. data: GET /api/backlog's, null while it loads. retry: the address of this view, for a failed load.
 // The search box is defaultValue: main.js hides the rows as the person types and Preact must not write over the text.

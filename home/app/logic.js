@@ -3,7 +3,8 @@
 // What a warning about changed code says. The app and the Track page (page.js) both draw it.
 export const CODE_CHANGED = "Home is running different code than its checkout. Restart Home on the server machine: run forge restart home (for launchd; the same as launchctl kickstart -k gui/$(id -u)/com.forge.home); for a manually started server, stop and rerun its original command.";
 
-const PAGES = { "/": "home", "/backlog": "backlog", "/start": "start" }, SELF = "http://home.invalid";
+export const TRACK_PATH = "/track";
+const PAGES = { "/": "home", "/backlog": "backlog", "/start": "start", [TRACK_PATH]: "track" }, SELF = "http://home.invalid";
 
 // An address of this server (a path and query) as the app's route, or null: the browser loads it. params: name -> value; label is a list.
 export function routeOf(url) {
@@ -18,7 +19,7 @@ export function routeOf(url) {
 
 // A param with no value (null, undefined) is left out.
 export function hrefOf({ page, params = {} }) {
-  const path = page === "home" ? "" : "/" + page;
+  const path = { home: "", track: TRACK_PATH }[page] ?? "/" + page;
   const q = Object.entries(params).flatMap(([k, v]) => [v].flat().filter((x) => x != null).map((x) => `${k}=${encodeURIComponent(x)}`)).join("&");
   return (path || "/") + (q ? "?" + q : "");
 }
@@ -55,8 +56,12 @@ export function homeKey(key, rows, cur, { held = false, toast = false } = {}) {
 // left: what the field held when its request was answered; with that same text it holds nothing back.
 export const busy = ({ fields = [], openMenus = 0 }) => openMenus > 0 || fields.some((f) => f.value !== f.left && (f.focused || (!!f.value && !["hidden", "radio", "checkbox", "submit"].includes(f.type) && !f.hidden)));
 
-// The person left the page or the repository a form was sent from: its answer then only says what happened. at, now: { page, repo }.
-export const leftPlace = (at, now) => at.page !== now.page || at.repo !== now.repo;
+// The person left the page, the repository or the track a form was sent from: its answer then only says what happened. at, now: { page, repo, path }; path is a track's. Another tab of it is the same place.
+export const leftPlace = (at, now) => at.page !== now.page || at.repo !== now.repo || at.path !== now.path;
+
+// Two routes with other data under them: another repository, another track, or one of them is a Track page. A dialog over Home, or another tab of a track, is the same.
+// first: the repository the server shows for an address that names none.
+export const elsewhere = (a, b, first) => { const place = ({ page, params }) => ({ page: page === "track", repo: params.repo ?? first, path: params.path }); return leftPlace(place(a), place(b)); };
 
 // What a POST that got no JSON answer says. The server refuses a text that is too long (413) before it runs anything. Else the network cannot tell a POST that never left from one
 // whose answer was lost (lost). status: undefined when nothing answered.
@@ -74,7 +79,41 @@ export function dropped(on, was, now) {
   return out.join(" ");
 }
 
-// What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, leave?: an address the browser loads, reload }. route: where the app is now, whose repository stays when the answer names none.
+// The document editor's save. Each text is at most 1 MiB UTF-8 with its line ends as \n, the way the server counts.
+const MIB = 1048576, bytes = (s) => new TextEncoder().encode(String(s ?? "").replaceAll("\r\n", "\n")).length;
+export const docTooBig = (text, base) => bytes(text) > MIB || bytes(base) > MIB;
+
+// What the editor does when a save is answered. result: POST /doc's JSON ({ ok, said }), or null when the request failed. before: the text that was sent; now: the textarea's text now.
+// Gives { toast, base?, go? }: base, newer typing stays and the sent text is the next merge base; go, the editor closes.
+export function afterSave(result, before, now) {
+  const stop = (text) => ({ tone: "stop", title: "Save needs attention", text, sticky: true });
+  if (!result) return { toast: stop("The save could not be confirmed. Your edit is still here.") };
+  if (!result.ok) return { toast: stop(result.said) };
+  if (now !== before) return { toast: stop(result.said + " Newer typing remains unsaved."), base: before };
+  return { toast: { tone: "done", title: result.said, text: "", sticky: false }, go: true }; // the same toast the server's own message makes (toastOf), so the next load's copy is dropped as a duplicate
+}
+
+// New data of a track while its editor is open (the address has edit): the pane stays as it was, so a live update never changes the base under the text being typed, and the form never goes
+// because the newer answer has none. data: the new answer; old: the one on screen.
+export const docKeep = (old, data, editing) => (editing && old?.pane?.edit && old.place.track === data.place.track && old.place.tab === data.place.tab ? { ...data, pane: old.pane } : data);
+
+// A message's words, whatever its white space: the stream's copy can have other line ends and edges than the text that was typed.
+export const norm = (text) => text.replace(/\s+/g, " ").trim();
+
+// The chat message shown at once, from Send to the stream's copy of it. pending: { text, state: "sending" | "sent" | "failed", why }, or null. event: { piece: { id, said, known } } (a piece of the stream; said: the text
+// when it is a person's message; known: its id was drawn before; in a replay a copy with its words is only remembered, as seen), { open: true } (the stream opened, and replays), { ok: true } or { refused: why, lost } (the post's answer; lost: none came, so it may have been sent). Gives the next pending, the same object when nothing changes.
+export function settle(pending, { piece, open, refused, lost }) {
+  if (!pending || (pending.state === "failed" && !pending.lost)) return pending; // a refused one goes on the next send; a lost one also when the stream shows it
+  if (refused !== undefined) return { ...pending, state: "failed", why: refused, ...(lost ? { lost } : {}) };
+  if (open) return pending.state === "sent" ? null : { ...pending, replay: true }; // the replay has a sent message; one on its way or lost cannot be told from an older message with the same words, so from here no piece matches it
+  if (!piece) return pending.seen ? null : { ...pending, state: "sent" }; // seen: its copy came in the replay before the answer, so nothing is left to wait for
+  if (piece.said === undefined || piece.known) return pending;
+  if (pending.state === "sent") return null; // a terminal chat can rewrite the text
+  if (!pending.replay) return norm(piece.said) === norm(pending.text) ? null : pending;
+  return pending.state === "sending" && !pending.seen && norm(piece.said) === norm(pending.text) ? { ...pending, seen: true } : pending; // a replay: the bubble stays until the post answers
+}
+
+// What the app does after a POST's JSON answer: { toast?, confirm?, go?: a route, reload }. route: where the app is now, whose repository stays when the answer names none.
 // moved: the person went to another repository while the POST ran, so the answer only says what happened.
 export function afterPost({ ok, toast, confirm, location }, route, moved = false) {
   const out = { reload: false, ...(toast ? { toast } : {}) };
@@ -84,6 +123,5 @@ export function afterPost({ ok, toast, confirm, location }, route, moved = false
   out.reload = true;
   const to = location ? routeOf(location) : null, repo = route?.params.repo;
   if (to) out.go = { ...to, params: { ...(repo ? { repo } : {}), ...to.params } };
-  else if (/^\/track(\?|$)/.test(location ?? "")) return { ...out, leave: location, reload: false };
   return out;
 }

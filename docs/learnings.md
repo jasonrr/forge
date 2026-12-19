@@ -1588,6 +1588,15 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A new key in a request to a relay is ignored by a relay that started before it, which answers ok; relays stay up for days → a plan that adds a key to the socket request also adds a key to the registry file, and `relay.call` refuses when it is missing, as `track_version` does.
 - A check that lists bad characters one range at a time missed direction marks, zero-width characters and lone surrogates → `str.isprintable()` is the whole list; check it before the text is put in a message.
 
+## web-home-client-app-6 (PR #800, 2026-12-18)
+
+- the plan said "a new chat id mounts a new chat" after Restart, but a relay that is restarted keeps its id → a plan that hangs a refresh on an id that changes must check, in the engine's own design, that the id does change
+- the old page's stream had no first `changed`, so a change between the page's fetch and the stream's first digest was missed until the next one → a view that fetches and then opens a stream needs one `changed` at the first digest
+- the plan's rules for a sent message had "ok" and "refused" but no "the answer was lost" → a rule set for a POST names three outcomes: it ran, it was refused, nobody knows
+- a view that stays open through a server restart got a 404 from the stream before the data was loaded, and a browser never opens such an `EventSource` again → every stream needs its own try-again for a source that closed for good, and one shared wait so that it cannot loop (818 requests in 3 s without it)
+- a hidden chat held a stream on every tab, and a browser gives `http://127.0.0.1` six connections → count the open streams of a page times three browser tabs before a view keeps one open while hidden
+- the task reviews passed code whose faults only showed when two events crossed (a reconnect during a send, typing after a save) → a branch review of a live view lists pairs of events and runs each pair in a browser
+
 ## adapter-launch-conformance (PR #799, 2026-12-18)
 
 - muster: Native readiness and an accepted prompt can precede missing turn receipts → require matching hook evidence before calling a live launch successful; keep uncertain sends unreplayed.

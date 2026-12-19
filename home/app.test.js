@@ -1,13 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped } from "./app/logic.js";
-import { toasts, askUnder, confirmPage, requestBlock, CSS } from "./page.js";
-import { Home, Row, Lane, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start } from "./app/views.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH } from "./app/logic.js";
+import { confirmPage, CSS } from "./page.js";
+import { Home, Row, Lane, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start, Track, Doc } from "./app/views.js";
+import { Chat } from "./app/chat.js";
+import { CHAT_CSS } from "./chat-page.js";
 import { html } from "./vendor/htm-preact.mjs";
 
 const VENDOR = new URL("./vendor/htm-preact.mjs", import.meta.url);
@@ -36,7 +38,7 @@ test("the vendor file and the app's files are served; nothing else is", async ()
     assert.equal(r.status, 200, p);
     assert.equal(r.headers["content-type"], "text/javascript; charset=utf-8");
   }
-  for (const p of ["/app/nope.js", "/app/../server.js", "/app/%2e%2e/server.js", "/vendor/markdown-it.cjs"]) assert.equal((await a(rq(p))).status, 404, p);
+  for (const p of ["/app/nope.js", "/app/../server.js", "/app/%2e%2e/server.js", "/vendor/markdown-it.cjs", "/home.js", "/live.js", "/chat.js"]) assert.equal((await a(rq(p))).status, 404, p);
 });
 
 test("every icon views.js names is in ICONS", () => {
@@ -46,22 +48,23 @@ test("every icon views.js names is in ICONS", () => {
   for (const n of names) assert.ok(n in ICONS, n);
 });
 
-test("the shell: the page's head without home.js, and an empty app", async () => {
-  for (const p of ["/", "/backlog", "/start"]) {
+test("the shell: the page's head, and an empty app", async () => {
+  for (const p of ["/", "/backlog", "/start", TRACK_PATH]) {
     const r = await app()(rq(p));
     assert.equal(r.status, 200, p);
     assert.match(r.body, /^<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">/);
-    assert.ok(r.body.includes('<link rel="stylesheet" href="/home.css">') && r.body.includes('<script type="module" src="/app/main.js"></script>'));
+    assert.ok(r.body.includes('<link rel="stylesheet" href="/home.css">') && r.body.includes('<link rel="stylesheet" href="/chat.css">') && r.body.includes('<script type="module" src="/app/main.js"></script>'));
     assert.ok(r.body.endsWith('<body><div id="app"></div></body></html>'));
     assert.ok(!r.body.includes("home.js"));
   }
-  for (const p of ["/app/logic.js", "/app/views.js", "/app/main.js"]) assert.equal((await app()(rq(p))).headers["content-type"], "text/javascript; charset=utf-8", p);
+  for (const p of ["/app/logic.js", "/app/chat.js", "/app/views.js", "/app/main.js"]) assert.equal((await app()(rq(p))).headers["content-type"], "text/javascript; charset=utf-8", p);
 });
 
 test("routeOf and hrefOf: the app's addresses, there and back", () => {
   const repo = "/r/forge";
   for (const [url, page, params] of [["/", "home", {}], ["/?repo=/r/forge", "home", { repo }], ["/?repo=/r/forge&gone=1", "home", { repo, gone: "1" }],
-    ["/backlog?repo=/r/forge&by=agent&label=bug&label=ui&q=x", "backlog", { repo, by: "agent", label: ["bug", "ui"], q: "x" }], ["/backlog?label=a%20%26%20b", "backlog", { label: ["a & b"] }], ["/start?repo=/r/forge&issue=7", "start", { repo, issue: "7" }]]) {
+    ["/backlog?repo=/r/forge&by=agent&label=bug&label=ui&q=x", "backlog", { repo, by: "agent", label: ["bug", "ui"], q: "x" }], ["/backlog?label=a%20%26%20b", "backlog", { label: ["a & b"] }], ["/start?repo=/r/forge&issue=7", "start", { repo, issue: "7" }],
+    ...["chat", "design", "plan", "pr", "issues"].map((tab) => [TRACK_PATH + "?repo=/r/forge&path=/w/a b&tab=" + tab, "track", { repo, path: "/w/a b", tab }]), [TRACK_PATH + "?repo=/r/forge&path=/w/x&tab=plan&edit=1", "track", { repo, path: "/w/x", tab: "plan", edit: "1" }]]) {
     const route = routeOf(url);
     assert.deepEqual(route, { page, params }, url);
     assert.equal(decodeURIComponent(hrefOf(route)), decodeURIComponent(url));
@@ -71,7 +74,7 @@ test("routeOf and hrefOf: the app's addresses, there and back", () => {
 });
 
 test("routeOf leaves any other address to the browser", () => {
-  for (const u of ["/track?repo=/r&path=/w", "/release", "/api/home", "/app", "/toString", "https://evil.example/", "//evil.example/", "/\\evil.example/", "http://"]) assert.equal(routeOf(u), null, u);
+  for (const u of ["/release", "/api/home", "/app", "/toString", "https://evil.example/", "//evil.example/", "/\\evil.example/", "http://"]) assert.equal(routeOf(u), null, u);
 });
 
 test("homeKey: moves, acts, and keys that are not Home's", () => {
@@ -103,7 +106,7 @@ test("afterPost: what the app does with a POST's answer", () => {
   const at = { page: "home", params: { repo: "/q" } }, toast = { tone: "done", title: "Done." }, home = { page: "home", params: { repo: "/r" } };
   assert.deepEqual(afterPost({ ok: true, toast, location: "/?repo=/r" }, at), { toast, go: home, reload: true });
   assert.deepEqual(afterPost({ ok: true, toast: null, location: "/" }, at), { go: at, reload: true });
-  assert.deepEqual(afterPost({ ok: true, toast: null, location: "/track?repo=%2Fr&path=%2Fw" }, at), { leave: "/track?repo=%2Fr&path=%2Fw", reload: false });
+  assert.deepEqual(afterPost({ ok: true, toast: null, location: "/track?repo=%2Fr&path=%2Fw" }, at), { go: { page: "track", params: { repo: "/r", path: "/w" } }, reload: true });
   const confirm = { text: "Sure?", action: "/answer", fields: {}, label: "Merge" };
   assert.deepEqual(afterPost({ ok: false, confirm }, at), { confirm, reload: false });
   assert.deepEqual(afterPost({ ok: false, toast, location: "/?repo=/r" }, at), { toast, reload: false });
@@ -117,6 +120,19 @@ test("leftPlace: another page or another repository is a move; the same place is
   assert.equal(leftPlace(at, { page: "home", repo: "/r/b" }), true);
 });
 
+test("leftPlace: another track is a move; another tab of the same track is not", () => {
+  const place = (url) => { const { page, params } = routeOf(TRACK_PATH + url); return { page, repo: params.repo, path: params.path }; }, at = place("?repo=/r&path=/w/a&tab=design");
+  assert.equal(leftPlace(at, place("?repo=/r&path=/w/a&tab=plan")), false);
+  assert.equal(leftPlace(at, place("?repo=/r&path=/w/b&tab=design")), true);
+});
+
+test("elsewhere: an address that names no repository is the one the server shows first; a tab and a dialog are the same place", () => {
+  const r = (url) => routeOf(url.replace("/track", TRACK_PATH)), is = (a, b, first) => elsewhere(r(a), r(b), first);
+  for (const [a, b] of [["/track?path=/w/a&tab=design", "/track?repo=/r&path=/w/a&tab=plan"], ["/", "/?repo=/r"], ["/?repo=/r", "/backlog?repo=/r"]]) { assert.equal(is(a, b, "/r"), false, a); assert.equal(is(b, a, "/r"), false, b); }
+  for (const [a, b] of [["/track?path=/w/a", "/track?repo=/q&path=/w/a"], ["/track?repo=/r&path=/w/a", "/track?repo=/r&path=/w/b"], ["/?repo=/r", "/track?repo=/r&path=/w/a"], ["/track?repo=/r", "/?repo=/r"], ["/", "/?repo=/q"]]) assert.equal(is(a, b, "/r"), true, a + " " + b);
+  assert.equal(is("/", "/?repo=/r", undefined), true); // not known yet
+});
+
 test("afterPost: a person who moved to another repository stays there, and a confirm for the old one says nothing ran", () => {
   const at = { page: "home", params: { repo: "/q" } }, toast = { tone: "done", title: "Done." };
   for (const location of ["/?repo=/r", "/track?repo=/r&path=/w"]) assert.deepEqual(afterPost({ ok: true, toast, location }, at, true), { toast, reload: false });
@@ -124,11 +140,12 @@ test("afterPost: a person who moved to another repository stays there, and a con
   assert.deepEqual(afterPost({ ok: false, confirm: { text: "Sure?" } }, at, true), { toast: { tone: "stop", title: "Not done: it asks first.", text: "Go back to where you tapped and tap again.", sticky: true }, reload: false });
 });
 
-// The components use no hook, so a vnode tree opens with plain calls. Each node: { tag, props, kids }, or a text.
+// The components use no hook (but Chat, which stays closed here: chat.test.js draws it), so a vnode tree opens with plain calls. Each node: { tag, props, kids }, or a text.
 const nodes = (v) => {
   if (v == null || typeof v === "boolean") return [];
   if (Array.isArray(v)) return v.flatMap(nodes);
   if (typeof v !== "object") return [String(v)];
+  if (v.type === Chat) return [{ tag: "chat", key: v.key, props: v.props, kids: [] }];
   if (typeof v.type === "function") { const out = nodes(v.type(v.props)); if (v.type === Icon || v.type === Markdown) for (const n of out) n.html = true; return out; }
   return [{ tag: v.type, key: v.key, props: v.props, kids: nodes(v.props.children) }];
 };
@@ -198,9 +215,14 @@ test("Ask: a choice is a button, a release choice is a link, and a request is ke
   assert.deepEqual(v.type(v.props).props.children.map((c) => c.key), ["r1", "r2"]);
 });
 
-test("a Reply is keyed by the question it answers, so a picked answer never moves to a new question", () => {
-  const key = (expectAsk, questions) => { const v = html`<${Ask} ask=${{ reply: { card: "c", expectAsk, questions } }} repo="/r" />`; return v.type(v.props).key; };
-  for (const questions of [[], [{ text: "A?", options: ["x"] }], [{ text: "A?", options: ["x"] }, { text: "B?", options: [] }]]) assert.equal(key("a1", questions), "a1");
+test("a Reply is keyed by its run and the question it answers, so typed text or a picked answer never moves to another question or run", () => {
+  const key = (card, expectAsk, questions) => { const v = html`<${Ask} ask=${{ reply: { card, expectAsk, questions } }} repo="/r" />`; return v.type(v.props).key; };
+  for (const questions of [[], [{ text: "A?", options: ["x"] }], [{ text: "A?", options: ["x"] }, { text: "B?", options: [] }]]) {
+    assert.equal(key("c", "a1", questions), "c:a1");
+    assert.notEqual(key("c", "", questions), key("d", "", questions)); // a Reply with no question: the run tells them apart
+  }
+  const approve = (card) => { const v = html`<${Ask} ask=${{ approve: { card, id: "s1", text: "ls" } }} repo="/r" />`; return v.type(v.props).key; };
+  assert.notEqual(approve("c"), approve("d"));
 });
 
 test("the repository menu, the toasts and the confirm", () => {
@@ -324,17 +346,10 @@ const txt = (n) => (typeof n === "string" ? n : n.kids.map(txt).join(""));
 const hidden = (n) => Object.fromEntries(walk(n.kids).filter((x) => x.tag === "input" && x.props.type === "hidden").map((x) => [x.props.name, x.props.value]));
 const HOME = (over = {}) => ({ here: { root: "/r" }, repos: [], picks: {}, up: true, links: [], warns: [], lanes: [], refreshing: false, codeChanged: false, ...over });
 
-test("a server-drawn page escapes a toast, asks for an approval by its id, and a confirm page has no reload tag", () => {
-  const t = toasts([{ tone: "stop", title: "<b>No</b>", text: "<i>why</i> & more", sticky: true }]);
-  assert.ok(t.includes("<b>&lt;b&gt;No&lt;/b&gt;</b>") && t.includes("<p>&lt;i&gt;why&lt;/i&gt; &amp; more</p>") && !t.includes("<i>"));
-  const ask = askUnder("needs", { approve: { card: "f1", id: "s1", text: "rm <x>" } }, { repo: "/r" });
-  for (const part of ['action="/approve"', 'name="card" value="f1"', 'name="expect" value="s1"', 'name="act" value="allow">Allow', 'name="act" value="deny">Deny', "<code>rm &lt;x&gt;</code>"]) assert.ok(ask.includes(part), part);
-  assert.ok(!ask.includes("<x>"));
-  const permission = requestBlock({ id: "p1", kind: "permission", questions: [], choices: [[]], card: { command: "rm x" } }, "/r");
-  for (const h of [ask, permission]) assert.ok(h.indexOf('value="deny"') > 0 && h.indexOf('value="deny"') < h.indexOf('value="allow"')); // Enter in the reason box presses the form's first button
-  assert.ok(CSS.includes(".rq button[value=allow]{order:-1}")); // and Allow is still drawn first
+test("Allow is drawn before Deny and a confirm page has no reload tag and no script", () => {
+  assert.ok(CSS.includes(".rq button[value=allow]{order:-1}")); // Enter in the reason box presses the form's first button, Deny; Allow is still drawn first
   const page = confirmPage({ text: "Archive?", action: "/archive", fields: { track: "/w/x", tab: "design", repo: "/r" }, label: "Archive", back: "/track?repo=%2Fr&path=%2Fw%2Fx" });
-  assert.ok(page.includes("Archive?") && !/forge-refresh|http-equiv="refresh"/.test(page));
+  assert.ok(page.includes("Archive?") && !/forge-refresh|http-equiv="refresh"|<script/.test(page));
 });
 
 test("Home's bar: Refresh posts its repository, Start work needs a multiplexer, Also: lists the other Homes; with none the sentence says so", () => {
@@ -460,4 +475,221 @@ test("Start: both questions with a hint for each choice, the sentence for a Sand
   assert.deepEqual(list.filter((n) => n.props.class === "seg-hint" && txt(n)).map((n) => [n.props["data-for"], txt(n)]), [...data.ways, ...data.modes].map(([k, , text]) => [k, text]));
   assert.deepEqual([list.filter((n) => n.props.class === "msand").map(txt), startTree(await startData("repo=/r/forge&draft=web-home")).filter((n) => n.props.class === "mdraft").map(txt)], [[data.sandNote], ["A Sandboxed run from a draft uses the engine's model."]]);
   assert.ok(has(startTree({ ...data, issues: [] }), "no open issues") && has(startTree({ ...data, issues: null }), "gh unavailable — the backlog may be stale"));
+});
+
+// The Track page's data (GET /api/track) from a seed: /w/feat-x with a design, a plan, pull request #12 that closes #7, and what over adds.
+const PLACE = { repo: "/r/forge", track: "/w/feat-x" };
+const trackData = async (q = {}, { run = null, requests = [], relays = [], change = () => {}, log = "a1b2c3d\t2 hours ago\tAdd it\nb2\t3 hours ago\tFirst\n" } = {}) => {
+  const texts = { "/w/feat-x/d.md": "# The design\n\n**bold**", "/w/feat-x/p.md": "# Plan\n\n## Task 1\n**First thing**\n\n## Task 2\n**Second thing**\n" };
+  const f = fakeCore({ readText: async (p) => { if (p in texts) return texts[p]; throw new Error("no file " + p); }, relays: () => relays, up: () => true, agents: () => [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] }, (cmd, args) =>
+    cmd === "git" ? (args.includes("--show-current") ? {} : { code: 0, stdout: log })
+      : args[0] === "pr" ? { code: 0, stdout: '{"body":"About **it**"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
+  seed(f);
+  const d = f.core.repos[0].data, files = f.store.get("forge.muster.").files;
+  d.docs["/w/feat-x"] = { design: "d.md", plan: "p.md", designText: "" };
+  d.prs = [{ id: "P12", number: 12, title: "Feature x", body: "- [x] T1\n- [ ] T2\ncloses #7", url: "https://github.com/o/forge/pull/12", isDraft: true, state: "OPEN", headRefName: "feat/x" }];
+  if (run) files.runs.push({ card: "c9", backend: "files", state: "reviewed", title: "Feature x", repo: "o/forge", clone: "/r/forge", branch: "feat/x", base: "main", pr: "https://github.com/o/forge/pull/12", ...run });
+  files.requests.push(...requests);
+  change(d);
+  const r = await createApp({ core: f.core, A: f.A, auto: false, script: "/x" })({ ...rq("/api/track"), query: new URLSearchParams({ repo: "/r/forge", path: "/w/feat-x", ...q }) });
+  assert.equal(r.status, 200);
+  return JSON.parse(r.body);
+};
+const trackTree = (data, props = {}) => all(html`<${Track} data=${data} repo="/r/forge" retry="/again" ...${props} />`);
+const byClass = (list, c) => list.filter((n) => n.props.class === c);
+const one = (list, tag, c) => { const found = list.filter((n) => n.tag === tag && n.props.class === c); assert.equal(found.length, 1, tag + "." + c); return found[0]; };
+const under = (n) => walk(n.kids);
+const at = (tab) => `${TRACK_PATH}?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=${tab}`;
+
+test("Track: the bar, the tabs as links, and the design in the pane", async () => {
+  const list = trackTree(await trackData()), bar = one(list, "header", "bar"), main = one(list, "main", "track");
+  assert.deepEqual(under(bar).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["← Home", "/?repo=%2Fr%2Fforge"]]);
+  assert.deepEqual([under(bar).find((n) => n.tag === "h1"), one(under(bar), "span", "sub")].map(txt), ["Feature x", "forge · feat/x"]);
+  assert.deepEqual(hidden(under(bar).find((n) => n.props.action === "/refresh")), { ...PLACE, tab: "design" });
+  assert.deepEqual(main.kids[0].kids.map((n) => n.props.class), ["twork", "rail"]);
+  const [work, rail] = main.kids[0].kids;
+  assert.equal(rail.tag, "aside");
+  assert.deepEqual(work.kids.map((n) => [n.tag, n.props.class]), [["nav", "tabs"], ["div", "tpane"]]);
+  assert.deepEqual(work.kids[0].kids.map((n) => [n.tag, txt(n), n.props.href, n.props.class]), [["a", "Design", at("design"), "on"], ["a", "Plan 1/2", at("plan"), null], ["a", "PR #12 (draft)", at("pr"), null], ["a", "Issues (1)", at("issues"), null]]);
+  assert.match(one(under(work.kids[1]), "div", "doc").props.dangerouslySetInnerHTML.__html, /<h1>The design<\/h1>/);
+  assert.deepEqual(under(work.kids[1]).filter((n) => n.tag === "a").map((n) => [txt(n), n.props.href]), [["Edit", at("design") + "&edit=1"]]);
+});
+
+test("Track: the plan's tasks, the pull request and the issues with their links out", async () => {
+  const pane = async (tab) => under(one(trackTree(await trackData({ tab })), "div", "tpane")), rows = (l) => byClass(l, "row dense").map((n) => [txt(byClass(under(n), "ref")[0]), txt(byClass(under(n), "t")[0]), txt(byClass(under(n), "meta")[0]), under(n).find((x) => x.tag === "a")?.props.href ?? null]);
+  const [plan, pr, issues] = [await pane("plan"), await pane("pr"), await pane("issues")];
+  assert.deepEqual(rows(plan), [["✓ T1", "First thing", "", null], ["○ T2", "Second thing", "", null]]);
+  assert.equal(byClass(plan, "doc").length, 1);
+  assert.deepEqual(rows(pr), [["#12", "Feature x", "open", "https://github.com/o/forge/pull/12"]]);
+  assert.match(byClass(pr, "doc")[0].props.dangerouslySetInnerHTML.__html, /<strong>it<\/strong>/);
+  assert.deepEqual(rows(issues), [["#7", "Seven", "open", "https://github.com/o/forge/issues/7"]]);
+  assert.equal(byClass(issues, "doc").length, 0);
+});
+
+test("Track: the rail has the state, the plan, the pull request, the agents and the commit log", async () => {
+  const data = await trackData({ tab: "plan" }), rail = one(trackTree(data), "aside", "rail"), state = one(under(rail), "section", "rstate"), s = data.rail.state;
+  assert.deepEqual([txt(byClass(under(state), "rtone t-" + s.tone)[0]), txt(under(state).find((n) => n.tag === "h2")), txt(under(state).find((n) => n.tag === "p"))], [s.label, s.headline, s.text]);
+  const sections = Object.fromEntries(rail.kids.filter((n) => n.tag === "section" && n !== state).map((n) => [txt(n.kids[0]), n]));
+  assert.deepEqual(Object.keys(sections), ["Plan", "Pull request", "Agents", "Latest commit"]);
+  assert.deepEqual(one(under(sections.Plan), "div", "rsegs").kids.map((n) => n.props.class), ["d", "n"]);
+  assert.ok(txt(sections.Plan).endsWith("2. Second thing"));
+  assert.deepEqual(one(under(sections["Pull request"]), "dl", "rkv").kids.map(txt).slice(0, 1), ["#12"]);
+  assert.match(txt(sections.Agents), /t3 idle$/);
+  assert.match(txt(sections["Latest commit"]), /Add it2 hours ago, a1b2c3dAll 2 commitsb2First3 hours ago$/);
+  const checks = (c) => { const r = one(trackTree({ ...data, rail: { ...data.rail, state: { ...s, pr: { ...s.pr, ahead: 3, review: "Approved", checks: c } } } }), "aside", "rail"); return under(r).filter((n) => ["dt", "dd"].includes(n.tag)).map(txt); };
+  assert.deepEqual(checks({ passed: 2, failed: 1, running: 0 }), ["#12", "Draft, 3 commits ahead of main", "Checks", "2 passed, 1 failed", "Review", "Approved"]);
+  assert.deepEqual(checks({ passed: 0, failed: 0, running: 0 }), ["#12", "Draft, 3 commits ahead of main", "Review", "Approved"]);
+  const none = trackTree(await trackData({}, { log: "", change: (d) => { d.prs = []; d.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; } }));
+  assert.equal(byClass(none, "rnone").length, 3); // no plan, no pull request, no commit
+});
+
+test("Track: every form of the rail posts its place, each part of it once", async () => {
+  const MERGE = { id: "rq9", kind: "build", backend: "files", run_card: "c9", questions: [{ text: "Merge it?" }], choices: [["Merge", "Send back"]], actions: ["merge", "send-back"], recommended: "merge" };
+  const RUN = { card: "f1", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", reply: true, state: "running", worktree: "/w/feat-x" };
+  for (const [opts, actions] of [[{ run: {}, requests: [MERGE] }, ["/answer", "/answer"]], [{ run: RUN }, ["/reply"]], [{ run: { ...RUN, reply: false, runState: "asking", approve: { text: "Bash: ls", id: "s1" } } }, ["/approve"]], [{}, []]]) {
+    const data = await trackData({ tab: "plan" }, opts), forms = under(one(trackTree(data), "aside", "rail")).filter((n) => n.tag === "form");
+    assert.deepEqual(forms.map((n) => n.props.action), [...actions, ...data.rail.acts.filter((a) => !a.href && !a.done).map((a) => a.post ?? "/focus")]);
+    assert.ok(forms.length);
+    for (const f of forms) for (const [k, v] of Object.entries({ ...PLACE, tab: "plan" })) assert.deepEqual(under(f).filter((n) => n.props.name === k).map((n) => n.props.value), [v], f.props.action + " " + k);
+  }
+});
+
+test("Track: an empty tab says what it waits for, with the row's step and no Pause; a file that cannot be read says so", async () => {
+  const data = await trackData({}, { change: (d) => { d.prs = []; d.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; } });
+  assert.equal(data.pane.invite.step, true);
+  const draw = (over) => one(under(one(trackTree({ ...data, ...over }), "div", "tpane")), "div", "invite"), posts = (n) => under(n).filter((x) => x.tag === "form").map((x) => x.props.action);
+  assert.deepEqual([txt(draw().kids[0]), txt(draw().kids[1])], [data.pane.invite.title, data.pane.invite.text]);
+  assert.ok(posts(draw()).length && !posts(draw()).includes("/pause") && data.rail.acts.some((a) => a.post === "/pause"));
+  assert.deepEqual(posts(draw({ pane: { ...data.pane, invite: { ...data.pane.invite, step: false } } })), []);
+  assert.ok(byClass(trackTree(await trackData({}, { change: (d) => { d.docs["/w/feat-x"].design = "no.md"; } })), "note").some((n) => /^can't read no\.md/.test(txt(n))));
+});
+
+test("Track: the Chat tab is an app link; the chat is drawn when its tab was shown first and then stays, hidden on the others, keyed by its id; no field's state is written", async () => {
+  const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
+  const chat = trackTree(await trackData({ tab: "chat" }, { relays: [RELAY] })), tab = one(chat, "nav", "tabs").kids[0], off = trackTree(await trackData({}, { relays: [RELAY] }));
+  assert.deepEqual([txt(tab), tab.props.href, tab.props.class], ["Chat", at("chat"), "on"]);
+  assert.equal(routeOf(tab.props.href).page, "track");
+  const seen = trackTree(await trackData({}, { relays: [RELAY] }), { opened: true }); // opened: the person showed the Chat tab of this track before
+  assert.deepEqual([chat, seen].map((l) => l.filter((n) => n.tag === "chat").map((n) => [n.key, n.props.chat.id, n.props.hidden])), [[["ab12cd34", "ab12cd34", false]], [["ab12cd34", "ab12cd34", true]]]);
+  assert.equal(off.filter((n) => n.tag === "chat").length, 0); // a chat nobody opened is not mounted: it would hold a stream open on every tab
+  assert.deepEqual([byClass(chat, "tpane").length, byClass(off, "tpane").length], [0, 1]); // the chat is its own pane
+  const data = await trackData({ edit: "1" });
+  assert.ok(data.pane.edit);
+  assert.equal(byClass(trackTree(data), "doc").length, 0);
+  for (const n of trackTree(await trackData({}, { run: { card: "f1", kind: "full-access", runState: "waiting", actor: "human", why: "", reply: true, state: "running", worktree: "/w/feat-x" } }))) {
+    if (n.tag === "input" && n.props.type === "text") assert.ok(!("value" in n.props));
+    if ("dangerouslySetInnerHTML" in n.props) assert.ok(n.html, n.tag);
+  }
+});
+
+test("only Icon, Markdown and the chat's script set HTML", () => {
+  const dir = new URL("./app/", import.meta.url), SETS = /innerHTML|outerHTML|dangerouslySetInnerHTML|insertAdjacentHTML/;
+  for (const f of readdirSync(dir)) for (const line of readFileSync(new URL(f, dir), "utf8").split("\n")) if (SETS.test(line) && f !== "chat.js") assert.ok(f === "views.js" && /^export const (Icon|Markdown) = /.test(line), f + ": " + line);
+});
+
+test("the chat's colours, on every page now, set no custom property of Home's", () => {
+  const names = (css) => new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+  const root = names([...CHAT_CSS.slice(0, CHAT_CSS.indexOf("@scope")).matchAll(/:root\{[^}]*\}/g)].join("")), home = names(CSS);
+  assert.ok(root.size > 5 && home.size > 20);
+  assert.deepEqual([...root].filter((n) => home.has(n)), []);
+});
+
+test("norm: runs of white space are one space", () => assert.equal(norm("  a\r\n\tb  c\n"), "a b c"));
+
+test("settle: the message shown at once, from Send to the stream's copy of it", () => {
+  const p = { text: "do  it\n", state: "sending", why: null }, said = (text, more) => ({ piece: { id: "u-1", said: text, ...more } });
+  assert.equal(settle(p, said("do it")), null); // 2: the stream's copy, before the answer
+  assert.equal(settle(p, said("other")), p);
+  assert.equal(settle(p, said("do it", { known: true })), p); // 2: a bubble that was there is drawn again
+  assert.equal(settle(p, { piece: { id: "m-1" } }), p); // the agent's
+  const sent = settle(p, { ok: true });
+  assert.deepEqual(sent, { ...p, state: "sent" });
+  assert.equal(settle(sent, said("rewritten")), null); // 3: the next message of a person, whatever its words
+  assert.equal(settle(sent, said("rewritten", { known: true })), sent);
+  assert.equal(settle(sent, { piece: { id: "m-1" } }), sent); // 6: it waits
+  assert.equal(settle(sent, { open: true }), null); // 4: the replay has it
+  const again = settle(p, { open: true });
+  assert.equal(again.state, "sending");
+  const seen = settle(again, said("do it")); // 4: an old message of the same words, or the message itself: the bubble stays
+  assert.deepEqual(seen, { ...again, seen: true });
+  assert.equal(settle(seen, said("do it")), seen);
+  assert.equal(settle(seen, { ok: true }), null); // the post answered after the copy came: nothing is left to wait for
+  assert.equal(settle(settle(again, { ok: true }), said("do it")), null);
+  assert.equal(settle(settle(again, said("other")), { ok: true }).state, "sent"); // not seen: it waits
+  assert.equal(settle(seen, { refused: "No pane." }).state, "failed");
+  const failed = settle(p, { refused: "No pane." });
+  assert.deepEqual(failed, { ...p, state: "failed", why: "No pane." }); // 5
+  for (const e of [said("do it"), { open: true }]) assert.equal(settle(failed, e), failed);
+  const lost = settle(p, { refused: "No answer.", lost: true });
+  assert.equal(lost.state, "failed");
+  assert.equal(settle(lost, said("do it")), null); // it was sent after all
+  for (const e of [said("other"), said("do it", { known: true }), { piece: { id: "m-1" } }]) assert.equal(settle(lost, e), lost);
+  for (const l of [settle(lost, { open: true }), settle(again, { refused: "No answer.", lost: true })]) assert.equal(settle(l, said("do it")), l); // a replay: it can be an older message
+  for (const e of [said("x"), { open: true }, { ok: true }, { refused: "x" }]) assert.equal(settle(null, e), null);
+});
+
+test("Track: while it loads and when it failed there is still a way Home and a main.track", () => {
+  const loading = trackTree(null), failed = trackTree(null, { failed: true });
+  for (const l of [loading, failed]) { one(l, "main", "track"); assert.ok(l.some((n) => n.tag === "a" && n.props.href === "/?repo=%2Fr%2Fforge")); }
+  assert.ok(loading.some((n) => n.kids.includes("Loading…")));
+  assert.deepEqual(failed.filter((n) => n.tag === "a" && txt(n) === "Try again").map((n) => n.props.href), ["/again"]);
+});
+
+test("the app's root takes no box, so a Track page's bar and main are the two rows of the body's grid", () => assert.ok(CSS.includes("#app,#page{display:contents}")));
+
+test("docTooBig: each text is at most 1 MiB UTF-8 once its line ends are \\n", () => {
+  const MiB = 1048576;
+  assert.equal(docTooBig("a", "b"), false);
+  assert.equal(docTooBig("a".repeat(MiB), ""), false);
+  assert.equal(docTooBig("a".repeat(MiB + 1), ""), true);
+  assert.equal(docTooBig("", "a".repeat(MiB + 1)), true);
+  assert.equal(docTooBig("a\r\n".repeat(MiB / 2), ""), false); // CRLF counts as one byte
+  assert.equal(docTooBig("é".repeat(MiB / 2 + 1), ""), true); // bytes, not letters
+});
+
+test("afterSave: a save with nothing typed since goes to the tab; newer typing stays and the sent text is the next base; a refusal or a failure stays", () => {
+  const ok = { ok: true, said: "Saved. Recovery: /tmp/previous.md", location: "/track?x" };
+  assert.deepEqual(afterSave(ok, "mine", "mine"), { toast: { tone: "done", title: ok.said, text: "", sticky: false }, go: true });
+  const typed = afterSave(ok, "mine", "newer");
+  assert.equal(typed.go, undefined);
+  assert.equal(typed.base, "mine");
+  assert.equal(typed.toast.tone, "stop");
+  assert.equal(typed.toast.sticky, true);
+  assert.equal(typed.toast.text, ok.said + " Newer typing remains unsaved.");
+  const refused = afterSave({ ok: false, said: "The branch changed." }, "mine", "mine");
+  assert.deepEqual(refused, { toast: { tone: "stop", title: "Save needs attention", text: "The branch changed.", sticky: true } });
+  const lost = afterSave(null, "mine", "newer");
+  assert.deepEqual(Object.keys(lost), ["toast"]);
+  assert.match(lost.toast.text, /Your edit is still here/);
+});
+
+test("docKeep: while the editor is open its pane is never replaced, so the text and its base stay together", () => {
+  const edit = { text: "a", base: "a", file: "d.md", branch: "b" }, place = { track: "/w", tab: "design" };
+  const old = { place, pane: { kind: "doc", edit } }, data = { place, pane: { kind: "doc", edit: null, html: "<p>x</p>" }, rail: 1 };
+  assert.equal(docKeep(old, data, true).pane, old.pane);
+  assert.equal(docKeep(old, data, true).rail, 1);
+  assert.equal(docKeep(old, data, false), data); // the address has no edit: the editor is gone
+  assert.equal(docKeep({ place, pane: { kind: "doc", edit: null } }, data, true), data); // nothing is open yet
+  assert.equal(docKeep(old, { ...data, place: { ...place, tab: "plan" } }, true).pane, data.pane); // another tab
+  assert.equal(docKeep(null, data, true), data);
+});
+
+const DOCED = { text: "# d\nnew\n", base: "# d\n", file: "docs/d.md", branch: "feat/x" }, DPLACE = { repo: "/r/forge", track: "/w/feat-x", tab: "design" };
+test("Doc: one form to /doc with the identity as hidden fields, the text and the base as defaultValue, keyed on the file", async () => {
+  const tree = all(html`<${Doc} edit=${DOCED} place=${DPLACE} />`), form = one(tree, "form", "docedit");
+  assert.equal(form.props.action, "/doc");
+  assert.equal(form.props.method, "post");
+  assert.deepEqual({ ...hidden(form), base: undefined }, { base: undefined, repo: "/r/forge", track: "/w/feat-x", tab: "design", file: "docs/d.md", branch: "feat/x" });
+  const base = walk(form.kids).find((n) => n.props.name === "base");
+  assert.equal(base.props.defaultValue, "# d\n"); // never value: Preact would write it back over a base that main.js moved
+  assert.ok(!("value" in base.props));
+  const area = tree.find((n) => n.tag === "textarea");
+  assert.equal(area.props.name, "text");
+  assert.equal(area.props.defaultValue, DOCED.text);
+  assert.ok(!("value" in area.props));
+  assert.equal(tree.find((n) => n.tag === "button").props.class, "primary");
+  assert.equal(tree.find((n) => n.tag === "a").props.href, at("design")); // Cancel: the tab without edit
+  const real = await trackData({ edit: "1" }), drawn = trackTree(real);
+  assert.equal(drawn.filter((n) => n.props.class === "docedit").length, 1);
+  assert.equal(drawn.filter((n) => n.props.href?.includes("edit=1")).length, 0); // no Edit link while the form is open
 });

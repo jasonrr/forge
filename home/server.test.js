@@ -4,7 +4,7 @@ import net from "node:net";
 import http from "node:http";
 import { readFileSync } from "node:fs";
 import { createApp, gate, serve, muxes, linksOf, agentOf, otherOrigin, CSP, RELEASE_CSP } from "./server.js";
-import { esc, link, post, requestBlock, confirmPage } from "./page.js";
+import { esc, link, post, reqOf, confirmPage } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
 import { matchQ, homeTitle, EMPTY } from "./model.js";
 
@@ -249,14 +249,6 @@ test("serve: a target that is not a URL answers 400 and the server stays up", po
   } finally { await s.close(); }
 });
 
-test("GET /home.js serves the page script", async () => {
-  const f = fakeCore(); seed(f);
-  const r = await mk(f)(rq({ path: "/home.js" }));
-  assert.equal(r.status, 200);
-  assert.equal(r.headers["content-type"], "text/javascript; charset=utf-8");
-  assert.ok(r.body.includes("forge.toasts"));
-});
-
 // #351: /refresh runs inside act, as the other POSTs do: a tap during another action refreshes nothing and leaves core.force alone.
 test("POST /refresh waits its turn behind another action", async () => {
   let release; const held = new Promise((r) => { release = r; });
@@ -352,29 +344,15 @@ const open = async (app, req = EQ()) => {
 };
 const dataOf = (text) => [...text.matchAll(/^event: piece\ndata: (.*)$/gm)].map((m) => JSON.parse(m[1]));
 
-test("GET /home.css and /chat.css answer the styles, and the page links only /home.css", async () => {
+test("GET /home.css and /chat.css answer the styles, and the app links both", async () => {
   const app = mk(fakeCore());
   const h = await app(rq({ path: "/home.css" })), c = await app(rq({ path: "/chat.css" }));
   for (const r of [h, c]) { assert.equal(r.status, 200); assert.equal(r.headers["content-type"], "text/css; charset=utf-8"); }
   assert.ok(h.body.startsWith(":root{") && h.body.includes("--s-4:16px"));
   assert.ok(c.body.includes("@scope (.chatbox)"));
   const b = (await app(rq())).body;
-  assert.ok(b.includes('<link rel="stylesheet" href="/home.css">'));
-  for (const s of ["<style", ' style="', "/chat.css"]) assert.ok(!b.includes(s), s);
-});
-
-test("GET /chat.js answers the script", async () => {
-  const r = await mk(fakeCore())(rq({ path: "/chat.js" }));
-  assert.equal(r.status, 200);
-  assert.equal(r.headers["content-type"], "text/javascript; charset=utf-8");
-  assert.equal(r.body, readFileSync(new URL("./chat.js", import.meta.url), "utf8"));
-});
-
-test("GET /live.js answers the script", async () => {
-  const r = await mk(fakeCore())(rq({ path: "/live.js" }));
-  assert.equal(r.status, 200);
-  assert.equal(r.headers["content-type"], "text/javascript; charset=utf-8");
-  assert.equal(r.body, readFileSync(new URL("./live.js", import.meta.url), "utf8"));
+  for (const css of ["/home.css", "/chat.css"]) assert.ok(b.includes(`<link rel="stylesheet" href="${css}">`), css);
+  for (const s of ["<style", ' style="']) assert.ok(!b.includes(s), s);
 });
 
 test("GET /chat/events streams one piece event for each piece, and starts the watch of the track's relay", async () => {
@@ -459,6 +437,7 @@ test("a piece of an id is sent at once, a quick second one is held, only the new
   c.close();
 });
 
+const refused = (text) => ({ ok: false, said: text, toast: { tone: "stop", title: "That did not run", text, sticky: true } }); // a chat post's JSON refusal
 const CHAT = (path, body, over = {}) => rq({ method: "POST", path, form: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "chat", chat: "ab12cd34", ...body }), ...over });
 const LOCATION = "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=chat";
 
@@ -525,7 +504,7 @@ test("the event stream of a page drawn for another relay is refused, and a watch
   assert.deepEqual(e.out.at(-1), ['event: gone\ndata: {"changed":true}\n\n', true]);
 });
 
-const GET_TRACK = () => rq({ path: "/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat") });
+const GET_TRACK = () => rq({ path: "/api/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat") });
 
 test("a command that fails puts its first line in the one-time line; a track with no relay runs nothing", async () => {
   const { app } = chatSetup({ run: () => ({ code: 1, stdout: "That request has ended.\nmore", stderr: "" }) });
@@ -544,13 +523,20 @@ test("End session asks first; the chat routes do not use the busy flag; JSON for
   assert.ok(ask.body.includes('action="/chat/end"') && ask.body.includes('name="confirmed"'));
   assert.equal(f.calls.filter((c) => c.cmd === "muster").length, 0);
   const json = { headers: { accept: "application/json" } };
+  const data = await app(CHAT("/chat/end", {}, json));
+  assert.deepEqual([data.status, data.headers["content-type"], JSON.parse(data.body)], [200, "application/json", { ok: false, confirm: { text: "End this session? The agent stops and its chat is closed.", action: "/chat/end",
+    fields: { repo: "/r/forge", track: "/w/feat-x", tab: "chat", chat: "ab12cd34", confirmed: "1" }, label: "End session" } }]);
+  assert.equal(f.calls.filter((c) => c.cmd === "muster").length, 0);
+  const ended = chatSetup();
+  assert.deepEqual(JSON.parse((await ended.app(CHAT("/chat/end", JSON.parse(data.body).confirm.fields, json))).body), { ok: true });
+  assert.deepEqual(ended.f.calls.filter((c) => c.cmd === "muster").map((c) => c.args), [["relay", "end", "ab12cd34", "--track", "/w/feat-x"]]);
   const ok = await app(CHAT("/chat/send", { text: "hi" }, json));
   assert.equal(ok.status, 200);
   assert.deepEqual(JSON.parse(ok.body), { ok: true });
   const empty = await app(CHAT("/chat/send", { text: "" }, json));
-  assert.deepEqual(JSON.parse(empty.body), { ok: false, said: "Not sent: the message is empty" });
+  assert.deepEqual(JSON.parse(empty.body), refused("Not sent: the message is empty"));
   const failing = chatSetup({ run: () => ({ code: 1, stdout: "No.", stderr: "" }) });
-  assert.deepEqual(JSON.parse((await failing.app(CHAT("/chat/stop", {}, json))).body), { ok: false, said: "No." });
+  assert.deepEqual(JSON.parse((await failing.app(CHAT("/chat/stop", {}, json))).body), refused("No."));
   // a slow Start work holds the busy flag; an Allow tap still runs
   let release; const held = new Promise((r) => { release = r; });
   const s = chatSetup({ run: (cmd, args) => (args[1] === "start" ? held.then(() => ({ code: 0 })) : { code: 0, stdout: "" }) });
@@ -628,12 +614,12 @@ test("document and ordinary POSTs have separate transport limits", portless, asy
 });
 
 
-test("cleanup request escapes locations and explains the next step", () => {
+test("a cleanup request carries its locations and explains the next step", () => {
   const q = { kind: "cleanup", id: "k", questions: [{ text: "cannot preserve: bad", hints: [] }], choices: [["Keep it"]], worktree: "/<folder>", workspace: "<space>" };
-  const html = requestBlock(q);
-  assert.match(html, /&lt;folder&gt;/); assert.match(html, /&lt;space&gt;/);
-  assert.match(html, /Resolve the preservation problem above in this folder, then retry cleanup\./);
-  assert.match(requestBlock({ ...q, questions: [{ text: "dirty" }], worktree: null, workspace: null }), /Commit and push work you want to keep, then retry cleanup\./);
+  const k = reqOf(q).cleanup;
+  assert.deepEqual([k.worktree, k.workspace], ["/<folder>", "<space>"]);
+  assert.match(k.guidance, /Resolve the preservation problem above in this folder, then retry cleanup\./);
+  assert.match(reqOf({ ...q, questions: [{ text: "dirty" }], worktree: null, workspace: null }).cleanup.guidance, /Commit and push work you want to keep, then retry cleanup\./);
 });
 
 
@@ -651,8 +637,8 @@ test("Stop in the Track rail confirms the run and preserves the repo, track and 
     runState: "working", actor: "agent", canStop: true, title: "<Stop me>" };
   cache.runs.push(run);
   const app = mk(f), query = new URLSearchParams({ repo: "/r/forge", path: "/w/feat-x", tab: "plan" });
-  const { body } = await app(rq({ path: "/track", query }));
-  assert.match(body, /action="\/stop".*class="[^"]*nokey/);
+  const stop = JSON.parse((await app(rq({ path: "/api/track", query }))).body).rail.acts.find((a) => a.post === "/stop");
+  assert.ok(stop?.nokey);
   const fields = { repo: "/r/forge", track: "/w/feat-x", tab: "plan", card: run.card, label: "Stop" };
   const send = (fields) => app(rq({ method: "POST", path: "/stop", form: new URLSearchParams(fields) }));
   const confirm = await send(fields);
@@ -705,9 +691,9 @@ test("unavailable Full access run stays visible and refuses stale local actions,
   assert.ok(unavailable.card.text.includes("mount <here>."));
   assert.equal(unavailable.ask, null); // no reply form, no approve button and no request to merge
   assert.ok(!rowsOf(homeD).some((r) => r.ask));
-  const track = (await get("/track", "repo=/r/forge&path=/w/feat-x")).body;
-  assert.match(track, /Worktree unavailable/);
-  assert.doesNotMatch(track, /action="\/(pause|next|reply|approve)"/);
+  const track = JSON.parse((await get("/api/track", "repo=/r/forge&path=/w/feat-x")).body);
+  assert.match(JSON.stringify(track), /Worktree unavailable/);
+  assert.deepEqual(track.rail.acts.map((a) => a.post).filter((p) => ["/pause", "/next", "/reply", "/approve"].includes(p)), []);
   await submit("/reply", { card: run.card, text: "go" });
   await submit("/approve", { card: run.card, expect: "token", act: "allow" });
   await submit("/answer", { id: "rq1", pick: "Merge" });
@@ -766,14 +752,14 @@ const termSetup = ({ chat = TCHAT, relays = [], state = "waiting", lines = [] } 
 };
 const TEQ = (chat = "s1") => rq({ path: "/chat/events", query: new URLSearchParams(`repo=/r/forge&path=/w/feat-x&tab=chat&chat=${chat}`) });
 const TPOST = (path, extra = {}) => rq({ method: "POST", path, form: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "chat", chat: "s1", ...extra }), headers: { accept: "application/json" } });
-const TRACK = (app) => app(rq({ path: "/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat") }));
+const TRACK = (app) => app(rq({ path: "/api/track", query: new URLSearchParams("repo=/r/forge&path=/w/feat-x&tab=chat") }));
 const mus = (f) => f.calls.filter((c) => c.cmd === "muster").map((c) => c.args);
 
 test("a terminal chat: the Chat tab, the stream of muster chat watch, and a wrong chat id", async () => {
   const a = termSetup({ lines: [said(1, "hi")] });
   await a.f.core.loadMuster(null, { changed() {} }, true);
-  const b = (await TRACK(a.app)).body;
-  assert.ok(b.includes("tab=chat") && b.includes('name="chat" value="s1"'));
+  const b = JSON.parse((await TRACK(a.app)).body);
+  assert.ok(b.tabs[0].key === "chat" && b.chat.id === "s1" && b.chat.html.includes('name="chat" value="s1"'));
   assert.equal((await a.app(TEQ("zz"))).status, 404);
   const c = await open(a.app, TEQ());
   await wait(30);
@@ -806,7 +792,7 @@ test("a terminal chat: send keeps newlines and names the session; stop interrupt
   const a = termSetup();
   await a.f.core.loadMuster(null, { changed() {} }, true);
   assert.deepEqual(await (async () => { const r = await a.app(TPOST("/chat/send", { text: "one\ntwo" })); return JSON.parse(r.body); })(), { ok: true });
-  assert.deepEqual((await a.app(TPOST("/chat/send", { text: " " }))).body, JSON.stringify({ ok: false, said: "Not sent: the message is empty" }));
+  assert.deepEqual(JSON.parse((await a.app(TPOST("/chat/send", { text: " " }))).body), refused("Not sent: the message is empty"));
   await a.app(TPOST("/chat/stop"));
   assert.deepEqual(mus(a.f), [["reply", "f1", "--text=one\ntwo", "--session=s1"], ["interrupt", "f1", "--session=s1"]]);
   const e = await a.app(TPOST("/chat/end"));
@@ -817,13 +803,13 @@ test("a terminal chat: send keeps newlines and names the session; stop interrupt
 });
 
 test("a terminal chat: the engine's chat state decides Send, so a nowait ask leaves it on (#740)", async () => {
-  const body = async (state) => { const a = termSetup({ state: "asking", chat: { ...TCHAT, state } }); await a.f.core.loadMuster(null, { changed() {} }, true); return (await TRACK(a.app)).body; };
+  const body = async (state) => { const a = termSetup({ state: "asking", chat: { ...TCHAT, state } }); await a.f.core.loadMuster(null, { changed() {} }, true); return JSON.parse((await TRACK(a.app)).body).chat.html; };
   assert.ok((await body("blocked")).includes('data-send-off="A dialog is open in the terminal. Answer it first."'));
   assert.ok((await body("idle")).includes('data-send-off=""')); // asking, but nothing waits in the terminal
   const a = termSetup({ chat: { ...TCHAT, reply: false } }); // the run takes a Reply (another session), this chat's session does not
   await a.f.core.loadMuster(null, { changed() {} }, true);
-  assert.ok((await TRACK(a.app)).body.includes("A message cannot be sent to this agent now."));
-  assert.deepEqual(JSON.parse((await a.app(TPOST("/chat/send", { text: "go" }))).body), { ok: false, said: "A reply cannot be sent to that run now." });
+  assert.ok(JSON.parse((await TRACK(a.app)).body).chat.html.includes("A message cannot be sent to this agent now."));
+  assert.deepEqual(JSON.parse((await a.app(TPOST("/chat/send", { text: "go" }))).body), refused("A reply cannot be sent to that run now."));
   const b = termSetup({ chat: { ...TCHAT, reply: true } }); // and the other way: another session's dialog does not stop this chat's Send
   b.f.store.get("forge.muster.").files.runs.at(-1).reply = false;
   await b.f.core.loadMuster(null, { changed() {} }, true);
@@ -834,7 +820,7 @@ test("a terminal chat: a send that is still on its way is not sent again (#743)"
   const a = termSetup();
   await a.f.core.loadMuster(null, { changed() {} }, true);
   const [one, two] = (await Promise.all([a.app(TPOST("/chat/send", { text: "go" })), a.app(TPOST("/chat/send", { text: "go" }))])).map((r) => JSON.parse(r.body));
-  assert.deepEqual([one, two], [{ ok: true }, { ok: false, said: "Not sent: the message before it is still being sent." }]);
+  assert.deepEqual([one, two], [{ ok: true }, refused("Not sent: the message before it is still being sent.")]);
   assert.deepEqual(mus(a.f), [["reply", "f1", "--text=go", "--session=s1"]]);
   assert.deepEqual(JSON.parse((await a.app(TPOST("/chat/send", { text: "go" }))).body), { ok: true }); // the first one ended
 });

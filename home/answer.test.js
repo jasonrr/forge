@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./server.js";
-import { requestBlock, confirmPage } from "./page.js";
+import { reqOf, confirmPage } from "./page.js";
 import { fakeCore, seed } from "./fake.js";
 import { RELEASE_ELSEWHERE, RELEASE_ONLY } from "./model.js";
 
@@ -23,22 +23,6 @@ const rows = (d) => d.lanes.flatMap((l) => l.rows);
 const asks = async (app) => rows(await home(app)).flatMap((r) => r.ask?.requests ?? []);
 const acts = async (app, post) => rows(await home(app)).flatMap((r) => r.acts).filter((a) => a.post === post);
 const said = async (app) => (await home(app)).toasts.map((t) => `${t.title} ${t.text}`).join("\n"); // each message is given once
-
-test("requestBlock draws a recommended button and a note form", () => {
-  const { req } = setup();
-  const h = requestBlock(req);
-  assert.ok(h.includes('value="Merge"'));
-  assert.ok(h.includes('class="rec"'));
-  assert.ok(h.includes('name="text"'));
-  assert.ok(h.includes("Send note"));
-});
-
-test("requestBlock draws the unready choice disabled and the others live", () => {
-  const { req } = setup();
-  const h = requestBlock({ ...req, choices: [["Merge", "Leave it"]], actions: ["merge", "nothing"], unready: { label: "Merge", why: "its checks still run", stuck: false } });
-  assert.match(h, /value="Merge"[^>]* disabled>/);
-  assert.doesNotMatch(h, /value="Leave it"[^>]* disabled>/);
-});
 
 test("GET /api/home gives the request escaped, with its choices and its note field", async () => {
   const { app } = setup();
@@ -95,8 +79,8 @@ test("an unknown id runs nothing", async () => {
 test("a permission is allowed or denied", async () => {
   const { f, app } = setup();
   setReq(f, { id: "rq2", kind: "permission", backend: "files", questions: [{ text: "Run it?" }], choices: [[]], card: { command: "rm x", why: "cleanup" } });
-  const h = requestBlock(f.core.musterOf(null).requests[0]);
-  assert.ok(h.includes('<button class="primary" name="act" value="allow">Allow</button>') && h.includes("<code>rm x</code>"));
+  const permission = reqOf(f.core.musterOf(null).requests[0]).permission;
+  assert.deepEqual(permission, { command: "rm x", why: "cleanup" });
   await app(POST("/answer", "id=rq2&act=deny&message=no"));
   await app(POST("/answer", "id=rq2&act=allow"));
   assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq2", "--deny", "--message=no"], ["decisions", "answer", "rq2", "--allow"]]);
@@ -325,14 +309,6 @@ test("the release page reads the engine first when this server has not yet, and 
   assert.equal(musters(f).length, 0);
 });
 
-test("a refused save on the Track page still links a release choice to the release origin", async () => {
-  const { f, app } = relSetup("ok");
-  f.store.get("forge.muster.").files.runs[0].branch = "feat/x"; // the release request's run owns the track
-  const b = (await app(POST("/doc", "repo=/r/forge&track=/w/feat-x&tab=design&branch=feat/x&file=d.md&text=a&base=b"))).body;
-  assert.ok(b.includes(REL + "/release?"));
-  assert.ok(!/<button[^>]*value="Release now"/.test(b));
-});
-
 test("a second tap on the release page while the first runs gives the first one's result, and runs nothing more", async () => {
   let open;
   const gate = new Promise((r) => { open = r; });
@@ -391,7 +367,7 @@ test("a typed note never answers a Release", async () => {
   await app(POST("/answer", "id=rel1&text=Release+now"));
   assert.equal(musters(f).length, 0);
   assert.ok((await said(app)).includes("A release request takes a choice, not a note."));
-  assert.ok(!requestBlock(f.core.musterOf(null).requests.find((q) => q.id === "rel1")).includes('name="text"'));
+  assert.equal(reqOf(f.core.musterOf(null).requests.find((q) => q.id === "rel1")).typed, null);
 });
 
 test("the confirm window is one column: text, code, hint, then Cancel and the button", () => {
@@ -521,25 +497,8 @@ test("a cleanup request has no field to type in", async () => {
 
 const Q = (questions, choices) => ({ id: "a".repeat(16), kind: "question", questions, choices, actions: null, recommended: null, card: null, tool: null, note: null, release: null });
 
-test("several questions are a column: each question a block, each choice a line with its hint, Answer last", () => {
-  const h = requestBlock(Q([{ text: "First?", multi: false, hints: ["why A", ""] }, { text: "Second?", multi: true, hints: [] }], [["A", "B"], ["C <x>"]]), "/r");
-  assert.equal(h.split('<fieldset class="qb">').length - 1, 2);
-  const at = ["First?", 'name="q0" value="A"', "why A", 'name="q0" value="B"', "Second?", 'type="checkbox" name="q1" value="C &lt;x&gt;"', '<button class="primary">Answer</button>'].map((s) => h.indexOf(s));
-  assert.ok(at.every((n) => n >= 0) && at.every((n, i) => i === 0 || n > at[i - 1]), String(at));
-  assert.ok(h.includes('<small class="hint">why A</small>'));
-  assert.equal(h.split('<small class="hint">').length - 1, 1);
-  assert.equal(h.split('<form method="post" action="/answer">').length - 1, 1);
-});
-
-test("one question keeps its buttons and shows each hint under them", () => {
-  const h = requestBlock(Q([{ text: "Go?", multi: false, hints: ["now", ""] }], [["Yes", "No"]]));
-  assert.ok(h.includes('<button class="outline" name="pick" value="Yes"'));
-  assert.ok(h.includes('<p class="hints"><b>Yes</b>: now</p>'));
-  assert.ok(!h.includes("<b>No</b>"));
-});
-
 test("a request's question text is markdown with its lines kept, and its own HTML never gets through", () => {
-  const h = requestBlock(Q([{ text: "**Bold** and `code`\nplain line\n\n- one\n- two\n\n<script>alert(1)</script>", multi: false, hints: [] }], [["Yes", "No"]]));
+  const h = reqOf(Q([{ text: "**Bold** and `code`\nplain line\n\n- one\n- two\n\n<script>alert(1)</script>", multi: false, hints: [] }], [["Yes", "No"]])).questions[0].html;
   assert.ok(h.includes("<strong>Bold</strong>"));
   assert.ok(h.includes("<code>code</code>"));
   assert.ok(h.includes("<br>\nplain line"));

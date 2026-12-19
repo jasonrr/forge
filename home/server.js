@@ -8,8 +8,8 @@ import { nodeAdapter, run } from "./adapter.js";
 import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
-import { chatState, pieces, queueToken, CHAT_CSS } from "./chat-page.js";
-import { CSS, esc, link, layout, post, pickMenu, pickRows, httpsOnly, confirmPage, releasePage, askUnder, askFor, trackPage, trackHref, docRecoveryPage, TABS } from "./page.js";
+import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
+import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, trackParts, trackHref, TABS } from "./page.js";
 import { toastOf, rowCard, homeTitle, countKnown, withEmpty, laneSays, repoLabel, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, modelsOf, noModels, pickedModel, buildModel, lead, withLabels, slugify, BACKLOG_FILTERS, backlogPass, backlogCells, backlogRow, labelCounts, pickValue, humanize, sandboxedLine, WHERE, MODE_Q, pausedBranch, EMPTY, OPEN_AGENT, unavailable, deliveryLines } from "./model.js";
 
@@ -91,7 +91,7 @@ export function actsOf(lane, row, { here, up, started, agents, extra = {} }) {
 }
 
 const JSON_HEAD = { "content-type": "application/json" };
-// The app in the browser and chat.js ask for JSON with this header; a form's own POST never has it.
+// The app in the browser asks for JSON with this header; a form's own POST never has it.
 const wantsJson = (req) => String(req.headers?.accept ?? "").includes("application/json");
 
 // The chat's routes: each gives { args } to run, { empty }, { ask, args } (asks first), or a string (a bad value: 400).
@@ -110,8 +110,8 @@ const CHAT = {
 };
 
 // The app's own files (GET /app/<name>.js): a name outside this list is 404, and a request path is never joined into a file path.
-const SHELL = { "/": "Home", "/backlog": "Backlog", "/start": "Start work" }; // the app's shell: one page for each address, with its title
-const APP_FILES = ["icons.js", "logic.js", "views.js", "main.js"];
+const SHELL = { "/": "Home", "/backlog": "Backlog", "/start": "Start work", "/track": "Track" }; // the app's shell: one page for each address, with its title
+const APP_FILES = ["icons.js", "logic.js", "chat.js", "views.js", "main.js"];
 export function createApp({ core, A, auto = true, script, watch = null, every = setInterval, never = clearInterval, links = [], changedCode = codeChanged }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
   const retrying = new Set(); // cards whose Try again runs now
@@ -162,7 +162,6 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   };
   const rootOf = (row, here) => row?.item?.root ?? here?.root ?? null;
   const offered = (text) => kindsNow().map((a) => { const models = modelsOf(a, text); return { key: a.key, name: a.name, models, why: models.length ? "" : noModels(a, text) }; });
-  const pick = (text) => pickMenu(offered(text));
   // The agent kind and model name of the ▾ button that sent the form; { agent: null, model: null } for the step's own button (the loader core then picks).
   // refused: the form named a kind that is not installed, or a model that kind no longer offers under that name (model.js pickedModel). root: the row's repository.
   // loop: the text the pick was checked against; the start maps the name with it and reads no second time.
@@ -175,9 +174,6 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return m.refused ? { refused: m.refused } : { agent, model: m.name, loop };
   };
   const rowActs = (lane, row, here, extra = {}) => actsOf(lane, row, { here, up: A.up(), started, agents: A.agents(null), extra });
-  // A row's buttons as the Track page draws them. text: the dev-loop text of the row's own repository.
-  const actsHtml = (lane, row, here, extra, text) => rowActs(lane, row, here, extra).map((a) => (a.done ? a.label : a.href ? link(a.href, a.label, a.cls)
-    : post(a.focus ? "/focus" : a.post, a.focus ?? a.fields, a.label, a.nokey ? "nokey" : "", null, a.pick ? pick(text) : ""))).join("");
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
   const trackOf = (here, path) => {
     for (const lane of core.homeLanes(here).lanes) for (const row of lane.rows) if (path && row.item?.path === path) return { lane, row };
@@ -188,17 +184,26 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
   // The relay in a track's worktree: the server's own find, never a form's id. The newest when there are several. track: the worktree the engine says its agent moved into; cwd is only where it started.
   const relayOf = (row) => row.item.worktreeUnavailable || unavailable(row.run) ? null
     : A.relays().filter((r) => (Object.hasOwn(r, "track") ? r.track : r.cwd) === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
-  // The Track page of a found row. edit: true draws the form with the file as read; { text, base } draws it with those; live: false for a page whose address no GET serves.
   const chatOf = (row) => { const r = relayOf(row); return r && r.state !== "gone" ? r : termOf(row) ?? r; }; // a live relay wins when a track has both; an ended one does not hide the terminal chat
-  const trackView = async (here, found, tab, { quiet, edit = null, live = true, releaseBase = "" }) => {
-    const { lane, row } = found, texts = await loopTexts(here), text = texts.get(rootOf(row, here)) ?? null;
-    const it = { ...row.item }, extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
-    const relay = chatOf(row), detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
+  // What the Track page of a found row is drawn from (GET /api/track and its stream). edit: true opens the form with the file as read; { text, base, file, branch } opens it with those. steps: the row's own buttons; acts: those and Pause.
+  const trackLoad = async (here, { lane, row }, tab, edit) => {
+    const it = { ...row.item }, relay = chatOf(row);
+    if (tab === "chat" && !relay) tab = "design";
+    const text = (await loopTexts(here)).get(rootOf(row, here)) ?? null, extra = { track: it.path, tab }, place = { repo: here.root, ...extra };
+    const detail = await core.trackDetail(it, tab === "chat" ? "" : tab); // the chat needs no design text
     if (edit === true) edit = detail.text !== null && !detail.text.includes("\r") ? { text: detail.text, base: detail.text, file: it[tab], branch: it.branch } : null; // a CRLF file gets no form: a browser sends back \n
-    const stepForm = actsHtml(lane, row, here, extra, text), pause = !canPause(it) ? "" : started(tapKey(row), "pause") ? (stepForm.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue", "secondary", null, pick(text));
-    const body = trackPage({ place: at, row, detail, acts: stepForm + pause, stepForm, step: rowAction(lane, row, here).step, under: askUnder(lane, row, at, releaseBase), refreshing: core.refreshing, said: quiet ? null : said, relay, edit, live, codeChanged: changedCode() });
+    const steps = rowActs(lane, row, here, extra), paused = started(tapKey(row), "pause");
+    const pause = !canPause(it) || (paused && steps[0]?.done) ? [] : [paused ? { label: "Started", done: true } : { label: "Pause → issue", cls: "secondary", post: "/pause", fields: { ...place, branch: it.branch }, pick: true }];
+    return { lane, row, place, relay, text, detail, edit, steps, acts: [...steps, ...pause], step: rowAction(lane, row, here).step };
+  };
+  // The Track page as data (GET /api/track), in the order it is drawn. Markup is only in pane.html, a question's html and chat.html (chatTab's, the same on every tab). picks: the agent menu of a button with pick.
+  const trackData = async (here, found, tab, { quiet, edit = null, releaseBase = "" }) => {
+    const v = await trackLoad(here, found, tab, edit), { title, sub, tabs, error, pane, state, deliveries } = trackParts(v), { relay, place } = v;
+    const toasts = [toastOf(quiet ? null : said)].filter(Boolean);
     if (!quiet) said = null;
-    return { status: 200, body };
+    return { title, sub, place, tabs, error, toasts, refreshing: core.refreshing, codeChanged: changedCode(), pane,
+      chat: relay && { id: relay.id, html: chatTab({ place: { ...place, chat: relay.id }, relay }) }, picks: pickRows(offered(v.text)),
+      rail: { state, deliveries, log: v.detail.log ?? [], ask: askFor(v.lane, v.row, place, releaseBase), acts: v.acts } };
   };
   const streams = new Map(); // relay id -> open event streams (at most 4: one person's tabs, not a flood)
   const sending = new Set(); // the chats with a Send on its way: a second one is refused, so a slow send never types the prompt twice (#743)
@@ -239,7 +244,8 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const here = hereOf(s.query);
     if (s.at === "home") return JSON.stringify(await homeData(here, s.query, { quiet: true, issues: false }));
     const found = trackOf(here, s.query.get("path"));
-    return found ? (await trackView(here, found, tabOf(s.query), { quiet: true })).body : "gone";
+    // what a read changes with no change of the track leaves out: toasts, the refreshing flag, and the texts that count time ("Last change 5m ago", a commit's age)
+    return found ? JSON.stringify(await trackData(here, found, tabOf(s.query), { quiet: true }), (k, v) => (["toasts", "refreshing", "since", "when"].includes(k) ? undefined : v)) : "gone";
   };
   const check = async () => {
     if (checking) { again = true; return; }
@@ -329,7 +335,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       sandNote: v.draft ? "A Sandboxed run from a draft uses the engine's model." : "This model is for the agent that opens. The Sandboxed run it starts uses the engine's model." };
   };
   // An API's answer for what is not there. While the first load still runs nobody knows, so it is not a 404: the app offers Try again.
-  const missing = (error, status = 404) => { const known = core.loaded; return { status: known ? status : 503, headers: JSON_HEAD, body: JSON.stringify({ error: known ? error : "Home is still loading." }) }; };
+  const missing = (error, status = 404, more = {}) => { const known = core.loaded; return { status: known ? status : 503, headers: JSON_HEAD, body: JSON.stringify(known ? { error, ...more } : { error: "Home is still loading." }) }; };
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
   let releasing = null; // the release answer that runs now: { key, page }
   // The release origin: the release page and its stylesheet, nothing else. Every outcome is a 200 page of its own and never the server's `said`, so the app origin shows no toast for it.
@@ -413,7 +419,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       if (!v.repo && (query.get("repo") || !core.loaded)) return missing("No such repository.");
       return { status: 200, headers: JSON_HEAD, body: JSON.stringify(startData(v)) };
     }
-    if (method === "GET" && SHELL[path]) return { status: 200, body: layout(SHELL[path], '<div id="app"></div>', '<script type="module" src="/app/main.js"></script>') }; // the app's shell: main.js draws the rest from GET /api/home, /api/backlog and /api/start
+    if (method === "GET" && SHELL[path]) return { status: 200, body: layout(SHELL[path], '<div id="app"></div>', '<link rel="stylesheet" href="/chat.css"><script type="module" src="/app/main.js"></script>') }; // the app's shell: main.js draws the rest from GET /api/home, /api/backlog, /api/start and /api/track
     if (method === "GET" && path === "/events") {
       const text = (status, body) => ({ status, headers: { "content-type": "text/plain; charset=utf-8" }, body });
       const site = req.headers["sec-fetch-site"];
@@ -442,23 +448,23 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
             } catch { /* that folder is left out */ }
           }
           try { s.last = A.digest(await draw(s)); } catch { s.last = null; }
-          if (at === "home" && pageStreams.has(s)) write("event: changed\ndata: {}\n\n"); // the app read Home before this digest: what changed in between is in no later one, so it reads again
+          if (pageStreams.has(s)) write("event: changed\ndata: {}\n\n"); // the app read its data before this digest: what changed in between is in no later one, so it reads again
           follower?.sync();
         })();
       } };
     }
-    if (method === "GET" && path === "/track") {
+    if (method === "GET" && path === "/api/track") {
       const here = await open(query), found = trackOf(here, query.get("path"));
-      if (!found) return go("/", { repo: query.get("repo"), auto: query.get("auto"), gone: "1" }); // auto: maybe nobody reads Home either
-      const tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design";
-      return trackView(here, found, tab, { quiet: query.get("auto") === "1", releaseBase: other, edit: query.get("edit") === "1" && (tab === "design" || tab === "plan") });
+      if (!found) {
+        const away = go("/", { repo: query.get("repo"), auto: query.get("auto"), gone: "1" }); // auto: maybe nobody reads Home either
+        return missing("That track is gone (paused, merged or removed).", 404, { location: away.headers.location });
+      }
+      const tab = tabOf(query), o = { quiet: query.get("auto") === "1", releaseBase: other, edit: query.get("edit") === "1" && (tab === "design" || tab === "plan") };
+      return { status: 200, headers: JSON_HEAD, body: JSON.stringify(await trackData(here, found, tab, o)) };
     }
-    if (method === "GET" && path === "/home.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./home.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/vendor/htm-preact.mjs") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./vendor/htm-preact.mjs", import.meta.url), "utf8") };
     const appFile = method === "GET" ? /^\/app\/([a-z]+\.js)$/.exec(path)?.[1] : undefined;
     if (appFile && APP_FILES.includes(appFile)) return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./app/" + appFile, import.meta.url), "utf8") };
-    if (method === "GET" && path === "/live.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./live.js", import.meta.url), "utf8") };
-    if (method === "GET" && path === "/chat.js") return { status: 200, headers: { "content-type": "text/javascript; charset=utf-8" }, body: readFileSync(new URL("./chat.js", import.meta.url), "utf8") };
     if (method === "GET" && path === "/home.css") return { status: 200, headers: { "content-type": "text/css; charset=utf-8" }, body: CSS };
     if (method === "GET" && path === "/chat.css") return { status: 200, headers: { "content-type": "text/css; charset=utf-8" }, body: CHAT_CSS };
     if (method === "GET" && path === "/chat/events") {
@@ -529,7 +535,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     // a newer relay in the same worktree is another chat, and a tap meant for the old one runs nothing (#603).
     if (method === "POST" && CHAT[path]) {
       const json = wantsJson(req);
-      const answer = (text, status = 200) => (json ? { status, headers: JSON_HEAD, body: JSON.stringify(text ? { ok: false, said: text } : { ok: true }) }
+      const answer = (text, status = 200) => (json ? { status, headers: JSON_HEAD, body: JSON.stringify(text ? { ok: false, said: text, toast: toastOf({ refused: text }) } : { ok: true }) }
         : text ? (said = { text, bad: true }, status === 200 ? back : { status, headers: { "content-type": "text/plain; charset=utf-8" }, body: text }) : back);
       const back = go("/track", { repo: form.get("repo"), path: place.track, tab: "chat" });
       await A.look();
@@ -555,7 +561,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const a = CHAT[path](form, relay.id);
       if (typeof a === "string") return answer(a, 400);
       if (a.empty) return answer("Not sent: the message is empty");
-      if (a.ask && form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: a.ask, action: path, fields: { repo: form.get("repo") ?? "", ...place, tab: "chat", chat: relay.id, confirmed: "1" }, label: "End session", back: back.headers.location }) };
+      if (a.ask && form.get("confirmed") !== "1") {
+        const confirm = { text: a.ask, action: path, fields: { repo: form.get("repo") ?? "", ...place, tab: "chat", chat: relay.id, confirmed: "1" }, label: "End session" };
+        return json ? { status: 200, headers: JSON_HEAD, body: JSON.stringify({ ok: false, confirm }) } : { status: 200, body: confirmPage({ ...confirm, back: back.headers.location }) };
+      }
       const r = await A.exec("muster", [...a.args, "--track", current.row.item.path]);
       return answer(r.code === 0 ? "" : ((r.stdout || r.stderr || "").split("\n").find((l) => l.trim()) ?? "The relay refused."));
       } finally { if (send) sending.delete(relay.id); }
@@ -575,15 +584,18 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     const json = wantsJson(req), answer = (value) => ({ status: 200, headers: JSON_HEAD, body: JSON.stringify(value) });
     if (method === "POST" && path === "/doc") return act(async () => {
       await A.look();
+      // A refusal loses nothing: the app keeps its editor and shows the reason; a plain form post gets the reason as text.
+      const no = (text) => (json ? answer({ ok: false, said: text }) : { status: 409, headers: { "content-type": "text/plain; charset=utf-8" }, body: text });
       const here = hereOf(form), found = trackOf(here, form.get("track"));
-      if (!found) return json ? answer({ ok: false, said: "That track is gone (paused, merged or removed). Nothing was saved." }) : { status: 200, headers: { "content-type": "text/html; charset=utf-8" }, body: docRecoveryPage({ repo: form.get("repo") ?? "", track: form.get("track") ?? "", tab: form.get("tab") ?? "" }, { file: form.get("file") ?? "", branch: form.get("branch") ?? "", text: (form.get("text") ?? "").replaceAll("\r\n", "\n"), base: (form.get("base") ?? "").replaceAll("\r\n", "\n") }) };
+      if (!found) return no("That track is gone (paused, merged or removed). Nothing was saved.");
       const tab = form.get("tab"), text = (form.get("text") ?? "").replaceAll("\r\n", "\n"), base = (form.get("base") ?? "").replaceAll("\r\n", "\n"); // a browser sends a textarea's line ends as CRLF
       const r = !form.get("branch") || form.get("branch") !== found.row.item.branch ? { refused: "The branch changed or was not recorded. Nothing was saved. Copy your text and reopen the editor." } : Buffer.byteLength(text) > 1048576 || Buffer.byteLength(base) > 1048576 ? { refused: "The document and its original version must each be at most 1 MiB. Nothing was saved." } : await core.saveDoc(found.row.item, tab, text, base, { on: null, file: form.get("file") ?? "" });
       const problem = r.refused ?? (r.done?.bad ? r.done.text : null);
-      if (problem) { if (json) return answer({ ok: false, said: problem }); said = { text: problem, bad: true }; return trackView(here, found, TABS.includes(tab) ? tab : "design", { quiet: false, edit: { text, base, file: form.get("file") ?? "", branch: form.get("branch") ?? "" }, live: false, releaseBase: other }); } // no redirect: the text stays in the box
-      said = { text: r.done.text, bad: r.done.bad };
+      if (problem) return no(problem);
       core.force = true; try { await core.trackDetail(found.row.item, tab); } finally { core.force = false; }
-      return json ? answer({ ok: true, location: home.headers.location, said: r.done.text }) : home;
+      if (json) return answer({ ok: true, location: home.headers.location, said: r.done.text }); // its message travels in the answer: `said` stays as it was
+      said = { text: r.done.text, bad: r.done.bad };
+      return home;
     }, (text) => (json ? answer({ ok: false, said: text }) : gone(text)));
     if (method === "POST" && path === "/refresh") return act(async () => {
       const here = hereOf(form);
@@ -695,7 +707,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       said = startedText(r.done.folder); // after the read: a read that failed says so in `said`, and the agent did start
       return home;
     }, gone);
-    // A refused start. The app keeps its form. A form with no script's help (an old page that was left open) goes back to Start with its values in the address, and the app draws them.
+    // A refused start. The app keeps its form. A form posted with no JSON header (an old page that was left open) goes back to Start with its values in the address, and the app draws them.
     const back = (text) => {
       said = { text, bad: true };
       if (json) return { status: 200, body: "" }; // the app keeps its form as it is: asJson sends the reason alone

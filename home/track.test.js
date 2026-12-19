@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
-import { trackPage, CSS } from "./page.js";
+import { CSS } from "./page.js";
 import { EMPTY } from "./model.js";
 import { TONE_LABEL } from "./design.js";
 
@@ -28,6 +28,10 @@ const POST = (path, body) => rq({ method: "POST", path, form: new URLSearchParam
 const home = async (app, q = { repo: "/r/forge" }) => JSON.parse((await app(GET("/api/home", q))).body);
 const rowsOf = (d) => d.lanes.flatMap((l) => l.rows);
 const at = { repo: "/r/forge", path: "/w/feat-x" }, from = { repo: "/r/forge", track: "/w/feat-x", tab: "plan", branch: "feat/x" };
+const tk = async (app, q = at, status = 200) => { const r = await app(GET("/api/track", q)); assert.equal(r.status, status); return JSON.parse(r.body); }; // GET /api/track as data
+const flat = (v) => (typeof v === "string" ? v : v && typeof v === "object" ? Object.values(v).map(flat).join("\n") : ""); // every string of it, to look for a text
+const acted = (d, post) => (d.rail?.acts ?? []).some((a) => a.post === post);
+const stepOf = (d) => d.rail.acts.find((a) => a.post === "/next").fields.step;
 const back = "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=plan";
 
 test("a track row links to its page; a draft row and a run with no worktree do not", async () => {
@@ -36,46 +40,36 @@ test("a track row links to its page; a draft row and a run with no worktree do n
   assert.equal(rows.filter((r) => r.href).length, 1);
 });
 
-test("the page shows the design, the agents and the commits, and escapes them", async () => {
-  const { app } = setup({ agents: [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] });
-  const r = await app(GET("/track", at)), b = r.body;
-  assert.equal(r.status, 200);
-  for (const s of ['<button class="secondary">Pause → issue</button>', "<h1>The design</h1>", "&lt;script&gt;", "feat/x", "t3", "a1b2c3d", "Add &lt;i&gt;it&lt;/i&gt;", "2 hours ago", 'action="/pause"', 'action="/next"']) assert.ok(b.includes(s), s);
-  assert.ok(!/<script(?![^>]*src=)/.test(b));
-  assert.ok(b.includes('http-equiv="refresh" content="60;url=/track?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x&amp;tab=design&amp;auto=1"'));
+test("the page shows the design, the agents and the commits", async () => {
+  const { app } = setup({ agents: [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] }), d = await tk(app), b = flat(d);
+  for (const s of ["Pause → issue", "<h1>The design</h1>", "&lt;script&gt;alert(1)&lt;/script&gt;", "feat/x", "t3", "a1b2c3d", "Add <i>it</i>"]) assert.ok(b.includes(s), s);
+  assert.ok(acted(d, "/pause") && acted(d, "/next"));
 });
 
-test("a Track page follows the stream and has the New data pill; a refused save does not", async () => {
-  const { app } = setup(), pill = '<button type="button" id="newdata" class="pill" hidden>New data</button>';
-  const track = (await app(GET("/track", { ...at, tab: "plan" }))).body;
-  assert.ok(track.includes('<meta name="forge-events" content="/events?repo=%2Fr%2Fforge&amp;path=%2Fw%2Ffeat-x&amp;tab=plan&amp;at=track">') && track.includes(pill));
-  const refused = (await app(POST("/doc", { ...from, text: "x", base: "stale" }))).body;
-  assert.ok(!refused.includes("forge-events") && !refused.includes('id="newdata"') && refused.includes("data-keep"));
-});
 
 test("each tab shows its own part, and an unknown tab is the design", async () => {
-  const { app } = setup(), tab = async (t) => (await app(GET("/track", { ...at, tab: t }))).body;
+  const { app } = setup(), tab = (t) => tk(app, { ...at, tab: t });
   const plan = await tab("plan");
-  for (const s of ["✓ T1", "First &lt;b&gt;thing&lt;/b&gt;", "○ T2", "<h1>Plan</h1>"]) assert.ok(plan.includes(s), s);
-  assert.ok((await tab("pr")).includes("About <strong>it</strong>"));
-  assert.ok((await tab("issues")).includes('href="https://github.com/o/forge/issues/7"'));
-  assert.ok((await tab("nope")).includes("<h1>The design</h1>"));
-  for (const x of [plan, await tab("design")]) assert.ok(!x.includes("<style") && !x.includes(' style="'));
+  assert.deepEqual(plan.pane.tasks.map((k) => [k.done, k.title]), [[true, "First <b>thing</b>"], [false, "Second thing"]]);
+  assert.ok(plan.pane.html.includes("<h1>Plan</h1>"));
+  assert.ok((await tab("pr")).pane.html.includes("About <strong>it</strong>"));
+  assert.equal((await tab("issues")).pane.rows[0].url, "https://github.com/o/forge/issues/7");
+  assert.ok((await tab("nope")).pane.html.includes("<h1>The design</h1>"));
 });
 
 test("a path that is no track of the server reads nothing and goes Home", async () => {
   const { f, app } = setup();
-  const r = await app(GET("/track", { repo: "/r/forge", path: "/etc" }));
-  assert.equal(r.status, 303); assert.equal(r.headers.location, "/?repo=%2Fr%2Fforge&gone=1");
+  assert.equal((await tk(app, { repo: "/r/forge", path: "/etc" }, 404)).location, "/?repo=%2Fr%2Fforge&gone=1");
   assert.equal(f.calls.length, 0);
+  assert.equal((await tk(app, { repo: "/r/forge", path: "/etc", auto: "1" }, 404)).location, "/?repo=%2Fr%2Fforge&auto=1&gone=1"); // a page that loads itself keeps auto=1 on the way Home
   assert.match((await home(app, { repo: "/r/forge", gone: "1" })).toasts[0].title, /That track is gone/);
 });
 
 test("a missing file says so", async () => {
   const { f, app } = setup();
   f.core.repos[0].data.docs["/w/feat-x"] = { design: null, plan: "docs/plans/gone.md", designText: "" };
-  assert.ok((await app(GET("/track", at))).body.includes(EMPTY.tab.design[0]));
-  assert.ok((await app(GET("/track", { ...at, tab: "plan" }))).body.includes("can&#39;t read docs/plans/gone.md"));
+  assert.equal((await tk(app)).pane.invite.title, EMPTY.tab.design[0]);
+  assert.match((await tk(app, { ...at, tab: "plan" })).error, /^can't read docs\/plans\/gone\.md/);
 });
 
 test("Pause starts the pause skill in the worktree once, and comes back to the page", async () => {
@@ -84,8 +78,8 @@ test("Pause starts the pause skill in the worktree once, and comes back to the p
   assert.equal(r.headers.location, back);
   assert.equal(f.opened.length, 1);
   assert.equal(f.opened[0].folder, "/w/feat-x"); assert.equal(f.opened[0].task, "/forge:pause");
-  const b = (await app(GET("/track", at))).body;
-  assert.ok(b.includes("Agent started in /w/feat-x")); assert.ok(!b.includes('action="/pause"'));
+  const d = await tk(app);
+  assert.ok(flat(d.toasts).includes("Agent started in /w/feat-x")); assert.ok(!acted(d, "/pause"));
   await app(POST("/pause", from));
   assert.equal(f.opened.length, 1);
 });
@@ -93,7 +87,7 @@ test("Pause starts the pause skill in the worktree once, and comes back to the p
 test("Pause is refused for an unknown path, with no multiplexer, and while a run owns the worktree", async () => {
   for (const [opts, track] of [[{}, "/etc"], [{ up: false }, "/w/feat-x"], [{ run: { state: "working" } }, "/w/feat-x"]]) {
     const { f, app } = setup(opts);
-    assert.ok(!((await app(GET("/track", { repo: "/r/forge", path: track }))).body ?? "").includes('action="/pause"'));
+    assert.ok(!acted(await tk(app, { repo: "/r/forge", path: track }, track === "/etc" ? 404 : 200), "/pause"));
     await app(POST("/pause", { ...from, track }));
     assert.equal(f.opened.length, 0);
   }
@@ -101,9 +95,8 @@ test("Pause is refused for an unknown path, with no multiplexer, and while a run
 
 test("a request is answered on the page: its confirm page, Cancel and the answer all come back to it", async () => {
   const { f, app } = setup({ run: {}, request: true });
-  const b = (await app(GET("/track", { ...at, tab: "plan" }))).body;
-  assert.ok(b.includes('name="id" value="rq9"><input type="hidden" name="repo" value="/r/forge"><input type="hidden" name="track" value="/w/feat-x"><input type="hidden" name="tab" value="plan">'));
-  assert.ok(!b.includes('http-equiv="refresh"')); // it has a note field
+  const d = await tk(app, { ...at, tab: "plan" });
+  assert.equal(d.rail.ask.requests[0].id, "rq9");
   const c = await app(POST("/answer", { ...from, id: "rq9", pick: "Merge" }));
   assert.equal(c.status, 200);
   assert.ok(c.body.includes('name="track" value="/w/feat-x"')); assert.ok(c.body.includes(`href="${back.replace(/&/g, "&amp;")}"`));
@@ -116,15 +109,15 @@ test("a step from the page comes back to it, and a line waits for the page that 
   const { f, app } = setup();
   const r = await app(POST("/next", { ...from, key: "t::/w/feat-x", step: "Nope" }));
   assert.equal(r.headers.location, back); assert.equal(f.opened.length, 0);
-  assert.ok(!(await app(GET("/track", { ...at, auto: "1" }))).body.includes("This row changed"));
-  assert.ok((await app(GET("/track", at))).body.includes("This row changed"));
+  assert.ok(!flat((await tk(app, { ...at, auto: "1" })).toasts).includes("This row changed"));
+  assert.ok(flat((await tk(app)).toasts).includes("This row changed"));
 });
 
 test("when a tap ends the track, Home shows what the tap did", async () => {
   const { f, app } = setup();
   await app(POST("/pause", from));
   f.core.repos[0].data.worktrees.pop();
-  await app(GET("/track", at));
+  await tk(app, at, 404);
   const [toast, ...more] = (await home(app, { repo: "/r/forge", gone: "1" })).toasts;
   assert.match(toast.title, /Agent started in \/w\/feat-x/); assert.equal(more.length, 0); assert.ok(!toast.title.includes("That track is gone"));
 });
@@ -132,8 +125,7 @@ test("when a tap ends the track, Home shows what the tap did", async () => {
 test("Pause and the next step read the engine first: a run that took the worktree since is not joined by a second agent", async () => {
   for (const [path, body] of [["/pause", from], ["/next", { ...from, key: "t::/w/feat-x", step: "" }]]) {
     const { f, app } = setup();
-    const b = (await app(GET("/track", at))).body;
-    if (path === "/next") body.step = /name="step" value="([^"]+)"/.exec(b)[1];
+    if (path === "/next") body.step = stepOf(await tk(app));
     f.core.loadMuster = async () => { f.store.get("forge.muster.").files.runs.push({ card: "c9", backend: "files", state: "working", title: "Feature x", repo: "o/forge", clone: "/r/forge", branch: "feat/x", base: "main" }); };
     await app(POST(path, body));
     assert.equal(f.opened.length, 0, path);
@@ -144,18 +136,18 @@ test("Pause and the next step stop each other: one tap starts one agent", async 
   for (const order of [["/pause", "/next"], ["/next", "/pause"]]) {
     const { f, app } = setup();
     f.core.refreshHome = async () => {}; // a step loads everything again: keep the seeded data
-    const step = /name="step" value="([^"]+)"/.exec((await app(GET("/track", at))).body)[1];
+    const step = stepOf(await tk(app));
     for (const path of order) await app(POST(path, { ...from, key: "t::/w/feat-x", step }));
     assert.equal(f.opened.length, 1, order.join());
-    const b = (await app(GET("/track", at))).body;
-    assert.ok(!b.includes('action="/pause"') && !b.includes('action="/next"')); assert.equal(b.split("Started").length, 2);
+    const d = await tk(app);
+    assert.ok(!acted(d, "/pause") && !acted(d, "/next")); assert.equal(flat(d.rail.acts).split("Started").length, 2);
   }
 });
 
 test("Refresh on the page reads the open tab again", async () => {
   const { f, app } = setup(), views = () => f.calls.filter((c) => c.cmd === "gh" && c.args[0] === "pr" && c.args[1] === "view").length;
   f.core.refreshHome = async () => { f.core.force = false; };
-  await app(GET("/track", { ...at, tab: "pr" })); await app(GET("/track", { ...at, tab: "pr" }));
+  await tk(app, { ...at, tab: "pr" }); await tk(app, { ...at, tab: "pr" });
   assert.equal(views(), 1);
   await app(POST("/refresh", { ...from, tab: "pr" }));
   assert.equal(views(), 2); assert.equal(f.core.force, false);
@@ -165,13 +157,13 @@ test("a page that loads itself does not use up the line when its track is gone",
   const { f, app } = setup();
   await app(POST("/pause", from));
   f.core.repos[0].data.worktrees.pop();
-  assert.equal((await app(GET("/track", { ...at, auto: "1" }))).headers.location, "/?repo=%2Fr%2Fforge&auto=1&gone=1");
+  assert.equal((await tk(app, { ...at, auto: "1" }, 404)).location, "/?repo=%2Fr%2Fforge&auto=1&gone=1");
   await home(app, { repo: "/r/forge", auto: "1" });
   assert.match((await home(app, { repo: "/r/forge" })).toasts[0].title, /Agent started in \/w\/feat-x/);
 });
 
 const later = (t, ms) => { const now = Date.now(); t.mock.method(Date, "now", () => now + ms); };
-const pauses = (b) => b.includes('action="/pause"');
+const pauses = (d) => acted(d, "/pause");
 
 test("a pause agent that works for more than a minute is not joined by a second one (#543)", async (t) => {
   const agents = [], { f, app } = setup({ agents, over: { openAgent: async (o) => { f.opened.push(o); return { folder: o.folder, address: "t9" }; } } });
@@ -179,12 +171,12 @@ test("a pause agent that works for more than a minute is not joined by a second 
   later(t, 10 * 60000);
   for (const status of ["working", "blocked"]) {
     agents.splice(0, 9, { address: "t9", status, key: "claude", cwd: "/w/feat-x" });
-    assert.ok(!pauses((await app(GET("/track", at))).body), status);
+    assert.ok(!pauses(await tk(app)), status);
     await app(POST("/pause", from));
     assert.equal(f.opened.length, 1, status);
   }
   agents.splice(0, 9, { address: "t9", status: "done", key: "claude", cwd: "/w/feat-x" }); // it stopped and the track is still there
-  assert.ok(pauses((await app(GET("/track", at))).body));
+  assert.ok(pauses(await tk(app)));
   await app(POST("/pause", from));
   assert.equal(f.opened.length, 2);
 });
@@ -192,41 +184,41 @@ test("a pause agent that works for more than a minute is not joined by a second 
 test("an agent that a step started does not hold Pause back after the minute (#543)", async (t) => {
   const agents = [], { f, app } = setup({ agents, over: { openAgent: async (o) => { f.opened.push(o); return { folder: o.folder, address: "t9" }; } } });
   f.core.refreshHome = async () => {};
-  const step = /name="step" value="([^"]+)"/.exec((await app(GET("/track", at))).body)[1];
+  const step = stepOf(await tk(app));
   await app(POST("/next", { ...from, key: "t::/w/feat-x", step }));
   agents.push({ address: "t9", status: "working", key: "claude", cwd: "/w/feat-x" });
   later(t, 10 * 60000);
-  assert.ok(pauses((await app(GET("/track", at))).body));
+  assert.ok(pauses(await tk(app)));
 });
 
 test("Pause and the next step are refused when the worktree left the branch the page showed (#544)", async () => {
   for (const [git, branch, data] of [[{ branch: "feat/other" }, "feat/x", "feat/x"], [{ branch: "feat/other" }, "feat/x", "feat/other"], [{ branch: "" }, "feat/x", "feat/x"], [{}, "", "feat/x"]]) for (const path of ["/pause", "/next"]) {
     const { f, app } = setup({ git });
-    const page = (await app(GET("/track", at))).body, step = /name="step" value="([^"]+)"/.exec(page)[1];
-    assert.equal(page.split('name="branch" value="feat/x"').length, 3); // in both forms
+    const page = await tk(app), step = stepOf(page);
+    assert.deepEqual(page.rail.acts.map((a) => a.fields.branch), ["feat/x", "feat/x"]); // in both forms
     f.core.repos[0].data.worktrees[1].branch = data; // the server's own data can be as old as the page, or newer
     await app(POST(path, { ...from, branch, key: "t::/w/feat-x", step }));
     assert.equal(f.opened.length, 0, path);
-    assert.ok((await app(GET("/track", at))).body.includes("Nothing ran"), path);
+    assert.ok(flat((await tk(app)).toasts).includes("Nothing ran"), path);
   }
 });
 
 test("a line that a track is gone never shows on another track (#545)", async () => {
   const { app } = setup();
-  const r = await app(GET("/track", { repo: "/r/forge", path: "/w/gone", auto: "1" }));
-  assert.match((await home(app, Object.fromEntries(new URLSearchParams(r.headers.location.slice(2))))).toasts[0].title, /That track is gone/);
-  assert.ok(!(await app(GET("/track", at))).body.includes("That track is gone"));
+  const r = await tk(app, { repo: "/r/forge", path: "/w/gone", auto: "1" }, 404);
+  assert.match((await home(app, Object.fromEntries(new URLSearchParams(r.location.slice(2))))).toasts[0].title, /That track is gone/);
+  assert.ok(!flat((await tk(app)).toasts).includes("That track is gone"));
 });
 
 test("Pause and the next step run nothing when the engine's runs cannot be read (#545)", async () => {
   for (const path of ["/pause", "/next"]) for (const load of [(f) => async () => false, (f) => async () => { f.store.get("forge.muster.").files.error = "status exited 1"; },
     (f) => async () => { f.store.set("forge.muster.", { files: { ok: false, error: "database is locked" } }); }]) { // the last one: the first read after the server started
     const { f, app } = setup();
-    const step = /name="step" value="([^"]+)"/.exec((await app(GET("/track", at))).body)[1];
+    const step = stepOf(await tk(app));
     f.core.loadMuster = load(f);
     await app(POST(path, { ...from, key: "t::/w/feat-x", step }));
     assert.equal(f.opened.length, 0, path);
-    assert.ok((await app(GET("/track", at))).body.includes("Nothing ran"), path);
+    assert.ok(flat((await tk(app)).toasts).includes("Nothing ran"), path);
   }
 });
 
@@ -234,11 +226,11 @@ test("a run that appears within the minute does not give Pause or the step back 
   for (const path of ["/pause", "/next"]) {
     const { f, app } = setup();
     f.core.refreshHome = async () => {};
-    const step = /name="step" value="([^"]+)"/.exec((await app(GET("/track", at))).body)[1];
+    const step = stepOf(await tk(app));
     await app(POST(path, { ...from, key: "t::/w/feat-x", step }));
     f.store.get("forge.muster.").files.runs.push({ card: "c9", backend: "files", state: "reviewed", title: "Feature x", repo: "o/forge", clone: "/r/forge", branch: "feat/x", base: "main", pr: "https://github.com/o/forge/pull/12" });
-    const b = (await app(GET("/track", at))).body;
-    assert.ok(b.includes("Started") && !pauses(b) && !b.includes('action="/next"'), path);
+    const d = await tk(app);
+    assert.ok(flat(d.rail.acts).includes("Started") && !pauses(d) && !acted(d, "/next"), path);
     await app(POST("/pause", from));
     assert.equal(f.opened.length, 1, path);
   }
@@ -247,98 +239,69 @@ test("a run that appears within the minute does not give Pause or the step back 
 test("Pause comes back after the minute while the step's agent works in a place the track does not show", async (t) => {
   const agents = [], { f, app } = setup({ agents, over: { openAgent: async (o) => { f.opened.push(o); return { folder: o.folder, address: "t9" }; } } });
   f.core.refreshHome = async () => {};
-  const step = /name="step" value="([^"]+)"/.exec((await app(GET("/track", at))).body)[1];
+  const step = stepOf(await tk(app));
   await app(POST("/next", { ...from, key: "t::/w/feat-x", step }));
   agents.push({ address: "t9", status: "working", key: "claude", cwd: "/elsewhere" });
   later(t, 10 * 60000);
-  const b = (await app(GET("/track", at))).body;
-  assert.ok(b.includes("Started") && pauses(b));
+  const d = await tk(app);
+  assert.ok(flat(d.rail.acts).includes("Started") && pauses(d));
 });
 
-test("the Chat tab shows only with a relay, and tab=chat without one is the design", () => {
-  const row = { title: "Feature x", item: { repo: "o/forge", branch: "feat/x", reason: "r", agents: [], issues: [], design: "d.md" }, requests: [] };
-  const detail = { text: "# The design", issues: [], log: [], error: null };
-  const relay = { id: "ab12cd34", state: "idle", why: null, kind: "claude", cwd: "/w/feat-x" };
-  const page = (r, tab) => trackPage({ place: { repo: "/r/forge", track: "/w/feat-x", tab }, row, detail, relay: r });
-  const warning = trackPage({ place: { repo: "/r/forge", track: "/w/feat-x", tab: "chat" }, row, detail, relay, codeChanged: true });
-  assert.match(warning, /<aside class="rail">[\s\S]*launchctl kickstart -k/);
-  assert.match(warning, /<aside class="rail">[\s\S]*forge restart home/);
-  assert.match(warning, /stop and rerun its original command/);
-  const on = page(relay, "chat");
-  assert.ok(on.includes("tab=chat") && on.includes('action="/chat/send"') && on.includes('<link rel="stylesheet" href="/chat.css">') && !on.includes("<style") && !on.includes(" style=\"") && !on.includes("http-equiv"));
-  assert.ok(page(relay, "design").includes("tab=chat") && !page(relay, "design").includes("/chat/send"));
+test("the Chat tab shows only with a relay, and tab=chat without one is the design", async () => {
+  const chat = { id: "s1", agent: "claude", lines: true, interrupt: true };
+  const on = await tk(setup({ run: { chat } }).app, { ...at, tab: "chat" });
+  assert.deepEqual([on.place.tab, on.tabs.some((t) => t.key === "chat")], ["chat", true]);
+  assert.ok(on.chat.html.includes('action="/chat/send"') && !on.chat.html.includes("<script") && !on.chat.html.includes("<noscript>"));
+  const other = await tk(setup({ run: { chat } }).app, { ...at, tab: "design" });
+  assert.deepEqual([other.place.tab, other.chat.id], ["design", "s1"]); // the chat is in the data on every tab
   for (const tab of ["design", "chat"]) {
-    const off = page(null, tab);
-    assert.ok(!off.includes("tab=chat") && !off.includes("/chat/send") && off.includes("<h1>The design</h1>"), tab);
+    const off = await tk(setup().app, { ...at, tab });
+    assert.ok(!off.tabs.some((t) => t.key === "chat") && !off.chat && off.pane.html.includes("<h1>The design</h1>"), tab);
   }
 });
 
-test("refreshing draws a hidden marker at the top of the rail and a Refresh icon that can turn, not a line", () => {
-  const row = { title: "Feature x", item: { repo: "o/forge", branch: "feat/x", reason: "r", agents: [], issues: [], design: "d.md" }, requests: [] };
-  const detail = { text: "# The design", issues: [], log: [], error: null };
-  const page = (refreshing) => trackPage({ place: { repo: "/r/forge", track: "/w/feat-x", tab: "design" }, row, detail, relay: null, refreshing });
-  const on = page(true);
-  assert.ok(on.includes('<aside class="rail"><i id="loading" hidden></i>') && on.includes('class="icon rf"') && !on.includes("Showing the last data"));
-  assert.ok(!page(false).includes('id="loading"'));
-});
 
-const railOf = (b) => b.slice(b.indexOf('<aside class="rail"'), b.indexOf("</aside>"));
 const noDesign = (f) => { f.core.repos[0].data.docs["/w/feat-x"] = { design: null, plan: null, designText: "" }; };
 
 test("the rail holds the state of the track, in order", async () => {
-  const { app } = setup({ agents: [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] });
-  const b = (await app(GET("/track", { ...at, tab: "chat" }))).body, rail = railOf(b);
-  const m = /<section class="rstate"><span class="rtone t-\w+">([^<]+)<\/span><h2>([^<]+)<\/h2><p>([^<]+)<\/p>/.exec(rail);
-  assert.ok(m && Object.values(TONE_LABEL).includes(m[1]), rail.slice(0, 300));
-  let at0 = m.index;
-  for (const s of [m[3], 'action="/next"', 'action="/pause"', "Plan", "Pull request", "Agents", "Latest commit"]) { const i = rail.indexOf(s, at0); assert.ok(i >= 0, s); at0 = i; }
+  const { app } = setup({ agents: [{ address: "t3", status: "idle", key: "claude", cwd: "/w/feat-x" }] }), d = await tk(app, { ...at, tab: "chat" });
+  assert.ok(Object.values(TONE_LABEL).includes(d.rail.state.label));
+  assert.deepEqual(d.rail.acts.map((a) => a.post), ["/next", "/pause"]);
+  assert.deepEqual(Object.keys(d.rail.state).filter((k) => ["plan", "pr", "agents", "commit"].includes(k)), ["plan", "pr", "agents", "commit"]);
 });
 
-test("the rail follows the tab content, both in one split", async () => {
-  const { app } = setup(), b = (await app(GET("/track", at))).body;
-  assert.equal(b.split('<div class="split">').length, 2);
-  const s = b.indexOf('<div class="split">'), p = b.indexOf('class="tpane"'), r = b.indexOf('<aside class="rail"');
-  assert.ok(s < p && p < r && r < b.indexOf("</main>"));
+
+test("an empty rail says what is missing", async () => {
+  const { f, app } = setup(); noDesign(f);
+  f.core.repos[0].data.prs = [];
+  const s = (await tk(app)).rail.state;
+  assert.deepEqual([s.plan.empty, s.pr.empty, s.emptyAgents], [EMPTY.plan, EMPTY.pr, "No agent is on this track."]);
 });
 
-test("an empty rail says what is missing", () => {
-  const row = { title: "T", item: { repo: "o/forge", branch: "feat/x", path: "/w/x", reason: "r", agents: [], issues: [] }, requests: [] };
-  const rail = railOf(trackPage({ place: { repo: "/r/forge", track: "/w/x", tab: "design" }, row, detail: { text: null, issues: [], log: [], error: null } }));
-  for (const s of [EMPTY.plan, EMPTY.pr, "No agent is on this track.", EMPTY.commit]) assert.ok(rail.includes('class="rnone">' + s), s);
-});
-
-test("the pull request shows its checks", () => {
-  const row = { title: "T", item: { repo: "o/forge", branch: "feat/x", path: "/w/x", reason: "r", agents: [], issues: [], pr: { number: 3, title: "t", checks: { passed: 14, failed: 0, running: 1 } } }, requests: [] };
-  const rail = railOf(trackPage({ place: { repo: "/r/forge", track: "/w/x", tab: "design" }, row, detail: { text: null, issues: [], log: [], error: null } }));
-  assert.ok(rail.includes("14 passed") && rail.includes("1 running") && !rail.includes("failed"));
+test("the pull request shows its checks", async () => {
+  const { f, app } = setup();
+  f.core.repos[0].data.prs[0].checks = { passed: 14, failed: 0, running: 1 };
+  assert.deepEqual((await tk(app)).rail.state.pr.checks, { passed: 14, failed: 0, running: 1 });
 });
 
 test("an empty design tab offers the step again, an empty pr or issues tab does not, and a working agent takes it away", async () => {
-  const nexts = (b) => b.slice(0, b.indexOf('<aside class="rail"')).split('action="/next"').length - 1;
   const { f, app } = setup(); noDesign(f);
-  assert.equal(nexts((await app(GET("/track", at))).body), 1);
-  for (const tab of ["pr", "issues"]) assert.equal(nexts((await app(GET("/track", { ...at, tab }))).body), 0, tab);
+  assert.equal((await tk(app)).pane.invite?.step, true);
+  for (const tab of ["pr", "issues"]) assert.equal((await tk(app, { ...at, tab })).pane.invite?.step ?? false, false, tab);
   const w = setup({ agents: [{ address: "t3", status: "working", key: "claude", cwd: "/w/feat-x" }] }); noDesign(w.f);
-  assert.equal(nexts((await w.app(GET("/track", at))).body), 0);
+  assert.equal((await tk(w.app)).pane.invite?.step ?? false, false);
 });
 
-test("every form still sends id, repo, track and tab in that order", async () => {
-  const { app } = setup({ run: {}, request: true }), b = (await app(GET("/track", { ...at, tab: "plan" }))).body;
-  const forms = b.match(/<form[^>]*>.*?<\/form>/g);
-  assert.ok(forms.length > 2);
-  for (const form of forms) assert.deepEqual([...form.matchAll(/name="(id|repo|track|tab)"/g)].map((x) => x[1]), form.includes('name="id"') ? ["id", "repo", "track", "tab"] : ["repo", "track", "tab"]);
+test("every button still sends repo, track and tab in that order", async () => {
+  const { app } = setup({ run: {}, request: true }), d = await tk(app, { ...at, tab: "plan" });
+  assert.ok(d.rail.acts.length > 0);
+  for (const a of d.rail.acts) assert.deepEqual(Object.keys(a.fields).slice(0, 3), ["repo", "track", "tab"]);
 });
-
-const formOf = (b, action) => b.match(new RegExp(`<form[^>]*action="${action}".*?</form>`, "s"))?.[0] ?? "";
 
 test("Pause and the step on the Track page carry the agent menu with nothing picked", async () => {
-  const b = (await setup().app(GET("/track", at))).body;
-  for (const action of ["/next", "/pause"]) {
-    const form = formOf(b, action);
-    assert.ok(form.includes('<details class="menu pick">'), action);
-    assert.ok(form.includes('name="pick" value="claude:"') && form.includes('value="codex:"'), action);
-    assert.ok(!form.includes('type="radio"'), action);
-  }
+  const d = await tk(setup().app);
+  assert.deepEqual(d.rail.acts.map((a) => [a.post, a.pick]), [["/next", true], ["/pause", true]]);
+  assert.ok(d.picks.some((r) => flat(r).includes("claude")) && d.picks.some((r) => flat(r).includes("codex")));
 });
 
 test("Pause starts the agent the person picked, and the default for none or an unknown one", async () => {
@@ -349,21 +312,18 @@ test("Pause starts the agent the person picked, and the default for none or an u
 
 test("a terminal chat with an open request: the Answer block is in the rail and Chat is the first tab", async () => {
   const { app } = setup({ run: { chat: { id: "s1", agent: "claude", lines: true, interrupt: true } }, request: true });
-  const b = (await app(GET("/track", { ...at, tab: "chat" }))).body;
-  const rail = b.slice(b.indexOf('<aside class="rail"'), b.indexOf("</aside>")), tabs = b.slice(b.indexOf('<nav class="tabs"'));
-  assert.ok(rail.includes('name="id" value="rq9"'), "the request is answered in the rail");
-  assert.ok(b.includes("claude · terminal") && b.includes(">Stop</button>"));
-  assert.ok(/<nav class="tabs"[^>]*>\s*<a[^>]*>Chat</.test(b), tabs.slice(0, 300));
+  const d = await tk(app, { ...at, tab: "chat" });
+  assert.equal(d.rail.ask.requests[0].id, "rq9", "the request is answered in the rail");
+  assert.ok(d.chat.html.includes("claude · terminal") && d.chat.html.includes(">Stop</button>"));
+  assert.equal(d.tabs[0].key, "chat");
 });
 
 test("the narrow rail puts the question block under the headline, full width", () => {
-  const row = { title: "T", item: { repo: "o/forge", branch: "feat/x", path: "/w/x", reason: "r", agents: [], issues: [] }, requests: [] };
-  const b = trackPage({ place: { repo: "/r/forge", track: "/w/x", tab: "design" }, row, detail: { text: null, issues: [], log: [], error: null } });
   assert.ok(CSS.includes(".rstate>p,.rstate>.rq{display:none}.rstate>.ask{grid-column:1/-1;padding-left:0}"));
 });
 
 test("Home and Track display the loop phase next to activity", async () => {
   const { app } = setup({ run: { kind: "full-access", state: "working", phase: "plan" } });
   assert.equal(rowsOf(await home(app)).find((r) => r.title === "Feature x").card.phase, "Planning");
-  assert.match(railOf((await app(GET("/track", at))).body), /class="rtone[^"]*">[^<]+<\/span> <span class="meta">Planning<\/span>/);
+  assert.equal((await tk(app)).rail.state.phase, "Planning");
 });
