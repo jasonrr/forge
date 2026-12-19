@@ -5,6 +5,7 @@ import secrets
 import shutil
 import signal
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -170,3 +171,102 @@ def test_codex_app_server_control(codex_scratch):
             print(f"codex controller turn: slug={slug} completed=True exact_reply=True")
     finally:
         stop_group(proc)
+
+
+def test_pi_interactive_to_codex_idle(codex_scratch, tmp_path):
+    """One native pi sender addresses one of two direct Codex sessions."""
+    import hashlib
+    import shlex
+    import tempfile
+    import time
+
+    codex, home, env = codex_scratch
+    pi, tmux = shutil.which("pi"), shutil.which("tmux")
+    if not pi or not tmux or not os.environ.get("OPENAI_API_KEY"):
+        pytest.skip("pi, tmux and an OpenAI API key are required")
+    store = tmp_path / "pi-store"
+    store.mkdir()
+    env.update(PI_CODING_AGENT_DIR=str(store))
+    socket_dir = Path(tempfile.mkdtemp(prefix="msg-", dir="/tmp"))
+    socket, server_socket = socket_dir / "tmux.sock", socket_dir / "server.sock"
+    endpoint = "unix://" + str(server_socket)
+    slug = "mixed-" + secrets.token_hex(8)
+    report = f"{slug}: done — PR #1 https://example.invalid/pr/1 | suite 1 OK | not fixed: none | needs human: none"
+    ack = f"ACK-{slug[::-1]}-done"
+    tokens = ["initial-" + secrets.token_hex(6) for _ in range(2)]
+    server = subprocess.Popen([codex, "app-server", "--listen", endpoint], cwd=home, env=env,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              start_new_session=True)
+
+    def tm(*args):
+        return subprocess.run([tmux, "-S", str(socket), *args], env=env, capture_output=True)
+
+    def sessions():
+        rows = {}
+        for path in (home / ".codex" / "sessions").glob("**/*.jsonl"):
+            try:
+                lines = [json.loads(line) for line in path.read_text().splitlines() if line]
+            except (OSError, ValueError):
+                continue
+            identity = next((row.get("payload", {}).get("id") for row in lines if row.get("type") == "session_meta"), None)
+            if identity:
+                rows[identity] = lines
+        return rows
+
+    def matching(rows, role, value):
+        return sum(row.get("type") == "response_item" and row.get("payload", {}).get("role") == role and
+                   "".join(part.get("text", "") for part in row["payload"].get("content", []) if isinstance(part, dict)) == value
+                   for row in rows)
+
+    try:
+        deadline = time.monotonic() + 150
+        while not server_socket.exists() and time.monotonic() < deadline:
+            time.sleep(.2)
+        assert server_socket.exists(), "Scratch app-server did not start"
+        for index, token in enumerate(tokens):
+            prompt = f"Reply exactly {token}. For a later report reply exactly ACK- followed by its slug reversed, then -done."
+            argv = [codex, "--remote", endpoint, "-m", "gpt-6.3-astra", "-a", "on-request", "-s", "read-only", prompt]
+            assert tm("-f", "/dev/null", "new-session", "-d", "-s", f"recipient{index}", "-c", str(home),
+                      shlex.join(argv)).returncode == 0
+        deadline = time.monotonic() + 150
+        identities = None
+        while time.monotonic() < deadline:
+            rows = sessions()
+            found = [[identity for identity, lines in rows.items() if matching(lines, "assistant", token)] for token in tokens]
+            if all(len(group) == 1 for group in found) and found[0][0] != found[1][0]:
+                identities = [group[0] for group in found]
+                break
+            time.sleep(.5)
+        assert identities, "Two distinct idle recipients were not established"
+        command = shlex.join([codex, "queue", "--remote", endpoint, "--thread", identities[0], "--message", report])
+        prompt = "Run this exact command once using your bash tool. Do not retry. Then report its exit status: " + command
+        argv = [pi, "--tools", "bash", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates",
+                "--provider", "openai", "--model", "gpt-4o-mini", prompt]
+        assert tm("new-session", "-d", "-s", "sender", "-c", str(home), shlex.join(argv)).returncode == 0
+        deadline = time.monotonic() + 150
+        while time.monotonic() < deadline:
+            rows = sessions()
+            target = rows.get(identities[0], [])
+            if matching(target, "user", report) == matching(target, "assistant", ack) == 1:
+                break
+            time.sleep(.5)
+        time.sleep(10)
+        rows = sessions()
+        target, peer = rows.get(identities[0], []), rows.get(identities[1], [])
+        sequence = []
+        for row in target:
+            payload = row.get("payload", {})
+            if row.get("type") == "event_msg" and payload.get("type") in {"task_started", "task_complete"}:
+                sequence.append(payload["type"])
+            if matching([row], "user", report):
+                sequence.append("report")
+            if matching([row], "assistant", ack):
+                sequence.append("ack")
+        assert sequence == ["task_started", "task_complete", "task_started", "report", "ack", "task_complete"]
+        assert matching(peer, "user", report) == matching(peer, "assistant", ack) == 0
+        print(f"pi interactive to codex: slug={slug} digest={hashlib.sha256(report.encode()).hexdigest()} matched=True")
+    finally:
+        tm("kill-server")
+        stop_group(server)
+        remove_scratch(socket_dir)
+        remove_scratch(store)
