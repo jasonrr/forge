@@ -2,13 +2,14 @@
 import http from "node:http";
 import { codeChanged } from "./code-check.js";
 import { readFileSync } from "node:fs";
+import { basename, isAbsolute, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE } from "./load.js";
 import { nodeAdapter, run } from "./adapter.js";
 import { follow } from "./watch.js";
 import { herdrApp } from "./herdr-app.js";
 import { relayMux } from "./relay.js";
-import { MAX_PICTURE, pathOf, save, sweep, uploadsDir } from "./pictures.js";
+import { MAX_PICTURE, pathOf, read, save, sweep, uploadsDir } from "./pictures.js";
 import { chatState, pieces, queueToken, chatTab, CHAT_CSS } from "./chat-page.js";
 import { CSS, esc, link, layout, pickRows, httpsOnly, confirmPage, releasePage, askFor, trackParts, trackHref, TABS } from "./page.js";
 import { toastOf, rowCard, homeTitle, countKnown, withEmpty, laneSays, repoLabel, matchQ, RELEASE_ONLY, RELEASE_PICKS, archivable, retryable, stoppable, RETRY, ACTIVATED, rowAction, draftStep, pausable, pickAgent, kindFor, canStartRun, wayOf, modeFor,
@@ -530,6 +531,20 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
           write(now.state === "gone" ? "event: gone\ndata: {}\n\n" : "", true);
         });
       } };
+    }
+    // A picture that a chat's log names. Threat: an agent, or a page elsewhere, gets a file that is no picture of this chat out of Home. Every refusal is the same answer.
+    // It runs no command: the row and the relay's record are what Home already holds.
+    if (method === "GET" && path === "/chat/image") {
+      const notHere = { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Not here." };
+      const site = req.headers["sec-fetch-site"], f = query.get("f");
+      if (site !== undefined && site !== "same-origin") return notHere;
+      const found = trackOf(hereOf(query), query.get("path")), chat = found && chatOf(found.row);
+      if (!chat || query.get("chat") !== chat.id || f === null) return notHere;
+      const tree = found.row.item.path, { dir } = await pictures();
+      const kept = typeof chat.pictures === "string" && basename(chat.pictures) === `pictures-${chat.id}` ? chat.pictures : null; // the engine's name for the relay's folder; any other value is ignored
+      const picture = await read(isAbsolute(f) ? f : join(tree, f), [tree, dir, kept].filter(Boolean));
+      if (!picture) return notHere;
+      return { status: 200, headers: { "content-type": picture.mime, "x-content-type-options": "nosniff", "content-disposition": "inline", "cross-origin-resource-policy": "same-origin" }, body: picture.data };
     }
     // A person's picture for a chat: raw bytes in, the id of a file in Home's own folder out. What names the chat is in the address, because the body is the picture.
     if (method === "POST" && path === "/chat/upload") {

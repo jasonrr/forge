@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import http from "node:http";
 import { readFileSync } from "node:fs";
-import { mkdtemp, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp, gate, serve, muxes, linksOf, agentOf, otherOrigin, CSP, RELEASE_CSP } from "./server.js";
@@ -997,4 +997,74 @@ test("send with pictures: a bad id, a picture that is gone and a fifth one send 
     assert.deepEqual(await sendWith(app, "hi", Array(5).fill(good), chat), refused("At most 4 pictures in one message."));
     assert.deepEqual(mus(f), []);
   }
+});
+
+// A chat whose worktree, upload folder and relay pictures folder are real folders; each holds one picture. `outside.png` lies beside them.
+const imageSetup = async (t, { record = (kept) => ({ pictures: kept }), relay = true, term = false } = {}) => {
+  const { dir: top } = await picturesIn(t), tree = join(top, "a", "tree"), uploads = join(top, "uploads"), kept = join(top, "pictures-ab12cd34");
+  for (const d of [join(tree, "shots"), uploads, kept]) await mkdir(d, { recursive: true });
+  for (const p of [join(tree, "shots", "in.png"), join(uploads, "up.png"), join(kept, "kept.png"), join(top, "outside.png")]) await writeFile(p, PNG);
+  let looks = 0;
+  const setup = term ? termSetup : chatSetup;
+  const { f, app } = setup({ relays: relay ? [{ ...RELAY, cwd: tree, ...record(kept) }] : [], over: { pictures: async () => ({ dir: uploads }) } });
+  f.A.look = async () => { looks++; };
+  const d = f.core.repos[0].data;
+  d.worktrees[1].path = tree;
+  for (const k of ["docs", "ages", "ahead"]) d[k] = { [tree]: d[k]["/w/feat-x"] };
+  if (term) f.store.get("forge.muster.").files.runs.at(-1).worktree = tree;
+  const query = (file, over = {}) => new URLSearchParams({ repo: "/r/forge", path: tree, chat: "ab12cd34", ...(file === undefined ? {} : { f: file }), ...over });
+  const get = (file, over, headers = {}) => app(rq({ path: "/chat/image", query: query(file, over), headers }));
+  return { top, tree, uploads, kept, f, app, query, get, looks: () => looks };
+};
+const IMAGE_HEAD = { "content-type": "image/png", "x-content-type-options": "nosniff", "content-disposition": "inline", "cross-origin-resource-policy": "same-origin" };
+const isPicture = (r, why) => { assert.equal(r.status, 200, why); assert.deepEqual(r.headers, IMAGE_HEAD); assert.ok(PNG.equals(r.body)); };
+const notHere = (r, why) => assert.deepEqual(r, { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Not here." }, why);
+
+test("GET /chat/image: a picture of the worktree, of Home's upload folder and of the relay's own folder, with no command", async (t) => {
+  const s = await imageSetup(t);
+  for (const file of ["shots/in.png", join(s.tree, "shots", "in.png"), join(s.uploads, "up.png"), join(s.kept, "kept.png")]) isPicture(await s.get(file), file);
+  isPicture(await s.get("shots/in.png", {}, { "sec-fetch-site": "same-origin" }));
+  assert.equal(s.looks(), 0);
+  assert.deepEqual(s.f.calls, []);
+});
+
+test("GET /chat/image: anything that is not a picture of this chat is the same 404", async (t) => {
+  const s = await imageSetup(t);
+  await symlink(join(s.top, "outside.png"), join(s.tree, "link.png"));
+  await writeFile(join(s.tree, "x.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+  await writeFile(join(s.tree, "text.png"), "just text");
+  for (const file of ["/etc/hosts", "../../outside.png", join(s.top, "outside.png"), "link.png", "x.svg", "text.png", "gone.png", "", undefined]) notHere(await s.get(file), String(file));
+  for (const over of [{ chat: "old00000" }, { chat: "" }, { path: "/w/else" }, { path: s.top }]) notHere(await s.get(join(s.tree, "shots", "in.png"), over), JSON.stringify(over));
+  for (const site of ["cross-site", "same-site", "none"]) notHere(await s.get("shots/in.png", {}, { "sec-fetch-site": site }), site);
+});
+
+test("GET /chat/image: the relay's folder counts only under the name the engine gives it", async (t) => {
+  for (const record of [() => ({}), (kept) => ({ pictures: join(kept, "..") }), (kept) => ({ id: "other000", pictures: kept }), () => ({ pictures: 7 })]) {
+    const s = await imageSetup(t, { record }), chat = record(s.kept).id ?? "ab12cd34";
+    notHere(await s.get(join(s.kept, "kept.png"), { chat }));
+    isPicture(await s.get("shots/in.png", { chat }));
+  }
+});
+
+test("GET /chat/image: a terminal chat has the worktree and the upload folder; a track with no chat has nothing", async (t) => {
+  const s = await imageSetup(t, { term: true, relay: false });
+  for (const file of ["shots/in.png", join(s.uploads, "up.png")]) isPicture(await s.get(file, { chat: "s1" }), file);
+  notHere(await s.get(join(s.kept, "kept.png"), { chat: "s1" }));
+  const none = await imageSetup(t, { relay: false });
+  for (const chat of ["ab12cd34", "", "undefined"]) notHere(await none.get("shots/in.png", { chat }));
+});
+
+test("GET /chat/image: with the upload folder off, the worktree's pictures still show", async (t) => {
+  const s = await imageSetup(t), app = mk(s.f, { pictures: async () => ({ off: "Pictures are off: test" }) });
+  isPicture(await app(rq({ path: "/chat/image", query: s.query("shots/in.png") })));
+});
+
+test("GET /chat/image over HTTP: the bytes as they are, with the page's policy and no-store", portless, async (t) => {
+  const s = await imageSetup(t), up = await serve({ port: 0, allow: [], origin: "", app: s.app });
+  try {
+    const r = await fetch(`http://127.0.0.1:${up.servers[0].address().port}/chat/image?${s.query("shots/in.png")}`, { headers: { "sec-fetch-site": "same-origin" } });
+    assert.equal(r.status, 200);
+    for (const [k, v] of Object.entries({ ...IMAGE_HEAD, "cache-control": "no-store", "content-security-policy": CSP })) assert.equal(r.headers.get(k), v, k);
+    assert.ok(PNG.equals(Buffer.from(await r.arrayBuffer())));
+  } finally { await up.close(); }
 });
