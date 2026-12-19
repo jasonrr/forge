@@ -38,3 +38,8 @@ Done when: both texts are in, `bash hooks/standards.test.sh` and `bash hooks/glo
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit c9106b3e — deviation: no reviewer for the task alone; the text is a copy of the plan and the branch review reads it — not fixed: none
+- T2 commit 49976e0d — deviation: no reviewer for the task alone; the text is a copy of the plan and the branch review reads it — not fixed: none
