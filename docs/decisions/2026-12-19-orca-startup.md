@@ -1,0 +1,23 @@
+# Deliver the first Orca Codex task through a private file
+
+Approved by Jason on 2026-12-19. Branch `fix/orca-startup`. Applies to #104.
+
+## Problem
+
+In #805 a Codex role displayed a long startup prompt until the operator pressed Enter. In #808 a short file reference produced an exact prompt receipt, same-session Stop and distinct answer without intervention. That test used a tiny checkout file and modified flags. It did not establish a length threshold, sandboxed file access or recovery. The run's audit brief.md lacks the final launch envelope and can be overwritten by the next pipeline session.
+
+## Chosen approach
+
+Only new muster launches of Codex on Orca use the file. Freeze the complete existing startup envelope, including the role footer and any checkout reuse note, in one private read-only file per launch under its run directory. Derive its identity from the session’s own settings, never from the shared audit file. The extra copy lets a late reader see exactly its own task. Retain it with the run. Give a sandboxed Codex process read access only to its file so it cannot inspect adjacent records or change the instructions. Leave existing worktree and network boundaries intact.
+
+Send a short, unambiguous reference through the existing guarded Orca sender. Persist the exact reference and its hash before sending so hooks and recovery identify the original attempt. Reject mismatched files or changed terminal ownership. Preserve saved inline launches. Never automatically retry uncertain delivery. Receiving the reference does not prove the agent read the file.
+
+Require live plain and sandboxed launcher.ensure runs. Only the complete file contains the challenge. Verify a distinct reply, matching session hooks, the role's file and checkout boundaries, and exactly one send across recovery. Follow the agent kinds decision (2026-11-29), multiplexer adapters 2 (2026-12-18), harness messaging (2026-12-19) and docs/learnings.md on #805.
+
+## Cut and why
+
+Passing the full prompt in process arguments exposes task content and moves submission ahead of the existing recovery checkpoint. Placing it in the checkout or writable cache permits modification. A second Enter risks answering a dialog. Keep the existing launch record, sender and cleanup. No service, transport fallback or change to replies, standalone dispatch, other harnesses or other multiplexers.
+
+## Open questions
+
+The live gate must establish that Codex can read one file beneath a hidden parent, and automatic delivery works without manual submission. A failed gate blocks rollout. Plain pi readiness remains a separate part of #104.
