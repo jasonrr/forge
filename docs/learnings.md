@@ -1627,3 +1627,21 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Native tmux origin options survive respawn and creation command lists are not transactional → persist intent before launch, verify origin and process incarnation after launch, refuse uncertain adoption rather than launch a duplicate.
 - tmux display-message can emit blank fields after a pane disappears → use a single list-panes sample with server identity and a controlled fixture exit at the observed boundary; an empty response alone is not proof of loss.
 - A native conditional tmux send can prove delivery of literal bytes but cannot establish a provider turn → retain delivery and role gates until native readiness and owning receipt evidence are available.
+## interactive-role-checks (PR #805, 2026-12-18)
+
+- muster: An observation pause can raise EOF or interrupt during teardown → put cleanup in finally and test both exits.
+- muster: A probe module is also imported through runpy from an isolated working directory → import test-only helpers inside the live entry point.
+- muster: Orca can accept long startup text into the Codex input box without submitting it → preserve uncertain delivery, let the operator submit the exact buffered text once, and recover the original launch from matching hook evidence without replay.
+- muster: omp 19.7.1 encrypts new credential stores using the OS vault by default → configure the disposable role import and runtime consistently to carry only the short-lived credential without vault dependency; preserve operator store settings.
+- muster: Herdr directly execs srt with node as the shell PID and the agent as a direct foreground child → check the exact wrapper, child identity, checkout and assigned name; native action acknowledgments are not necessarily JSON.
+- muster: Herdr omp can report a stalled native prompt wait after the actual turn completes → settle uncertain delivery only from matching evidence of the original session.
+- muster: A direct exec keeps the original shell PID across startup, but an interrupted controller may not save the child proof → persist and recheck the original empty-shell incarnation before exec; recover only the exact child, never replay an uncertain launch. Herdr clears a unique live name when an agent is replaced, so use that native target for a wrapped role prompt.
+
+## web-home-client-app-8 (PR #803, 2026-12-18)
+
+- An address that answers from a list Home read earlier → the first thing an agent makes can be 404 until the next read; plan the second try in the client with the route, not after it.
+- A flex row squeezed on a phone wraps its text and nothing reaches outside → a layout rule for sideways overflow passes; hold the row's height too.
+- markdown-it splits `dir/_x_.png` into emphasis before a core rule sees it → a rule on single text tokens misses the path; match on the inline token's words joined into one string.
+- A relay and a terminal chat send the same kind of event with other fields (`said` with `images`, or with the paths in its text) → a drawing test fed with hand-made events passes while the real chat is wrong; take the test's event from the engine's own reader.
+- A message matched by its words alone → two messages with no words are the same message; match on what each one has.
+- The relay's `slim` cuts tool events before Home sees them → a test that feeds Home the uncut event proves nothing; look at `slim` before reading a new field.

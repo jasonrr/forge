@@ -82,7 +82,7 @@ export const engineActions = (A) => ({
       return { done: done.bad ? done : { ...done, text: answeredLine(q, input, done.text) } };
     },
     // One Reply to the agent of a Full access run. The engine's reply key says when a Reply is safe; Home never decides that by itself.
-    async reply(card, text, { on = null, call, session = null, expectAsk = null, choices = [] } = {}) {
+    async reply(card, text, { on = null, call, session = null, expectAsk = null, choices = [], images = [] } = {}) {
       const find = () => this.musterOf(on)?.runs.find((r) => r.card === card);
       if (expectAsk !== null || find()?.worktreePresence) {
         const no = this.unread(on, await this.loadMuster(on, call, true)); if (no) return { refused: no };
@@ -107,7 +107,7 @@ export const engineActions = (A) => ({
         if (replies.includes(null)) return { refused: "Answer every question before sending." };
         text = replies.join("\n");
       }
-      const a = replyArgv(of, text, session, expectAsk);
+      const a = replyArgv(of, text, session, expectAsk, images);
       if (a.error) return { refused: a.error };
       return { done: await engine(this, A, a.argv, "reply", 60000, on, call) };
     },

@@ -1295,6 +1295,9 @@ test("chat: runs reads it, the argv builders take a session", () => {
   assert.deepEqual(replyArgv(run, " hi "), { argv: ["reply", "t_1", "--text=hi"] });
   assert.deepEqual(replyArgv(run, "hi", null, ""), { argv: ["reply", "t_1", "--text=hi", "--expect-ask="] });
   assert.deepEqual(replyArgv(run, "hi", "s1"), { argv: ["reply", "t_1", "--text=hi", "--session=s1"] });
+  assert.deepEqual(replyArgv(run, "hi", "s1", null, ["/p/a.png", "/p/b.png"]), { argv: ["reply", "t_1", "--text=hi", "--session=s1", "--image=/p/a.png", "--image=/p/b.png"] });
+  assert.deepEqual(replyArgv(run, " ", null, null, ["/p/a.png"]), { argv: ["reply", "t_1", "--text=", "--image=/p/a.png"] });
+  assert.deepEqual(replyArgv(run, " "), { error: "Type a message first." });
 });
 
 test("approve: runs reads it, approveArgv builds the command", () => {

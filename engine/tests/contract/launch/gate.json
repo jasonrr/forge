@@ -10,13 +10,13 @@
       "plain": {
         "result": "pass",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Scratch HOME and staged Codex credential: launcher agent start and recovery, guarded prompt receipt, prompt/tool/stop hooks, terminal exit and scratch cleanup passed.",
+        "observation": "Scratch HOME and staged Codex credential: launcher agent start and recovery, guarded prompt receipt, prompt/tool/stop hooks, terminal exit and scratch cleanup passed. Interactive follow-up #805 with Codex 0.179.0 and gpt-6-luna confirmed a decorated final reply and matching hooks.",
         "mode": "plain"
       },
       "role": {
         "result": "pass",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Exact role argv, scratch HOME and staged Codex credential: launcher agent start and recovery, guarded prompt receipt, prompt/tool/stop hooks, inside write allowed and outside denied, terminal exit and scratch cleanup passed.",
+        "observation": "Earlier exact role argv, scratch HOME and staged Codex credential: launcher agent start and recovery, guarded short-prompt receipt, prompt/tool/stop hooks, inside write allowed and outside denied, terminal exit and scratch cleanup passed. Interactive follow-up #805 with Codex 0.179.0 and gpt-6-luna: public launcher.ensure reported delivery-unknown; operator saw the long single-line startup prompt buffered in the input box. No matching hooks or writes before the operator manually submitted that same text once. Then prompt/tool/stop hooks, inside write and outside denial observed. Repeated witnessed public ensure case recovered the matching receipt after the operator submitted the buffered text, with exactly one engine send, distinct reply and cleanup passed. Automatic first-turn submission remains unproved; no new role capability inferred.",
         "mode": "role"
       }
     },
@@ -30,13 +30,13 @@
       "plain": {
         "result": "fail",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Scratch HOME and staged OpenAI key: guarded prompt refused because Orca reported a dialog; no turn proven.",
+        "observation": "Earlier OpenAI API-key probe refused at dialog. Interactive follow-up #805 with pi 1.10.0 and openai-codex/gpt-6-luna: take_agent did not pass before sending; later the operator saw idle, exact original handle and pi ownership were verified, one guarded prompt delivered and operator saw ok with matching prompt hash and prompt/tool/stop markers. Delivery proved after readiness; automatic startup remains unproved.",
         "mode": "plain"
       },
       "role": {
-        "result": "fail",
+        "result": "pass",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Scratch HOME and staged OpenAI key: guarded prompt accepted without observed turn start; no matching prompt and completion hooks within 120 seconds.",
+        "observation": "Earlier OpenAI API-key probe did not establish turn start or completed hooks. Interactive follow-up #805 with pi 1.10.0 and openai-codex/gpt-6-luna: exact role argv, same-agent recovery, guarded prompt, matching sandbox events, distinct reply, worktree write and outside write denial, and cleanup passed.",
         "mode": "role"
       }
     },
@@ -48,15 +48,15 @@
         "mode": "native"
       },
       "plain": {
-        "result": "fail",
+        "result": "pass",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Scratch HOME and staged OpenAI key: guarded prompt accepted without observed turn start; no matching prompt and completion hooks within 120 seconds.",
+        "observation": "Interactive follow-up #805 with omp 19.7.1 and openai-codex/gpt-6-luna passed automatic startup, same-agent recovery, guarded prompt, matching prompt/tool/stop hooks and distinct reply, and cleanup. Earlier OpenAI API-key probe did not establish turn start or completion.",
         "mode": "plain"
       },
       "role": {
-        "result": "not-run",
+        "result": "pass",
         "version": "Orca CLI and runtime 1.4.312",
-        "observation": "Scratch HOME and staged OpenAI key: probe interrupted during receipt wait; no result established.",
+        "observation": "Interactive follow-up #805 with omp 19.7.1 and openai-codex/gpt-6-luna: initial role argv exit fixed by aligning HOME with native addon grant. Next attempt reached readiness but reported no API key because the staged credential was encrypted by default. With session-only encryption disabled, witnessed exact role argv, same-agent recovery, guarded prompt, matching sandbox events, distinct reply, inside write and outside denial, and cleanup passed.",
         "mode": "role"
       }
     }
@@ -64,21 +64,21 @@
   "herdr": {
     "pi": {
       "native": {
-        "result": "not-run",
+        "result": "pass",
         "version": "Herdr 0.9.5",
-        "observation": "Herdr 0.9.5 pi 1.10.0: foreground argv0, PID and checkout matched; guarded prompt settled. Response attribution not independently verified.",
+        "observation": "Interactive #805: pi 1.10.0 openai-codex/gpt-6-luna, named scratch session: native foreground agent and guarded prompt, distinct reply, cleanup passed.",
         "mode": "native"
       },
       "plain": {
-        "result": "not-run",
+        "result": "pass",
         "version": "Herdr 0.9.5",
-        "observation": "Herdr 0.9.5 pi 1.10.0: foreground argv0, PID and checkout matched; guarded prompt settled. Prompt hash, session, tool and stop hooks observed.",
+        "observation": "Interactive #805: pi 1.10.0 openai-codex/gpt-6-luna, named scratch session: plain argv, guarded prompt, matching prompt/tool/stop hooks, distinct reply, cleanup passed.",
         "mode": "plain"
       },
       "role": {
-        "result": "fail",
+        "result": "pass",
         "version": "Herdr 0.9.5",
-        "observation": "Herdr 0.9.5 pi 1.10.0: exact srt role argv reached ready in an isolated session. A node process ran the srt wrapper with pi as its direct child; native process-info did not expose full argv, and agent get detected pi without a name. An earlier run listed two foreground processes. Ownership and safe recovery remain unproved; no prompt sent.",
+        "observation": "Interactive #805: pi 1.10.0 openai-codex/gpt-6-luna, named scratch session: exact srt role argv wrapper and direct foreground pi child, matching checkout, native name assignment, actual launcher.take_agent startup and persisted identity recovery passed. Native prompt receipt, matching sandbox events, distinct reply, write and read boundaries and cleanup passed.",
         "mode": "role"
       }
     },
@@ -86,19 +86,19 @@
       "native": {
         "result": "fail",
         "version": "Herdr 0.9.5",
-        "observation": "Herdr 0.9.5 isolated session: omp 19.7.1 explicit model became ready; guarded prompt returned agent_prompt_stalled, so no turn is proved.",
+        "observation": "Interactive #805: omp 19.7.1 openai-codex/gpt-6-luna, named scratch session: native foreground agent reached ready and operator observed command and distinct reply. Native agent prompt wait failed, with no hook evidence for this mode.",
         "mode": "native"
       },
       "plain": {
-        "result": "fail",
+        "result": "pass",
         "version": "Herdr 0.9.5",
-        "observation": "Herdr 0.9.5 isolated session: omp 19.7.1 explicit model became ready; guarded prompt returned agent_prompt_stalled, so no turn is proved.",
+        "observation": "Interactive #805: omp 19.7.1 openai-codex/gpt-6-luna, named scratch session: plain argv, matching prompt hash and prompt/tool/stop hooks, distinct reply and cleanup passed despite native prompt wait stalling. No resend.",
         "mode": "plain"
       },
       "role": {
-        "result": "fail",
+        "result": "pass",
         "version": "Herdr 0.9.5",
-        "observation": "Herdr 0.9.5 omp 19.7.1: exact srt role argv submitted in isolated session; Herdr did not detect a ready agent within 30 seconds. No prompt sent.",
+        "observation": "Interactive #805: omp 19.7.1 openai-codex/gpt-6-luna, named scratch session: exact srt role argv wrapper and direct foreground omp child, matching checkout, native name assignment, actual launcher.take_agent startup and persisted identity recovery passed. Native prompt wait stalled; matching sandbox events, distinct reply, write and read boundaries and cleanup passed without a resend. Offline launcher stalled-receipt recovery checks original identity.",
         "mode": "role"
       }
     }

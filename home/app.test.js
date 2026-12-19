@@ -5,11 +5,12 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createApp } from "./server.js";
 import { fakeCore, seed } from "./fake.js";
 import { ICONS } from "./app/icons.js";
-import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH } from "./app/logic.js";
+import { routeOf, hrefOf, homeAsk, homeKey, busy, afterPost, matches, leftPlace, startLabel, unanswered, dropped, elsewhere, docTooBig, afterSave, docKeep, norm, settle, TRACK_PATH, takeable, sendable, MAX_PICTURE } from "./app/logic.js";
 import { confirmPage, CSS } from "./page.js";
 import { Home, Row, Lane, Ask, RepoMenu, Toasts, Confirm, Markdown, Icon, Backlog, Start, Track, Doc } from "./app/views.js";
 import { Chat } from "./app/chat.js";
 import { CHAT_CSS } from "./chat-page.js";
+import { MAX_PICTURE as KEPT } from "./pictures.js";
 import { html } from "./vendor/htm-preact.mjs";
 
 const VENDOR = new URL("./vendor/htm-preact.mjs", import.meta.url);
@@ -596,6 +597,20 @@ test("the chat's colours, on every page now, set no custom property of Home's", 
 
 test("norm: runs of white space are one space", () => assert.equal(norm("  a\r\n\tb  c\n"), "a b c"));
 
+test("settle: a message of only pictures is matched by its pictures too, and a pending without pictures only by a piece without", () => {
+  const b = { text: "", pics: [{ id: "b1.png" }, { id: "b2.png" }], state: "sending", why: null }, said = (text, pics) => ({ piece: { id: "u-1", said: text, ...(pics ? { pics } : {}) } });
+  assert.equal(settle(b, said("", ["a1.png"])), b); // another picture-only message: not this one
+  assert.equal(settle(b, said("")), b);
+  assert.equal(settle(b, said("", ["b2.png", "b1.png"])), b); // the order is the message's
+  assert.equal(settle(b, said("", ["b1.png", "b2.png"])), null);
+  const t = { text: "x", state: "sending", why: null };
+  assert.equal(settle(t, said("x", ["a.png"])), t);
+  assert.equal(settle(t, said("x")), null);
+  const again = settle(b, { open: true });
+  assert.equal(settle(again, said("", ["a1.png"])), again);
+  assert.equal(settle(again, said("", ["b1.png", "b2.png"])).seen, true);
+});
+
 test("settle: the message shown at once, from Send to the stream's copy of it", () => {
   const p = { text: "do  it\n", state: "sending", why: null }, said = (text, more) => ({ piece: { id: "u-1", said: text, ...more } });
   assert.equal(settle(p, said("do it")), null); // 2: the stream's copy, before the answer
@@ -692,4 +707,26 @@ test("Doc: one form to /doc with the identity as hidden fields, the text and the
   const real = await trackData({ edit: "1" }), drawn = trackTree(real);
   assert.equal(drawn.filter((n) => n.props.class === "docedit").length, 1);
   assert.equal(drawn.filter((n) => n.props.href?.includes("edit=1")).length, 0); // no Edit link while the form is open
+});
+
+test("takeable: which files become pictures of a message, and why another does not", () => {
+  const f = (name, type = "image/png", size = 1) => ({ name, type, size }), [a, b, c, d, e] = "abcde".split("").map((n) => f(n + ".png"));
+  assert.equal(MAX_PICTURE, KEPT); // the page's copy of the server's limit
+  assert.deepEqual(takeable([a, f("b.jpg", "image/jpeg"), f("c.gif", "image/gif"), f("d.webp", "image/webp", MAX_PICTURE)], 0).refused, []);
+  const four = "At most 4 pictures in one message.";
+  assert.deepEqual(takeable([a, b, c, d, e], 0), { take: [a, b, c, d], refused: [four] });
+  assert.deepEqual(takeable([a, b], 3), { take: [a], refused: [four] });
+  assert.deepEqual(takeable([a, b], 6), { take: [], refused: [four] });
+  assert.deepEqual(takeable([f("x.pdf", "application/pdf"), f("y.png", "image/png", MAX_PICTURE + 1), a], 3), { take: [a], refused: ["Not a PNG, JPEG, GIF or WebP picture: x.pdf", "A picture is at most 7 MiB: y.png"] });
+});
+
+test("sendable: a text or a picture, and no picture that is on its way or failed", () => {
+  const t = (state) => ({ state });
+  assert.deepEqual(sendable("x", []), { ok: true });
+  assert.deepEqual(sendable(" ", [t("ok")]), { ok: true });
+  assert.deepEqual(sendable("x", [t("ok"), t("up")]), { ok: false, why: "A picture is still uploading." });
+  assert.deepEqual(sendable("x", [t("bad")]), { ok: false, why: "Remove the picture that failed." });
+  assert.deepEqual(sendable(" \n", []), { ok: false });
+  assert.deepEqual(sendable("x", [1, 2, 3, 4, 5].map(() => t("ok"))), { ok: false, why: "At most 4 pictures in one message." });
+  assert.deepEqual(sendable("x", [1, 2, 3, 4].map(() => t("ok"))), { ok: true });
 });

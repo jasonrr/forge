@@ -3,13 +3,17 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import http from "node:http";
 import { readFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createApp, gate, serve, muxes, linksOf, agentOf, otherOrigin, CSP, RELEASE_CSP } from "./server.js";
 import { esc, link, post, reqOf, confirmPage } from "./page.js";
 import { fakeCore, seed, fakeStream } from "./fake.js";
 import { matchQ, homeTitle, EMPTY } from "./model.js";
+import { ID, MAX_PICTURE } from "./pictures.js";
 
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
-const mk = (f) => createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
+const mk = (f, over = {}) => createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh", ...over });
 const homeOf = async (app, q = "repo=/r/forge") => JSON.parse((await app(rq({ path: "/api/home", query: new URLSearchParams(q) }))).body);
 const rowsOf = (d) => d.lanes.flatMap((l) => l.rows);
 
@@ -328,10 +332,10 @@ test("Home's data links to the other Homes, as plain text, and has none with non
 
 // --- the Chat tab: the event stream and the forms' routes ---
 const RELAY = { id: "ab12cd34", cwd: "/w/feat-x", state: "idle", why: null, kind: "claude", at: 5 };
-const chatSetup = ({ relays = [RELAY], lines = [], end = false, run = () => ({ code: 0, stdout: "", stderr: "" }) } = {}) => {
+const chatSetup = ({ relays = [RELAY], lines = [], end = false, run = () => ({ code: 0, stdout: "", stderr: "" }), over = {} } = {}) => {
   const st = fakeStream(lines, { end });
   const f = fakeCore({ relays: () => relays, stream: st.make }, (cmd, args) => (cmd === "muster" ? run(cmd, args) : {})); seed(f);
-  return { f, st, app: mk(f) };
+  return { f, st, app: mk(f, over) };
 };
 const ev = (e) => JSON.stringify({ n: 1, at: 1, ...e });
 const said = (n, text) => ev({ kind: "said", q: n, text, queued: false });
@@ -343,6 +347,10 @@ const open = async (app, req = EQ()) => {
   return { r, out, texts: () => out.map((o) => o[0]).join(""), close: () => closers.forEach((fn) => fn()) };
 };
 const dataOf = (text) => [...text.matchAll(/^event: piece\ndata: (.*)$/gm)].map((m) => JSON.parse(m[1]));
+
+test("GET /favicon.ico answers 204, so a page load leaves no 404 in the browser's log", async () => {
+  assert.equal((await mk(fakeCore())(rq({ path: "/favicon.ico" }))).status, 204);
+});
 
 test("GET /home.css and /chat.css answer the styles, and the app links both", async () => {
   const app = mk(fakeCore());
@@ -744,8 +752,8 @@ test("an engine refresh stops stale actions on a folder that now holds a replace
 });
 
 const TCHAT = { id: "s1", agent: "claude", lines: true, interrupt: true, state: "idle" };
-const termSetup = ({ chat = TCHAT, relays = [], state = "waiting", lines = [] } = {}) => {
-  const a = chatSetup({ relays, lines });
+const termSetup = ({ chat = TCHAT, relays = [], state = "waiting", lines = [], over = {} } = {}) => {
+  const a = chatSetup({ relays, lines, over });
   a.f.store.get("forge.muster.").files.runs.push({ card: "f1", backend: "files", kind: "full-access", runState: state, actor: "human", why: "w", reply: true,
     state: "running", title: "Full access run", repo: "o/forge", clone: "/r/forge", worktree: "/w/feat-x", branch: "feat/x", base: "main", chat });
   return a;
@@ -913,4 +921,154 @@ test("relay watch ignores historical moves and closes immediately on a new owner
   assert.deepEqual(c.out.at(-1), ['event: gone\ndata: {"changed":true}\n\n', true]);
   assert.equal(st.made[0].stopped, true);
   c.close();
+});
+
+const PNG = Buffer.from("\x89PNG\r\n\x1a\nrest", "latin1");
+const picturesIn = async (t) => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "forge-upload-")));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return { dir, pictures: async () => ({ dir }) };
+};
+const UPLOAD = (body, over = {}) => rq({ method: "POST", path: "/chat/upload", query: new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", chat: "ab12cd34", ...over }), body });
+const jsonOf = async (answer) => { const r = await answer; assert.deepEqual([r.status, r.headers["content-type"]], [200, "application/json"]); return JSON.parse(r.body); };
+const upload = async (app, body = PNG, over) => jsonOf(app(UPLOAD(body, over)));
+const imagesOf = (text, ids) => { const form = new URLSearchParams({ repo: "/r/forge", track: "/w/feat-x", tab: "chat", chat: "ab12cd34", text }); ids.forEach((id) => form.append("image", id)); return form; };
+const sendWith = (app, text, ids, chat = "ab12cd34") => { const form = imagesOf(text, ids); form.set("chat", chat); return jsonOf(app(rq({ method: "POST", path: "/chat/send", form, headers: { accept: "application/json" } }))); };
+
+test("upload: a picture becomes a private file and its id comes back; another kind of file is refused", async (t) => {
+  const { dir, pictures } = await picturesIn(t), { app } = chatSetup({ over: { pictures } });
+  const r = await upload(app);
+  assert.equal(r.ok, true);
+  assert.match(r.id, ID);
+  assert.deepEqual(await readFile(join(dir, r.id)), PNG);
+  assert.equal((await stat(join(dir, r.id))).mode & 0o777, 0o600);
+  for (const no of ["<svg xmlns='http://www.w3.org/2000/svg'/>", "just text", ""]) {
+    assert.deepEqual(await upload(app, Buffer.from(no)), { ok: false, said: "Not a PNG, JPEG, GIF or WebP picture (SVG is not accepted)." });
+  }
+  assert.deepEqual(await readdir(dir), [r.id]);
+});
+
+test("upload: with no such chat nothing is written; a folder Home cannot use says why", async (t) => {
+  const { dir, pictures } = await picturesIn(t), { app } = chatSetup({ over: { pictures } });
+  for (const over of [{ chat: "old00000" }, { chat: "" }, { track: "/w/else" }]) assert.deepEqual(await upload(app, PNG, over), { ok: false, said: "That chat is gone." });
+  assert.deepEqual(await upload(chatSetup({ relays: [], over: { pictures } }).app), { ok: false, said: "That chat is gone." });
+  assert.deepEqual(await readdir(dir), []);
+  const off = chatSetup({ over: { pictures: async () => ({ off: "Pictures are off: test" }) } });
+  assert.deepEqual(await upload(off.app), { ok: false, said: "Pictures are off: test" });
+  assert.equal((await sendWith(off.app, "hi", ["x"])).said, "Pictures are off: test");
+  assert.deepEqual(mus(off.f), []);
+  const lost = chatSetup({ over: { pictures: async () => ({ dir: join(dir, "no-such-folder") }) } });
+  const r = await upload(lost.app);
+  assert.equal(r.ok, false);
+  assert.match(r.said, /^The picture was not saved: /);
+});
+
+test("upload over HTTP: the bytes arrive as they are, over the limit is 413, a wrong origin writes nothing", portless, async (t) => {
+  const { dir, pictures } = await picturesIn(t), { app } = chatSetup({ over: { pictures } });
+  const s = await serve({ port: 0, allow: [], origin: "", app });
+  try {
+    const at = `http://127.0.0.1:${s.servers[0].address().port}`;
+    const send = (body, origin = at) => fetch(`${at}/chat/upload?${UPLOAD().query}`, { method: "POST", headers: { origin, "content-type": "application/octet-stream" }, body });
+    const sized = (n) => { const b = Buffer.alloc(n, 0xff); PNG.copy(b); return b; };
+    assert.equal((await send(PNG, "http://evil.example")).status, 403);
+    assert.equal((await send(sized(MAX_PICTURE + 1))).status, 413);
+    assert.deepEqual(await readdir(dir), []);
+    const full = sized(MAX_PICTURE), r = await (await send(full)).json();
+    assert.equal(r.ok, true);
+    assert.ok(full.equals(await readFile(join(dir, r.id))));
+  } finally { await s.close(); }
+});
+
+test("send with pictures: the engine gets their paths, with or without a text", async (t) => {
+  const { dir, pictures } = await picturesIn(t), { f, app } = chatSetup({ over: { pictures } });
+  const [a, b] = [(await upload(app)).id, (await upload(app)).id], flags = [a, b].map((id) => `--image=${join(dir, id)}`);
+  assert.deepEqual(await sendWith(app, "look", [a, b]), { ok: true });
+  assert.deepEqual(await sendWith(app, "", [a, b]), { ok: true });
+  assert.deepEqual(mus(f), [["relay", "send", "ab12cd34", "--text=look", ...flags, "--track", "/w/feat-x"], ["relay", "send", "ab12cd34", "--text=", ...flags, "--track", "/w/feat-x"]]);
+  const term = termSetup({ over: { pictures } });
+  await term.f.core.loadMuster(null, { changed() {} }, true);
+  assert.deepEqual(await sendWith(term.app, "look", [a], "s1"), { ok: true });
+  assert.deepEqual(await sendWith(term.app, "", [a], "s1"), { ok: true });
+  assert.deepEqual(mus(term.f), [["reply", "f1", "--text=look", "--session=s1", flags[0]], ["reply", "f1", "--text=", "--session=s1", flags[0]]]);
+});
+
+test("send with pictures: a bad id, a picture that is gone and a fifth one send nothing", async (t) => {
+  const { pictures } = await picturesIn(t), relay = chatSetup({ over: { pictures } }), term = termSetup({ over: { pictures } });
+  await term.f.core.loadMuster(null, { changed() {} }, true);
+  const good = (await upload(relay.app)).id, missing = "00000000-0000-0000-0000-000000000000.png";
+  for (const [{ f, app }, chat] of [[relay, "ab12cd34"], [term, "s1"]]) {
+    for (const id of ["../x.png", missing, ""]) assert.deepEqual(await sendWith(app, "hi", [good, id], chat), refused("A picture is missing. Add it again."));
+    assert.deepEqual(await sendWith(app, "hi", Array(5).fill(good), chat), refused("At most 4 pictures in one message."));
+    assert.deepEqual(mus(f), []);
+  }
+});
+
+// A chat whose worktree, upload folder and relay pictures folder are real folders; each holds one picture. `outside.png` lies beside them.
+const imageSetup = async (t, { record = (kept) => ({ pictures: kept }), relay = true, term = false } = {}) => {
+  const { dir: top } = await picturesIn(t), tree = join(top, "a", "tree"), uploads = join(top, "uploads"), kept = join(top, "pictures-ab12cd34");
+  for (const d of [join(tree, "shots"), uploads, kept]) await mkdir(d, { recursive: true });
+  for (const p of [join(tree, "shots", "in.png"), join(uploads, "up.png"), join(kept, "kept.png"), join(top, "outside.png")]) await writeFile(p, PNG);
+  let looks = 0;
+  const setup = term ? termSetup : chatSetup;
+  const { f, app } = setup({ relays: relay ? [{ ...RELAY, cwd: tree, ...record(kept) }] : [], over: { pictures: async () => ({ dir: uploads }) } });
+  f.A.look = async () => { looks++; };
+  const d = f.core.repos[0].data;
+  d.worktrees[1].path = tree;
+  for (const k of ["docs", "ages", "ahead"]) d[k] = { [tree]: d[k]["/w/feat-x"] };
+  if (term) f.store.get("forge.muster.").files.runs.at(-1).worktree = tree;
+  const query = (file, over = {}) => new URLSearchParams({ repo: "/r/forge", path: tree, chat: "ab12cd34", ...(file === undefined ? {} : { f: file }), ...over });
+  const get = (file, over, headers = {}) => app(rq({ path: "/chat/image", query: query(file, over), headers }));
+  return { top, tree, uploads, kept, f, app, query, get, looks: () => looks };
+};
+const IMAGE_HEAD = { "content-type": "image/png", "x-content-type-options": "nosniff", "content-disposition": "inline", "cross-origin-resource-policy": "same-origin" };
+const isPicture = (r, why) => { assert.equal(r.status, 200, why); assert.deepEqual(r.headers, IMAGE_HEAD); assert.ok(PNG.equals(r.body)); };
+const notHere = (r, why) => assert.deepEqual(r, { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Not here." }, why);
+
+test("GET /chat/image: a picture of the worktree, of Home's upload folder and of the relay's own folder, with no command", async (t) => {
+  const s = await imageSetup(t);
+  for (const file of ["shots/in.png", join(s.tree, "shots", "in.png"), join(s.uploads, "up.png"), join(s.kept, "kept.png")]) isPicture(await s.get(file), file);
+  isPicture(await s.get("shots/in.png", {}, { "sec-fetch-site": "same-origin" }));
+  assert.equal(s.looks(), 0);
+  assert.deepEqual(s.f.calls, []);
+});
+
+test("GET /chat/image: anything that is not a picture of this chat is the same 404", async (t) => {
+  const s = await imageSetup(t);
+  await symlink(join(s.top, "outside.png"), join(s.tree, "link.png"));
+  await writeFile(join(s.tree, "x.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>");
+  await writeFile(join(s.tree, "text.png"), "just text");
+  for (const file of ["/etc/hosts", "../../outside.png", join(s.top, "outside.png"), "link.png", "x.svg", "text.png", "gone.png", "", undefined]) notHere(await s.get(file), String(file));
+  for (const over of [{ chat: "old00000" }, { chat: "" }, { path: "/w/else" }, { path: s.top }]) notHere(await s.get(join(s.tree, "shots", "in.png"), over), JSON.stringify(over));
+  for (const site of ["cross-site", "same-site", "none"]) notHere(await s.get("shots/in.png", {}, { "sec-fetch-site": site }), site);
+});
+
+test("GET /chat/image: the relay's folder counts only under the name the engine gives it", async (t) => {
+  for (const record of [() => ({}), (kept) => ({ pictures: join(kept, "..") }), (kept) => ({ id: "other000", pictures: kept }), () => ({ pictures: 7 })]) {
+    const s = await imageSetup(t, { record }), chat = record(s.kept).id ?? "ab12cd34";
+    notHere(await s.get(join(s.kept, "kept.png"), { chat }));
+    isPicture(await s.get("shots/in.png", { chat }));
+  }
+});
+
+test("GET /chat/image: a terminal chat has the worktree and the upload folder; a track with no chat has nothing", async (t) => {
+  const s = await imageSetup(t, { term: true, relay: false });
+  for (const file of ["shots/in.png", join(s.uploads, "up.png")]) isPicture(await s.get(file, { chat: "s1" }), file);
+  notHere(await s.get(join(s.kept, "kept.png"), { chat: "s1" }));
+  const none = await imageSetup(t, { relay: false });
+  for (const chat of ["ab12cd34", "", "undefined"]) notHere(await none.get("shots/in.png", { chat }));
+});
+
+test("GET /chat/image: with the upload folder off, the worktree's pictures still show", async (t) => {
+  const s = await imageSetup(t), app = mk(s.f, { pictures: async () => ({ off: "Pictures are off: test" }) });
+  isPicture(await app(rq({ path: "/chat/image", query: s.query("shots/in.png") })));
+});
+
+test("GET /chat/image over HTTP: the bytes as they are, with the page's policy and no-store", portless, async (t) => {
+  const s = await imageSetup(t), up = await serve({ port: 0, allow: [], origin: "", app: s.app });
+  try {
+    const r = await fetch(`http://127.0.0.1:${up.servers[0].address().port}/chat/image?${s.query("shots/in.png")}`, { headers: { "sec-fetch-site": "same-origin" } });
+    assert.equal(r.status, 200);
+    for (const [k, v] of Object.entries({ ...IMAGE_HEAD, "cache-control": "no-store", "content-security-policy": CSP })) assert.equal(r.headers.get(k), v, k);
+    assert.ok(PNG.equals(Buffer.from(await r.arrayBuffer())));
+  } finally { await up.close(); }
 });

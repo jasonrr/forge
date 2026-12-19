@@ -355,7 +355,7 @@ export const retryArgv = (r) => ["recover", r.card, "--background"];
 export const RETRY = { label: "Try again", tip: "Start this run's launch again", done: "The launch is being tried again. Home will show its outcome.", refused: "That launch cannot be tried again now.", running: "That launch is being tried again now. Wait for it.", failed: "Try again failed" };
 // The arguments of a Reply (engine/muster/track.py reply): the human's text, typed into the terminal of a Full access run's agent.
 // `=` keeps a text that starts with "-". Returns { argv } or { error }: the words the row shows.
-export const replyArgv = (run, text, session = null, expectAsk = null) => (String(text ?? "").trim() ? { argv: ["reply", run.card, `--text=${String(text).trim()}`, ...(session ? [`--session=${session}`] : []), ...(expectAsk !== null ? [`--expect-ask=${expectAsk}`] : [])] } : { error: "Type a message first." });
+export const replyArgv = (run, text, session = null, expectAsk = null, images = []) => (String(text ?? "").trim() || images.length ? { argv: ["reply", run.card, `--text=${String(text ?? "").trim()}`, ...(session ? [`--session=${session}`] : []), ...(expectAsk !== null ? [`--expect-ask=${expectAsk}`] : []), ...images.map((p) => `--image=${p}`)] } : { error: "Type a message first." });
 // The arguments of a Stop (engine/muster/track.py interrupt): one Esc in the terminal of a chat's agent. session: the chat's id, so a newer session gets nothing.
 export const interruptArgv = (run, session = null) => ({ argv: ["interrupt", run.card, ...(session ? [`--session=${session}`] : [])] });
 // The Send and Stop of a terminal chat (docs/decisions/2026-12-17-terminal-chat.md): always drawn; null means it can run, a string is why not.

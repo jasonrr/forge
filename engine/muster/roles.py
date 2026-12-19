@@ -94,8 +94,9 @@ def get(name):
 
 
 def multiplexer_refusal(kind):
-    """Why a role of kind cannot start on the configured multiplexer, or None. A pi or omp role runs inside srt, which only
-    herdr-core types as given: the herdr TUI starts the kind's own executable (https://github.com/jasonrr/forge/issues/105), and Orca role ownership and delivery are not proved (https://github.com/jasonrr/forge/issues/104). adhoc.launch_run refuses with this; intake.unwalled_reason reads it."""
+    """Why a role of kind cannot start on the configured multiplexer, or None.
+    Herdr TUI supports pi and omp through their proved wrapper layouts (#105).
+    adhoc.launch_run refuses with this; intake.unwalled_reason reads it."""
     multiplexer = config.settings["multiplexer"]
     if multiplexer == "tmux":
         return "tmux role delivery has not been proven"
@@ -105,13 +106,8 @@ def multiplexer_refusal(kind):
     allowed = core.adapter(kind).ROLE_MULTIPLEXERS
     if allowed is None or multiplexer in allowed:
         return None
-    if multiplexer == "herdr":
-        return (f"a {kind} role runs inside srt, and the herdr multiplexer starts {kind} itself (herdr agent start --kind), so "
-                f"it cannot wrap it: use multiplexer herdr-core for --role, --plan, --design and --bug on {kind}, or --agent "
-                f"claude (https://github.com/jasonrr/forge/issues/105)")
-    return (f"a {kind} role runs inside srt, and Orca role ownership and delivery are not proved: use multiplexer "
-            f"herdr-core for --role, --plan, --design and --bug on {kind}, or --agent claude "
-            f"(https://github.com/jasonrr/forge/issues/104)")
+    return (f"a {kind} role is not supported on {multiplexer}: use multiplexer "
+            f"herdr-core for --role, --plan, --design and --bug on {kind}, or --agent claude")
 
 
 def common_git_dir(git_dir):
