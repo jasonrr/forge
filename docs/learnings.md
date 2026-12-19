@@ -1659,3 +1659,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: A group leader can exit while a descendant ignores SIGTERM → verify termination of the owned private process group and private socket server before deleting scratch credentials.
 - muster: An evidence coverage check that matches only a kind or outcome can accept a controller result in place of a native peer operation → bind direction, execution mode, native transport and successful acceptance evidence, with mutation checks.
 - muster: Native RPC JSON decoding and assertion rewriting can expose raw provider diagnostics on mismatch → fail with a sanitized message without raw exception or comparison values.
+
+
+## orca-startup (PR #809, 2026-12-19)
+
+- muster: The private startup file with the complete frozen envelope passed automatic delivery, challenge response, matching hooks and sandbox boundaries in a normal role and in lost-result recovery probes; a repeated normal role ensure returned delivery-unknown after one send. Plain normal and recovery both passed twice. The gate remains blocked for automatic role startup; no payload threshold was inferred or retried. Plain pi readiness remains open.
+- muster: An isolated agent HOME also redirects the native Orca CLI to a nonexistent runtime → restore the operator HOME for native scratch cleanup. The initial four startup cases passed their evidence checks but failed teardown. Exact scratch branch cleanup and a second run with corrected cleanup removed the disposable worktrees.

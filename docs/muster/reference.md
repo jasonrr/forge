@@ -480,6 +480,8 @@ activation is done or ask it to carry it out. Its instructions are the skill `co
 If a launch failed ("The coding agent did not start", "did not become ready", "its first prompt may not
 have arrived", "The launch was refused"), fix the cause and run `muster recover <run>`.
 
+New Orca Codex launches send a short reference to a private read-only startup.md (or startup-N.md beside settings-N.json), which holds the full frozen envelope. A sandboxed session can read only its own startup file among the private launch records. If delivery is uncertain, recover checks the file digest, original terminal and exact matching prompt receipt before settling it. A changed or missing file refuses recovery. Preserve the original file with its run and inspect the terminal before choosing any explicit resend.
+
 Home uses `muster recover <run> --background` for a run in `launch-failed`: it returns after creating a detached recovery worker. The worker holds the existing launch and tick locks, so another recovery is refused rather than queued. Home shows success or the updated failure from the run record; output is appended to `<data dir>/logs/recover.log`. This option cannot be combined with `--resend`, `--adopt` or `--state`. If intake is busy, try again after it finishes.
 
 - **"May not have arrived":** look at the pane first. Add `--resend` only if the pane shows no brief.

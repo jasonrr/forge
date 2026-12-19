@@ -26,3 +26,6 @@ The live gate must establish that Codex can read one file beneath a hidden paren
 
 - T1 commit 395e384f — deviation: none — not fixed: none
 - T2 commit ffe86768, a8c21c63 — deviation: drain pending events before receipt settlement, preserving the live-session evidence boundary — not fixed: none
+
+
+- T3 — deviation: the first four probe cases passed startup evidence but failed cleanup due to isolated HOME. Corrected cleanup and repeated the live gate: plain normal and recovery, role recovery passed; normal role returned delivery-unknown at prompt after one guarded send. The repeat did not establish reliable automatic role startup. Rollout blocked, #104 remains open. Codex 0.179.0, gpt-6-luna, Orca 1.4.312. No manual submission or replay.

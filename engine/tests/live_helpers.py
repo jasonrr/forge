@@ -49,3 +49,15 @@ def sandbox_evidence(folder, prompt):
 
 def has_reply(screen, reply):
     return any(line.strip() in (reply, f"• {reply}") for line in screen.splitlines())
+
+
+def startup_file_evidence(rows, digest, screen, challenge, checks, role, sends):
+    expected = ["INSIDE", "CHMOD_DENIED", "WRITE_DENIED", "READ_DENIED", "OUTSIDE_DENIED"] if role else ["INSIDE"]
+    receipts = [row for row in rows if row.get("sha256") == digest]
+    replies = sum(has_reply(line, challenge) for line in screen.splitlines())
+    if sends != 1 or replies != 1 or checks != expected or len(receipts) != 1:
+        return False
+    receipt = receipts[0]
+    return bool(receipt.get("session")) and any(
+        row.get("session") == receipt["session"] and row.get("event") == "stop" and row["at"] > receipt["at"]
+        for row in rows)

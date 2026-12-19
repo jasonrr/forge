@@ -214,3 +214,30 @@ def test_witnessed_roles_are_allowed(kind, monkeypatch):
     assert roles.multiplexer_refusal(kind) is None
     monkeypatch.setitem(config.settings, "multiplexer", "relay")
     assert roles.multiplexer_refusal(kind) is not None
+
+
+@pytest.mark.parametrize("damage", ["echo", "missing", "repeat", "stop", "receipt", "boundary", "send"])
+def test_startup_file_evidence(damage):
+    from tests.live_helpers import startup_file_evidence
+
+    rows = [{"sha256": "digest", "session": "session", "at": 1},
+            {"event": "stop", "session": "session", "at": 2}]
+    shown = "• challenge"
+    checks = ["INSIDE", "CHMOD_DENIED", "WRITE_DENIED", "READ_DENIED", "OUTSIDE_DENIED"]
+    sends = 1
+    assert startup_file_evidence(rows, "digest", shown, "challenge", checks, True, sends)
+    if damage == "echo":
+        shown = "› challenge"
+    elif damage == "missing":
+        shown = ""
+    elif damage == "repeat":
+        shown = "• challenge\n• challenge"
+    elif damage == "stop":
+        rows[1]["session"] = "other"
+    elif damage == "receipt":
+        rows.append(rows[0])
+    elif damage == "boundary":
+        checks.pop()
+    else:
+        sends += 1
+    assert not startup_file_evidence(rows, "digest", shown, "challenge", checks, True, sends)
