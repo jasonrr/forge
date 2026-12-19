@@ -142,7 +142,7 @@ def start_wrapped(name, kind, pane_id, argv, env):
             or agent(pane_id) is not None):
         raise core.CommandError("herdr: cannot prove the role pane is an empty shell; nothing typed")
     checkout = group[0]["cwd"]
-    result("pane", "run", pane_id, f"exec {clean_env(env)} {shlex.join(argv)}")
+    core.run(["herdr", "pane", "run", pane_id, f"exec {clean_env(env)} {shlex.join(argv)}"])
     deadline = clock() + 120
     while clock() < deadline:
         current = agent(pane_id)
@@ -153,7 +153,7 @@ def start_wrapped(name, kind, pane_id, argv, env):
                 raise core.CommandError("herdr: cannot prove wrapped role ownership")
             if current.get("agent_status") in READY or current.get("agent_status") == "blocked":
                 if current.get("name") != name:
-                    result("agent", "rename", pane_id, name)
+                    core.run(["herdr", "agent", "rename", pane_id, name])
                 if process_identity(NAME, pane_id, wrapped_pid(pane_id, argv, kind, checkout)) != identity:
                     raise core.CommandError("herdr: wrapped role changed during startup")
                 return identity

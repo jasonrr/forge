@@ -800,16 +800,22 @@ def test_herdr_starts_proved_wrapped_role_only_from_its_shell(monkeypatch, tmp_p
         commands.append(args)
         if args[:2] == ("pane", "process-info"):
             return {"process_info": group if state["launched"] else shell}
+        raise ValueError("action has no JSON result")
+
+    def action(argv):
+        args = tuple(argv[1:])
+        commands.append(args)
         if args[:2] == ("pane", "run"):
             state["launched"] = True
         if args[:2] == ("agent", "rename"):
             state["name"] = args[-1]
-        return {}
+        return "queued"
 
     def agent(_pane):
         return {"agent": kind, "name": state["name"], "cwd": str(tmp_path), "agent_status": "idle"} if state["launched"] else None
 
     monkeypatch.setattr(herdr, "result", result)
+    monkeypatch.setattr(core, "run", action)
     monkeypatch.setattr(herdr, "agent", agent)
     monkeypatch.setattr(herdr, "processes", lambda: {10: (1, "node " + " ".join(argv)), 11: (10, f"{kind} --model provider/model")})
     monkeypatch.setattr(track, "start_time", lambda pid: f"start-{pid}")

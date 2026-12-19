@@ -186,8 +186,12 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
             from muster import launcher, stopping
             from muster.multiplexers import herdr
 
-            def native_result(*args):
-                response = subprocess.run([*prefix, *args], env=env, capture_output=True, text=True, timeout=150)
+            original_run = core.run
+
+            def named_run(args, *positional, **kwargs):
+                if args[0] != "herdr":
+                    return original_run(args, *positional, **kwargs)
+                response = subprocess.run([*prefix, *args[1:]], env=env, capture_output=True, text=True, timeout=150)
                 if response.returncode:
                     try:
                         code = json.loads(response.stderr).get("error", {}).get("code")
@@ -195,9 +199,9 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
                         code = None
                     raise core.CommandError(code if code in {"agent_not_found", "pane_not_found", "agent_prompt_stalled", "agent_blocked"}
                                             else "Herdr native command failed")
-                return json.loads(response.stdout)["result"]
+                return response.stdout
 
-            monkeypatch.setattr(herdr, "result", native_result)
+            monkeypatch.setattr(core, "run", named_run)
             monkeypatch.setitem(config.settings, "multiplexer", "herdr")
             name = f"proof-{kind}"
             record = launcher.plan(card, "scratch/live", clone, "fix/proof", "main", "proof", name, model, settings, "proof", kind=kind)
@@ -216,9 +220,9 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
                 recovered = json.loads((run_dir / "run.json").read_text())["launch"]
                 launcher.take_agent(recovered, save, hook, role_pairs)
                 assert recovered["identity"] == identity and stopping.same_session(recovered, identity) is True
-            except launcher.LaunchFailure as error:
-                print(f"Herdr probe: production startup/recovery failed ({error.kind}).", flush=True)
-                process = native_result("pane", "process-info", "--pane", pane)["process_info"]
+            except (launcher.LaunchFailure, ValueError, KeyError, TypeError) as error:
+                print(f"Herdr probe: production startup/recovery failed ({type(error).__name__}).", flush=True)
+                process = herdr.result("pane", "process-info", "--pane", pane)["process_info"]
                 print(f"Herdr shell PID {process.get('shell_pid')}; foreground {[(Path(p.get('argv0') or '').name, p.get('pid')) for p in process['foreground_processes']]}.", flush=True)
                 print(f"Herdr exact diagnostic wrapper proof: {role_process_proof(process['foreground_processes'], multiplexers.processes(), argv, kind, checkout)}.", flush=True)
                 raise
