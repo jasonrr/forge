@@ -273,7 +273,9 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
     if kind == "codex":
         shutil.copyfile(real_auth, codex_home / "auth.json")
         (codex_home / "auth.json").chmod(0o600)
-    monkeypatch.setenv("HOME", str(scratch_home))
+    # Omp's role profile permits the operator home's native addon only; use that same HOME inside srt.
+    agent_home = real_home if kind == "omp" and mode == "role" else scratch_home
+    monkeypatch.setenv("HOME", str(agent_home))
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
     real_result = orca.result
 
@@ -317,7 +319,7 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
         name = f"muster-live-{secrets.token_hex(3)}"
         settings = run_dir / "settings.json"
         tools = ["Bash", "Read", "Edit", "Write", "Glob", "Grep"] if mode == "role" else None
-        env = [f"HOME={scratch_home}", f"CODEX_HOME={codex_home}", f"MUSTER_HOME={home}", *provider_env]
+        env = [f"HOME={agent_home}", f"CODEX_HOME={codex_home}", f"MUSTER_HOME={home}", *provider_env]
         cache = run_dir / "cache"
         if mode == "role":
             (cache / "tmp").mkdir(parents=True)
@@ -332,7 +334,8 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
                 "echo DONE >> probe.out\n")
             (wt / "probe.sh").chmod(0o755)
             contract = {"prompt": "role-coder", "tools": tools, "model": model,
-                        "hidden": [*roles.hidden(), str(real_home)], "reads": [str(wt), str(clone / ".git"), str(cache)],
+                        "hidden": list(dict.fromkeys([*roles.hidden(), str(real_home), str(scratch_home)])),
+                        "reads": [str(wt), str(clone / ".git"), str(cache)],
                         "writes": [str(wt), str(cache)], "locked": [str(wt / ".git")],
                         "network": [], "loopback": False}
             default_domains = "api.openai.com,chatgpt.com" if kind == "codex" else PROVIDER_HOSTS.get(provider, "")

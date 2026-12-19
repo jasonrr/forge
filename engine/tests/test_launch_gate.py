@@ -151,3 +151,41 @@ def test_observation_interruption_still_cleans_up(monkeypatch, error):
     with pytest.raises(error):
         observe_cleanup("inspect", lambda: cleaned.append(True))
     assert cleaned == [True]
+
+
+def test_orca_omp_role_home_matches_native_allowlist(tmp_path, monkeypatch, request):
+    from muster import launcher, omp
+    from muster.multiplexers import orca
+    from tests import test_orca_live
+
+    operator_home = tmp_path / "operator"
+    clone = tmp_path / "clone"
+    checkout = tmp_path / "checkout"
+    for folder in (operator_home, clone, checkout):
+        folder.mkdir()
+    monkeypatch.setenv("HOME", str(operator_home))
+    monkeypatch.setenv("KINDS_LIVE_MODEL_OMP", "openai-codex/gpt-6-luna")
+    captured = {}
+
+    def prepare(_hook, settings, contract, *, cwd):
+        captured.update(native=Path.home() / ".omp" / "natives", hidden=contract["hidden"], settings=settings)
+
+    def start(_record, _save, _hook, env):
+        captured["env"] = dict(pair.split("=", 1) for pair in env)
+        raise RuntimeError("stop before any agent launch")
+
+    monkeypatch.setattr(omp, "write", prepare)
+    monkeypatch.setattr(orca, "create_worktree", lambda *_: {"workspace": "workspace", "path": str(checkout)})
+    monkeypatch.setattr(orca, "open_tab", lambda *_: "pane")
+    monkeypatch.setattr(orca, "live", lambda *_: {"handle": "handle"})
+    monkeypatch.setattr(test_orca_live, "remove", lambda *_: None)
+    monkeypatch.setattr(launcher, "take_agent", start)
+    with pytest.raises(RuntimeError, match="stop before any agent launch"):
+        test_orca_live.test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, "omp", "", "role")
+
+    env = captured["env"]
+    home = Path(env["HOME"])
+    assert home / ".omp" / "natives" == captured["native"]
+    assert (home / env["PI_CONFIG_DIR"]).resolve() == omp.agent_dir(captured["settings"])
+    assert str(operator_home) in captured["hidden"]
+    assert str(tmp_path / "orca-probe-secrets" / "agent-home") in captured["hidden"]
