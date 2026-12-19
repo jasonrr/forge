@@ -515,7 +515,12 @@ def take_agent(rec, save, hook, env, creation=None):
 
 def delivered(rec, directory):
     """What the evidence says happened to a prompt whose sending was not confirmed: a delivered state, or None."""
-    agent = multiplexers.of(rec).agent(rec["pane"])
+    from . import stopping
+
+    multiplexer = multiplexers.of(rec)
+    agent = multiplexer.agent(rec["pane"])
+    if multiplexer.NAME == "herdr" and multiplexer.wrapped_role(rec) and stopping.same_session(rec, rec.get("identity")) is not True:
+        return None
     status = agent.get("agent_status") if agent else None
     if rec["prompt"].get("terminal") and not multiplexers.of(rec).same_incarnation(
             rec["prompt"]["terminal"], (agent or {}).get("terminal")):

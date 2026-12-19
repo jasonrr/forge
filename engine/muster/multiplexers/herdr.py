@@ -110,7 +110,7 @@ def foreground_processes(pane_id):
 
 
 def wrapped_role(rec):
-    return core.kind_of(rec) == "pi" and rec.get("tools") is not None
+    return core.kind_of(rec) in ("pi", "omp") and rec.get("tools") is not None
 
 
 def wrapped_pid(pane_id, argv, kind, checkout):
@@ -194,7 +194,7 @@ def start_agent(name, kind, pane_id, argv, env, clean=False):
     """env: unused (the tab already carries it). herdr returns once the agent is idle-ready. herdr types kind itself (--kind is its
     canonical executable), so argv's program word is dropped, and when clean that shell is first replaced by CLEAN_SHELL under `env -i` (multiplexers.clean_env),
     and herdr still detects the agent there (checked 2026-11-28, herdr 0.9.5)."""
-    if (clean and kind == "pi" and program(argv[0]) == "srt" and argv[1:2] == ["--settings"]
+    if (clean and kind in ("pi", "omp") and program(argv[0]) == "srt" and argv[1:2] == ["--settings"]
             and argv[3:4] == ["--"] and argv[4:] and wrapped(argv[4:], kind)):
         return start_wrapped(name, kind, pane_id, argv, env)
     if argv[0].rsplit("/", 1)[-1] != kind:

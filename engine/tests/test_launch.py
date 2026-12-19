@@ -654,3 +654,31 @@ def test_herdr_wrapped_session_proves_same_child_and_exact_command(world, monkey
     assert stopping.same_session(rec, proof) is False
     monkeypatch.setattr(herdr, "pane", lambda _: None)
     assert stopping.same_session(rec, proof) is False
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+def test_wrapped_omp_stalled_prompt_only_recovers_original_receipt(world, monkeypatch, replaced):
+    from muster import stopping
+
+    rec = new_rec(world, kind="omp", tools=["Bash"], path="/checkout", pane="p1",
+                  text="brief", sha256=hashlib.sha256(b"brief").hexdigest(),
+                  identity={"multiplexer": "herdr", "pane": "p1", "pid": 12, "started": "old"})
+    agent = {"agent": "omp", "name": rec["name"], "cwd": rec["path"], "agent_status": "idle"}
+    sent = []
+    monkeypatch.setattr(herdr, "agent", lambda _: agent)
+    monkeypatch.setattr(stopping, "same_session", lambda *_: not (replaced and sent))
+
+    def prompt(_pane, text):
+        sent.append(text)
+        launcher.prompt_seen(world.dir, {"prompt": text, "session_id": "s1"})
+        raise core.CommandError("agent_prompt_stalled")
+
+    monkeypatch.setattr(herdr, "prompt", prompt)
+    if replaced:
+        with pytest.raises(launcher.LaunchFailure):
+            launcher.send_prompt(rec, lambda _: None, world.dir, agent)
+        with pytest.raises(launcher.LaunchFailure):
+            launcher.send_prompt(rec, lambda _: None, world.dir, agent)
+    else:
+        assert launcher.send_prompt(rec, lambda _: None, world.dir, agent) == "done"
+    assert sent == ["brief"]

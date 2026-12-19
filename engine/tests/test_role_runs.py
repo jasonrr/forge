@@ -783,12 +783,15 @@ def test_a_provider_model_from_model_names_on_a_codex_role_is_refused_before_any
     assert machine["made"] == []
 
 
-def test_herdr_starts_proved_wrapped_pi_only_from_its_shell(monkeypatch, tmp_path):
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_herdr_starts_proved_wrapped_role_only_from_its_shell(monkeypatch, tmp_path, kind):
     from muster import track
+    from muster.multiplexers import SH_WRAPPER
 
-    argv = ["srt", "--settings", str(tmp_path / "settings.srt.json"), "--", "pi", "--model", "provider/model"]
+    child = [kind] if kind == "pi" else ["/bin/sh", "-c", SH_WRAPPER, kind]
+    argv = ["srt", "--settings", str(tmp_path / "settings.srt.json"), "--", *child, "--model", "provider/model"]
     shell = {"shell_pid": 10, "foreground_processes": [{"pid": 10, "argv": ["zsh"], "cwd": str(tmp_path)}]}
-    group = {"shell_pid": 10, "foreground_processes": [{"pid": 11, "argv0": "pi", "cwd": str(tmp_path)},
+    group = {"shell_pid": 10, "foreground_processes": [{"pid": 11, "argv0": kind, "cwd": str(tmp_path)},
                                                         {"pid": 10, "argv0": "node", "cwd": str(tmp_path)}]}
     state = {"launched": False, "name": None}
     commands = []
@@ -804,16 +807,16 @@ def test_herdr_starts_proved_wrapped_pi_only_from_its_shell(monkeypatch, tmp_pat
         return {}
 
     def agent(_pane):
-        return {"agent": "pi", "name": state["name"], "cwd": str(tmp_path), "agent_status": "idle"} if state["launched"] else None
+        return {"agent": kind, "name": state["name"], "cwd": str(tmp_path), "agent_status": "idle"} if state["launched"] else None
 
     monkeypatch.setattr(herdr, "result", result)
     monkeypatch.setattr(herdr, "agent", agent)
-    monkeypatch.setattr(herdr, "processes", lambda: {10: (1, "node " + " ".join(argv)), 11: (10, "pi --model provider/model")})
+    monkeypatch.setattr(herdr, "processes", lambda: {10: (1, "node " + " ".join(argv)), 11: (10, f"{kind} --model provider/model")})
     monkeypatch.setattr(track, "start_time", lambda pid: f"start-{pid}")
-    herdr.start_agent("run-x", "pi", "pane", argv, ["A=1"], clean=True)
+    herdr.start_agent("run-x", kind, "pane", argv, ["A=1"], clean=True)
     assert state == {"launched": True, "name": "run-x"}
     [start] = [c for c in commands if c[:2] == ("pane", "run")]
-    assert start[-1].startswith("exec env -i ") and start[-1].endswith(" ".join(argv))
+    assert start[-1].startswith("exec env -i ") and start[-1].endswith(shlex.join(argv))
     with pytest.raises(core.CommandError):
-        herdr.start_agent("run-x", "pi", "pane", argv, [], clean=True)
+        herdr.start_agent("run-x", kind, "pane", argv, [], clean=True)
     assert len([c for c in commands if c[:2] == ("pane", "run")]) == 1

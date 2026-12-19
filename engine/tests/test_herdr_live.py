@@ -183,21 +183,45 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
         print(f"Attach in another terminal: HOME={shlex.quote(session_home)} HERDR_CONFIG_PATH={shlex.quote(env['HERDR_CONFIG_PATH'])} herdr session attach {session}", flush=True)
         observe(f"Inspect Herdr session {session}, pane {pane}; press Enter to start the agent: ")
         if mode == "role":
-            for _ in range(50):
-                info = json.loads(command("pane", "process-info", "--pane", pane))["result"]["process_info"]
-                if len(info["foreground_processes"]) == 1 and info["foreground_processes"][0]["pid"] == info["shell_pid"]:
-                    break
-                time.sleep(0.1)
-            else:
-                pytest.fail("shell did not settle")
-            command("pane", "run", pane, f"exec {multiplexers.clean_env(role_pairs)} {shlex.join(argv)}")
-            for _ in range(300):
-                result = subprocess.run([*prefix, "agent", "get", pane], env=env, capture_output=True, text=True)
-                if result.returncode == 0 and json.loads(result.stdout)["result"]["agent"]["agent_status"] in {"idle", "done"}:
-                    break
-                time.sleep(0.1)
-            else:
-                pytest.fail("Herdr did not detect a ready wrapped role")
+            from muster import launcher, stopping
+            from muster.multiplexers import herdr
+
+            def native_result(*args):
+                response = subprocess.run([*prefix, *args], env=env, capture_output=True, text=True, timeout=150)
+                if response.returncode:
+                    try:
+                        code = json.loads(response.stderr).get("error", {}).get("code")
+                    except (ValueError, AttributeError):
+                        code = None
+                    raise core.CommandError(code if code in {"agent_not_found", "pane_not_found", "agent_prompt_stalled", "agent_blocked"}
+                                            else "Herdr native command failed")
+                return json.loads(response.stdout)["result"]
+
+            monkeypatch.setattr(herdr, "result", native_result)
+            monkeypatch.setitem(config.settings, "multiplexer", "herdr")
+            name = f"proof-{kind}"
+            record = launcher.plan(card, "scratch/live", clone, "fix/proof", "main", "proof", name, model, settings, "proof", kind=kind)
+            record.update(path=str(checkout), pane=pane, workspace=made["result"]["workspace"]["workspace_id"], tools=contract["tools"])
+
+            def save(rec):
+                core.save_json(run_dir / "run.json", {"card": card, "repo": "scratch/live", "branch": "fix/proof",
+                                                     "role": "coder", "launch": rec})
+
+            save(record)
+            print("Herdr probe: production launcher.take_agent startup.", flush=True)
+            try:
+                launcher.take_agent(record, save, hook, role_pairs)
+                identity = record["identity"]
+                print("Herdr probe: production startup and identity proved; checking saved recovery.", flush=True)
+                recovered = json.loads((run_dir / "run.json").read_text())["launch"]
+                launcher.take_agent(recovered, save, hook, role_pairs)
+                assert recovered["identity"] == identity and stopping.same_session(recovered, identity) is True
+            except launcher.LaunchFailure as error:
+                print(f"Herdr probe: production startup/recovery failed ({error.kind}).", flush=True)
+                process = native_result("pane", "process-info", "--pane", pane)["process_info"]
+                print(f"Herdr shell PID {process.get('shell_pid')}; foreground {[(Path(p.get('argv0') or '').name, p.get('pid')) for p in process['foreground_processes']]}.", flush=True)
+                print(f"Herdr exact diagnostic wrapper proof: {role_process_proof(process['foreground_processes'], multiplexers.processes(), argv, kind, checkout)}.", flush=True)
+                raise
         else:
             command("agent", "start", f"proof-{kind}", "--kind", kind, "--pane", pane, "--timeout", "120000", "--", *argv[1:])
         agent = json.loads(command("agent", "get", pane))["result"]["agent"]
@@ -206,19 +230,10 @@ def test_interactive_launch(tmp_path, kind, mode, request, monkeypatch):
         foreground = process["foreground_processes"]
         print(f"Herdr foreground: {[(Path(p.get('argv0') or '').name, p.get('pid'), Path(p.get('cwd', '')).resolve() == checkout.resolve()) for p in foreground]}", flush=True)
         if mode == "role":
-            from muster import launcher
             exact = role_process_proof(foreground, multiplexers.processes(), argv, kind, checkout)
-            print(f"Herdr exact role wrapper and child proof: {exact}; agent named: {bool(agent.get('name'))}.", flush=True)
-            assert exact
-            name = f"proof-{kind}"
-            command("agent", "rename", pane, name)
-            record = {"kind": kind, "name": name, "path": str(checkout), "pane": pane}
-            agent = json.loads(command("agent", "get", pane))["result"]["agent"]
-            assert launcher.is_ours(agent, record)
-            core.save_json(run_dir / "run.json", {"card": card, "repo": "scratch/live", "branch": "fix/proof",
-                                                 "role": "coder", "launch": record})
-            assert role_process_proof(json.loads(command("pane", "process-info", "--pane", pane))["result"]["process_info"]["foreground_processes"],
-                                      multiplexers.processes(), argv, kind, checkout)
+            print(f"Herdr exact role wrapper and child proof: {exact}; native shell PID {process.get('shell_pid')}.", flush=True)
+            assert exact and launcher.is_ours(agent, recovered)
+            print("Herdr probe: production same-agent recovery passed.", flush=True)
         else:
             assert len(foreground) == 1
             assert foreground[0]["argv0"] == kind and foreground[0]["pid"] > 0
