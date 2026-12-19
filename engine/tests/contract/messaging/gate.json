@@ -2933,7 +2933,7 @@
     "transport": "native-route-unestablished",
     "operation": "delivery",
     "outcome": "done",
-    "reason": "Version-matched native mesh is daemon-global, not checkout-isolated. Private daemon RPC exact roster established, but one strict RPC delivery failed and interactive session-bound recipient route not yet established; non-omp senders have no verified native mesh API. Downstream interactive delivery scenarios not run; native capability not ruled out.",
+    "reason": "Private native daemon boundary established; structural RPC and authenticated interactive roster observed. Strict native RPC and interactive receipt/ACK failed; no structurally verified interactive sender result. Stale refusal and downstream scenarios not run; capability absence not established. Non-omp sender native mesh API not verified.",
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
@@ -2989,7 +2989,7 @@
     "transport": "native-route-unestablished",
     "operation": "delivery",
     "outcome": "done",
-    "reason": "Real interactive Codex sender to shared-server Codex unattempted; one-shot outbound control failed twice and remains stopped, which does not establish interactive absence. Downstream interactive delivery scenarios not run.",
+    "reason": "Actual interactive worker completed without parsed call/result; no receipt or refusal established. One-shot outbound control separately stopped. Downstream interactive cases not run; capability absence not established.",
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
@@ -3073,7 +3073,7 @@
     "transport": "native-route-unestablished",
     "operation": "delivery",
     "outcome": "done",
-    "reason": "Version-matched native mesh is daemon-global, not checkout-isolated. Private daemon RPC exact roster established, but one strict RPC delivery failed and interactive session-bound recipient route not yet established; non-omp senders have no verified native mesh API. Downstream interactive delivery scenarios not run; native capability not ruled out.",
+    "reason": "Private native daemon boundary established; structural RPC and authenticated interactive roster observed. Strict native RPC and interactive receipt/ACK failed; no structurally verified interactive sender result. Stale refusal and downstream scenarios not run; capability absence not established. Non-omp sender native mesh API not verified.",
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
@@ -3185,7 +3185,7 @@
     "transport": "native-route-unestablished",
     "operation": "delivery",
     "outcome": "done",
-    "reason": "Version-matched native mesh is daemon-global, not checkout-isolated. Private daemon RPC exact roster established, but one strict RPC delivery failed and interactive session-bound recipient route not yet established; non-omp senders have no verified native mesh API. Downstream interactive delivery scenarios not run; native capability not ruled out.",
+    "reason": "Private native daemon boundary established; structural RPC and authenticated interactive roster observed. Strict native RPC and interactive receipt/ACK failed; no structurally verified interactive sender result. Stale refusal and downstream scenarios not run; capability absence not established. Non-omp sender native mesh API not verified.",
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
@@ -3297,7 +3297,7 @@
     "transport": "native-route-unestablished",
     "operation": "delivery",
     "outcome": "done",
-    "reason": "Version-matched native mesh is daemon-global, not checkout-isolated. Private daemon RPC exact roster established, but one strict RPC delivery failed and interactive session-bound recipient route not yet established; non-omp senders have no verified native mesh API. Downstream interactive delivery scenarios not run; native capability not ruled out.",
+    "reason": "Private native daemon boundary established; structural RPC and authenticated interactive roster observed. Strict native RPC and interactive receipt/ACK failed; no structurally verified interactive sender result. Stale refusal and downstream scenarios not run; capability absence not established. No further retry of stopped controls.",
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
@@ -3742,7 +3742,7 @@
     "transport": "native peer route unestablished",
     "operation": "delivery",
     "outcome": "done",
-    "reason": "Private native RPC mesh discovery established; strict RPC delivery failed. Print-mode mesh membership and exact session-bound interactive recipient route remain unestablished. No global mesh access. This outbound-before-exit same-kind experiment is not run; route absence is not established.",
+    "reason": "Private native RPC mesh discovery established; strict RPC delivery failed. A private print roster invocation completed but returned zero structurally verified peer pairs; membership and exact session-bound interactive route remain unestablished. No global mesh access. This outbound-before-exit same-kind experiment is not run; route absence is not established.",
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
@@ -3770,7 +3770,7 @@
     "transport": "native peer route unestablished",
     "operation": "delivery",
     "outcome": "done",
-    "reason": "Private native RPC mesh discovery established; strict RPC delivery failed. Print-mode mesh membership and exact session-bound interactive recipient route remain unestablished. No global mesh access. This inbound-while-alive same-kind experiment is not run; route absence is not established.",
+    "reason": "Private native RPC mesh discovery established; strict RPC delivery failed. A private print roster invocation completed but returned zero structurally verified peer pairs; membership and exact session-bound interactive route remain unestablished. No global mesh access. This inbound-while-alive same-kind experiment is not run; route absence is not established.",
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
@@ -3798,7 +3798,7 @@
     "transport": "native peer route unestablished",
     "operation": "stale-refusal",
     "outcome": "done",
-    "reason": "Private native RPC mesh discovery established; strict RPC delivery failed. Print-mode mesh membership and exact session-bound interactive recipient route remain unestablished. No global mesh access. This refusal-after-exit same-kind experiment is not run; route absence is not established.",
+    "reason": "Private native RPC mesh discovery established; strict RPC delivery failed. A private print roster invocation completed but returned zero structurally verified peer pairs; membership and exact session-bound interactive route remain unestablished. No global mesh access. This refusal-after-exit same-kind experiment is not run; route absence is not established.",
     "cleanup": "complete",
     "events": [],
     "result": "not-run",
@@ -4233,34 +4233,6 @@
   {
     "case": "persistent-route-prerequisite",
     "sender": {
-      "kind": "controller",
-      "mode": "rpc-client",
-      "version": "python",
-      "session": "controller-1",
-      "process": "controller-1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "app-server-stdio",
-      "version": "0.179.0",
-      "session": "codex-session-1",
-      "process": "codex-process-1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2 arm64"
-    },
-    "transport": "codex native RPC",
-    "operation": "controller-follow-up",
-    "outcome": "done",
-    "reason": "Independent busy controller case remains unattempted in this mode.",
-    "cleanup": "complete",
-    "events": [],
-    "result": "not-run",
-    "slug": "persistent-codex-controller-follow-up"
-  },
-  {
-    "case": "persistent-route-prerequisite",
-    "sender": {
       "kind": "codex",
       "mode": "interactive-peer",
       "version": "0.179.0",
@@ -4492,34 +4464,6 @@
       "process": "controller-1"
     },
     "receiver": {
-      "kind": "pi",
-      "mode": "rpc",
-      "version": "1.10.0",
-      "session": "pi-session-1",
-      "process": "pi-process-1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2 arm64"
-    },
-    "transport": "pi native RPC",
-    "operation": "replacement",
-    "outcome": "done",
-    "reason": "Fresh replacement comparison after stdio closure remains unattempted; no same-process reconnect claim.",
-    "cleanup": "complete",
-    "events": [],
-    "result": "not-run",
-    "slug": "persistent-pi-replacement"
-  },
-  {
-    "case": "persistent-route-prerequisite",
-    "sender": {
-      "kind": "controller",
-      "mode": "rpc-client",
-      "version": "python",
-      "session": "controller-1",
-      "process": "controller-1"
-    },
-    "receiver": {
       "kind": "omp",
       "mode": "rpc",
       "version": "19.7.1",
@@ -4623,31 +4567,335 @@
     "slug": "persistent-omp-outbound-delivery"
   },
   {
-    "case": "persistent-route-prerequisite",
+    "case": "idle-interactive-same-kind",
     "sender": {
-      "kind": "controller",
-      "mode": "rpc-client",
-      "version": "python",
-      "session": "controller-1",
-      "process": "controller-1"
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "sender",
+      "process": "sender"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "original",
+      "process": "server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Two exact READY turns; native interactive worker on private shared server with on-request/workspace-write completed one native turn without parsed function call or result, no approval dialog observed. Target initial completion only, no report or ACK, peer zero at observation. Cause unknown; no completed report window or explicit refusal. Private scratch cleanup verified.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "planned-report",
+        "digest": "20ed29e3fd7ad4d80a8b7bca37474e6ea7c37be22b08d9127bcbd78358c89ea7"
+      },
+      {
+        "type": "worker-completed",
+        "tool_calls": 0
+      },
+      {
+        "type": "receipt-absent",
+        "report_count": 0,
+        "ack_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "codex-interactive-cdcd3c6c5b682429"
+  },
+  {
+    "case": "print-mesh-discovery",
+    "sender": {
+      "kind": "omp",
+      "mode": "print-json",
+      "version": "19.7.1",
+      "session": "worker",
+      "process": "worker"
     },
     "receiver": {
       "kind": "omp",
       "mode": "rpc",
       "version": "19.7.1",
-      "session": "omp-session-1",
-      "process": "omp-process-1"
+      "session": "original",
+      "process": "original"
     },
     "machine": {
       "version": "macOS 26.6.2 arm64"
     },
-    "transport": "omp native RPC",
+    "transport": "private native omp mesh",
+    "operation": "peer-discovery",
+    "outcome": "done",
+    "reason": "Private daemon endpoints owner verified before/after; two READY RPC peers with distinct session IDs. One native print read agent://peers?json call and matching non-error result; exit zero. Structural decoder found zero PID/session pairs, not proof of empty roster or explicit nonmember. No report sent; no capability absence inferred.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "ab2e13912cc98cfb095b90653ef413010d7c09439b789ee50f2dce28b6f5c6ca"
+      },
+      {
+        "type": "tool-start",
+        "path": "agent://peers?json"
+      },
+      {
+        "type": "tool-end",
+        "tool_error": false,
+        "matched_pairs": 0
+      },
+      {
+        "type": "exit",
+        "status": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "mesh-print-397af1f3f5132cf0"
+  },
+  {
+    "case": "fresh-stdio-replacement",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "caller",
+      "process": "caller"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "rpc",
+      "version": "1.10.0",
+      "session": "original",
+      "process": "original"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "pi RPC stdio",
     "operation": "replacement",
     "outcome": "done",
-    "reason": "Fresh replacement comparison after stdio closure remains unattempted; no same-process reconnect claim.",
+    "reason": "Original distinct prompt exact native user and ACK once; settled, stable original get_state; stdin closure exit zero before fresh same-store launch without resume. New distinct PID/session; new exact user/ACK once and stable replacement identity, settled and exit zero. No stale delivery or reconnect attempted, no peer.",
     "cleanup": "complete",
-    "events": [],
-    "result": "not-run",
-    "slug": "persistent-omp-replacement"
+    "events": [
+      {
+        "type": "send",
+        "digest": "a7c0c1ae0886829958a94204c1a33f9fc6d633ee6922eb1d7aeec2224fd3e88b"
+      },
+      {
+        "type": "original-completed",
+        "text": "ACK-replace-aa8c701c55f568ce",
+        "matched": true
+      },
+      {
+        "type": "original-exit",
+        "status": 0
+      },
+      {
+        "type": "replacement-started",
+        "distinct_process": true,
+        "distinct_session": true
+      },
+      {
+        "type": "send",
+        "digest": "4a3b52d8890e11186c3fc192b0c2073d0b7be4044efda5f9355a85544546fd21",
+        "token": "replace-9faa834e11150219"
+      },
+      {
+        "type": "replacement-completed",
+        "text": "ACK-replace-9faa834e11150219",
+        "matched": true
+      },
+      {
+        "type": "replacement-exit",
+        "status": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "replace-aa8c701c55f568ce"
+  },
+  {
+    "case": "fresh-stdio-replacement",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "caller",
+      "process": "caller"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "original",
+      "process": "original"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "omp RPC stdio",
+    "operation": "replacement",
+    "outcome": "done",
+    "reason": "Original distinct prompt exact native user and ACK once; settled, stable original get_state; stdin closure exit zero before fresh same-store launch without resume. New distinct PID/session; new exact user/ACK once and stable replacement identity, settled and exit zero. No stale delivery or reconnect attempted, no peer.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "302740e7e6c08700a656a50613ef4681ce5f39646b872a907fbedd11bf758be2"
+      },
+      {
+        "type": "original-completed",
+        "text": "ACK-replace-cc4fbb438aa573b2",
+        "matched": true
+      },
+      {
+        "type": "original-exit",
+        "status": 0
+      },
+      {
+        "type": "replacement-started",
+        "distinct_process": true,
+        "distinct_session": true
+      },
+      {
+        "type": "send",
+        "digest": "f3f8f9d93d12cb32752234960e3c0dbfe6bbb3cc94b1a246cd03011613616f0c",
+        "token": "replace-df1901e6d06d19d9"
+      },
+      {
+        "type": "replacement-completed",
+        "text": "ACK-replace-df1901e6d06d19d9",
+        "matched": true
+      },
+      {
+        "type": "replacement-exit",
+        "status": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "replace-cc4fbb438aa573b2"
+  },
+  {
+    "case": "headless-busy-report",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "caller",
+      "process": "caller"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "app-server-unix",
+      "version": "0.179.0",
+      "session": "original",
+      "process": "server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex native RPC",
+    "operation": "controller-follow-up",
+    "outcome": "done",
+    "reason": "Same private server alive throughout. Native active command contained scratch marker wait; no completion before fresh explicit queue exit zero and marker release. Original completed, second thread-matched exact report and distinct ACK, second distinct turn completed. Exactly one each at ten seconds. Controller only; no separate peer or whole command argument equality.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "tool-start"
+      },
+      {
+        "type": "send",
+        "digest": "cdf7422bcac961fb6ec8a9907226e4ff3431523322d9175c3ce0bd41d02fec86"
+      },
+      {
+        "type": "follow-up-accepted",
+        "status": 0
+      },
+      {
+        "type": "marker-release"
+      },
+      {
+        "type": "original-completed",
+        "status": "completed"
+      },
+      {
+        "type": "receive",
+        "digest": "cdf7422bcac961fb6ec8a9907226e4ff3431523322d9175c3ce0bd41d02fec86"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-e2121dd88fc05fb2-ysubcpr-done"
+      },
+      {
+        "type": "second-completed",
+        "status": "completed",
+        "same_process": true,
+        "same_thread": true,
+        "distinct_turn": true
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "receipt_count": 1,
+        "ack_count": 1
+      }
+    ],
+    "result": "pass",
+    "slug": "rpcbusy-2bf50cf88dd1212e",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "native-interactive-mesh",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "worker",
+      "process": "worker"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "original",
+      "process": "original"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "private native omp mesh",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "First isolated readiness window expired without discovery or send. Second isolated daemon: operator authenticated, two distinct exact READY responses and structural roster PID/sessionId; one exact native write target/report arguments. Worker pane sign-in-related keyword but no full classification or structurally verified sender result. Target report substring once, zero exact user message or ACK, peer zero after 10s. Strict failure, no retry, no stale refusal. Cleanup verified.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "74dec705906ce7d96fb4d5159d4dd9a1e32dc95b14c8755d04f0bcde28992117"
+      },
+      {
+        "type": "native-write",
+        "exact_arguments": true,
+        "result_verified": false
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "report_substring_count": 1,
+        "receipt_count": 0,
+        "ack_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "ompint-fbca004fa8434dc2"
   }
 ]

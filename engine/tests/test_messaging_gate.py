@@ -83,8 +83,33 @@ def validate(rows):
             assert events[3]["same_process"] is True and events[4]["same_thread"] is True
             assert events[1]["matched"] is True and events[6]["matched"] is True
         elif row["operation"] == "controller-follow-up":
-            assert types == ["tool-start", "follow-up-accepted", "marker-release", "tool-end", "receive", "reply", "agent-settled"]
-            assert events[4]["matched"] is True and events[5]["matched"] is True
+            if row["receiver"]["kind"] == "codex":
+                assert row["sender"]["kind"] == "controller" and row["sender"]["mode"] == "rpc-client"
+                assert row["receiver"]["mode"] == "app-server-unix" and row["transport"] == "codex native RPC"
+                assert types == ["tool-start", "send", "follow-up-accepted", "marker-release", "original-completed",
+                                 "receive", "reply", "second-completed", "observe"]
+                assert events[1]["digest"] == events[5]["digest"] == hashlib.sha256(report_text(row).encode()).hexdigest()
+                assert events[2]["status"] == 0 and events[4]["status"] == events[7]["status"] == "completed"
+                assert events[6]["text"] == f'ACK-{row["slug"][::-1]}-{row["outcome"]}'
+                assert events[6]["text"] not in report_text(row)
+                assert all(events[7][key] is True for key in ("same_process", "same_thread", "distinct_turn"))
+                assert events[8]["seconds"] >= 10 and events[8]["receipt_count"] == events[8]["ack_count"] == 1
+            else:
+                assert types == ["tool-start", "follow-up-accepted", "marker-release", "tool-end", "receive", "reply", "agent-settled"]
+                assert events[4]["matched"] is True and events[5]["matched"] is True
+        elif row["operation"] == "replacement":
+            assert row["sender"]["kind"] == "controller" and row["sender"]["mode"] == "rpc-client"
+            kind = row["receiver"]["kind"]
+            assert kind in {"pi", "omp"} and row["receiver"]["mode"] == "rpc" and row["transport"] == f"{kind} RPC stdio"
+            assert types == ["send", "original-completed", "original-exit", "replacement-started", "send",
+                             "replacement-completed", "replacement-exit"]
+            assert events[2]["status"] == events[6]["status"] == 0
+            assert events[3]["distinct_process"] is True and events[3]["distinct_session"] is True
+            assert events[4]["token"] != row["slug"]
+            for sent, completed, token in ((events[0], events[1], row["slug"]),
+                                           (events[4], events[5], events[4]["token"])):
+                assert sent["digest"] == hashlib.sha256(f"Reply with exactly ACK-{token}".encode()).hexdigest()
+                assert completed["text"] == "ACK-" + token and completed["matched"] is True
         elif row["operation"] == "interrupt":
             assert types == ["turn-start", "command-started", "interrupt", "turn-completed", "original-recovery", "peer-recovery"]
             assert events[2]["accepted"] is True and events[3]["status"] == "interrupted"
@@ -314,3 +339,14 @@ def test_persistent_coverage_rejects_controller_as_peer_and_acp_reconnect():
         validate(damaged)
     with pytest.raises(AssertionError):
         validate_persistent_coverage(damaged)
+
+
+def test_rejects_false_replacement_and_headless_busy_receipt():
+    rows = json.loads(GATE.read_text())
+    for slug, index, key, value in (("replace-aa8c701c55f568ce", 3, "distinct_session", False),
+                                     ("rpcbusy-2bf50cf88dd1212e", 7, "same_process", False),
+                                     ("rpcbusy-2bf50cf88dd1212e", 8, "ack_count", 2)):
+        damaged = copy.deepcopy(next(row for row in rows if row["slug"] == slug))
+        damaged["events"][index][key] = value
+        with pytest.raises(AssertionError):
+            validate([damaged])
