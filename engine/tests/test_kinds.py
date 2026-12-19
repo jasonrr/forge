@@ -945,7 +945,7 @@ def test_each_adapter_gives_its_role_env(tmp_path):
     assert omp.role_env(cache, settings) == [
         f"TMPDIR={cache / 'tmp'}", f"CLAUDE_CODE_TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
         f"PI_CONFIG_DIR={omp.config_dir(omp.agent_dir(settings))}",
-        f"PI_CODING_AGENT_DIR={omp.agent_dir(settings) / 'agent'}"]
+        f"PI_CODING_AGENT_DIR={omp.agent_dir(settings) / 'agent'}", "OMP_AUTH_ENCRYPT=false"]
 
 
 def test_each_adapter_states_its_role_checks(tmp_path):
@@ -975,3 +975,22 @@ def test_each_adapter_states_its_multiplexers_and_events(monkeypatch):
 
 def test_only_pi_and_omp_sessions_carry_a_credential():
     assert [core.adapter(k).SESSION_CREDENTIAL for k in config.KINDS] == [False, False, True, True]
+
+
+def test_omp_staged_import_and_role_disable_auto_encryption_without_changing_operator_setting(
+        harness, tmp_path, monkeypatch):
+    monkeypatch.setenv("OMP_AUTH_ENCRYPT", "true")
+    recorded = core.run
+
+    def check(argv, env=None, timeout=300):
+        if env is None:
+            assert os.environ["OMP_AUTH_ENCRYPT"] == "true"
+        else:
+            assert env.get("OMP_AUTH_ENCRYPT") == "false"
+        return recorded(argv, env=env, timeout=timeout)
+
+    monkeypatch.setattr(core, "run", check)
+    settings = session(tmp_path)
+    omp.write(HOOK, settings, {**PI_CONTRACT, "model": OMP_LOGIN})
+    assert "OMP_AUTH_ENCRYPT=false" in omp.role_env(tmp_path / "cache", settings)
+    assert os.environ["OMP_AUTH_ENCRYPT"] == "true"

@@ -11,6 +11,8 @@ Its one credential, for the model's provider, is one entry imported into the ses
 (carry): a login's short-lived access token with no refresh token when the user's store has a login for it, else its
 API key. The user's own store is encrypted with a Keychain key an omp inside the lock cannot reach; the session's new
 store is readable inside it (measured 2026-11-30: anthropic, cursor and openai-codex logins, an openrouter key).
+Since omp 19.4.1 auto-encrypts fresh stores with the OS vault, session import and role launch explicitly disable
+encryption for that staged credential only; the operator's store and its vault key are untouched.
 """
 
 import json
@@ -66,7 +68,8 @@ def role_env(cache, settings, codex_home=None):
     own agent directory (agent_dir of its settings file)."""
     # srt, which runs this pane, replaces TMPDIR with $CLAUDE_CODE_TMPDIR, else /tmp/claude (see sandbox.env)
     return [f"TMPDIR={cache / 'tmp'}", f"CLAUDE_CODE_TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
-            f"PI_CONFIG_DIR={config_dir(agent_dir(settings))}", f"PI_CODING_AGENT_DIR={agent_dir(settings) / 'agent'}"]
+            f"PI_CONFIG_DIR={config_dir(agent_dir(settings))}", f"PI_CODING_AGENT_DIR={agent_dir(settings) / 'agent'}",
+            "OMP_AUTH_ENCRYPT=false"]
 
 
 def exe():
@@ -118,9 +121,11 @@ def session_env(root):
     """The environment of an omp command on a session's own store. Cut test: `omp auth import` run on the user's own
     store would replace their login with one that has no refresh token, so they would be signed out when it expires.
     So the import (carry) runs only with this, both variables pointed at the session's folders, and no profile: with
-    OMP_PROFILE or PI_PROFILE set omp ignores PI_CODING_AGENT_DIR and writes under $HOME (measured, omp 19.3)."""
+    OMP_PROFILE or PI_PROFILE set omp ignores PI_CODING_AGENT_DIR and writes under $HOME (measured, omp 19.3).
+    The staged store must also stay readable without the operator's OS vault (omp 19.4.1+)."""
     kept = {k: v for k, v in os.environ.items() if k not in ("OMP_PROFILE", "PI_PROFILE")}
-    return {**kept, "PI_CONFIG_DIR": config_dir(root), "PI_CODING_AGENT_DIR": str(root / "agent")}
+    return {**kept, "PI_CONFIG_DIR": config_dir(root), "PI_CODING_AGENT_DIR": str(root / "agent"),
+            "OMP_AUTH_ENCRYPT": "false"}
 
 
 def carried(entry):
