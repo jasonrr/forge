@@ -43,3 +43,4 @@ None.
 
 - T1 commit c9106b3e — deviation: no reviewer for the task alone; the text is a copy of the plan and the branch review reads it — not fixed: none
 - T2 commit 49976e0d — deviation: no reviewer for the task alone; the text is a copy of the plan and the branch review reads it — not fixed: none
+- review commit 79fa657f — deviation: the plan-skill paragraph also says not to repeat a search the design recorded as empty, and to mark each added fact; two p3 review findings — not fixed: none
