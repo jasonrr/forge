@@ -29,15 +29,6 @@ if [ -z "$native_reporter" ]; then
     case "${command##*/}" in sh|bash|zsh|dash|fish) native_reporter="$parent" ;; *) break ;; esac
   done
 fi
-if [ -z "${MUSTER_RELAY:-}" ] && [ -n "${TMUX:-}" ]; then
-  kind="$(jq -r '.agent // empty' <<<"$payload")"
-  pane="$(muster track --detect --agent "$kind" --reporter "$native_reporter")" || pane=""
-  if [ -n "$pane" ]; then
-    payload="$(jq -c --arg pane "$pane" '.address = {multiplexer: "tmux", pane: $pane}' <<<"$payload")"
-  elif [ -z "${HC_TERMINAL_ID:-}${ORCA_TERMINAL_HANDLE:-}" ] && [ "${HERDR_ENV:-}" != 1 ]; then
-    exit 0
-  fi
-fi
 foreground_reporter() {
   local current="$PPID" wanted="$1" parent command depth
   # Codex hooks may run through a shell wrapper. A nested agent is never a wrapper.
@@ -49,11 +40,25 @@ foreground_reporter() {
   done
   [ "$current" = "$wanted" ]
 }
-if [ "$(jq -r '.address.multiplexer // empty' <<<"$payload")" != tmux ] && [ -z "${MUSTER_RELAY:-}" ] && [ -z "${HC_TERMINAL_ID:-}" ] && { [ "${HERDR_ENV:-}" = 1 ] || [ -n "${ORCA_TERMINAL_HANDLE:-}" ]; }; then
-  foreground_reporter "$native_reporter" || exit 0
-fi
+reporter_started="$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$native_reporter" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+reporter_proven=0
+foreground_reporter "$native_reporter" && reporter_proven=1
 report() {
   local cwd gd common no to pid info proof started reporter mux pane kind rc bound=0 native=0
+  if [ -z "${MUSTER_RELAY:-}" ] && [ -n "${TMUX:-}${TMUX_PANE:-}" ]; then
+    [ -n "$reporter_started" ] && [ "$reporter_started" = "$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$native_reporter" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')" ] || return 0
+    kind="$(jq -r '.agent // empty' <<<"$payload")"
+    pane="$(muster track --detect --agent "$kind" --reporter "$native_reporter")" || pane=""
+    [ "$reporter_started" = "$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$native_reporter" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')" ] || return 0
+    if [ -n "$pane" ]; then
+      payload="$(jq -c --arg pane "$pane" '.address = {multiplexer: "tmux", pane: $pane}' <<<"$payload")"
+    elif [ -z "${HC_TERMINAL_ID:-}${ORCA_TERMINAL_HANDLE:-}" ] && [ "${HERDR_ENV:-}" != 1 ]; then
+      return 0
+    fi
+  fi
+  if [ "$(jq -r '.address.multiplexer // empty' <<<"$payload")" != tmux ] && [ -z "${MUSTER_RELAY:-}" ] && [ -z "${HC_TERMINAL_ID:-}" ] && { [ "${HERDR_ENV:-}" = 1 ] || [ -n "${ORCA_TERMINAL_HANDLE:-}" ]; }; then
+    [ "$reporter_proven" = 1 ] || return 0
+  fi
   cwd="$(jq -r '.cwd // empty' <<<"$payload")"; [ -n "$cwd" ] || cwd="$PWD"
   if [ -n "${MUSTER_RELAY:-}" ]; then
     cwd="$(muster relay route <<<"$payload")" && [ -n "$cwd" ] || return 0

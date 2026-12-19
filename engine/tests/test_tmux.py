@@ -142,3 +142,30 @@ def test_failed_process_check_preserves_cleanup_uncertainty(monkeypatch):
         tmux.analysis_gone({'pane': address})
     with pytest.raises(Unknown):
         tmux.quiet('/tmp/work', address=address)
+
+
+def test_discover_valid_native_pair_without_lsof(monkeypatch):
+    row = {"socket": "/tmp/inner", "server_pid": 100, "server_started": "server",
+           "pane_id": "%1", "pid": 101, "started": "pane"}
+    monkeypatch.setenv("TMUX", "/tmp/inner,100,0")
+    monkeypatch.setenv("TMUX_PANE", "%1")
+    monkeypatch.setattr(tmux, "observe", lambda socket, pane: row)
+    monkeypatch.setattr(tmux, "track_owner", lambda address, kind, reporter: {"pid": reporter})
+    monkeypatch.setattr(tmux, "server_sockets", lambda pid: [])
+    monkeypatch.setattr(tmux, "processes", lambda: {102: (101, "codex"), 101: (100, "shell"), 100: (1, "tmux")})
+    assert tmux.discover("codex", 102) == tmux.key(row)
+
+
+def test_discover_rejects_stale_server_and_ambiguous_fallback(monkeypatch):
+    row = {"socket": "/tmp/inner", "server_pid": 100, "server_started": "server",
+           "pane_id": "%1", "pid": 101, "started": "pane"}
+    monkeypatch.setenv("TMUX", "/tmp/inner,99,0")
+    monkeypatch.setenv("TMUX_PANE", "%1")
+    monkeypatch.setattr(tmux, "processes", lambda: {102: (101, "codex"), 101: (100, "shell"), 100: (1, "tmux")})
+    monkeypatch.setattr(tmux, "observe", lambda socket, pane: {**row, "socket": socket, "pane_id": pane})
+    monkeypatch.setattr(tmux, "track_owner", lambda *args: {"pid": 102})
+    monkeypatch.setattr(tmux, "server_sockets", lambda pid: [])
+    assert tmux.discover("codex", 102) is None
+    monkeypatch.setattr(tmux, "server_sockets", lambda pid: ["/tmp/inner"] if pid == 100 else [])
+    monkeypatch.setattr(tmux, "pane_ids", lambda socket: ["%1", "%2"])
+    assert tmux.discover("codex", 102) is None

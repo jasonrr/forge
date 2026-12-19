@@ -147,7 +147,9 @@ def test_stop_identity_binds_original_pane(server):
 
 
 @pytest.mark.parametrize("restricted", [False, True])
-def test_direct_agent_start_keeps_identity_and_environment(server, monkeypatch, tmp_path, restricted):
+@pytest.mark.parametrize("parent_address", ["missing", "stale"])
+@pytest.mark.parametrize("clean", [False, True])
+def test_direct_agent_start_keeps_identity_and_environment(server, monkeypatch, tmp_path, restricted, parent_address, clean):
     from muster import launcher
 
     socket, cwd, _ = server
@@ -156,11 +158,22 @@ def test_direct_agent_start_keeps_identity_and_environment(server, monkeypatch, 
         binary_dir.mkdir()
         (binary_dir / "tmux").symlink_to(shutil.which("tmux"))
         monkeypatch.setenv("PATH", f"{binary_dir}:/usr/bin:/bin")
+    for key in ("TMUX", "TMUX_PANE"):
+        if parent_address == "missing":
+            monkeypatch.delenv(key, raising=False)
+        else:
+            monkeypatch.setenv(key, "stale")
     output = tmp_path / "observed"
     executable = tmp_path / "codex"
     executable.write_text(f"#!{sys.executable}\n"
-                          "import os, pathlib, time\n"
-                          f"pathlib.Path({str(output)!r}).write_text(os.environ.get('FAKE_LAUNCH', ''))\n"
+                          "import os, pathlib, subprocess, time\n"
+                          f"clean = {clean!r}\n"
+                          f"socket = {socket!r}\n"
+                          "pane = os.environ.get('TMUX_PANE', '')\n"
+                          "valid = not pane and 'TMUX' not in os.environ if clean else "
+                          "os.environ.get('TMUX', '').startswith(socket + ',') and pane.startswith('%') and "
+                          f"subprocess.check_output([{shutil.which('tmux')!r}, '-S', socket, 'display-message', '-p', '-t', pane, '#{{pane_pid}}'], text=True).strip() == str(os.getpid())\n"
+                          f"pathlib.Path({str(output)!r}).write_text(str(os.environ.get('FAKE_LAUNCH') == 'sanitized' and valid))\n"
                           "time.sleep(1000)\n")
     executable.chmod(0o755)
     monkeypatch.setattr(tmux, "socket_path", lambda: socket)
@@ -168,12 +181,14 @@ def test_direct_agent_start_keeps_identity_and_environment(server, monkeypatch, 
     monkeypatch.setattr(launcher.core, "adapter", lambda kind: adapter)
     rec = {"owner": "live-test", "name": "worker", "path": cwd, "pane": None, "model": None,
            "settings": str(tmp_path / "settings"), "kind": "codex", "multiplexer": "tmux", "workspace": cwd}
+    if clean:
+        rec["tools"] = []
     launcher.take_tmux(rec, lambda row: None, [], ["FAKE_LAUNCH=sanitized"])
     for _ in range(100):
         if output.exists():
             break
         time.sleep(0.02)
-    assert output.read_text() == "sanitized"
+    assert output.read_text() == "True"
     row = tmux.pane(rec["pane"])
     assert row and tmux.terminal_identity(row) == rec["terminal"]
     assert tmux.kind(row) == "codex", tmux.processes()[row["pid"]]

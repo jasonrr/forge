@@ -272,11 +272,22 @@ def server_sockets(pid):
 
 
 def discover(kind, reporter):
+    native_address = os.environ.get("TMUX", "").rsplit(",", 2)
+    pane_id = os.environ.get("TMUX_PANE", "")
+    if len(native_address) == 3 and native_address[1].isdecimal() and valid_id(pane_id):
+        try:
+            row = observe(native_address[0], pane_id)
+            if row and row["server_pid"] == int(native_address[1]) and row["pane_id"] == pane_id:
+                address = key(row)
+                if track_owner(address, kind, reporter):
+                    return address
+        except Unknown:
+            pass
     table = processes()
     current = reporter
     servers = []
     seen = set()
-    while current in table and current not in seen and current > 1:
+    while current in table and current not in seen and current > 1 and len(seen) < 64:
         seen.add(current)
         servers.append(current)
         current = table[current][0]

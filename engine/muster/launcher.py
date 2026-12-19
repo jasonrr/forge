@@ -465,7 +465,10 @@ def take_tmux(rec, save, hook, env):
         with os.fdopen(fd, "w") as file:
             json.dump(inherited, file)
         script = ("import json,os,sys; p=sys.argv[1]; f=open(p); e=json.load(f); f.close(); "
-                  "os.unlink(p); os.execvpe(sys.argv[2],sys.argv[2:],e)")
+                  "os.unlink(p); "
+                  + ("e.update({k:os.environ[k] for k in ('TMUX','TMUX_PANE') if k in os.environ}); "
+                     if rec.get("tools") is None else "")
+                  + "os.execvpe(sys.argv[2],sys.argv[2:],e)")
         pane_id = multiplexer.launch_direct(rec["tmux_intent"]["socket"], rec["path"],
                                             [sys.executable, "-c", script, env_path, *argv],
                                             session=session, name=rec["name"])
