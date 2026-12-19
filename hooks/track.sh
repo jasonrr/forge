@@ -40,17 +40,31 @@ foreground_reporter() {
   done
   [ "$current" = "$wanted" ]
 }
-if [ -z "${MUSTER_RELAY:-}" ] && [ -z "${HC_TERMINAL_ID:-}" ] && { [ "${HERDR_ENV:-}" = 1 ] || [ -n "${ORCA_TERMINAL_HANDLE:-}" ]; }; then
-  foreground_reporter "$native_reporter" || exit 0
-fi
+reporter_started="$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$native_reporter" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+reporter_proven=0
+foreground_reporter "$native_reporter" && reporter_proven=1
 report() {
   local cwd gd common no to pid info proof started reporter mux pane kind rc bound=0 native=0
+  if [ -z "${MUSTER_RELAY:-}" ] && [ -n "${TMUX:-}${TMUX_PANE:-}" ]; then
+    [ -n "$reporter_started" ] && [ "$reporter_started" = "$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$native_reporter" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')" ] || return 0
+    kind="$(jq -r '.agent // empty' <<<"$payload")"
+    pane="$(muster track --detect --agent "$kind" --reporter "$native_reporter")" || pane=""
+    [ "$reporter_started" = "$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$native_reporter" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')" ] || return 0
+    if [ -n "$pane" ]; then
+      payload="$(jq -c --arg pane "$pane" '.address = {multiplexer: "tmux", pane: $pane}' <<<"$payload")"
+    elif [ -z "${HC_TERMINAL_ID:-}${ORCA_TERMINAL_HANDLE:-}" ] && [ "${HERDR_ENV:-}" != 1 ]; then
+      return 0
+    fi
+  fi
+  if [ "$(jq -r '.address.multiplexer // empty' <<<"$payload")" != tmux ] && [ -z "${MUSTER_RELAY:-}" ] && [ -z "${HC_TERMINAL_ID:-}" ] && { [ "${HERDR_ENV:-}" = 1 ] || [ -n "${ORCA_TERMINAL_HANDLE:-}" ]; }; then
+    [ "$reporter_proven" = 1 ] || return 0
+  fi
   cwd="$(jq -r '.cwd // empty' <<<"$payload")"; [ -n "$cwd" ] || cwd="$PWD"
   if [ -n "${MUSTER_RELAY:-}" ]; then
     cwd="$(muster relay route <<<"$payload")" && [ -n "$cwd" ] || return 0
     payload="$(jq -c --arg cwd "$cwd" '.cwd = $cwd' <<<"$payload")"
   fi
-  if [ -n "${HC_TERMINAL_ID:-}" ] && [ -z "${MUSTER_RELAY:-}" ]; then
+  if [ "$(jq -r '.address.multiplexer // empty' <<<"$payload")" = herdr-core ]; then
     [ -z "$(jq -r '.agent_id // empty' <<<"$payload")" ] || return 0
     info="$(perl -e 'alarm 2; exec @ARGV' hc get "$HC_TERMINAL_ID" --json 2>/dev/null)"  # a held PermissionRequest waits here
     pid="$(jq -r '.foreground.pid | select(type == "number" and . > 1 and . == floor)' <<<"$info")"
@@ -83,11 +97,11 @@ report() {
       payload="$(jq -c --arg cwd "$cwd" '.cwd = $cwd' <<<"$payload")"
     fi
   fi
-  if [ -z "${MUSTER_RELAY:-}" ] && [ -z "${HC_TERMINAL_ID:-}" ]; then
+  if [ "$(jq -r '.address.multiplexer // empty' <<<"$payload")" != relay ] && [ "$(jq -r '.address.multiplexer // empty' <<<"$payload")" != herdr-core ]; then
     mux="$(jq -r '.address.multiplexer // empty' <<<"$payload")"
     pane="$(jq -r '.address.pane // empty' <<<"$payload")"
     kind="$(jq -r '.agent // empty' <<<"$payload")"
-    if [ "$mux" = orca ] || [ "$mux" = herdr ]; then
+    if [ "$mux" = orca ] || [ "$mux" = herdr ] || [ "$mux" = tmux ]; then
       native=1
       [ -z "$(jq -r '.agent_id // empty' <<<"$payload")" ] || return 0
       to="$(muster track --resolve --multiplexer "$mux" --pane "$pane" --agent "$kind" --reporter "$native_reporter")"; rc=$?

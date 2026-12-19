@@ -191,7 +191,7 @@ class World:
                                                             "shell_pid": self._shell(pid)}}})
         if argv == ["lsof", "-a", "-d", "cwd", "-Fpn"]:
             return ""
-        if argv == ["ps", "-A", "-o", "pid=,ppid=,command="]:
+        if argv == ["ps", "-ww", "-A", "-o", "pid=,ppid=,command="]:
             return self._ps()
         if argv[:3] == ["herdr", "pane", "read"]:
             pid = argv[3]

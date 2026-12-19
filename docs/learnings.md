@@ -1621,6 +1621,15 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Code called by the relay's reader loop that writes a file can raise on a full disk, and that ends the chat → each new file write there returns "dropped" on `OSError`, with a test.
 - A `muster serve` from before an update goes on ending relays with its old code → a file that a new relay makes must also be found and removed later by the new code, not only at the end of its own relay.
 
+## tmux-adapter (PR #804, 2026-12-18)
+
+- tmux -c expands format syntax, including a trailing #, and kill-server can leave a socket file → escape literal hashes in launch paths and establish absence using saved server identity and native errors.
+- Native tmux origin options survive respawn and creation command lists are not transactional → persist intent before launch, verify origin and process incarnation after launch, refuse uncertain adoption rather than launch a duplicate.
+- tmux display-message can emit blank fields after a pane disappears → use a single list-panes sample with server identity and a controlled fixture exit at the observed boundary; an empty response alone is not proof of loss.
+- A native conditional tmux send can prove delivery of literal bytes but cannot establish a provider turn → retain delivery and role gates until native readiness and owning receipt evidence are available.
+- Linux ps can truncate agent argv and lsof can truncate spaced socket paths → request wide process output and use matching Unix socket inodes and the full procfs path. A false native close condition can still exit zero → verify original pane absence before removing ownership records.
+- tmux wait-for signals its waiting client, not an agent process in another pane → a report file and successful signal do not establish automatic dispatcher delivery, even when the approval prompt remains untouched.
+
 ## interactive-role-checks (PR #805, 2026-12-18)
 
 - muster: An observation pause can raise EOF or interrupt during teardown → put cleanup in finally and test both exits.

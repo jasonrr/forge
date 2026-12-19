@@ -358,7 +358,7 @@ def test_a_native_hook_without_proof_cannot_clear_a_previous_binding(card, monke
     assert not track.session_owns_track(card["card"], saved(card))
 
 
-@pytest.mark.parametrize("mux", ["orca", "herdr"])
+@pytest.mark.parametrize("mux", ["orca", "herdr", "tmux"])
 def test_native_session_loses_ownership_on_move_and_replacement(card, tree, monkeypatch, mux):
     from muster import core
 

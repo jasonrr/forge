@@ -123,7 +123,7 @@ muster open --cwd <dir> --label "<short label>"
 ```
 
 It prints the record as JSON (`workspace`, `pane`, `terminal`). Start the agent in that `pane`. On herdr, start it the way you always
-have. On Orca the record has `"multiplexer": "orca"`. Run `muster analysis-start <terminal>` with its
+have. On Orca or tmux the record has `"multiplexer": "orca"` or `"tmux"`. Run `muster analysis-start <terminal>` with its
 `terminal` field. It proves that the recorded terminal still has an empty shell and replaces the shell with Claude.
 If the command fails, tell the human what it said; never retry a start whose delivery is uncertain.
 On herdr-core the record has
@@ -156,6 +156,8 @@ On a herdr run (`multiplexer` absent or `herdr` in the row):
 4. Any other result is the blocker: report it as herdr gave it (`agent_blocked` means the agent is waiting on a
    question; the human answers that question's own message). Never interrupt, restart, send keys or launch a
    duplicate run to force delivery.
+
+On a tmux run (`"multiplexer": "tmux"` in the row), engine message delivery is unsupported. Tell the human; never type into the pane.
 
 On an Orca run (`"multiplexer": "orca"` in the row):
 

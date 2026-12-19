@@ -93,7 +93,7 @@ does not start and the issue gets a `blocked` row with the reason.
 | Key | Default | Meaning |
 |---|---|---|
 | `agent_kind` | `claude` | The coding agent for new runs: `claude`, `codex`, `pi` or `omp`. A run keeps the kind it started with; `muster launch --agent <kind>` picks another for one run. Roles (`--role`, `--plan`, `--design`, `--bug`) run on every kind; `pi` and `omp` roles run on herdr, herdr-core or Orca (see [Codex, pi and omp](#codex-pi-and-omp)). |
-| `multiplexer` | `herdr` | Multiplexer for new runs: `herdr` (the herdr TUI), `orca`, `herdr-core` or `relay` (Full access sessions only; see The relay below). A run keeps the multiplexer it started on, so changing this never moves a running job. |
+| `multiplexer` | `herdr` | Multiplexer for new runs: `herdr` (the herdr TUI), `orca`, `herdr-core`, `tmux` or `relay` (Full access sessions only; see The relay below). A run keeps the multiplexer it started on, so changing this never moves a running job. |
 | `agent_model` | empty | The model passed to the `agent_kind` agent's CLI (`--model`; Codex `-m`). Empty: that agent's own default (Claude Code: `opus`). A run on another kind (`--agent`) gets `--model` if given, else its own default. |
 | `coordinator_name` | `Coordinator` | The name Muster's messages give your coordinator agent ("Ella is reviewing design v2"). |
 | `gh_config_dir` | `""` | Empty: the pane uses your own `gh` login. Set it to a `GH_CONFIG_DIR` holding another login, such as a bot's, and the pane's `gh` and `git push` act as that login. The directory must contain `hosts.yml`. That login must be able to push to every repository muster publishes to: a plan, design or coder launch is refused when it cannot. It must also be able to open issues and comment on them: findings not fixed at a task's round limit go into an issue. |
@@ -452,3 +452,7 @@ Releasing must be enabled for the repo, and an in-progress rollback must finish 
 a stopped rollback's state and reason (`release.rollback`), and a rollback superseded by a
 newer landed release (`release.rollback_stopped`). The top-level `releases` list preserves
 release outcomes for archived runs or runs whose local record is gone; it creates no active run row.
+
+### Using tmux
+
+Select tmux explicitly in the installer to install it when missing, or set `multiplexer = "tmux"` in muster configuration. The default remains herdr. Standalone Forge dispatch requires verified native pane ownership and falls back to the current session when that proof is unavailable. Engine prompt delivery and sandboxed roles on tmux remain unsupported.

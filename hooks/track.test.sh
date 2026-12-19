@@ -11,7 +11,16 @@ wt() { git -C "$main" worktree add -q -b "$1" "$t/$1"; }
 log="$t/log"
 cat > "$t/bin/muster" <<'EOF'
 #!/usr/bin/env bash
-{ [ "$1 $2" = "relay route" ] || [ "$1 $2" = "track --resolve" ] || printf '%s\n' "$*"; if [ "$1" = hook ]; then cat; echo; fi; } >> "$MLOG"
+{ [ "$1 $2" = "relay route" ] || [ "$1 $2" = "track --resolve" ] || [ "$1 $2" = "track --detect" ] || printf '%s\n' "$*"; if [ "$1" = hook ]; then cat; echo; fi; } >> "$MLOG"
+if [ "$1 $2" = "track --detect" ]; then
+  if [ -n "${DETECT_BLOCK:-}" ]; then
+    touch "$DETECT_BLOCK.started"
+    while [ ! -e "$DETECT_BLOCK.release" ]; do sleep 0.05; done
+  fi
+  [ -n "${TMUX_DETECTED:-}" ] || exit 1
+  printf "%s\n" "$TMUX_DETECTED"
+  exit 0
+fi
 if [ "$1 $2" = "relay route" ]; then
   cat >/dev/null
   [ -n "${RELAY_TRACK:-}" ] || exit 1
@@ -48,6 +57,16 @@ held() { : > "$log"; local rc; held_out="$(printf '%s' "$2" | bash "$here/track.
   [ $rc -eq 0 ] || bad "exit $rc for $1"; }
 none() { : > "$log"; local out rc; out="$(printf '%s' "$2" | bash "$here/track.sh" "$1" 2>&1)"; rc=$?
   [ $rc -eq 0 ] || bad "exit $rc ($3)"; [ -z "$out" ] || bad "output ($3): $out"; sleep 1; [ ! -s "$log" ] || bad "muster called ($3): $(cat "$log")"; }
+# An ordinary hook returns while native detection is blocked.
+DETECT_BLOCK="$t/detector" TMUX="/tmp/fake,1,0" TMUX_PANE="%0" bash "$here/track.sh" Stop <<EOF &
+{"cwd":"$main","agent":"pi","pid":$$}
+EOF
+hook_pid=$!
+for _ in $(seq 100); do [ -e "$t/detector.started" ] && break; sleep 0.05; done
+[ -e "$t/detector.started" ] || bad "detector did not start"
+if kill -0 "$hook_pid" 2>/dev/null; then bad "blocked detector held ordinary hook"; fi
+touch "$t/detector.release"
+wait "$hook_pid" || bad "blocked detector hook failed"
 wt feat-bound
 BOUND_TRACK="$t/feat-bound" ORCA_TERMINAL_HANDLE=h fire Stop "{\"cwd\":\"$main\",\"agent\":\"pi\",\"pid\":$$}"
 grep -q '^hook stop$' "$log" || bad "native binding did not route main checkout event"
@@ -108,12 +127,14 @@ fire Ask "{\"cwd\":\"$w\"}"; [ "$(sed -n 1p "$log")" = "hook ask" ] || bad "ask"
 fire Stop "{\"cwd\":\"$w\",\"turn_id\":\"x\"}"; sed -n 2p "$log" | jq -e '.agent=="codex"' >/dev/null || bad "codex agent"
 fire Stop "{\"cwd\":\"$w\",\"turn_id\":\"x\",\"agent\":\"mine\"}"; sed -n 2p "$log" | jq -e '.agent=="mine"' >/dev/null || bad "kept agent"
 # address, in Detect order
-addr() { fire Stop "{\"cwd\":\"$w\"}"; sed -n 2p "$log" | jq -c '.address // "none"'; }
+addr() { fire Stop "{\"cwd\":\"$w\",\"pid\":$$}"; sed -n 2p "$log" | jq -c '.address // "none"'; }
 [ "$(HC_TERMINAL_ID=t9 HERDR_ENV=1 HERDR_PANE_ID=p1 addr)" = '{"multiplexer":"herdr-core","pane":"t9"}' ] || bad "herdr-core address"
 [ "$(HERDR_ENV=1 HERDR_PANE_ID=p1 ORCA_TERMINAL_HANDLE=h addr)" = '{"multiplexer":"herdr","pane":"p1"}' ] || bad "herdr address"
 [ "$(ORCA_TERMINAL_HANDLE=h addr)" = '{"multiplexer":"orca","pane":"h"}' ] || bad "orca address"
 [ "$(MUSTER_RELAY=r7 RELAY_TRACK="$w" addr)" = '{"multiplexer":"relay","pane":"r7"}' ] || bad "relay address"
 [ "$(MUSTER_RELAY=r7 RELAY_TRACK="$w" HC_TERMINAL_ID=t9 addr)" = '{"multiplexer":"relay","pane":"r7"}' ] || bad "relay address wins over a terminal's"
+[ "$(TMUX=/tmp/unused,1,0 TMUX_DETECTED=proof addr)" = '{"multiplexer":"tmux","pane":"proof"}' ] || bad "tmux address"
+[ "$(TMUX=/tmp/unused,1,0 TMUX_DETECTED=proof ORCA_TERMINAL_HANDLE=stale addr)" = '{"multiplexer":"tmux","pane":"proof"}' ] || bad "tmux beats stale orca"
 [ "$(addr)" = '"none"' ] || bad "no address"
 # a card with no kind: someone else's run
 wt feat-b; gb="$(git -C "$t/feat-b" rev-parse --absolute-git-dir)"; echo '{"card":"t_x","issue":7}' > "$gb/muster-card.json"

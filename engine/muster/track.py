@@ -40,7 +40,7 @@ def session_owns_track(card, session, *, unknown_raises=False):
     address = session["address"]
     mux = address.get("multiplexer")
     try:
-        if mux in ("orca", "herdr"):
+        if mux in ("orca", "herdr", "tmux"):
             path = binding_path(mux, address["pane"])
             try:
                 binding = json.loads(path.read_text())
@@ -630,7 +630,7 @@ def reply(args):
         if not session_owns_track(run["card"], target):
             return say("Not sent: the agent changed tracks")
         binding = {"expected_track": run["worktree"]} if relay_target else {}
-        if target["address"]["multiplexer"] == "orca":
+        if target["address"]["multiplexer"] in ("orca", "tmux"):
             binding = {"expected_agent": now}
         if relay_target and images:
             from . import relay
@@ -718,6 +718,15 @@ def analysis_start(args):
         if os.environ.get("MUSTER_PANE") or not handle or Path(handle).name != handle or handle.startswith("orca:"):
             raise core.CommandError("invalid analysis terminal")
         record = json.loads((cleanup.owned_dir() / f"{handle}.json").read_text())
+        if record.get("kind") != "analysis" or record.get("terminal") != handle:
+            raise core.CommandError("the terminal does not match its analysis record")
+        if record.get("multiplexer") == "tmux":
+            from .multiplexers import tmux
+
+            record["pane"] = tmux.analysis_start(record)
+            core.save_json(cleanup.owned_dir() / f"{handle}.json", record)
+            print("Claude started in the analysis terminal.")
+            return 0
         row = orca.live(handle)
         if (record.get("kind") != "analysis" or record.get("multiplexer") != "orca" or
                 record.get("terminal") != handle or record.get("workspace") != row["worktreeId"] or
@@ -981,7 +990,7 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         if payload.get("native_track") is True:
             saved["native_track"] = True
             address = saved["address"]
-            if address.get("multiplexer") in ("orca", "herdr"):
+            if address.get("multiplexer") in ("orca", "herdr", "tmux"):
                 saved["native_owner"] = native_owner(address["multiplexer"], address["pane"],
                                                        saved["agent"], payload.get("native_reporter"))
                 saved["native_binding_at"] = json.loads(binding_path(address["multiplexer"], address["pane"]).read_text())["at"]
@@ -1153,7 +1162,7 @@ def make(cwd):
 def native_owner(multiplexer, pane, kind, reporter):
     from . import multiplexers
 
-    if (multiplexer not in ("orca", "herdr") or not isinstance(pane, str) or not pane
+    if (multiplexer not in ("orca", "herdr", "tmux") or not isinstance(pane, str) or not pane
             or kind not in ("claude", "codex", "pi", "omp") or type(reporter) is not int or reporter <= 1):
         return None
     return multiplexers.get(multiplexer).track_owner(pane, kind, reporter)
@@ -1221,6 +1230,16 @@ def bind_native(multiplexer, pane, kind, reporter, cwd, release=False):
 def track(args):
     """The hook's entry: print the run's id; never fail the agent."""
     try:
+        if getattr(args, "detect", False):
+            from .multiplexers import tmux
+
+            if not args.agent or not args.reporter:
+                return 2
+            address = tmux.discover(args.agent, args.reporter)
+            if address:
+                print(address)
+                return 0
+            return 1
         if getattr(args, "bind", False) or getattr(args, "resolve", False) or getattr(args, "release", False):
             if not all((args.multiplexer, args.pane, args.agent, args.reporter)):
                 return 2

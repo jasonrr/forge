@@ -509,7 +509,7 @@ def owner_free(run_card):
         raise NotReady(f"run ownership unknown: {error}") from None
 
 
-def coding(link, wt, now, clone, run_card=None, multiplexer=None):
+def coding(link, wt, now, clone, run_card=None, multiplexer=None, address=None):
     """(fingerprint, warning, gate, copies, keep) of a quiet tracked worktree. warning is (reason, signature,
     preservable) when the human must decide, preservable False when preserve() could not keep the checkout; gate says
     why the pull requests do not allow removal yet; copies are the scaffolding files to delete before removal; keep:
@@ -535,7 +535,10 @@ def coding(link, wt, now, clone, run_card=None, multiplexer=None):
     hard = unpreservable(path, rest)
     if hard:
         problems.append(hard)
-    seen = multiplexer.quiet(workspace, path) if multiplexer.NAME == "herdr" else multiplexer.quiet(workspace)
+    if multiplexer.NAME == "tmux":
+        seen = multiplexer.quiet(workspace, address=address)
+    else:
+        seen = multiplexer.quiet(workspace, path) if multiplexer.NAME == "herdr" else multiplexer.quiet(workspace)
     # An open pull request is work still under way: its own run pages for it.
     under_way = any(pr.get("state") == "open" for pr in prs)
     # `hard` too: an index flag shows in neither HEAD nor status, and it takes away the choice Back up and remove
@@ -565,8 +568,11 @@ def analysis(rec):
     """(fingerprint, None, None) of a quiet analysis workspace that is still the recorded one."""
     multiplexer = multiplexers.of(rec)
     multiplexer.analysis_check(rec)
-    seen = (multiplexer.quiet(rec["workspace"], rec["cwd"]) if multiplexer.NAME == "herdr"
-            else multiplexer.quiet(rec["workspace"]))
+    if multiplexer.NAME == "tmux":
+        seen = multiplexer.quiet(rec["workspace"], address=rec.get("pane"))
+    else:
+        seen = (multiplexer.quiet(rec["workspace"], rec["cwd"]) if multiplexer.NAME == "herdr"
+                else multiplexer.quiet(rec["workspace"]))
     return fingerprint(record=rec, seen=seen), None, None
 
 
@@ -877,6 +883,8 @@ def remove(target, fingerprint, times, new, dry):
             if backup:
                 say(f"{name}: backed up to {backup}")
         core.run(argv)
+        if target.get("verify_remove") and target["verify_remove"]() is not True:
+            raise NotReady("workspace is still present")
         if target.get("record"):
             target["record"].unlink(missing_ok=True)
     except NotReady as why:
@@ -1113,7 +1121,12 @@ def coding_target(name, clone, path, link, record=None, run_card=None, *, multip
             held["workspace"] = workspace
         else:
             held["workspace"] = link["workspace"]
-        fingerprint, warning, gate, copies[:], keep[0] = coding(held, wt, now, clone, run_card, multiplexer=multiplexer)
+        options = {}
+        if multiplexer.NAME == "tmux":
+            rec = runs.load(run_card) if run_card else json.loads(record.read_text())
+            options["address"] = rec.get("pane")
+        fingerprint, warning, gate, copies[:], keep[0] = coding(held, wt, now, clone, run_card,
+                                                               multiplexer=multiplexer, **options)
         if gate is None and warning is None and not keep[0]:
             refused = submodules(path)
             if refused:  # git would refuse the removal only after remove() deleted copies and ended terminals
@@ -1166,6 +1179,8 @@ def targets(dry=False):
                 found.append({
                     "name": f"{rec['workspace']} {rec['label']}", "key": f"{rec['workspace']}:{rec['terminal']}",
                     "check": lambda now, rec=rec: analysis(rec), "record": record,
+                    **({"verify_remove": lambda rec=rec: multiplexers.of(rec).analysis_gone(rec)}
+                       if rec.get("multiplexer") == "tmux" else {}),
                     "remove": lambda rec=rec: (multiplexers.of(rec).close_argv(rec),
                                                f"close workspace {rec['workspace']} ({rec['label']})")})
             elif (not owned or rec.get("kind") == "coding") and rec.get("worktree") and rec.get("workspace"):
