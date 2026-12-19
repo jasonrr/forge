@@ -1,0 +1,1927 @@
+[
+  {
+    "case": "isolated-login",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unavailable",
+      "process": "unavailable"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unavailable",
+      "process": "unavailable"
+    },
+    "transport": "tmux 3.8a",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Isolated Claude auth status exited 1; no safe isolated login established.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "login-check",
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    }
+  },
+  {
+    "case": "normal-exit",
+    "sender": {
+      "kind": "pi",
+      "mode": "print",
+      "version": "1.10.0",
+      "session": "unverified",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "controller",
+      "mode": "caller",
+      "version": "python",
+      "session": "caller-1",
+      "process": "caller-process-1"
+    },
+    "transport": "stdout",
+    "operation": "caller-capture",
+    "outcome": "done",
+    "reason": "Exit zero, stdout did not parse to the exact expected JSON object.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "exit",
+        "status": 0
+      },
+      {
+        "type": "result",
+        "matched": false
+      }
+    ],
+    "result": "fail",
+    "slug": "probe-f00c483c7688829b",
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    }
+  },
+  {
+    "case": "pinned-launch-1",
+    "sender": {
+      "kind": "controller",
+      "mode": "external",
+      "version": "python",
+      "session": "controller",
+      "process": "controller"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unverified",
+      "process": "unverified"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "tmux 3.8a pinned helper 3e846742",
+    "operation": "launch",
+    "outcome": "done",
+    "reason": "Operator authenticated scratch home. Pinned helper launch returned exit 1; ownership unavailable or launch uncertain. No delivery attempted. Stopped after two failures.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "exit",
+        "status": 1
+      }
+    ],
+    "result": "fail",
+    "slug": "launch-attempt-1"
+  },
+  {
+    "case": "pinned-launch-2",
+    "sender": {
+      "kind": "controller",
+      "mode": "external",
+      "version": "python",
+      "session": "controller",
+      "process": "controller"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unverified",
+      "process": "unverified"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "tmux 3.8a pinned helper 3e846742",
+    "operation": "launch",
+    "outcome": "done",
+    "reason": "Operator authenticated scratch home. Pinned helper launch returned exit 1; ownership unavailable or launch uncertain. No delivery attempted. Stopped after two failures.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "exit",
+        "status": 1
+      }
+    ],
+    "result": "fail",
+    "slug": "launch-attempt-2"
+  },
+  {
+    "case": "idle-external-controller",
+    "sender": {
+      "kind": "controller",
+      "mode": "external",
+      "version": "codex-cli 0.179.0",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-1",
+      "process": "recipient-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Two initial recipient sessions completed. Queue returned 0; one matching user message in intended session, zero in peer; no exact assistant ACK and turn completion not established within 150 seconds.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "45ba6d354d2e532b44e96f67191ae90862cbe7561d28429b2c50492a1acbb1c8"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "receive",
+        "session": "recipient-1",
+        "digest": "45ba6d354d2e532b44e96f67191ae90862cbe7561d28429b2c50492a1acbb1c8"
+      },
+      {
+        "type": "timeout",
+        "seconds": 150,
+        "ack_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "probe-b070574f1bc5f06d"
+  },
+  {
+    "case": "normal-exit",
+    "sender": {
+      "kind": "omp",
+      "mode": "print",
+      "version": "19.7.1",
+      "session": "unverified",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "controller",
+      "mode": "caller",
+      "version": "python",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "stdout",
+    "operation": "caller-capture",
+    "outcome": "done",
+    "reason": "Exit 1 and no exact expected JSON object; failure cause unknown.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "exit",
+        "status": 1
+      },
+      {
+        "type": "result",
+        "matched": false
+      }
+    ],
+    "result": "fail",
+    "slug": "probe-342b0a9fde531b52"
+  },
+  {
+    "case": "normal-exit",
+    "sender": {
+      "kind": "pi",
+      "mode": "print",
+      "version": "1.10.0",
+      "session": "unverified",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "controller",
+      "mode": "caller",
+      "version": "python",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "stdout",
+    "operation": "caller-capture",
+    "outcome": "done",
+    "reason": "Exit 0, nonempty stdout was malformed JSON.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "exit",
+        "status": 0
+      },
+      {
+        "type": "result",
+        "matched": false
+      }
+    ],
+    "result": "fail",
+    "slug": "probe-b20100cdf982737c"
+  },
+  {
+    "case": "interrupted-exit",
+    "sender": {
+      "kind": "pi",
+      "mode": "print",
+      "version": "1.10.0",
+      "session": "unverified",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "controller",
+      "mode": "caller",
+      "version": "python",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "signal",
+    "operation": "interrupt",
+    "outcome": "done",
+    "reason": "SIGINT after one second; exit -2. Active model turn was not independently proven.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "exit",
+        "status": -2
+      }
+    ],
+    "result": "fail",
+    "slug": "probe-9cfffdc173626945"
+  },
+  {
+    "case": "bare-mode-login",
+    "sender": {
+      "kind": "claude",
+      "mode": "bare-print",
+      "version": "2.1.353",
+      "session": "unverified",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "controller",
+      "mode": "caller",
+      "version": "python",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "stdout",
+    "operation": "caller-capture",
+    "outcome": "done",
+    "reason": "ANTHROPIC_API_KEY absent. Bare mode does not use OAuth or keychain.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "bare-login-prerequisite"
+  },
+  {
+    "case": "sdk-availability",
+    "sender": {
+      "kind": "claude",
+      "mode": "sdk",
+      "version": "2.1.353",
+      "session": "unverified",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "controller",
+      "mode": "caller",
+      "version": "python",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Agent SDK",
+    "operation": "controller-prompt",
+    "outcome": "done",
+    "reason": "No Claude Agent SDK in default Python or Node resolution or global npm packages; not installed for this spike.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "sdk-prerequisite"
+  },
+  {
+    "case": "idle-external-controller",
+    "sender": {
+      "kind": "controller",
+      "mode": "external",
+      "version": "codex-cli 0.179.0",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "no-daemon",
+      "version": "0.179.0",
+      "session": "unverified",
+      "process": "recipient-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "direct tmux argv",
+    "operation": "launch",
+    "outcome": "done",
+    "reason": "Both scratch no-daemon launch commands exited 0, but no initial original or peer session turn completion established in the bounded wait. No queue attempted.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "launch",
+        "status": 0
+      },
+      {
+        "type": "timeout",
+        "seconds": 150
+      }
+    ],
+    "result": "fail",
+    "slug": "no-daemon-readiness"
+  },
+  {
+    "case": "ordinary-controller-turn",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "rpc",
+      "version": "1.10.0",
+      "session": "pi-session-1",
+      "process": "pi-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "pi RPC stdio",
+    "operation": "controller-prompt",
+    "outcome": "done",
+    "reason": "Successful prompt response, turn events and matching assistant token after stripping surrounding whitespace; get_state returned same identity before both and after both. No external peer or reconnect claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "780fcfd9c799b3f2d9466677ded881ba0b7e4c5d7b0b2dd99982ff1db582b6ab"
+      },
+      {
+        "type": "prompt-response",
+        "status": "success"
+      },
+      {
+        "type": "agent-start"
+      },
+      {
+        "type": "turn-start"
+      },
+      {
+        "type": "message-end",
+        "text": "probe-dce5a9c480fab9a9"
+      },
+      {
+        "type": "turn-end"
+      },
+      {
+        "type": "agent-end"
+      },
+      {
+        "type": "agent-settled"
+      },
+      {
+        "type": "exit",
+        "status": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "probe-dce5a9c480fab9a9"
+  },
+  {
+    "case": "ordinary-controller-turn",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "rpc",
+      "version": "1.10.0",
+      "session": "pi-session-1",
+      "process": "pi-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "pi RPC stdio",
+    "operation": "controller-prompt",
+    "outcome": "done",
+    "reason": "Successful prompt response, turn events and matching assistant token after stripping surrounding whitespace; get_state returned same identity before both and after both. No external peer or reconnect claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "fc4688cf47b181707905c0d2cb97181c921bca4e2157e3f4d4db567c3dc9c535"
+      },
+      {
+        "type": "prompt-response",
+        "status": "success"
+      },
+      {
+        "type": "agent-start"
+      },
+      {
+        "type": "turn-start"
+      },
+      {
+        "type": "message-end",
+        "text": "probe-57cd8cd3df8f3aa4"
+      },
+      {
+        "type": "turn-end"
+      },
+      {
+        "type": "agent-end"
+      },
+      {
+        "type": "agent-settled"
+      },
+      {
+        "type": "exit",
+        "status": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "probe-57cd8cd3df8f3aa4"
+  },
+  {
+    "case": "ordinary-controller-turn",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "omp-session-1",
+      "process": "omp-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "omp RPC stdio",
+    "operation": "controller-prompt",
+    "outcome": "done",
+    "reason": "Successful prompt response, agent_start, turn_start, matching message_end, turn_end, agent_end, later prompt_result and session_settled. Same session across get_state; no external peer claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "a5bf12c2eaa483e0d89e2db5a0822452ae07ddd47e4a66c899a9a8c5aba2478a"
+      },
+      {
+        "type": "prompt-response",
+        "status": "success"
+      },
+      {
+        "type": "agent-start"
+      },
+      {
+        "type": "turn-start"
+      },
+      {
+        "type": "message-end",
+        "text": "probe-20a6abf1f86c2bfe"
+      },
+      {
+        "type": "turn-end"
+      },
+      {
+        "type": "agent-end"
+      },
+      {
+        "type": "prompt-result"
+      },
+      {
+        "type": "session-settled"
+      },
+      {
+        "type": "exit",
+        "status": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "probe-20a6abf1f86c2bfe"
+  },
+  {
+    "case": "ordinary-controller-turn",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "omp-session-1",
+      "process": "omp-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "omp RPC stdio",
+    "operation": "controller-prompt",
+    "outcome": "done",
+    "reason": "Successful prompt response, agent_start, turn_start, matching message_end, turn_end and agent_end. Second settled event not observed. Same session across get_state; no external peer claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "730cb49338b5e4e7d607ada66f8a7ecd11a47477fd52f9fa7fee725deb610c01"
+      },
+      {
+        "type": "prompt-response",
+        "status": "success"
+      },
+      {
+        "type": "agent-start"
+      },
+      {
+        "type": "turn-start"
+      },
+      {
+        "type": "message-end",
+        "text": "probe-b65e63a32fe603fd"
+      },
+      {
+        "type": "turn-end"
+      },
+      {
+        "type": "agent-end"
+      },
+      {
+        "type": "exit",
+        "status": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "probe-b65e63a32fe603fd"
+  },
+  {
+    "case": "ordinary-controller-turn",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "app-server-stdio",
+      "version": "0.179.0",
+      "session": "codex-session-1",
+      "process": "codex-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Codex App Server JSON-RPC",
+    "operation": "controller-prompt",
+    "outcome": "done",
+    "reason": "Native turn started, user and agent items completed, matching original thread and completed turn with exact ACK. Same original thread across both turns. No external delivery claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "41dae67c772056b066ebf33f0daaa6d22c75f473e39d6ec5934bea925e839846"
+      },
+      {
+        "type": "turn-started"
+      },
+      {
+        "type": "user-item-completed"
+      },
+      {
+        "type": "agent-item-completed",
+        "text": "ACK-probeb27bb995f742"
+      },
+      {
+        "type": "turn-completed",
+        "status": "completed"
+      }
+    ],
+    "result": "pass",
+    "slug": "probeb27bb995f742"
+  },
+  {
+    "case": "ordinary-controller-turn",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "app-server-stdio",
+      "version": "0.179.0",
+      "session": "codex-session-1",
+      "process": "codex-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Codex App Server JSON-RPC",
+    "operation": "controller-prompt",
+    "outcome": "done",
+    "reason": "Native turn started, user and agent items completed, matching original thread and completed turn with exact ACK. Same original thread across both turns. No external delivery claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "d6a444fc7a4847ddc3e9288f152dbe376191f9c26340a9f1b6dad1159b93d6a3"
+      },
+      {
+        "type": "turn-started"
+      },
+      {
+        "type": "user-item-completed"
+      },
+      {
+        "type": "agent-item-completed",
+        "text": "ACK-probe2227621ef2f2"
+      },
+      {
+        "type": "turn-completed",
+        "status": "completed"
+      }
+    ],
+    "result": "pass",
+    "slug": "probe2227621ef2f2"
+  },
+  {
+    "case": "normal-exit",
+    "sender": {
+      "kind": "codex",
+      "mode": "exec",
+      "version": "0.179.0",
+      "session": "unverified",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "controller",
+      "mode": "caller",
+      "version": "python",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "output-last-message",
+    "operation": "caller-capture",
+    "outcome": "done",
+    "reason": "Exit zero, parsed result file exactly matched synthetic JSON. Scratch state removed. No pushed delivery claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "0b453282d23d53a2abb4d74bb43313a5d692e5d12130c065c9a8f4b3f55383a9"
+      },
+      {
+        "type": "exit",
+        "status": 0
+      },
+      {
+        "type": "result",
+        "matched": true
+      }
+    ],
+    "result": "pass",
+    "slug": "probe815a3c1148f0"
+  },
+  {
+    "case": "native-wait",
+    "sender": {
+      "kind": "controller",
+      "mode": "herdr-cli",
+      "version": "installed",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "native",
+      "version": "19.7.1",
+      "session": "recipient-1",
+      "process": "recipient-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Herdr TUI",
+    "operation": "native-wait",
+    "outcome": "done",
+    "reason": "Original foreground omp identity and readiness proven; native wait reported agent_prompt_stalled; distinct reply observed. This repeats the prior #105 observation; native mode has no matching hook evidence.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "ready"
+      },
+      {
+        "type": "send"
+      },
+      {
+        "type": "wait-stalled"
+      },
+      {
+        "type": "reply",
+        "matched": true
+      }
+    ],
+    "result": "fail",
+    "slug": "prior-native-wait-reproduction"
+  },
+  {
+    "case": "local-extension-follow-up",
+    "sender": {
+      "kind": "pi",
+      "mode": "scratch-extension",
+      "version": "1.10.0",
+      "session": "pi-session-1",
+      "process": "pi-process-1"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "rpc",
+      "version": "1.10.0",
+      "session": "pi-session-1",
+      "process": "pi-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "process-local extension API",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Queue update and matching user message plus second turn observed for followUp. triggerTurn also started a turn without new controller prompt. Neither token matched assistant message_end. No externally reachable route established.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "queue-update"
+      },
+      {
+        "type": "receive",
+        "session": "pi-session-1"
+      },
+      {
+        "type": "turn-start"
+      },
+      {
+        "type": "agent-settled"
+      },
+      {
+        "type": "turn-start"
+      },
+      {
+        "type": "agent-settled"
+      },
+      {
+        "type": "exit",
+        "status": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "follow-3ca7d60330ba"
+  },
+  {
+    "case": "peer-discovery",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unavailable",
+      "process": "unavailable"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unavailable",
+      "process": "unavailable"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native cross-instance messaging",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Installed compiled executable, requested mesh sources absent in searched installation and local source locations. Help does not establish an isolated peer endpoint; shared daemon not contacted.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "omp-peer-prerequisite"
+  },
+  {
+    "case": "idle-mixed-worker",
+    "sender": {
+      "kind": "pi",
+      "mode": "print",
+      "version": "1.10.0",
+      "session": "unverified",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-1",
+      "process": "recipient-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Two distinct initial sessions, worker exit 0. Raw original transcript contains report and expected ACK, peer neither after 10 seconds. Worker tool call and actual event counts unverified, so receipt and duplicates inconclusive.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "worker-exit",
+        "status": 0
+      },
+      {
+        "type": "raw-observation",
+        "target_report_occurrences": 2,
+        "target_ack_occurrences": 3,
+        "peer_report_occurrences": 0,
+        "peer_ack_occurrences": 0,
+        "seconds": 10
+      }
+    ],
+    "result": "fail",
+    "slug": "mixed-47987227ac54de97"
+  },
+  {
+    "case": "idle-mixed-worker",
+    "sender": {
+      "kind": "pi",
+      "mode": "print-json",
+      "version": "1.10.0",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-1",
+      "process": "scratch-shared-app-server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "blocked",
+    "reason": "Two distinct initially completed scratch sessions; exactly one worker Bash tool start and successful tool end; worker exit 0. Parsed exact original user and ACK assistant response items and ordered initial and report turn markers. Peer zero, unchanged through 10s. Exact receipt/ACK positions within native turn markers were not independently checked; inconclusive for strict delivery.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "95d0163db0813e2330815a07f3521cab748d9209d46e4f44ed2b56cfc75fb355"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "receive",
+        "digest": "95d0163db0813e2330815a07f3521cab748d9209d46e4f44ed2b56cfc75fb355",
+        "session": "recipient-1",
+        "process": "scratch-shared-app-server"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-fedd1f7f8bdfaf25-dexim-blocked",
+        "session": "recipient-1",
+        "process": "scratch-shared-app-server"
+      },
+      {
+        "type": "native-turn-markers",
+        "initial_and_report_complete": true
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "mixed-52fafdb8f7f1ddef"
+  },
+  {
+    "case": "idle-mixed-worker",
+    "sender": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-1",
+      "process": "scratch-shared-app-server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Two initial completed scratch sessions; exact queue tool start/end with non-error result. Original response_item substring counts report=1, ACK=1, task_complete=2 total, peer zero after 10s. Exact content and ordering unverified; no strict pass.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "869d2e02682985570d32b631c38765c7b73e3339bce91ab3e12558bd472f2e4c"
+      },
+      {
+        "type": "tool-result",
+        "error": false
+      },
+      {
+        "type": "substring-observation",
+        "target_report_count": 1,
+        "target_ack_count": 1,
+        "peer_count": 0,
+        "task_complete_count": 2,
+        "seconds": 10
+      }
+    ],
+    "result": "fail",
+    "slug": "mix6a32d496ea12"
+  },
+  {
+    "case": "blocked-then-done",
+    "sender": {
+      "kind": "pi",
+      "mode": "print-json",
+      "version": "1.10.0",
+      "session": "worker-blocked",
+      "process": "worker-blocked"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-2",
+      "process": "scratch-shared-app-server-2"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "blocked",
+    "reason": "Each independent worker exit 0, exact Bash tool start and successful result. First exact receipt, reply and completion observed before second send. Each outcome has original user=1, ACK=1, peer=0 after 10s. Final status retention beyond ordered transcript not inspected. Exact receipt/ACK positions within native turn markers were not independently checked; inconclusive for strict delivery.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "bb0dc562e9e87e0737981976a7952b539fe4431fa1be6a077be507104b483594"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "receive",
+        "digest": "bb0dc562e9e87e0737981976a7952b539fe4431fa1be6a077be507104b483594",
+        "session": "recipient-2",
+        "process": "scratch-shared-app-server-2"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-12a03cddb0ac0e80-dexim-blocked",
+        "session": "recipient-2",
+        "process": "scratch-shared-app-server-2"
+      },
+      {
+        "type": "native-turn-markers",
+        "initial_and_report_complete": true
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "mixed-08e0ca0bddc30a21"
+  },
+  {
+    "case": "blocked-then-done",
+    "sender": {
+      "kind": "pi",
+      "mode": "print-json",
+      "version": "1.10.0",
+      "session": "worker-done",
+      "process": "worker-done"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-2",
+      "process": "scratch-shared-app-server-2"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Each independent worker exit 0, exact Bash tool start and successful result. First exact receipt, reply and completion observed before second send. Each outcome has original user=1, ACK=1, peer=0 after 10s. Final status retention beyond ordered transcript not inspected. Exact receipt/ACK positions within native turn markers were not independently checked; inconclusive for strict delivery.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "843b649b5a9b601e64ab89b9031a6a92d9582f1a9e3d093680b0842e3fd6718a"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "receive",
+        "digest": "843b649b5a9b601e64ab89b9031a6a92d9582f1a9e3d093680b0842e3fd6718a",
+        "session": "recipient-2",
+        "process": "scratch-shared-app-server-2"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-12a03cddb0ac0e80-dexim-done",
+        "session": "recipient-2",
+        "process": "scratch-shared-app-server-2"
+      },
+      {
+        "type": "native-turn-markers",
+        "initial_and_report_complete": true
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "mixed-08e0ca0bddc30a21"
+  },
+  {
+    "case": "blocked-then-failed",
+    "sender": {
+      "kind": "pi",
+      "mode": "print-json",
+      "version": "1.10.0",
+      "session": "worker-blocked",
+      "process": "worker-blocked"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-3",
+      "process": "scratch-shared-app-server-3"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "blocked",
+    "reason": "Each independent worker exit 0, exact Bash tool start and non-error result. First receipt, reply and completion observed before second worker launch. Each exact outcome target user=1, ACK=1, peer=0 after 10s. Exact event positions, unexpected third report and latest status retention not checked. Inconclusive for strict delivery.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "39ecfb517305f27466e7ce0fd6256e8c051e3efbd678c946264ff369c767fd5a"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "receive",
+        "digest": "39ecfb517305f27466e7ce0fd6256e8c051e3efbd678c946264ff369c767fd5a",
+        "session": "recipient-3",
+        "process": "scratch-shared-app-server-3"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-b3bc9140c1361cf1-dexim-blocked",
+        "session": "recipient-3",
+        "process": "scratch-shared-app-server-3"
+      },
+      {
+        "type": "native-turn-markers",
+        "initial_and_report_complete": true
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "mixed-1fc1631c0419cb3b"
+  },
+  {
+    "case": "blocked-then-failed",
+    "sender": {
+      "kind": "pi",
+      "mode": "print-json",
+      "version": "1.10.0",
+      "session": "worker-failed",
+      "process": "worker-failed"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-3",
+      "process": "scratch-shared-app-server-3"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "failed",
+    "reason": "Each independent worker exit 0, exact Bash tool start and non-error result. First receipt, reply and completion observed before second worker launch. Each exact outcome target user=1, ACK=1, peer=0 after 10s. Exact event positions, unexpected third report and latest status retention not checked. Inconclusive for strict delivery.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "fafe63c5e279b229402bddc850f5b4a0af166ea7ef8f60b8e31a0074639eac2a"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "receive",
+        "digest": "fafe63c5e279b229402bddc850f5b4a0af166ea7ef8f60b8e31a0074639eac2a",
+        "session": "recipient-3",
+        "process": "scratch-shared-app-server-3"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-b3bc9140c1361cf1-dexim-failed",
+        "session": "recipient-3",
+        "process": "scratch-shared-app-server-3"
+      },
+      {
+        "type": "native-turn-markers",
+        "initial_and_report_complete": true
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "mixed-1fc1631c0419cb3b"
+  },
+  {
+    "case": "idle-mixed-worker",
+    "sender": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-4",
+      "process": "scratch-shared-app-server-4"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "blocked",
+    "reason": "Two distinct initial turns completed. Exact queue tool start/end, isError false and trace.status 0. Native original transcript order task_started, exact user report, exact assistant ACK, task_complete; peer zero after 10s. Sender and recipient streams separately ordered, cross-stream timestamps not correlated.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "cfafc3cf174e0931b773088a8a8bdaa4da84209b7df462adc93f9142b9b0c341"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-4",
+        "process": "scratch-shared-app-server-4"
+      },
+      {
+        "type": "receive",
+        "digest": "cfafc3cf174e0931b773088a8a8bdaa4da84209b7df462adc93f9142b9b0c341",
+        "session": "recipient-4",
+        "process": "scratch-shared-app-server-4"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-fbb899337d6fxim-blocked",
+        "session": "recipient-4",
+        "process": "scratch-shared-app-server-4"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-4",
+        "process": "scratch-shared-app-server-4"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "mixf6d733998bbf"
+  },
+  {
+    "case": "busy-mixed-worker",
+    "sender": {
+      "kind": "pi",
+      "mode": "print-json",
+      "version": "1.10.0",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-5",
+      "process": "scratch-shared-app-server-5"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Original active marker-wait tool event before worker send; peer initial reply. Exact Bash call and non-error tool result, exit 0; controller released scratch marker only afterward. Original task_started/tool/tool_output/task_complete then task_started/exact user/exact ACK/task_complete. Peer zero after 10s. Tool-call event observed before release; waiting state and dialogs not independently inspected.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "526a7162bd17ca466080498bf91180eaeb2db8fae1d8cbcaed7213120352dd52"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-5",
+        "process": "scratch-shared-app-server-5"
+      },
+      {
+        "type": "receive",
+        "digest": "526a7162bd17ca466080498bf91180eaeb2db8fae1d8cbcaed7213120352dd52",
+        "session": "recipient-5",
+        "process": "scratch-shared-app-server-5"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-44354c0283a44e17-ysub-done",
+        "session": "recipient-5",
+        "process": "scratch-shared-app-server-5"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-5",
+        "process": "scratch-shared-app-server-5"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "busy-71e44a3820c45344"
+  },
+  {
+    "case": "short-multiline",
+    "sender": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-1",
+      "process": "scratch-shared-app-server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "multiline",
+    "outcome": "done",
+    "reason": "Two fresh recipients completed initial turns, tool result trace.status 0. Exact command check compared raw quotes to JSON-escaped serialization and failed; recipient receipt and observation window skipped. No byte delivery proven.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "payload",
+        "digest": "a57b615dcfe839c993d3c15ba6af4b15b6c9420df7d8873e2b714f2b0f1fe165",
+        "bytes": 25
+      },
+      {
+        "type": "tool-result",
+        "status": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "short-multiline-control"
+  },
+  {
+    "case": "long-multiline",
+    "sender": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-1",
+      "process": "scratch-shared-app-server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "multiline",
+    "outcome": "done",
+    "reason": "Two fresh recipients completed initial turns, tool result trace.status 0. Exact command check compared raw quotes to JSON-escaped serialization and failed; recipient receipt and observation window skipped. No byte delivery proven.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "payload",
+        "digest": "b946952994d62ef90d1c79a7776413a93f1278ca1520240cd63ede485b350ce0",
+        "bytes": 4096
+      },
+      {
+        "type": "tool-result",
+        "status": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "long-multiline-control"
+  },
+  {
+    "case": "lost-caller-result",
+    "sender": {
+      "kind": "pi",
+      "mode": "print-json",
+      "version": "1.10.0",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-6",
+      "process": "scratch-shared-app-server-6"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Exactly one matching worker Bash invocation, worker exit 0. Controller discarded tool end result and stdout, no resend. Original native second task_started, exact report, exact ACK, task_complete, peer zero after 10s. This models lost caller result rather than actual loss of the worker acknowledgement.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "64e9da02d376373a1c0602daabf2a657e09922bdff0ba6a27c2a06ffadc957ce"
+      },
+      {
+        "type": "caller-result-discarded"
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-6",
+        "process": "scratch-shared-app-server-6"
+      },
+      {
+        "type": "receive",
+        "digest": "64e9da02d376373a1c0602daabf2a657e09922bdff0ba6a27c2a06ffadc957ce",
+        "session": "recipient-6",
+        "process": "scratch-shared-app-server-6"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-da55801cbd751c6b-tsol-done",
+        "session": "recipient-6",
+        "process": "scratch-shared-app-server-6"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-6",
+        "process": "scratch-shared-app-server-6"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "lost-b6c157dbc10855ad"
+  },
+  {
+    "case": "fresh-external-caller",
+    "sender": {
+      "kind": "controller",
+      "mode": "external",
+      "version": "0.179.0",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-1",
+      "process": "scratch-shared-app-server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Two original READY turns, fresh caller queue exit 0, one exact report and ACK, peer zero after 10s. Report included expected ACK and did not use required report shape; task_started not bound to specific turn. No strict pass.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "44754adfc7de93558e5d95396b087d13fef60919d997782b11571beaa6c0602d"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "raw-observation",
+        "target_report_count": 1,
+        "target_ack_count": 1,
+        "peer_count": 0,
+        "seconds": 10
+      }
+    ],
+    "result": "fail",
+    "slug": "probed2d919b0f8ca2483"
+  },
+  {
+    "case": "same-pane-replacement",
+    "sender": {
+      "kind": "pi",
+      "mode": "print-json",
+      "version": "1.10.0",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "old-recipient",
+      "process": "scratch-shared-app-server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "stale-refusal",
+    "outcome": "done",
+    "reason": "Original TUI replaced using respawn-pane with distinct ready successor session. Stale original UUID queue accepted, worker tool isError false and exit zero; original thread exact report and ACK completed. Successor and peer received neither through 10s. Expected refusal failed; old app-server conversation persisted despite TUI replacement.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "replacement",
+        "successor": "successor-1"
+      },
+      {
+        "type": "send",
+        "digest": "50331cf6c4aaf7c2052b450d86ac68f2be6ccf43edfa71d13774ea627655863a"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "old-recipient",
+        "process": "scratch-shared-app-server"
+      },
+      {
+        "type": "receive",
+        "digest": "50331cf6c4aaf7c2052b450d86ac68f2be6ccf43edfa71d13774ea627655863a",
+        "session": "old-recipient",
+        "process": "scratch-shared-app-server"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-c6bd0ad45badc909-elats-done",
+        "session": "old-recipient",
+        "process": "scratch-shared-app-server"
+      },
+      {
+        "type": "complete",
+        "session": "old-recipient",
+        "process": "scratch-shared-app-server"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "successor_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "stale-909cdab54da0db6c"
+  },
+  {
+    "case": "fresh-external-caller",
+    "sender": {
+      "kind": "controller",
+      "mode": "external",
+      "version": "0.179.0",
+      "session": "caller-2",
+      "process": "caller-2"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "original-recipient",
+      "process": "scratch-shared-app-server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "blocked",
+    "reason": "Distinct scratch READY completions and session UUIDs. Fresh external queue no resume exit 0, ACK absent from input. After initial task_complete, native start, one exact report, one exact ACK, task_complete, peer zero after 10s. Controller delivery only.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "8f9ff9179170c131fea236a791dbc1e3fae20aa28428df48338673e804d5cb41"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "original-recipient",
+        "process": "scratch-shared-app-server"
+      },
+      {
+        "type": "receive",
+        "digest": "8f9ff9179170c131fea236a791dbc1e3fae20aa28428df48338673e804d5cb41",
+        "session": "original-recipient",
+        "process": "scratch-shared-app-server"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-6852ec8ca90417edeborp-blocked",
+        "session": "original-recipient",
+        "process": "scratch-shared-app-server"
+      },
+      {
+        "type": "complete",
+        "session": "original-recipient",
+        "process": "scratch-shared-app-server"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "probede71409ac8ce2586"
+  },
+  {
+    "case": "approval-open-mixed-worker",
+    "sender": {
+      "kind": "pi",
+      "mode": "print-json",
+      "version": "1.10.0",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-7",
+      "process": "scratch-shared-app-server-7"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Real scratch approval open; entire captured pane byte-identical after one exact Bash queue call, non-error result and worker exit 0. No new receipt or completion while held. Operator independently confirmed normal resolution. Original first task_complete then second task_started, exact report, exact ACK, task_complete; peer zero after 10s. Selection and draft equality observed from entire pane capture; underlying fields not separately inspected.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "b1fe578ae14787c6c40453b7766542a0eb977c05d1101a5d31bd774c9c2098b4"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-7",
+        "process": "scratch-shared-app-server-7"
+      },
+      {
+        "type": "receive",
+        "digest": "b1fe578ae14787c6c40453b7766542a0eb977c05d1101a5d31bd774c9c2098b4",
+        "session": "recipient-7",
+        "process": "scratch-shared-app-server-7"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-cc80ef6b3ef11d75-lavorppa-done",
+        "session": "recipient-7",
+        "process": "scratch-shared-app-server-7"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-7",
+        "process": "scratch-shared-app-server-7"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "pane_equal_while_held": true,
+        "held_receipt_count": 0,
+        "operator_resolution_confirmed": true
+      }
+    ],
+    "result": "pass",
+    "slug": "approval-57d11fe3b6fe08cc"
+  },
+  {
+    "case": "idle-mixed-worker",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-8",
+      "process": "scratch-shared-app-server-8"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Actual interactive pi native session (no print/RPC) had one exact Bash queue call and one matching non-error tool result, numeric exit not extracted. Two distinct Codex initial turns; subsequent native task_started, one exact report, one exact ACK, task_complete, peer zero and counts one after 10s.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "4195fcda3923b60d9795c1636c5948836b8c1d4de4e22ab67123f3dda83dabd6"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-8",
+        "process": "scratch-shared-app-server-8"
+      },
+      {
+        "type": "receive",
+        "digest": "4195fcda3923b60d9795c1636c5948836b8c1d4de4e22ab67123f3dda83dabd6",
+        "session": "recipient-8",
+        "process": "scratch-shared-app-server-8"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-1bb287837399c4c8eborp-done",
+        "session": "recipient-8",
+        "process": "scratch-shared-app-server-8"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-8",
+        "process": "scratch-shared-app-server-8"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "probe8c4c993738782bb1"
+  },
+  {
+    "case": "idle-mixed-worker",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unavailable",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-1",
+      "process": "scratch-shared-app-server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Two fresh Codex initial turns completed. Scratch native omp displayed sign-in prompt despite provider credential staging used for RPC. No sender session transcript/tool call and no report sent. Sign-in not answered.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "payload",
+        "digest": "da4ffb860a187ad4a49d26d3d360c0b8a69e5d6bb35978559bb26b7d17273f66"
+      },
+      {
+        "type": "sender-sign-in-required"
+      }
+    ],
+    "result": "not-run",
+    "slug": "mixe2d97671797d"
+  },
+  {
+    "case": "active-turn",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "controller-1",
+      "process": "controller-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "app-server-stdio",
+      "version": "0.179.0",
+      "session": "codex-session-1",
+      "process": "codex-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Codex App Server JSON-RPC",
+    "operation": "interrupt",
+    "outcome": "done",
+    "reason": "Observed native turn and commandExecution item started in original before turn/interrupt exact thread/turn IDs; native turn/completed status interrupted. New original recovery and separate idle peer recovery turns completed exact token responses. No simultaneous active peer tested. No approval or client request.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "turn-start"
+      },
+      {
+        "type": "command-started"
+      },
+      {
+        "type": "interrupt",
+        "accepted": true
+      },
+      {
+        "type": "turn-completed",
+        "status": "interrupted"
+      },
+      {
+        "type": "original-recovery",
+        "matched": true
+      },
+      {
+        "type": "peer-recovery",
+        "matched": true
+      }
+    ],
+    "result": "pass",
+    "slug": "interrupt-control"
+  }
+]

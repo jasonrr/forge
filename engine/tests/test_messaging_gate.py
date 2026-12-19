@@ -1,0 +1,111 @@
+"""Offline checks for recorded messaging observations."""
+import copy
+import getpass
+import hashlib
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+GATE = Path(__file__).parent / "contract/messaging/gate.json"
+DELIVERY = ["send", "accept", "turn-start", "receive", "reply", "complete", "observe"]
+
+
+def validate(rows):
+    assert isinstance(rows, list) and rows
+    seen = set()
+    for row in rows:
+        assert row["result"] in {"pass", "fail", "not-run"}
+        assert row["reason"] and row["cleanup"] == "complete"
+        for key in ("sender", "receiver"):
+            assert all(row[key].get(k) for k in ("kind", "mode", "version", "session", "process"))
+        assert row["machine"].get("version")
+        identity = (row["case"], row["machine"]["version"], row["transport"], row["sender"]["kind"], row["sender"]["mode"],
+                    row["receiver"]["kind"], row["receiver"]["mode"], row["operation"], row["slug"], row["outcome"])
+        assert all(identity) and identity not in seen
+        seen.add(identity)
+        serialized = json.dumps(row)
+        for forbidden in ("/Users/", "/home/", getpass.getuser(), "fake-token-canary"):
+            assert forbidden not in serialized
+        events = row["events"]
+        assert isinstance(events, list)
+        for event in events:
+            assert event["type"]
+            if "digest" in event:
+                assert re.fullmatch(r"[0-9a-f]{64}", event["digest"])
+        if row["result"] != "pass":
+            continue
+        types = [e["type"] for e in events]
+        if row["operation"] == "delivery":
+            assert types == DELIVERY
+            assert all(e["session"] == row["receiver"]["session"] and e["process"] == row["receiver"]["process"] for e in events[2:6])
+            assert events[0]["digest"] == events[3]["digest"]
+            ack = f'ACK-{row["slug"][::-1]}-{row["outcome"]}'
+            assert events[4]["text"] == ack
+            assert events[0]["digest"] != hashlib.sha256(ack.encode()).hexdigest()
+            assert events[-1]["seconds"] >= 10 and events[-1]["duplicate_count"] == events[-1]["peer_count"] == 0
+        elif row["operation"] == "caller-capture":
+            assert types == ["send", "exit", "result"]
+            assert events[1]["status"] == 0 and events[2]["matched"] is True
+        elif row["operation"] == "controller-prompt":
+            assert types[0] == "send" and events[0]["digest"]
+            kind = row["receiver"]["kind"]
+            if kind == "codex":
+                assert types == ["send", "turn-started", "user-item-completed", "agent-item-completed", "turn-completed"]
+                assert events[3]["text"] == "ACK-" + row["slug"] and events[4]["status"] == "completed"
+            else:
+                assert kind in {"pi", "omp"}
+                assert types[:7] == ["send", "prompt-response", "agent-start", "turn-start", "message-end", "turn-end", "agent-end"]
+                assert events[1]["status"] == "success" and events[4]["text"] == row["slug"]
+                assert events[-1] == {"type": "exit", "status": 0}
+        elif row["operation"] == "interrupt":
+            assert types == ["turn-start", "command-started", "interrupt", "turn-completed", "original-recovery", "peer-recovery"]
+            assert events[2]["accepted"] is True and events[3]["status"] == "interrupted"
+            assert events[4]["matched"] is True and events[5]["matched"] is True
+        else:
+            pytest.fail(f"Pass evidence is undefined for {row['operation']}")
+
+
+def test_recorded_observations():
+    validate(json.loads(GATE.read_text()))
+
+
+def delivery():
+    sender = {"kind": "claude", "mode": "interactive", "version": "test", "session": "s1", "process": "p1"}
+    receiver = dict(sender, session="s2", process="p2")
+    digest = hashlib.sha256(b"synthetic").hexdigest()
+    events = [{"type": "send", "digest": digest}, {"type": "accept"}]
+    for name in DELIVERY[2:6]:
+        events.append({"type": name, "session": "s2", "process": "p2"})
+    events[3]["digest"] = digest
+    events[4]["text"] = "ACK-cba-done"
+    events.append({"type": "observe", "seconds": 10, "duplicate_count": 0, "peer_count": 0})
+    return {"case": "idle", "sender": sender, "receiver": receiver, "machine": {"version": "test"}, "transport": "tmux",
+            "operation": "delivery", "outcome": "done", "reason": "observed", "cleanup": "complete", "result": "pass",
+            "slug": "abc", "events": events}
+
+
+def test_rejects_damaged_delivery():
+    row = delivery()
+    validate([row])
+    for mutation in (
+        lambda r: r["events"].pop(2),
+        lambda r: r["events"][2].update(session="s3"),
+        lambda r: r["events"][4].update(process="successor"),
+        lambda r: r["events"].insert(5, r["events"][2]),
+        lambda r: r["events"].reverse(),
+        lambda r: r["events"][-1].update(duplicate_count=1),
+        lambda r: r["events"][-1].update(peer_count=1),
+        lambda r: r["events"][-1].update(seconds=0),
+        lambda r: r.update(cleanup="incomplete"),
+        lambda r: r.update(reason="fake-token-canary"),
+        lambda r: r["events"][4].update(text="synthetic"),
+        lambda r: r["events"][3].update(digest="0" * 64),
+    ):
+        damaged = copy.deepcopy(row)
+        mutation(damaged)
+        with pytest.raises(AssertionError):
+            validate([damaged])
+    with pytest.raises(AssertionError):
+        validate([row, row])
