@@ -11,7 +11,8 @@ import pytest
 pytestmark = pytest.mark.skipif(os.environ.get("MESSAGING_LIVE") != "1", reason="Set MESSAGING_LIVE=1 for real harness probes")
 
 
-def test_pi_caller_capture(tmp_path):
+def test_pi_caller_capture(tmp_path, request):
+    request.addfinalizer(lambda: remove_scratch(tmp_path))
     exe = shutil.which("pi")
     if not exe or not os.environ.get("OPENAI_API_KEY"):
         pytest.skip("pi CLI and existing OpenAI API key required")
@@ -29,23 +30,39 @@ def test_pi_caller_capture(tmp_path):
             "--no-context-files", "--no-mcp", "--offline", "-p", prompt]
     proc = subprocess.Popen(argv, cwd=repo, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     try:
-        out, _ = proc.communicate(timeout=150)
+        try:
+            out, _ = proc.communicate(timeout=150)
+        except subprocess.TimeoutExpired:
+            pytest.fail("Pi caller capture timed out", pytrace=False)
         try:
             match = json.loads(out) == want
         except ValueError:
             match = False
     finally:
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        proc.wait(timeout=5)
+        stop_group(proc)
     print(f"pi caller capture: slug={want['slug']} exit={proc.returncode} exact_json={match}")
     assert proc.returncode == 0 and match, "Caller did not retain the exact expected structured result"
 
 
+def remove_scratch(path):
+    shutil.rmtree(path, ignore_errors=True)
+    assert not path.exists(), "Scratch cleanup failed"
+
+
+def stop_group(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait(timeout=5)
+
+
 @pytest.fixture
-def codex_scratch(tmp_path):
+def codex_scratch(tmp_path, request):
     from tests.live_helpers import stage_credentials
 
     exe = shutil.which("codex")
@@ -53,6 +70,7 @@ def codex_scratch(tmp_path):
     if not exe or not os.path.isfile(auth):
         pytest.skip("codex CLI and existing Codex auth.json required")
     home = tmp_path / "home"
+    request.addfinalizer(lambda: remove_scratch(home))
     store = home / ".codex"
     store.mkdir(parents=True, mode=0o700)
     stage_credentials(shutil.copyfile, auth, store / "auth.json")
@@ -61,8 +79,6 @@ def codex_scratch(tmp_path):
     env = {k: v for k, v in os.environ.items() if k not in selectors}
     env.update(HOME=str(home), CODEX_HOME=str(store))
     yield exe, home, env
-    shutil.rmtree(home)
-    assert not home.exists()
 
 
 def test_codex_caller_capture(codex_scratch):
@@ -72,8 +88,15 @@ def test_codex_caller_capture(codex_scratch):
     output = home / "result.json"
     argv = [exe, "exec", "--model", "gpt-6.3-astra", "--sandbox", "read-only", "--skip-git-repo-check",
             "--no-subagents", "--output-last-message", str(output), prompt]
-    proc = subprocess.run(argv, cwd=home, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL, timeout=150, check=False)
+    proc = subprocess.Popen(argv, cwd=home, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, start_new_session=True)
+    try:
+        try:
+            proc.wait(timeout=150)
+        except subprocess.TimeoutExpired:
+            pytest.fail("Codex caller capture timed out", pytrace=False)
+    finally:
+        stop_group(proc)
     try:
         match = json.loads(output.read_text()) == want
     except (OSError, ValueError):
@@ -120,7 +143,9 @@ def test_codex_app_server_control(codex_scratch):
     try:
         request(1, "initialize", {"clientInfo": {"name": "scratch-control", "version": "1"}})
         send({"method": "initialized", "params": {}})
-        thread = request(2, "thread/start", {"cwd": str(home)})["thread"]["id"]
+        started = request(2, "thread/start", {"cwd": str(home)})
+        assert started["model"] == "gpt-6.3-astra", "Unexpected default model"
+        thread = started["thread"]["id"]
         for number in (3, 4):
             slug = "probe-" + secrets.token_hex(8)
             expected = "ACK-" + slug
@@ -131,6 +156,9 @@ def test_codex_app_server_control(codex_scratch):
             def completed(row):
                 params = row.get("params", {})
                 item = params.get("item", {})
+                if row.get("method") in {"turn/started", "turn/completed", "item/started", "item/completed"}:
+                    assert params.get("threadId") == thread, "Event belongs to another thread"
+                    assert params.get("turnId", params.get("turn", {}).get("id")) == turn, "Event belongs to another turn"
                 if row.get("method") == "item/completed" and item.get("type") == "agentMessage":
                     replies.append(item.get("text"))
                 return row.get("method") == "turn/completed" and params.get("turn", {}).get("id") == turn
@@ -141,12 +169,4 @@ def test_codex_app_server_control(codex_scratch):
             assert replies == [expected], "Expected one exact assistant response"
             print(f"codex controller turn: slug={slug} completed=True exact_reply=True")
     finally:
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait(timeout=5)
+        stop_group(proc)
