@@ -585,6 +585,44 @@ def test_codex_receipt_wait_stops_on_invalid_evidence(w, monkeypatch, change):
     assert w.submitted == [last(w)["text"]]
 
 
+@pytest.mark.parametrize("interrupted", [False, True])
+@pytest.mark.parametrize("history, accepted", [
+    ([(1, "other"), (2, "startup")], False),
+    ([(2, "startup"), (1, "other")], False),
+    ([(1, "startup"), (1, "other")], False),
+    ([(1, "startup"), (2, "other")], True),
+    ([(2, "other"), (3, "startup"), (1, "startup")], True),
+])
+def test_codex_first_prompt_by_event_time(w, interrupted, history, accepted):
+    w.kind = "codex"
+    w.send_mode = "accepted"
+    rec = new_rec(w, kind="codex")
+
+    def submit(text):
+        for offset, kind in history:
+            prompt = text if kind == "startup" else "later operator input"
+            launcher.prompt_seen(w.dir, {"prompt": prompt, "session_id": "s1"}, at=rec["prompt"]["at"] + offset)
+        if interrupted:
+            raise KeyboardInterrupt
+
+    w.on_submit = submit
+    if interrupted:
+        with pytest.raises(KeyboardInterrupt):
+            ensure(w, rec)
+        rec = last(w)
+        assert rec["prompt"]["state"] == "sending"
+    for _ in range(2):
+        if accepted:
+            assert ensure(w, rec) == "done"
+            assert last(w)["prompt"]["session"] == "s1"
+        else:
+            with pytest.raises(launcher.LaunchFailure) as caught:
+                ensure(w, rec)
+            assert caught.value.kind == "delivery-unknown"
+        rec = last(w)
+    assert w.submitted == [rec["text"]]
+
+
 def test_codex_ensure_recovers_operator_submitted_buffered_prompt(w):
     w.kind = "codex"
     w.send_mode = "accepted"
