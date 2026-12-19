@@ -159,3 +159,20 @@ def test_rejects_incomplete_or_reordered_successful_outcome_sequence():
     damaged[1]["events"][-1]["latest_outcome"] = "blocked"
     with pytest.raises(AssertionError):
         validate(damaged)
+
+
+def test_interactive_route_dispositions():
+    rows = json.loads(GATE.read_text())
+    kinds = {"claude", "codex", "pi", "omp"}
+    expected = {(sender, receiver, "explicit-shared-server" if receiver == "codex" else "interactive")
+                for sender in kinds for receiver in kinds}
+    expected.update((sender, "codex", "no-daemon") for sender in kinds)
+    dispositions = [row for row in rows if row["case"] == "interactive-route-prerequisite"]
+    actual = {(row["sender"]["kind"], row["receiver"]["kind"], row["receiver"]["mode"]) for row in dispositions}
+    assert len(dispositions) == len(actual)
+    observed = {(row["sender"]["kind"], row["receiver"]["kind"], row["receiver"]["mode"])
+                for row in rows if row["sender"]["mode"] == "interactive" and row["result"] == "pass"
+                and row["operation"] == "delivery"}
+    assert actual == expected - observed
+    for row in dispositions:
+        assert row["result"] == "not-run" and not row["events"] and row["reason"]

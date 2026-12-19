@@ -2798,5 +2798,614 @@
       "not_fixed": "none",
       "needs_human": "none"
     }
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped after two failures; direct Claude peer send control stopped after two attempts with no receipt. Current disposable recipient login removed; external interface verified for no other sender. Downstream interactive reports and other scenarios not run; absence of native capability not established.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-claude-claude-interactive"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped after two failures; independent Claude sender to shared-server Codex remains unattempted, and prior disposable interactive authentication was removed. No further sign-in without operator. Downstream interactive delivery scenarios not run.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-claude-codex-explicit-shared-server"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "no-daemon",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Two direct controls exhausted; initial READY established in later control but separate server could have loaded saved UUID. Original embedded process consumption unknown; no verified original endpoint. Downstream interactive reports, sequences, busy, approval, replacement/refusal, lost-ack, multiline and interrupt not run for this route.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-claude-codex-no-daemon"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Existing extension follow-up API is process-local; no isolated native external recipient interface established. Downstream cross-process interactive reports, sequences, busy, approval, replacement/refusal, lost-ack, multiline and interrupt not run for this route.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-claude-pi-interactive"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Version-matched native mesh is daemon-global, not checkout-isolated. Private daemon RPC exact roster established, but one strict RPC delivery failed and interactive session-bound recipient route not yet established; non-omp senders have no verified native mesh API. Downstream interactive delivery scenarios not run; native capability not ruled out.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-claude-omp-interactive"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped after two failures; direct Claude peer send control stopped after two attempts with no receipt. Current disposable recipient login removed; external interface verified for no other sender. Downstream interactive reports and other scenarios not run; absence of native capability not established.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-codex-claude-interactive"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Real interactive Codex sender to shared-server Codex unattempted; one-shot outbound control failed twice and remains stopped, which does not establish interactive absence. Downstream interactive delivery scenarios not run.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-codex-codex-explicit-shared-server"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "no-daemon",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Two direct controls exhausted; initial READY established in later control but separate server could have loaded saved UUID. Original embedded process consumption unknown; no verified original endpoint. Downstream interactive reports, sequences, busy, approval, replacement/refusal, lost-ack, multiline and interrupt not run for this route.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-codex-codex-no-daemon"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Existing extension follow-up API is process-local; no isolated native external recipient interface established. Downstream cross-process interactive reports, sequences, busy, approval, replacement/refusal, lost-ack, multiline and interrupt not run for this route.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-codex-pi-interactive"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Version-matched native mesh is daemon-global, not checkout-isolated. Private daemon RPC exact roster established, but one strict RPC delivery failed and interactive session-bound recipient route not yet established; non-omp senders have no verified native mesh API. Downstream interactive delivery scenarios not run; native capability not ruled out.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-codex-omp-interactive"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped after two failures; direct Claude peer send control stopped after two attempts with no receipt. Current disposable recipient login removed; external interface verified for no other sender. Downstream interactive reports and other scenarios not run; absence of native capability not established.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-pi-claude-interactive"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "no-daemon",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Two direct controls exhausted; initial READY established in later control but separate server could have loaded saved UUID. Original embedded process consumption unknown; no verified original endpoint. Downstream interactive reports, sequences, busy, approval, replacement/refusal, lost-ack, multiline and interrupt not run for this route.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-pi-codex-no-daemon"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Existing extension follow-up API is process-local; no isolated native external recipient interface established. Downstream cross-process interactive reports, sequences, busy, approval, replacement/refusal, lost-ack, multiline and interrupt not run for this route.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-pi-pi-interactive"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Version-matched native mesh is daemon-global, not checkout-isolated. Private daemon RPC exact roster established, but one strict RPC delivery failed and interactive session-bound recipient route not yet established; non-omp senders have no verified native mesh API. Downstream interactive delivery scenarios not run; native capability not ruled out.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-pi-omp-interactive"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped after two failures; direct Claude peer send control stopped after two attempts with no receipt. Current disposable recipient login removed; external interface verified for no other sender. Downstream interactive reports and other scenarios not run; absence of native capability not established.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-omp-claude-interactive"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "no-daemon",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Two direct controls exhausted; initial READY established in later control but separate server could have loaded saved UUID. Original embedded process consumption unknown; no verified original endpoint. Downstream interactive reports, sequences, busy, approval, replacement/refusal, lost-ack, multiline and interrupt not run for this route.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-omp-codex-no-daemon"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Existing extension follow-up API is process-local; no isolated native external recipient interface established. Downstream cross-process interactive reports, sequences, busy, approval, replacement/refusal, lost-ack, multiline and interrupt not run for this route.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-omp-pi-interactive"
+  },
+  {
+    "case": "interactive-route-prerequisite",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "native-route-unestablished",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Version-matched native mesh is daemon-global, not checkout-isolated. Private daemon RPC exact roster established, but one strict RPC delivery failed and interactive session-bound recipient route not yet established; non-omp senders have no verified native mesh API. Downstream interactive delivery scenarios not run; native capability not ruled out.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "route-omp-omp-interactive"
+  },
+  {
+    "case": "private-native-mesh-discovery",
+    "sender": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "sender-1",
+      "process": "sender-1"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "recipient-1",
+      "process": "recipient-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "private native omp daemon",
+    "operation": "peer-discovery",
+    "outcome": "done",
+    "reason": "Owned private daemon endpoints verified before RPC launch; three distinct scratch session IDs. Two initial prompt results completed. Native read agent://peers?json tool completion and prompt result showed both exact scratch PID/session IDs by serialized output containment; whole roster and start identities not structurally verified. Discovery evidence only.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "private-endpoint-owner-verified"
+      },
+      {
+        "type": "scratch-rpc-identities",
+        "count": 3
+      },
+      {
+        "type": "tool-complete",
+        "matching_scratch_identities": 2
+      },
+      {
+        "type": "prompt-result"
+      }
+    ],
+    "result": "fail",
+    "slug": "omp-private-mesh-discovery"
+  },
+  {
+    "case": "idle-private-native-mesh",
+    "sender": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "sender-2",
+      "process": "sender-2"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "rpc",
+      "version": "19.7.1",
+      "session": "recipient-2",
+      "process": "recipient-2"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "private native omp daemon",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Distinct isolated native daemon, exact two-member roster parsed structurally from native read output. Both exact READY responses, PID start and session identity rechecked before one write to exact agent://PID and exact report; one non-error tool result. Recipient stream contained report substring four times and agent_end once, but no exact user receipt or expected ACK. Peer zero report substring and agent_end, observed ten seconds. No resend. Strict delivery failed; no capability absence claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "private-endpoint-owner-verified"
+      },
+      {
+        "type": "roster-verified",
+        "count": 2
+      },
+      {
+        "type": "identity-rechecked",
+        "count": 3
+      },
+      {
+        "type": "send",
+        "digest": "13a5d6bdb81101c5e87cbcd948e210559d44dd87b3dfe55baa2ea8a495723241",
+        "exact_tool_args": true
+      },
+      {
+        "type": "tool-complete",
+        "isError": false
+      },
+      {
+        "type": "recipient-observation",
+        "exact_user": 0,
+        "exact_ack": 0,
+        "containing_report": 4,
+        "agent_end": 1
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "peer_containing_report": 0,
+        "peer_agent_end": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "ompmesh-ef3a9ae551484734"
   }
 ]

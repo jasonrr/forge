@@ -69,20 +69,20 @@ The following lists the required 15 interactive configurations separately from p
 
 | Interactive sender | Interactive receiver | Current prerequisite or observation |
 | --- | --- | --- |
-| Claude | Codex shared server | Safe isolated Claude sender not established through the pinned launcher. |
-| Claude | Codex no-daemon | Daemonless initial turns unproven. |
+| Claude | Codex shared server | Pinned launcher stopped; separate Claude→Codex sender experiment unattempted, disposable login removed. |
+| Claude | Codex no-daemon | Later initial READY established; original embedded process consumption remains unproven after two controls. |
 | Claude | pi | External pi recipient interface unproven. |
-| Claude | omp | Isolated omp peer discovery endpoint unproven. |
+| Claude | omp | Private native daemon boundary identified; isolated interactive recipient route remains unproven. |
 | Codex shared server | Claude | Safe Claude recipient ownership and external address unproven. |
 | Codex shared server | pi | External pi recipient interface unproven. |
-| Codex shared server | omp | Isolated omp peer discovery endpoint unproven. |
+| Codex shared server | omp | Private native daemon boundary identified; isolated interactive recipient route remains unproven. |
 | pi | Claude | Safe Claude recipient ownership and external address unproven. |
 | pi | Codex shared server | Direct interactive done, blocked→failed and blocked→done sequence receipt and ACK checks passed; further interactive cases pending. |
-| pi | Codex no-daemon | Daemonless initial turns unproven. |
-| pi | omp | Isolated omp peer discovery endpoint unproven. |
+| pi | Codex no-daemon | Later initial READY established; original embedded process consumption remains unproven after two controls. |
+| pi | omp | Private native daemon boundary identified; isolated interactive recipient route remains unproven. |
 | omp | Claude | Safe Claude recipient ownership and external address unproven. |
 | omp | Codex shared server | Authenticated native interactive done report observed with exact original receipt and ACK; tool argument comparison limited to serialized text. |
-| omp | Codex no-daemon | Daemonless initial turns unproven. |
+| omp | Codex no-daemon | Later initial READY established; original embedded process consumption remains unproven after two controls. |
 | omp | pi | External pi recipient interface unproven. |
 
 These are gaps to investigate, not coverage credits or a conclusion that a route cannot work.
@@ -114,3 +114,13 @@ A fresh direct interactive pi blocked→failed sequence succeeded in the same or
 On resumption, a fresh native interactive pi blocked→done sequence passed without a trust or permission dialog. Both real sender native transcripts contained exactly one Bash queue command with matching successful result. The original completed the blocked turn before the done sender launched, with exact native receipt/ACK ordering for each. After ten seconds there were exactly two slug-shaped report events in the original, latest done, and zero in the peer. Cleanup verified.
 
 The operator then authenticated a fresh disposable interactive omp session. The initial worker prompt proceeded without manual submission after sign-in. Its native assistant tool call and toolResult contained the exact instructed queue command, status 0, isError false. Original Codex native task_started → one byte-exact user report → one byte-exact ACK → task_complete followed its initial readiness turn; peer zero after ten seconds. The worker evidence used serialized event text containment rather than structural argument equality, and cross-stream timestamps were not retained. The scratch tmux server stopped, isolated home removed and app-server exited. The observed interactive delivery is mode-specific; this does not establish an omp cross-instance receiver route or the #804 standalone helper.
+
+## Version-matched omp mesh boundary
+
+Read-only upstream v19.7.1 sources establish that `task.crossInstance` defaults true for interactive and RPC sessions. The daemon has one room shared across projects; `agent://<pid>` routing is not restricted by the project filter in the roster. Session ID and session file are advertised, but the address is the PID rather than a session incarnation. The installed native daemon supports isolation via a unique `OMP_DAEMON_DIR` with `OMP_DAEMON_TCP` unset; upstream's distribution smoke test uses this same boundary. See [settings](https://github.com/can1357/oh-my-pi/blob/v19.7.1/packages/coding-agent/src/task/settings.ts), [mesh link](https://github.com/can1357/oh-my-pi/blob/v19.7.1/packages/coding-agent/src/irc/mesh-link.ts), [protocol](https://github.com/can1357/oh-my-pi/blob/v19.7.1/packages/coding-agent/src/irc/mesh-protocol.ts), [daemon agents module](https://github.com/can1357/oh-my-pi/blob/v19.7.1/packages/coding-agent/src/daemon/modules/agents.ts), [daemon paths](https://github.com/can1357/oh-my-pi/blob/v19.7.1/packages/coding-agent/src/daemon/paths.ts) and [smoke isolation](https://github.com/can1357/oh-my-pi/blob/v19.7.1/packages/coding-agent/src/daemon/client.ts).
+
+The approved private native probe started `omp __omp_worker_daemon` with isolated HOME, a unique short scratch `OMP_DAEMON_DIR`, and TCP unset. Before any discovery, `lsof` verified both private Unix endpoints belonged to the owned native daemon PID. Three scratch RPC agents used the same private runtime and credential staging; `get_state` established distinct session IDs, two initial prompt results completed, and the third invoked native `read agent://peers?json`. One native tool completion and prompt result were observed, with both exact scratch PIDs and session IDs in serialized output. This was a discovery control only: entire roster and process starts were not structurally checked, no message was sent, and no interactive route credited. Owned processes exited and scratch directories were removed. No contact with any operator mesh.
+
+The offline gate records unattempted downstream interactive route dispositions separately from actual failed attempts and observed individual passes. A not-run row explicitly means missing prerequisites or an unfinished experiment, never a negative capability claim.
+
+A separate unattempted native RPC send used another fresh private daemon with verified endpoint and owner. The third scratch agent's native read result structurally matched exactly the two other owned PIDs and session IDs. Both recipients had completed exact READY replies; original process start and session IDs were rechecked for all three immediately before the worker wrote the exact synthetic report to the exact target `agent://<pid>` once. One native tool start had both exact arguments and one matching non-error tool end was observed. Target native events contained the report substring four times and one `agent_end`, but zero exact user messages and zero exact expected ACK; the peer had zero matching report substrings and zero `agent_end` through the ten-second window. Strict original receipt and distinct reply therefore failed. No retry, sign-in, global mesh contact or interactive delivery claim. All private processes exited, and scratch state was removed. The native mesh exists and private isolation is possible; interactive delivery, same-pane replacement and stale PID/session refusal remain separate unattempted cases. In particular the PID alone does not carry an incarnation, so a stale-target test needs a verified original and replacement identity.
