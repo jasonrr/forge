@@ -1630,6 +1630,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Linux ps can truncate agent argv and lsof can truncate spaced socket paths → request wide process output and use matching Unix socket inodes and the full procfs path. A false native close condition can still exit zero → verify original pane absence before removing ownership records.
 - tmux wait-for signals its waiting client, not an agent process in another pane → a report file and successful signal do not establish automatic dispatcher delivery, even when the approval prompt remains untouched.
 - A shared-server tool address refusal can collapse native context, process ancestry and listener ownership failures into one exit → record allowlisted failing predicates before attempting a credential-backed dispatch, because mocked context cannot prove the actual remote tool environment.
+- Matching native Codex tool context, exact app-server argv and ancestral PID still left the private Unix listener name absent from lsof → stop after the second address-capture failure; distinguish native socket name inspection from endpoint/argv identity, and compare process start samples in the same timezone.
 
 ## interactive-role-checks (PR #805, 2026-12-18)
 
