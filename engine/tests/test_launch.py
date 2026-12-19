@@ -615,3 +615,42 @@ def test_stop_identity_is_saved_before_the_first_prompt(world, monkeypatch):
     assert stopping.same_session(rec, proof) is True
     monkeypatch.setattr(track, "start_time", lambda pid: "reused")
     assert stopping.same_session(rec, proof) is False
+
+
+def test_herdr_wrapped_role_recovery_refuses_replaced_process(world, monkeypatch):
+    from muster import stopping
+
+    rec = new_rec(world, kind="pi", tools=["Bash"], path="/checkout", pane="p1",
+                  identity={"multiplexer": "herdr", "pane": "p1", "pid": 12, "started": "old"})
+    agent = {"agent": "pi", "name": rec["name"], "cwd": rec["path"], "agent_status": "idle"}
+    monkeypatch.setattr(herdr, "agent", lambda *_: agent)
+    monkeypatch.setattr(stopping, "same_session", lambda *_: False)
+    with pytest.raises(launcher.LaunchFailure, match="ownership"):
+        launcher.take_agent(rec, lambda _: None, HOOK, [])
+    assert not herdr_calls(world, "agent", "prompt") and not herdr_calls(world, "agent", "start")
+
+
+def test_herdr_wrapped_session_proves_same_child_and_exact_command(world, monkeypatch, tmp_path):
+    from muster import pi, stopping, track
+
+    rec = new_rec(world, kind="pi", tools=["Bash"], model="provider/model", path=str(tmp_path), pane="p1")
+    argv = ["srt", "--settings", "/tmp/role.srt.json", "--", "pi", "--model", "provider/model"]
+    agent = {"agent": "pi", "name": rec["name"], "cwd": rec["path"]}
+    group = [{"pid": 12, "argv0": "pi", "cwd": str(tmp_path)}, {"pid": 10, "argv0": "node", "cwd": str(tmp_path)}]
+    table = {10: (1, "node " + " ".join(argv)), 12: (10, "pi --model provider/model")}
+    monkeypatch.setattr(pi, "command", lambda *_: argv)
+    monkeypatch.setattr(herdr, "pane", lambda _: {})
+    monkeypatch.setattr(herdr, "agent", lambda _: agent)
+    monkeypatch.setattr(herdr, "result", lambda *_: {"process_info": {"shell_pid": 10, "foreground_processes": group}})
+    monkeypatch.setattr(herdr, "processes", lambda: table)
+    monkeypatch.setattr(track, "start_time", lambda pid: f"start-{pid}")
+    proof = stopping.session_identity(rec)
+    assert proof == {"multiplexer": "herdr", "pane": "p1", "pid": 12, "started": "start-12"}
+    assert stopping.same_session(rec, proof) is True
+    table[10] = (1, "node srt --settings /tmp/replacement.srt.json -- pi")
+    assert stopping.same_session(rec, proof) is None
+    table[10] = (1, "node " + " ".join(argv))
+    monkeypatch.setattr(track, "start_time", lambda _: "replacement")
+    assert stopping.same_session(rec, proof) is False
+    monkeypatch.setattr(herdr, "pane", lambda _: None)
+    assert stopping.same_session(rec, proof) is False

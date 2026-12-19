@@ -523,32 +523,31 @@ def test_agent_model_is_the_configured_kinds_and_another_kind_gets_only_model(ma
     assert second[second.index("-m") + 1] == "gpt-x"
 
 
-def test_a_role_on_pi_or_omp_is_refused_on_the_herdr_tui_before_any_card(machine, clone, monkeypatch):
+def test_a_role_on_omp_is_refused_on_the_herdr_tui_before_any_card(machine, clone, monkeypatch):
     monkeypatch.setitem(config.settings, "multiplexer", "herdr")
     match = "herdr multiplexer starts {} itself"
-    for agent in ("pi", "omp"):
-        with pytest.raises(core.LaunchError, match=match.format(agent)):
-            adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role="coder", verify="true", agent=agent)
+    with pytest.raises(core.LaunchError, match=match.format("omp")):
+        adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role="coder", verify="true", agent="omp")
     assert machine["made"] == []
 
 
-def test_a_bug_on_pi_is_refused_on_the_herdr_tui_before_any_card(machine, clone, monkeypatch):
+def test_a_bug_on_omp_is_refused_on_the_herdr_tui_before_any_card(machine, clone, monkeypatch):
     monkeypatch.setitem(config.settings, "multiplexer", "herdr")
-    with pytest.raises(core.LaunchError, match="herdr multiplexer starts pi itself"):
-        adhoc.launch_run(clone["path"], "fix/x", "Fix", None, agent="pi", bug="It crashes.")
+    with pytest.raises(core.LaunchError, match="herdr multiplexer starts omp itself"):
+        adhoc.launch_run(clone["path"], "fix/x", "Fix", None, agent="omp", bug="It crashes.")
     assert machine["made"] == []
 
 
 @pytest.mark.parametrize("given", [{"plan": "no-such-plan.md"}, {"design": "no-such-design.md"}])
-def test_a_plan_or_design_on_pi_is_refused_on_the_herdr_tui_before_its_file_is_read(machine, clone, monkeypatch, given):
+def test_a_plan_or_design_on_omp_is_refused_on_the_herdr_tui_before_its_file_is_read(machine, clone, monkeypatch, given):
     monkeypatch.setitem(config.settings, "multiplexer", "herdr")
-    with pytest.raises(core.LaunchError, match="herdr multiplexer starts pi itself"):
-        adhoc.launch_run(clone["path"], "fix/x", "Fix", None, agent="pi", **given)
+    with pytest.raises(core.LaunchError, match="herdr multiplexer starts omp itself"):
+        adhoc.launch_run(clone["path"], "fix/x", "Fix", None, agent="omp", **given)
     assert machine["made"] == []
 
 
 @pytest.mark.parametrize("multiplexer, kind, starts", [("herdr-core", "pi", True), ("herdr-core", "omp", True),
-                                                ("herdr", "pi", False), ("orca", "omp", True),
+                                                ("herdr", "pi", True), ("orca", "omp", True),
                                                 ("herdr", "codex", True), ("orca", "claude", True),
                                                 ("orca", "pi", True), ("herdr", "omp", False),
                                                 ("orca", "codex", True), ("relay", "codex", False)])

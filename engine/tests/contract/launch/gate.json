@@ -64,21 +64,21 @@
   "herdr": {
     "pi": {
       "native": {
-        "result": "not-run",
+        "result": "pass",
         "version": "Herdr 0.9.5",
-        "observation": "Herdr 0.9.5 pi 1.10.0: foreground argv0, PID and checkout matched; guarded prompt settled. Response attribution not independently verified.",
+        "observation": "Interactive #805: pi 1.10.0 openai-codex/gpt-6-luna, named scratch session: native foreground agent and guarded prompt, distinct reply, cleanup passed.",
         "mode": "native"
       },
       "plain": {
-        "result": "not-run",
+        "result": "pass",
         "version": "Herdr 0.9.5",
-        "observation": "Herdr 0.9.5 pi 1.10.0: foreground argv0, PID and checkout matched; guarded prompt settled. Prompt hash, session, tool and stop hooks observed.",
+        "observation": "Interactive #805: pi 1.10.0 openai-codex/gpt-6-luna, named scratch session: plain argv, guarded prompt, matching prompt/tool/stop hooks, distinct reply, cleanup passed.",
         "mode": "plain"
       },
       "role": {
-        "result": "fail",
+        "result": "pass",
         "version": "Herdr 0.9.5",
-        "observation": "Herdr 0.9.5 pi 1.10.0: exact srt role argv reached ready in an isolated session. A node process ran the srt wrapper with pi as its direct child; native process-info did not expose full argv, and agent get detected pi without a name. An earlier run listed two foreground processes. Ownership and safe recovery remain unproved; no prompt sent.",
+        "observation": "Interactive #805: pi 1.10.0 openai-codex/gpt-6-luna, named scratch session: exact srt role argv wrapper and direct foreground pi child, matching checkout, native name assignment, same process recheck, guarded prompt, matching sandbox events, distinct reply, write and read boundaries, and cleanup passed.",
         "mode": "role"
       }
     },

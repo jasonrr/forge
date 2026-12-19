@@ -211,4 +211,4 @@ def test_orca_witnessed_roles_are_allowed(kind, monkeypatch):
     monkeypatch.setitem(config.settings, "multiplexer", "orca")
     assert roles.multiplexer_refusal(kind) is None
     monkeypatch.setitem(config.settings, "multiplexer", "herdr")
-    assert roles.multiplexer_refusal(kind) is not None
+    assert (roles.multiplexer_refusal(kind) is None) == (kind == "pi")

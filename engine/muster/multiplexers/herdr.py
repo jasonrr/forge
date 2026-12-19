@@ -6,6 +6,7 @@ why. Moved from launcher.py and cleanup.py unchanged when the multiplexer seam c
 
 import hashlib
 import json
+import shlex
 import time
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from . import (
     program,
     runs,
     under,
+    wrapped,
 )
 
 NAME = "herdr"
@@ -107,12 +109,73 @@ def foreground_processes(pane_id):
     return result("pane", "process-info", "--pane", pane_id)["process_info"]["foreground_processes"]
 
 
+def wrapped_role(rec):
+    return core.kind_of(rec) == "pi" and rec.get("tools") is not None
+
+
+def wrapped_pid(pane_id, argv, kind, checkout):
+    """The exact role command replaced the pane shell and owns one foreground agent child."""
+    info = result("pane", "process-info", "--pane", pane_id)["process_info"]
+    group = info["foreground_processes"]
+    if len(group) != 2 or any(not p.get("cwd") or Path(p["cwd"]).resolve() != Path(checkout).resolve() for p in group):
+        return None
+    table = processes()
+    expected = " ".join(argv)
+    for root, child in (group, list(reversed(group))):
+        if root.get("pid") != info.get("shell_pid"):
+            continue
+        command = table.get(root["pid"], (None, ""))[1]
+        parent, child_command = table.get(child.get("pid"), (None, ""))
+        prefix = command.removesuffix(expected)
+        if (command.endswith(expected) and (not prefix or prefix.endswith(" ") and program(prefix) == "node"
+                                           and len(prefix.split()) == 1)
+                and parent == root["pid"] and runs(child_command.split(), kind)):
+            return child["pid"]
+    return None
+
+
+def start_wrapped(name, kind, pane_id, argv, env):
+    info = result("pane", "process-info", "--pane", pane_id)["process_info"]
+    group = info["foreground_processes"]
+    if (len(group) != 1 or group[0].get("pid") != info.get("shell_pid")
+            or not group[0].get("cwd") or program(group[0].get("argv0") or (group[0].get("argv") or [""])[0]) not in SHELLS
+            or agent(pane_id) is not None):
+        raise core.CommandError("herdr: cannot prove the role pane is an empty shell; nothing typed")
+    checkout = group[0]["cwd"]
+    result("pane", "run", pane_id, f"exec {clean_env(env)} {shlex.join(argv)}")
+    deadline = clock() + 120
+    while clock() < deadline:
+        current = agent(pane_id)
+        pid = wrapped_pid(pane_id, argv, kind, checkout)
+        if current and pid:
+            identity = process_identity(NAME, pane_id, pid)
+            if not identity or current.get("agent") != kind or current.get("name") not in (None, "", name):
+                raise core.CommandError("herdr: cannot prove wrapped role ownership")
+            if current.get("agent_status") in READY or current.get("agent_status") == "blocked":
+                if current.get("name") != name:
+                    result("agent", "rename", pane_id, name)
+                if process_identity(NAME, pane_id, wrapped_pid(pane_id, argv, kind, checkout)) != identity:
+                    raise core.CommandError("herdr: wrapped role changed during startup")
+                return identity
+        sleep(0.5)
+    raise core.CommandError("herdr: wrapped role did not become ready")
+
+
 def session(rec, *, recheck=False):
     from .. import launcher
 
     address = rec["pane"]
     if pane(address) is None:
         return False, None
+    if wrapped_role(rec):
+        try:
+            argv = core.adapter(core.kind_of(rec)).command(rec["model"], [], rec["settings"], rec["tools"])
+            pid = wrapped_pid(address, argv, core.kind_of(rec), rec["path"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None, None
+        current = agent(address)
+        owned = bool(pid and current and launcher.is_ours(current, rec))
+        return (True if owned else None), process_identity(NAME, address, pid) if owned or recheck else None
     foreground = foreground_processes(address)
     if len(foreground) != 1:
         return None, None
@@ -131,6 +194,9 @@ def start_agent(name, kind, pane_id, argv, env, clean=False):
     """env: unused (the tab already carries it). herdr returns once the agent is idle-ready. herdr types kind itself (--kind is its
     canonical executable), so argv's program word is dropped, and when clean that shell is first replaced by CLEAN_SHELL under `env -i` (multiplexers.clean_env),
     and herdr still detects the agent there (checked 2026-11-28, herdr 0.9.5)."""
+    if (clean and kind == "pi" and program(argv[0]) == "srt" and argv[1:2] == ["--settings"]
+            and argv[3:4] == ["--"] and argv[4:] and wrapped(argv[4:], kind)):
+        return start_wrapped(name, kind, pane_id, argv, env)
     if argv[0].rsplit("/", 1)[-1] != kind:
         raise core.CommandError(f"herdr: the herdr multiplexer starts {kind} itself and cannot start it through a wrapper "
                                 f"({' '.join(argv)[:80]})")

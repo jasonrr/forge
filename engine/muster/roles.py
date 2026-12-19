@@ -95,7 +95,7 @@ def get(name):
 
 def multiplexer_refusal(kind):
     """Why a role of kind cannot start on the configured multiplexer, or None.
-    The herdr TUI starts the kind's own executable and cannot yet wrap pi or omp (#105).
+    The herdr TUI supports pi through its proved wrapper layout; omp remains gated (#105).
     adhoc.launch_run refuses with this; intake.unwalled_reason reads it."""
     multiplexer = config.settings["multiplexer"]
     if multiplexer == "relay":
