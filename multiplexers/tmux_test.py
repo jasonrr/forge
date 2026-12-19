@@ -11,6 +11,13 @@ spec.loader.exec_module(tmux)
 
 
 class DetectTest(unittest.TestCase):
+    def test_launch_failure_names_only_generated_session(self):
+        with patch.object(tmux.secrets, 'token_hex', return_value='a' * 24), patch.object(tmux, 'command', side_effect=OSError('secret')):
+            with self.assertRaises(tmux.LaunchUncertain) as caught:
+                tmux.launch('/tmp/socket', '/tmp', 'claude', '', 'secret brief')
+            self.assertEqual(str(caught.exception), 'forge-' + 'a' * 24)
+
+
     def test_linux_socket_path_keeps_spaces(self):
         with tempfile.TemporaryDirectory() as tmp:
             proc = Path(tmp)
@@ -39,7 +46,7 @@ class DetectTest(unittest.TestCase):
     def test_launch_origin_mismatch_refuses(self):
         row = {'server_pid': 10, 'pid': 11}
         with patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', 'forge-abc\t/tmp\t10/%1/12']), patch.object(tmux, 'observe', return_value=row):
-            with self.assertRaises(ValueError):
+            with self.assertRaises(tmux.LaunchUncertain):
                 tmux.launch('/tmp/s', '/tmp', 'claude', '', 'brief')
 
     def test_direct_agent_and_shell(self):

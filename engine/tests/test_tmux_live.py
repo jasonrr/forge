@@ -443,6 +443,7 @@ def test_analysis_start_live(server, monkeypatch, tmp_path):
     source.write_text("#include <unistd.h>\nint main(void) { for (;;) sleep(10); }\n")
     subprocess.run(["cc", str(source), "-o", str(binary)], check=True, capture_output=True)
     command("set-environment", "-g", "PATH", f"{tmp_path}:/usr/bin:/bin")
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
     monkeypatch.setattr(tmux, "socket_path", lambda: socket)
     monkeypatch.setattr(cleanup.multiplexers, "configured", lambda: tmux)
     monkeypatch.setattr(cleanup, "owned_dir", lambda: tmp_path / "owned")

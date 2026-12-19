@@ -436,7 +436,7 @@ def analysis_start(rec):
     claude = shutil.which("claude")
     if not claude:
         raise NotReady("tmux: claude executable not found")
-    command = (f"respawn-pane -k -t {target} -- {shlex.quote(claude)} ; "
+    command = (f"respawn-pane -k -t {target} -- env {shlex.quote(claude)} ; "
                f"set-option -pF -t {target} @muster-origin '#{{pid}}/#{{pane_id}}/#{{pane_pid}}' ; "
                "display-message -p muster-started")
     result = native(proof["socket"], "if-shell", "-F", "-t", target, condition,

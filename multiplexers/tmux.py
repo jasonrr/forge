@@ -141,6 +141,10 @@ def guarded(address, kind, text=None):
 
 
 
+class LaunchUncertain(Exception):
+    pass
+
+
 def launch(socket, cwd, kind, model, brief):
     if kind not in ('claude', 'codex', 'pi', 'omp') or not os.path.isabs(socket) or not os.path.isabs(cwd):
         raise ValueError('invalid launch')
@@ -151,15 +155,18 @@ def launch(socket, cwd, kind, model, brief):
     if model:
         args.extend(['--model', model])
     args.extend(['--', brief])
-    pane = command('tmux', '-S', socket, '-f', '/dev/null', 'new-session', '-d', '-s', name,
-                   '-P', '-F', '#{pane_id}', '-c', cwd.replace('#', '##'), *args,
-                   ';', 'set-option', '-pF', '-t', f'={name}:', '@forge-origin', '#{pid}/#{pane_id}/#{pane_pid}')
-    row = observe(socket, pane)
-    origin = command('tmux', '-S', socket, '-f', '/dev/null', 'display-message', '-p', '-t', pane,
-                     '-F', '#{session_name}\t#{pane_start_path}\t#{@forge-origin}')
-    if origin != f"{name}\t{cwd}\t{row['server_pid']}/{pane}/{row['pid']}" or not owned(row, kind):
-        raise ValueError('launch outcome uncertain')
-    return row
+    try:
+        pane = command('tmux', '-S', socket, '-f', '/dev/null', 'new-session', '-d', '-s', name,
+                       '-P', '-F', '#{pane_id}', '-c', cwd.replace('#', '##'), *args,
+                       ';', 'set-option', '-pF', '-t', f'={name}:', '@forge-origin', '#{pid}/#{pane_id}/#{pane_pid}')
+        row = observe(socket, pane)
+        origin = command('tmux', '-S', socket, '-f', '/dev/null', 'display-message', '-p', '-t', pane,
+                         '-F', '#{session_name}\t#{pane_start_path}\t#{@forge-origin}')
+        if origin != f"{name}\t{cwd}\t{row['server_pid']}/{pane}/{row['pid']}" or not owned(row, kind):
+            raise ValueError('launch outcome uncertain')
+        return row
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        raise LaunchUncertain(name) from None
 
 def main():
     try:
@@ -181,6 +188,9 @@ def main():
             guarded(sys.argv[2], sys.argv[3])
         else:
             raise ValueError('invalid arguments')
+    except LaunchUncertain as error:
+        print(f"tmux: launch outcome uncertain; inspect session {error}", file=sys.stderr)
+        return 1
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         print('tmux: operation refused or outcome uncertain', file=sys.stderr)
         return 1

@@ -94,7 +94,7 @@ def test_analysis_start_refuses_native_guard_failure(monkeypatch):
     with pytest.raises(tmux.Unknown):
         tmux.analysis_start({"pane": address, "workspace": "/tmp/work", "cwd": "/tmp/work"})
     assert calls and "synchronize-panes" in str(calls[0])
-    assert "'/tmp/agent path/claude'" in str(calls[0])
+    assert "-- env '/tmp/agent path/claude'" in str(calls[0])
 
 
 def test_cleanup_preserves_record_when_close_did_not_remove_pane(monkeypatch, tmp_path):
