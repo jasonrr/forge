@@ -63,3 +63,8 @@ The scratch shared-server Codex probe establishes an external address with an ex
 ## Outstanding cases
 
 The complete idle/busy/approval/outcome sequence, replacement, lost acknowledgement, multiline byte comparison, and interrupt matrix is outstanding. One-shot pushed reports and inbound/refusal after exit, direct headless reconnect/disconnect, the remaining directed mixed pairs and the complete fresh-caller Home ownership check still need evidence. No route meets the full #804 standalone gate. #104 and #105 remain open. These are open evidence requirements, and no implementation or issue closure is authorized by an isolated passing case.
+
+## Deviations
+
+- The approved work order remains on the draft PR with its incomplete tasks unticked. The pinned helper control stopped after two actual launch failures; direct native tests and mode-isolated controls supplied partial evidence without claiming standalone support. The operator asked to reuse the previously run #104/#105 findings rather than repeat existing observations. The new length comparison remains unmeasured because it would require the existing fixture's separate trust interaction.
+- review commit 59d38210 — deviation: strengthened offline evidence checks to match reconstructed synthetic report bytes and reject an ACK embedded in input, and suppressed raw provider values from failed live probe assertions. Scoped re-review passed; not fixed: none from these review findings. The branch gate remains blocked on the incomplete approved matrix.
