@@ -59,6 +59,11 @@ def validate(rows):
             assert events[4]["text"] == ack
             assert ack not in report
             assert events[-1]["seconds"] >= 10 and events[-1]["duplicate_count"] == events[-1]["peer_count"] == 0
+            if row["case"] == "approval-open-mixed-worker":
+                assert row["operation"] == "delivery"
+                assert events[-1]["pane_equal_while_held"] is True
+                assert events[-1]["held_receipt_count"] == 0
+                assert events[-1]["operator_resolution_confirmed"] is True
             if row["case"] in {"blocked-then-done", "blocked-then-failed"}:
                 sequences.setdefault((row["case"], row["slug"]), []).append(row)
         elif row["operation"] == "caller-capture":
@@ -386,3 +391,17 @@ def test_lost_sender_result_requires_native_receipt_not_acceptance():
         mutation(damaged)
         with pytest.raises(AssertionError):
             validate([damaged])
+
+
+def test_approval_delivery_requires_unchanged_pane_and_operator_resolution():
+    rows = [row for row in json.loads(GATE.read_text())
+            if row["case"] == "approval-open-mixed-worker" and row["result"] == "pass"]
+    assert {row["sender"]["mode"] for row in rows} >= {"print-json", "interactive"}
+    for row in rows:
+        validate([row])
+        for field, value in (("pane_equal_while_held", False), ("held_receipt_count", 1),
+                             ("operator_resolution_confirmed", False)):
+            damaged = copy.deepcopy(row)
+            damaged["events"][-1][field] = value
+            with pytest.raises(AssertionError):
+                validate([damaged])
