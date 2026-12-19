@@ -603,3 +603,26 @@ def test_codex_reuses_only_identical_file_after_publication_crash(w, monkeypatch
     else:
         assert ensure(w, saved) == "working"
         assert w.submitted == [saved["text"]]
+
+
+@pytest.mark.parametrize("drained", [True, False])
+def test_codex_file_recovery_requires_complete_event_drain(w, monkeypatch, drained):
+    from muster import events
+
+    w.kind = "codex"
+    w.send_mode = "accepted"
+    w.crash_after = lambda argv: argv[:3] == ["orca", "terminal", "send"] and "--wait-submit" in argv
+    with pytest.raises(KeyboardInterrupt):
+        ensure(w, new_rec(w, kind="codex"))
+    saved = last(w)
+
+    def drain(directory):
+        if drained:
+            launcher.session_ended(directory, {"session_id": "s1"})
+        return drained
+
+    monkeypatch.setattr(events, "drain", drain)
+    with pytest.raises(launcher.LaunchFailure) as caught:
+        ensure(w, saved)
+    assert caught.value.kind == "delivery-unknown"
+    assert w.submitted == [saved["text"]]

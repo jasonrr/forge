@@ -624,7 +624,7 @@ def take_agent(rec, save, hook, env, creation=None):
 
 def delivered(rec, directory):
     """What the evidence says happened to a prompt whose sending was not confirmed: a delivered state, or None."""
-    from . import stopping
+    from . import events, stopping
 
     multiplexer = multiplexers.of(rec)
     agent = multiplexer.agent(rec["pane"])
@@ -639,6 +639,8 @@ def delivered(rec, directory):
         if (not agent or not is_ours(agent, rec)
                 or not multiplexer.same_incarnation(rec.get("terminal"), rec["prompt"].get("terminal"))):
             return None
+        if events.drain(directory) is False:
+            return None  # a pending event could end the matching session
         session = first_prompt_session(directory, rec)
         if not session:
             return None
