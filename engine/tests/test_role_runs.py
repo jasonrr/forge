@@ -844,3 +844,42 @@ def test_herdr_starts_proved_wrapped_role_only_from_its_shell(monkeypatch, tmp_p
     with pytest.raises(core.CommandError):
         herdr.start_agent("run-x", kind, "pane", argv, [], clean=True)
     assert len([c for c in commands if c[:2] == ("pane", "run")]) == 1
+
+
+def test_herdr_wrapped_start_rechecks_shell_after_saving_proof(monkeypatch, tmp_path):
+    from muster import track
+
+    foreground = {"pid": 10, "argv": ["zsh"], "cwd": str(tmp_path)}
+    monkeypatch.setattr(herdr, "result", lambda *_: {"process_info": {"shell_pid": 10, "foreground_processes": [foreground]}})
+    monkeypatch.setattr(herdr, "agent", lambda _: None)
+    monkeypatch.setattr(track, "start_time", lambda _: "original")
+    ticks = iter((0, 121))
+    monkeypatch.setattr(herdr, "clock", lambda: next(ticks))
+    sent = []
+    monkeypatch.setattr(core, "run", lambda argv: sent.append(argv) or "queued")
+
+    def save(_proof):
+        foreground["argv"] = ["vim"]
+
+    with pytest.raises(core.CommandError, match="shell changed"):
+        herdr.start_agent("run-x", "pi", "pane", ["srt", "--settings", "role.json", "--", "pi"], [], clean=True,
+                          checkout=str(tmp_path), save_shell=save)
+    assert sent == []
+
+
+def test_herdr_wrapped_start_does_not_retry_ambiguous_saved_shell(monkeypatch, tmp_path):
+    from muster import track
+
+    foreground = {"pid": 10, "argv": ["zsh"], "cwd": str(tmp_path)}
+    monkeypatch.setattr(herdr, "result", lambda *_: {"process_info": {"shell_pid": 10, "foreground_processes": [foreground]}})
+    monkeypatch.setattr(herdr, "agent", lambda _: None)
+    monkeypatch.setattr(track, "start_time", lambda _: "original")
+    ticks = iter((0, 121))
+    monkeypatch.setattr(herdr, "clock", lambda: next(ticks))
+    sent = []
+    monkeypatch.setattr(core, "run", lambda argv: sent.append(argv) or "queued")
+    shell = {"multiplexer": "herdr", "pane": "pane", "pid": 10, "started": "original"}
+    with pytest.raises(core.CommandError, match="did not become ready"):
+        herdr.start_agent("run-x", "pi", "pane", ["srt", "--settings", "role.json", "--", "pi"], [], clean=True,
+                          checkout=str(tmp_path), shell=shell)
+    assert sent == []

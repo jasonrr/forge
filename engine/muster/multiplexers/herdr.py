@@ -136,23 +136,28 @@ def wrapped_pid(pane_id, argv, kind, checkout, shell=None):
     return None
 
 
-def start_wrapped(name, kind, pane_id, argv, env, checkout, shell, save_shell):
+def empty_shell(pane_id, checkout):
     info = result("pane", "process-info", "--pane", pane_id)["process_info"]
     group = info["foreground_processes"]
+    if (len(group) != 1 or group[0].get("pid") != info.get("shell_pid")
+            or not group[0].get("cwd") or not checkout or Path(group[0]["cwd"]).resolve() != Path(checkout).resolve()
+            or program(group[0].get("argv0") or (group[0].get("argv") or [""])[0]) not in SHELLS
+            or agent(pane_id) is not None):
+        return None
+    return process_identity(NAME, pane_id, info["shell_pid"])
+
+
+def start_wrapped(name, kind, pane_id, argv, env, checkout, shell, save_shell):
     if shell:
+        info = result("pane", "process-info", "--pane", pane_id)["process_info"]
         if process_identity(NAME, pane_id, info.get("shell_pid")) != shell:
             raise core.CommandError("herdr: original wrapped role shell changed; nothing typed")
     else:
-        if (len(group) != 1 or group[0].get("pid") != info.get("shell_pid")
-                or not group[0].get("cwd") or Path(group[0]["cwd"]).resolve() != Path(checkout).resolve()
-                or program(group[0].get("argv0") or (group[0].get("argv") or [""])[0]) not in SHELLS
-                or agent(pane_id) is not None):
-            raise core.CommandError("herdr: cannot prove the role pane is an empty shell; nothing typed")
-        shell = process_identity(NAME, pane_id, info["shell_pid"])
+        shell = empty_shell(pane_id, checkout)
         if not shell or not save_shell:
-            raise core.CommandError("herdr: cannot save the role shell identity; nothing typed")
+            raise core.CommandError("herdr: cannot prove and save the role shell identity; nothing typed")
         save_shell(shell)
-        if process_identity(NAME, pane_id, info["shell_pid"]) != shell:
+        if empty_shell(pane_id, checkout) != shell:
             raise core.CommandError("herdr: role shell changed before startup; nothing typed")
         core.run(["herdr", "pane", "run", pane_id, f"exec {clean_env(env)} {shlex.join(argv)}"])
     deadline = clock() + 120
