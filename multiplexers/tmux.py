@@ -75,7 +75,7 @@ def detect(kind, reporter):
 def owned(row, kind, reporter=None):
     try:
         table = {}
-        for line in command('ps', '-A', '-o', 'pid=,ppid=,pgid=,tpgid=,command=').splitlines():
+        for line in command('ps', '-ww', '-A', '-o', 'pid=,ppid=,pgid=,tpgid=,command=').splitlines():
             pid, parent, group, foreground, process = line.split(None, 4)
             table[int(pid)] = (int(parent), int(group), int(foreground), process)
         root = row['pid']

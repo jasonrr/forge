@@ -499,6 +499,8 @@ def close_tab(address):
     row = live(address)
     args = close_argv({"pane": address, "workspace": row["workspace_id"]})
     core.run(args)
+    if analysis_gone({"pane": address}) is not True:
+        raise NotReady("tmux: pane is still present")
 
 
 def remove_argv(workspace, path, force):

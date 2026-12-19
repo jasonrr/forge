@@ -8,7 +8,9 @@ Use the standalone helper named in `multiplexers/README.md`. Pass the actual age
 
 ### Checkout
 
-Use the skill's ordinary Git checkout creation. Do this only after Detect proved a safe return address. From a skill that is already in the track's worktree: use that checkout; do not create another.
+Use the skill's ordinary Git checkout creation. Do this only after Detect proved a safe return address.
+
+From a skill that is already in the track's worktree: use that checkout; do not create another.
 
 ### Agent
 

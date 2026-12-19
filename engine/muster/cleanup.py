@@ -883,6 +883,8 @@ def remove(target, fingerprint, times, new, dry):
             if backup:
                 say(f"{name}: backed up to {backup}")
         core.run(argv)
+        if target.get("verify_remove") and target["verify_remove"]() is not True:
+            raise NotReady("workspace is still present")
         if target.get("record"):
             target["record"].unlink(missing_ok=True)
     except NotReady as why:
@@ -1177,6 +1179,8 @@ def targets(dry=False):
                 found.append({
                     "name": f"{rec['workspace']} {rec['label']}", "key": f"{rec['workspace']}:{rec['terminal']}",
                     "check": lambda now, rec=rec: analysis(rec), "record": record,
+                    **({"verify_remove": lambda rec=rec: multiplexers.of(rec).analysis_gone(rec)}
+                       if rec.get("multiplexer") == "tmux" else {}),
                     "remove": lambda rec=rec: (multiplexers.of(rec).close_argv(rec),
                                                f"close workspace {rec['workspace']} ({rec['label']})")})
             elif (not owned or rec.get("kind") == "coding") and rec.get("worktree") and rec.get("workspace"):

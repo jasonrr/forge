@@ -93,3 +93,26 @@ def test_analysis_start_refuses_native_guard_failure(monkeypatch):
     with pytest.raises(tmux.Unknown):
         tmux.analysis_start({"pane": address, "workspace": "/tmp/work", "cwd": "/tmp/work"})
     assert calls and "synchronize-panes" in str(calls[0])
+
+
+def test_cleanup_preserves_record_when_close_did_not_remove_pane(monkeypatch, tmp_path):
+    from muster import cleanup
+
+    record = tmp_path / 'record.json'
+    record.write_text('{}')
+    target = {'name': 'analysis', 'key': 'key', 'check': lambda now: ('fingerprint', None, None),
+              'remove': lambda: (['tmux'], 'close'), 'record': record,
+              'verify_remove': lambda: False}
+    monkeypatch.setattr(cleanup, 'clock', lambda: 1)
+    monkeypatch.setattr(cleanup.core, 'run', lambda argv: '')
+    cleanup.remove(target, 'fingerprint', (1, 0), {'key': {}}, False)
+    assert record.exists()
+
+
+def test_close_tab_refuses_successful_command_when_pane_remains(monkeypatch):
+    monkeypatch.setattr(tmux, 'live', lambda address: {'workspace_id': '/tmp/work'})
+    monkeypatch.setattr(tmux, 'close_argv', lambda rec: ['tmux'])
+    monkeypatch.setattr(tmux.core, 'run', lambda argv: '')
+    monkeypatch.setattr(tmux, 'analysis_gone', lambda rec: False)
+    with pytest.raises(NotReady):
+        tmux.close_tab('saved')

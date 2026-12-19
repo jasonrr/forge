@@ -113,7 +113,7 @@ class OrcaWorld(World):
         if argv[:4] == ["ps", "-o", "lstart=", "-p"]:
             pid = int(argv[4])
             return getattr(self, "started", {}).get(pid, f"start {pid}") if pid in self.procs else ""
-        if argv == ["ps", "-A", "-o", "pid=,ppid=,command="]:
+        if argv == ["ps", "-ww", "-A", "-o", "pid=,ppid=,command="]:
             return "".join(f"{pid} {ppid} {cmd}\n" for pid, (ppid, cmd) in self.procs.items())
         return super().dispatch(argv)
 
