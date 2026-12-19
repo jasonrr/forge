@@ -348,6 +348,10 @@ const open = async (app, req = EQ()) => {
 };
 const dataOf = (text) => [...text.matchAll(/^event: piece\ndata: (.*)$/gm)].map((m) => JSON.parse(m[1]));
 
+test("GET /favicon.ico answers 204, so a page load leaves no 404 in the browser's log", async () => {
+  assert.equal((await mk(fakeCore())(rq({ path: "/favicon.ico" }))).status, 204);
+});
+
 test("GET /home.css and /chat.css answer the styles, and the app links both", async () => {
   const app = mk(fakeCore());
   const h = await app(rq({ path: "/home.css" })), c = await app(rq({ path: "/chat.css" }));
