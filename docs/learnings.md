@@ -1633,6 +1633,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Matching native Codex tool context, exact app-server argv and ancestral PID still left the private Unix listener name absent from lsof → stop after the second address-capture failure; distinguish native socket name inspection from endpoint/argv identity, and compare process start samples in the same timezone.
 - Codex 0.179.0 creates a requested Unix listen path as a symbolic link to a separate native socket, while lsof preserves the bound target’s literal name → verify resolved socket identity and original process incarnation without changing the conversation’s explicit endpoint. A credential-free listener can isolate this failure before another model-backed run.
 - Direct native Codex TUI startup can have multiple foreground descendants even when the pane PID and executable match → the strict single-root ownership predicate refused at the actual invocation and later samples, so do not assume creation metadata establishes safe monitoring or close. Keep the check and evaluate a native remote worker mode separately.
+- The native remote Codex TUI also had a transient extra foreground member at creation, then became a stable single-root client; guarded close left the shared app-server and independent client intact → require bounded proof of the same original pane before returning a child address, and distinguish TUI cleanup from remote conversation/turn lifetime.
 
 ## interactive-role-checks (PR #805, 2026-12-18)
 
