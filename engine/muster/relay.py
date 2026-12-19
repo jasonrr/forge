@@ -596,7 +596,7 @@ class Relay:
         blocks, gone = [], []
         for path in images:
             try:
-                # ponytail: read under the lock (about 0.1 s for 40 MiB); read in op_send and keep the bytes on the queue entry if a relay ever stalls here
+                # ponytail: read under the lock (about 0.1 s for 28 MiB); read in op_send and keep the bytes on the queue entry if a relay ever stalls here
                 mime, data = pictures.read(path, whole=self.takes_images)
             except pictures.Refused:
                 gone.append(path)

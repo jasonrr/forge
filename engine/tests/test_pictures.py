@@ -101,8 +101,18 @@ def test_a_path_the_file_system_cannot_encode():
 
 def test_too_large(tmp_path, monkeypatch):
     path = make(tmp_path, PNG + b"x" * 20)
-    monkeypatch.setattr(pictures, "MAX_BYTES", 10)
-    assert refused([path]) == f"a picture is at most 10 MiB: {path}"
+    monkeypatch.setattr(pictures, "MAX_SENT", 10)
+    assert refused([path]) == f"a picture is at most 7 MiB: {path}"
+
+
+def test_a_sent_picture_fits_a_model_as_base64(tmp_path):
+    # 10 MB of base64 is what a model takes for one picture (#798); an agent's own picture is only shown, so it keeps 10 MiB
+    assert pictures.MAX_SENT == 7 * 1024 * 1024 and pictures.MAX_SENT * 4 / 3 < 10_000_000
+    path = make(tmp_path, PNG)
+    with open(path, "r+b") as f:
+        f.truncate(pictures.MAX_SENT + 1)
+    assert refused([path]) == f"a picture is at most 7 MiB: {path}"
+    assert pictures.MAX_BYTES == 10 * 1024 * 1024
 
 
 def test_not_a_picture(tmp_path):
