@@ -1,9 +1,12 @@
 """Native tmux ownership checks for standalone Forge skills."""
 
 import os
+import ctypes
+import struct
 import json
 import secrets
 import sys
+import uuid
 import re
 import subprocess
 from pathlib import Path
@@ -42,6 +45,86 @@ def server_sockets(pid):
                 if len(parts := line.split(None, 7)) == 8 and parts[6] in inodes and parts[7].startswith('/')]
     return [line[1:] for line in command('lsof', '-a', '-U', '-p', str(pid), '-Fn').splitlines()
             if line.startswith('n/')]
+
+
+def parse_procargs(data):
+    if len(data) < 4:
+        raise ValueError('truncated process arguments')
+    argc = struct.unpack_from('=i', data)[0]
+    if argc < 1 or argc > 65536:
+        raise ValueError('invalid process arguments')
+    end = data.find(b'\0', 4)
+    if end < 0:
+        raise ValueError('truncated process arguments')
+    start = end + 1
+    while start < len(data) and data[start] == 0:
+        start += 1
+    args = []
+    for _ in range(argc):
+        end = data.find(b'\0', start)
+        if end < 0:
+            raise ValueError('truncated process arguments')
+        args.append(os.fsdecode(data[start:end]))
+        start = end + 1
+    return args
+
+
+def process_argv(pid):
+    if sys.platform == 'linux':
+        data = (PROC / str(pid) / 'cmdline').read_bytes()
+        if not data.endswith(b'\0'):
+            raise ValueError('truncated process arguments')
+        return [os.fsdecode(arg) for arg in data[:-1].split(b'\0')]
+    if sys.platform != 'darwin':
+        raise ValueError('unsupported platform')
+    libc = ctypes.CDLL(None, use_errno=True)
+    mib = (ctypes.c_int * 3)(1, 49, pid)
+    size = ctypes.c_size_t()
+    if libc.sysctl(mib, 3, None, ctypes.byref(size), None, 0) != 0 or not size.value:
+        raise OSError('process arguments unavailable')
+    buffer = ctypes.create_string_buffer(size.value)
+    if libc.sysctl(mib, 3, buffer, ctypes.byref(size), None, 0) != 0:
+        raise OSError('process arguments unavailable')
+    return parse_procargs(buffer.raw[:size.value])
+
+
+def codex_address():
+    thread = os.environ.get('CODEX_THREAD_ID', '')
+    if (not os.environ.get('CODEX_TOOL_CALL_ID') or thread != os.environ.get('CODEX_SESSION_ID')
+            or str(uuid.UUID(thread)) != thread):
+        raise ValueError('conversation unavailable')
+    table = {}
+    for line in command('ps', '-A', '-o', 'pid=,ppid=').splitlines():
+        pid, parent = map(int, line.split())
+        table[pid] = parent
+    current, seen, matches = os.getpid(), set(), []
+    while current in table and current > 1 and current not in seen and len(seen) < 64:
+        seen.add(current)
+        args = process_argv(current)
+        if (len(args) == 4 and os.path.basename(args[0]) == 'codex'
+                and args[1:3] == ['app-server', '--listen'] and args[3].startswith('unix:///')):
+            started = start_time(current)
+            if args[3][7:] in server_sockets(current) and start_time(current) == started:
+                matches.append({'endpoint': args[3], 'thread': thread, 'server_pid': current, 'server_started': started})
+        current = table[current]
+    if len(matches) != 1:
+        raise ValueError('server unavailable')
+    return matches[0]
+
+
+def codex_report(address, message):
+    row = json.loads(address)
+    if not isinstance(row, dict) or set(row) != {'endpoint', 'thread', 'server_pid', 'server_started'}:
+        raise ValueError('invalid address')
+    endpoint, thread, pid = row['endpoint'], row['thread'], row['server_pid']
+    if (not isinstance(endpoint, str) or not endpoint.startswith('unix:///')
+            or not isinstance(thread, str) or str(uuid.UUID(thread)) != thread
+            or type(pid) is not int or pid <= 1 or not isinstance(row['server_started'], str)
+            or not row['server_started'] or not isinstance(message, str)):
+        raise ValueError('invalid address')
+    if start_time(pid) != row['server_started'] or endpoint[7:] not in server_sockets(pid) or start_time(pid) != row['server_started']:
+        raise ValueError('server changed')
+    command('codex', 'queue', '--remote', endpoint, '--thread', thread, '--message', message)
 
 
 def detect(kind, reporter):
@@ -192,6 +275,11 @@ def main():
             print('live')
         elif len(sys.argv) == 7 and sys.argv[1] == 'launch':
             print(json.dumps(launch(*sys.argv[2:]), separators=(',', ':')))
+        elif len(sys.argv) == 2 and sys.argv[1] == 'codex-address':
+            print(json.dumps(codex_address(), separators=(',', ':')))
+        elif len(sys.argv) == 4 and sys.argv[1] == 'codex-report':
+            codex_report(sys.argv[2], sys.argv[3])
+            print('tmux: report accepted')
         elif len(sys.argv) == 5 and sys.argv[1] == 'send':
             print('tmux: send is unsupported; work in-session', file=sys.stderr)
             return 1
