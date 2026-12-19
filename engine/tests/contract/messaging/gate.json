@@ -6917,5 +6917,79 @@
     "events": [],
     "result": "not-run",
     "slug": "home-omp-approval"
+  },
+  {
+    "case": "external-headless-lost-result",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "worker-done",
+      "process": "worker-done"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "app-server-unix",
+      "version": "0.179.0",
+      "session": "headless-original",
+      "process": "private-server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "lost-ack",
+    "outcome": "done",
+    "reason": "Interactive pi 1.10.0 actual native Bash call exactly once, sender output discarded and exit masked to 17; acceptance intentionally unobserved. Original headless native exact user and ACK, completed same thread, peer zero at ten seconds, same private server PID. No same-kind owning controller or native peer claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "2f483dcddc5702c30d69d23fbb252c62c2c5c6a21b0c46c9701e84aeaafea47c"
+      },
+      {
+        "type": "masked-result",
+        "status": 17,
+        "acceptance_observed": false,
+        "calls": 1
+      },
+      {
+        "type": "turn-start",
+        "session": "headless-original",
+        "process": "private-server"
+      },
+      {
+        "type": "receive",
+        "digest": "2f483dcddc5702c30d69d23fbb252c62c2c5c6a21b0c46c9701e84aeaafea47c",
+        "session": "headless-original",
+        "process": "private-server"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-0cf56b3579c01aaf-tsolcpr-done",
+        "session": "headless-original",
+        "process": "private-server"
+      },
+      {
+        "type": "complete",
+        "session": "headless-original",
+        "process": "private-server"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "rpclost-faa10c9753b65fc0",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
   }
 ]
