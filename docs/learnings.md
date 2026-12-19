@@ -1643,3 +1643,19 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## p2-a-picture-of-8-to-10-mib-sent-from-a (PR #807, 2026-12-18)
 
 - muster: one size constant held two limits, a picture a person sends to a model and a picture the agent made that is only shown → a lower limit in web Home alone left the command line with the old one. A limit that comes from the model's API is its own constant (`MAX_SENT` in `muster/pictures.py`), and each surface that sends is held to it.
+
+## harness-messaging (PR #808, 2026-12-19)
+
+- muster: A Codex queue can return success and the original shared-server thread can record a receipt while its assistant acknowledgement is missing → require independently matching receipt, acknowledgement and native completed turn for delivery credit.
+- muster: Replacing a Codex TUI in a pane leaves its shared-server thread addressable in the observed control → check the desired conversation lifecycle before treating a stale terminal address as refused.
+- muster: A probe counted serialized transcript substrings instead of actual response items → require exact role-specific event content and native turn order; an acknowledgement in the sent report cannot be credited as independent proof.
+- muster: A real queue send left a visible Codex permission dialog unchanged and produced a receipt after the operator resolved it → preserve the ordinary operator interaction, and keep receipt and completion evidence separate from tool acceptance.
+- muster: A scratch socket path derived from pytest's temporary folder exceeded macOS Unix socket length → use a private short temporary directory and register cleanup before spawning the server.
+
+- muster: The native omp mesh routes by PID within a daemon-wide room regardless of project → prove a private daemon endpoint and original process/session binding before discovery or send.
+- muster: Exact hook receipts may coexist with a missing distinct response → retain input acceptance, session-matching Stop and response as separate evidence, and stop the measured control after its two failures.
+- muster: An external controller can reattach to a private Codex thread or interrupt an active interactive TUI on the same server → retain the exact thread and process identity, and do not transfer that result to an embedded daemonless process or Home ownership.
+
+- muster: A group leader can exit while a descendant ignores SIGTERM → verify termination of the owned private process group and private socket server before deleting scratch credentials.
+- muster: An evidence coverage check that matches only a kind or outcome can accept a controller result in place of a native peer operation → bind direction, execution mode, native transport and successful acceptance evidence, with mutation checks.
+- muster: Native RPC JSON decoding and assertion rewriting can expose raw provider diagnostics on mismatch → fail with a sanitized message without raw exception or comparison values.
