@@ -1,8 +1,8 @@
 // The Chat tab of web Home: each relay event drawn as one piece of HTML { id, html }, and the tab itself.
 // A piece's html carries its own id. A new id goes at the end of #chat, except an id that starts with "q-" (a queued message), which goes in #queued; an empty html removes the piece.
-// Every value from an event passes through esc; the one text not escaped is markdown()'s output, which lets no HTML through. A class name comes only from the fixed lists below.
+// Every value from an event passes through esc; the one text not escaped is chatMarkdown()'s output, which lets no HTML through but its own pictures. A class name comes only from the fixed lists below.
 import { esc, post } from "./page.js";
-import { markdown } from "./markdown.js";
+import { chatMarkdown, pic } from "./markdown.js";
 import { EMPTY, termControls } from "./model.js";
 
 export const CHAT_CSS = ":root{--ok:#10b981;--fail:#dc2626;--failtx:#b91c1c;--oktx:#047857;--warn:#b45309;--live:#3b82f6;--paper:var(--bg)}\n@media(prefers-color-scheme:dark){:root{--ok:#34d399;--fail:#f87171;--failtx:#fca5a5;--oktx:#6ee7b7;--warn:#fbbf24;--live:#60a5fa;--paper:#1e1e21}}\n.chatbox{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100%}\n@scope (.chatbox) {\n.chat{--f3:color-mix(in srgb,var(--fg) 3%,transparent);--f6:color-mix(in srgb,var(--fg) 6%,transparent);--f10:color-mix(in srgb,var(--fg) 10%,transparent);--f20:color-mix(in srgb,var(--fg) 20%,transparent);--f70:color-mix(in srgb,var(--fg) 70%,transparent);--f90:color-mix(in srgb,var(--fg) 90%,transparent);--line:color-mix(in srgb,var(--border) 60%,transparent);display:flex;flex-direction:column;gap:24px;width:100%;max-width:44rem;margin:0 auto;padding:16px 16px 8px;font-size:14px;line-height:1.625}\n.ic{flex:none}\n.mono{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:-.025em;color:var(--muted);font-variant-numeric:tabular-nums}\n.paper{background:var(--paper);border:1px solid var(--line);border-radius:16px}\n.field{background:var(--f6);border-radius:12px}\n.ok{color:var(--ok)}\n.fail{color:var(--fail)}\n.dimc{color:var(--muted)}\n.live{color:var(--live)}\n.user{display:grid;grid-template-columns:minmax(72px,1fr) auto;padding:0 8px}\n.user>div{grid-column:2;padding:8px 16px;border-radius:16px;background:var(--raised);overflow-wrap:anywhere}\n.user>.mono{grid-column:2;justify-self:end;color:var(--muted);font-size:12px;overflow-wrap:anywhere}\n.user.failed>div{border:1px solid var(--fail)}\n.asst{display:flex;flex-direction:column;gap:14px;padding:0 8px}\n.asst p{margin:0}\n.asst code{padding:2px 6px;border-radius:6px;background:var(--f6);font:.85em ui-monospace,SFMono-Regular,Menlo,monospace}\n.caret{display:inline-block;width:2px;height:16px;margin:0 0 -2px 2px;border-radius:9px;background:var(--live);animation:pulse 2s infinite}\n@keyframes pulse{50%{opacity:.5}}\n.reason{display:flex;align-items:center;gap:8px;padding:6px 0;color:var(--muted);font-size:14px}\n.plan{display:flex;flex-direction:column;gap:12px;max-width:24rem}\n.plan .hd{display:flex;justify-content:space-between;align-items:baseline;font-size:13.5px;font-weight:500}\n.bar3{display:block;width:100%;height:3px;border:0;appearance:none;border-radius:9px;background:var(--f6);box-shadow:inset 0 0 0 1px var(--border);overflow:hidden}\n.bar3::-webkit-progress-bar{background:transparent}\n.bar3::-webkit-progress-value{background:color-mix(in srgb,var(--fg) 80%,transparent)}\n.bar3::-moz-progress-bar{background:color-mix(in srgb,var(--fg) 80%,transparent)}\n.steps{display:flex;flex-direction:column;gap:10px}\n.step{display:flex;gap:10px;align-items:center;font-size:13.5px;color:var(--muted)}\n.step.on{align-items:flex-start;color:var(--f90)}\n.step small{display:block;margin-top:2px;font-size:12px;color:var(--muted)}\n.slot{display:flex;align-items:center;justify-content:center;width:16px;height:16px;flex:none}\n.step.on .slot{height:20px}\n.dot{width:6px;height:6px;border-radius:9px;background:color-mix(in srgb,var(--fg) 15%,transparent);box-shadow:inset 0 0 0 1px var(--border)}\n.tools{max-width:34rem;font-size:13px;color:var(--muted)}\n.tools summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;padding:2px 0}\n.tools.live summary{color:var(--live)}\n.trow{padding:2px 0 2px 22px}.tools .trow>summary{gap:10px;padding:0}.trow .cmd{margin:4px 0 6px;max-height:14lh;overflow:auto}\n.trow .tg{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:color-mix(in srgb,var(--fg) 80%,transparent)}\n.appr{display:flex;flex-direction:column;gap:14px;max-width:26rem;padding:16px;border-radius:20px}\n.appr .hd{display:flex;align-items:center;gap:12px}\n.chipi{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:12px;background:var(--f6);color:var(--muted);flex:none}\n.chipi.d{background:color-mix(in srgb,var(--fail) 10%,transparent);color:var(--fail)}\n.appr b{display:block;font-size:13.5px;font-weight:500;line-height:1.4}\n.appr small{font-size:12px;color:var(--muted)}\n.cmd{padding:10px 14px;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--f70);overflow-x:auto;white-space:pre}\n.foot{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;min-height:32px}\n.rcpt{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}\n.chat button.pill,.compose button.pill{height:32px;padding:0 14px;border-radius:999px;font:500 12px system-ui,-apple-system,sans-serif;color:var(--muted)}\n.chat button.pill:hover{background:var(--f6)}\n.chat button.ink{background:var(--fg);color:var(--bg)}\n.chat button.ink:hover{background:var(--fg);opacity:.9}\n.chat button.red{background:var(--fail);color:var(--bg)}\n.chat button.sm{height:28px;padding:0 10px}\n.stop{display:flex;align-items:center;gap:8px}\n.rp{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--f6)}\n.errb{display:flex;align-items:flex-start;gap:10px;max-width:30rem;padding:12px 16px;border-radius:16px;background:color-mix(in srgb,#ef4444 8%,transparent);font-size:14px}\n.errb b{display:block;font-weight:500;color:var(--fail)}\n.errb small{display:block;margin-top:2px;font-size:13px;line-height:1.375;color:color-mix(in srgb,var(--fail) 70%,transparent)}\n.unk{display:flex;align-items:center;gap:10px;max-width:26rem;padding:8px 14px;border-radius:12px}\n.jump{grid-area:1/1;align-self:end;justify-self:center;display:inline-flex;align-items:center;gap:6px;margin-bottom:8px;padding:6px 14px;border-radius:999px;font-size:12px;box-shadow:0 4px 14px #0002;z-index:1}\n.compose{grid-row:2;display:flex;flex-direction:column;gap:8px;width:100%;max-width:44rem;margin:0 auto;padding:8px 16px calc(16px + env(safe-area-inset-bottom));background:var(--bg);border-radius:16px 16px 0 0}\n.qrun{display:flex;align-items:center;gap:10px;padding:10px 12px;font-size:13.5px}\n.ping{width:8px;height:8px;border-radius:9px;background:var(--live);box-shadow:0 0 0 3px color-mix(in srgb,var(--live) 25%,transparent);flex:none}\n.qhd{display:flex;justify-content:space-between;padding:0 4px}\n.qit{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 12px;border-radius:16px;background:var(--f6);font-size:13.5px;color:color-mix(in srgb,var(--fg) 60%,transparent)}\n.t1{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}\n.gh{display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:99px;color:var(--muted)}\n.shell{display:flex;flex-direction:column;gap:8px;padding:8px;border:1px solid var(--f10);border-radius:16px;background:color-mix(in srgb,var(--raised) 30%,transparent)}\n.shell textarea{field-sizing:content;min-height:2lh;max-height:10lh;padding:4px 10px;border:0;background:transparent;font-size:16px;line-height:24px;resize:none;outline:0}\n\n.compose button.round{width:28px;height:28px;padding:0;border-radius:99px;background:var(--fg);color:var(--bg)}\n@media(max-width:520px){.chat{padding:12px var(--s-2) 8px}.compose{padding:8px var(--s-4) calc(12px + env(safe-area-inset-bottom))}.tools{padding-inline:var(--s-2)}.keyrow{gap:8px}.keyrow .hint{white-space:nowrap}}\n.compose>.stop,.compose>.errb{margin:0 4px}\n.shell form{display:flex;flex-direction:column;align-items:stretch;gap:8px;width:100%}\n.qlist{display:flex;flex-direction:column;gap:8px}\n.endrow{display:flex;justify-content:flex-end;padding:0 4px}\n.chat .user>div{white-space:pre-wrap}\n.chat details.reason summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px}\n.chat .reason div{padding:4px 0 4px 22px;white-space:pre-wrap;font-size:13px}\n.chat .step.st-completed{color:var(--f90)}\n[hidden]{display:none!important}\n.chat .row2{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}\n.opts{display:flex;flex-direction:column;gap:4px;max-width:26rem;padding:8px}\n.opts .q{padding:4px 8px 6px;font-size:13.5px;font-weight:500;line-height:20px}\n.opts .q small{display:block;font-weight:400;font-size:12px;color:var(--muted)}\n.opt2{display:flex;flex-direction:column;padding:8px;border-radius:12px;font-size:13.5px;line-height:20px;color:var(--f90)}\n.opt2:hover,.opt2.sel{background:var(--f6)}\n.opt2 small{font-size:12px;line-height:16px;color:var(--muted)}\n.chat button.opt2{width:100%;height:auto;align-items:flex-start;justify-content:flex-start;padding:8px;border:0;border-radius:12px;background:transparent;font:inherit;text-align:start;white-space:normal;overflow-wrap:anywhere;cursor:pointer}\n.chat button.opt2:hover{background:var(--f6)}\n.clog{grid-area:1/1;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}\n#nomsg:has(+ .chat:not(:empty)){display:none}\n.keyrow{display:flex;gap:12px;align-items:center;padding:0 4px 0 8px}.keyrow .sp{flex:1}.keyrow .hint{font-size:11px;color:var(--muted)}kbd{font:11px system-ui,-apple-system,sans-serif;border:1px solid var(--input);border-bottom-width:2px;border-radius:4px;padding:1px 5px;color:var(--muted)}\n.keys{display:inline-flex;gap:4px;align-items:center;height:22px;padding:0 8px;border:1px solid var(--input);border-radius:6px;background:transparent;font:500 11px system-ui,-apple-system,sans-serif;color:var(--muted);cursor:pointer}.keys:hover{background:var(--hover)}\n\n\n@media (pointer:coarse){.keys,.hint{display:none}}\n}";
@@ -29,6 +29,16 @@ const fields = (place, more = {}) => ({ repo: place.repo, track: place.track, ta
 const piece = (id, html) => ({ id, html });
 const mine = (id, html, said) => ({ id, html, said }); // a person's message: its text too, so the app can match it to what it sent
 const row = (id, html, cls = "") => piece(id, `<div class="row2${cls}" id="${id}">${html}</div>`);
+
+// Pictures. Nothing here looks at a path: GET /chat/image decides what it serves, and a refused one shows its alt text.
+const YOURS = "Your picture", AGENTS = "Picture from the agent";
+const files = (v) => (Array.isArray(v) ? v.filter((f) => f && typeof f === "string").slice(0, 4) : []); // 4: the engine's MAX_COUNT
+const urlOf = (place) => (f) => "/chat/image?" + new URLSearchParams({ repo: place.repo, path: place.track, chat: place.chat, f });
+const pics = (place, list, alt) => (list.length ? `<span class="pics">${list.map((f) => pic(urlOf(place)(f), alt)).join("")}</span>` : "");
+const notKept = (s) => row("n-" + ++s.n, "Picture (not kept)");
+const lost = (block) => block.type === "image" && (block.dropped === true || !str(block.path));
+// The lines with which the engine names a person's pictures to the agent (`named` in engine/muster/pictures.py, `start_turn` in relay.py).
+const NAMED = /(?:^|\s)Picture: (\/\S+)(?: \(the file is gone\))?/g;
 
 const metaPiece = (s) => piece("meta", `<span class="mono" id="meta">${esc([s.model, s.pct == null ? null : s.pct + "% of context"].filter(Boolean).join(" · "))}</span>`);
 
@@ -67,11 +77,11 @@ const ended = (s, token, how) => { const r = s.reqs.get(token); s.reqs.delete(to
 
 const done = (t) => t.status === "completed" || t.status === "failed";
 const line1 = (title) => esc(String(title ?? "").trim().split("\n")[0] || "tool"); // a tool with no title yet still gets a row label
-const groupHtml = (g, tools) => {
+const groupHtml = (g, tools, place) => {
   const ts = g.ids.map((i) => tools.get(i)), run = ts.findLast((t) => !done(t));
   const last = ts.at(-1), count = `${ts.length} tool call${ts.length === 1 ? "" : "s"} · ${line1(last.title)}`;
   const head = !run ? count : run === last ? `Running ${line1(run.title)}` : `Running ${line1(run.title)} · ${count}`;
-  const rows = ts.map((t) => `<details class="trow${pickClass("st", STATUS, t.status)}${pickClass("k", KINDS, t.kind)}"><summary><span class="tg">${line1(t.title)}</span><span class="mono">${esc(t.status)}</span>${t.status === "completed" ? I.ok : t.status === "failed" ? I.fail : I.spin}</summary><div class="field cmd">${esc(t.title)}</div></details>`).join("");
+  const rows = ts.map((t) => `<details class="trow${pickClass("st", STATUS, t.status)}${pickClass("k", KINDS, t.kind)}"><summary><span class="tg">${line1(t.title)}</span><span class="mono">${esc(t.status)}</span>${t.status === "completed" ? I.ok : t.status === "failed" ? I.fail : I.spin}</summary><div class="field cmd">${esc(t.title)}</div></details>${pics(place, t.pictures, AGENTS)}`).join("");
   return `<details class="tools${run ? " live" : ""}" id="${g.id}"><summary><span class="t1">${head}</span></summary>${rows}</details>`;
 };
 
@@ -94,7 +104,7 @@ export function pieces(s, event, place) {
   }
   const q = qn(ev.q);
   switch (ev.kind) {
-    case "update": return update(s, u, kind);
+    case "update": return update(s, u, kind, place, files(ev.pictures));
     case "request": {
       const tool = obj(ev.tool), token = str(ev.request), title = str(tool.title);
       const opts = Array.isArray(ev.options) ? ev.options.map((o) => ({ name: str(obj(o).name), kind: str(obj(o).kind) })) : null;
@@ -110,17 +120,17 @@ export function pieces(s, event, place) {
     case "request-ended": return [ended(s, str(ev.request), ev.how)].filter(Boolean);
     case "said": {
       if (q === null) return [];
-      const text = str(ev.text);
-      if (ev.queued !== true) return [mine("u-" + q, bubble(q, text), text)];
-      s.queued.set(q, text);
+      const text = str(ev.text), images = files(ev.images), n = images.length;
+      if (ev.queued !== true) return [mine("u-" + q, bubble("u-" + q, text, pics(place, images, YOURS)), text)];
+      s.queued.set(q, { text, images });
       const remove = queueToken(q) ? post("/chat/unqueue", fields(place, { q }), "Remove", "gh", I.x) : "";
-      return [mine("q-" + q, `<div class="qit" id="q-${q}"><span class="mono">${String(q).split("-").at(-1)}</span><span class="t1">${esc(text)}</span>${remove}</div>`, text)];
+      return [mine("q-" + q, `<div class="qit" id="q-${q}"><span class="mono">${String(q).split("-").at(-1)}</span><span class="t1">${esc(text)}</span>${n ? `<span class="mono">+${n} picture${n === 1 ? "" : "s"}</span>` : ""}${remove}</div>`, text)];
     }
     case "sent": {
       if (q === null) return [];
-      const text = s.queued.get(q);
+      const was = s.queued.get(q);
       s.queued.delete(q);
-      return [piece("q-" + q, ""), ...(text === undefined ? [] : [mine("u-" + q, bubble(q, text), text)])];
+      return [piece("q-" + q, ""), ...(was ? [mine("u-" + q, bubble("u-" + q, was.text, pics(place, was.images, YOURS)), was.text)] : [])];
     }
     case "unqueued": if (q === null) return []; s.queued.delete(q); return [piece("q-" + q, "")];
     case "state": {
@@ -136,13 +146,23 @@ export function pieces(s, event, place) {
   }
 }
 
-const bubble = (q, text) => `<div class="user" id="u-${q}"><div>${esc(text)}</div></div>`;
+const bubble = (id, text, pictures) => `<div class="user" id="${id}">${text || !pictures ? `<div>${esc(text)}</div>` : ""}${pictures}</div>`;
 
-function update(s, u, kind) {
+function update(s, u, kind, place, pictures) {
+  const block = obj(u.content);
+  if (block.type === "image" && kind.endsWith("_chunk")) {
+    if (kind !== "user_message_chunk") s.msg = s.thought = null; // the words after the picture come after it; a person's message stays one bubble
+    if (lost(block)) return [notKept(s)];
+    const id = "m-" + ++s.n;
+    return [piece(id, `<div id="${id}">${pics(place, [block.path], AGENTS)}</div>`)];
+  }
   switch (kind) {
-    case "agent_message_chunk": return [grow(s, "msg", str(obj(u.content).text), (m) => piece(m.id, `<div class="asst" id="${m.id}">${markdown(m.text)}</div>`))];
-    case "user_message_chunk": return [grow(s, "user", str(obj(u.content).text), (m) => mine(m.id, `<div class="user" id="${m.id}"><div>${esc(m.text)}</div></div>`, m.text))];
-    case "agent_thought_chunk": return [grow(s, "thought", str(obj(u.content).text), (m) => piece(m.id, `<details class="reason" id="${m.id}"><summary>${I.think}<span>Reasoning</span></summary><div>${esc(m.text)}</div></details>`))];
+    case "agent_message_chunk": return [grow(s, "msg", str(block.text), (m) => piece(m.id, `<div class="asst" id="${m.id}">${chatMarkdown(m.text, urlOf(place))}</div>`))];
+    case "user_message_chunk": return [grow(s, "user", str(block.text), (m) => {
+      const named = [...m.text.matchAll(NAMED)].map((x) => x[1]), text = named.length ? m.text.replace(NAMED, "").trim() : m.text;
+      return mine(m.id, bubble(m.id, text, pics(place, named, YOURS)), text);
+    })];
+    case "agent_thought_chunk": return [grow(s, "thought", str(block.text), (m) => piece(m.id, `<details class="reason" id="${m.id}"><summary>${I.think}<span>Reasoning</span></summary><div>${esc(m.text)}</div></details>`))];
     case "plan": {
       const es = (Array.isArray(u.entries) ? u.entries : []).filter((e) => e && typeof e === "object" && !Array.isArray(e)), done = es.filter((e) => e.status === "completed").length;
       return [piece("plan", `<div class="plan" id="plan"><div class="hd"><span>Plan</span><span class="mono">${done} of ${es.length}</span></div><progress class="bar3" value="${es.length ? Math.round((done / es.length) * 100) : 0}" max="100"></progress><div class="steps">${es.map((e) => `<div class="step${e.status === "in_progress" ? " on" : ""}${pickClass("st", STATUS, e.status)}"><span class="slot">${e.status === "completed" ? I.ok : e.status === "in_progress" ? I.spin : '<i class="dot"></i>'}</span><span>${esc(str(e.content))}<small>${esc(str(e.status))}</small></span></div>`).join("")}</div></div>`)];
@@ -151,12 +171,14 @@ function update(s, u, kind) {
       let t = s.tools.get(u.toolCallId);
       if (!t) {
         if (!s.group) { s.group = { id: "g-" + ++s.gn, ids: [] }; s.groups.set(s.group.id, s.group); }
-        s.tools.set(u.toolCallId, (t = { gid: s.group.id, title: "", status: "pending" }));
+        s.tools.set(u.toolCallId, (t = { gid: s.group.id, title: "", status: "pending", pictures: [] }));
         s.group.ids.push(u.toolCallId);
       }
       for (const k of ["title", "kind", "status"]) if (typeof u[k] === "string") t[k] = u[k];
-      const g = s.groups.get(t.gid);
-      return [piece(g.id, groupHtml(g, s.tools))];
+      if (pictures.length) t.pictures = pictures; // an update's content replaces the content before it
+      const g = s.groups.get(t.gid), out = [piece(g.id, groupHtml(g, s.tools, place))];
+      if (!t.lost && Array.isArray(u.content) && u.content.some((c) => lost(obj(obj(c).content)))) { t.lost = true; out.push(notKept(s)); }
+      return out;
     }
     case "usage_update": {
       const pct = (u.used / u.size) * 100;
