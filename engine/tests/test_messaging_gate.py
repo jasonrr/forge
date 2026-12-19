@@ -12,6 +12,12 @@ GATE = Path(__file__).parent / "contract/messaging/gate.json"
 DELIVERY = ["send", "accept", "turn-start", "receive", "reply", "complete", "observe"]
 
 
+def report_text(row):
+    fields = row["report_fields"]
+    return (f"{row['slug']}: {row['outcome']} — PR #{fields['pr']} {fields['url']} | suite {fields['suite']} OK | "
+            f"not fixed: {fields['not_fixed']} | needs human: {fields['needs_human']}")
+
+
 def validate(rows):
     assert isinstance(rows, list) and rows
     seen = set()
@@ -40,10 +46,13 @@ def validate(rows):
         if row["operation"] == "delivery":
             assert types == DELIVERY
             assert all(e["session"] == row["receiver"]["session"] and e["process"] == row["receiver"]["process"] for e in events[2:6])
-            assert events[0]["digest"] == events[3]["digest"]
+            report = report_text(row)
+            assert "\n" not in report and "\r" not in report
+            assert events[0]["digest"] == events[3]["digest"] == hashlib.sha256(report.encode()).hexdigest()
+            assert events[1].get("status") == 0 or events[1].get("tool_error") is False
             ack = f'ACK-{row["slug"][::-1]}-{row["outcome"]}'
             assert events[4]["text"] == ack
-            assert events[0]["digest"] != hashlib.sha256(ack.encode()).hexdigest()
+            assert ack not in report
             assert events[-1]["seconds"] >= 10 and events[-1]["duplicate_count"] == events[-1]["peer_count"] == 0
         elif row["operation"] == "caller-capture":
             assert types == ["send", "exit", "result"]
@@ -59,6 +68,9 @@ def validate(rows):
                 assert types[:7] == ["send", "prompt-response", "agent-start", "turn-start", "message-end", "turn-end", "agent-end"]
                 assert events[1]["status"] == "success" and events[4]["text"] == row["slug"]
                 assert events[-1] == {"type": "exit", "status": 0}
+        elif row["operation"] == "controller-follow-up":
+            assert types == ["tool-start", "follow-up-accepted", "marker-release", "tool-end", "receive", "reply", "agent-settled"]
+            assert events[4]["matched"] is True and events[5]["matched"] is True
         elif row["operation"] == "interrupt":
             assert types == ["turn-start", "command-started", "interrupt", "turn-completed", "original-recovery", "peer-recovery"]
             assert events[2]["accepted"] is True and events[3]["status"] == "interrupted"
@@ -74,16 +86,19 @@ def test_recorded_observations():
 def delivery():
     sender = {"kind": "claude", "mode": "interactive", "version": "test", "session": "s1", "process": "p1"}
     receiver = dict(sender, session="s2", process="p2")
-    digest = hashlib.sha256(b"synthetic").hexdigest()
-    events = [{"type": "send", "digest": digest}, {"type": "accept"}]
+    row = {"case": "idle", "sender": sender, "receiver": receiver, "machine": {"version": "test"}, "transport": "tmux",
+           "operation": "delivery", "outcome": "done", "reason": "observed", "cleanup": "complete", "result": "pass",
+           "slug": "abc", "report_fields": {"pr": 1, "url": "https://example.invalid/pr/1", "suite": 0,
+                                              "not_fixed": "none", "needs_human": "none"}}
+    digest = hashlib.sha256(report_text(row).encode()).hexdigest()
+    events = [{"type": "send", "digest": digest}, {"type": "accept", "status": 0}]
     for name in DELIVERY[2:6]:
         events.append({"type": name, "session": "s2", "process": "p2"})
     events[3]["digest"] = digest
     events[4]["text"] = "ACK-cba-done"
     events.append({"type": "observe", "seconds": 10, "duplicate_count": 0, "peer_count": 0})
-    return {"case": "idle", "sender": sender, "receiver": receiver, "machine": {"version": "test"}, "transport": "tmux",
-            "operation": "delivery", "outcome": "done", "reason": "observed", "cleanup": "complete", "result": "pass",
-            "slug": "abc", "events": events}
+    row["events"] = events
+    return row
 
 
 def test_rejects_damaged_delivery():
@@ -91,6 +106,7 @@ def test_rejects_damaged_delivery():
     validate([row])
     for mutation in (
         lambda r: r["events"].pop(2),
+        lambda r: r["events"][1].update(status=1),
         lambda r: r["events"][2].update(session="s3"),
         lambda r: r["events"][4].update(process="successor"),
         lambda r: r["events"].insert(5, r["events"][2]),
@@ -109,3 +125,12 @@ def test_rejects_damaged_delivery():
             validate([damaged])
     with pytest.raises(AssertionError):
         validate([row, row])
+
+
+def test_rejects_expected_ack_inside_input_even_with_matching_digest():
+    row = delivery()
+    row["report_fields"]["needs_human"] = "ACK-cba-done"
+    digest = hashlib.sha256(report_text(row).encode()).hexdigest()
+    row["events"][0]["digest"] = row["events"][3]["digest"] = digest
+    with pytest.raises(AssertionError):
+        validate([row])

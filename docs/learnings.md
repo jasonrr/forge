@@ -1643,3 +1643,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## p2-a-picture-of-8-to-10-mib-sent-from-a (PR #807, 2026-12-18)
 
 - muster: one size constant held two limits, a picture a person sends to a model and a picture the agent made that is only shown → a lower limit in web Home alone left the command line with the old one. A limit that comes from the model's API is its own constant (`MAX_SENT` in `muster/pictures.py`), and each surface that sends is held to it.
+
+## harness-messaging (PR #808, 2026-12-19)
+
+- muster: A Codex queue can return success and the original shared-server thread can record a receipt while its assistant acknowledgement is missing → require independently matching receipt, acknowledgement and native completed turn for delivery credit.
+- muster: Replacing a Codex TUI in a pane leaves its shared-server thread addressable in the observed control → check the desired conversation lifecycle before treating a stale terminal address as refused.
+- muster: A probe counted serialized transcript substrings instead of actual response items → require exact role-specific event content and native turn order; an acknowledgement in the sent report cannot be credited as independent proof.
+- muster: A real queue send left a visible Codex permission dialog unchanged and produced a receipt after the operator resolved it → preserve the ordinary operator interaction, and keep receipt and completion evidence separate from tool acceptance.
+- muster: A scratch socket path derived from pytest's temporary folder exceeded macOS Unix socket length → use a private short temporary directory and register cleanup before spawning the server.

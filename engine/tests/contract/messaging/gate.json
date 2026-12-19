@@ -1319,7 +1319,14 @@
       }
     ],
     "result": "pass",
-    "slug": "mixf6d733998bbf"
+    "slug": "mixf6d733998bbf",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.com/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
   },
   {
     "case": "busy-mixed-worker",
@@ -1384,7 +1391,14 @@
       }
     ],
     "result": "pass",
-    "slug": "busy-71e44a3820c45344"
+    "slug": "busy-71e44a3820c45344",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
   },
   {
     "case": "short-multiline",
@@ -1702,7 +1716,14 @@
       }
     ],
     "result": "pass",
-    "slug": "probede71409ac8ce2586"
+    "slug": "probede71409ac8ce2586",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "synthetic"
+    }
   },
   {
     "case": "approval-open-mixed-worker",
@@ -1770,7 +1791,14 @@
       }
     ],
     "result": "pass",
-    "slug": "approval-57d11fe3b6fe08cc"
+    "slug": "approval-57d11fe3b6fe08cc",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
   },
   {
     "case": "idle-mixed-worker",
@@ -1835,7 +1863,14 @@
       }
     ],
     "result": "pass",
-    "slug": "probe8c4c993738782bb1"
+    "slug": "probe8c4c993738782bb1",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
   },
   {
     "case": "idle-mixed-worker",
@@ -1923,5 +1958,444 @@
     ],
     "result": "pass",
     "slug": "interrupt-control"
+  },
+  {
+    "case": "normal-exit",
+    "sender": {
+      "kind": "claude",
+      "mode": "print",
+      "version": "2.1.353",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "controller",
+      "mode": "caller",
+      "version": "python",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "stdout",
+    "operation": "caller-capture",
+    "outcome": "done",
+    "reason": "Claude print before trust resolution exited 1, nonempty stdout did not match expected JSON.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "exit",
+        "status": 1
+      },
+      {
+        "type": "result",
+        "matched": false
+      }
+    ],
+    "result": "fail",
+    "slug": "probe-15429378a5f2af7c"
+  },
+  {
+    "case": "normal-exit",
+    "sender": {
+      "kind": "claude",
+      "mode": "print-json",
+      "version": "2.1.353",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "controller",
+      "mode": "caller",
+      "version": "python",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "stdout",
+    "operation": "caller-capture",
+    "outcome": "done",
+    "reason": "After trust resolution Claude print JSON envelope returned success, exit zero, exact structured result parsed from result field.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "e968d1f920cf5fff2a03b17a259766a13e19c5d3fa66cd3f4bd48ad0c15aedcd"
+      },
+      {
+        "type": "exit",
+        "status": 0
+      },
+      {
+        "type": "result",
+        "matched": true
+      }
+    ],
+    "result": "pass",
+    "slug": "probe-f6199e6d4f169701"
+  },
+  {
+    "case": "idle-direct-native",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "recipient-1",
+      "process": "recipient-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "ListAgents",
+    "operation": "peer-discovery",
+    "outcome": "done",
+    "reason": "Two direct scratch initial turns completed after operator trust. ListAgents tool returned without is_error; no exact target session UUID in result, worker replied NO_ROUTE and sent nothing. Filtered claude agents --json --cwd later independently matched both original UUIDs and exact scratch cwd; unique known names each appeared once in ListAgents native listing. No receipt.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "payload",
+        "digest": "6938a5949c96c1a7a7a01ec2094de36204dd8839c075a427bb0b9994d50858b1"
+      },
+      {
+        "type": "discovery",
+        "exact_uuid_listed": false,
+        "scratch_cli_matches": 2,
+        "native_name_matches": 2
+      },
+      {
+        "type": "no-route"
+      }
+    ],
+    "result": "fail",
+    "slug": "probe-4b090c3df41604e4"
+  },
+  {
+    "case": "idle-direct-native",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "worker-2",
+      "process": "worker-2"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "recipient-1",
+      "process": "recipient-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "ListAgents and SendMessage",
+    "operation": "delivery",
+    "outcome": "blocked",
+    "reason": "Exact scratch registry UUID/process was bound to unique name and one native peer alias. Worker ListAgents, ToolSearch and two SendMessage calls despite one-send instruction; targets and report substrings matched, exact report field equality not established; one matching tool result without is_error. Original exact/containing report zero, ACK zero, peer zero after 150s. Control stopped; no delivery pass.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "3a27e5c29ba2385ea0841f4353946f89d0b30d526fc1b580ec2bf670b9fe9df9"
+      },
+      {
+        "type": "tool-call",
+        "name": "SendMessage",
+        "count": 2
+      },
+      {
+        "type": "timeout",
+        "seconds": 150,
+        "original_receipt_count": 0,
+        "ack_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "probe-bafa2a47c47ac1aa"
+  },
+  {
+    "case": "idle-external-controller",
+    "sender": {
+      "kind": "controller",
+      "mode": "external",
+      "version": "0.179.0",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "no-daemon",
+      "version": "0.179.0",
+      "session": "recipient-1",
+      "process": "embedded-process-unverified"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "separate scratch app-server queue",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Fresh two no-daemon gpt-6.3-astra distinct READY sessions. Separate private app-server queue to original UUID exited zero; same disk transcript exact report/ACK and task complete, peer zero after 10s. No independent proof that original embedded process handled turn rather than separate server loading same UUID. Inconclusive original-process delivery, no exposed embedded endpoint.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "259ea931017e2071faa0084a6ec17ce3d6372918841d6031273c31151d3610f7"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "transcript-observation",
+        "report_count": 1,
+        "ack_count": 1,
+        "peer_count": 0,
+        "seconds": 10
+      }
+    ],
+    "result": "fail",
+    "slug": "probee8ec56898808a769"
+  },
+  {
+    "case": "idle-mixed-worker-probe",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-1",
+      "process": "scratch-shared-app-server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Initial live run of new opt-in test passed ordered exact recipient report and ACK, peer zero after 10s, but sender tool-call events were not independently parsed until test was strengthened afterward. No strict new delivery pass; strengthened validation not rerun live.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "e2484c2f2343982e58963f453a80248ab0bf5637d8173e24d2f4e151537b9bc4"
+      },
+      {
+        "type": "transcript-observation",
+        "original_report_count": 1,
+        "ack_count": 1,
+        "peer_count": 0,
+        "seconds": 10
+      }
+    ],
+    "result": "fail",
+    "slug": "mixed-be029e5030120f2c"
+  },
+  {
+    "case": "busy-controller-follow-up",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "rpc",
+      "version": "1.10.0",
+      "session": "pi-session-1",
+      "process": "pi-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "pi RPC stdio",
+    "operation": "controller-follow-up",
+    "outcome": "done",
+    "reason": "Native tool_execution_start of bounded marker wait; documented follow_up successful response, marker created afterward; tool_execution_end, exact follow-up user message, exact assistant reply, agent_settled. Same original session. Controller route only, no peer tested.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "tool-start"
+      },
+      {
+        "type": "follow-up-accepted"
+      },
+      {
+        "type": "marker-release"
+      },
+      {
+        "type": "tool-end"
+      },
+      {
+        "type": "receive",
+        "matched": true
+      },
+      {
+        "type": "reply",
+        "matched": true
+      },
+      {
+        "type": "agent-settled"
+      }
+    ],
+    "result": "pass",
+    "slug": "probe-b4043bb0dd792c91"
+  },
+  {
+    "case": "active-turn",
+    "sender": {
+      "kind": "controller",
+      "mode": "rpc-client",
+      "version": "python",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "rpc",
+      "version": "1.10.0",
+      "session": "pi-session-1",
+      "process": "pi-process-1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "pi RPC stdio",
+    "operation": "interrupt",
+    "outcome": "done",
+    "reason": "Fresh original tool_execution_start, documented abort, native assistant stopReason aborted and agent_settled, subsequent exact recovery reply and agent_settled. Abort response arrived after first settled and success field not correlated; peer not tested. Strict isolation criterion unproven.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "tool-start"
+      },
+      {
+        "type": "abort"
+      },
+      {
+        "type": "cancelled",
+        "status": "aborted"
+      },
+      {
+        "type": "agent-settled"
+      },
+      {
+        "type": "original-recovery",
+        "matched": true
+      }
+    ],
+    "result": "fail",
+    "slug": "probe-71d05dd87cd88398"
+  },
+  {
+    "case": "inbound-while-alive",
+    "sender": {
+      "kind": "controller",
+      "mode": "external",
+      "version": "0.179.0",
+      "session": "caller-1",
+      "process": "caller-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "exec",
+      "version": "0.179.0",
+      "session": "original-exec",
+      "process": "original-exec"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "separate scratch app-server queue",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Original native thread.started and item.started exact bounded marker wait command, private queue exit zero, controller released marker afterward. Original exec exit 0 and native JSON stdout had no exact report. Initial instructions did not establish ACK rule; no stale or peer check. Controller route only.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "thread-started"
+      },
+      {
+        "type": "command-started"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "marker-release"
+      },
+      {
+        "type": "exit",
+        "status": 0,
+        "exact_report_count": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "exec-inbound-control"
+  },
+  {
+    "case": "outbound-before-exit",
+    "sender": {
+      "kind": "codex",
+      "mode": "exec",
+      "version": "0.179.0",
+      "session": "worker-1",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-1",
+      "process": "scratch-shared-app-server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Two distinct initial recipients complete. Actual Codex exec worker attempted exact queue twice despite one-send instruction; first no status and failed, second exit 1. Worker exited 0. Controller stopped, no receipt or 10s check; sanitized cause unknown.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "ec429451d4f5b9bc0c3a2903ed15b13cf2cbb1728d0d36d7ebddef8d081b7dbf"
+      },
+      {
+        "type": "tool-attempt",
+        "status": "unrecorded-failure"
+      },
+      {
+        "type": "tool-attempt",
+        "status": 1
+      },
+      {
+        "type": "exit",
+        "status": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "mix730a4fea0c59"
   }
 ]

@@ -47,7 +47,8 @@ def test_pi_caller_capture(tmp_path, request):
 
 def remove_scratch(path):
     shutil.rmtree(path, ignore_errors=True)
-    assert not path.exists(), "Scratch cleanup failed"
+    if path.exists():
+        pytest.fail("Scratch cleanup failed", pytrace=False)
 
 
 def stop_group(proc):
@@ -131,7 +132,8 @@ def test_codex_app_server_control(codex_scratch):
                 message = json.loads(messages.get(timeout=max(0, deadline - time.monotonic())))
             except queue.Empty:
                 pytest.fail("Timed out waiting for app-server", pytrace=False)
-            assert not ("method" in message and "id" in message), "Server requested client interaction"
+            if "method" in message and "id" in message:
+                pytest.fail("Server requested client interaction", pytrace=False)
             if predicate(message):
                 return message
             if buffer_events and "method" in message:
@@ -139,13 +141,15 @@ def test_codex_app_server_control(codex_scratch):
     def request(number, method, params):
         send({"id": number, "method": method, "params": params})
         response = wait(lambda row: row.get("id") == number, buffer_events=True)
-        assert "error" not in response, f"App-server rejected {method}"
+        if "error" in response:
+            pytest.fail(f"App-server rejected {method}", pytrace=False)
         return response["result"]
     try:
         request(1, "initialize", {"clientInfo": {"name": "scratch-control", "version": "1"}})
         send({"method": "initialized", "params": {}})
         started = request(2, "thread/start", {"cwd": str(home)})
-        assert started["model"] == "gpt-6.3-astra", "Unexpected default model"
+        if started["model"] != "gpt-6.3-astra":
+            pytest.fail("Unexpected default model", pytrace=False)
         thread = started["thread"]["id"]
         for number in (3, 4):
             slug = "probe-" + secrets.token_hex(8)
@@ -158,16 +162,20 @@ def test_codex_app_server_control(codex_scratch):
                 params = row.get("params", {})
                 item = params.get("item", {})
                 if row.get("method") in {"turn/started", "turn/completed", "item/started", "item/completed"}:
-                    assert params.get("threadId") == thread, "Event belongs to another thread"
-                    assert params.get("turnId", params.get("turn", {}).get("id")) == turn, "Event belongs to another turn"
+                    if params.get("threadId") != thread:
+                        pytest.fail("Event belongs to another thread", pytrace=False)
+                    if params.get("turnId", params.get("turn", {}).get("id")) != turn:
+                        pytest.fail("Event belongs to another turn", pytrace=False)
                 if row.get("method") == "item/completed" and item.get("type") == "agentMessage":
                     replies.append(item.get("text"))
                 return row.get("method") == "turn/completed" and params.get("turn", {}).get("id") == turn
             finished = next((event for event in pending if completed(event)), None)
             pending.clear()
             result = (finished or wait(completed))["params"]
-            assert result.get("threadId") == thread and result["turn"]["status"] == "completed"
-            assert replies == [expected], "Expected one exact assistant response"
+            if result.get("threadId") != thread or result["turn"]["status"] != "completed":
+                pytest.fail("Expected completion in original thread", pytrace=False)
+            if replies != [expected]:
+                pytest.fail("Expected one exact assistant response", pytrace=False)
             print(f"codex controller turn: slug={slug} completed=True exact_reply=True")
     finally:
         stop_group(proc)
@@ -230,8 +238,9 @@ def test_pi_interactive_to_codex_idle(codex_scratch, tmp_path, request):
         for index, token in enumerate(tokens):
             prompt = f"Reply exactly {token}. For a later report reply exactly ACK- followed by its slug reversed, then -done."
             argv = [codex, "--remote", endpoint, "-m", "gpt-6.3-astra", "-a", "on-request", "-s", "read-only", prompt]
-            assert tm("-f", "/dev/null", "new-session", "-d", "-s", f"recipient{index}", "-c", str(home),
-                      shlex.join(argv)).returncode == 0
+            if tm("-f", "/dev/null", "new-session", "-d", "-s", f"recipient{index}", "-c", str(home),
+                  shlex.join(argv)).returncode != 0:
+                pytest.fail("Scratch recipient launch failed", pytrace=False)
         deadline = time.monotonic() + 150
         identities = None
         while time.monotonic() < deadline:
@@ -248,7 +257,8 @@ def test_pi_interactive_to_codex_idle(codex_scratch, tmp_path, request):
         prompt = "Run this exact command once using your bash tool. Do not retry. Then report its exit status: " + command
         argv = [pi, "--tools", "bash", "--no-mcp", "--no-extensions", "--no-skills", "--no-prompt-templates",
                 "--provider", "openai", "--model", "gpt-4o-mini", prompt]
-        assert tm("new-session", "-d", "-s", "sender", "-c", str(home), shlex.join(argv)).returncode == 0
+        if tm("new-session", "-d", "-s", "sender", "-c", str(home), shlex.join(argv)).returncode != 0:
+            pytest.fail("Scratch sender launch failed", pytrace=False)
         deadline = time.monotonic() + 150
         while time.monotonic() < deadline:
             rows = sessions()
@@ -271,13 +281,15 @@ def test_pi_interactive_to_codex_idle(codex_scratch, tmp_path, request):
             if matching([row], "assistant", ack):
                 sequence.append("ack")
         assert sequence == ["task_started", "task_complete", "task_started", "report", "ack", "task_complete"]
-        assert matching(peer, "user", report) == matching(peer, "assistant", ack) == 0
+        if matching(peer, "user", report) or matching(peer, "assistant", ack):
+            pytest.fail("Unexpected peer receipt", pytrace=False)
         for lines in (target, peer):
             reports = [row for row in lines if row.get("type") == "response_item" and
                        row.get("payload", {}).get("role") == "user" and
                        any(slug + ":" in part.get("text", "") for part in row["payload"].get("content", [])
                            if isinstance(part, dict))]
-            assert len(reports) == (1 if lines is target else 0), "Unexpected report delivery"
+            if len(reports) != (1 if lines is target else 0):
+                pytest.fail("Unexpected report delivery", pytrace=False)
         messages = []
         for path in store.glob("**/*.jsonl"):
             try:
@@ -289,10 +301,12 @@ def test_pi_interactive_to_codex_idle(codex_scratch, tmp_path, request):
         calls = [part for message in messages if message.get("role") == "assistant"
                  for part in message.get("content", []) if isinstance(part, dict) and
                  part.get("type") == "toolCall" and part.get("name") == "bash"]
-        assert len(calls) == 1 and calls[0].get("arguments", {}).get("command") == command, "Expected one exact bash call"
+        if len(calls) != 1 or calls[0].get("arguments", {}).get("command") != command:
+            pytest.fail("Expected one exact bash call", pytrace=False)
         results = [message for message in messages if message.get("role") == "toolResult" and
                    message.get("toolCallId") == calls[0].get("id")]
-        assert len(results) == 1 and results[0].get("isError") is False, "Expected successful matching tool result"
+        if len(results) != 1 or results[0].get("isError") is not False:
+            pytest.fail("Expected successful matching tool result", pytrace=False)
         print(f"pi interactive to codex: slug={slug} digest={hashlib.sha256(report.encode()).hexdigest()} matched=True")
     finally:
         tm("kill-server")
