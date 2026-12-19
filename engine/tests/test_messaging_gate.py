@@ -44,7 +44,10 @@ def validate(rows):
         if row["result"] != "pass":
             continue
         types = [e["type"] for e in events]
-        if row["operation"] in {"delivery", "lost-ack"}:
+        if row["operation"] in {"delivery", "lost-ack", "mixed-headless-delivery"}:
+            if row["operation"] == "mixed-headless-delivery":
+                assert row["sender"]["kind"] == "pi" and row["sender"]["mode"] == "interactive"
+                assert row["receiver"]["kind"] == "codex" and row["receiver"]["mode"] == "app-server-unix"
             if row["operation"] == "lost-ack":
                 assert types == ["send", "masked-result", *DELIVERY[2:]]
                 assert events[1] == {"type": "masked-result", "status": 17, "acceptance_observed": False, "calls": 1}
@@ -421,3 +424,48 @@ def test_threshold_stop_requires_exact_prompt_session(tmp_path):
     assert threshold_receipt(tmp_path, digest, 9) == (True, True)
     launcher.append_receipt(tmp_path, {"sha256": digest}, {"session_id": "peer"}, 13)
     assert threshold_receipt(tmp_path, digest, 9) == (False, False)
+
+
+def test_home_and_threshold_dispositions():
+    rows = json.loads(GATE.read_text())
+    home = [row for row in rows if row["case"] == "home-route-prerequisite"]
+    assert {(row["receiver"]["kind"], row["operation"]) for row in home} == {
+        (kind, operation) for kind in ("claude", "codex", "pi", "omp")
+        for operation in ("start", "chat", "reply", "queue", "interrupt", "approval")
+    }
+    assert len(home) == 24
+    assert all(row["sender"]["kind"] == "controller" and row["sender"]["mode"] == "home"
+               and row["result"] == "not-run" and not row["events"] for row in home)
+    threshold = [row for row in rows if row["case"] == "orca-payload-threshold"]
+    assert {row["payload"]: row["result"] for row in threshold} == {
+        "short-32": "fail", "999": "fail", "1001": "not-run", "startup-envelope": "not-run"
+    }
+    assert len(threshold) == 4
+    for row in threshold:
+        assert row["operation"] == "automatic-submission"
+        if row["result"] == "fail":
+            assert row["events"][-1] == {"type": "observe", "native_turn_started": False,
+                                         "distinct_reply": False, "session_bound_stop": False,
+                                         "manual_submit": False}
+        else:
+            assert not row["events"]
+
+
+def test_rejects_headless_controller_as_native_mixed_worker():
+    row = next(row for row in json.loads(GATE.read_text()) if row["operation"] == "mixed-headless-delivery")
+    validate([row])
+    for field, value in (("sender", {"kind": "controller", "mode": "rpc-client"}),
+                         ("receiver", {"kind": "codex", "mode": "explicit-shared-server"})):
+        damaged = copy.deepcopy(row)
+        damaged[field].update(value)
+        with pytest.raises(AssertionError):
+            validate([damaged])
+
+
+def test_threshold_failed_evidence_cannot_credit_delivery():
+    row = next(row for row in json.loads(GATE.read_text()) if row["case"] == "orca-payload-threshold"
+               and row["result"] == "fail")
+    validate([row])
+    row["result"] = "pass"
+    with pytest.raises(pytest.fail.Exception):
+        validate([row])

@@ -5496,5 +5496,1426 @@
       "not_fixed": "none",
       "needs_human": "none"
     }
+  },
+  {
+    "case": "idle-mixed-worker",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "worker-blocked",
+      "process": "worker-blocked"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-ompout-dd22712ece1791a2",
+      "process": "server-ompout-dd22712ece1791a2"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "blocked",
+    "reason": "Exact native Bash call and matching non-error tool result; original native ordered receipt, distinct ACK and completed turn, peer zero after ten seconds. Numeric queue exit not independently extracted. Same private server; no standalone helper claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "f76178185ca5f30227e368e3b764fd7bb87d6ee104b5a531c2f5b39c840fbf6a"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-ompout-dd22712ece1791a2",
+        "process": "server-ompout-dd22712ece1791a2"
+      },
+      {
+        "type": "receive",
+        "digest": "f76178185ca5f30227e368e3b764fd7bb87d6ee104b5a531c2f5b39c840fbf6a",
+        "session": "recipient-ompout-dd22712ece1791a2",
+        "process": "server-ompout-dd22712ece1791a2"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-2a1971ece21722dd-tuopmo-blocked",
+        "session": "recipient-ompout-dd22712ece1791a2",
+        "process": "server-ompout-dd22712ece1791a2"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-ompout-dd22712ece1791a2",
+        "process": "server-ompout-dd22712ece1791a2"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "ompout-dd22712ece1791a2",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "idle-mixed-worker",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "worker-failed",
+      "process": "worker-failed"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-ompout-6fcd2583a94bf7e4",
+      "process": "server-ompout-6fcd2583a94bf7e4"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "failed",
+    "reason": "Exact native Bash call and matching non-error tool result; original native ordered receipt, distinct ACK and completed turn, peer zero after ten seconds. Numeric queue exit not independently extracted. Same private server; no standalone helper claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "ec3c89026f93ba2f9467ecd36f4849a42dd487114a8f4b2a3967a2d2189e5e77"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-ompout-6fcd2583a94bf7e4",
+        "process": "server-ompout-6fcd2583a94bf7e4"
+      },
+      {
+        "type": "receive",
+        "digest": "ec3c89026f93ba2f9467ecd36f4849a42dd487114a8f4b2a3967a2d2189e5e77",
+        "session": "recipient-ompout-6fcd2583a94bf7e4",
+        "process": "server-ompout-6fcd2583a94bf7e4"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-4e7fb49a3852dcf6-tuopmo-failed",
+        "session": "recipient-ompout-6fcd2583a94bf7e4",
+        "process": "server-ompout-6fcd2583a94bf7e4"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-ompout-6fcd2583a94bf7e4",
+        "process": "server-ompout-6fcd2583a94bf7e4"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "ompout-6fcd2583a94bf7e4",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "blocked-then-done",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "worker-blocked",
+      "process": "worker-blocked"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-ompout-66ec313241b79595",
+      "process": "server-ompout-66ec313241b79595"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "blocked",
+    "reason": "Exact native Bash call and matching non-error tool result; original native ordered receipt, distinct ACK and completed turn, peer zero after ten seconds. Numeric queue exit not independently extracted. Same private server; no standalone helper claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "72fdbda86fb53302f4640acb7c1d791aa3334c22f655fc2a373df903587f1203"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-ompout-66ec313241b79595",
+        "process": "server-ompout-66ec313241b79595"
+      },
+      {
+        "type": "receive",
+        "digest": "72fdbda86fb53302f4640acb7c1d791aa3334c22f655fc2a373df903587f1203",
+        "session": "recipient-ompout-66ec313241b79595",
+        "process": "server-ompout-66ec313241b79595"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-59597b142313ce66-tuopmo-blocked",
+        "session": "recipient-ompout-66ec313241b79595",
+        "process": "server-ompout-66ec313241b79595"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-ompout-66ec313241b79595",
+        "process": "server-ompout-66ec313241b79595"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ],
+    "result": "pass",
+    "slug": "ompout-66ec313241b79595",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "blocked-then-done",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "worker-done",
+      "process": "worker-done"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-ompout-66ec313241b79595",
+      "process": "server-ompout-66ec313241b79595"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "done",
+    "reason": "Exact native Bash call and matching non-error tool result; original native ordered receipt, distinct ACK and completed turn, peer zero after ten seconds. Numeric queue exit not independently extracted. Same private server; no standalone helper claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "01ed8d85845759a01367dc4d71e84d50ec4c2b5edcf72aa514f7ceb29647de7b"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-ompout-66ec313241b79595",
+        "process": "server-ompout-66ec313241b79595"
+      },
+      {
+        "type": "receive",
+        "digest": "01ed8d85845759a01367dc4d71e84d50ec4c2b5edcf72aa514f7ceb29647de7b",
+        "session": "recipient-ompout-66ec313241b79595",
+        "process": "server-ompout-66ec313241b79595"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-59597b142313ce66-tuopmo-done",
+        "session": "recipient-ompout-66ec313241b79595",
+        "process": "server-ompout-66ec313241b79595"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-ompout-66ec313241b79595",
+        "process": "server-ompout-66ec313241b79595"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ],
+    "result": "pass",
+    "slug": "ompout-66ec313241b79595",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "blocked-then-failed",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "worker-blocked",
+      "process": "worker-blocked"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-ompout-bfde59d6bf7a5945",
+      "process": "server-ompout-bfde59d6bf7a5945"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "blocked",
+    "reason": "Exact native Bash call and matching non-error tool result; original native ordered receipt, distinct ACK and completed turn, peer zero after ten seconds. Numeric queue exit not independently extracted. Same private server; no standalone helper claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "e4be85173e8305d6b4a809e5da9bbfa161e1c3846d3b49072950191bec1a3098"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-ompout-bfde59d6bf7a5945",
+        "process": "server-ompout-bfde59d6bf7a5945"
+      },
+      {
+        "type": "receive",
+        "digest": "e4be85173e8305d6b4a809e5da9bbfa161e1c3846d3b49072950191bec1a3098",
+        "session": "recipient-ompout-bfde59d6bf7a5945",
+        "process": "server-ompout-bfde59d6bf7a5945"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-5495a7fb6d95edfb-tuopmo-blocked",
+        "session": "recipient-ompout-bfde59d6bf7a5945",
+        "process": "server-ompout-bfde59d6bf7a5945"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-ompout-bfde59d6bf7a5945",
+        "process": "server-ompout-bfde59d6bf7a5945"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ],
+    "result": "pass",
+    "slug": "ompout-bfde59d6bf7a5945",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "blocked-then-failed",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "worker-failed",
+      "process": "worker-failed"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-ompout-bfde59d6bf7a5945",
+      "process": "server-ompout-bfde59d6bf7a5945"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "failed",
+    "reason": "Exact native Bash call and matching non-error tool result; original native ordered receipt, distinct ACK and completed turn, peer zero after ten seconds. Numeric queue exit not independently extracted. Same private server; no standalone helper claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "c6d747e15401ab4e3c1d6099df5a5752dae5b19822542188ed7537358fccf3c2"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-ompout-bfde59d6bf7a5945",
+        "process": "server-ompout-bfde59d6bf7a5945"
+      },
+      {
+        "type": "receive",
+        "digest": "c6d747e15401ab4e3c1d6099df5a5752dae5b19822542188ed7537358fccf3c2",
+        "session": "recipient-ompout-bfde59d6bf7a5945",
+        "process": "server-ompout-bfde59d6bf7a5945"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-5495a7fb6d95edfb-tuopmo-failed",
+        "session": "recipient-ompout-bfde59d6bf7a5945",
+        "process": "server-ompout-bfde59d6bf7a5945"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-ompout-bfde59d6bf7a5945",
+        "process": "server-ompout-bfde59d6bf7a5945"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ],
+    "result": "pass",
+    "slug": "ompout-bfde59d6bf7a5945",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "external-headless-worker",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "worker-done",
+      "process": "worker-done"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "app-server-unix",
+      "version": "0.179.0",
+      "session": "headless-original",
+      "process": "private-server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "mixed-headless-delivery",
+    "outcome": "done",
+    "reason": "Exact native Bash call and matching non-error tool result; original native ordered receipt, distinct ACK and completed turn, peer zero after ten seconds. Numeric queue exit not independently extracted. Same private server; no standalone helper claim. Owning headless native stream verified original thread and same server; mixed external worker is not same-kind native or controller delivery.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "5a585d2feacc5fb5aca23d2c4d68432e91ec622a7ddcb75b03e5122f040433df"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "headless-original",
+        "process": "private-server"
+      },
+      {
+        "type": "receive",
+        "digest": "5a585d2feacc5fb5aca23d2c4d68432e91ec622a7ddcb75b03e5122f040433df",
+        "session": "headless-original",
+        "process": "private-server"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-cd6143ddfbfe21d3-rekrowcpr-done",
+        "session": "headless-original",
+        "process": "private-server"
+      },
+      {
+        "type": "complete",
+        "session": "headless-original",
+        "process": "private-server"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "pass",
+    "slug": "rpcworker-3d12efbfdd3416dc",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "external-headless-worker",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.5.0",
+      "session": "worker",
+      "process": "worker"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "app-server-unix",
+      "version": "0.179.0",
+      "session": "original",
+      "process": "server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "external-delivery",
+    "outcome": "done",
+    "reason": "Two headless READY turns; worker tool result non-error but command mismatched. Used pi 1.5.0, not PATH 1.10.0; recipient observation incomplete, no capability inference.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "ff87605caca7d4f5f68b21797e832238ec550ff0bea7c405e9d9aee9506a4325"
+      },
+      {
+        "type": "command-mismatch"
+      }
+    ],
+    "result": "fail",
+    "slug": "rpcworker-cd8995d118041445"
+  },
+  {
+    "case": "persistent-outbound-worker",
+    "sender": {
+      "kind": "codex",
+      "mode": "app-server-unix",
+      "version": "0.179.0",
+      "session": "worker",
+      "process": "private-server"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient",
+      "process": "private-server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "outbound-delivery",
+    "outcome": "done",
+    "reason": "One native command start/end matching item identity, shell wrapper contained exact queue argv, exit 1 failed; worker completed. No approval request; original and peer zero after observation, failure cause unknown.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "501ce378e95ca45193eb9548173ee03e573e1d1bd02ea78a50c6350351fed335"
+      },
+      {
+        "type": "command-result",
+        "status": 1
+      },
+      {
+        "type": "observe",
+        "receipt_count": 0,
+        "ack_count": 0,
+        "peer_count": 0
+      }
+    ],
+    "result": "fail",
+    "slug": "rpc-send-bf073007c13649df"
+  },
+  {
+    "case": "orca-payload-threshold",
+    "sender": {
+      "kind": "controller",
+      "mode": "external",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Orca native input",
+    "operation": "automatic-submission",
+    "outcome": "done",
+    "reason": "Native input accepted, exact hook receipt and card Stop observed, native turn-start and distinct token reply absent; same-session Stop not retrospectively verified. No manual submission. Period padding may obscure reply, no causal claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "411e44938802612ba2f61d37f29b6583cd54a85d16ebc2a89090aa464b64c816"
+      },
+      {
+        "type": "accept",
+        "input_accepted": true
+      },
+      {
+        "type": "hook-receipt",
+        "matched": true,
+        "card_stop": true
+      },
+      {
+        "type": "observe",
+        "native_turn_started": false,
+        "distinct_reply": false,
+        "session_bound_stop": false,
+        "manual_submit": false
+      }
+    ],
+    "result": "fail",
+    "slug": "threshold-short-32",
+    "payload": "short-32"
+  },
+  {
+    "case": "orca-payload-threshold",
+    "sender": {
+      "kind": "controller",
+      "mode": "external",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Orca native input",
+    "operation": "automatic-submission",
+    "outcome": "done",
+    "reason": "Native input accepted, exact hook receipt and card Stop observed, native turn-start and distinct token reply absent; same-session Stop not retrospectively verified. No manual submission. Period padding may obscure reply, no causal claim.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "16a1294e828cab05ae4d5e1beba7e513b78a69cf79a731a144d5d13842e29d08"
+      },
+      {
+        "type": "accept",
+        "input_accepted": true
+      },
+      {
+        "type": "hook-receipt",
+        "matched": true,
+        "card_stop": true
+      },
+      {
+        "type": "observe",
+        "native_turn_started": false,
+        "distinct_reply": false,
+        "session_bound_stop": false,
+        "manual_submit": false
+      }
+    ],
+    "result": "fail",
+    "slug": "threshold-999",
+    "payload": "999"
+  },
+  {
+    "case": "orca-payload-threshold",
+    "sender": {
+      "kind": "controller",
+      "mode": "external",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Orca native input",
+    "operation": "automatic-submission",
+    "outcome": "done",
+    "reason": "Control stopped after two strict failures, this payload not run.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "threshold-1001",
+    "payload": "1001"
+  },
+  {
+    "case": "orca-payload-threshold",
+    "sender": {
+      "kind": "controller",
+      "mode": "external",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Orca native input",
+    "operation": "automatic-submission",
+    "outcome": "done",
+    "reason": "Control stopped after two strict failures, this payload not run.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "threshold-startup-envelope",
+    "payload": "startup-envelope"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "start",
+    "outcome": "done",
+    "reason": "Pinned launch failed twice; direct native SendMessage control stopped; exact native fresh-caller receipt unproven. Home-specific ownership and start lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-claude-start"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "chat",
+    "outcome": "done",
+    "reason": "Pinned launch failed twice; direct native SendMessage control stopped; exact native fresh-caller receipt unproven. Home-specific ownership and chat lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-claude-chat"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "reply",
+    "outcome": "done",
+    "reason": "Pinned launch failed twice; direct native SendMessage control stopped; exact native fresh-caller receipt unproven. Home-specific ownership and reply lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-claude-reply"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "queue",
+    "outcome": "done",
+    "reason": "Pinned launch failed twice; direct native SendMessage control stopped; exact native fresh-caller receipt unproven. Home-specific ownership and queue lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-claude-queue"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "interrupt",
+    "outcome": "done",
+    "reason": "Pinned launch failed twice; direct native SendMessage control stopped; exact native fresh-caller receipt unproven. Home-specific ownership and interrupt lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-claude-interrupt"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "approval",
+    "outcome": "done",
+    "reason": "Pinned launch failed twice; direct native SendMessage control stopped; exact native fresh-caller receipt unproven. Home-specific ownership and approval lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-claude-approval"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "start",
+    "outcome": "done",
+    "reason": "Shared-server exact external queue observed, stale refusal failed; no Home-owned tmux address and daemonless original process consumption unknown. Home-specific ownership and start lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-codex-start"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "chat",
+    "outcome": "done",
+    "reason": "Shared-server exact external queue observed, stale refusal failed; no Home-owned tmux address and daemonless original process consumption unknown. Home-specific ownership and chat lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-codex-chat"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "reply",
+    "outcome": "done",
+    "reason": "Shared-server exact external queue observed, stale refusal failed; no Home-owned tmux address and daemonless original process consumption unknown. Home-specific ownership and reply lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-codex-reply"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "queue",
+    "outcome": "done",
+    "reason": "Shared-server exact external queue observed, stale refusal failed; no Home-owned tmux address and daemonless original process consumption unknown. Home-specific ownership and queue lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-codex-queue"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "interrupt",
+    "outcome": "done",
+    "reason": "Shared-server exact external queue observed, stale refusal failed; no Home-owned tmux address and daemonless original process consumption unknown. Home-specific ownership and interrupt lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-codex-interrupt"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "approval",
+    "outcome": "done",
+    "reason": "Shared-server exact external queue observed, stale refusal failed; no Home-owned tmux address and daemonless original process consumption unknown. Home-specific ownership and approval lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-codex-approval"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "start",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped; process-local extension callback and RPC controller do not establish external caller delivery. Home-specific ownership and start lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-pi-start"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "chat",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped; process-local extension callback and RPC controller do not establish external caller delivery. Home-specific ownership and chat lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-pi-chat"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "reply",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped; process-local extension callback and RPC controller do not establish external caller delivery. Home-specific ownership and reply lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-pi-reply"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "queue",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped; process-local extension callback and RPC controller do not establish external caller delivery. Home-specific ownership and queue lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-pi-queue"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "interrupt",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped; process-local extension callback and RPC controller do not establish external caller delivery. Home-specific ownership and interrupt lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-pi-interrupt"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "approval",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped; process-local extension callback and RPC controller do not establish external caller delivery. Home-specific ownership and approval lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-pi-approval"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "start",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped; isolated mesh discovery and failed strict native send do not establish external caller original receipt. Home-specific ownership and start lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-omp-start"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "chat",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped; isolated mesh discovery and failed strict native send do not establish external caller original receipt. Home-specific ownership and chat lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-omp-chat"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "reply",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped; isolated mesh discovery and failed strict native send do not establish external caller original receipt. Home-specific ownership and reply lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-omp-reply"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "queue",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped; isolated mesh discovery and failed strict native send do not establish external caller original receipt. Home-specific ownership and queue lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-omp-queue"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "interrupt",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped; isolated mesh discovery and failed strict native send do not establish external caller original receipt. Home-specific ownership and interrupt lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-omp-interrupt"
+  },
+  {
+    "case": "home-route-prerequisite",
+    "sender": {
+      "kind": "controller",
+      "mode": "home",
+      "version": "python",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.7.1",
+      "session": "unestablished",
+      "process": "unestablished"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "Home tmux candidate",
+    "operation": "approval",
+    "outcome": "done",
+    "reason": "Pinned launcher stopped; isolated mesh discovery and failed strict native send do not establish external caller original receipt. Home-specific ownership and approval lifecycle not run; existing Herdr/relay functionality separate.",
+    "cleanup": "complete",
+    "events": [],
+    "result": "not-run",
+    "slug": "home-omp-approval"
   }
 ]
