@@ -1629,6 +1629,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A native conditional tmux send can prove delivery of literal bytes but cannot establish a provider turn → retain delivery and role gates until native readiness and owning receipt evidence are available.
 - Linux ps can truncate agent argv and lsof can truncate spaced socket paths → request wide process output and use matching Unix socket inodes and the full procfs path. A false native close condition can still exit zero → verify original pane absence before removing ownership records.
 - tmux wait-for signals its waiting client, not an agent process in another pane → a report file and successful signal do not establish automatic dispatcher delivery, even when the approval prompt remains untouched.
+- A shared-server tool address refusal can collapse native context, process ancestry and listener ownership failures into one exit → record allowlisted failing predicates before attempting a credential-backed dispatch, because mocked context cannot prove the actual remote tool environment.
 
 ## interactive-role-checks (PR #805, 2026-12-18)
 
