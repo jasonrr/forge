@@ -113,7 +113,7 @@ def wrapped_role(rec):
     return core.kind_of(rec) in ("pi", "omp") and rec.get("tools") is not None
 
 
-def wrapped_pid(pane_id, argv, kind, checkout):
+def wrapped_pid(pane_id, argv, kind, checkout, shell=None):
     """The exact role command replaced the pane shell and owns one foreground agent child."""
     info = result("pane", "process-info", "--pane", pane_id)["process_info"]
     group = info["foreground_processes"]
@@ -124,6 +124,8 @@ def wrapped_pid(pane_id, argv, kind, checkout):
     for root, child in (group, list(reversed(group))):
         if root.get("pid") != info.get("shell_pid"):
             continue
+        if shell and process_identity(NAME, pane_id, root["pid"]) != shell:
+            return None
         command = table.get(root["pid"], (None, ""))[1]
         parent, child_command = table.get(child.get("pid"), (None, ""))
         prefix = command.removesuffix(expected)
@@ -134,27 +136,39 @@ def wrapped_pid(pane_id, argv, kind, checkout):
     return None
 
 
-def start_wrapped(name, kind, pane_id, argv, env):
+def start_wrapped(name, kind, pane_id, argv, env, checkout, shell, save_shell):
     info = result("pane", "process-info", "--pane", pane_id)["process_info"]
     group = info["foreground_processes"]
-    if (len(group) != 1 or group[0].get("pid") != info.get("shell_pid")
-            or not group[0].get("cwd") or program(group[0].get("argv0") or (group[0].get("argv") or [""])[0]) not in SHELLS
-            or agent(pane_id) is not None):
-        raise core.CommandError("herdr: cannot prove the role pane is an empty shell; nothing typed")
-    checkout = group[0]["cwd"]
-    core.run(["herdr", "pane", "run", pane_id, f"exec {clean_env(env)} {shlex.join(argv)}"])
+    if shell:
+        if process_identity(NAME, pane_id, info.get("shell_pid")) != shell:
+            raise core.CommandError("herdr: original wrapped role shell changed; nothing typed")
+    else:
+        if (len(group) != 1 or group[0].get("pid") != info.get("shell_pid")
+                or not group[0].get("cwd") or Path(group[0]["cwd"]).resolve() != Path(checkout).resolve()
+                or program(group[0].get("argv0") or (group[0].get("argv") or [""])[0]) not in SHELLS
+                or agent(pane_id) is not None):
+            raise core.CommandError("herdr: cannot prove the role pane is an empty shell; nothing typed")
+        shell = process_identity(NAME, pane_id, info["shell_pid"])
+        if not shell or not save_shell:
+            raise core.CommandError("herdr: cannot save the role shell identity; nothing typed")
+        save_shell(shell)
+        if process_identity(NAME, pane_id, info["shell_pid"]) != shell:
+            raise core.CommandError("herdr: role shell changed before startup; nothing typed")
+        core.run(["herdr", "pane", "run", pane_id, f"exec {clean_env(env)} {shlex.join(argv)}"])
     deadline = clock() + 120
     while clock() < deadline:
         current = agent(pane_id)
-        pid = wrapped_pid(pane_id, argv, kind, checkout)
+        pid = wrapped_pid(pane_id, argv, kind, checkout, shell)
         if current and pid:
             identity = process_identity(NAME, pane_id, pid)
-            if not identity or current.get("agent") != kind or current.get("name") not in (None, "", name):
+            elsewhere = agent(name)
+            if (not identity or current.get("agent") != kind or current.get("name") not in (None, "", name)
+                    or elsewhere and elsewhere.get("pane_id") != pane_id):
                 raise core.CommandError("herdr: cannot prove wrapped role ownership")
             if current.get("agent_status") in READY or current.get("agent_status") == "blocked":
                 if current.get("name") != name:
                     core.run(["herdr", "agent", "rename", pane_id, name])
-                if process_identity(NAME, pane_id, wrapped_pid(pane_id, argv, kind, checkout)) != identity:
+                if process_identity(NAME, pane_id, wrapped_pid(pane_id, argv, kind, checkout, shell)) != identity:
                     raise core.CommandError("herdr: wrapped role changed during startup")
                 return identity
         sleep(0.5)
@@ -170,7 +184,7 @@ def session(rec, *, recheck=False):
     if wrapped_role(rec):
         try:
             argv = core.adapter(core.kind_of(rec)).command(rec["model"], [], rec["settings"], rec["tools"])
-            pid = wrapped_pid(address, argv, core.kind_of(rec), rec["path"])
+            pid = wrapped_pid(address, argv, core.kind_of(rec), rec["path"], rec.get("role_shell"))
         except (OSError, ValueError, KeyError, TypeError):
             return None, None
         current = agent(address)
@@ -190,13 +204,13 @@ def session(rec, *, recheck=False):
     return (True if owned else None), proof
 
 
-def start_agent(name, kind, pane_id, argv, env, clean=False):
+def start_agent(name, kind, pane_id, argv, env, clean=False, *, checkout=None, shell=None, save_shell=None):
     """env: unused (the tab already carries it). herdr returns once the agent is idle-ready. herdr types kind itself (--kind is its
     canonical executable), so argv's program word is dropped, and when clean that shell is first replaced by CLEAN_SHELL under `env -i` (multiplexers.clean_env),
     and herdr still detects the agent there (checked 2026-11-28, herdr 0.9.5)."""
     if (clean and kind in ("pi", "omp") and program(argv[0]) == "srt" and argv[1:2] == ["--settings"]
             and argv[3:4] == ["--"] and argv[4:] and wrapped(argv[4:], kind)):
-        return start_wrapped(name, kind, pane_id, argv, env)
+        return start_wrapped(name, kind, pane_id, argv, env, checkout, shell, save_shell)
     if argv[0].rsplit("/", 1)[-1] != kind:
         raise core.CommandError(f"herdr: the herdr multiplexer starts {kind} itself and cannot start it through a wrapper "
                                 f"({' '.join(argv)[:80]})")

@@ -663,7 +663,7 @@ def test_wrapped_omp_stalled_prompt_only_recovers_original_receipt(world, monkey
     rec = new_rec(world, kind="omp", tools=["Bash"], path="/checkout", pane="p1",
                   text="brief", sha256=hashlib.sha256(b"brief").hexdigest(),
                   identity={"multiplexer": "herdr", "pane": "p1", "pid": 12, "started": "old"})
-    agent = {"agent": "omp", "name": rec["name"], "cwd": rec["path"], "agent_status": "idle"}
+    agent = {"agent": "omp", "name": rec["name"], "cwd": rec["path"], "agent_status": "idle", "pane_id": "p1"}
     sent = []
     monkeypatch.setattr(herdr, "agent", lambda _: agent)
     monkeypatch.setattr(stopping, "same_session", lambda *_: not (replaced and sent))
@@ -682,3 +682,87 @@ def test_wrapped_omp_stalled_prompt_only_recovers_original_receipt(world, monkey
     else:
         assert launcher.send_prompt(rec, lambda _: None, world.dir, agent) == "done"
     assert sent == ["brief"]
+
+
+
+def test_wrapped_prompt_targets_native_name_and_cannot_settle_replacement(world, monkeypatch):
+    from muster import stopping
+
+    rec = new_rec(world, kind="pi", tools=["Bash"], path="/checkout", pane="p1",
+                  text="brief", sha256=hashlib.sha256(b"brief").hexdigest(),
+                  identity={"multiplexer": "herdr", "pane": "p1", "pid": 12, "started": "old"})
+    agent = {"agent": "pi", "name": rec["name"], "cwd": rec["path"], "agent_status": "idle", "pane_id": "p1"}
+    sent = []
+    monkeypatch.setattr(herdr, "agent", lambda _: agent)
+    monkeypatch.setattr(stopping, "same_session", lambda *_: not sent)
+
+    def prompt(target, text):
+        sent.append((target, text))
+        return "working"
+
+    monkeypatch.setattr(herdr, "prompt", prompt)
+    with pytest.raises(launcher.LaunchFailure, match="confirm"):
+        launcher.send_prompt(rec, lambda _: None, world.dir, agent)
+    assert sent == [(rec["name"], "brief")]
+    assert rec["prompt"]["state"] == "unknown"
+
+
+def test_wrapped_launch_record_saves_shell_before_start_and_recovers_after_crash(world, monkeypatch):
+    from muster import pi, stopping
+
+    rec = new_rec(world, kind="pi", tools=["Bash"], path="/checkout", pane="p1", workspace="w1")
+    shell = {"multiplexer": "herdr", "pane": "p1", "pid": 10, "started": "root"}
+    child = {"multiplexer": "herdr", "pane": "p1", "pid": 12, "started": "child"}
+    agent = {"agent": "pi", "name": None, "cwd": rec["path"], "agent_status": "idle", "pane_id": "p1"}
+    saved = []
+    attempts = []
+    monkeypatch.setattr(pi, "command", lambda *_, **__: ["srt"])
+    monkeypatch.setattr(herdr, "agent", lambda target: agent if attempts and target == "p1" else None)
+    monkeypatch.setattr(stopping, "session_identity", lambda _: child)
+
+    def start(name, _kind, _pane, _argv, _env, clean, **options):
+        attempts.append(options["shell"])
+        if len(attempts) == 1:
+            options["save_shell"](shell)
+            assert saved[-1]["role_shell"] == shell
+            raise KeyboardInterrupt
+        assert options["shell"] == shell
+        agent["name"] = name
+        return child
+
+    monkeypatch.setattr(herdr, "start_agent", start)
+    def save(record):
+        saved.append(copy.deepcopy(record))
+
+    with pytest.raises(KeyboardInterrupt):
+        launcher.take_agent(rec, save, HOOK, [])
+    recovered = copy.deepcopy(saved[-1])
+    assert launcher.take_agent(recovered, save, HOOK, []) == agent
+    assert recovered["identity"] == child and attempts == [None, shell]
+
+
+def test_wrapped_prompt_cannot_deliver_to_replacement_with_different_native_name(world, monkeypatch):
+    from muster import stopping
+
+    rec = new_rec(world, kind="pi", tools=["Bash"], path="/checkout", pane="p1",
+                  text="brief", sha256=hashlib.sha256(b"brief").hexdigest(),
+                  identity={"multiplexer": "herdr", "pane": "p1", "pid": 12, "started": "old"})
+    agent = {"agent": "pi", "name": rec["name"], "cwd": rec["path"], "agent_status": "idle", "pane_id": "p1"}
+    replaced = False
+    received = []
+    monkeypatch.setattr(herdr, "agent", lambda _: agent)
+    monkeypatch.setattr(stopping, "same_session", lambda *_: not replaced)
+
+    def prompt(target, text):
+        nonlocal replaced
+        replaced = True
+        # Native Herdr releases the former name on replacement. A pane target would still resolve.
+        if target == "p1" or target == "replacement":
+            received.append(text)
+            return "working"
+        raise core.CommandError("agent_not_found")
+
+    monkeypatch.setattr(herdr, "prompt", prompt)
+    with pytest.raises(launcher.LaunchFailure, match="confirm"):
+        launcher.send_prompt(rec, lambda _: None, world.dir, agent)
+    assert received == [] and rec["prompt"]["state"] == "unknown"

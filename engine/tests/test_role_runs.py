@@ -784,7 +784,8 @@ def test_a_provider_model_from_model_names_on_a_codex_role_is_refused_before_any
 
 
 @pytest.mark.parametrize("kind", ["pi", "omp"])
-def test_herdr_starts_proved_wrapped_role_only_from_its_shell(monkeypatch, tmp_path, kind):
+@pytest.mark.parametrize("crash", [False, True])
+def test_herdr_starts_proved_wrapped_role_only_from_its_shell(monkeypatch, tmp_path, kind, crash):
     from muster import track
     from muster.multiplexers import SH_WRAPPER
 
@@ -795,6 +796,7 @@ def test_herdr_starts_proved_wrapped_role_only_from_its_shell(monkeypatch, tmp_p
                                                         {"pid": 10, "argv0": "node", "cwd": str(tmp_path)}]}
     state = {"launched": False, "name": None}
     commands = []
+    persisted = []
 
     def result(*args):
         commands.append(args)
@@ -806,20 +808,36 @@ def test_herdr_starts_proved_wrapped_role_only_from_its_shell(monkeypatch, tmp_p
         args = tuple(argv[1:])
         commands.append(args)
         if args[:2] == ("pane", "run"):
+            assert persisted and persisted[-1]["pid"] == 10
             state["launched"] = True
+            if crash:
+                raise KeyboardInterrupt
         if args[:2] == ("agent", "rename"):
             state["name"] = args[-1]
         return "queued"
 
-    def agent(_pane):
-        return {"agent": kind, "name": state["name"], "cwd": str(tmp_path), "agent_status": "idle"} if state["launched"] else None
+    def agent(target):
+        if not state["launched"] or target not in ("pane", state["name"]):
+            return None
+        return {"agent": kind, "name": state["name"], "cwd": str(tmp_path), "agent_status": "idle", "pane_id": "pane"}
 
     monkeypatch.setattr(herdr, "result", result)
     monkeypatch.setattr(core, "run", action)
     monkeypatch.setattr(herdr, "agent", agent)
     monkeypatch.setattr(herdr, "processes", lambda: {10: (1, "node " + " ".join(argv)), 11: (10, f"{kind} --model provider/model")})
     monkeypatch.setattr(track, "start_time", lambda pid: f"start-{pid}")
-    herdr.start_agent("run-x", kind, "pane", argv, ["A=1"], clean=True)
+    if crash:
+        with pytest.raises(KeyboardInterrupt):
+            herdr.start_agent("run-x", kind, "pane", argv, ["A=1"], clean=True,
+                              checkout=str(tmp_path), save_shell=persisted.append)
+        with pytest.raises(core.CommandError):
+            herdr.start_agent("run-x", kind, "pane", argv, [], clean=True, checkout=str(tmp_path),
+                              shell={**persisted[-1], "started": "replacement"}, save_shell=persisted.append)
+        herdr.start_agent("run-x", kind, "pane", argv, [], clean=True, checkout=str(tmp_path),
+                          shell=persisted[-1], save_shell=persisted.append)
+    else:
+        herdr.start_agent("run-x", kind, "pane", argv, ["A=1"], clean=True,
+                          checkout=str(tmp_path), save_shell=persisted.append)
     assert state == {"launched": True, "name": "run-x"}
     [start] = [c for c in commands if c[:2] == ("pane", "run")]
     assert start[-1].startswith("exec env -i ") and start[-1].endswith(shlex.join(argv))
