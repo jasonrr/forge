@@ -22,7 +22,9 @@ def make_server(request):
     root = tempfile.TemporaryDirectory(dir="/tmp")
     socket = str(Path(root.name) / "socket , #")
     cwd = Path(root.name) / "checkout , #"
-    cwd.mkdir()
+    source = Path(root.name) / "source"
+    subprocess.run(["git", "init", "--bare", "--quiet", str(source)], check=True, capture_output=True)
+    subprocess.run(["git", "clone", "--quiet", str(source), str(cwd)], check=True, capture_output=True)
     def command(*args):
         return subprocess.run(["tmux", "-S", socket, "-f", "/dev/null", *args],
                               capture_output=True, text=True, check=True,
@@ -264,7 +266,7 @@ def test_direct_start_refuses_disappeared_agent_without_waiting(server, monkeypa
            "settings": str(tmp_path / "settings"), "kind": "codex", "multiplexer": "tmux", "workspace": cwd}
     original_agent = tmux.agent
     calls = []
-    def agent(address):
+    def agent(address, **kwargs):
         deadline = time.monotonic() + 5
         while not ready.exists() and time.monotonic() < deadline:
             time.sleep(0.01)
@@ -275,9 +277,10 @@ def test_direct_start_refuses_disappeared_agent_without_waiting(server, monkeypa
             time.sleep(0.01)
         assert pane_id not in tmux.pane_ids(socket)
         calls.append("disappeared")
-        result = original_agent(address)
-        calls.append("observed")
-        return result
+        try:
+            return original_agent(address, **kwargs)
+        finally:
+            calls.append("observed")
     monkeypatch.setattr(tmux, "agent", agent)
     with pytest.raises(launcher.LaunchFailure):
         launcher.take_tmux(rec, lambda row: None, [], [])

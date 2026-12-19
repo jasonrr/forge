@@ -83,7 +83,7 @@ def test_observe_uses_one_framed_native_query(monkeypatch):
 
 def test_observe_framing_duplicates_and_missing_process(monkeypatch):
     line = '100\t%0\t101\t0\t/dev/tty\t/start\t/current\t\torigin'
-    outputs = iter([line + '\n' + line, line, '', line + '\textra'])
+    outputs = iter([line + '\n' + line, line, 'S\t100', line + '\textra'])
     monkeypatch.setattr(tmux, 'native', lambda *args: next(outputs))
     starts = iter(['server', 'pane', None, None])
     monkeypatch.setattr(tmux.track, 'start_time', lambda pid: next(starts))
@@ -100,3 +100,23 @@ def test_missing_socket_and_failed_process_query_are_unknown(monkeypatch):
     monkeypatch.setattr(tmux, 'processes', lambda: (_ for _ in ()).throw(OSError('ps')))
     with pytest.raises(Unknown):
         tmux.pane_ids('/tmp/socket', proof)
+
+
+def test_absent_target_requires_original_server_evidence(monkeypatch):
+    proof = {'socket': '/tmp/socket', 'server_pid': 100, 'server_started': 'server',
+             'pane_id': '%0', 'pid': 101, 'started': 'pane'}
+    monkeypatch.setattr(tmux, 'native', lambda *args: '')
+    monkeypatch.setattr(tmux.track, 'start_time', lambda pid: 'server')
+    with pytest.raises(Unknown):
+        tmux.observe('/tmp/socket', '%0', proof=proof)
+
+
+def test_sentinel_proves_absence_and_rejects_conflicting_servers(monkeypatch):
+    proof = {'socket': '/tmp/socket', 'server_pid': 100, 'server_started': 'server',
+             'pane_id': '%0', 'pid': 101, 'started': 'pane'}
+    responses = iter(['S\t100\nS\t100', 'S\t100\nS\t200'])
+    monkeypatch.setattr(tmux, 'native', lambda *args: next(responses))
+    monkeypatch.setattr(tmux.track, 'start_time', lambda pid: 'server')
+    assert tmux.observe('/tmp/socket', '%0', proof=proof) is None
+    with pytest.raises(Unknown, match='conflicting'):
+        tmux.observe('/tmp/socket', '%0', proof=proof)

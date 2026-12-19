@@ -96,22 +96,49 @@ def observe(socket, pane_id, *, proof=None, _retry=True):
     fmt = "\t".join(("#{pid}", "#{pane_id}", "#{pane_pid}", "#{pane_dead}",
                      "#{pane_tty}", "#{pane_start_path}", "#{pane_current_path}",
                      "#{@muster-name}", "#{@muster-origin}"))
+    # Nonmatching panes carry server identity when the requested pane has gone.
+    fmt = f"#{{?#{{==:#{{pane_id}},{pane_id}}},{fmt},S\t#{{pid}}}}"
     try:
-        output = native(socket, "list-panes", "-a", "-f", f"#{{==:#{{pane_id}},{pane_id}}}", "-F", fmt)
+        output = native(socket, "list-panes", "-a", "-F", fmt)
     except Unknown:
         if server_gone(proof):
             return None
         raise
     if not output:
-        return None
+        if server_gone(proof):
+            return None
+        raise Unknown("tmux: empty server observation")
     rows = set(output.split("\n"))
-    if len(rows) != 1:
+    matched = []
+    servers = set()
+    for line in rows:
+        fields = line.split("\t")
+        if len(fields) == 2 and fields[0] == "S":
+            servers.add(fields[1])
+        elif len(fields) == 9 and fields[1] == pane_id:
+            servers.add(fields[0])
+            matched.append(fields)
+        else:
+            raise Unknown("tmux: malformed pane observation")
+    if len(servers) != 1 or len(matched) > 1:
         raise Unknown("tmux: conflicting pane observations")
-    fields = rows.pop().split("\t")
-    if len(fields) != 9:
-        raise Unknown("tmux: malformed pane observation")
-    server, target, pid, dead, tty, start, cwd, name, origin = fields
-    if target != pane_id or dead not in ("0", "1"):
+    server = next(iter(servers))
+    if not server.isdecimal() or int(server) <= 0:
+        raise Unknown("tmux: malformed server identity")
+    if proof:
+        if int(server) != proof["server_pid"]:
+            return None
+        started = track.start_time(int(server))
+        if started is None:
+            if _retry:
+                return observe(socket, pane_id, proof=proof, _retry=False)
+            raise Unknown("tmux: server identity unavailable")
+        if started != proof["server_started"]:
+            return None
+    if not matched:
+        return None
+    server, target, pid, dead, tty, start, cwd, name, origin = matched[0]
+    if dead not in ("0", "1"):
         raise Unknown("tmux: unexpected pane identity")
     if dead == "1":
         return None
@@ -164,7 +191,7 @@ def kind(row):
     if root not in table:
         address = row["pane_id"] if row["pane_id"].startswith("tmux:") else key(row)
         if pane(address) is None:
-            return None
+            raise NotReady("tmux: pane process gone")
         raise Unknown("tmux: pane process unavailable")
     observed = [(root, 0, table[root][1]), *under(root, table)]
     candidates = [kind for _, _, command in observed for kind in ("claude", "codex", "pi", "omp")
@@ -184,7 +211,7 @@ def panes(workspace, *, socket=None):
     return found
 
 
-def agent(target, *, workspace=None, creation=None):
+def agent(target, *, workspace=None, creation=None, startup=False):
     if workspace is not None:
         matches = [row for row in panes(workspace) if row["name"] == target]
         if len(matches) > 1:
@@ -193,8 +220,15 @@ def agent(target, *, workspace=None, creation=None):
     else:
         row = pane(target)
     if row is None:
+        if startup:
+            raise NotReady("tmux: pane is gone")
         return None
-    found = kind(row)
+    try:
+        found = kind(row)
+    except NotReady:
+        if startup:
+            raise
+        return None
     if found == "unknown":
         raise Unknown("tmux: agent ownership unknown")
     if found is None:
