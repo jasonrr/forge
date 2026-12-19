@@ -33,11 +33,41 @@ def observe(socket, pane):
 
 
 def detect(kind, reporter):
-    if kind not in ('claude', 'codex', 'pi', 'omp') or not os.environ.get('TMUX') or not os.environ.get('TMUX_PANE'):
+    if kind not in ('claude', 'codex', 'pi', 'omp'):
         return None
+    hint = os.environ.get('TMUX', '').rsplit(',', 2)
+    pane = os.environ.get('TMUX_PANE', '')
+    if len(hint) == 3 and hint[1].isdecimal():
+        try:
+            row = observe(hint[0], pane)
+            if row['server_pid'] == int(hint[1]) and owned(row, kind, reporter):
+                return row
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
+            pass
     try:
-        row = observe(os.environ['TMUX'].rsplit(',', 2)[0], os.environ['TMUX_PANE'])
-        return row if owned(row, kind, reporter) else None
+        table = {}
+        for line in command('ps', '-A', '-o', 'pid=,ppid=').splitlines():
+            pid, parent = map(int, line.split())
+            table[pid] = parent
+        current = int(reporter)
+        seen, matches = set(), {}
+        while current in table and current > 1 and current not in seen and len(seen) < 64:
+            seen.add(current)
+            try:
+                sockets = command('lsof', '-a', '-U', '-p', str(current), '-Fn').splitlines()
+                for item in sockets:
+                    if not item.startswith('n/'):
+                        continue
+                    socket = item[1:]
+                    panes = command('tmux', '-S', socket, '-f', '/dev/null', 'list-panes', '-a', '-F', '#{pane_id}').splitlines()
+                    for target in set(panes):
+                        row = observe(socket, target)
+                        if row['server_pid'] == current and owned(row, kind, reporter):
+                            matches[json.dumps(row, sort_keys=True)] = row
+            except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
+                pass
+            current = table[current]
+        return next(iter(matches.values())) if len(matches) == 1 else None
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
         return None
 
@@ -113,11 +143,12 @@ def launch(socket, cwd, kind, model, brief):
         args.extend(['--model', model])
     args.extend(['--', brief])
     pane = command('tmux', '-S', socket, '-f', '/dev/null', 'new-session', '-d', '-s', name,
-                   '-P', '-F', '#{pane_id}', '-c', cwd.replace('#', '##'), *args)
+                   '-P', '-F', '#{pane_id}', '-c', cwd.replace('#', '##'), *args,
+                   ';', 'set-option', '-pF', '-t', f'={name}:', '@forge-origin', '#{pid}/#{pane_id}/#{pane_pid}')
     row = observe(socket, pane)
     origin = command('tmux', '-S', socket, '-f', '/dev/null', 'display-message', '-p', '-t', pane,
-                     '-F', '#{session_name}\t#{pane_start_path}')
-    if origin != name + '\t' + cwd or not owned(row, kind):
+                     '-F', '#{session_name}\t#{pane_start_path}\t#{@forge-origin}')
+    if origin != f"{name}\t{cwd}\t{row['server_pid']}/{pane}/{row['pid']}" or not owned(row, kind):
         raise ValueError('launch outcome uncertain')
     return row
 
