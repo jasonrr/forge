@@ -21,3 +21,7 @@ Passing the full prompt in process arguments exposes task content and moves subm
 ## Open questions
 
 The live gate must establish that Codex can read one file beneath a hidden parent, and automatic delivery works without manual submission. A failed gate blocks rollout. Plain pi readiness remains a separate part of #104.
+
+## Deviations
+
+- T1 commit 395e384f — deviation: none — not fixed: none
