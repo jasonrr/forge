@@ -4,12 +4,13 @@ An adapter file holds everything one terminal multiplexer needs, so the skills n
 
 ## Detect
 
-First match wins.
+Relay-owned sessions use the relay. Otherwise, before the list below, run `python3 <plugin>/multiplexers/tmux.py detect <agent-kind> <agent-pid>` when tmux variables are present. A successful proof selects tmux. If tmux variables are present but ownership cannot be proved, work in this session without dispatch. Otherwise the first match below wins.
 
 1. `[ -n "$HC_TERMINAL_ID" ]` → the Herdr desktop app, `multiplexers/herdr-app.md`. This wins even when `HERDR_ENV` is also set. When `herdr-app status >/dev/null 2>&1` fails (a connected machine with no Herdr window) the multiplexer is still the Herdr desktop app, but it has **no window**: a skill then opens and closes nothing and works in this session.
 2. `[ "$HERDR_ENV" = 1 ]` → herdr, `multiplexers/herdr.md`.
 3. `[ -n "$ORCA_TERMINAL_HANDLE" ]` → Orca, `multiplexers/orca.md`. It has a window when `orca status --json` exits 0.
 4. `[ -n "$MUSTER_RELAY" ]` → the ACP relay, `multiplexers/relay.md`. It has no window.
-5. Otherwise: none. The skill's plain branch applies.
+5. Verified tmux → `multiplexers/tmux.md`.
+6. Otherwise: none. The skill's plain branch applies.
 
 To add a multiplexer: add its file with the same headings, add its line to Detect above, and add its name to `ADAPTERS` in `hooks/multiplexers.test.sh`.

@@ -1,0 +1,151 @@
+"""Native tmux ownership checks for standalone Forge skills."""
+
+import os
+import json
+import shlex
+import secrets
+import sys
+import re
+import subprocess
+
+
+def command(*args, env=None):
+    return subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL, env=env, timeout=10).strip()
+
+
+def start_time(pid):
+    return command('ps', '-o', 'lstart=', '-p', str(pid), env={**os.environ, 'LC_ALL': 'C', 'TZ': 'UTC0'})
+
+
+def observe(socket, pane):
+    if not os.path.isabs(socket) or not re.fullmatch(r'%[0-9]+', pane):
+        raise ValueError('invalid tmux address')
+    output = command('tmux', '-S', socket, '-f', '/dev/null', 'display-message', '-p', '-t', pane,
+                     '-F', '#{pid}\t#{pane_id}\t#{pane_pid}\t#{pane_dead}')
+    server, target, pid, dead = output.split('\t')
+    if target != pane or dead != '0' or not server.isdecimal() or not pid.isdecimal():
+        raise ValueError('invalid pane observation')
+    server, pid = int(server), int(pid)
+    if server <= 0 or pid <= 0:
+        raise ValueError('invalid process identity')
+    return {'socket': socket, 'server_pid': server, 'server_started': start_time(server),
+            'pane_id': pane, 'pid': pid, 'started': start_time(pid)}
+
+
+def detect(kind, reporter):
+    if kind not in ('claude', 'codex', 'pi', 'omp') or not os.environ.get('TMUX') or not os.environ.get('TMUX_PANE'):
+        return None
+    try:
+        row = observe(os.environ['TMUX'].rsplit(',', 2)[0], os.environ['TMUX_PANE'])
+        return row if owned(row, kind, reporter) else None
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
+        return None
+
+
+def owned(row, kind, reporter=None):
+    try:
+        table = {}
+        for line in command('ps', '-A', '-o', 'pid=,ppid=,pgid=,tpgid=,command=').splitlines():
+            pid, parent, group, foreground, process = line.split(None, 4)
+            table[int(pid)] = (int(parent), int(group), int(foreground), process)
+        root = row['pid']
+        parent, group, foreground, process = table[root]
+        words = process.split()
+        program = os.path.basename(words[0])
+        direct = program == kind or (re.fullmatch(r'node|bun|python[0-9.]*', program) and len(words) > 1 and os.path.basename(words[1]).split('.', 1)[0] == kind)
+        current = int(reporter) if reporter is not None else root
+        seen = set()
+        while current != root and current in table and current not in seen:
+            seen.add(current)
+            current = table[current][0]
+        members = []
+        for pid, (_, pgid, tpgid, _) in table.items():
+            ancestor, visited = pid, set()
+            while ancestor != root and ancestor in table and ancestor not in visited:
+                visited.add(ancestor)
+                ancestor = table[ancestor][0]
+            if ancestor == root and tpgid > 0 and pgid == foreground:
+                members.append(pid)
+        if direct and current == root and foreground > 0 and group == foreground and members == [root] and observe(row['socket'], row['pane_id']) == row:
+            return True
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError):
+        pass
+    return False
+
+
+def guarded(address, kind, text=None):
+    row = json.loads(address)
+    fields = {'socket', 'server_pid', 'server_started', 'pane_id', 'pid', 'started'}
+    if not isinstance(row, dict) or set(row) != fields or kind not in ('claude', 'codex', 'pi', 'omp'):
+        raise ValueError('invalid address')
+    if observe(row['socket'], row['pane_id']) != row or not owned(row, kind):
+        raise ValueError('ownership unavailable')
+    target = row['pane_id']
+    condition = (f"#{{&&:#{{==:#{{pid}},{row['server_pid']}}},"
+                 f"#{{&&:#{{==:#{{pane_id}},{target}}},"
+                 f"#{{&&:#{{==:#{{pane_pid}},{row['pid']}}},"
+                 "#{==:#{synchronize-panes},0}}}}}")
+
+    def run(action):
+        return command('tmux', '-S', row['socket'], '-f', '/dev/null', 'if-shell', '-F', '-t', target,
+                       condition, f'{action} ; display-message -p forge-sent', 'display-message -p forge-refused')
+
+    if text is None:
+        result = run(f'kill-pane -t {target}')
+        if result != 'forge-sent':
+            raise ValueError('close uncertain')
+        return
+    if run(f'send-keys -l -t {target} -- {shlex.quote(text)}') != 'forge-sent':
+        raise ValueError('literal delivery uncertain')
+    if run(f'send-keys -t {target} Enter') != 'forge-sent':
+        raise ValueError('submit delivery uncertain')
+
+
+
+def launch(socket, cwd, kind, model, brief):
+    if kind not in ('claude', 'codex', 'pi', 'omp') or not os.path.isabs(socket) or not os.path.isabs(cwd):
+        raise ValueError('invalid launch')
+    name = 'forge-' + secrets.token_hex(12)
+    args = [kind]
+    if kind == 'codex':
+        args.append('--dangerously-bypass-approvals-and-sandbox')
+    if model:
+        args.extend(['--model', model])
+    args.extend(['--', brief])
+    pane = command('tmux', '-S', socket, '-f', '/dev/null', 'new-session', '-d', '-s', name,
+                   '-P', '-F', '#{pane_id}', '-c', cwd.replace('#', '##'), *args)
+    row = observe(socket, pane)
+    origin = command('tmux', '-S', socket, '-f', '/dev/null', 'display-message', '-p', '-t', pane,
+                     '-F', '#{session_name}\t#{pane_start_path}')
+    if origin != name + '\t' + cwd or not owned(row, kind):
+        raise ValueError('launch outcome uncertain')
+    return row
+
+def main():
+    try:
+        if len(sys.argv) == 4 and sys.argv[1] == 'detect':
+            row = detect(sys.argv[2], sys.argv[3])
+            if row is None:
+                raise ValueError('ownership unavailable')
+            print(json.dumps(row, separators=(',', ':')))
+        elif len(sys.argv) == 3 and sys.argv[1] == 'observe':
+            row = json.loads(sys.argv[2])
+            if observe(row['socket'], row['pane_id']) != row:
+                raise ValueError('identity changed')
+            print('live')
+        elif len(sys.argv) == 7 and sys.argv[1] == 'launch':
+            print(json.dumps(launch(*sys.argv[2:]), separators=(',', ':')))
+        elif len(sys.argv) == 5 and sys.argv[1] == 'send':
+            guarded(sys.argv[2], sys.argv[3], sys.argv[4])
+        elif len(sys.argv) == 4 and sys.argv[1] == 'close':
+            guarded(sys.argv[2], sys.argv[3])
+        else:
+            raise ValueError('invalid arguments')
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        print('tmux: operation refused or outcome uncertain', file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
