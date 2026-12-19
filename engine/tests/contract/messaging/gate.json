@@ -2397,5 +2397,185 @@
     ],
     "result": "fail",
     "slug": "mix730a4fea0c59"
+  },
+  {
+    "case": "blocked-then-failed",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "worker-blocked",
+      "process": "worker-blocked"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-9",
+      "process": "scratch-shared-app-server-9"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "blocked",
+    "reason": "Two native interactive pi senders each one exact Bash toolCall and matching non-error toolResult. First completed receipt/ACK before second worker launch. After 10s exact native sequence initial completion, blocked report/ACK/completion, failed report/ACK/completion; two slug-shaped reports only, latest failed, peer zero.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "57fba9fdb8e591ad241496765b924ac2bcba1e7522ae7ff9b1bbfba28f73aebe"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-9",
+        "process": "scratch-shared-app-server-9"
+      },
+      {
+        "type": "receive",
+        "digest": "57fba9fdb8e591ad241496765b924ac2bcba1e7522ae7ff9b1bbfba28f73aebe",
+        "session": "recipient-9",
+        "process": "scratch-shared-app-server-9"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-d103a168cdd5a884-dexim-blocked",
+        "session": "recipient-9",
+        "process": "scratch-shared-app-server-9"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-9",
+        "process": "scratch-shared-app-server-9"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ],
+    "result": "pass",
+    "slug": "mixed-488a5ddc861a301d",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "blocked-then-failed",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "worker-failed",
+      "process": "worker-failed"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-9",
+      "process": "scratch-shared-app-server-9"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "failed",
+    "reason": "Two native interactive pi senders each one exact Bash toolCall and matching non-error toolResult. First completed receipt/ACK before second worker launch. After 10s exact native sequence initial completion, blocked report/ACK/completion, failed report/ACK/completion; two slug-shaped reports only, latest failed, peer zero.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "send",
+        "digest": "8dd8ede5309319258d8bfd700209e21290f470e957f4f01341bc260fc314c62f"
+      },
+      {
+        "type": "accept",
+        "tool_error": false
+      },
+      {
+        "type": "turn-start",
+        "session": "recipient-9",
+        "process": "scratch-shared-app-server-9"
+      },
+      {
+        "type": "receive",
+        "digest": "8dd8ede5309319258d8bfd700209e21290f470e957f4f01341bc260fc314c62f",
+        "session": "recipient-9",
+        "process": "scratch-shared-app-server-9"
+      },
+      {
+        "type": "reply",
+        "text": "ACK-d103a168cdd5a884-dexim-failed",
+        "session": "recipient-9",
+        "process": "scratch-shared-app-server-9"
+      },
+      {
+        "type": "complete",
+        "session": "recipient-9",
+        "process": "scratch-shared-app-server-9"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ],
+    "result": "pass",
+    "slug": "mixed-488a5ddc861a301d",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 1,
+      "not_fixed": "none",
+      "needs_human": "none"
+    }
+  },
+  {
+    "case": "blocked-then-done",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "unavailable",
+      "process": "worker-1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "recipient-1",
+      "process": "scratch-shared-app-server"
+    },
+    "machine": {
+      "version": "macOS 26.6.2 arm64"
+    },
+    "transport": "codex queue explicit scratch Unix endpoint",
+    "operation": "delivery",
+    "outcome": "blocked",
+    "reason": "Both scratch Codex initial turns completed. pi sender pane contained trust-related text via keyword check (full dialog classification unverified), no native transcript appeared. No prompt answered, second sender not launched, no report receipt.",
+    "cleanup": "complete",
+    "events": [
+      {
+        "type": "sender-readiness-unproven"
+      }
+    ],
+    "result": "not-run",
+    "slug": "mix666a11ee0c6f"
   }
 ]
