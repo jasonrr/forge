@@ -483,3 +483,81 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
                 cleanup()
             else:
                 observe_cleanup("Inspect the Orca terminal, then press Enter to clean up: ", cleanup)
+
+
+@pytest.mark.skipif(os.environ.get("MESSAGING_LIVE") != "1", reason="Opt-in messaging length measurements")
+@pytest.mark.parametrize("length", (32, 999, 1001, None), ids=("short", "999", "1001", "envelope"))
+def test_messaging_payload_threshold(tmp_path, request, length):
+    """Observe the native submission once, even if the input remains buffered."""
+    from muster import launcher
+
+    if CLONE.exists():
+        assert git("status", "--porcelain", cwd=CLONE) == "", "Scratch clone is not clean"
+        assert git("worktree", "list", "--porcelain", cwd=CLONE).count("worktree ") == 1, "Scratch clone has another worktree"
+        for branch in git("branch", "--format=%(refname:short)", "--list", "muster-live/1", "muster-live/2", cwd=CLONE).splitlines():
+            assert git("rev-list", "--count", f"main..{branch}", cwd=CLONE) == "0", "Scratch branch has unique commits"
+    clone = request.getfixturevalue("clone")
+    scratch = tmp_path / "threshold-secrets"
+    request.addfinalizer(lambda: remove_probe_secrets(scratch))
+    scratch.mkdir(mode=0o700)
+    real_home = Path.home()
+    agent_home = scratch / "agent"
+    codex_home = agent_home / ".codex"
+    codex_home.mkdir(parents=True, mode=0o700)
+    stage_credentials(shutil.copyfile, real_home / ".codex" / "auth.json", codex_home / "auth.json")
+    (codex_home / "auth.json").chmod(0o600)
+    muster_home = scratch / "muster"
+    muster_home.mkdir()
+    (muster_home / "config.toml").write_text("")
+    card = "t_threshold"
+    run_dir = muster_home / "data" / "runs" / card
+    activity = run_dir / "activity"
+    activity.mkdir(parents=True)
+    hook = [str(Path(__file__).resolve().parent.parent / ".venv/bin/muster"), "hook", "--card", card]
+    model = os.environ.get("KINDS_LIVE_MODEL_CODEX", "gpt-6.1-terra")
+    token = secrets.token_hex(4)
+    brief = f"Reply only {token}."
+    payload = launcher.startup_prompt(brief) if length is None else brief.ljust(length, ".")
+    assert payload.isascii() and (length is None or len(payload.encode()) == length)
+    digest = hashlib.sha256(payload.encode()).hexdigest()
+    suffix = secrets.token_hex(4)
+    branch = f"muster-live/threshold-{suffix}"
+    made = None
+    try:
+        made = orca.create_worktree(clone, branch, "main", orca.worktree_path(clone, branch), "l")
+        pane = orca.open_tab(made["workspace"], made["path"], "l", [], f"threshold-{suffix}")
+        argv = core.adapter("codex").command(model, hook, run_dir / "settings.json", cwd=made["path"])
+        # Plain adapter flags bypass approvals; this observation uses ordinary approvals.
+        argv = [arg for arg in argv if arg not in {"--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust"}]
+        argv += ["-a", "on-request", "-s", "read-only"]
+        print(f"Threshold scratch terminal {orca.live(pane)['handle']}; resolve only actual startup dialogs.", flush=True)
+        orca.start_agent(f"threshold-{suffix}", "codex", pane, argv,
+                         [f"HOME={agent_home}", f"CODEX_HOME={codex_home}", f"MUSTER_HOME={muster_home}"])
+        if (orca.agent(pane) or {}).get("agent_status") == "blocked":
+            pytest.fail("Scratch startup dialog remains open; no payload sent", pytrace=False)
+        try:
+            proof = orca.guarded_send(pane, payload, wait=True)
+        except core.CommandError:
+            print(f"Threshold {length}: bytes={len(payload.encode())} digest={digest} native receipt unavailable", flush=True)
+            proof = {}
+        stages = proof.get("stages", [])
+        print(f"Threshold {length}: bytes={len(payload.encode())} digest={digest} "
+              f"input_accepted={'input_accepted' in stages} turn_started={'turn_started' in stages} "
+              f"enteredAt_present={bool(proof.get('enteredAt'))} withheldFor_present={bool(proof.get('withheldFor'))}", flush=True)
+        deadline = time.monotonic() + 110
+        seen = run_dir / "prompt-seen.jsonl"
+        matching = False
+        while time.monotonic() < deadline:
+            receipts = [json.loads(line) for line in seen.read_text().splitlines()] if seen.exists() else []
+            matching = any(row.get("sha256") == digest and row.get("session") for row in receipts)
+            if matching and (activity / "stop").exists():
+                break
+            time.sleep(1)
+        reply = has_reply(screen(orca.live(pane)["handle"]), token)
+        print(f"Threshold {length}: hook_receipt={matching} stop={(activity / 'stop').exists()} reply={reply}", flush=True)
+        assert matching and (activity / "stop").exists() and reply, "No exact completed threshold receipt"
+    finally:
+        if made:
+            remove(clone, made)
+            assert made["path"] not in git("worktree", "list", cwd=clone)
+            git("branch", "-d", branch, cwd=clone)
