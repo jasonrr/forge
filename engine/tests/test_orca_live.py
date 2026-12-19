@@ -613,7 +613,13 @@ def observe_messaging_payload(tmp_path, request, *, length=None, case=None):
 @pytest.mark.parametrize("lost_result", [False, True], ids=["normal", "recovery"])
 def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode, lost_result):
     from muster import adhoc, codex, config, events, launcher, roles
-    from tests.live_helpers import native_startup_send, observe_startup_attempt, startup_file_evidence
+    from tests.live_helpers import (
+        native_startup_send,
+        observe_startup_attempt,
+        startup_file_evidence,
+        startup_read_deadline,
+        trace_startup_delivery,
+    )
 
     clone = CLONE
     try:
@@ -668,6 +674,9 @@ def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode, lost_resu
         return result
 
     monkeypatch.setattr(orca, "result", runtime_result)
+    original_delivered = launcher.delivered
+    monkeypatch.setattr(launcher, "delivered", lambda rec, directory: trace_startup_delivery(
+        original_delivered, rec, directory, report, monkeypatch))
     suffix = secrets.token_hex(4)
     card = "t_startup"
     branch = f"muster-live/startup-{suffix}"
@@ -774,7 +783,7 @@ def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode, lost_resu
         else:
             launcher.ensure(rec, save, run_dir, prepare, hook=hook)
 
-    def sample():
+    def sample(deadline):
         prompt = rec["prompt"]
         drain = events.drain(run_dir)
         rows = list(launcher.session_events(run_dir, prompt["at"]))
@@ -784,20 +793,23 @@ def test_orca_codex_startup_file(tmp_path, monkeypatch, request, mode, lost_resu
             row.get("session") == session and row.get("event") == "stop" and row["at"] > receipts[0]["at"]
             for row in rows)
         continuity, state, shown = False, "unavailable", ""
+        read_failed = False
         try:
-            live = orca.live(rec["pane"])
-            agent = orca.agent(rec["pane"])
-            continuity = orca.same_incarnation(prompt.get("terminal"), orca.terminal_identity(live))
-            if continuity and agent and orca.same_incarnation(prompt.get("terminal"), agent.get("terminal")):
-                current = agent.get("agent_status")
-                state = current if current in ("working", "done", "idle", "blocked") else "other"
-                shown = screen(live["handle"])
+            with startup_read_deadline(deadline, monkeypatch):
+                live = orca.live(rec["pane"])
+                agent = orca.agent(rec["pane"])
+                continuity = orca.same_incarnation(prompt.get("terminal"), orca.terminal_identity(live))
+                if continuity and agent and orca.same_incarnation(prompt.get("terminal"), agent.get("terminal")):
+                    current = agent.get("agent_status")
+                    state = current if current in ("working", "done", "idle", "blocked") else "other"
+                    shown = screen(live["handle"])
         except core.CommandError:
-            pass
+            read_failed = True
         output = Path(rec["path"], "probe.out")
         checks = output.read_text().splitlines() if output.exists() else []
         return {
             "sends": sends, "native_sends": native_sends, "terminal_continuity": continuity, "state": state,
+            "native_read_failed": read_failed,
             "drain": "incomplete" if drain is False else "complete" if drain is True else "no-op",
             "exact_receipt": len(receipts) == 1, "matching_session": bool(session), "same_session_stop": stopped,
             "receipt_after_send_seconds": round(receipts[0]["at"] - prompt["at"], 3) if receipts else None,

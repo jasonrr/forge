@@ -2,6 +2,7 @@
 import json
 import os
 import time
+from contextlib import contextmanager
 
 import pytest
 
@@ -79,7 +80,7 @@ def observe_startup_attempt(start, sample, report, *, clock=time.monotonic, slee
     try:
         previous = None
         while True:
-            evidence = sample()
+            evidence = sample(began + 120)
             elapsed = clock() - began
             finished = evidence["complete"] or elapsed >= 120
             if evidence != previous or finished:
@@ -99,6 +100,7 @@ def native_startup_send(result, error, elapsed):
     proof = send.get("prompt") or {}
     submit = proof.get("submit") or {}
     stages = proof.get("stages") or []
+    withheld = submit.get("withheldFor")
     failure = None
     if error is not None:
         try:
@@ -111,5 +113,73 @@ def native_startup_send(result, error, elapsed):
         "accepted": send.get("accepted") is True,
         "input_accepted": "input_accepted" in stages, "turn_started": "turn_started" in stages,
         "entered_at_present": submit.get("enteredAt") is not None,
-        "withheld_for_present": submit.get("withheldFor") is not None,
+        "withheld_for": "absent" if withheld is None else "nonempty" if withheld else "empty",
     }
+
+
+@contextmanager
+def startup_read_deadline(deadline, monkeypatch, *, clock=time.monotonic):
+    """Bound each diagnostic subprocess using the remaining window, including timeout cleanup."""
+    from muster import core
+
+    original = core.run
+
+    def read(*args, **kwargs):
+        remaining = deadline - clock() - core.KILLED_WAIT
+        if remaining <= 0:
+            raise core.CommandError("Diagnostic read deadline reached")
+        with core.limited(remaining):
+            return original(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(core, "run", read)
+        yield
+
+
+def trace_startup_delivery(deliver, rec, directory, report, monkeypatch, *, clock=time.monotonic):
+    """Observe the actual short-circuited decision, without rereading any dependency."""
+    from muster import core, events, launcher
+    from muster.multiplexers import orca
+
+    def state(value):
+        return value if value in ("working", "done", "idle", "blocked") else "other" if value else "unconfirmed"
+
+    evidence = {"agent_state": "unconfirmed", "agent_present": None, "prompt_terminal_matches": None,
+                "record_terminal_matches": None, "is_ours": None, "decision_drain": "not-checked",
+                "matching_session": None, "delivery_state": "unconfirmed", "decision_read_failed": False}
+    continuity = []
+    began = clock()
+
+    def agent_result(value):
+        evidence["agent_present"] = value is not None
+        evidence["agent_state"] = state((value or {}).get("agent_status"))
+
+    def observe(patch, module, name, record):
+        original = getattr(module, name)
+
+        def call(*args, **kwargs):
+            result = original(*args, **kwargs)
+            record(result)
+            return result
+
+        patch.setattr(module, name, call)
+
+    try:
+        with monkeypatch.context() as patch:
+            observe(patch, orca, "agent", agent_result)
+            observe(patch, orca, "same_incarnation", continuity.append)
+            observe(patch, launcher, "is_ours", lambda value: evidence.update(is_ours=bool(value)))
+            observe(patch, events, "drain", lambda value: evidence.update(
+                decision_drain="incomplete" if value is False else "complete" if value is True else "no-op"))
+            observe(patch, launcher, "first_prompt_session", lambda value: evidence.update(matching_session=bool(value)))
+            result = deliver(rec, directory)
+            evidence["delivery_state"] = state(result)
+            return result
+    except core.CommandError:
+        evidence["decision_read_failed"] = True
+        raise
+    finally:
+        # The file-backed Orca decision checks prompt-to-agent continuity first, then record-to-prompt.
+        for field, value in zip(("prompt_terminal_matches", "record_terminal_matches"), continuity, strict=False):
+            evidence[field] = bool(value)
+        report({**evidence, "decision_elapsed": round(clock() - began, 3)})
