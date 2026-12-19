@@ -33,15 +33,29 @@ class DetectTest(unittest.TestCase):
             ([OSError('CANARY')], row, True, 'native create'),
             (['%1'], OSError('CANARY'), True, 'pane observation'),
             (['%1', OSError('CANARY')], row, True, 'origin read'),
-            (['%1', 'CANARY'], row, True, 'origin mismatch'),
+            (['%1', 'CANARY'], row, True, 'origin mismatch: malformed'),
+            (['%1', 'CANARY\t/tmp\t10/%1/11'], row, True, 'origin mismatch: session mismatch'),
+            (['%1', 'forge-abc\tCANARY\t10/%1/11'], row, True, 'origin mismatch: checkout mismatch'),
+            (['%1', 'forge-abc\t/tmp\tCANARY'], row, True, 'origin mismatch: native origin mismatch'),
             (['%1', 'forge-abc\t/tmp\t10/%1/11'], row, False, 'direct owner unproved'),
         ]
         for commands, observation, owner, reason in cases:
             with self.subTest(reason=reason), patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=commands), patch.object(tmux, 'observe', side_effect=observation if isinstance(observation, Exception) else None, return_value=row), patch.object(tmux, 'owned', return_value=owner):
                 with self.assertRaises(tmux.LaunchUncertain) as caught:
                     tmux.launch('/tmp/s', '/tmp', 'claude', '', 'CANARY')
-                self.assertIn(reason, str(caught.exception))
+                self.assertEqual(str(caught.exception), 'forge-abc; ' + reason)
                 self.assertNotIn('CANARY', str(caught.exception))
+
+    def test_cli_launch_failure_redacts_inputs(self):
+        error = io.StringIO()
+        with patch.object(tmux.sys, 'argv', ['tmux.py', 'launch', '/CANARY-socket', '/CANARY-path', 'claude', 'CANARY-model', 'CANARY-payload']), patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=OSError('CANARY-error')), contextlib.redirect_stderr(error):
+            self.assertEqual(tmux.main(), 1)
+        self.assertEqual(error.getvalue(), 'tmux: launch outcome uncertain; inspect session forge-abc; native create\n')
+
+    def test_launch_success_unchanged(self):
+        row = {'server_pid': 10, 'pid': 11}
+        with patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', 'forge-abc\t/tmp\t10/%1/11']), patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'owned', return_value=True):
+            self.assertEqual(tmux.launch('/tmp/s', '/tmp', 'claude', '', 'brief'), row)
 
     def test_linux_socket_path_keeps_spaces(self):
         with tempfile.TemporaryDirectory() as tmp:

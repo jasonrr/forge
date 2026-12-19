@@ -157,8 +157,19 @@ def launch(socket, cwd, kind, model, brief):
         stage = 'origin read'
         origin = command('tmux', '-S', socket, '-f', '/dev/null', 'display-message', '-p', '-t', pane,
                          '-F', '#{session_name}\t#{pane_start_path}\t#{@forge-origin}')
-        stage = 'origin mismatch'
-        if origin != f"{name}\t{cwd}\t{row['server_pid']}/{pane}/{row['pid']}":
+        stage = 'origin mismatch: malformed'
+        session, sep, rest = origin.partition('\t')
+        checkout, sep2, native = rest.rpartition('\t')
+        if not sep or not sep2:
+            raise ValueError('launch outcome uncertain')
+        stage = 'origin mismatch: session mismatch'
+        if session != name:
+            raise ValueError('launch outcome uncertain')
+        stage = 'origin mismatch: checkout mismatch'
+        if checkout != cwd:
+            raise ValueError('launch outcome uncertain')
+        stage = 'origin mismatch: native origin mismatch'
+        if native != f"{row['server_pid']}/{pane}/{row['pid']}":
             raise ValueError('launch outcome uncertain')
         stage = 'direct owner unproved'
         if not owned(row, kind):
