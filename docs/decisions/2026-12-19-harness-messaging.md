@@ -78,6 +78,8 @@ The full interactive matrix remains incomplete. Shared-server pi and omp worker 
 - T6 commits 9beb1277, 07fd2d26, c991825d, 5f69870c — deviation: reuse #805 for existing pi and Herdr findings; new 32/999 threshold strict failures stopped 1001/envelope, and historical card Stop not same-session proof. New independently authorized file-reference and positional-argv alternatives passed with exact matching same-session Stop and reply. Scoped verification and fix/alternate reviews passed. Not fixed: #104, #105.
 - T7 commits c08c0b11, b3f27ee7, f53bf8ed, 5f69870c — deviation: existing Home adapter tests distinguish desktop/relay and native tmux missing prerequisites. Fresh shared-server outside caller receipt and external original interactive interrupt passed as native controls; stale refusal failed and embedded process consumption unknown. Other per-kind Home operations have explicit dispositions without browser/ownership claims. Scoped verification and fix review passed. Not fixed: #338, #804.
 
+- review commit 703e6974 — deviation: bound ordinary report/drop sequences to actual native mode and transport, rejected contradictory acceptance, corrected persistent outbound disposition direction, rejected raw scratch paths and UUIDs, verified private process and tmux shutdown and sanitized native diagnostic failures. All confirmed review p2s fixed and scoped re-review clean. Final local suite: 5,665 engine passes, 361 opt-in skips, two expected failures; 867 Home passes; Ruff, multiplexer and glossary checks passed. Not fixed: none from review.
+
 
 ## Resumed evidence and remaining decisions
 

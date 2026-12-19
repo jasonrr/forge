@@ -1655,3 +1655,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: The native omp mesh routes by PID within a daemon-wide room regardless of project → prove a private daemon endpoint and original process/session binding before discovery or send.
 - muster: Exact hook receipts may coexist with a missing distinct response → retain input acceptance, session-matching Stop and response as separate evidence, and stop the measured control after its two failures.
 - muster: An external controller can reattach to a private Codex thread or interrupt an active interactive TUI on the same server → retain the exact thread and process identity, and do not transfer that result to an embedded daemonless process or Home ownership.
+
+- muster: A group leader can exit while a descendant ignores SIGTERM → verify termination of the owned private process group and private socket server before deleting scratch credentials.
+- muster: An evidence coverage check that matches only a kind or outcome can accept a controller result in place of a native peer operation → bind direction, execution mode, native transport and successful acceptance evidence, with mutation checks.
+- muster: Native RPC JSON decoding and assertion rewriting can expose raw provider diagnostics on mismatch → fail with a sanitized message without raw exception or comparison values.
