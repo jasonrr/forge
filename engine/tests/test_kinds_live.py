@@ -26,7 +26,6 @@ from pathlib import Path
 import pytest
 
 from muster import core
-from tests.live_helpers import sandbox_evidence, stage_credentials
 
 pytestmark = pytest.mark.skipif(os.environ.get("KINDS_LIVE") != "1", reason="Opt-in live agent-kind check; set KINDS_LIVE=1")
 
@@ -182,6 +181,7 @@ def walled_pi_run(tmp_path, kind, monkeypatch):
     writes that variable into a scratch store under tmp_path for this test alone (PI_CODING_AGENT_DIR); muster itself
     never reads a key from the environment."""
     from muster import adhoc, config, pi, roles, runs
+    from tests.live_helpers import sandbox_evidence, stage_credentials
 
     assert shutil.which(kind) and shutil.which("srt"), f"{kind} and srt must be on PATH: KINDS_LIVE=1 checks every kind"
     model = os.environ.get(f"KINDS_LIVE_MODEL_{kind.upper()}", "")
