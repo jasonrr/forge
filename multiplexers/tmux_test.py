@@ -7,6 +7,7 @@ import shlex
 import unittest
 import tempfile
 import struct
+import socket
 from pathlib import Path
 from unittest.mock import patch
 
@@ -58,13 +59,13 @@ class DetectTest(unittest.TestCase):
             self.assertEqual(shlex.split(native).count(';'), 1)
 
     def test_report_ignores_worker_context_and_does_not_retry(self):
-        row = {'endpoint': 'unix:///tmp/s', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 42, 'server_started': 'start'}
-        with patch.dict(os.environ, {'CODEX_THREAD_ID': 'different'}), patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'codex_endpoint', return_value=row['endpoint']), patch.object(tmux, 'server_sockets', return_value=['/tmp/s']), patch.object(tmux, 'command', side_effect=OSError('CANARY')) as run:
+        row = {'endpoint': 'unix:///tmp/s', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 42, 'server_started': 'start', 'socket_path': '/tmp/s', 'socket_dev': 1, 'socket_ino': 2}
+        with patch.dict(os.environ, {'CODEX_THREAD_ID': 'different'}), patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'codex_endpoint', return_value=row['endpoint']), patch.object(tmux, 'codex_listener', return_value={key: row[key] for key in ('socket_path', 'socket_dev', 'socket_ino')}), patch.object(tmux, 'command', side_effect=OSError('CANARY')) as run:
             with self.assertRaises(OSError):
                 tmux.codex_report(json.dumps(row), 'secret')
             run.assert_called_once_with('codex', 'queue', '--remote', row['endpoint'], '--thread', row['thread'], '--message', 'secret')
         error = io.StringIO()
-        with patch.object(tmux.sys, 'argv', ['tmux.py', 'codex-report', json.dumps(row), 'secret']), patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'codex_endpoint', return_value=row['endpoint']), patch.object(tmux, 'server_sockets', return_value=['/tmp/s']), patch.object(tmux, 'command', side_effect=OSError('CANARY')) as run, contextlib.redirect_stderr(error):
+        with patch.object(tmux.sys, 'argv', ['tmux.py', 'codex-report', json.dumps(row), 'secret']), patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'codex_endpoint', return_value=row['endpoint']), patch.object(tmux, 'codex_listener', return_value={key: row[key] for key in ('socket_path', 'socket_dev', 'socket_ino')}), patch.object(tmux, 'command', side_effect=OSError('CANARY')) as run, contextlib.redirect_stderr(error):
             self.assertEqual(tmux.main(), 1)
             self.assertEqual(run.call_count, 1)
             self.assertNotIn('CANARY', error.getvalue())
@@ -72,7 +73,7 @@ class DetectTest(unittest.TestCase):
 
     def test_selected_cli_rejects_wrong_context_and_stale_server(self):
         selected = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'}
-        address = {'endpoint': 'unix:///tmp/s', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 50, 'server_started': 'codex-start'}
+        address = {'endpoint': 'unix:///tmp/s', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 50, 'server_started': 'codex-start', 'socket_path': '/tmp/s', 'socket_dev': 1, 'socket_ino': 2}
         argv = ['tmux.py', 'launch-selected', json.dumps(selected), json.dumps(address), '/tmp', 'codex', '', 'brief']
         for captured in ({**address, 'thread': '12345678-1234-1234-1234-123456789abd'}, {**address, 'server_pid': 51}):
             with self.subTest(captured=captured), patch.object(tmux.sys, 'argv', argv), patch.object(tmux, 'select_server', return_value=selected), patch.object(tmux, 'validate_codex_address', return_value=address), patch.object(tmux, 'codex_address', return_value=captured), patch.object(tmux, 'launch') as launch, contextlib.redirect_stderr(io.StringIO()):
@@ -81,7 +82,8 @@ class DetectTest(unittest.TestCase):
         with patch.object(tmux.sys, 'argv', argv), patch.object(tmux, 'select_server', side_effect=[selected, {**selected, 'server_started': 'new'}]), patch.object(tmux, 'validate_codex_address', return_value=address), patch.object(tmux, 'codex_address', return_value=address), patch.object(tmux, 'launch') as launch, contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(tmux.main(), 1)
             launch.assert_not_called()
-        for invalid in ({**address, 'server_started': ''}, {**address, 'thread': 'bad'}):
+        for invalid in ({**address, 'server_started': ''}, {**address, 'thread': 'bad'},
+                        {**address, 'socket_path': 'relative'}, {**address, 'socket_ino': True}):
             with self.assertRaises(ValueError):
                 tmux.validate_codex_address(json.dumps(invalid))
 
@@ -104,9 +106,9 @@ class DetectTest(unittest.TestCase):
                 command.assert_not_called()
 
     def test_report_keeps_original_conversation_for_blocked_and_final(self):
-        row = {'endpoint': 'unix:///tmp/s', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 42, 'server_started': 'start'}
+        row = {'endpoint': 'unix:///tmp/s', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 42, 'server_started': 'start', 'socket_path': '/tmp/s', 'socket_dev': 1, 'socket_ino': 2}
         reports = ['slug: blocked', 'slug: done']
-        with patch.dict(os.environ, {'CODEX_THREAD_ID': 'successor', 'TMUX_PANE': '%9'}), patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'codex_endpoint', return_value=row['endpoint']), patch.object(tmux, 'server_sockets', return_value=['/tmp/s']), patch.object(tmux, 'observe') as observe, patch.object(tmux, 'command') as run:
+        with patch.dict(os.environ, {'CODEX_THREAD_ID': 'successor', 'TMUX_PANE': '%9'}), patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'codex_endpoint', return_value=row['endpoint']), patch.object(tmux, 'codex_listener', return_value={key: row[key] for key in ('socket_path', 'socket_dev', 'socket_ino')}), patch.object(tmux, 'observe') as observe, patch.object(tmux, 'command') as run:
             for report in reports:
                 out = io.StringIO()
                 with patch.object(tmux.sys, 'argv', ['tmux.py', 'codex-report', json.dumps(row), report]), contextlib.redirect_stdout(out):
@@ -134,12 +136,98 @@ class DetectTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             tmux.parse_procargs(data[:data.index(b'a b') + 3])
 
+    def test_codex_native_socket_address_and_pinned_report(self):
+        thread = '12345678-1234-1234-1234-123456789abc'
+        env = {'CODEX_THREAD_ID': thread, 'CODEX_SESSION_ID': thread, 'CODEX_TOOL_CALL_ID': 'call'}
+        pid = os.getpid()
+        native_command = tmux.command
+        with tempfile.TemporaryDirectory(dir='/tmp', prefix='fg-') as root, socket.socket(socket.AF_UNIX) as listener:
+            target = Path(root).resolve() / 'target'
+            alias = Path(root) / 'alias'
+            listener.bind(str(target))
+            listener.listen(16)
+            alias.symlink_to(target)
+
+            def capture_command(*args, **kwargs):
+                if args == ('ps', '-A', '-o', 'pid=,ppid='):
+                    return f'{pid} 1'
+                return native_command(*args, **kwargs)
+
+            with patch.dict(os.environ, env), patch.object(tmux, 'command', side_effect=capture_command):
+                for endpoint in (target, alias):
+                    with patch.object(tmux, 'codex_endpoint', return_value=f'unix://{endpoint}'):
+                        # Native listener evidence names the bound target.
+                        row = tmux.codex_address()
+                        self.assertEqual(row['endpoint'], f'unix://{endpoint}')
+                        self.assertEqual(row['socket_path'], str(target))
+                        self.assertEqual(row['socket_dev'], target.stat().st_dev)
+                        self.assertEqual(row['socket_ino'], target.stat().st_ino)
+                with patch.object(tmux, 'codex_endpoint', return_value=f'unix://{alias}'):
+                    with patch.object(tmux, 'command', wraps=capture_command) as run:
+                        def queue(*args, **kwargs):
+                            if args[0] == 'codex':
+                                # Simulate an alias swap after validation, at native CLI entry.
+                                alias.unlink()
+                                alias.symlink_to(Path(root) / 'other')
+                                return ''
+                            return capture_command(*args, **kwargs)
+                        run.side_effect = queue
+                        tmux.codex_report(json.dumps(row), 'message')
+                        self.assertEqual([call.args for call in run.call_args_list if call.args[0] == 'codex'],
+                                         [('codex', 'queue', '--remote', f'unix://{target}', '--thread', thread, '--message', 'message')])
+
+    def test_codex_native_socket_refuses_changed_or_unrelated_listener(self):
+        pid = os.getpid()
+        thread = '12345678-1234-1234-1234-123456789abc'
+        with tempfile.TemporaryDirectory(dir='/tmp', prefix='fg-') as root, socket.socket(socket.AF_UNIX) as listener, socket.socket(socket.AF_UNIX) as replacement:
+            target = Path(root).resolve() / 'target'
+            alias = Path(root) / 'alias'
+            other = Path(root).resolve() / 'other'
+            listener.bind(str(target))
+            listener.listen(16)
+            replacement.bind(str(other))
+            replacement.listen(16)
+            alias.symlink_to(target)
+            endpoint = f'unix://{alias}'
+            row = {'endpoint': endpoint, 'server_pid': pid, 'server_started': 'start',
+                   'thread': thread, **tmux.codex_listener(pid, endpoint)}
+            with patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'codex_endpoint', return_value=endpoint), patch.object(tmux, 'server_sockets', return_value=[str(target), str(other)]), patch.object(tmux, 'command') as run:
+                for destination in (None, Path(root) / 'missing', other):
+                    alias.unlink()
+                    if destination is not None:
+                        alias.symlink_to(destination)
+                    with self.subTest(destination=destination), self.assertRaises((OSError, ValueError)):
+                        tmux.codex_report(json.dumps(row), 'message')
+                    if destination is None:
+                        alias.symlink_to(target)
+                alias.unlink()
+                alias.symlink_to(target)
+                for change in ({'socket_ino': row['socket_ino'] + 1}, {'socket_dev': row['socket_dev'] + 1},
+                               {'server_pid': pid + 1}, {'server_started': 'old'}):
+                    with self.subTest(change=change), self.assertRaises((OSError, ValueError)):
+                        tmux.codex_report(json.dumps({**row, **change}), 'message')
+                def changed_alias(_pid):
+                    alias.unlink()
+                    alias.symlink_to(other)
+                    return [str(target), str(other)]
+
+                with patch.object(tmux, 'server_sockets', side_effect=changed_alias), self.assertRaises(ValueError):
+                    tmux.codex_report(json.dumps(row), 'message')
+                alias.unlink()
+                alias.symlink_to(target)
+                # Replace the filesystem object while preserving the old bound name.
+                target.unlink()
+                other.rename(target)
+                with self.assertRaises((OSError, ValueError)):
+                    tmux.codex_report(json.dumps(row), 'message')
+                run.assert_not_called()
+
     def test_codex_address_requires_matching_context_and_owned_explicit_endpoint(self):
         thread = '12345678-1234-1234-1234-123456789abc'
         env = {'CODEX_THREAD_ID': thread, 'CODEX_SESSION_ID': thread, 'CODEX_TOOL_CALL_ID': 'call'}
-        with patch.dict(os.environ, env, clear=True), patch.object(tmux.os, 'getpid', return_value=10), patch.object(tmux, 'command', return_value='10 20\n20 1'), patch.object(tmux, 'process_argv', side_effect=lambda pid: ['tool'] if pid == 10 else ['codex', 'app-server', '--listen', 'unix:///tmp/a b']), patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'server_sockets', return_value=['/tmp/a b']):
-            self.assertEqual(tmux.codex_address(), {'endpoint': 'unix:///tmp/a b', 'thread': thread, 'server_pid': 20, 'server_started': 'start'})
-            with patch.object(tmux, 'server_sockets', return_value=[]), self.assertRaises(ValueError):
+        with patch.dict(os.environ, env, clear=True), patch.object(tmux.os, 'getpid', return_value=10), patch.object(tmux, 'command', return_value='10 20\n20 1'), patch.object(tmux, 'process_argv', side_effect=lambda pid: ['tool'] if pid == 10 else ['codex', 'app-server', '--listen', 'unix:///tmp/a b']), patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'codex_listener', return_value={'socket_path': '/tmp/a b', 'socket_dev': 1, 'socket_ino': 2}):
+            self.assertEqual(tmux.codex_address(), {'endpoint': 'unix:///tmp/a b', 'thread': thread, 'server_pid': 20, 'server_started': 'start', 'socket_path': '/tmp/a b', 'socket_dev': 1, 'socket_ino': 2})
+            with patch.object(tmux, 'codex_listener', side_effect=ValueError('unowned')), self.assertRaises(ValueError):
                 tmux.codex_address()
             with patch.object(tmux, 'start_time', side_effect=['old', 'new']), self.assertRaises(ValueError):
                 tmux.codex_address()
@@ -161,7 +249,7 @@ class DetectTest(unittest.TestCase):
             setup.enter_context(patch.object(tmux, 'command', return_value='10 20\n20 30\n30 1'))
             setup.enter_context(patch.object(tmux, 'codex_endpoint', side_effect=lambda pid: endpoint if pid == 20 else None))
             setup.enter_context(patch.object(tmux, 'start_time', return_value='start'))
-            setup.enter_context(patch.object(tmux, 'server_sockets', return_value=['/private/CANARY']))
+            setup.enter_context(patch.object(tmux, 'codex_listener', return_value={'socket_path': '/private/CANARY', 'socket_dev': 1, 'socket_ino': 2}))
             cases = (
                 (patch.dict(os.environ, {'CODEX_TOOL_CALL_ID': ''}), 'tool context missing'),
                 (patch.dict(os.environ, {'CODEX_SESSION_ID': 'CANARY'}), 'thread identity mismatch'),
@@ -169,7 +257,7 @@ class DetectTest(unittest.TestCase):
                 (patch.object(tmux, 'command', side_effect=OSError('CANARY')), 'ancestry inspection unavailable'),
                 (patch.object(tmux, 'codex_endpoint', side_effect=OSError('CANARY')), 'ancestor arguments unavailable'),
                 (patch.object(tmux, 'codex_endpoint', return_value=None), 'explicit app-server ancestor unavailable'),
-                (patch.object(tmux, 'server_sockets', return_value=[]), 'listener ownership unavailable'),
+                (patch.object(tmux, 'codex_listener', side_effect=ValueError('unowned')), 'listener ownership unavailable'),
                 (patch.object(tmux, 'start_time', side_effect=['old', 'new']), 'app-server identity changed'),
                 (patch.object(tmux, 'codex_endpoint', return_value=endpoint), 'ambiguous app-server ancestry'),
             )
@@ -179,13 +267,13 @@ class DetectTest(unittest.TestCase):
                     self.assertEqual(error.getvalue(), f'tmux: Codex address refused; {expected}\n')
 
     def test_codex_report_queues_once_on_original_server(self):
-        row = {'endpoint': 'unix:///tmp/server socket', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 42, 'server_started': 'start'}
-        with patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'codex_endpoint', return_value=row['endpoint']), patch.object(tmux, 'server_sockets', return_value=['/tmp/server socket']), patch.object(tmux, 'command') as run:
+        row = {'endpoint': 'unix:///tmp/server socket', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 42, 'server_started': 'start', 'socket_path': '/tmp/server socket', 'socket_dev': 1, 'socket_ino': 2}
+        with patch.object(tmux, 'start_time', return_value='start'), patch.object(tmux, 'codex_endpoint', return_value=row['endpoint']), patch.object(tmux, 'codex_listener', return_value={key: row[key] for key in ('socket_path', 'socket_dev', 'socket_ino')}), patch.object(tmux, 'command') as run:
             tmux.codex_report(json.dumps(row), 'exact line')
             run.assert_called_once_with('codex', 'queue', '--remote', row['endpoint'], '--thread', row['thread'], '--message', 'exact line')
 
     def test_codex_report_refuses_stale_server(self):
-        row = {'endpoint': 'unix:///tmp/s', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 42, 'server_started': 'old'}
+        row = {'endpoint': 'unix:///tmp/s', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 42, 'server_started': 'old', 'socket_path': '/tmp/s', 'socket_dev': 1, 'socket_ino': 2}
         with patch.object(tmux, 'start_time', return_value='new'), patch.object(tmux, 'command') as run:
             with self.assertRaises(ValueError):
                 tmux.codex_report(json.dumps(row), 'line')

@@ -10,6 +10,8 @@ import sys
 import uuid
 import re
 import subprocess
+import socket
+import stat
 from pathlib import Path
 
 PROC = Path("/proc")
@@ -110,6 +112,34 @@ def codex_endpoint(pid):
     return None
 
 
+def codex_socket_identity(endpoint):
+    path = os.path.realpath(endpoint[7:])
+    info = os.stat(path)
+    if not stat.S_ISSOCK(info.st_mode):
+        raise ValueError('not a socket')
+    return {'socket_path': path, 'socket_dev': info.st_dev, 'socket_ino': info.st_ino}
+
+
+def codex_listener(pid, endpoint):
+    identity = codex_socket_identity(endpoint)
+    path = identity['socket_path']
+    if path not in {os.path.realpath(name) for name in server_sockets(pid)}:
+        raise ValueError('listener ownership unavailable')
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+        peer.settimeout(1)
+        peer.connect(path)
+        if sys.platform == 'darwin':
+            # SOL_LOCAL, LOCAL_PEERPID
+            peer_pid = struct.unpack('=i', peer.getsockopt(0, 2, 4))[0]
+        elif sys.platform == 'linux':
+            peer_pid, _, _ = struct.unpack('=iII', peer.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+        else:
+            raise ValueError('unsupported peer identity')
+    if peer_pid != pid or codex_socket_identity(endpoint) != identity:
+        raise ValueError('listener changed')
+    return identity
+
+
 class CodexAddressRefused(ValueError):
     pass
 
@@ -138,10 +168,12 @@ def codex_address():
             if endpoint:
                 stage = refusal = 'listener ownership unavailable'
                 started = start_time(current)
-                if started and endpoint[7:] in server_sockets(current):
+                if started:
+                    identity = codex_listener(current, endpoint)
                     stage = refusal = 'app-server identity changed'
                     if codex_endpoint(current) == endpoint and start_time(current) == started:
-                        matches.append({'endpoint': endpoint, 'thread': thread, 'server_pid': current, 'server_started': started})
+                        matches.append({'endpoint': endpoint, 'thread': thread, 'server_pid': current,
+                                        'server_started': started, **identity})
             current = table[current]
         if len(matches) != 1:
             stage = 'ambiguous app-server ancestry' if matches else refusal
@@ -153,16 +185,20 @@ def codex_address():
 
 def validate_codex_address(address):
     row = json.loads(address)
-    if not isinstance(row, dict) or set(row) != {'endpoint', 'thread', 'server_pid', 'server_started'}:
+    if not isinstance(row, dict) or set(row) != {'endpoint', 'thread', 'server_pid', 'server_started', 'socket_path', 'socket_dev', 'socket_ino'}:
         raise ValueError('invalid address')
     endpoint, thread, pid = row['endpoint'], row['thread'], row['server_pid']
     if (not isinstance(endpoint, str) or not endpoint.startswith('unix:///')
             or not isinstance(thread, str) or str(uuid.UUID(thread)) != thread
             or type(pid) is not int or pid <= 1 or not isinstance(row['server_started'], str)
-            or not row['server_started']):
+            or not row['server_started'] or not isinstance(row['socket_path'], str)
+            or not os.path.isabs(row['socket_path']) or type(row['socket_dev']) is not int
+            or row['socket_dev'] < 0 or type(row['socket_ino']) is not int or row['socket_ino'] <= 0):
         raise ValueError('invalid address')
+    identity = {key: row[key] for key in ('socket_path', 'socket_dev', 'socket_ino')}
     if (start_time(pid) != row['server_started'] or codex_endpoint(pid) != endpoint
-            or endpoint[7:] not in server_sockets(pid) or start_time(pid) != row['server_started']):
+            or codex_listener(pid, endpoint) != identity or codex_endpoint(pid) != endpoint
+            or start_time(pid) != row['server_started']):
         raise ValueError('server changed')
     return row
 
@@ -171,7 +207,8 @@ def codex_report(address, message):
     if not isinstance(message, str):
         raise ValueError('invalid message')
     row = validate_codex_address(address)
-    command('codex', 'queue', '--remote', row['endpoint'], '--thread', row['thread'], '--message', message)
+    # The native CLI opens its own connection, so this check and queue are not atomic.
+    command('codex', 'queue', '--remote', 'unix://' + row['socket_path'], '--thread', row['thread'], '--message', message)
 
 
 def detect(kind, reporter):
