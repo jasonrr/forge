@@ -1648,3 +1648,33 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A relay and a terminal chat send the same kind of event with other fields (`said` with `images`, or with the paths in its text) → a drawing test fed with hand-made events passes while the real chat is wrong; take the test's event from the engine's own reader.
 - A message matched by its words alone → two messages with no words are the same message; match on what each one has.
 - The relay's `slim` cuts tool events before Home sees them → a test that feeds Home the uncut event proves nothing; look at `slim` before reading a new field.
+
+## p2-a-picture-of-8-to-10-mib-sent-from-a (PR #807, 2026-12-18)
+
+- muster: one size constant held two limits, a picture a person sends to a model and a picture the agent made that is only shown → a lower limit in web Home alone left the command line with the old one. A limit that comes from the model's API is its own constant (`MAX_SENT` in `muster/pictures.py`), and each surface that sends is held to it.
+
+## harness-messaging (PR #808, 2026-12-19)
+
+- muster: A Codex queue can return success and the original shared-server thread can record a receipt while its assistant acknowledgement is missing → require independently matching receipt, acknowledgement and native completed turn for delivery credit.
+- muster: Replacing a Codex TUI in a pane leaves its shared-server thread addressable in the observed control → check the desired conversation lifecycle before treating a stale terminal address as refused.
+- muster: A probe counted serialized transcript substrings instead of actual response items → require exact role-specific event content and native turn order; an acknowledgement in the sent report cannot be credited as independent proof.
+- muster: A real queue send left a visible Codex permission dialog unchanged and produced a receipt after the operator resolved it → preserve the ordinary operator interaction, and keep receipt and completion evidence separate from tool acceptance.
+- muster: A scratch socket path derived from pytest's temporary folder exceeded macOS Unix socket length → use a private short temporary directory and register cleanup before spawning the server.
+
+- muster: The native omp mesh routes by PID within a daemon-wide room regardless of project → prove a private daemon endpoint and original process/session binding before discovery or send.
+- muster: Exact hook receipts may coexist with a missing distinct response → retain input acceptance, session-matching Stop and response as separate evidence, and stop the measured control after its two failures.
+- muster: An external controller can reattach to a private Codex thread or interrupt an active interactive TUI on the same server → retain the exact thread and process identity, and do not transfer that result to an embedded daemonless process or Home ownership.
+
+- muster: A group leader can exit while a descendant ignores SIGTERM → verify termination of the owned private process group and private socket server before deleting scratch credentials.
+- muster: An evidence coverage check that matches only a kind or outcome can accept a controller result in place of a native peer operation → bind direction, execution mode, native transport and successful acceptance evidence, with mutation checks.
+- muster: Native RPC JSON decoding and assertion rewriting can expose raw provider diagnostics on mismatch → fail with a sanitized message without raw exception or comparison values.
+
+
+## orca-startup (PR #809, 2026-12-19)
+
+- muster: The private startup file with the complete frozen envelope passed automatic delivery, challenge response, matching hooks and sandbox boundaries in a normal role and in lost-result recovery probes; a repeated normal role ensure returned delivery-unknown after one send. Plain normal and recovery both passed twice. The gate remains blocked for automatic role startup; no payload threshold was inferred or retried. Plain pi readiness remains open.
+- muster: An isolated agent HOME also redirects the native Orca CLI to a nonexistent runtime → restore the operator HOME for native scratch cleanup. The initial four startup cases passed their evidence checks but failed teardown. Exact scratch branch cleanup and a second run with corrected cleanup removed the disposable worktrees.
+- muster: A failed normal ensure skipped observation and erased the distinction between withheld submission, rejected identity and late receipt → capture actual native send and delivery-decision evidence before observing the same attempt within its existing deadline, and preserve the first failure.
+- muster: A late exact receipt can arrive after an empty read while the original accepted input is still within its submission window → wait only inside the remaining monotonic budget with ownership and conflict checks. The amended live gate stopped three cases during tab setup before any send; this does not establish a delivery failure.
+- muster: A single instrumented four-case gate passed after intermittent native tab Unknown failures → it establishes all four startup paths in that run, while the tab failure cause remains unobserved; keep the diagnostic on the test only.
+- muster: A pre-grant observation of the fresh-shell predicate occurs earlier than the existing take_agent observation → distinguish an added opportunity for native visibility uncertainty from a proven regression; preserve guard evidence and record the intermittent failure. An exact receipt can settle explicit recovery despite a conflict that blocked the bounded wait → review recovery policy separately (#810).

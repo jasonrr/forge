@@ -8,7 +8,8 @@ import os
 import stat
 
 MAX_COUNT = 4
-MAX_BYTES = 10 * 1024 * 1024
+MAX_BYTES = 10 * 1024 * 1024  # a picture the agent made: it is kept and shown, never sent to a model
+MAX_SENT = 7 * 1024 * 1024  # a person's picture: as base64 9.8 MB, under the 10 MB a model takes (#798)
 KEPT_MAX = 50  # files in one relay's folder of the agent's pictures
 EXTENSION = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 MIME = {extension: mime for mime, extension in EXTENSION.items()}
@@ -45,8 +46,8 @@ def read(path, whole=False):
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
             raise Refused(f"no such picture file: {path}")
-        if info.st_size > MAX_BYTES:
-            raise Refused(f"a picture is at most 10 MiB: {path}")
+        if info.st_size > MAX_SENT:
+            raise Refused(f"a picture is at most 7 MiB: {path}")
         with os.fdopen(fd, "rb", closefd=False) as f:
             head = f.read(16)
             mime = kind(head)
@@ -54,9 +55,9 @@ def read(path, whole=False):
                 raise Refused(f"not a PNG, JPEG, GIF or WebP picture: {path}")
             if not whole:
                 return mime, head
-            data = head + f.read(MAX_BYTES + 1 - len(head))
-        if len(data) > MAX_BYTES:  # grew while it was read
-            raise Refused(f"a picture is at most 10 MiB: {path}")
+            data = head + f.read(MAX_SENT + 1 - len(head))
+        if len(data) > MAX_SENT:  # grew while it was read
+            raise Refused(f"a picture is at most 7 MiB: {path}")
         return mime, data
     except OSError:
         raise Refused(f"cannot read the picture: {path}") from None

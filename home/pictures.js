@@ -5,7 +5,7 @@ import { isAbsolute, join, sep } from "node:path";
 import { tmpdir } from "node:os";
 
 export const MAX_PICTURE = 7 * 1024 * 1024; // a person's picture: as base64 9.8 MB, under the 10 MB a model takes (#798)
-export const MAX_SERVED = 10 * 1024 * 1024; // the engine's cap (MAX_BYTES in engine/muster/pictures.py)
+export const MAX_SERVED = 10 * 1024 * 1024; // the engine's cap for an agent's picture (MAX_BYTES in engine/muster/pictures.py)
 export const MAX_FILES = 200;
 export const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 export const ID = /^[0-9a-f-]{36}\.(png|jpg|gif|webp)$/;
