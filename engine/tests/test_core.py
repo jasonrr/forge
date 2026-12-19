@@ -843,3 +843,63 @@ def test_run_captures_actual_returncode_before_decoding():
     with pytest.raises(core.CommandError):
         core.run(["sh", "-c", "sleep 2"], timeout=0.01, result=result)
     assert result == {}
+
+
+def test_command_deadline_counts_elapsed_time_and_survives_nested_limits(monkeypatch):
+    class Process:
+        returncode = 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def communicate(self, *, timeout):
+            timeouts.append(timeout)
+            return b"", b""
+
+    now = [0]
+    timeouts = []
+    monkeypatch.setattr(core.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(core.subprocess, "Popen", lambda *_args, **_kwargs: Process())
+    with core.limited(10):
+        with core.limited(deadline=30):
+            core.run(["test"])
+            now[0] = 25
+            with core.limited(20, deadline=40):
+                core.run(["test"])
+            now[0] = 30
+            with pytest.raises(core.CommandError, match="deadline"):
+                core.run(["test"])
+        core.run(["test"])
+    assert timeouts == [10, 5, 10]
+
+
+def test_command_deadline_leaves_no_extra_timeout_cleanup_window(monkeypatch):
+    import subprocess
+
+    class Process:
+        pid = 123
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def communicate(self, *, timeout):
+            timeouts.append(timeout)
+            if len(timeouts) == 1:
+                now[0] += timeout
+                raise subprocess.TimeoutExpired(["test"], timeout)
+            return b"", b""
+
+    now = [29]
+    timeouts = []
+    monkeypatch.setattr(core.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(core.os, "killpg", lambda *_args: None)
+    monkeypatch.setattr(core.subprocess, "Popen", lambda *_args, **_kwargs: Process())
+    with core.limited(deadline=30), pytest.raises(core.CommandError, match="no answer"):
+        core.run(["test"])
+    assert timeouts == [1, 0]

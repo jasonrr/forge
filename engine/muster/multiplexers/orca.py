@@ -45,6 +45,7 @@ STATE = {"working": "working", "waiting": "blocked", "done": "done", "idle": "id
 TITLE_WAIT = 5    # s a new terminal takes to show its pane title (about 1 s observed)
 START_WAIT = 120  # s Claude may take to be ready (herdr's start --timeout 120000)
 FIND_WAIT = 60    # s Orca may take to find a checkout git made (about 16 s observed; no rescan command)
+SUBMIT_WAIT = 30
 clock, sleep = time.time, time.sleep  # tests replace both
 
 
@@ -430,7 +431,7 @@ def guarded_send(pane_id, text, *, wait=False, expected_agent=None):
         raise Refused(f"{error}; nothing sent") from None
     try:
         sent = result("terminal", "send", "--terminal", identity["handle"], "--text", text, "--enter",
-                      *(["--wait-submit", "30"] if wait else []))["send"]
+                      *(["--wait-submit", str(SUBMIT_WAIT)] if wait else []))["send"]
     except core.CommandError as error:
         if "agent_prompt_blocked" in str(error):
             raise Blocked(str(error)) from None
@@ -449,11 +450,17 @@ def guarded_send(pane_id, text, *, wait=False, expected_agent=None):
     return proof
 
 
-def prompt(pane_id, text, *, expected_agent=None):
+class AcceptedWithoutTurn(core.CommandError):
+    """Native input acceptance for the exact agent, without confirmed turn start."""
+
+
+def prompt(pane_id, text, *, expected_agent=None, receipt_wait=False):
     """A proven turn start is delivered even when the subsequent state read fails."""
     proof = guarded_send(pane_id, text, wait=True, expected_agent=expected_agent)
     if "turn_started" not in (proof.get("stages") or []):
-        raise core.CommandError(f"orca: the prompt to {pane_id} was accepted; no turn start was seen in 30 s")
+        if receipt_wait:
+            raise AcceptedWithoutTurn(f"orca: the prompt to {pane_id} was accepted without confirmed turn start")
+        raise core.CommandError(f"orca: the prompt to {pane_id} was accepted; no turn start was seen in {SUBMIT_WAIT} s")
     try:
         now = agent(pane_id)
     except core.CommandError:

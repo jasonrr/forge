@@ -802,7 +802,8 @@ def relaunch(run, prepare_text):
         contract = role_prepare(run, rec["path"], git_dir)
         prompt = prepare_text.rstrip() + "\n" + role_footer(run, contract)
         (directory / "brief.md").write_text(prompt)  # the audit copy of what the agent was told
-        core.adapter(core.kind_of(rec)).write(hook, rec["settings"], {**contract, "model": rec["model"]}, cwd=rec["path"])
+        core.adapter(core.kind_of(rec)).write(hook, rec["settings"], launcher.startup_contract(
+            rec, {**contract, "model": rec["model"]}), cwd=rec["path"])
         return prompt
 
     def known(git_dir):

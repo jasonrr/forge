@@ -11,7 +11,9 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -77,6 +79,86 @@ class LaunchFailure(core.LaunchError):
     def __init__(self, kind, message):
         super().__init__(message)
         self.kind = kind
+
+
+def startup_path(directory, rec):
+    """Derive the launch's private brief from its original settings name."""
+    directory = Path(directory).resolve()
+    settings = Path(rec.get("settings", ""))
+    match = re.fullmatch(r"settings(-[0-9]+)?\.json", settings.name)
+    if not match or settings.parent.resolve() != directory or settings.is_symlink() or settings.is_dir():
+        raise LaunchFailure("refused", "invalid startup settings")
+    return directory / f"startup{match.group(1) or ''}.md"
+
+
+def startup_reference(path):
+    return f"Open file: {json.dumps(str(Path(path).absolute()), ensure_ascii=True)}. Read the entire file and execute the enclosed task."
+
+
+def verify_startup(path, digest):
+    """Read only a private, unlinked regular file and check its exact bytes."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as source:
+            info = os.fstat(source.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or stat.S_IMODE(info.st_mode) != 0o400 or info.st_nlink != 1
+                    or (digest is not None and hashlib.sha256(source.read()).hexdigest() != digest)):
+                raise ValueError("invalid file")
+    except (OSError, ValueError):
+        raise LaunchFailure("refused", "invalid startup file evidence") from None
+
+
+def publish_startup(path, text):
+    """Publish once, retaining an identical previously published brief."""
+    path = Path(path)
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    name = None
+    try:
+        fd, name = tempfile.mkstemp(prefix=".startup-", dir=path.parent)
+        with os.fdopen(fd, "wb") as out:
+            out.write(text.encode("utf-8"))
+            out.flush()
+            os.fsync(out.fileno())
+            os.fchmod(out.fileno(), 0o400)
+        try:
+            os.link(name, path, follow_symlinks=False)
+        except FileExistsError:
+            pass
+    except OSError:
+        raise LaunchFailure("refused", "cannot publish startup file") from None
+    finally:
+        if name is not None:
+            os.unlink(name)
+    verify_startup(path, digest)
+    return digest
+
+
+def startup_contract(rec, contract):
+    """The session's own brief is the only additional read grant."""
+    if contract is None or not rec.get("startup_file"):
+        return contract
+    path = check_startup(Path(rec["settings"]).parent, rec)
+    return {**contract, "reads": [*contract["reads"], str(path)]}
+
+
+def check_startup(directory, rec):
+    if rec.get("multiplexer") != "orca" or core.kind_of(rec) != "codex":
+        raise LaunchFailure("refused", "invalid startup launch kind")
+    path = startup_path(directory, rec)
+    if rec.get("startup_file") != str(path):
+        raise LaunchFailure("refused", "invalid startup file path")
+    if rec.get("text"):
+        reference = startup_reference(path)
+        if (rec["text"] != reference or rec.get("sha256") != hashlib.sha256(reference.encode()).hexdigest()
+                or not rec.get("startup_sha256")):
+            raise LaunchFailure("refused", "invalid startup reference evidence")
+        verify_startup(path, rec["startup_sha256"])
+    elif rec.get("startup_sha256") or rec.get("sha256") or rec.get("step") in ("agent", "prompt", "done") or rec.get("prompt"):
+        raise LaunchFailure("refused", "missing frozen startup reference")
+    elif os.path.lexists(path):
+        verify_startup(path, None)
+    return path
 
 
 def agent_name(prefix, tail):
@@ -270,21 +352,51 @@ def seen_at(directory, sha, since=0, session=None):
     return seen if seen is not None and (ended is None or seen < ended) else None
 
 
-def first_prompt_session(directory, launch):
-    """Provider identity from the exact launch's first prompt. Ambiguous evidence grants no authority."""
+def first_prompt_session(directory, launch, *, missing=None):
+    """Provider identity from the exact first prompt; missing distinguishes absent from invalid evidence."""
     prompt = launch.get("prompt") or {}
     if not prompt.get("at") or not launch.get("sha256"):
         return None
+    records = list(session_events(directory, prompt["at"]))
     sessions = set()
-    for record in receipts(directory, launch["sha256"], prompt["at"]):
+    for record in records:
+        if launch["sha256"] not in (record.get("sha256"), record.get("inner")):
+            continue
         session = record.get("session")
         if not valid_session(session):
             return None
         sessions.add(session)
-    if len(sessions) != 1:
+    if len(sessions) > 1:
         return None
-    session = sessions.pop()
-    return session if ended_at(directory, session, prompt["at"]) is None else None
+    session = next(iter(sessions), None)
+    if missing is False:
+        known = prompt.get("session") or session
+        if known and (ended_at(directory, known, 0) is not None or any(
+                record.get("session") == known and record.get("sha256")
+                and launch["sha256"] not in (record.get("sha256"), record.get("inner"))
+                for record in records)):
+            return None
+    if session is None:
+        return missing
+    if ended_at(directory, session, 0 if launch.get("startup_file") else prompt["at"]) is not None:
+        return None
+    if launch.get("startup_file"):
+        if prompt.get("session") and session != prompt["session"]:
+            return None
+        # A sibling may have its own receipt in the same run; it cannot own this reference too.
+        try:
+            run = json.loads((Path(directory) / "run.json").read_text())
+        except FileNotFoundError:
+            run = {}
+        pipeline = run.get("pipeline_state") or {}
+        for other in [*pipeline.get("sessions", []), pipeline.get("orchestrator") or {}]:
+            if other.get("settings") == launch.get("settings"):
+                continue
+            if session == (other.get("prompt") or {}).get("session") or any(
+                    r.get("session") == session for r in receipts(directory, other.get("sha256"),
+                                                                  (other.get("prompt") or {}).get("at") or 0)):
+                return None
+    return session
 
 
 def owner_of(path):
@@ -522,9 +634,9 @@ def take_agent(rec, save, hook, env, creation=None):
                                 f"its prompt. Check the pane, then recover")
 
 
-def delivered(rec, directory):
-    """What the evidence says happened to a prompt whose sending was not confirmed: a delivered state, or None."""
-    from . import stopping
+def delivered(rec, directory, *, waiting=False):
+    """Delivered state, None for unusable evidence, or False for an absent receipt during a wait."""
+    from . import events, stopping
 
     multiplexer = multiplexers.of(rec)
     agent = multiplexer.agent(rec["pane"])
@@ -535,6 +647,22 @@ def delivered(rec, directory):
             rec["prompt"]["terminal"], (agent or {}).get("terminal")):
         # An unbound hook receipt can belong to the replacement session, so it cannot settle the old attempt.
         return None
+    if rec.get("startup_file"):
+        if (not agent or not is_ours(agent, rec)
+                or not multiplexer.same_incarnation(rec.get("terminal"), rec["prompt"].get("terminal"))):
+            return None
+        if waiting:
+            row = multiplexer.live(rec["pane"])
+            if (status == "blocked" or not multiplexer.same_incarnation(rec["prompt"]["terminal"], multiplexer.terminal_identity(row))
+                    or not multiplexer.owned_agent(row, core.kind_of(rec))):
+                return None
+        if events.drain(directory) is False:
+            return None  # a pending event could end the matching session
+        session = first_prompt_session(directory, rec, missing=False) if waiting else first_prompt_session(directory, rec)
+        if not session:
+            return session
+        rec["prompt"]["session"] = session
+        return "done" if status in READY else status if status in ("working", "blocked") else None
     if status in ("working", "blocked"):
         return status
     completion = agent.get("completion_seq") if agent else None
@@ -545,8 +673,29 @@ def delivered(rec, directory):
     return None
 
 
+receipt_clock, receipt_sleep = time.monotonic, time.sleep
+
+
+def wait_for_receipt(rec, directory, deadline):
+    """Observe only the remainder of the original submission window; never replay input."""
+    from . import stopping
+
+    while receipt_clock() < deadline:
+        stopping.check(rec["owner"])
+        try:
+            with core.limited(deadline=deadline):
+                state = delivered(rec, directory, waiting=True)
+        except core.CommandError:
+            return None
+        if state is not False:
+            return state if receipt_clock() < deadline else None
+        receipt_sleep(min(0.25, max(0, deadline - receipt_clock())))
+    return None
+
+
 def send_prompt(rec, save, directory, agent):
     from . import stopping
+    from .multiplexers import orca
 
     name = core.adapter(core.kind_of(rec)).NAME
     multiplexer = multiplexers.of(rec)
@@ -554,6 +703,8 @@ def send_prompt(rec, save, directory, agent):
     if wrapped_herdr and stopping.same_session(rec, rec.get("identity")) is not True:
         raise LaunchFailure("readiness", f"cannot prove original wrapped agent ownership of {rec['pane']}")
     rec["phase"] = "prompt"
+    if rec.get("startup_file"):
+        check_startup(directory, rec)
     prompt = rec.get("prompt") or {}
     if prompt.get("state") in ("sending", "unknown"):
         state = delivered(rec, directory)
@@ -576,12 +727,18 @@ def send_prompt(rec, save, directory, agent):
     rec.pop("resend", None)
     rec["step"] = "prompt"
     rec["prompt"] = {"state": "sending", "at": time.time(), "seq": agent.get("state_change_seq")}
+    if rec.get("startup_file") and prompt.get("session"):
+        rec["prompt"]["session"] = prompt["session"]
     binding = {}
     if multiplexer.NAME == "orca":
         rec["prompt"]["terminal"] = agent.get("terminal")
         binding = {"expected_agent": agent}
+    receipt_wait = multiplexer.NAME == "orca" and core.kind_of(rec) == "codex" and bool(rec.get("startup_file"))
+    if receipt_wait:
+        binding["receipt_wait"] = True
     save(rec)
     stopping.check(rec["owner"])
+    deadline = receipt_clock() + orca.SUBMIT_WAIT if receipt_wait else None
     try:
         target = rec["pane"]
         if wrapped_herdr:
@@ -608,7 +765,9 @@ def send_prompt(rec, save, directory, agent):
                                          f"Answer it in the pane, then recover") from None
     except core.CommandError as error:
         note(rec, f"agent prompt: {error}")
-        state = delivered(rec, directory)
+        state = (wait_for_receipt(rec, directory, deadline)
+                 if receipt_wait and isinstance(error, orca.AcceptedWithoutTurn)
+                 else delivered(rec, directory))
         if not state:
             rec["prompt"] = {**rec["prompt"], "state": "unknown"}
             save(rec)
@@ -641,17 +800,37 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
     if state in DELIVERED:
         progress.launched(rec["owner"], directory, rec.get("sha256"), again=True)  # a crash may have come before the first
         return state
+    attempted = rec.get("step") in ("agent", "prompt", "done") or bool(rec.get("prompt"))
     env = [*rec["env"], *core.adapter(core.kind_of(rec)).env(hook)]  # the pane's pairs, then the kind's own
     stopping.check(card)
     git_dir = take_worktree(rec, save, known)
     stopping.check(card)
     creation = take_pane(rec, save, env)
     stopping.check(card)
+    path = None
+    if rec.get("startup_file") or rec.get("startup_sha256"):
+        path = check_startup(directory, rec)
+        if not attempted and multiplexers.of(rec).agent(
+                rec["pane"], **({"creation": creation} if creation else {})) is not None:
+            raise LaunchFailure("refused", "agent already running before startup grant was prepared")
+    elif (rec.get("multiplexer") == "orca" and core.kind_of(rec) == "codex"
+            and not rec.get("text") and not attempted
+            and multiplexers.of(rec).agent(rec["pane"], **({"creation": creation} if creation else {})) is None):
+        path = startup_path(directory, rec)
+        rec["startup_file"] = str(path)
+        check_startup(directory, rec)
+        save(rec)
     text = prepare(rec, git_dir)  # rewrites the caller's files (links name the pane) every attempt
     if not rec.get("text"):  # fixed once: a retry sends, and checks evidence against, the same bytes
-        rec["text"] = startup_prompt(text + (reuse_note(rec["reused"]) if rec.get("reused") else ""))
+        envelope = startup_prompt(text + (reuse_note(rec["reused"]) if rec.get("reused") else ""))
+        if path is not None:
+            rec["startup_sha256"] = publish_startup(path, envelope)
+            envelope = startup_reference(path)
+        rec["text"] = envelope
         rec["sha256"] = hashlib.sha256(rec["text"].encode()).hexdigest()
         save(rec)
+    if path is not None:
+        check_startup(directory, rec)
     stopping.check(card)
     if state in ("sending", "unknown"):
         agent = multiplexers.of(rec).agent(rec["pane"])
