@@ -31,3 +31,7 @@ Terminal input can answer a dialog. A tmux signal wakes only a waiter. A broker 
 ## Open questions
 
 The first probes must establish Claude’s non-child inbound policy, pi and omp wake behavior during dialogs, and independent Codex worker addressing. Record failures per pair. Seek approval before adding a process, credential step or duplicate state.
+
+## Deviations
+
+- T1 commit 8e4363bd — deviation: idle passed; busy, dialog and bypass-recipient recorded as fail. The stand-in operator declined Claude dialogs, because an agent may not approve them, so delivery after an approval is untested. An empty folder in a trusted checkout replaced the scratch clone, because the clone raised the folder trust dialog — not fixed: none
