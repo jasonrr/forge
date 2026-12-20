@@ -1,0 +1,101 @@
+"""The sender of the agent inbox (pi and omp): one command file in, one answer file out. The wire is in
+tests/contract/inbox/README.md. The forge side has its own copy (multiplexers/harness.py); neither imports the other.
+Trust: IN carries authority, OUT only the agent's own claim (in a role the agent can write it)."""
+import json
+import os
+import re
+import secrets
+import time
+from pathlib import Path
+
+KINDS = ("pi", "omp")
+OPS = {kind: ("start", "follow_up", "steer", "interrupt", "inspect") for kind in KINDS}
+ALL_OPS = ("start", "follow_up", "steer", "interrupt", "inspect", "approve")
+ORIGINS = ("human", "worker", "coordinator")
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def for_launch(run_dir, n):
+    """The inbox (the wall lets a role read it, never write it) and the outbox (in the role's cache) of session n."""
+    inbox, outbox = Path(run_dir) / f"inbox-{n}", Path(run_dir) / "cache" / f"outbox-{n}"
+    for folder in (inbox, outbox.parent, outbox):
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        folder.chmod(0o700)
+    return inbox, outbox
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:  # EPERM: the process exists
+        return True
+    return True
+
+
+def ready(out_dir, wait=0.0):
+    """The parsed ready.json once it exists and its pid and start text check out; None otherwise. One file read and at
+    most one ps call per look."""
+    from . import track  # lazy: track imports this package's modules
+    end = time.monotonic() + wait
+    while True:
+        try:
+            row = json.loads((Path(out_dir) / "ready.json").read_text())
+            pid, started = row["pid"], row["started"]
+            if (type(pid) is int and pid > 1 and alive(pid)
+                    and (started is None or (isinstance(started, str) and track.start_time(pid) == started))):
+                return row
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        if time.monotonic() >= end:
+            return None
+        time.sleep(0.1)
+
+
+def usable(record):
+    return bool(record.get("inbox") and record.get("outbox") and ready(record["outbox"]) is not None)
+
+
+def send(in_dir, out_dir, op, *, origin=None, text=None, turn=None, session=None, wait=10.0):
+    """One command into the inbox and its answer: ('ok', answer), ('refused', reason) or ('uncertain', 'no answer').
+    Never resends."""
+    if op not in ALL_OPS:
+        raise ValueError(f"unknown op {op!r}")
+    if op in ("start", "follow_up", "steer"):
+        if origin not in ORIGINS:
+            raise ValueError(f"{op} needs an origin: one of {ORIGINS}")
+        if not isinstance(text, str) or not 1 <= len(text) <= 65536:
+            raise ValueError(f"{op} needs a text of 1 to 65536 characters")
+    elif op == "interrupt" and type(turn) is not int:
+        raise ValueError("interrupt needs a turn")
+    if ready(out_dir) is None:
+        return "refused", "no live agent at this inbox"
+    ident = f"{int(time.time() * 1000):013d}-{secrets.token_hex(4)}"
+    body = {"id": ident, "op": op, "origin": origin, "text": text, "turn": turn, "session": session}
+    body = {key: value for key, value in body.items() if value is not None}
+    command, answer_file = Path(in_dir) / f"{ident}.json", Path(out_dir) / f"{ident}.json"
+    try:
+        tmp = command.with_name(command.name + ".tmp")
+        tmp.write_text(json.dumps(body))
+        tmp.rename(command)
+    except OSError:
+        return "refused", "no live agent at this inbox"
+    answer, end = None, time.monotonic() + wait
+    while answer is None:
+        try:
+            answer = json.loads(answer_file.read_text())
+        except (OSError, ValueError):
+            if time.monotonic() >= end:
+                break
+            time.sleep(0.1)
+    for path in (command, answer_file):  # the command first, then the answer
+        try:
+            path.unlink()
+        except OSError:
+            pass
+    if not isinstance(answer, dict) or answer.get("ok") not in (True, False):
+        return "uncertain", "no answer"
+    if answer["ok"]:
+        return "ok", answer
+    return "refused", CONTROL.sub(" ", str(answer.get("refused", "refused")))[:200]  # only the agent's own words

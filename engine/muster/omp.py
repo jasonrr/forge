@@ -69,7 +69,8 @@ def role_env(cache, settings, codex_home=None):
     # srt, which runs this pane, replaces TMPDIR with $CLAUDE_CODE_TMPDIR, else /tmp/claude (see sandbox.env)
     return [f"TMPDIR={cache / 'tmp'}", f"CLAUDE_CODE_TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
             f"PI_CONFIG_DIR={config_dir(agent_dir(settings))}", f"PI_CODING_AGENT_DIR={agent_dir(settings) / 'agent'}",
-            "OMP_AUTH_ENCRYPT=false"]
+            "OMP_AUTH_ENCRYPT=false",
+            f"MUSTER_INBOX={pi.inbox_paths(settings)[0]}", f"MUSTER_OUTBOX={pi.inbox_paths(settings)[1]}"]
 
 
 def exe():

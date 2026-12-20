@@ -1,0 +1,102 @@
+import json
+import os
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from muster import agent_inbox, track
+
+CASES = json.loads((Path(__file__).parent / "contract" / "inbox" / "cases.json").read_text())["sender"]
+
+
+def live(out):
+    (out / "ready.json").write_text(json.dumps({"kind": "pi", "session": "s1", "pid": os.getpid(),
+                                                "started": track.start_time(os.getpid())}))
+
+
+@pytest.fixture
+def box(tmp_path):
+    inbox, outbox = agent_inbox.for_launch(tmp_path, 1)
+    live(outbox)
+    return inbox, outbox
+
+
+def answer_with(inbox, outbox, body, seen):
+    def run():
+        for _ in range(100):
+            for f in inbox.glob("*.json"):
+                seen.append((json.loads(f.read_text()), f.exists()))
+                (outbox / f.name).write_text(json.dumps(body))
+                return
+            time.sleep(0.02)
+    thread = threading.Thread(target=run)
+    thread.start()
+    return thread
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda c: c["name"])
+def test_the_sender_writes_exactly_the_fixtures_command(box, case):
+    inbox, outbox = box
+    seen = []
+    thread = answer_with(inbox, outbox, {"ok": True}, seen)
+    kwargs = {k: case[k] for k in ("origin", "text", "turn", "session")}
+    assert agent_inbox.send(inbox, outbox, case["op"], **kwargs) == ("ok", {"ok": True})
+    thread.join()
+    command = seen[0][0]
+    assert command.pop("id")
+    assert command == case["command"]
+    assert list(inbox.iterdir()) == [] and [p.name for p in outbox.iterdir()] == ["ready.json"]
+
+
+def test_a_refusal_is_cleaned_and_cut(box):
+    inbox, outbox = box
+    thread = answer_with(inbox, outbox, {"ok": False, "refused": "a\x1b[31m" + "b" * 300}, [])
+    status, reason = agent_inbox.send(inbox, outbox, "inspect")
+    thread.join()
+    assert status == "refused" and "\x1b" not in reason and len(reason) == 200
+
+
+def test_no_answer_is_uncertain_and_the_command_is_removed(box):
+    inbox, outbox = box
+    assert agent_inbox.send(inbox, outbox, "inspect", wait=0.3) == ("uncertain", "no answer")
+    assert list(inbox.iterdir()) == []
+
+
+def test_nothing_is_written_without_a_live_ready_file(box):
+    inbox, outbox = box
+    (outbox / "ready.json").write_text(json.dumps({"kind": "pi", "session": "s", "pid": os.getpid(), "started": "x"}))
+    assert agent_inbox.send(inbox, outbox, "inspect") == ("refused", "no live agent at this inbox")
+    (outbox / "ready.json").unlink()
+    assert agent_inbox.send(inbox, outbox, "inspect") == ("refused", "no live agent at this inbox")
+    assert list(inbox.iterdir()) == []
+
+
+def test_a_null_start_text_checks_only_the_pid(box):
+    inbox, outbox = box
+    (outbox / "ready.json").write_text(json.dumps({"kind": "pi", "session": "s", "pid": os.getpid(), "started": None}))
+    assert agent_inbox.ready(outbox)["pid"] == os.getpid()
+
+
+@pytest.mark.parametrize("args", [("bogus", {}), ("start", {}), ("start", {"origin": "human"}),
+                                  ("start", {"origin": "root", "text": "x"}), ("steer", {"origin": "human", "text": ""}),
+                                  ("follow_up", {"origin": "human", "text": "x" * 65537}), ("interrupt", {})])
+def test_a_bad_call_raises(box, args):
+    with pytest.raises(ValueError):
+        agent_inbox.send(*box, args[0], **args[1])
+
+
+def test_for_launch_paths_and_modes(tmp_path):
+    inbox, outbox = agent_inbox.for_launch(tmp_path / "run", 3)
+    assert (inbox, outbox) == (tmp_path / "run" / "inbox-3", tmp_path / "run" / "cache" / "outbox-3")
+    assert inbox.stat().st_mode & 0o777 == 0o700 and outbox.stat().st_mode & 0o777 == 0o700
+    assert outbox.parent.stat().st_mode & 0o777 == 0o700
+
+
+def test_usable_needs_both_folders_and_a_live_ready_file(box):
+    inbox, outbox = box
+    assert agent_inbox.usable({"inbox": str(inbox), "outbox": str(outbox)})
+    assert not agent_inbox.usable({"inbox": str(inbox)})
+    (outbox / "ready.json").unlink()
+    assert not agent_inbox.usable({"inbox": str(inbox), "outbox": str(outbox)})
