@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { once } from 'node:events';
+import { realpathSync, statSync } from 'node:fs';
 
 const sourceKinds = ['cli', 'vscode', 'exec', 'appServer', 'subAgent', 'subAgentReview',
   'subAgentCompact', 'subAgentThreadSpawn', 'subAgentOther', 'unknown'];
@@ -31,6 +32,9 @@ async function pages(request, method, params, identify) {
 }
 
 export async function checkoutSettlement(request, cwd, worker) {
+  cwd = realpathSync(cwd);
+  const checkout = statSync(cwd, {bigint: true});
+  if (!checkout.isDirectory()) throw Error('unknown worker checkout');
   const listed = new Map();
   for (const archived of [false, true]) {
     const rows = await pages(request, 'thread/list', { cwd, archived, sourceKinds, modelProviders: [] }, row => row.id);
@@ -46,7 +50,16 @@ export async function checkoutSettlement(request, cwd, worker) {
   for (const id of loaded.keys()) {
     const { thread } = await request('thread/read', {threadId: id, includeTurns: false});
     if (thread?.id !== id || !isAbsolute(thread.cwd)) throw Error('unknown loaded checkout');
-    if (thread.cwd === cwd && (!listed.has(id) || !inactive.has(thread.status?.type))) {
+    let location;
+    try {
+      location = statSync(thread.cwd, {bigint: true});
+    } catch (error) {
+      if (thread.cwd === cwd || !inactive.has(thread.status?.type)) throw error;
+      continue;
+    }
+    if (!location.isDirectory()) throw Error('unknown loaded checkout');
+    if (location.dev === checkout.dev && location.ino === checkout.ino
+        && (!listed.has(id) || thread.cwd !== cwd || !inactive.has(thread.status?.type))) {
       throw Error('uncertain loaded checkout activity');
     }
   }

@@ -1,8 +1,18 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
+import { mkdtempSync, mkdirSync, realpathSync, symlinkSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { checkoutSettlement } from './tmux-settlement.mjs';
 
-const cwd = '/worker';
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'forge-settlement-paths-')));
+const cwd = join(root, 'worker');
+const elsewhere = join(root, 'elsewhere');
+const alias = join(root, 'alias');
+mkdirSync(cwd);
+mkdirSync(elsewhere);
+symlinkSync(cwd, alias);
+after(() => rmSync(root, {recursive: true}));
 const worker = '12345678-1234-1234-1234-123456789abc';
 const other = '12345678-1234-1234-1234-123456789abd';
 const thread = (id, overrides = {}) => ({
@@ -38,7 +48,7 @@ test('reads complete checkout pages, both archive states, loaded IDs and exact t
 
 test('refuses incomplete, mismatched, active, erroneous or nonterminal evidence', async () => {
   for (const bad of [
-    { rows: [] }, { rows: [thread(other)] }, { rows: [thread(worker, {cwd: '/elsewhere'})] },
+    { rows: [] }, { rows: [thread(other)] }, { rows: [thread(worker, {cwd: elsewhere})] },
     { rows: [thread(worker, {status: {type: 'active'}})] },
     { rows: [thread(worker, {status: {type: 'systemError'}})] },
     { reads: [thread(worker, {status: undefined})] },
@@ -56,9 +66,32 @@ test('refuses incomplete, mismatched, active, erroneous or nonterminal evidence'
 test('ignores unrelated loaded thread only after reading its exact checkout', async () => {
   const [request] = native({
     loaded: [worker, other],
-    reads: [thread(worker), thread(other, {cwd: '/elsewhere', status: {type: 'active'}})],
+    reads: [thread(worker), thread(other, {cwd: elsewhere, status: {type: 'active'}})],
   });
   assert.equal(await checkoutSettlement(request, cwd, worker), 1);
+});
+
+test('refuses alias-equivalent loaded work and unresolved active checkout', async () => {
+  for (const candidate of [alias, join(root, 'missing')]) {
+    const [request] = native({
+      loaded: [worker, other],
+      reads: [thread(worker), thread(other, {cwd: candidate, status: {type: 'active'}})],
+    });
+    await assert.rejects(checkoutSettlement(request, cwd, worker));
+  }
+  const [request] = native({
+    loaded: [worker, other],
+    reads: [thread(worker), thread(other, {cwd: alias})],
+  });
+  await assert.rejects(checkoutSettlement(request, cwd, worker));
+});
+
+test('normalizes checkout input and permits an unrelated inactive missing checkout', async () => {
+  const [request] = native({
+    loaded: [worker, other],
+    reads: [thread(worker), thread(other, {cwd: join(root, 'missing'), status: {type: 'notLoaded'}})],
+  });
+  assert.equal(await checkoutSettlement(request, alias, worker), 1);
 });
 
 test('standalone client sends only initialize, initialized and native reads', async () => {
