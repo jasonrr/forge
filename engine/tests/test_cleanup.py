@@ -415,6 +415,23 @@ def test_mcp_and_language_servers_under_an_idle_agent_are_quiet(world):
     assert len(removes(world)) == 1
 
 
+def test_an_idle_codex_own_children_are_quiet_and_nothing_else_is(world):
+    import muster.multiplexers.herdr as herdr
+
+    world.processes["wR:p2"] = [{"name": "codex", "pid": 2, "cmdline": "codex -m x"}]
+    helper = "/opt/homebrew/bin/codex --codex-run-as-fs-helper"
+    code_mode = "/opt/homebrew/Caskroom/codex/0.179.0/bin/codex-code-mode-host --listen grpc+stdio://"
+    own = [(60, 2, helper), (61, 2, code_mode)]
+    for row in ((62, 2, f"{code_mode} more"), (62, 2, f"{helper} more"), (62, 2, "codex"), (62, 61, "sleep 100"),
+                (62, 60, code_mode), (62, 1001, code_mode)):
+        world.extra_ps = [*own, row]
+        with pytest.raises(cleanup.NotReady, match="background"):
+            herdr.quiet(world.workspace)
+    world.extra_ps = own
+    window(world)
+    assert len(removes(world)) == 1
+
+
 def test_a_pane_whose_shell_is_not_running_is_kept(world, capsys):
     world.dead = {"wR:p1"}
     window(world)

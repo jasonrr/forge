@@ -22,7 +22,7 @@ from . import (
     Blocked,
     NotReady,
     clean_env,
-    codex_file_helper,
+    codex_idle_child,
     git_worktrees,
     helper,
     herdr,
@@ -353,7 +353,7 @@ def quiet(workspace):
     """Each terminal's evidence. NotReady when one is busy or unknown: an agent not idle or done, a program other
     than a QUIET one in a shell with no agent, or anything under a terminal's shell but its foreground program and
     MCP/language servers (a job started with &, an agent's background command; under srt the harness itself is not
-    one, and neither is a walled Codex's own file helper). Terminals: every live one in the checkout, muster's or not (the space's own shell, a person's). None at all
+    one, and neither is an idle Codex's own two: codex_idle_child). Terminals: every live one in the checkout, muster's or not (the space's own shell, a person's). None at all
     is quiet only when no process has its cwd there, including after a failed removal is retried."""
     from .orca import cwd_pids
 
@@ -380,7 +380,7 @@ def quiet(workspace):
         busy = [c for p, depth, c in tree
                 if not (depth == 1 and p == fg.get("pid"))
                 and not (walled and table[p][0] == fg.get("pid") and runs(c.split(), app(t)))
-                and not helper(c) and not codex_file_helper(p, table)]
+                and not helper(c) and not codex_idle_child(p, table)]
         if busy:
             raise NotReady(f"terminal {address} runs in the background: {busy[0][:80]}")
         # An agent's state counts only while it is the foreground: hc leaves a status after the agent exits.

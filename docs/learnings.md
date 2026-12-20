@@ -1737,3 +1737,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## cleanup-idle-sandboxed-codex (issue #819, 2026-12-20)
 
 - muster: the file helper was not Codex's only child: after its first tool call Codex 0.179.0 also keeps `codex-code-mode-host` open, with or without a wall, and it was still there after 4 idle minutes → prove a "this agent is idle" check live after a turn that used a tool, not only on a fresh agent (#821).
+- muster: Codex's JavaScript cell can outlive its turn, but Codex 0.179.0 runs the commands it asks for only in a turn → a process that stays open is no proof of work; test it with a delayed command, and run the same command with the turn open as the control.

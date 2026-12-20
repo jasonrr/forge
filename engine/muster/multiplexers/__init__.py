@@ -247,13 +247,29 @@ CODEX_FILE_HELPER = ["--codex-run-as-fs-helper"]
 def codex_file_helper(pid, table):
     """The file helper a walled Codex (0.179.0) keeps for its whole session: its direct child, this one argument and no
     other, stdin a pipe. It has the agent's program name and is no second agent. A person approved exactly this exception
-    (2026-12-20), for the ownership checks and for `quiet` in herdr_core and orca. Cut test: without it no Codex role has
-    a single owner, and cleanup refuses a workspace with an idle one."""
+    (2026-12-20) for the ownership checks; cleanup's are codex_idle_child's. Cut test: without it no Codex role has a
+    single owner."""
     parent, command = table[pid]
     own, above = command.split(), table.get(parent, (0, ""))[1].split()
     # Not runs(): that is also true for a wrapper of Codex, which nobody approved as the parent.
     return (all(argv and argv[0].rsplit("/", 1)[-1] == "codex" for argv in (own, above))
             and own[1:] == CODEX_FILE_HELPER and above[1:] != CODEX_FILE_HELPER)
+
+
+CODEX_CODE_MODE = ["--listen", "grpc+stdio://"]
+
+
+def codex_idle_child(pid, table):
+    """A child an idle Codex keeps open, which is no work that cleanup would end: its file helper, or the JavaScript process
+    it starts at its first tool call (0.179.0, walled or not): its direct child, that program, these arguments. That process
+    cannot act while Codex is idle: Codex runs what it asks for only in a turn (checked live and in Codex's source,
+    2026-12-20), and a command already started is Codex's own child, which still counts. A person approved exactly these
+    two (2026-12-20, #821). Cut test: without it cleanup refuses each workspace whose idle Codex has used a tool."""
+    parent, command = table[pid]
+    own, above = command.split(), table.get(parent, (0, ""))[1].split()
+    return codex_file_helper(pid, table) or (
+        bool(own and above) and own[0].rsplit("/", 1)[-1] == "codex-code-mode-host" and own[1:] == CODEX_CODE_MODE
+        and above[0].rsplit("/", 1)[-1] == "codex" and above[1:] != CODEX_FILE_HELPER)
 
 
 def process_identity(multiplexer, pane, pid):
