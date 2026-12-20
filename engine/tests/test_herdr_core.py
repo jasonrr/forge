@@ -433,6 +433,23 @@ def test_quiet_refuses_a_background_job_but_not_a_helper(w):
         herdr_core.quiet(path)
 
 
+def test_quiet_passes_only_codex_own_file_helper(w):
+    w.kind = "codex"
+    path, a = w.hc_live(w.clone, "muster/7", "run-x", state="done")
+    codex, helper = w.hc[a]["foreground"]["pid"], "/opt/homebrew/bin/codex --codex-run-as-fs-helper"
+    w.procs[998] = (codex, helper)  # a walled Codex keeps one for its whole session
+    herdr_core.quiet(path)
+    for parent, command in ((codex, "codex"), (codex, f"{helper} more"), (codex, "codex exec --codex-run-as-fs-helper"),
+                            (998, helper), (998, "sleep 100"), (w.hc[a]["pid"], helper)):
+        w.procs[999] = (parent, command)
+        with pytest.raises(NotReady, match="background"):
+            herdr_core.quiet(path)
+    del w.procs[999]
+    w.hc[a]["status"]["state"] = "working"
+    with pytest.raises(NotReady):
+        herdr_core.quiet(path)
+
+
 # A shut-in role's line (muster/pi.py, omp.py): srt stays in the foreground and the harness is its child, as ps
 # shows it (pi renames its process; omp keeps its command line).
 @pytest.mark.parametrize("kind, line, harness", [
