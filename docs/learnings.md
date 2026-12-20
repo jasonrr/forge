@@ -1725,6 +1725,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A cheap model that must spell a slug backward misses some answers although every report arrived once → when a live case fails, read the session file before you blame the delivery; the row stays a fail.
 - A stand-in operator may only decline a Claude dialog → Claude then often explains the declined command beside its ACK, so an exact ACK after a decline is a weak test of delivery.
 
-## tmux-pair-reruns (2026-12-20)
+## tmux-pair-reruns (PR #818, 2026-12-20)
 
-- Four live pair cases failed twice on the spelling of the ACK or on the test's own reader, and all passed at once with a sonnet-class dispatcher → when a pass rule needs an exact answer from a model, choose a model that can give it before the two attempts are used.
+- Four live pair cases failed twice. In three of them the cheap dispatcher model gave no exact ACK (a misspelling, added words, or no answer); in the fourth the worker mistyped the command once and the test's own reader missed an exit code once. All four passed at once with a sonnet-class dispatcher and the repaired reader → when a pass rule needs an exact answer from a model, choose a model that can give it before the two attempts are used.

@@ -238,7 +238,7 @@ Results, each send made once:
 
 ## tmux worker to dispatcher pairs
 
-`multiplexers/pairs_live.py` ran these cases on 2026-12-20 (Codex and Claude dispatchers last, the Claude ones one at a time): Claude Code 2.1.353 (Haiku 5.5), codex-cli 0.179.0 (GPT-6 Luna), pi 1.10.0 (the operator's default model), omp 19.8.6 (GPT-6 Luna), tmux 3.8a, macOS 26.6.2. Each case had its own private tmux server, dispatcher, peer and worker, and one send. A case that failed was run one more time with a new slug, and never a third time. A row that passed on the second attempt says so in its `reason`, with the first result. The nine cases are done, failed, blocked, blocked-then-done, blocked-then-failed, busy, approval, replacement and lost-sender-result. "Rerun" in the table means a case that failed twice in that run and passed in the rerun below.
+`multiplexers/pairs_live.py` ran these cases on 2026-12-20 (Codex and Claude dispatchers last, the Claude ones one at a time): Claude Code 2.1.353 (Haiku 5.5), codex-cli 0.179.0 (GPT-6 Luna), pi 1.10.0 (the operator's default model), omp 19.8.6 (GPT-6 Luna), tmux 3.8a, macOS 26.6.2. Each case had its own private tmux server, dispatcher, peer and worker, and one send. A case that failed was run one more time with a new slug, and never a third time without the human's word (the rerun below). A row that passed on the second attempt says so in its `reason`, with the first result. The nine cases are done, failed, blocked, blocked-then-done, blocked-then-failed, busy, approval, replacement and lost-sender-result. "Rerun" in the table means a case that failed twice in that run and passed in the rerun below.
 
 | Worker | Codex dispatcher | Claude dispatcher | pi dispatcher | omp dispatcher |
 |---|---|---|---|---|
