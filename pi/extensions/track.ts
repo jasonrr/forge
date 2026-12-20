@@ -330,7 +330,7 @@ function alive(pid: unknown): boolean {
     process.kill(pid as number, 0);
     return true;
   } catch (e: any) {
-    return e?.code === "EPERM"; // the process exists; it is only not ours to signal
+    return e?.code === "EPERM"; // it exists, only not ours to signal
   }
 }
 
@@ -476,34 +476,27 @@ export default function (pi: any) {
   try {
     const omp = Boolean(pi.arktype);
     const agent = omp ? "omp" : "pi";
-    // Works with no muster and whatever the routing setting is. The exit listener goes with the inbox: pi makes a new
-    // factory at each reload, and a listener left by each would pile up.
+    // Works with no muster and whatever the routing setting is.
     let inbox: ReturnType<typeof inboxReader> | null = null;
     let inboxDirs: { in: string; out: string } | null = null;
     const key = Symbol.for("forge.inbox.dir");
     const closeInbox = () => {
       try {
         inbox?.close();
-        process.removeListener("exit", exitInbox);
       } catch {}
       inbox = null;
     };
-    // The folder lives as long as the process: a reload opens a new reader on it. Only the exit removes it.
-    function exitInbox() {
-      closeInbox();
-      try {
-        const dir = (globalThis as any)[key];
-        if (dir) fs.rmSync(dir, { recursive: true, force: true });
-        delete (globalThis as any)[key];
-      } catch {}
-    }
     const openInbox = (ctx: any) => {
       closeInbox();
       try {
         if (!ctx?.hasUI) return; // no person here: a one-shot run ends before a report could come
         let dir: string | undefined = (globalThis as any)[key];
         if (!dir || !fs.existsSync(dir)) {
-          dir = fs.mkdtempSync("/tmp/fx-");
+          const made = (dir = fs.mkdtempSync("/tmp/fx-"));
+          // The folder lives as long as the process: a reload or a new session opens a new reader on it.
+          process.once("exit", () => {
+            try { fs.rmSync(made, { recursive: true, force: true }); } catch {}
+          });
           fs.chmodSync(dir, 0o700);
           fs.mkdirSync(path.join(dir, "in"), { mode: 0o700 });
           fs.mkdirSync(path.join(dir, "out"), { mode: 0o700 });
@@ -511,7 +504,6 @@ export default function (pi: any) {
         }
         inboxDirs = { in: path.join(dir, "in"), out: path.join(dir, "out") };
         inbox = inboxReader(pi, agent, inboxDirs.in, inboxDirs.out);
-        process.once("exit", exitInbox);
         inbox.use(ctx);
         void inbox.tick(ctx);
       } catch {}

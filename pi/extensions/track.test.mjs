@@ -894,11 +894,15 @@ for (const omp of [false, true]) {
       assert.equal(JSON.parse(readFileSync(join(first.inbox, 'out', 'ready.json'), 'utf8')).kind, agent)
       await s.handlers[omp ? 'session_switch' : 'session_start']({}, ui)
       assert.equal(JSON.parse(await read()).inbox, first.inbox) // a reload keeps the folder
-      const listeners = process.listenerCount('exit')
+      const listeners = process.listeners('exit')
       await s.handlers.session_shutdown({ reason: omp ? 'quit' : 'reload' }, ui)
       assert.equal(await read(), none)
       assert.equal(existsSync(first.inbox), true)
-      assert.equal(process.listenerCount('exit'), listeners - 1) // a reload makes a new factory: the old one leaves nothing
+      await s.handlers.session_start({ reason: 'reload' }, ui)
+      assert.deepEqual(process.listeners('exit'), listeners) // one listener for one folder, however many reloads
+      await s.handlers.session_shutdown({ reason: 'quit' }, ui)
+      process.listeners('exit').at(-1).call(process)
+      assert.equal(existsSync(first.inbox), false) // only the exit removes the folder
     } finally {
       await s.handlers.session_shutdown({ reason: 'quit' }, ui)
       s.restore()
