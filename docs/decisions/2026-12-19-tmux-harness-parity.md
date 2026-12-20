@@ -35,3 +35,4 @@ The first probes must establish Claude’s non-child inbound policy, pi and omp 
 ## Deviations
 
 - T1 commit 8e4363bd — deviation: idle passed; busy, dialog and bypass-recipient recorded as fail. The stand-in operator declined Claude dialogs, because an agent may not approve them, so delivery after an approval is untested. An empty folder in a trusted checkout replaced the scratch clone, because the clone raised the folder trust dialog — not fixed: none
+- T11 commit db921fdc — deviation: the tmux start is in take_tmux, not take_agent; the brief goes through the private start file because tmux refuses a long command; a message to a running agent needs a stopped session and is always refused for claude — not fixed: none
