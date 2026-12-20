@@ -40,3 +40,4 @@ The first probes must establish Claude’s non-child inbound policy, pi and omp 
 - T3 commit 536d1bc5 and fa99ca07 — deviation: validate makes one empty connection for the peer PID check, so a report is one write, not one connection; a failed or timed-out Codex queue command counts as uncertain, which the plan did not name — not fixed: none
 - T4 commit 0c559a73 — deviation: none — not fixed: none
 - T5 commit 4a1b47f6 and e78105bf — deviation: a short-lived startup child and the caffeinate child of Claude made launch and close refuse, so tmux.py waits up to 5 seconds at launch and ignores that child (b6276643); the Codex smoke never passed, because the strict endpoint check refuses a server with a -c setting — not fixed: none
+- T6 commit 1f40d1af — deviation: not run, all 36 cases: the only way to test needs a wider codex_endpoint check, which is the human's choice; asked, no answer — not fixed: none
