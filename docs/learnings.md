@@ -1716,3 +1716,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A live runner that reads an exit code from an agent's free text → it missed Codex's bare `17` and cost a working pair; a failed case's reader gets a look after the first failure, before the second attempt.
 - A report line that demands `suite <N> OK` → a worker with failing tests cannot tell the truth and reads the refusal as a dead dispatcher; a fixed line shape needs a form for each bad result, and its own message for a wrong shape.
 - A message that an extension sends into a pi session reaches the model as the person's words → put a label line first that says who sent it and that it approves nothing.
+- An evidence row's `reason` held the word "runner", which is the user name on CI → the gate test refused it there and passed on the Mac; write "test script" in a row.
