@@ -74,4 +74,5 @@ grep -qF -- 'add `--model <resolved-model>` for any of the four kinds' <<<"$orca
 grep -qF -- 'with no resolved model, omit `--model`' <<<"$orca_agent" || fail "multiplexers/orca.md: missing unmapped default"
 grep -qF -- 'same model' <<<"$orca_agent" || fail "multiplexers/orca.md: retry must keep model"
 PYTHONDONTWRITEBYTECODE=1 python3 multiplexers/tmux_test.py
+node --test multiplexers/tmux-settlement.test.mjs
 echo "multiplexers.test.sh: OK"
