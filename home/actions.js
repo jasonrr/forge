@@ -90,7 +90,7 @@ export const engineActions = (A) => ({
       const of = find();
       if (unavailable(of)) return { refused: WORKTREE_UNAVAILABLE };
       const can = session && typeof of?.chat?.reply === "boolean" ? of.chat.reply : of?.reply; // a chat's Send: its own session's word, not the run's
-      if (!of || !can) return { refused: "A reply cannot be sent to that run now." };
+      if (!of || !can) return { refused: (session ? of?.chat?.replyWhy ?? of?.replyWhy : of?.replyWhy) || "A reply cannot be sent to that run now." };
       if (!session && (expectAsk !== null || of.ask) && expectAsk !== (of.ask?.id ?? "")) {
         return { refused: "The question changed. Load the page again." };
       }

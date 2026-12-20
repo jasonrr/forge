@@ -579,6 +579,10 @@ test("reply: the command, its refusals and its printed line", async () => {
   assert.deepEqual(await e.L.reply("t_9", "x", e.o), { refused: "A reply cannot be sent to that run now." });
   e = engineOf([], [{ card: "t_1", reply: false }]);
   assert.deepEqual(await e.L.reply("t_1", "x", e.o), { refused: "A reply cannot be sent to that run now." }); assert.deepEqual(e.sent(), []);
+  e = engineOf([], [{ card: "t_1", reply: false, replyWhy: "No inbox." }]);
+  assert.deepEqual(await e.L.reply("t_1", "x", e.o), { refused: "No inbox." });
+  e = engineOf([], [{ card: "t_1", reply: true, chat: { id: "s1", agent: "pi", reply: false, replyWhy: "No inbox." } }]);
+  assert.deepEqual(await e.L.reply("t_1", "x", { ...e.o, session: "s1" }), { refused: "No inbox." }); assert.deepEqual(e.sent(), []);
   e = engineOf([], [run], (cmd) => (cmd === "muster" ? { code: 1, stdout: "", stderr: "" } : bad));
   assert.deepEqual(await e.L.reply("t_1", "x", e.o), { done: { text: "the reply command exited 1", bad: true } });
   e = engineOf([], [run], (cmd) => { if (cmd === "muster") throw new Error("no"); return bad; });

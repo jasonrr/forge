@@ -269,18 +269,19 @@ export function runs(status, backend) {
     const state = String(r.state ?? "").split(":")[0];
     return state === "finished" && !str(r.run_state) ? "merged" : state;
   };
+  const replyWhy = (v) => (typeof v === "string" && v ? v.slice(0, 200) : null); // the engine's reason a message cannot be sent; bounded, drawn escaped
   const why = new Map(list(status.blocked).filter((b) => b && str(b.card)).map((b) => [b.card, str(b.reason) ?? "blocked"])); // card -> why its launch or setup failed
   const rs = list(status.runs).filter((r) => r && str(r.card) && (str(r.branch) || r.kind === "full-access" && r.worktree_presence === "unavailable")).map((r) => ({
     backend, card: r.card, repo: str(r.repo), clone: str(r.clone), branch: str(r.branch), worktree: str(r.worktree), agent: str(r.agent),
     lockedIn: r.locked_in === true, role: str(r.role),
-    kind: str(r.kind), ...(str(r.phase) ? { phase: r.phase } : null), reply: r.reply === true,
+    kind: str(r.kind), ...(str(r.phase) ? { phase: r.phase } : null), reply: r.reply === true, replyWhy: replyWhy(r.reply_why),
     ...(r.reply === true && r.kind === "full-access" ? askOf(r.ask) : null),
     canStop: r.can_stop === true,
     stop: ["requested", "stopping", "failed", "stopped", "merged"].includes(r.stop?.phase) ? { phase: r.stop.phase, error: str(r.stop.error) } : null,
     stopPr: str(r.stop_pr),
     ...(Array.isArray(r.deliveries) ? { deliveries: r.deliveries.filter((d) => str(d?.id) && DELIVERY_LABELS.has(d.phase))
       .map((d) => ({ id: d.id, phase: d.phase, reason: str(d.reason) ?? "", action: str(d.action) ?? "" })) } : {}),
-    chat: r.chat && typeof r.chat === "object" && str(r.chat.id) && str(r.chat.agent) ? { id: r.chat.id, agent: r.chat.agent, lines: r.chat.lines === true, interrupt: r.chat.interrupt === true, state: ["working", "blocked"].includes(r.chat.state) ? r.chat.state : "idle", reply: typeof r.chat.reply === "boolean" ? r.chat.reply : null } : null, // state: the engine's own word (chat.state_of); Home never works it out from the run's state (#740)
+    chat: r.chat && typeof r.chat === "object" && str(r.chat.id) && str(r.chat.agent) ? { id: r.chat.id, agent: r.chat.agent, lines: r.chat.lines === true, interrupt: r.chat.interrupt === true, state: ["working", "blocked"].includes(r.chat.state) ? r.chat.state : "idle", reply: typeof r.chat.reply === "boolean" ? r.chat.reply : null, replyWhy: replyWhy(r.chat.reply_why) } : null, // state: the engine's own word (chat.state_of); Home never works it out from the run's state (#740)
     approve: r.approve && typeof r.approve === "object" && typeof r.approve.text === "string" && typeof r.approve.id === "string" && r.approve.id ? { text: r.approve.text, id: r.approve.id } : null,
     worktreeOwn: typeof r.worktree_own === "boolean" ? r.worktree_own : null, state: statusState(r), text: str(r.text) ?? "", step: str(r.step), runState: str(r.run_state), actor: str(r.actor), why: str(r.why),
     ...(["available", "unavailable", "removed"].includes(r.worktree_presence) ? { worktreePresence: r.worktree_presence } : {}),
@@ -925,7 +926,9 @@ export function homeRow(lane, it, now = Date.now()) {
       ref: null, title: rel ? `Release ${rel.changes.length} changes to ${rel.branch}` : (it.pr?.title ?? it.run.title ?? title), meta: rel ? meta(held, ...carries, unavailable(it.run) ? WORKTREE_UNAVAILABLE : null) : meta(...runLine(it), held), url: deploy ?? url ?? it.run.pr,
       requests: unavailable(it.run) ? (it.requests ?? []).filter(releaseAsk) : it.requests ?? [],
       ...(it.run.ask && !unavailable(it.run) ? { ask: it.run.ask } : {}),
-      reply: it.run.reply && !unavailable(it.run) ? it.run.card : null, approve: it.run.approve && !unavailable(it.run) ? { card: it.run.card, text: it.run.approve.text, id: it.run.approve.id } : null, ...(deploy ? { urlLabel: "Open deploy" } : {}) };
+      reply: it.run.reply && !unavailable(it.run) ? it.run.card : null,
+      noReply: !it.run.reply && it.run.replyWhy && !unavailable(it.run) ? { card: it.run.card, why: it.run.replyWhy } : null,
+      approve: it.run.approve && !unavailable(it.run) ? { card: it.run.card, text: it.run.approve.text, id: it.run.approve.id } : null, ...(deploy ? { urlLabel: "Open deploy" } : {}) };
   }
   const a = lead(it), tasks = it.progress?.total ? `${it.progress.done} of ${it.progress.total} tasks` : null;
   const pr = it.pr ? `${it.pr.isDraft ? "draft " : ""}PR #${it.pr.number}` : null;

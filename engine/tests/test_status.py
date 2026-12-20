@@ -1064,12 +1064,17 @@ def test_native_phase_follows_a_move(home, tmp_path, monkeypatch):
     assert one(other)["phase"] == "build"
 
 
-def test_a_pi_session_on_tmux_takes_send_and_stop_by_its_inbox(home, tmp_path):
+def test_a_pi_session_on_tmux_takes_send_and_stop_by_its_inbox(home, tmp_path, monkeypatch):
     recorded_worktree(tmp_path, FULL)
     inbox, outbox = agent_inbox.for_launch(tmp_path / "box", 1)
     event = {"session_id": "s1", "agent": "pi", "address": {"multiplexer": "tmux", "pane": "tmux:1"}}
     track.hooked({"card": FULL}, "prompt", event)
+    asked = []
+    real = track.no_inbox
+    monkeypatch.setattr(track, "no_inbox", lambda s: asked.append(s and s["session"]) or real(s))
     run = one(FULL)
+    assert asked.count("s1") == 1  # one ps for the row, its reply and its chat
+    monkeypatch.setattr(track, "no_inbox", real)
     why = "This agent has no inbox. Restart this agent."
     assert (run["reply"], run["reply_why"]) == (False, why)
     assert run["chat"] == {"id": "s1", "agent": "pi", "lines": True, "interrupt": False, "state": "working",

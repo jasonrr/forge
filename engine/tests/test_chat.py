@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import agent_inbox, chat
+from muster import chat
 
 DIR = Path(__file__).parent / "contract" / "chat"
 GATE = json.loads((DIR / "gate.json").read_text())
@@ -30,7 +30,7 @@ def gate(key, extra=None):
 
 def test_gate_matches():
     assert chat.LINES == gate("lines", "mid-turn")
-    assert chat.INTERRUPT == {(m, k) for m, k in gate("interrupt") if k not in agent_inbox.KINDS}  # they stop by their inbox
+    assert chat.INTERRUPT == gate("interrupt")
 
 
 def test_ok_id():

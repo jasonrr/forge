@@ -55,7 +55,7 @@ const NO_REPLY = "A message cannot be sent to this agent now.";
 // A terminal chat: Send and Stop are always drawn; termControls says which is off and why. data-send-off carries Send's reason to app/chat.js.
 const termView = (state, place) => {
   const c = termControls(state, { interrupt: place.interrupt !== false });
-  if (c.send === null && place.reply === false && state !== "blocked" && state !== "gone") c.send = NO_REPLY;
+  if (c.send === null && place.reply === false && state !== "blocked" && state !== "gone") c.send = place.noReply || NO_REPLY;
   return c;
 };
 const termStatus = (state, place) => {
@@ -206,7 +206,7 @@ function update(s, u, kind, place, pictures, dropped) { // dropped: the engine c
 const hidden = (place) => Object.entries(fields(place)).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("");
 
 export const chatTab = ({ place, relay }) => {
-  const term = relay.term === true, tp = { ...place, term, interrupt: relay.interrupt, reply: relay.reply };
+  const term = relay.term === true, tp = { ...place, term, interrupt: relay.interrupt, reply: relay.reply, noReply: relay.noReply };
   const c = term ? termView(relay.state, tp) : null, off = c?.send ?? null;
   const normal = `Message ${relay.kind}…${term && c.hint ? " " + c.hint : ""}`, ph = off ?? normal;
   const dis = off === null ? "" : " disabled";

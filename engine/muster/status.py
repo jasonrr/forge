@@ -78,7 +78,7 @@ def moved_at(rec):
     return int(state.get("since") or 0) if isinstance(state, dict) else 0
 
 
-def chat_of(rec, now, presence, s):
+def chat_of(rec, now, presence, s, no_inbox=track.no_inbox):
     """The chat a Full access run has in a terminal, or None: the session's id and agent, what the multiplexer proved
     for it, its own state (working, blocked or idle: chat.state_of), and whether it takes a message now (reply_why: why an
     agent that takes messages only by its inbox takes none)."""
@@ -87,7 +87,7 @@ def chat_of(rec, now, presence, s):
     if s is None:
         return None
     pair = (s["address"]["multiplexer"], s.get("agent"))
-    inbox, why = track.by_inbox(s), track.no_inbox(s)
+    inbox, why = track.by_inbox(s), no_inbox(s)
     return {"id": s["session"], "agent": s.get("agent"), "lines": inbox or pair in chat.LINES,
             "interrupt": why is None if inbox else pair in chat.INTERRUPT,
             "state": chat.state_of(rec, now, presence, s["session"]),
@@ -141,7 +141,15 @@ def ours(card, rec, file, now, presence=None):
     approving = track.approve_of(rec, now, presence)
     deliveries = inbox.deliveries(card)
     replying = track.reply_to(rec, now, presence)
-    why = track.no_inbox(replying)
+    seen = {}
+
+    def no_inbox(s):  # one ps per session for this row
+        key = (s or {}).get("session")
+        if key not in seen:
+            seen[key] = track.no_inbox(s)
+        return seen[key]
+
+    why = no_inbox(replying)
     ask = None if why else track.reply_ask(replying)
     if a["state"] == "asking":
         asking = next((s for s in sessions if not s.get("gone") and s.get("state") == "asking"), {})
@@ -162,7 +170,7 @@ def ours(card, rec, file, now, presence=None):
             "updated_at": int(max(track.seen(last), file.stat().st_mtime, moved_at(rec), (rel or {}).get("live_at") or 0)),
             "release": rel, "run_state": a["state"],
             "worktree_presence": presence, "problem": None, "actor": a["actor"], "why": a["why"], "kind": "full-access",
-            "chat": chat_of(rec, now, presence, terminal), **({"phase": phase} if phase else {}),
+            "chat": chat_of(rec, now, presence, terminal, no_inbox), **({"phase": phase} if phase else {}),
             "approve": {"text": approving["ask"]["text"], "id": approving["ask"]["sha"]} if approving else None,
             "reply": replying is not None and why is None, **({"reply_why": why} if why else {}), **({"ask": ask} if ask else {}), **({"deliveries": deliveries} if deliveries else {})}
 
