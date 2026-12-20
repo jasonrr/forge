@@ -251,4 +251,5 @@ Results, each send made once:
 - Claude dispatcher, busy: the report arrives once, but inside the running turn, and starts no turn of its own. All four workers, two attempts each.
 - Claude dispatcher, approval: Claude draws the waiting report above its open dialog, so the pane is not byte-identical. The report did not answer the dialog. The stand-in operator declined it, because an agent may not approve a Claude dialog.
 - Claude dispatcher, other misses: one receipt with no exact ACK, or a dispatcher that did not become ready while several cases ran at once. In no case did a report arrive twice or reach the peer.
+- What stays after a run: cleanup removes the private server, its processes, sockets and folders. The session files that Codex writes, and those of a case that did not pass, stay in the operator's home folder under the run's own unique name.
 - Codex worker, lost-sender-result: the worker sometimes stopped before it showed the result of its send. With a pi and an omp dispatcher the second attempt passed.

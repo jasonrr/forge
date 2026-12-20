@@ -8063,7 +8063,7 @@
   {
     "case": "tmux-pair-busy",
     "result": "fail",
-    "reason": "the report entered a running turn and started none",
+    "reason": "the report entered a running turn and started none; two attempts",
     "cleanup": "complete",
     "sender": {
       "kind": "claude",
@@ -8099,7 +8099,7 @@
   {
     "case": "tmux-pair-approval",
     "result": "fail",
-    "reason": "the pane changed while the dialog was open",
+    "reason": "the pane changed while the dialog was open; two attempts",
     "cleanup": "complete",
     "sender": {
       "kind": "claude",
@@ -8781,7 +8781,7 @@
   {
     "case": "tmux-pair-busy",
     "result": "fail",
-    "reason": "the report entered a running turn and started none",
+    "reason": "the report entered a running turn and started none; two attempts",
     "cleanup": "complete",
     "sender": {
       "kind": "codex",
@@ -8817,7 +8817,7 @@
   {
     "case": "tmux-pair-approval",
     "result": "fail",
-    "reason": "the pane changed while the dialog was open; one receipt, but 0 exact ACKs",
+    "reason": "the pane changed while the dialog was open; one receipt, but 0 exact ACKs; two attempts",
     "cleanup": "complete",
     "sender": {
       "kind": "codex",
@@ -8905,7 +8905,7 @@
   {
     "case": "tmux-pair-lost-sender-result",
     "result": "fail",
-    "reason": "the worker stopped with no result of its send",
+    "reason": "the worker stopped with no result of its send; two attempts",
     "cleanup": "complete",
     "sender": {
       "kind": "codex",
@@ -9460,7 +9460,7 @@
   {
     "case": "tmux-pair-busy",
     "result": "fail",
-    "reason": "the report entered a running turn and started none",
+    "reason": "the report entered a running turn and started none; two attempts",
     "cleanup": "complete",
     "sender": {
       "kind": "pi",
@@ -9496,7 +9496,7 @@
   {
     "case": "tmux-pair-approval",
     "result": "fail",
-    "reason": "the pane changed while the dialog was open; one receipt, but 0 exact ACKs",
+    "reason": "the pane changed while the dialog was open; one receipt, but 0 exact ACKs; two attempts",
     "cleanup": "complete",
     "sender": {
       "kind": "pi",
@@ -9659,7 +9659,7 @@
   {
     "case": "tmux-pair-done",
     "result": "fail",
-    "reason": "one receipt, but 0 exact ACKs",
+    "reason": "one receipt, but 0 exact ACKs; a second attempt did not run: the claude dispatcher did not reach READY",
     "cleanup": "complete",
     "sender": {
       "kind": "omp",
@@ -9695,7 +9695,7 @@
   {
     "case": "tmux-pair-failed",
     "result": "fail",
-    "reason": "one receipt, but 0 exact ACKs",
+    "reason": "one receipt, but 0 exact ACKs; two attempts",
     "cleanup": "complete",
     "sender": {
       "kind": "omp",
@@ -10026,7 +10026,7 @@
   {
     "case": "tmux-pair-busy",
     "result": "fail",
-    "reason": "the report entered a running turn and started none",
+    "reason": "the report entered a running turn and started none; two attempts",
     "cleanup": "complete",
     "sender": {
       "kind": "omp",
