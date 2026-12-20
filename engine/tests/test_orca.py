@@ -445,6 +445,27 @@ def test_an_agents_mcp_server_is_quiet_and_its_command_is_not(world):
         orca.quiet(ws)
 
 
+@pytest.mark.parametrize("direct", [False, True])  # Codex typed into the shell, or in the shell's place (exec)
+def test_only_codex_own_file_helper_is_quiet(world, direct):
+    world.kind = "codex"
+    _, h, ws, shell, codex = quiet_world(world)
+    if direct:
+        world.procs[shell] = (world.procs[shell][0], world.procs.pop(codex)[1])
+        codex = shell
+    helper = "/opt/homebrew/bin/codex --codex-run-as-fs-helper"
+    world.procs[9002] = (codex, helper)  # a walled Codex keeps one for its whole session
+    orca.quiet(ws)
+    for parent, command in ((codex, "codex"), (codex, f"{helper} more"), (codex, "codex exec --codex-run-as-fs-helper"),
+                            (9002, helper), (9002, "sleep 100")):
+        world.procs[9003] = (parent, command)
+        with pytest.raises(multiplexers.NotReady, match="is running|shows no state"):
+            orca.quiet(ws)
+    del world.procs[9003]
+    world.orca_agents[h]["state"] = "working"
+    with pytest.raises(multiplexers.NotReady, match="is working"):
+        orca.quiet(ws)
+
+
 def test_a_detached_job_in_the_checkout_is_busy(world):
     path, _, ws, _, _ = quiet_world(world)
     world.cwds[9100] = path

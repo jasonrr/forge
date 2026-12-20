@@ -1733,3 +1733,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## tmux-pair-reruns (PR #818, 2026-12-20)
 
 - Four live pair cases failed twice. In three of them the cheap dispatcher model gave no exact ACK (a misspelling, added words, or no answer); in the fourth the worker mistyped the command once and the test's own reader missed an exit code once. All four passed at once with a sonnet-class dispatcher and the repaired reader → when a pass rule needs an exact answer from a model, choose a model that can give it before the two attempts are used.
+
+## cleanup-idle-sandboxed-codex (issue #819, 2026-12-20)
+
+- muster: the file helper was not Codex's only child: after its first tool call Codex 0.179.0 also keeps `codex-code-mode-host` open, with or without a wall, and it was still there after 4 idle minutes → prove a "this agent is idle" check live after a turn that used a tool, not only on a fresh agent (#821).

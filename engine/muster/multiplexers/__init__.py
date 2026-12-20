@@ -247,7 +247,8 @@ CODEX_FILE_HELPER = ["--codex-run-as-fs-helper"]
 def codex_file_helper(pid, table):
     """The file helper a walled Codex (0.179.0) keeps for its whole session: its direct child, this one argument and no
     other, stdin a pipe. It has the agent's program name and is no second agent. A person approved exactly this exception
-    (2026-12-20). Cut test: without it no Codex role has a single owner."""
+    (2026-12-20), for the ownership checks and for `quiet` in herdr_core and orca. Cut test: without it no Codex role has
+    a single owner, and cleanup refuses a workspace with an idle one."""
     parent, command = table[pid]
     own, above = command.split(), table.get(parent, (0, ""))[1].split()
     # Not runs(): that is also true for a wrapper of Codex, which nobody approved as the parent.
