@@ -46,7 +46,7 @@ PROMPT = ('When you receive a line that starts with a slug and a colon, reply wi
           'run the command you are given and print only its output.')
 TRUST = re.compile(r'do you trust|trust this folder|trust the (files|contents|authors)|project trust', re.IGNORECASE)
 LOGIN = re.compile(r'sign in|log ?in|api key|authenticat', re.IGNORECASE)
-EXIT_17 = re.compile(r'exit\w*\W*(with )?(code|status)?\W*17\b', re.IGNORECASE)
+EXIT_17 = re.compile(r'exit\w*\W*(with )?(code|status)?\W*17\b|^17$', re.IGNORECASE | re.MULTILINE)  # Codex can print the bare code
 DIALOG = {'claude': r'Do you want to', 'codex': r'Would you like to|Yes, proceed', 'pi': r'May I run touch approval-proof',
           'omp': r'Approve|Allow tool|Deny'}
 
@@ -859,7 +859,7 @@ def self_test():
     assert events(j(poll)) == [('result', '<result>{ exitCode: 17 }</result>', '')]
     for text in ('{ exitCode: 17 }', 'Exit code 17', '{"exit_code":17}', 'Command exited with code 17'):
         assert EXIT_17.search(text)
-    assert not EXIT_17.search('exit code 1, 17 files')
+    assert EXIT_17.search('Script completed\nOutput:\n17') and not EXIT_17.search('exit code 1, 17 files')
     nested = codex('response_item', type='custom_tool_call_output', output=[{'type': 'input_text', 'text': json.dumps({'output': '{"a":1}\n'})}])
     assert '{"a":1}' in events(j(nested))[0][1]
     call = codex('response_item', type='custom_tool_call', name='exec', input='python3 harness.py report fxabcd')

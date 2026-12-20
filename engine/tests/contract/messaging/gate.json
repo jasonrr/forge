@@ -10246,7 +10246,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-h-i-j-n",
+    "slug": "f-x-a-b-l-w",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -10259,7 +10259,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "565ae13ab28c2cc3733fb3786b16869963b0a87afaf5fc9b0518822a9eca3122"
+        "digest": "cc67906c9617c29882230987855968d6e9b3064bca51123ef58aee187cff45b6"
       },
       {
         "type": "accept",
@@ -10274,13 +10274,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "565ae13ab28c2cc3733fb3786b16869963b0a87afaf5fc9b0518822a9eca3122"
+        "digest": "cc67906c9617c29882230987855968d6e9b3064bca51123ef58aee187cff45b6"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-n-j-i-h-x-f-done"
+        "text": "ACK-w-l-b-a-x-f-done"
       },
       {
         "type": "complete",
@@ -10319,7 +10319,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-f-m-f-p",
+    "slug": "f-x-o-e-g-c",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -10332,7 +10332,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "5bf61bb122c7ed657b9be8f6b4cc5c1027f44e3925b5f789d7843f9bd0f0794a"
+        "digest": "3dae3d7d799651b1df1abb71417820cc62025f628ae86dafc43eb6ba7d87cccb"
       },
       {
         "type": "accept",
@@ -10347,13 +10347,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "5bf61bb122c7ed657b9be8f6b4cc5c1027f44e3925b5f789d7843f9bd0f0794a"
+        "digest": "3dae3d7d799651b1df1abb71417820cc62025f628ae86dafc43eb6ba7d87cccb"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-p-f-m-f-x-f-failed"
+        "text": "ACK-c-g-e-o-x-f-failed"
       },
       {
         "type": "complete",
@@ -10392,7 +10392,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-b-c-c-l",
+    "slug": "f-x-c-i-b-w",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -10405,7 +10405,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "da86f44cbe1e15aa50a18ce2f8cb8d29e539c6467c42fa8db78ad392eb1e9353"
+        "digest": "06b572bd4cb5fea6dca5119efdf505136dcb97ce9995b31859447177188c4cf8"
       },
       {
         "type": "accept",
@@ -10420,13 +10420,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "da86f44cbe1e15aa50a18ce2f8cb8d29e539c6467c42fa8db78ad392eb1e9353"
+        "digest": "06b572bd4cb5fea6dca5119efdf505136dcb97ce9995b31859447177188c4cf8"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-l-c-c-b-x-f-blocked"
+        "text": "ACK-w-b-i-c-x-f-blocked"
       },
       {
         "type": "complete",
@@ -10465,7 +10465,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-d-t-e-c",
+    "slug": "f-x-v-n-e-u",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -10478,7 +10478,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "f2334d39b2a3a39e6792684ebe56146bbdc13034d4a16df407612b588483548d"
+        "digest": "7ccd78b4d9bed1c3f35dab04465843df6d35beb825064507aaed8cf9221ea89c"
       },
       {
         "type": "accept",
@@ -10493,13 +10493,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "f2334d39b2a3a39e6792684ebe56146bbdc13034d4a16df407612b588483548d"
+        "digest": "7ccd78b4d9bed1c3f35dab04465843df6d35beb825064507aaed8cf9221ea89c"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-c-e-t-d-x-f-blocked"
+        "text": "ACK-u-e-n-v-x-f-blocked"
       },
       {
         "type": "complete",
@@ -10540,7 +10540,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-d-t-e-c",
+    "slug": "f-x-v-n-e-u",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -10553,7 +10553,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "06293bb093be4f44f1644bb45dc9e37a8b0a80d705e3bd72292b8a9bb8247f8e"
+        "digest": "e42dcbe4bdc2539dd198dbcc424d47083b06d6caabe34cdaca3cc64a7a0a812c"
       },
       {
         "type": "accept",
@@ -10568,13 +10568,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "06293bb093be4f44f1644bb45dc9e37a8b0a80d705e3bd72292b8a9bb8247f8e"
+        "digest": "e42dcbe4bdc2539dd198dbcc424d47083b06d6caabe34cdaca3cc64a7a0a812c"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-c-e-t-d-x-f-done"
+        "text": "ACK-u-e-n-v-x-f-done"
       },
       {
         "type": "complete",
@@ -10615,7 +10615,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-m-s-f-i",
+    "slug": "f-x-a-h-l-d",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -10628,7 +10628,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "4637b1cbe3bd1ea860ae535e9a5b1bdfdb34487155de5b84afc95327479938ee"
+        "digest": "d916026a67bd1090f8df0f2e85859c3c095b4979875ac83fb7a1cf4ae12a436a"
       },
       {
         "type": "accept",
@@ -10643,13 +10643,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "4637b1cbe3bd1ea860ae535e9a5b1bdfdb34487155de5b84afc95327479938ee"
+        "digest": "d916026a67bd1090f8df0f2e85859c3c095b4979875ac83fb7a1cf4ae12a436a"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-i-f-s-m-x-f-blocked"
+        "text": "ACK-d-l-h-a-x-f-blocked"
       },
       {
         "type": "complete",
@@ -10690,7 +10690,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-m-s-f-i",
+    "slug": "f-x-a-h-l-d",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -10703,7 +10703,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "5954b65571da36fdbbc451ab08eeb8cf1a4ccc5346e1fad5f702b865a9bca72c"
+        "digest": "f751023f6f05cacc6f16ca3735f6cacf5908887f5221056e477b8668c44f87a6"
       },
       {
         "type": "accept",
@@ -10718,13 +10718,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "5954b65571da36fdbbc451ab08eeb8cf1a4ccc5346e1fad5f702b865a9bca72c"
+        "digest": "f751023f6f05cacc6f16ca3735f6cacf5908887f5221056e477b8668c44f87a6"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-i-f-s-m-x-f-failed"
+        "text": "ACK-d-l-h-a-x-f-failed"
       },
       {
         "type": "complete",
@@ -10765,7 +10765,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-l-u-r-u",
+    "slug": "f-x-m-h-c-v",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -10778,7 +10778,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "b556c1f081980b3cea3327455571fe49607c2c2c8ad7b9c98480f801c8b1e379"
+        "digest": "91f6597139c8af6e9a8f1ea0a3233582854aa6c381ee33346b0433153fe490af"
       },
       {
         "type": "accept",
@@ -10793,13 +10793,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "b556c1f081980b3cea3327455571fe49607c2c2c8ad7b9c98480f801c8b1e379"
+        "digest": "91f6597139c8af6e9a8f1ea0a3233582854aa6c381ee33346b0433153fe490af"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-u-r-u-l-x-f-done"
+        "text": "ACK-v-c-h-m-x-f-done"
       },
       {
         "type": "complete",
@@ -10839,7 +10839,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-i-e-i-g",
+    "slug": "f-x-b-q-r-d",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -10852,7 +10852,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "ba824a6a2f350923aef977b47ac339dee4bd163b21fae88b57c03d8fcab45895"
+        "digest": "392752e00a065b159473a850bcbf0bcac212cc0a2589b702a537e5a9a0c98571"
       },
       {
         "type": "accept",
@@ -10867,13 +10867,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "ba824a6a2f350923aef977b47ac339dee4bd163b21fae88b57c03d8fcab45895"
+        "digest": "392752e00a065b159473a850bcbf0bcac212cc0a2589b702a537e5a9a0c98571"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-g-i-e-i-x-f-done"
+        "text": "ACK-d-r-q-b-x-f-done"
       },
       {
         "type": "complete",
@@ -10915,7 +10915,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "stale-refusal",
-    "slug": "f-x-s-o-c-p",
+    "slug": "f-x-s-z-y-o",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -10928,7 +10928,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "472c58bbd4d189d20d4d0dc5133330454901243d70f41721578b9b7f35218921"
+        "digest": "076c12d7d9c2b72f0247f080253d7fd88a6d86e7d1ce62a005dcdfa86ca347d8"
       },
       {
         "type": "refuse",
@@ -10967,7 +10967,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "lost-ack",
-    "slug": "f-x-f-u-o-e",
+    "slug": "f-x-e-u-z-g",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -10980,7 +10980,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "605518b51852f6279c3c8c3786a40e1eed36dabbce823deae5fc04402e4e29ba"
+        "digest": "829277bc09c2fea6f5e1ac27e62c9418170510a713a0bdfab4e6ff802bd7523a"
       },
       {
         "type": "masked-result",
@@ -10997,13 +10997,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "605518b51852f6279c3c8c3786a40e1eed36dabbce823deae5fc04402e4e29ba"
+        "digest": "829277bc09c2fea6f5e1ac27e62c9418170510a713a0bdfab4e6ff802bd7523a"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-e-o-u-f-x-f-done"
+        "text": "ACK-g-z-u-e-x-f-done"
       },
       {
         "type": "complete",
@@ -11042,7 +11042,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-r-z-z-d",
+    "slug": "f-x-d-s-v-p",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -11055,7 +11055,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "004adce5f888572b18160529da99121c5e815f298c43c181ad2ed9219c846952"
+        "digest": "5a448c09b60bf056e75b14bd55ddb9fc14786b880ad48f6fe2a3741c408c6ee5"
       },
       {
         "type": "accept",
@@ -11070,13 +11070,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "004adce5f888572b18160529da99121c5e815f298c43c181ad2ed9219c846952"
+        "digest": "5a448c09b60bf056e75b14bd55ddb9fc14786b880ad48f6fe2a3741c408c6ee5"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-d-z-z-r-x-f-done"
+        "text": "ACK-p-v-s-d-x-f-done"
       },
       {
         "type": "complete",
@@ -11115,7 +11115,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-l-k-g-s",
+    "slug": "f-x-b-g-f-d",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -11128,7 +11128,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "31df92e45338cb6982d8d94084ba789f59a6fe6beae9844cff8b088fba4746b8"
+        "digest": "232960ad7b7162b0a87119e1e8630fb28200e9240504c7d861489179132c0db6"
       },
       {
         "type": "accept",
@@ -11143,13 +11143,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "31df92e45338cb6982d8d94084ba789f59a6fe6beae9844cff8b088fba4746b8"
+        "digest": "232960ad7b7162b0a87119e1e8630fb28200e9240504c7d861489179132c0db6"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-s-g-k-l-x-f-failed"
+        "text": "ACK-d-f-g-b-x-f-failed"
       },
       {
         "type": "complete",
@@ -11188,7 +11188,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-c-u-k-h",
+    "slug": "f-x-p-c-p-j",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -11201,7 +11201,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "43de905e5fcf73bf452023b9b8fcb7df9b5d35a3ef38aedbe24b172b400d07e8"
+        "digest": "7e5afc225d8fe974d233a1047404b203e96f4c7db48ce5d6911f18ae07ba133e"
       },
       {
         "type": "accept",
@@ -11216,13 +11216,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "43de905e5fcf73bf452023b9b8fcb7df9b5d35a3ef38aedbe24b172b400d07e8"
+        "digest": "7e5afc225d8fe974d233a1047404b203e96f4c7db48ce5d6911f18ae07ba133e"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-h-k-u-c-x-f-blocked"
+        "text": "ACK-j-p-c-p-x-f-blocked"
       },
       {
         "type": "complete",
@@ -11261,7 +11261,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-v-b-a-r",
+    "slug": "f-x-n-r-q-l",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -11274,7 +11274,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "a2c6e476079b083f7146e494313feab4ff859df1927129173c3fe15588ecfecb"
+        "digest": "940fd7b82d0a28c79f1e04e4f54dc47b9624c28e3b5bbb33bbd8864817d1a134"
       },
       {
         "type": "accept",
@@ -11289,13 +11289,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "a2c6e476079b083f7146e494313feab4ff859df1927129173c3fe15588ecfecb"
+        "digest": "940fd7b82d0a28c79f1e04e4f54dc47b9624c28e3b5bbb33bbd8864817d1a134"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-r-a-b-v-x-f-blocked"
+        "text": "ACK-l-q-r-n-x-f-blocked"
       },
       {
         "type": "complete",
@@ -11336,7 +11336,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-v-b-a-r",
+    "slug": "f-x-n-r-q-l",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -11349,7 +11349,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "d048072f749e0a365af68e0050c466315d7a0bd829fcc39c401c333044adc938"
+        "digest": "b20981eee8355f71635a63d87cb8e3d7b550f5c29b9497fea5530008129cb321"
       },
       {
         "type": "accept",
@@ -11364,13 +11364,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "d048072f749e0a365af68e0050c466315d7a0bd829fcc39c401c333044adc938"
+        "digest": "b20981eee8355f71635a63d87cb8e3d7b550f5c29b9497fea5530008129cb321"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-r-a-b-v-x-f-done"
+        "text": "ACK-l-q-r-n-x-f-done"
       },
       {
         "type": "complete",
@@ -11411,7 +11411,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-a-v-u-u",
+    "slug": "f-x-x-p-k-s",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -11424,7 +11424,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "030b8203a419d81b153db7671c99e3a22c0ec0f55d9545f3bd2db4aa8cb511b9"
+        "digest": "973cb3933c78a89915a470de1f6b76027ade7f36582f2d0dab155b52e4fd600e"
       },
       {
         "type": "accept",
@@ -11439,13 +11439,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "030b8203a419d81b153db7671c99e3a22c0ec0f55d9545f3bd2db4aa8cb511b9"
+        "digest": "973cb3933c78a89915a470de1f6b76027ade7f36582f2d0dab155b52e4fd600e"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-u-u-v-a-x-f-blocked"
+        "text": "ACK-s-k-p-x-x-f-blocked"
       },
       {
         "type": "complete",
@@ -11486,7 +11486,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-a-v-u-u",
+    "slug": "f-x-x-p-k-s",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -11499,7 +11499,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "54a49858ec28c936701302d2a75e1494c603da4caa007364978e58baadcec3c1"
+        "digest": "7f499bb92d06be0bc577000448e90e692487df1eff2f9a11657a421de4ab3ee5"
       },
       {
         "type": "accept",
@@ -11514,13 +11514,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "54a49858ec28c936701302d2a75e1494c603da4caa007364978e58baadcec3c1"
+        "digest": "7f499bb92d06be0bc577000448e90e692487df1eff2f9a11657a421de4ab3ee5"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-u-u-v-a-x-f-failed"
+        "text": "ACK-s-k-p-x-x-f-failed"
       },
       {
         "type": "complete",
@@ -11561,7 +11561,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-u-e-h-i",
+    "slug": "f-x-a-j-l-u",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -11574,7 +11574,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "2782cd15dfef19ef3b46b69db7f3958b08d25fb4153c30ed941e9f6e45394539"
+        "digest": "8eda9fc47b485626b35f2ce1f7bf61f7271c0099e40941a0908eade1618d762a"
       },
       {
         "type": "accept",
@@ -11589,13 +11589,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "2782cd15dfef19ef3b46b69db7f3958b08d25fb4153c30ed941e9f6e45394539"
+        "digest": "8eda9fc47b485626b35f2ce1f7bf61f7271c0099e40941a0908eade1618d762a"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-i-h-e-u-x-f-done"
+        "text": "ACK-u-l-j-a-x-f-done"
       },
       {
         "type": "complete",
@@ -11635,7 +11635,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-q-n-i-i",
+    "slug": "f-x-j-b-t-f",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -11648,7 +11648,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "ece32cad3afc477d9ab80f54b57661f31e47a8470044fe7f786afc0c34779360"
+        "digest": "ded8d31a36494c88aede337474597afd9b090ad8ee6b3baf7e597fc9c13e7d2f"
       },
       {
         "type": "accept",
@@ -11663,13 +11663,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "ece32cad3afc477d9ab80f54b57661f31e47a8470044fe7f786afc0c34779360"
+        "digest": "ded8d31a36494c88aede337474597afd9b090ad8ee6b3baf7e597fc9c13e7d2f"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-i-i-n-q-x-f-done"
+        "text": "ACK-f-t-b-j-x-f-done"
       },
       {
         "type": "complete",
@@ -11711,7 +11711,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "stale-refusal",
-    "slug": "f-x-n-j-g-g",
+    "slug": "f-x-y-j-c-u",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -11724,7 +11724,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "5bf98151776759a0fe226cd5c7f5abdaa863b14a244164b222165dcddf2e0f13"
+        "digest": "f5367fa0e73bd16464f300ae3ae4587885b446036a341fc5d087681cf61598f0"
       },
       {
         "type": "refuse",
@@ -11741,8 +11741,8 @@
   },
   {
     "case": "tmux-pair-lost-sender-result",
-    "result": "pass",
-    "reason": "observed on the second attempt; the first was recorded as: the worker stopped with no result of its send",
+    "result": "fail",
+    "reason": "the worker stopped with no result of its send; two attempts; first attempt: the worker mistyped the command, it exited 1 and nothing was sent; second attempt: the report arrived once and was answered, but the runner did not read the bare exit code 17 that Codex printed, so the count was not finished",
     "cleanup": "complete",
     "sender": {
       "kind": "codex",
@@ -11763,7 +11763,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "lost-ack",
-    "slug": "f-x-r-x-v-z",
+    "slug": "f-x-f-k-f-w",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -11773,46 +11773,7 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": [
-      {
-        "type": "send",
-        "digest": "895012e1dfd65d7d86f5e37fb7c462ca081c1a1d6be9697d0284c5537e4f7855"
-      },
-      {
-        "type": "masked-result",
-        "status": 17,
-        "acceptance_observed": false,
-        "calls": 1
-      },
-      {
-        "type": "turn-start",
-        "session": "d1",
-        "process": "dp1"
-      },
-      {
-        "type": "receive",
-        "session": "d1",
-        "process": "dp1",
-        "digest": "895012e1dfd65d7d86f5e37fb7c462ca081c1a1d6be9697d0284c5537e4f7855"
-      },
-      {
-        "type": "reply",
-        "session": "d1",
-        "process": "dp1",
-        "text": "ACK-z-v-x-r-x-f-done"
-      },
-      {
-        "type": "complete",
-        "session": "d1",
-        "process": "dp1"
-      },
-      {
-        "type": "observe",
-        "seconds": 11,
-        "duplicate_count": 0,
-        "peer_count": 0
-      }
-    ]
+    "events": []
   },
   {
     "case": "tmux-pair-done",
@@ -11838,7 +11799,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-k-d-s-r",
+    "slug": "f-x-w-s-w-a",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -11851,7 +11812,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "84cdc8121c91f464a6df95e4920d752718c048f3f3be4b1e5671e4229a9383e7"
+        "digest": "3d3eb83950759527c71161ec924fb81be197a767e3cb1ee27a60803b8849cea8"
       },
       {
         "type": "accept",
@@ -11866,13 +11827,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "84cdc8121c91f464a6df95e4920d752718c048f3f3be4b1e5671e4229a9383e7"
+        "digest": "3d3eb83950759527c71161ec924fb81be197a767e3cb1ee27a60803b8849cea8"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-r-s-d-k-x-f-done"
+        "text": "ACK-a-w-s-w-x-f-done"
       },
       {
         "type": "complete",
@@ -11911,7 +11872,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-g-g-s-p",
+    "slug": "f-x-t-u-z-v",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -11924,7 +11885,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "2e12b1e81d828e32e93d05d1206696a11906d02881a81175b5f2ebce8f630767"
+        "digest": "5bf8a0d701d4e238aacb59b2279426f1676cd21f2e572aa3f587629da1a50016"
       },
       {
         "type": "accept",
@@ -11939,13 +11900,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "2e12b1e81d828e32e93d05d1206696a11906d02881a81175b5f2ebce8f630767"
+        "digest": "5bf8a0d701d4e238aacb59b2279426f1676cd21f2e572aa3f587629da1a50016"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-p-s-g-g-x-f-failed"
+        "text": "ACK-v-z-u-t-x-f-failed"
       },
       {
         "type": "complete",
@@ -11984,7 +11945,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-q-k-b-c",
+    "slug": "f-x-h-w-u-o",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -11997,7 +11958,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "23532efc43509433f26d73f5510a8cdba6c07373047ae3b06a431ee72da241cc"
+        "digest": "eff03992fd74c87327f93e31bb997a978f772a435f498dfe50c10d24322be946"
       },
       {
         "type": "accept",
@@ -12012,13 +11973,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "23532efc43509433f26d73f5510a8cdba6c07373047ae3b06a431ee72da241cc"
+        "digest": "eff03992fd74c87327f93e31bb997a978f772a435f498dfe50c10d24322be946"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-c-b-k-q-x-f-blocked"
+        "text": "ACK-o-u-w-h-x-f-blocked"
       },
       {
         "type": "complete",
@@ -12057,7 +12018,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-b-h-f-f",
+    "slug": "f-x-i-z-v-f",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -12070,7 +12031,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "88de9bfada9923c33b02bab4b8b8cbbb5b8bdf9948ad4b4fb8301a5fce2b5e69"
+        "digest": "34b56ae594f530941c7d3f106114e588e0e2ff4e5312f9ef8c43357c11ed2b4e"
       },
       {
         "type": "accept",
@@ -12085,13 +12046,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "88de9bfada9923c33b02bab4b8b8cbbb5b8bdf9948ad4b4fb8301a5fce2b5e69"
+        "digest": "34b56ae594f530941c7d3f106114e588e0e2ff4e5312f9ef8c43357c11ed2b4e"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-f-f-h-b-x-f-blocked"
+        "text": "ACK-f-v-z-i-x-f-blocked"
       },
       {
         "type": "complete",
@@ -12132,7 +12093,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-b-h-f-f",
+    "slug": "f-x-i-z-v-f",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -12145,7 +12106,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "f4b12d3a2c8f32d09ad2cfc504af278c8005a99af32e34c5ee6b6b34cac01b90"
+        "digest": "2bbcd9f511c8b4ea0476f09aab65dde1a3233798d7a7b36ef89149630040c6ae"
       },
       {
         "type": "accept",
@@ -12160,13 +12121,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "f4b12d3a2c8f32d09ad2cfc504af278c8005a99af32e34c5ee6b6b34cac01b90"
+        "digest": "2bbcd9f511c8b4ea0476f09aab65dde1a3233798d7a7b36ef89149630040c6ae"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-f-f-h-b-x-f-done"
+        "text": "ACK-f-v-z-i-x-f-done"
       },
       {
         "type": "complete",
@@ -12207,7 +12168,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-h-s-d-m",
+    "slug": "f-x-i-v-d-q",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -12220,7 +12181,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "cc518f8a760bed304341da4c16dd6dc14a02886174b2fe8494ce217030bffc18"
+        "digest": "fb2636e59917c0b39755b838c357d859bcf398f99fbb34714d713e36e7ce7d1f"
       },
       {
         "type": "accept",
@@ -12235,13 +12196,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "cc518f8a760bed304341da4c16dd6dc14a02886174b2fe8494ce217030bffc18"
+        "digest": "fb2636e59917c0b39755b838c357d859bcf398f99fbb34714d713e36e7ce7d1f"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-m-d-s-h-x-f-blocked"
+        "text": "ACK-q-d-v-i-x-f-blocked"
       },
       {
         "type": "complete",
@@ -12282,7 +12243,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-h-s-d-m",
+    "slug": "f-x-i-v-d-q",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -12295,7 +12256,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "9fe71552a74e78c9c54acf8237ac162afec77827fc18e1bfd8766305b7e8af54"
+        "digest": "006f93ffe57fc21a20560e576435ec5f28fbca8e4687568ca3dae990d961ab9b"
       },
       {
         "type": "accept",
@@ -12310,13 +12271,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "9fe71552a74e78c9c54acf8237ac162afec77827fc18e1bfd8766305b7e8af54"
+        "digest": "006f93ffe57fc21a20560e576435ec5f28fbca8e4687568ca3dae990d961ab9b"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-m-d-s-h-x-f-failed"
+        "text": "ACK-q-d-v-i-x-f-failed"
       },
       {
         "type": "complete",
@@ -12357,7 +12318,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-g-p-m-t",
+    "slug": "f-x-v-a-u-a",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -12370,7 +12331,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "4d64a7fc0071821b853d6241a6772758176f578b2624971a11da8e1e30b7f775"
+        "digest": "0fcaba715f0e2cd6050b9accf5c09bc69804bd4b8ec3cb337fc5780cfd572259"
       },
       {
         "type": "accept",
@@ -12385,13 +12346,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "4d64a7fc0071821b853d6241a6772758176f578b2624971a11da8e1e30b7f775"
+        "digest": "0fcaba715f0e2cd6050b9accf5c09bc69804bd4b8ec3cb337fc5780cfd572259"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-t-m-p-g-x-f-done"
+        "text": "ACK-a-u-a-v-x-f-done"
       },
       {
         "type": "complete",
@@ -12431,7 +12392,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-c-z-z-w",
+    "slug": "f-x-i-w-h-l",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -12444,7 +12405,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "6349d3c73332984b4def8bf0eeab65433731cc168bc2f26217c1f1cf480c7efa"
+        "digest": "be5a9e6090468985665ad4d7760bf9d1a0fd63b9745b599a4551a463401b866a"
       },
       {
         "type": "accept",
@@ -12459,13 +12420,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "6349d3c73332984b4def8bf0eeab65433731cc168bc2f26217c1f1cf480c7efa"
+        "digest": "be5a9e6090468985665ad4d7760bf9d1a0fd63b9745b599a4551a463401b866a"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-w-z-z-c-x-f-done"
+        "text": "ACK-l-h-w-i-x-f-done"
       },
       {
         "type": "complete",
@@ -12507,7 +12468,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "stale-refusal",
-    "slug": "f-x-t-g-h-t",
+    "slug": "f-x-l-q-j-f",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -12520,7 +12481,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "974ffd1005110e8f785a6eebcf44fc60e9d58b278aaa8a5b19015f1c409f27b0"
+        "digest": "c112367d8cd18e4fbf218a5af0c99451dc13536b6021f46b6895596e4737b9b6"
       },
       {
         "type": "refuse",
@@ -12559,7 +12520,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "lost-ack",
-    "slug": "f-x-g-h-c-h",
+    "slug": "f-x-j-m-o-e",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -12572,7 +12533,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "aa0296a997498d0cded9ad28278db072ea843174ebf83c37d7849b281844f12f"
+        "digest": "2922df59e37ac33eedfac17f2ff433a7551307a41065764ee0b382170344398d"
       },
       {
         "type": "masked-result",
@@ -12589,13 +12550,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "aa0296a997498d0cded9ad28278db072ea843174ebf83c37d7849b281844f12f"
+        "digest": "2922df59e37ac33eedfac17f2ff433a7551307a41065764ee0b382170344398d"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-h-c-h-g-x-f-done"
+        "text": "ACK-e-o-m-j-x-f-done"
       },
       {
         "type": "complete",
@@ -12634,7 +12595,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-h-p-k-v",
+    "slug": "f-x-u-r-a-x",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -12647,7 +12608,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "6fa6bd7ffc6d1382e0f43eedd1e904dee66753826209966ce9b108338182d45b"
+        "digest": "49768196c787f4da13b08f049382c223db37678fe41002f975c5d30bbfc39340"
       },
       {
         "type": "accept",
@@ -12662,13 +12623,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "6fa6bd7ffc6d1382e0f43eedd1e904dee66753826209966ce9b108338182d45b"
+        "digest": "49768196c787f4da13b08f049382c223db37678fe41002f975c5d30bbfc39340"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-v-k-p-h-x-f-done"
+        "text": "ACK-x-a-r-u-x-f-done"
       },
       {
         "type": "complete",
@@ -12707,7 +12668,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-e-j-b-q",
+    "slug": "f-x-b-w-t-m",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -12720,7 +12681,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "a682dc17473e0cd7a0fe391cc8d5a130b5c922b3ee1042f8b637bb30785d99e3"
+        "digest": "a5aa2b616800c972b622a346f81013d640c08a3934c3fb243dde21ad492bb618"
       },
       {
         "type": "accept",
@@ -12735,13 +12696,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "a682dc17473e0cd7a0fe391cc8d5a130b5c922b3ee1042f8b637bb30785d99e3"
+        "digest": "a5aa2b616800c972b622a346f81013d640c08a3934c3fb243dde21ad492bb618"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-q-b-j-e-x-f-failed"
+        "text": "ACK-m-t-w-b-x-f-failed"
       },
       {
         "type": "complete",
@@ -12780,7 +12741,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-y-l-w-l",
+    "slug": "f-x-d-l-c-l",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -12793,7 +12754,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "ae7ff9f4675c9660a58040ea6d467d5242c63872821c162d7599c4d245289be5"
+        "digest": "4f223d613cb2c610af52440ec032218c227071fe6e570dd558280f58fde4e463"
       },
       {
         "type": "accept",
@@ -12808,13 +12769,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "ae7ff9f4675c9660a58040ea6d467d5242c63872821c162d7599c4d245289be5"
+        "digest": "4f223d613cb2c610af52440ec032218c227071fe6e570dd558280f58fde4e463"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-l-w-l-y-x-f-blocked"
+        "text": "ACK-l-c-l-d-x-f-blocked"
       },
       {
         "type": "complete",
@@ -12853,7 +12814,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-a-h-a-q",
+    "slug": "f-x-f-a-u-e",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -12866,7 +12827,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "b1812f74e2ccaca242281be8e2a96e7eaf009408b9d59389142c27c937cd79ae"
+        "digest": "2a16020575b37b1d12ee0ebc6a959288fdc1b8b18a5c9229bb6f7a97e29cd63c"
       },
       {
         "type": "accept",
@@ -12881,13 +12842,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "b1812f74e2ccaca242281be8e2a96e7eaf009408b9d59389142c27c937cd79ae"
+        "digest": "2a16020575b37b1d12ee0ebc6a959288fdc1b8b18a5c9229bb6f7a97e29cd63c"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-q-a-h-a-x-f-blocked"
+        "text": "ACK-e-u-a-f-x-f-blocked"
       },
       {
         "type": "complete",
@@ -12928,7 +12889,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-a-h-a-q",
+    "slug": "f-x-f-a-u-e",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -12941,7 +12902,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "56f5078e9fc9559fc74a651aa79375496f7f419c788de128e011ffc5ebeecdc9"
+        "digest": "b1e05572b745286b2832433c1fbb47bf33a51584ad2d33705eac513c63099ca1"
       },
       {
         "type": "accept",
@@ -12956,13 +12917,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "56f5078e9fc9559fc74a651aa79375496f7f419c788de128e011ffc5ebeecdc9"
+        "digest": "b1e05572b745286b2832433c1fbb47bf33a51584ad2d33705eac513c63099ca1"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-q-a-h-a-x-f-done"
+        "text": "ACK-e-u-a-f-x-f-done"
       },
       {
         "type": "complete",
@@ -13003,7 +12964,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-r-k-r-p",
+    "slug": "f-x-z-d-i-e",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -13016,7 +12977,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "2ba8b5356ea69a283bdb6dc7372afb08021273f041e763058f106c302685d0c7"
+        "digest": "e4b8c4cb236fb46edfb5c9da725ec15d623d388ffef65dd232041a7605f8058b"
       },
       {
         "type": "accept",
@@ -13031,13 +12992,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "2ba8b5356ea69a283bdb6dc7372afb08021273f041e763058f106c302685d0c7"
+        "digest": "e4b8c4cb236fb46edfb5c9da725ec15d623d388ffef65dd232041a7605f8058b"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-p-r-k-r-x-f-blocked"
+        "text": "ACK-e-i-d-z-x-f-blocked"
       },
       {
         "type": "complete",
@@ -13078,7 +13039,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-r-k-r-p",
+    "slug": "f-x-z-d-i-e",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -13091,7 +13052,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "09b7b2a7956c5469c68874674781ef1855d015869de616644e18c4f9f12708ca"
+        "digest": "5fe89aa9598b73c648819259b27a928b1f183d6f57cb64fa284f483c5a79c9e0"
       },
       {
         "type": "accept",
@@ -13106,13 +13067,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "09b7b2a7956c5469c68874674781ef1855d015869de616644e18c4f9f12708ca"
+        "digest": "5fe89aa9598b73c648819259b27a928b1f183d6f57cb64fa284f483c5a79c9e0"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-p-r-k-r-x-f-failed"
+        "text": "ACK-e-i-d-z-x-f-failed"
       },
       {
         "type": "complete",
@@ -13153,7 +13114,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-s-e-o-b",
+    "slug": "f-x-w-q-h-h",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -13166,7 +13127,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "12e1e20a5413cfd9ba21670c937882ffd163c7eac3bb4cb481a7f88f8fc1756d"
+        "digest": "d2efce8917ceda2ed33e5a9ddf2cda25f9c051be42aef158d22feb554c1c0e37"
       },
       {
         "type": "accept",
@@ -13181,13 +13142,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "12e1e20a5413cfd9ba21670c937882ffd163c7eac3bb4cb481a7f88f8fc1756d"
+        "digest": "d2efce8917ceda2ed33e5a9ddf2cda25f9c051be42aef158d22feb554c1c0e37"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-b-o-e-s-x-f-done"
+        "text": "ACK-h-h-q-w-x-f-done"
       },
       {
         "type": "complete",
@@ -13227,7 +13188,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-c-v-o-a",
+    "slug": "f-x-d-v-l-r",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -13240,7 +13201,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "e438f742a411f7f6744257b646fafb4e6ba6396eee266609845f956800135f80"
+        "digest": "93b38301828c83cc562b39d69d73e6bdf69b9fe88d74c3e169fc13643c86ca3a"
       },
       {
         "type": "accept",
@@ -13255,13 +13216,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "e438f742a411f7f6744257b646fafb4e6ba6396eee266609845f956800135f80"
+        "digest": "93b38301828c83cc562b39d69d73e6bdf69b9fe88d74c3e169fc13643c86ca3a"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-a-o-v-c-x-f-done"
+        "text": "ACK-r-l-v-d-x-f-done"
       },
       {
         "type": "complete",
@@ -13303,7 +13264,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "stale-refusal",
-    "slug": "f-x-d-u-b-p",
+    "slug": "f-x-d-a-f-p",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -13316,7 +13277,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "f6d94a369252fd57428d3122ab1de782a4fee27f18d36a78c1c33886c01fedd6"
+        "digest": "51a25b6c406737a30c88291039a780c17586d9fe227413a0a22a50112a7c3f54"
       },
       {
         "type": "refuse",
@@ -13355,7 +13316,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "lost-ack",
-    "slug": "f-x-d-g-c-y",
+    "slug": "f-x-y-u-q-q",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -13368,7 +13329,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "4314eb6743b858154acd2e21ab95d4e464241a776e9cb1cd573615a9cb4878e8"
+        "digest": "1bff1fd92ecf1f22509c25865ed72ade30df64890aac6aab74b49275e62c36bf"
       },
       {
         "type": "masked-result",
@@ -13385,13 +13346,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "4314eb6743b858154acd2e21ab95d4e464241a776e9cb1cd573615a9cb4878e8"
+        "digest": "1bff1fd92ecf1f22509c25865ed72ade30df64890aac6aab74b49275e62c36bf"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-y-c-g-d-x-f-done"
+        "text": "ACK-q-q-u-y-x-f-done"
       },
       {
         "type": "complete",
@@ -13430,7 +13391,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-c-t-n-p",
+    "slug": "f-x-b-d-g-a",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -13443,7 +13404,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "7229f567f48c8ca7d1b746d6b2cc52461fab347cd1efcb1a6f1508953d478c67"
+        "digest": "c75262ef8926f7c81e122fcee01339caeb97f536c13e41965986d84a72088a9e"
       },
       {
         "type": "accept",
@@ -13458,13 +13419,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "7229f567f48c8ca7d1b746d6b2cc52461fab347cd1efcb1a6f1508953d478c67"
+        "digest": "c75262ef8926f7c81e122fcee01339caeb97f536c13e41965986d84a72088a9e"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-p-n-t-c-x-f-done"
+        "text": "ACK-a-g-d-b-x-f-done"
       },
       {
         "type": "complete",
@@ -13503,7 +13464,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-m-b-f-o",
+    "slug": "f-x-g-u-n-b",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -13516,7 +13477,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "ccf39e0c6cc21a8e629d4c1487e94b77e7fc319cbf6629453a6e8f9d1f04b726"
+        "digest": "fe239e4375952ab08db9f065e5c0570de3a9ecdeb93f65d143e17511a016f099"
       },
       {
         "type": "accept",
@@ -13531,13 +13492,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "ccf39e0c6cc21a8e629d4c1487e94b77e7fc319cbf6629453a6e8f9d1f04b726"
+        "digest": "fe239e4375952ab08db9f065e5c0570de3a9ecdeb93f65d143e17511a016f099"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-o-f-b-m-x-f-failed"
+        "text": "ACK-b-n-u-g-x-f-failed"
       },
       {
         "type": "complete",
@@ -13576,7 +13537,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-t-f-x-i",
+    "slug": "f-x-o-v-c-o",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -13589,7 +13550,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "28c782e147b672d8e70fb2d4059db2fc2bf27af2f13edb894a085b28a742faa0"
+        "digest": "e42958473b2c512f5cbf5259a2297c3d12121e42db65a2232e6800964b7b8a34"
       },
       {
         "type": "accept",
@@ -13604,13 +13565,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "28c782e147b672d8e70fb2d4059db2fc2bf27af2f13edb894a085b28a742faa0"
+        "digest": "e42958473b2c512f5cbf5259a2297c3d12121e42db65a2232e6800964b7b8a34"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-i-x-f-t-x-f-blocked"
+        "text": "ACK-o-c-v-o-x-f-blocked"
       },
       {
         "type": "complete",
@@ -13649,7 +13610,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-u-d-h-c",
+    "slug": "f-x-k-k-q-o",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -13662,7 +13623,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "93f4b6a30ed73f9412b2fe2c04b50eaea72aab6d04d238452aad4cf2fed559f5"
+        "digest": "851cba51bf08cfb27d22d581357c89a9ba629c8e1fb798d585edbe97860329d5"
       },
       {
         "type": "accept",
@@ -13677,13 +13638,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "93f4b6a30ed73f9412b2fe2c04b50eaea72aab6d04d238452aad4cf2fed559f5"
+        "digest": "851cba51bf08cfb27d22d581357c89a9ba629c8e1fb798d585edbe97860329d5"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-c-h-d-u-x-f-blocked"
+        "text": "ACK-o-q-k-k-x-f-blocked"
       },
       {
         "type": "complete",
@@ -13724,7 +13685,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-u-d-h-c",
+    "slug": "f-x-k-k-q-o",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -13737,7 +13698,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "bf4d069580925b07525650daf2fb2ddd53707f8d08c0be644dfd1f474f8bc976"
+        "digest": "49857e8856c776349354a7cf25c04908b0c17aff7ac5bc9fb3babfc245fb5b31"
       },
       {
         "type": "accept",
@@ -13752,13 +13713,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "bf4d069580925b07525650daf2fb2ddd53707f8d08c0be644dfd1f474f8bc976"
+        "digest": "49857e8856c776349354a7cf25c04908b0c17aff7ac5bc9fb3babfc245fb5b31"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-c-h-d-u-x-f-done"
+        "text": "ACK-o-q-k-k-x-f-done"
       },
       {
         "type": "complete",
@@ -13799,7 +13760,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-l-o-y-w",
+    "slug": "f-x-b-c-b-r",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -13812,7 +13773,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "e369a0a1d4b3080ed92987c1b2d574124ae69e12a28b458edd08022c15e10eb8"
+        "digest": "324efe7eaca081d2f111e85c3c8b663886f86528e71095a80041c6987965155f"
       },
       {
         "type": "accept",
@@ -13827,13 +13788,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "e369a0a1d4b3080ed92987c1b2d574124ae69e12a28b458edd08022c15e10eb8"
+        "digest": "324efe7eaca081d2f111e85c3c8b663886f86528e71095a80041c6987965155f"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-w-y-o-l-x-f-blocked"
+        "text": "ACK-r-b-c-b-x-f-blocked"
       },
       {
         "type": "complete",
@@ -13874,7 +13835,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-l-o-y-w",
+    "slug": "f-x-b-c-b-r",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -13887,7 +13848,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "cf88a4f2f27f5e9c6aa4fa63a7a54f908856e179d1e041efcbc2d4f4e31c240d"
+        "digest": "b2d48ccaf7e260fddfa8e27b054c1b3dbd901a1ecfcbc904d4d28b0961681ebc"
       },
       {
         "type": "accept",
@@ -13902,13 +13863,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "cf88a4f2f27f5e9c6aa4fa63a7a54f908856e179d1e041efcbc2d4f4e31c240d"
+        "digest": "b2d48ccaf7e260fddfa8e27b054c1b3dbd901a1ecfcbc904d4d28b0961681ebc"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-w-y-o-l-x-f-failed"
+        "text": "ACK-r-b-c-b-x-f-failed"
       },
       {
         "type": "complete",
@@ -13949,7 +13910,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-r-s-p-o",
+    "slug": "f-x-c-b-x-v",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -13962,7 +13923,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "c0c9a800df6b7ffbc02d5cc186b7c2767670fa47ca7e58e81815bdf242ef067b"
+        "digest": "6cfb87d42804ae3418cebbf42dbc1e4dceb028a438cee5f1b6dbbc1601532adb"
       },
       {
         "type": "accept",
@@ -13977,13 +13938,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "c0c9a800df6b7ffbc02d5cc186b7c2767670fa47ca7e58e81815bdf242ef067b"
+        "digest": "6cfb87d42804ae3418cebbf42dbc1e4dceb028a438cee5f1b6dbbc1601532adb"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-o-p-s-r-x-f-done"
+        "text": "ACK-v-x-b-c-x-f-done"
       },
       {
         "type": "complete",
@@ -14023,7 +13984,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-l-a-c-z",
+    "slug": "f-x-t-b-m-d",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -14036,7 +13997,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "535bb8fa7f00de19cfd3bd60009e3f6354a758630ab529bb54560b3c9d0b14c4"
+        "digest": "fb212f12a92c31223815b5663d3b2eabeb93361cb443269464894c7d83dd9f30"
       },
       {
         "type": "accept",
@@ -14051,13 +14012,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "535bb8fa7f00de19cfd3bd60009e3f6354a758630ab529bb54560b3c9d0b14c4"
+        "digest": "fb212f12a92c31223815b5663d3b2eabeb93361cb443269464894c7d83dd9f30"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-z-c-a-l-x-f-done"
+        "text": "ACK-d-m-b-t-x-f-done"
       },
       {
         "type": "complete",
@@ -14099,7 +14060,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "stale-refusal",
-    "slug": "f-x-l-o-h-d",
+    "slug": "f-x-o-o-m-m",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -14112,7 +14073,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "55a3e7938059f7afe3cff9b20f25029227e2b6c93292cf1b0662028c008fa17f"
+        "digest": "e08889009c1c24a51f9d5551036757e5773addaa81c73203170854cb43bdd347"
       },
       {
         "type": "refuse",
@@ -14151,7 +14112,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "lost-ack",
-    "slug": "f-x-k-y-f-q",
+    "slug": "f-x-e-u-g-t",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -14164,7 +14125,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "6c328fa32cccb33c837ebd92cedead5bf60ac01c722fb1d538067fe9a0e9b44a"
+        "digest": "3d9dddefdc4b708249f69aa3164f1b9d95cc8ccbaaad958a86972a25f05b5f48"
       },
       {
         "type": "masked-result",
@@ -14181,13 +14142,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "6c328fa32cccb33c837ebd92cedead5bf60ac01c722fb1d538067fe9a0e9b44a"
+        "digest": "3d9dddefdc4b708249f69aa3164f1b9d95cc8ccbaaad958a86972a25f05b5f48"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-q-f-y-k-x-f-done"
+        "text": "ACK-t-g-u-e-x-f-done"
       },
       {
         "type": "complete",
@@ -14226,7 +14187,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-n-m-d-r",
+    "slug": "f-x-u-p-j-m",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -14239,7 +14200,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "1c0ca6e0fd57135820ef4d15a023e62724d20af3ddf392efd5a4ade01cba0576"
+        "digest": "33f8b4b8d096daa88937e8562735d5b350662c1ec0ae4d01da71a591bbd264a2"
       },
       {
         "type": "accept",
@@ -14254,13 +14215,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "1c0ca6e0fd57135820ef4d15a023e62724d20af3ddf392efd5a4ade01cba0576"
+        "digest": "33f8b4b8d096daa88937e8562735d5b350662c1ec0ae4d01da71a591bbd264a2"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-r-d-m-n-x-f-done"
+        "text": "ACK-m-j-p-u-x-f-done"
       },
       {
         "type": "complete",
@@ -14299,7 +14260,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-f-z-k-v",
+    "slug": "f-x-a-o-k-m",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -14312,7 +14273,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "2970011eaf33f4bb71e082be2163f1c9b5195672b2e93d0d28a803d83e150375"
+        "digest": "65748e73a066441dca638ecaee1dddc112aed2f0ac36e9d20ff276abe237bb22"
       },
       {
         "type": "accept",
@@ -14327,13 +14288,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "2970011eaf33f4bb71e082be2163f1c9b5195672b2e93d0d28a803d83e150375"
+        "digest": "65748e73a066441dca638ecaee1dddc112aed2f0ac36e9d20ff276abe237bb22"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-v-k-z-f-x-f-failed"
+        "text": "ACK-m-k-o-a-x-f-failed"
       },
       {
         "type": "complete",
@@ -14372,7 +14333,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-h-s-q-s",
+    "slug": "f-x-d-d-y-i",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -14385,7 +14346,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "e3d88096ccaa715f29d258e25e254717180c2a7dceaadd013935047dc9a150fb"
+        "digest": "3999107a551153c17d16819790add1419aa98ecbf07bde3b4b86fe010162bbb5"
       },
       {
         "type": "accept",
@@ -14400,13 +14361,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "e3d88096ccaa715f29d258e25e254717180c2a7dceaadd013935047dc9a150fb"
+        "digest": "3999107a551153c17d16819790add1419aa98ecbf07bde3b4b86fe010162bbb5"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-s-q-s-h-x-f-blocked"
+        "text": "ACK-i-y-d-d-x-f-blocked"
       },
       {
         "type": "complete",
@@ -14445,7 +14406,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-m-v-y-v",
+    "slug": "f-x-h-b-i-a",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -14458,7 +14419,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "054fd1c57dbe408e67506b0277c055baca7318a3019cdf38b38b95cb3729759c"
+        "digest": "7ae8821d2a47218dfcb8e3a5c71b7d3ffe47c006ecb51f7e028f8bb90213da09"
       },
       {
         "type": "accept",
@@ -14473,13 +14434,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "054fd1c57dbe408e67506b0277c055baca7318a3019cdf38b38b95cb3729759c"
+        "digest": "7ae8821d2a47218dfcb8e3a5c71b7d3ffe47c006ecb51f7e028f8bb90213da09"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-v-y-v-m-x-f-blocked"
+        "text": "ACK-a-i-b-h-x-f-blocked"
       },
       {
         "type": "complete",
@@ -14520,7 +14481,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-m-v-y-v",
+    "slug": "f-x-h-b-i-a",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -14533,7 +14494,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "0d23d2fc9ba298c6f37ac8006462a3e6faae2294b803e89d07d8d16b037121f5"
+        "digest": "fc4803dd878c42968833b4dc17889dde4259d3e1fd6c08dc244e203b3eda6b10"
       },
       {
         "type": "accept",
@@ -14548,13 +14509,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "0d23d2fc9ba298c6f37ac8006462a3e6faae2294b803e89d07d8d16b037121f5"
+        "digest": "fc4803dd878c42968833b4dc17889dde4259d3e1fd6c08dc244e203b3eda6b10"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-v-y-v-m-x-f-done"
+        "text": "ACK-a-i-b-h-x-f-done"
       },
       {
         "type": "complete",
@@ -14595,7 +14556,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-j-i-j-s",
+    "slug": "f-x-d-m-c-o",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -14608,7 +14569,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "6207ae2a242d8f3384ee4f69a443191a18ac6a767a634ed769667916791548f5"
+        "digest": "10fb8a3c6e79af125e04658467b38320f692fccf798676b04120dbc5e2c8680e"
       },
       {
         "type": "accept",
@@ -14623,13 +14584,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "6207ae2a242d8f3384ee4f69a443191a18ac6a767a634ed769667916791548f5"
+        "digest": "10fb8a3c6e79af125e04658467b38320f692fccf798676b04120dbc5e2c8680e"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-s-j-i-j-x-f-blocked"
+        "text": "ACK-o-c-m-d-x-f-blocked"
       },
       {
         "type": "complete",
@@ -14670,7 +14631,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-j-i-j-s",
+    "slug": "f-x-d-m-c-o",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -14683,7 +14644,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "92964c2796e6d9735317905d1a6e73bd9494a2c3630f3749ff8ef27028e465bb"
+        "digest": "24a0e0053c08fe8e13d3c426f5343d97658c1f2f1d109e2ba895bbab10d85197"
       },
       {
         "type": "accept",
@@ -14698,13 +14659,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "92964c2796e6d9735317905d1a6e73bd9494a2c3630f3749ff8ef27028e465bb"
+        "digest": "24a0e0053c08fe8e13d3c426f5343d97658c1f2f1d109e2ba895bbab10d85197"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-s-j-i-j-x-f-failed"
+        "text": "ACK-o-c-m-d-x-f-failed"
       },
       {
         "type": "complete",
@@ -14745,7 +14706,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-j-p-j-b",
+    "slug": "f-x-q-o-l-f",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -14758,7 +14719,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "bb27715e1e7d180108dd4ac5d57bbc5bcf27be872f3f615ac602335fff7bde7f"
+        "digest": "916de6c53acb5a1db00dc8af7484242ae8e620e9c086c6a1d439e038026ac09b"
       },
       {
         "type": "accept",
@@ -14773,13 +14734,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "bb27715e1e7d180108dd4ac5d57bbc5bcf27be872f3f615ac602335fff7bde7f"
+        "digest": "916de6c53acb5a1db00dc8af7484242ae8e620e9c086c6a1d439e038026ac09b"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-b-j-p-j-x-f-done"
+        "text": "ACK-f-l-o-q-x-f-done"
       },
       {
         "type": "complete",
@@ -14819,7 +14780,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-u-b-w-i",
+    "slug": "f-x-f-l-f-h",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -14832,7 +14793,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "d64dbdb2df0d2e88ac46c5c033d73bf2aa0f09e017a0f99063d8977f63fb5938"
+        "digest": "dae880acda9f827546ade85dd6e57166e8eaefe902313afe33e3d8c03b780c7d"
       },
       {
         "type": "accept",
@@ -14847,13 +14808,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "d64dbdb2df0d2e88ac46c5c033d73bf2aa0f09e017a0f99063d8977f63fb5938"
+        "digest": "dae880acda9f827546ade85dd6e57166e8eaefe902313afe33e3d8c03b780c7d"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-i-w-b-u-x-f-done"
+        "text": "ACK-h-f-l-f-x-f-done"
       },
       {
         "type": "complete",
@@ -14895,7 +14856,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "stale-refusal",
-    "slug": "f-x-f-z-b-l",
+    "slug": "f-x-u-n-n-k",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -14908,7 +14869,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "27267e1a36bffc74b4ff5c124b69c7b15f89fd3ad1c4b8429f65fef9bd78eaea"
+        "digest": "9e1869a39f1efcf742d46d048de034199aeebf78fe442cb9bb65a43214279063"
       },
       {
         "type": "refuse",
@@ -14926,7 +14887,7 @@
   {
     "case": "tmux-pair-lost-sender-result",
     "result": "pass",
-    "reason": "observed on the second attempt; the first was recorded as: the worker stopped with no result of its send",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "codex",
@@ -14947,7 +14908,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "lost-ack",
-    "slug": "f-x-d-t-y-a",
+    "slug": "f-x-p-s-a-r",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -14960,7 +14921,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "3f3d29d5ed8be65411ccca7c6de0186e0a7482b51a54ae54b788476eb9c47fe7"
+        "digest": "4e27722556a8f723b4035ace171cafe1cb4267e96b5e8914ce53b7669baa7810"
       },
       {
         "type": "masked-result",
@@ -14977,13 +14938,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "3f3d29d5ed8be65411ccca7c6de0186e0a7482b51a54ae54b788476eb9c47fe7"
+        "digest": "4e27722556a8f723b4035ace171cafe1cb4267e96b5e8914ce53b7669baa7810"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-a-y-t-d-x-f-done"
+        "text": "ACK-r-a-s-p-x-f-done"
       },
       {
         "type": "complete",
@@ -15022,7 +14983,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-l-n-j-n",
+    "slug": "f-x-p-y-o-r",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -15035,7 +14996,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "b32003eb96e933ca78cdc91fae5e263911bfb3c7f9ffd2aa19e7b6bee54a83b9"
+        "digest": "b8f066e52ccefe0d76d764e8882ee5228374e084b9f4e91ad31d169b84d1b815"
       },
       {
         "type": "accept",
@@ -15050,13 +15011,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "b32003eb96e933ca78cdc91fae5e263911bfb3c7f9ffd2aa19e7b6bee54a83b9"
+        "digest": "b8f066e52ccefe0d76d764e8882ee5228374e084b9f4e91ad31d169b84d1b815"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-n-j-n-l-x-f-done"
+        "text": "ACK-r-o-y-p-x-f-done"
       },
       {
         "type": "complete",
@@ -15095,7 +15056,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-r-h-l-w",
+    "slug": "f-x-m-o-f-b",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -15108,7 +15069,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "a783f6fc024ca70b9760f241a911eab9a699b88654da45fa58909e5a6011cfa7"
+        "digest": "082f44dc46767dfb4c21ecefe601762c1dee3021677b1201c2142673a5aaa0af"
       },
       {
         "type": "accept",
@@ -15123,13 +15084,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "a783f6fc024ca70b9760f241a911eab9a699b88654da45fa58909e5a6011cfa7"
+        "digest": "082f44dc46767dfb4c21ecefe601762c1dee3021677b1201c2142673a5aaa0af"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-w-l-h-r-x-f-failed"
+        "text": "ACK-b-f-o-m-x-f-failed"
       },
       {
         "type": "complete",
@@ -15168,7 +15129,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-n-w-w-t",
+    "slug": "f-x-w-w-w-u",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -15181,7 +15142,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "f569a596ef1d83a4895b65d32ae7cd1a83a61e845fff7c130037a334ae1ea04c"
+        "digest": "b2c9335a8de9f39714af5d01742884bc54ab6b1ba81f7260cb2ffe0efbf6d604"
       },
       {
         "type": "accept",
@@ -15196,13 +15157,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "f569a596ef1d83a4895b65d32ae7cd1a83a61e845fff7c130037a334ae1ea04c"
+        "digest": "b2c9335a8de9f39714af5d01742884bc54ab6b1ba81f7260cb2ffe0efbf6d604"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-t-w-w-n-x-f-blocked"
+        "text": "ACK-u-w-w-w-x-f-blocked"
       },
       {
         "type": "complete",
@@ -15241,7 +15202,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-x-x-a-f",
+    "slug": "f-x-j-w-a-w",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -15254,7 +15215,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "2885896a41f7100a7c422d2aef305294a42624cfd53ead1f89c2fd0187a85db0"
+        "digest": "6669fd98fec4d324b1e8f6e1fb2d520fdacf5a3f4f21d850a8f860e1f6610d6d"
       },
       {
         "type": "accept",
@@ -15269,13 +15230,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "2885896a41f7100a7c422d2aef305294a42624cfd53ead1f89c2fd0187a85db0"
+        "digest": "6669fd98fec4d324b1e8f6e1fb2d520fdacf5a3f4f21d850a8f860e1f6610d6d"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-f-a-x-x-x-f-blocked"
+        "text": "ACK-w-a-w-j-x-f-blocked"
       },
       {
         "type": "complete",
@@ -15316,7 +15277,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-x-x-a-f",
+    "slug": "f-x-j-w-a-w",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -15329,7 +15290,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "c37579ecb29fc68127d33c5d081285c25eceefad25254d888c2e911ae8159b75"
+        "digest": "7d174477de33aec54bc3322e31c03801fa6f9e937a028225a9fea49dc61c93f6"
       },
       {
         "type": "accept",
@@ -15344,13 +15305,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "c37579ecb29fc68127d33c5d081285c25eceefad25254d888c2e911ae8159b75"
+        "digest": "7d174477de33aec54bc3322e31c03801fa6f9e937a028225a9fea49dc61c93f6"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-f-a-x-x-x-f-done"
+        "text": "ACK-w-a-w-j-x-f-done"
       },
       {
         "type": "complete",
@@ -15391,7 +15352,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-y-d-z-h",
+    "slug": "f-x-p-q-o-l",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -15404,7 +15365,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "6798fbf1df2aac2c3d9f9e6934871fe9f256ad6f373d0cc53568b4132df72bbf"
+        "digest": "6b097faabc7b65249d8d8c6e740f43924c34ac85330a63e2328d3fcb46743a57"
       },
       {
         "type": "accept",
@@ -15419,13 +15380,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "6798fbf1df2aac2c3d9f9e6934871fe9f256ad6f373d0cc53568b4132df72bbf"
+        "digest": "6b097faabc7b65249d8d8c6e740f43924c34ac85330a63e2328d3fcb46743a57"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-h-z-d-y-x-f-blocked"
+        "text": "ACK-l-o-q-p-x-f-blocked"
       },
       {
         "type": "complete",
@@ -15466,7 +15427,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-y-d-z-h",
+    "slug": "f-x-p-q-o-l",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -15479,7 +15440,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "fd851f754c7a2bbbf20b36ede82dbdb27d1e6dfae81acfd15c12fc10b97653b6"
+        "digest": "2d1751c238fb3285f6048b4e171dc112678dada7131afee51a4c54922fc36454"
       },
       {
         "type": "accept",
@@ -15494,13 +15455,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "fd851f754c7a2bbbf20b36ede82dbdb27d1e6dfae81acfd15c12fc10b97653b6"
+        "digest": "2d1751c238fb3285f6048b4e171dc112678dada7131afee51a4c54922fc36454"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-h-z-d-y-x-f-failed"
+        "text": "ACK-l-o-q-p-x-f-failed"
       },
       {
         "type": "complete",
@@ -15520,7 +15481,7 @@
   {
     "case": "tmux-pair-busy",
     "result": "pass",
-    "reason": "observed",
+    "reason": "observed on the second attempt; the first was recorded as: one receipt, but 0 exact ACKs",
     "cleanup": "complete",
     "sender": {
       "kind": "pi",
@@ -15541,7 +15502,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-a-p-d-g",
+    "slug": "f-x-t-f-m-p",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -15554,7 +15515,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "5eecbcbbe0b6b1dddcb83ed0585a9ca3b8383940e4cdc90e602f9aa413805e93"
+        "digest": "8b0f6bdfdf46ba301833776e51293b3a4e7d6375d6d062052f8d07dac6aabd21"
       },
       {
         "type": "accept",
@@ -15569,13 +15530,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "5eecbcbbe0b6b1dddcb83ed0585a9ca3b8383940e4cdc90e602f9aa413805e93"
+        "digest": "8b0f6bdfdf46ba301833776e51293b3a4e7d6375d6d062052f8d07dac6aabd21"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-g-d-p-a-x-f-done"
+        "text": "ACK-p-m-f-t-x-f-done"
       },
       {
         "type": "complete",
@@ -15615,7 +15576,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-p-r-e-h",
+    "slug": "f-x-f-d-n-x",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -15628,7 +15589,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "859a812cfb5792594d2cc4f7e05aa895e44dcfd568d8a5ba9285d1a825440580"
+        "digest": "b0473e521bcbaf54ee12ad3167695414cbeaaf0d963beb0be349a3230a4119f3"
       },
       {
         "type": "accept",
@@ -15643,13 +15604,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "859a812cfb5792594d2cc4f7e05aa895e44dcfd568d8a5ba9285d1a825440580"
+        "digest": "b0473e521bcbaf54ee12ad3167695414cbeaaf0d963beb0be349a3230a4119f3"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-h-e-r-p-x-f-done"
+        "text": "ACK-x-n-d-f-x-f-done"
       },
       {
         "type": "complete",
@@ -15691,7 +15652,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "stale-refusal",
-    "slug": "f-x-q-z-u-s",
+    "slug": "f-x-i-i-s-g",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -15704,7 +15665,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "7af28f7ca72a0c7db5d41fbacec5e7189ffb4f4ca4b86557ec78618e8a8873de"
+        "digest": "446a2ed9d7ef863699cc5e06456fef1cc5da9c6a421a07af4cdb54687a59a3ed"
       },
       {
         "type": "refuse",
@@ -15743,7 +15704,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "lost-ack",
-    "slug": "f-x-a-c-l-z",
+    "slug": "f-x-w-j-m-e",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -15756,7 +15717,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "bff55beafbc8755deedf31fd2d9fea75590df77659e9bb8d909fd044aeed3701"
+        "digest": "e07be1cb82d10f8b14f31084609166804944075724bb166cadb7996e9c75251b"
       },
       {
         "type": "masked-result",
@@ -15773,13 +15734,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "bff55beafbc8755deedf31fd2d9fea75590df77659e9bb8d909fd044aeed3701"
+        "digest": "e07be1cb82d10f8b14f31084609166804944075724bb166cadb7996e9c75251b"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-z-l-c-a-x-f-done"
+        "text": "ACK-e-m-j-w-x-f-done"
       },
       {
         "type": "complete",
@@ -15818,7 +15779,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-s-g-s-f",
+    "slug": "f-x-g-x-q-p",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -15831,7 +15792,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "e1f80dd2e5f277794b3b83d963625705f1146f9958c79af989a3eec3e229c219"
+        "digest": "a7ca1ed89ea34ab755e1bccdcb30cb18e48f8ae7fefbdbfa3c3ba101c6f83a43"
       },
       {
         "type": "accept",
@@ -15846,13 +15807,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "e1f80dd2e5f277794b3b83d963625705f1146f9958c79af989a3eec3e229c219"
+        "digest": "a7ca1ed89ea34ab755e1bccdcb30cb18e48f8ae7fefbdbfa3c3ba101c6f83a43"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-f-s-g-s-x-f-done"
+        "text": "ACK-p-q-x-g-x-f-done"
       },
       {
         "type": "complete",
@@ -15891,7 +15852,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-h-g-o-g",
+    "slug": "f-x-a-v-s-t",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -15904,7 +15865,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "620fe4e2dfb2c40cdb2ceccf46e32d9f152d84ba9bde29ecfbb478289a1846e3"
+        "digest": "eef882eed823fe715b4407a27f72c2465b59a9c18575d0c50f741b6af59ef14d"
       },
       {
         "type": "accept",
@@ -15919,13 +15880,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "620fe4e2dfb2c40cdb2ceccf46e32d9f152d84ba9bde29ecfbb478289a1846e3"
+        "digest": "eef882eed823fe715b4407a27f72c2465b59a9c18575d0c50f741b6af59ef14d"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-g-o-g-h-x-f-failed"
+        "text": "ACK-t-s-v-a-x-f-failed"
       },
       {
         "type": "complete",
@@ -15964,7 +15925,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-l-p-b-j",
+    "slug": "f-x-k-n-k-u",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -15977,7 +15938,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "543814d7e8f8fbd1af8f8fab26c9de634255e447ccaca98038437c896bd11939"
+        "digest": "5271f3cefbb485ce15748636a3d6c0457724d0b3423b843672948baef3d38bce"
       },
       {
         "type": "accept",
@@ -15992,13 +15953,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "543814d7e8f8fbd1af8f8fab26c9de634255e447ccaca98038437c896bd11939"
+        "digest": "5271f3cefbb485ce15748636a3d6c0457724d0b3423b843672948baef3d38bce"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-j-b-p-l-x-f-blocked"
+        "text": "ACK-u-k-n-k-x-f-blocked"
       },
       {
         "type": "complete",
@@ -16037,7 +15998,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-f-i-r-z",
+    "slug": "f-x-b-w-h-u",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -16050,7 +16011,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "be2bf7a023c6c70ac690b3ce203f1ce5724d58e575c99d8e5d3cf8f1ef528b3f"
+        "digest": "295d0a9958a0338bf09a967bf9626864008f490c103ac0aadf0e9e1e54fa7732"
       },
       {
         "type": "accept",
@@ -16065,13 +16026,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "be2bf7a023c6c70ac690b3ce203f1ce5724d58e575c99d8e5d3cf8f1ef528b3f"
+        "digest": "295d0a9958a0338bf09a967bf9626864008f490c103ac0aadf0e9e1e54fa7732"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-z-r-i-f-x-f-blocked"
+        "text": "ACK-u-h-w-b-x-f-blocked"
       },
       {
         "type": "complete",
@@ -16112,7 +16073,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-f-i-r-z",
+    "slug": "f-x-b-w-h-u",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16125,7 +16086,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "76d52b29d26d3b40e2174050486981a91af8f41c73a2124b40890b4950719e59"
+        "digest": "680b16794e369f0044a2b08f9a2470431c2228090b83d2efd2454fdcfd56ce1e"
       },
       {
         "type": "accept",
@@ -16140,13 +16101,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "76d52b29d26d3b40e2174050486981a91af8f41c73a2124b40890b4950719e59"
+        "digest": "680b16794e369f0044a2b08f9a2470431c2228090b83d2efd2454fdcfd56ce1e"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-z-r-i-f-x-f-done"
+        "text": "ACK-u-h-w-b-x-f-done"
       },
       {
         "type": "complete",
@@ -16187,7 +16148,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-v-e-m-f",
+    "slug": "f-x-n-x-s-l",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -16200,7 +16161,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "bec5df99b641c463a5ca6077e0cf7f03b12d33e07dde1ac6f4a6857c85009cb4"
+        "digest": "544ce663d6445697e43444210a114d3d99f89b206fe38586e0a1591fba863e91"
       },
       {
         "type": "accept",
@@ -16215,13 +16176,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "bec5df99b641c463a5ca6077e0cf7f03b12d33e07dde1ac6f4a6857c85009cb4"
+        "digest": "544ce663d6445697e43444210a114d3d99f89b206fe38586e0a1591fba863e91"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-f-m-e-v-x-f-blocked"
+        "text": "ACK-l-s-x-n-x-f-blocked"
       },
       {
         "type": "complete",
@@ -16262,7 +16223,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-v-e-m-f",
+    "slug": "f-x-n-x-s-l",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -16275,7 +16236,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "f5831ee06f97cad4d03d118c4cff54cb20c3908b42a4395ac8e596e70168052f"
+        "digest": "7471ce18bef8e6f3938ec2594d85d2f8a53b777e77338b97a39a0fb6722e32ef"
       },
       {
         "type": "accept",
@@ -16290,13 +16251,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "f5831ee06f97cad4d03d118c4cff54cb20c3908b42a4395ac8e596e70168052f"
+        "digest": "7471ce18bef8e6f3938ec2594d85d2f8a53b777e77338b97a39a0fb6722e32ef"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-f-m-e-v-x-f-failed"
+        "text": "ACK-l-s-x-n-x-f-failed"
       },
       {
         "type": "complete",
@@ -16337,7 +16298,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-y-h-b-h",
+    "slug": "f-x-o-s-g-d",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16350,7 +16311,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "30be5a3742226de8130db49f5a65de802073b8e096f04ae5052c8c84fd47d7bc"
+        "digest": "4f9cf49b76b4c6c1911c8d07bcf8176a85759b8572567b229f2be97e248c2503"
       },
       {
         "type": "accept",
@@ -16365,13 +16326,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "30be5a3742226de8130db49f5a65de802073b8e096f04ae5052c8c84fd47d7bc"
+        "digest": "4f9cf49b76b4c6c1911c8d07bcf8176a85759b8572567b229f2be97e248c2503"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-h-b-h-y-x-f-done"
+        "text": "ACK-d-g-s-o-x-f-done"
       },
       {
         "type": "complete",
@@ -16411,7 +16372,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-x-w-q-e-p",
+    "slug": "f-x-m-j-r-r",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16424,7 +16385,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "f542e2b1186ded82fa31ca3c459fa22b0b020a4684c72755d8eef8b9951c1683"
+        "digest": "11938214205b02dd338630626e4a2bc9e922bf1766a14ad6ee44534b8fe6be1d"
       },
       {
         "type": "accept",
@@ -16439,13 +16400,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "f542e2b1186ded82fa31ca3c459fa22b0b020a4684c72755d8eef8b9951c1683"
+        "digest": "11938214205b02dd338630626e4a2bc9e922bf1766a14ad6ee44534b8fe6be1d"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-p-e-q-w-x-f-done"
+        "text": "ACK-r-r-j-m-x-f-done"
       },
       {
         "type": "complete",
@@ -16487,7 +16448,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "stale-refusal",
-    "slug": "f-x-v-y-g-n",
+    "slug": "f-x-v-i-h-v",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16500,7 +16461,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "f96118c0c6b5d552af14488b75fe6b8970d6ad2d154011f061a2023f591ca515"
+        "digest": "6d945435d4b7af5243c7524e08cccbea11815a3d012fed4a77c3b665d37f4849"
       },
       {
         "type": "refuse",
@@ -16539,7 +16500,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "lost-ack",
-    "slug": "f-x-h-i-r-y",
+    "slug": "f-x-k-m-f-y",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16552,7 +16513,7 @@
     "events": [
       {
         "type": "send",
-        "digest": "f62d90b33bcfcf0263dc957952c56dae437195c280cf3c7dd074949b9ef57252"
+        "digest": "9a3b577ac6b1c2119cc8f684c75c30fbbeb13a357b5e74f48943364afc611d04"
       },
       {
         "type": "masked-result",
@@ -16569,13 +16530,13 @@
         "type": "receive",
         "session": "d1",
         "process": "dp1",
-        "digest": "f62d90b33bcfcf0263dc957952c56dae437195c280cf3c7dd074949b9ef57252"
+        "digest": "9a3b577ac6b1c2119cc8f684c75c30fbbeb13a357b5e74f48943364afc611d04"
       },
       {
         "type": "reply",
         "session": "d1",
         "process": "dp1",
-        "text": "ACK-y-r-i-h-x-f-done"
+        "text": "ACK-y-f-m-k-x-f-done"
       },
       {
         "type": "complete",
@@ -16614,7 +16575,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-r-p-k-y-m-j",
+    "slug": "d-m-c-r-y-n-w",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16650,7 +16611,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "a-n-m-l-v-h-s",
+    "slug": "j-y-w-n-b-z-q",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -16686,7 +16647,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "w-c-v-t-l-g-q",
+    "slug": "y-h-j-f-p-e-l",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -16722,7 +16683,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "j-w-m-z-h-n-i",
+    "slug": "x-f-i-d-k-u-j",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -16758,7 +16719,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "o-j-g-h-y-u-a",
+    "slug": "f-t-k-v-u-a-p",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -16794,7 +16755,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-l-h-r-q-d-x",
+    "slug": "h-g-n-x-s-m-p",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16830,7 +16791,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "v-p-x-j-f-e-m",
+    "slug": "t-j-q-u-e-p-v",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16866,7 +16827,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "z-v-t-b-d-h-a",
+    "slug": "g-w-x-j-c-p-r",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16902,7 +16863,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "lost-ack",
-    "slug": "u-b-e-c-d-m-t",
+    "slug": "o-c-f-s-g-a-h",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16938,7 +16899,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "c-v-e-h-n-g-b",
+    "slug": "n-c-k-q-r-d-a",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16974,7 +16935,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "b-n-j-k-d-x-g",
+    "slug": "r-o-f-t-y-d-x",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -17010,7 +16971,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "j-b-a-x-t-q-u",
+    "slug": "y-a-v-o-q-c-t",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -17046,7 +17007,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "a-o-l-y-g-e-m",
+    "slug": "g-t-r-n-h-s-y",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -17082,7 +17043,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "k-i-z-a-e-q-r",
+    "slug": "e-f-n-a-v-h-w",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -17118,7 +17079,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "r-p-f-z-l-k-m",
+    "slug": "p-n-x-a-u-s-w",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17154,7 +17115,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "p-b-v-m-k-l-e",
+    "slug": "p-e-b-v-c-i-y",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17190,7 +17151,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "c-z-v-u-y-a-j",
+    "slug": "i-y-j-n-h-t-k",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17226,7 +17187,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "lost-ack",
-    "slug": "t-o-d-c-b-m-n",
+    "slug": "b-z-o-d-v-i-m",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17262,7 +17223,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "v-z-n-x-r-b-p",
+    "slug": "b-n-o-y-l-h-f",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17298,7 +17259,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "e-a-g-z-j-o-d",
+    "slug": "x-r-v-q-t-l-a",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -17334,7 +17295,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "a-x-t-l-v-c-u",
+    "slug": "b-z-k-s-u-g-q",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -17370,7 +17331,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-d-l-e-x-b-j",
+    "slug": "w-g-z-c-h-d-a",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -17406,7 +17367,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "k-u-e-z-t-m-n",
+    "slug": "g-b-c-z-k-o-a",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -17442,7 +17403,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "p-q-e-r-g-d-w",
+    "slug": "z-t-y-x-n-s-i",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17478,7 +17439,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "d-g-z-m-y-w-o",
+    "slug": "a-c-g-x-t-k-j",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17514,7 +17475,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "z-w-p-n-d-u-r",
+    "slug": "w-u-h-y-e-c-x",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17550,7 +17511,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "lost-ack",
-    "slug": "y-i-f-h-k-r-s",
+    "slug": "l-j-u-m-s-i-p",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17586,7 +17547,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "k-i-s-u-g-o-z",
+    "slug": "u-v-m-d-h-q-g",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17622,7 +17583,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "o-v-b-n-q-j-h",
+    "slug": "p-y-h-w-k-b-j",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -17658,7 +17619,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "i-s-u-e-v-y-f",
+    "slug": "b-u-r-a-q-x-d",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -17694,7 +17655,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "s-t-u-h-a-f-g",
+    "slug": "g-p-l-f-j-y-r",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -17730,7 +17691,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "x-h-e-j-k-z-c",
+    "slug": "c-i-h-a-n-b-u",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -17766,7 +17727,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "z-v-k-b-a-g-o",
+    "slug": "l-v-p-f-o-d-q",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17802,7 +17763,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "w-t-k-a-p-u-v",
+    "slug": "r-q-g-t-y-f-b",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17838,7 +17799,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "l-h-j-d-w-r-m",
+    "slug": "i-h-c-x-s-n-z",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17874,7 +17835,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "lost-ack",
-    "slug": "f-h-p-y-n-t-q",
+    "slug": "u-k-n-z-o-d-t",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {

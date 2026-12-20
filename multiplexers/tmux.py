@@ -382,7 +382,8 @@ class LaunchUncertain(Exception):
 
 
 # (worker, dispatcher) pairs with a full pass in engine/tests/contract/messaging/gate.json. Cut test: without this gate a dispatcher makes a checkout for a worker that cannot report back.
-PAIRS = frozenset((worker, dispatcher) for worker in ('claude', 'codex', 'pi', 'omp') for dispatcher in ('pi', 'omp'))
+PAIRS = frozenset({('claude', 'pi'), ('pi', 'pi'), ('omp', 'pi'),
+                   ('claude', 'omp'), ('codex', 'omp'), ('pi', 'omp'), ('omp', 'omp')})
 
 
 class PairUnproved(Exception):
@@ -542,7 +543,7 @@ def main():
                 raise PairUnproved()
             if not isinstance(pane, dict) or set(pane) != {'socket', 'server_pid', 'server_started', 'pane_id', 'pid', 'started'}:
                 raise ValueError('invalid pane')
-            if len(brief.encode()) > 12000:  # tmux refuses a command over about 16 KB
+            if len(shlex.quote(brief).encode()) > 12000:  # tmux refuses a command over about 16 KB
                 raise ValueError('brief too long')
             verify_dispatcher(pane, dispatcher, address)
             verify_dispatcher(pane, dispatcher, address)
