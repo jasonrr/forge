@@ -80,7 +80,7 @@ export function inboxReader($, live, inDir, outDir, deps = {}) {
     }
     return live.turn > before
   }
-  async function run(cmd, session) { // resolves an answer object, or null for "write no answer"
+  async function run(cmd, session) { // resolves an answer object, or { later } a promise of one or of null ("write no answer")
     const no = (refused) => ({ ok: false, refused })
     if (cmd.session !== undefined && cmd.session !== session) return no('another session')
     const busy = live.status !== 'idle'
@@ -111,7 +111,8 @@ export function inboxReader($, live, inDir, outDir, deps = {}) {
     const input = cmd.origin === 'human' ? { text, asUser: true } : { text }
     const before = live.turn
     if (await rejected($.prompt.submit(busy && cmd.op === 'steer' ? { ...input, wait: false } : input))) return no('delivery failed')
-    if (!busy && !(await turnStarts(before))) return null
+    // answered later, so the wait does not hold the pass: { ok: true } when a turn starts, else no answer
+    if (!busy) return { later: turnStarts(before).then((started) => started ? { ok: true } : null) }
     return { ok: true }
   }
   const shaped = (cmd, id) => {
@@ -134,9 +135,13 @@ export function inboxReader($, live, inDir, outDir, deps = {}) {
     } catch {
       answer = { ok: false, refused: 'delivery failed' }
     }
-    if (answer === null) return
-    await put(outDir + '/' + id + '.json', answer)
-    await $.fs.remove(inDir + '/' + name).catch(() => undefined)
+    const write = async (value) => {
+      if (value === null) return
+      await put(outDir + '/' + id + '.json', value)
+      await $.fs.remove(inDir + '/' + name).catch(() => undefined)
+    }
+    if (answer?.later) void answer.later.then(write).catch(() => undefined)
+    else await write(answer)
   }
   async function tick() {
     if (!open || running) return
@@ -246,8 +251,8 @@ export function registerInbox(on, st) {
     return row ? { result: JSON.stringify(row) } : { deny: 'no inbox could be opened in this session' }
   })
   on('session.end', async ($, e, next) => {
-    // A /clear or a resume keeps the process, and so the folder. The engine removes its own folders with the run.
-    if (st.reader && !engine($) && !['clear', 'resume'].includes(e?.reason)) await removeOwn($).catch(() => undefined)
+    // Only an exit or a logout ends the process; a /clear, a resume, an unload or another reason keeps it, and so the folder (a stale one is harmless: ready.json's pid check lets a new owner open). The engine removes its own folders with the run.
+    if (st.reader && !engine($) && ['prompt_input_exit', 'logout'].includes(e?.reason)) await removeOwn($).catch(() => undefined)
     return next(e)
   })
 }

@@ -114,6 +114,23 @@ test('a command whose answer exists is skipped; an old id is never answered', as
   assert.equal(answer(outDir, b), null)
 })
 
+test('an idle start whose turn never starts does not hold the pass', async () => {
+  const s = stand()
+  const [inDir, outDir] = folders()
+  const r = mod.inboxReader(s.$, idle(), inDir, outDir)
+  await r.start()
+  const now = Date.now()
+  const a = put(inDir, { id: id(now), op: 'start', origin: 'human', text: 'x' })
+  const b = put(inDir, { id: id(now + 1), op: 'inspect' })
+  assert.ok(a < b)
+  await r.tick()
+  assert.ok(s.slept() < 5000, 'the pass waited ' + s.slept() + ' ms')
+  assert.equal(answer(outDir, b).ok, true)
+  while (s.slept() < 5300) await new Promise((resolve) => setImmediate(resolve))
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(answer(outDir, a), null)
+})
+
 test('ready.json names the session and is rewritten when the id changes', async () => {
   const o = { session: 's1' }
   const s = stand(o)
@@ -237,7 +254,7 @@ test('events before the reader opens count', async () => {
   assert.deepEqual(answer(outDir, i), { ok: true, session: 's1', state: 'busy', turn: 1, waiting: null })
 })
 
-for (const [reason, stays] of [['prompt_input_exit', false], ['clear', true]]) {
+for (const [reason, stays] of [['prompt_input_exit', false], ['logout', false], ['clear', true], ['resume', true], ['unload', true], ['other', true]]) {
   test('session.end ' + reason + (stays ? ' keeps' : ' removes') + ' the folder', async () => {
     const s = stand()
     const { h, fire } = registered()
