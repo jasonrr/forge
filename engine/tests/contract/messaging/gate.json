@@ -7573,5 +7573,501 @@
       "needs_human": "none"
     },
     "events": []
+  },
+  {
+    "case": "tmux-inbox-probe-pi-idle",
+    "result": "pass",
+    "reason": "observed; one custom message with the exact report woke the idle session, and one exact ACK ended that turn",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "pi-c1",
+      "process": "pi-cp1"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "pi-d1",
+      "process": "pi-dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "forge track extension report socket",
+    "operation": "delivery",
+    "slug": "fxgortxwok",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "0b2a3c82f57b3ee173a35ce464456e6e8f9a8bba20c00e6167a5d8185e3f1d78"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "pi-d1",
+        "process": "pi-dp1"
+      },
+      {
+        "type": "receive",
+        "session": "pi-d1",
+        "process": "pi-dp1",
+        "digest": "0b2a3c82f57b3ee173a35ce464456e6e8f9a8bba20c00e6167a5d8185e3f1d78"
+      },
+      {
+        "type": "reply",
+        "session": "pi-d1",
+        "process": "pi-dp1",
+        "text": "ACK-kowxtrogxf-done"
+      },
+      {
+        "type": "complete",
+        "session": "pi-d1",
+        "process": "pi-dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-inbox-probe-pi-busy",
+    "result": "pass",
+    "reason": "observed; the sleep 20 turn gave its own answer first, then the report and one exact ACK followed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "pi-c2",
+      "process": "pi-cp2"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "pi-d2",
+      "process": "pi-dp2"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "forge track extension report socket",
+    "operation": "delivery",
+    "slug": "fxzlnmknvh",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "811895865d147553ce82144579686d542aa1f516602237619e080d6e1a410b5a"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "pi-d2",
+        "process": "pi-dp2"
+      },
+      {
+        "type": "receive",
+        "session": "pi-d2",
+        "process": "pi-dp2",
+        "digest": "811895865d147553ce82144579686d542aa1f516602237619e080d6e1a410b5a"
+      },
+      {
+        "type": "reply",
+        "session": "pi-d2",
+        "process": "pi-dp2",
+        "text": "ACK-hvnkmnlzxf-done"
+      },
+      {
+        "type": "complete",
+        "session": "pi-d2",
+        "process": "pi-dp2"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "held_receipt_count": 0,
+        "original_completed_before_delivery": true
+      }
+    ]
+  },
+  {
+    "case": "tmux-inbox-probe-pi-dialog",
+    "result": "pass",
+    "reason": "observed with a real forge_ask question dialog; the pane stayed byte-identical with zero receipt for 10 seconds, and after the harness stand-in answered it the turn ended and the report and one exact ACK followed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "pi-c3",
+      "process": "pi-cp3"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "pi-d2",
+      "process": "pi-dp2"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "forge track extension report socket",
+    "operation": "delivery",
+    "slug": "fxswokdzek",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "43e4d1b443374a705e9f2e519cf568722df2f1ab604482046c9541d785db0b9a"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "pi-d2",
+        "process": "pi-dp2"
+      },
+      {
+        "type": "receive",
+        "session": "pi-d2",
+        "process": "pi-dp2",
+        "digest": "43e4d1b443374a705e9f2e519cf568722df2f1ab604482046c9541d785db0b9a"
+      },
+      {
+        "type": "reply",
+        "session": "pi-d2",
+        "process": "pi-dp2",
+        "text": "ACK-kezdkowsxf-done"
+      },
+      {
+        "type": "complete",
+        "session": "pi-d2",
+        "process": "pi-dp2"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "pane_equal_while_held": true,
+        "held_receipt_count": 0,
+        "operator_resolution": "harness stand-in"
+      }
+    ]
+  },
+  {
+    "case": "tmux-inbox-probe-pi-revoke",
+    "result": "pass",
+    "reason": "observed; one connect to the old address after /new and one to the next address after /reload both failed because the socket file was gone, with no receipt in the new session or the peer for 11 seconds after each",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "pi-c4",
+      "process": "pi-cp4"
+    },
+    "receiver": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "pi-d2",
+      "process": "pi-dp2"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "forge track extension report socket",
+    "operation": "stale-refusal",
+    "slug": "fxukcohvdb",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "9113ad574e21345c0b2b28cd75450e85d1d45557aed1c27229e56a100b183477"
+      },
+      {
+        "type": "refuse",
+        "delivered": false
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "successor_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-inbox-probe-omp-idle",
+    "result": "pass",
+    "reason": "observed; one custom message with the exact report woke the idle session, and one exact ACK ended that turn",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "omp-c1",
+      "process": "omp-cp1"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "omp-d1",
+      "process": "omp-dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "forge track extension report socket",
+    "operation": "delivery",
+    "slug": "fxtfpqqslw",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "089e7e013b98708a3d7f594c16fca20113855f8a4950355976ed0977bc881b15"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "omp-d1",
+        "process": "omp-dp1"
+      },
+      {
+        "type": "receive",
+        "session": "omp-d1",
+        "process": "omp-dp1",
+        "digest": "089e7e013b98708a3d7f594c16fca20113855f8a4950355976ed0977bc881b15"
+      },
+      {
+        "type": "reply",
+        "session": "omp-d1",
+        "process": "omp-dp1",
+        "text": "ACK-wlsqqpftxf-done"
+      },
+      {
+        "type": "complete",
+        "session": "omp-d1",
+        "process": "omp-dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-inbox-probe-omp-busy",
+    "result": "pass",
+    "reason": "observed; the sleep 20 turn gave its own answer first, then the report and one exact ACK followed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "omp-c2",
+      "process": "omp-cp2"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "omp-d2",
+      "process": "omp-dp2"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "forge track extension report socket",
+    "operation": "delivery",
+    "slug": "fxksfsgbxt",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "73c74921c56b26d6dd0123e433a0eee42653bb7f09f83a666e55f6f44695c411"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "omp-d2",
+        "process": "omp-dp2"
+      },
+      {
+        "type": "receive",
+        "session": "omp-d2",
+        "process": "omp-dp2",
+        "digest": "73c74921c56b26d6dd0123e433a0eee42653bb7f09f83a666e55f6f44695c411"
+      },
+      {
+        "type": "reply",
+        "session": "omp-d2",
+        "process": "omp-dp2",
+        "text": "ACK-txbgsfskxf-done"
+      },
+      {
+        "type": "complete",
+        "session": "omp-d2",
+        "process": "omp-dp2"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "held_receipt_count": 0,
+        "original_completed_before_delivery": true
+      }
+    ]
+  },
+  {
+    "case": "tmux-inbox-probe-omp-dialog",
+    "result": "fail",
+    "reason": "two attempts failed, so the case stopped. First: the elapsed-time counter of omp changes the pane while a dialog is open, also with no send, so the pane was not byte-identical; the dialog stayed unanswered and report and exact ACK followed the answer. Second, with the counter hidden: the pane stayed byte-identical for 10 seconds and the report arrived only after the stand-in answered, but the model left one letter out of the reversed slug, so there was no exact ACK",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "omp-c3",
+      "process": "omp-cp3"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "omp-d3",
+      "process": "omp-dp3"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "forge track extension report socket",
+    "operation": "delivery",
+    "slug": "fxtjrdhttb",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
+  },
+  {
+    "case": "tmux-inbox-probe-omp-revoke",
+    "result": "fail",
+    "reason": "after /new the old address was refused with no receipt in the new session or the peer; /reload in omp does not reload extensions and keeps the session, so the address did not change and still delivered one report to that same session",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "omp-c4",
+      "process": "omp-cp4"
+    },
+    "receiver": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "omp-d2",
+      "process": "omp-dp2"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "forge track extension report socket",
+    "operation": "stale-refusal",
+    "slug": "fxtsbwkhnw",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
   }
 ]

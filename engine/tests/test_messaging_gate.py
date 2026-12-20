@@ -189,6 +189,11 @@ def validate(rows):
             assert types == ["turn-start", "command-started", "interrupt", "turn-completed", "original-recovery", "peer-recovery"]
             assert events[2]["accepted"] is True and events[3]["status"] == "interrupted"
             assert events[4]["matched"] is True and events[5]["matched"] is True
+        elif row["operation"] == "stale-refusal":
+            assert types == ["send", "refuse", "observe"]
+            assert events[1]["delivered"] is False
+            assert events[2]["seconds"] >= 10
+            assert events[2]["duplicate_count"] == events[2]["peer_count"] == events[2]["successor_count"] == 0
         else:
             pytest.fail(f"Pass evidence is undefined for {row['operation']}")
 
@@ -220,6 +225,17 @@ def test_claude_inbox_probe_is_recorded():
         assert row["sender"]["kind"] == "controller" and row["sender"]["mode"] == "external-script"
         assert row["receiver"]["kind"] == "claude" and row["receiver"]["mode"] == "interactive"
         assert row["transport"] == "claude session inbox socket"
+
+
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_pi_omp_inbox_probe_is_recorded(kind):
+    rows = probe_rows(kind)
+    assert set(rows) == {f"tmux-inbox-probe-{kind}-{name}" for name in ("idle", "busy", "dialog", "revoke")}
+    for name, row in rows.items():
+        assert row["sender"]["kind"] == "controller" and row["sender"]["mode"] == "external-script"
+        assert row["receiver"]["kind"] == kind and row["receiver"]["mode"] == "interactive"
+        assert row["transport"] == "forge track extension report socket"
+        assert row["operation"] == ("stale-refusal" if name.endswith("-revoke") else "delivery")
 
 
 def delivery():
@@ -667,7 +683,7 @@ def test_interactive_stale_refusal_is_failed_despite_original_delivery():
     assert row["events"][-1]["successor_count"] == row["events"][-1]["peer_count"] == 0
     validate([row])
     row["result"] = "pass"
-    with pytest.raises(pytest.fail.Exception):
+    with pytest.raises(AssertionError):
         validate([row])
 
 

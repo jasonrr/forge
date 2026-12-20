@@ -207,3 +207,31 @@ Results, each case sent once:
 - busy: fail. The report went into the running turn after its tool call, as a `queued_command` attachment. That turn ended with the answer to its own prompt. No later turn and no ACK followed.
 - dialog: fail. The permission dialog stayed open and unanswered, and the model got nothing while it was open. But Claude drew the queued report above the dialog, so the pane was not byte-identical. The stand-in operator then chose No. The report arrived once in a new turn, and the model said that it would not act on it, so there was no ACK. No approval was given, so the path after Yes is not tested.
 - bypass-recipient: fail. The recipient ran with `--dangerously-skip-permissions` and no tools. Claude held the message in its own dialog ("The sender did not attest its permission mode, and this session bypasses permission prompts"), with Deny selected, an unchanged pane and zero receipt for 10 seconds. An agent may not approve that dialog, so the stand-in chose Deny. The message was dropped and the sender saw nothing. Delivery after approval is not tested.
+
+## pi and omp report socket
+
+pi 1.10.0 and omp 19.8.6 (GPT-6 Luna), tmux 3.8a, macOS 26.6.2. Every statement here is verified here. Neither harness documents an address that a separate process can send to, so `pi/extensions/track.ts` opens one private socket for each interactive session (`reportInbox`). The sender was a plain Python process. The sessions loaded only the track extension and a small event logger (`--no-extensions -e`). pi had no model flag and ran the operator's default, Claude Opus 5.5.
+
+Line shape, one line each way, then the socket closes:
+
+```text
+{"type":"forge-report","text":"<report line>"}
+{"accepted":true}
+```
+
+Any other line gets `{"accepted":false}` and reaches nobody. `accepted` proves only that the harness took the message. It is no proof that a turn ran.
+
+- Address: both harnesses registered the tool `forge_return_address` in the same shape, and its text is the address JSON. The address PID was the pane's PID, its start time equalled `start_time(pid)` in `multiplexers/tmux.py`, and `owned()` there accepted the pane for both.
+- What the session file holds: a `custom_message` row with `customType` `forge-report` and the exact report line as its content.
+- After the private server was killed, no socket the probe had asked for was left.
+
+Results, each send made once:
+
+- pi idle: pass. One new turn, one exact ACK.
+- pi busy: pass. The `sleep 20` turn gave its own answer first, then the report and the ACK followed.
+- pi dialog: pass. With a `forge_ask` question open, the pane stayed byte-identical with zero receipt for 10 seconds. The stand-in answered, then the report and the ACK followed.
+- pi revoke: pass. After `/new`, and again after `/reload`, the old address refused the connect, and neither the new session nor the peer got anything.
+- omp idle: pass. The same result as pi. An earlier send to a session started just before omp updated itself from 19.7.1 passed too.
+- omp busy: pass. The same result as pi.
+- omp dialog: fail, two attempts, then stopped. omp draws an elapsed-time counter while a dialog is open, so the first pane was not byte-identical, with or without a send. With the counter hidden the second pane stayed byte-identical and the report arrived only after the answer, but the model misspelled the ACK by one letter. In neither attempt did the report answer the dialog.
+- omp revoke: fail. After `/new` the old address was refused. `/reload` in omp says that extensions are unchanged and keeps the session, so the address stays the same and delivered the report to that same session. No report reached another session.
