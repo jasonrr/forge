@@ -2813,47 +2813,6 @@
     },
     "receiver": {
       "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "unestablished",
-      "process": "unestablished"
-    },
-    "machine": {
-      "version": "macOS 26.6.2 arm64"
-    },
-    "transport": "native-route-unestablished",
-    "operation": "delivery",
-    "outcome": "done",
-    "reason": "Pinned launcher stopped after two failures; independent Claude sender to shared-server Codex remains unattempted, and prior disposable interactive authentication was removed. No further sign-in without operator. Downstream interactive delivery scenarios not run.",
-    "cleanup": "complete",
-    "events": [],
-    "result": "not-run",
-    "slug": "route-claude-codex-explicit-shared-server",
-    "downstream_not_run": [
-      "done",
-      "blocked",
-      "failed",
-      "blocked-then-done",
-      "blocked-then-failed",
-      "busy",
-      "approval",
-      "replacement/refusal",
-      "lost-ack",
-      "multiline",
-      "interrupt"
-    ]
-  },
-  {
-    "case": "interactive-route-prerequisite",
-    "sender": {
-      "kind": "claude",
-      "mode": "interactive",
-      "version": "2.1.353",
-      "session": "unestablished",
-      "process": "unestablished"
-    },
-    "receiver": {
-      "kind": "codex",
       "mode": "no-daemon",
       "version": "0.179.0",
       "session": "unestablished",
@@ -2870,47 +2829,6 @@
     "events": [],
     "result": "not-run",
     "slug": "route-claude-codex-no-daemon",
-    "downstream_not_run": [
-      "done",
-      "blocked",
-      "failed",
-      "blocked-then-done",
-      "blocked-then-failed",
-      "busy",
-      "approval",
-      "replacement/refusal",
-      "lost-ack",
-      "multiline",
-      "interrupt"
-    ]
-  },
-  {
-    "case": "interactive-route-prerequisite",
-    "sender": {
-      "kind": "codex",
-      "mode": "interactive",
-      "version": "0.179.0",
-      "session": "unestablished",
-      "process": "unestablished"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "unestablished",
-      "process": "unestablished"
-    },
-    "machine": {
-      "version": "macOS 26.6.2 arm64"
-    },
-    "transport": "native-route-unestablished",
-    "operation": "delivery",
-    "outcome": "done",
-    "reason": "Actual interactive worker completed without parsed call/result; no receipt or refusal established. One-shot outbound control separately stopped. Downstream interactive cases not run; capability absence not established.",
-    "cleanup": "complete",
-    "events": [],
-    "result": "not-run",
-    "slug": "route-codex-codex-explicit-shared-server",
     "downstream_not_run": [
       "done",
       "blocked",
@@ -16553,8 +16471,8 @@
   },
   {
     "case": "tmux-pair-done",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "claude",
@@ -16575,7 +16493,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "d-m-c-r-y-n-w",
+    "slug": "f-x-z-c-j-e",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16585,12 +16503,49 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "fd5d802df586077a0f6fa473f844d885554371b1d092eae92ee42bac11c925db"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "fd5d802df586077a0f6fa473f844d885554371b1d092eae92ee42bac11c925db"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-e-j-c-z-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
   },
   {
     "case": "tmux-pair-failed",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "claude",
@@ -16611,7 +16566,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "j-y-w-n-b-z-q",
+    "slug": "f-x-h-s-l-a",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -16621,12 +16576,49 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "36c3845fccd0223682ac79e83a2c61b8878124c03314faf856886c29a42e7f35"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "36c3845fccd0223682ac79e83a2c61b8878124c03314faf856886c29a42e7f35"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-a-l-s-h-x-f-failed"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
   },
   {
     "case": "tmux-pair-blocked",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed on the second attempt; the first was recorded as: one receipt, but 0 exact ACKs",
     "cleanup": "complete",
     "sender": {
       "kind": "claude",
@@ -16647,7 +16639,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "y-h-j-f-p-e-l",
+    "slug": "f-x-d-w-v-u",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -16657,12 +16649,49 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "3b6a36ecb4844a01bbc66b4ab73086b55d6c4709689f39eefaafe94b3e15f45e"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "3b6a36ecb4844a01bbc66b4ab73086b55d6c4709689f39eefaafe94b3e15f45e"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-u-v-w-d-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
   },
   {
     "case": "tmux-pair-blocked-then-done",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "claude",
@@ -16683,7 +16712,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "x-f-i-d-k-u-j",
+    "slug": "f-x-y-a-c-w",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -16693,12 +16722,126 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "d6fef0017203d3578a41fb108246392a8a485c536e247a95a9c8cc6eef16b964"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "d6fef0017203d3578a41fb108246392a8a485c536e247a95a9c8cc6eef16b964"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-w-c-a-y-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "w2",
+      "process": "wp2"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-y-a-c-w",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "bd60f3b07830e9a9a13b484cf9b3e1b609b18eb330b886509083c7b5eb482da2"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "bd60f3b07830e9a9a13b484cf9b3e1b609b18eb330b886509083c7b5eb482da2"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-w-c-a-y-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ]
   },
   {
     "case": "tmux-pair-blocked-then-failed",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "claude",
@@ -16719,7 +16862,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "f-t-k-v-u-a-p",
+    "slug": "f-x-r-l-s-d",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -16729,12 +16872,126 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "b7f84429dee20e5779175716cb53860dc2b9168563c1eef284133951f9ef23b5"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "b7f84429dee20e5779175716cb53860dc2b9168563c1eef284133951f9ef23b5"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-d-s-l-r-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "w2",
+      "process": "wp2"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-r-l-s-d",
+    "outcome": "failed",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "1078eb7b9ae60339d17755d255ef13fd922bb616257ec8d80067934e5e45825a"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "1078eb7b9ae60339d17755d255ef13fd922bb616257ec8d80067934e5e45825a"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-d-s-l-r-x-f-failed"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ]
   },
   {
     "case": "tmux-pair-busy",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "claude",
@@ -16755,7 +17012,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "h-g-n-x-s-m-p",
+    "slug": "f-x-u-h-q-b",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16765,12 +17022,50 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "70eadc96837301d45153fe48e63c4de4881201901885d3d75adf9d4a813dba90"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "70eadc96837301d45153fe48e63c4de4881201901885d3d75adf9d4a813dba90"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-b-q-h-u-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "original_completed_before_delivery": true
+      }
+    ]
   },
   {
     "case": "tmux-pair-approval",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "claude",
@@ -16791,7 +17086,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "t-j-q-u-e-p-v",
+    "slug": "f-x-l-x-t-e",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16801,12 +17096,52 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "f8c843c450fef461a5b6a208697c74cb9fc47b35460e27da70fb369bd865e76e"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "f8c843c450fef461a5b6a208697c74cb9fc47b35460e27da70fb369bd865e76e"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-e-t-x-l-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "pane_equal_while_held": true,
+        "held_receipt_count": 0,
+        "operator_resolution": "harness stand-in"
+      }
+    ]
   },
   {
     "case": "tmux-pair-replacement",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "claude",
@@ -16827,7 +17162,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "g-w-x-j-c-p-r",
+    "slug": "f-x-f-t-o-n",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16837,12 +17172,50 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "2caa04e64ba2545eb425bdca5bc3bdfbfe6480c0efed67e2be5b6e9784c6098a"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "2caa04e64ba2545eb425bdca5bc3bdfbfe6480c0efed67e2be5b6e9784c6098a"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-n-o-t-f-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "successor_count": 0
+      }
+    ]
   },
   {
     "case": "tmux-pair-lost-sender-result",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "claude",
@@ -16863,7 +17236,1643 @@
     },
     "transport": "tmux standalone report",
     "operation": "lost-ack",
-    "slug": "o-c-f-s-g-a-h",
+    "slug": "f-x-k-c-c-d",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "7832cf9420d1dba9078b9a01e5539911a9bb7591a15aa8d21995527aafc3bb71"
+      },
+      {
+        "type": "masked-result",
+        "status": 17,
+        "acceptance_observed": false,
+        "calls": 1
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "7832cf9420d1dba9078b9a01e5539911a9bb7591a15aa8d21995527aafc3bb71"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-d-c-c-k-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-t-r-f-t",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "37a976f214053d4a5b4227ec568c2478a5655de04f38a1eb27b845d65ca5e01f"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "37a976f214053d4a5b4227ec568c2478a5655de04f38a1eb27b845d65ca5e01f"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-t-f-r-t-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-x-n-c-o",
+    "outcome": "failed",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "d082827a755bb0b04f90abdd28cc797c5e2636ae85bb541ab3f18c74d54037d7"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "d082827a755bb0b04f90abdd28cc797c5e2636ae85bb541ab3f18c74d54037d7"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-o-c-n-x-x-f-failed"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-c-v-i-h",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "806b751f4430ecc298a58903a3825de71ba2ba6ae67fc92ebb800490cdc6d271"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "806b751f4430ecc298a58903a3825de71ba2ba6ae67fc92ebb800490cdc6d271"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-h-i-v-c-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-a-k-b-p",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "97d51e42fcde991133b5e4fb1bc6b7df9a272381033b476d4f7592facea0ecac"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "97d51e42fcde991133b5e4fb1bc6b7df9a272381033b476d4f7592facea0ecac"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-p-b-k-a-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w2",
+      "process": "wp2"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-a-k-b-p",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "0eb1dfb65674f778a65f00b03848d65ccc336c5795f094f8e204d109ed229208"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "0eb1dfb65674f778a65f00b03848d65ccc336c5795f094f8e204d109ed229208"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-p-b-k-a-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-failed",
+    "result": "pass",
+    "reason": "observed on the second attempt; the first was recorded as: the worker stopped with no result of its send",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-p-r-v-x",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "bd74538ccd7c1bc34f154bfbf2581487385a71aa20f52418ce82b7cd23d8573f"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "bd74538ccd7c1bc34f154bfbf2581487385a71aa20f52418ce82b7cd23d8573f"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-x-v-r-p-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-failed",
+    "result": "pass",
+    "reason": "observed on the second attempt; the first was recorded as: the worker stopped with no result of its send",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w2",
+      "process": "wp2"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-p-r-v-x",
+    "outcome": "failed",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "a435df9abd406b66e129889567f19602054e3c9722effad736492253aa8ed820"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "a435df9abd406b66e129889567f19602054e3c9722effad736492253aa8ed820"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-x-v-r-p-x-f-failed"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-busy",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-g-t-v-b",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "d9d618ed68afb631b2ab783ca4b2ff41b0f896cf0aaaf5276b7ad799b0fbf591"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "d9d618ed68afb631b2ab783ca4b2ff41b0f896cf0aaaf5276b7ad799b0fbf591"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-b-v-t-g-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "original_completed_before_delivery": true
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-approval",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-v-x-n-i",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "1b89914d2a1e36042565218be1968af33c9bf30b0175982033f3a72bde391994"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "1b89914d2a1e36042565218be1968af33c9bf30b0175982033f3a72bde391994"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-i-n-x-v-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "pane_equal_while_held": true,
+        "held_receipt_count": 0,
+        "operator_resolution": "harness stand-in"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-replacement",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-p-c-i-n",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "fd3bf06b5698488cc1d730f9297d6667d1ecf7379e80c663dc64b34551cccf36"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "fd3bf06b5698488cc1d730f9297d6667d1ecf7379e80c663dc64b34551cccf36"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-n-i-c-p-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "successor_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-lost-sender-result",
+    "result": "pass",
+    "reason": "observed on the second attempt; the first was recorded as: the worker stopped with no result of its send",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "codex",
+      "mode": "interactive",
+      "version": "0.179.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "lost-ack",
+    "slug": "f-x-j-e-n-q",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "b6f2494eee97c6dce32d1ec356ea53164f7e1d6477a50d67c63d586b2053b944"
+      },
+      {
+        "type": "masked-result",
+        "status": 17,
+        "acceptance_observed": false,
+        "calls": 1
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "b6f2494eee97c6dce32d1ec356ea53164f7e1d6477a50d67c63d586b2053b944"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-q-n-e-j-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-x-u-n-f",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "15e0eb4177f6f92c44a6c01952e2d7bd98f3ea524c8e6da5dcae7c2e46932d18"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "15e0eb4177f6f92c44a6c01952e2d7bd98f3ea524c8e6da5dcae7c2e46932d18"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-f-n-u-x-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-c-i-m-p",
+    "outcome": "failed",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "3abbfd8a8fa8547febcd88cec0f40255a60ae0b6d8b49236151835b92191bb25"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "3abbfd8a8fa8547febcd88cec0f40255a60ae0b6d8b49236151835b92191bb25"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-p-m-i-c-x-f-failed"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-f-t-j-w",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "1c4c46010c8008fc6a965c69dbdc370be3710ff7f6f2c5f6ea73ab899116e026"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "1c4c46010c8008fc6a965c69dbdc370be3710ff7f6f2c5f6ea73ab899116e026"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-w-j-t-f-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-a-g-q-q",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "a8f336a155cc509770b6ef82108c1754f9bc04bcad8d401c99092df285873349"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "a8f336a155cc509770b6ef82108c1754f9bc04bcad8d401c99092df285873349"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-q-q-g-a-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w2",
+      "process": "wp2"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-a-g-q-q",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "d215593ec588bae5b6b3d5b8b132601f3be83e6842c044555f97d9fce5286e70"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "d215593ec588bae5b6b3d5b8b132601f3be83e6842c044555f97d9fce5286e70"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-q-q-g-a-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-n-b-k-q",
+    "outcome": "blocked",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "129719b0eda2032eff4f9cfd4308e3c77f1e57919c975a6eb1935692055db660"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "129719b0eda2032eff4f9cfd4308e3c77f1e57919c975a6eb1935692055db660"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-q-k-b-n-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-failed",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w2",
+      "process": "wp2"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-n-b-k-q",
+    "outcome": "failed",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "018f24d0b48d0bafe45df322cbf28b1b605f13cf28fd06c88782123d990246c8"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "018f24d0b48d0bafe45df322cbf28b1b605f13cf28fd06c88782123d990246c8"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-q-k-b-n-x-f-failed"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-busy",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-c-u-q-f",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "8eb9d6c1fdfd9d94d19ce536f8a3e48b35352017ab044d7204e8ed16594e9016"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "8eb9d6c1fdfd9d94d19ce536f8a3e48b35352017ab044d7204e8ed16594e9016"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-f-q-u-c-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "original_completed_before_delivery": true
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-approval",
+    "result": "pass",
+    "reason": "observed on the second attempt; the first was recorded as: one receipt, but 0 exact ACKs",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-h-y-b-x",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "01048b4bfeaae91dc0389d99065b6e7fd77a45f39cbc886e44896519cc328058"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "01048b4bfeaae91dc0389d99065b6e7fd77a45f39cbc886e44896519cc328058"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-x-b-y-h-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "pane_equal_while_held": true,
+        "held_receipt_count": 0,
+        "operator_resolution": "harness stand-in"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-replacement",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-a-h-g-u",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "aba10adc82d8bb1757bc8049c5de80affdcace5a1b586e32606699e60636601e"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "aba10adc82d8bb1757bc8049c5de80affdcace5a1b586e32606699e60636601e"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-u-g-h-a-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "successor_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-lost-sender-result",
+    "result": "fail",
+    "reason": "one receipt, but 0 exact ACKs; the first was recorded as: one receipt, but 0 exact ACKs. The report arrived once each time, but the model left hyphens out of its ACK",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "pi",
+      "mode": "interactive",
+      "version": "1.10.0",
+      "session": "w1",
+      "process": "wp1"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "lost-ack",
+    "slug": "f-x-i-a-s-j",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16877,13 +18886,13 @@
   },
   {
     "case": "tmux-pair-done",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
-      "kind": "codex",
+      "kind": "omp",
       "mode": "interactive",
-      "version": "0.179.0",
+      "version": "19.8.6",
       "session": "w1",
       "process": "wp1"
     },
@@ -16899,7 +18908,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "n-c-k-q-r-d-a",
+    "slug": "f-x-k-t-w-d",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -16909,17 +18918,54 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "bd3918c4eb6deab2771c6954cc72ebe3a1a5db05568340ace7392c5b453b4f76"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "bd3918c4eb6deab2771c6954cc72ebe3a1a5db05568340ace7392c5b453b4f76"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-d-w-t-k-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
   },
   {
     "case": "tmux-pair-failed",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
-      "kind": "codex",
+      "kind": "omp",
       "mode": "interactive",
-      "version": "0.179.0",
+      "version": "19.8.6",
       "session": "w1",
       "process": "wp1"
     },
@@ -16935,7 +18981,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "r-o-f-t-y-d-x",
+    "slug": "f-x-x-n-j-s",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -16945,17 +18991,54 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "fac2c642b5b7b6b255d3eb86dd73933d7e7c807eefa2b2e6c5364652982b8536"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "fac2c642b5b7b6b255d3eb86dd73933d7e7c807eefa2b2e6c5364652982b8536"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-s-j-n-x-x-f-failed"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
   },
   {
     "case": "tmux-pair-blocked",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
-      "kind": "codex",
+      "kind": "omp",
       "mode": "interactive",
-      "version": "0.179.0",
+      "version": "19.8.6",
       "session": "w1",
       "process": "wp1"
     },
@@ -16971,7 +19054,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "y-a-v-o-q-c-t",
+    "slug": "f-x-c-t-c-w",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -16981,17 +19064,54 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "b6d6d9cfdb9097adac2dca5272e7a330a1b2abbaad8290e047a9b35510753c9d"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "b6d6d9cfdb9097adac2dca5272e7a330a1b2abbaad8290e047a9b35510753c9d"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-w-c-t-c-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
   },
   {
     "case": "tmux-pair-blocked-then-done",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
-      "kind": "codex",
+      "kind": "omp",
       "mode": "interactive",
-      "version": "0.179.0",
+      "version": "19.8.6",
       "session": "w1",
       "process": "wp1"
     },
@@ -17007,7 +19127,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "g-t-r-n-h-s-y",
+    "slug": "f-x-q-l-s-p",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -17017,17 +19137,131 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "9114746928d733029e9b73d4419939c2b949b44217350a01fe7525b0cf08df80"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "9114746928d733029e9b73d4419939c2b949b44217350a01fe7525b0cf08df80"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-p-s-l-q-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ]
+  },
+  {
+    "case": "tmux-pair-blocked-then-done",
+    "result": "pass",
+    "reason": "observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "omp",
+      "mode": "interactive",
+      "version": "19.8.6",
+      "session": "w2",
+      "process": "wp2"
+    },
+    "receiver": {
+      "kind": "codex",
+      "mode": "explicit-shared-server",
+      "version": "0.179.0",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "tmux standalone report",
+    "operation": "delivery",
+    "slug": "f-x-q-l-s-p",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "9518b078762e40b3967a9688a1b0714b1ae36afa1bfd43519d4b4c8cd0375cc5"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "9518b078762e40b3967a9688a1b0714b1ae36afa1bfd43519d4b4c8cd0375cc5"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-p-s-l-q-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "done"
+      }
+    ]
   },
   {
     "case": "tmux-pair-blocked-then-failed",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
-      "kind": "codex",
+      "kind": "omp",
       "mode": "interactive",
-      "version": "0.179.0",
+      "version": "19.8.6",
       "session": "w1",
       "process": "wp1"
     },
@@ -17043,7 +19277,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "e-f-n-a-v-h-w",
+    "slug": "f-x-n-n-h-f",
     "outcome": "blocked",
     "payload": "plan-report",
     "report_fields": {
@@ -17053,19 +19287,58 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "1b2c27ef711e044f8d3a5fa6cfcaf888e89840aba59d36a315c488edacc923fc"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "1b2c27ef711e044f8d3a5fa6cfcaf888e89840aba59d36a315c488edacc923fc"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-f-h-n-n-x-f-blocked"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ]
   },
   {
-    "case": "tmux-pair-busy",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "case": "tmux-pair-blocked-then-failed",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
-      "kind": "codex",
+      "kind": "omp",
       "mode": "interactive",
-      "version": "0.179.0",
-      "session": "w1",
-      "process": "wp1"
+      "version": "19.8.6",
+      "session": "w2",
+      "process": "wp2"
     },
     "receiver": {
       "kind": "codex",
@@ -17079,187 +19352,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "p-n-x-a-u-s-w",
-    "outcome": "done",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-approval",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "codex",
-      "mode": "interactive",
-      "version": "0.179.0",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "delivery",
-    "slug": "p-e-b-v-c-i-y",
-    "outcome": "done",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-replacement",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "codex",
-      "mode": "interactive",
-      "version": "0.179.0",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "delivery",
-    "slug": "i-y-j-n-h-t-k",
-    "outcome": "done",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-lost-sender-result",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "codex",
-      "mode": "interactive",
-      "version": "0.179.0",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "lost-ack",
-    "slug": "b-z-o-d-v-i-m",
-    "outcome": "done",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-done",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "pi",
-      "mode": "interactive",
-      "version": "1.10.0",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "delivery",
-    "slug": "b-n-o-y-l-h-f",
-    "outcome": "done",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-failed",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "pi",
-      "mode": "interactive",
-      "version": "1.10.0",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "delivery",
-    "slug": "x-r-v-q-t-l-a",
+    "slug": "f-x-n-n-h-f",
     "outcome": "failed",
     "payload": "plan-report",
     "report_fields": {
@@ -17269,125 +19362,56 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-blocked",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "pi",
-      "mode": "interactive",
-      "version": "1.10.0",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "delivery",
-    "slug": "b-z-k-s-u-g-q",
-    "outcome": "blocked",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-blocked-then-done",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "pi",
-      "mode": "interactive",
-      "version": "1.10.0",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "delivery",
-    "slug": "w-g-z-c-h-d-a",
-    "outcome": "blocked",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-blocked-then-failed",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "pi",
-      "mode": "interactive",
-      "version": "1.10.0",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "delivery",
-    "slug": "g-b-c-z-k-o-a",
-    "outcome": "blocked",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "7adbd0d3af40423d6d5d7ffd5832049495275f7a4d96c5419c1da53faad2fe03"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "7adbd0d3af40423d6d5d7ffd5832049495275f7a4d96c5419c1da53faad2fe03"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-f-h-n-n-x-f-failed"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "total_sequence_reports": 2,
+        "latest_outcome": "failed"
+      }
+    ]
   },
   {
     "case": "tmux-pair-busy",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
-      "kind": "pi",
+      "kind": "omp",
       "mode": "interactive",
-      "version": "1.10.0",
+      "version": "19.8.6",
       "session": "w1",
       "process": "wp1"
     },
@@ -17403,7 +19427,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "z-t-y-x-n-s-i",
+    "slug": "f-x-x-h-n-y",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17413,17 +19437,55 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "fee4386d3b952e1dadcdc737ad0e358896b9815398d62f0fc47c490df118ca59"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "fee4386d3b952e1dadcdc737ad0e358896b9815398d62f0fc47c490df118ca59"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-y-n-h-x-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "original_completed_before_delivery": true
+      }
+    ]
   },
   {
     "case": "tmux-pair-approval",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
-      "kind": "pi",
+      "kind": "omp",
       "mode": "interactive",
-      "version": "1.10.0",
+      "version": "19.8.6",
       "session": "w1",
       "process": "wp1"
     },
@@ -17439,7 +19501,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "a-c-g-x-t-k-j",
+    "slug": "f-x-b-m-z-f",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17449,17 +19511,57 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "117d9834e9507ba09c7ca26b38d1efc01ca84bbba78255c39326984c52e65889"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "117d9834e9507ba09c7ca26b38d1efc01ca84bbba78255c39326984c52e65889"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-f-z-m-b-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "pane_equal_while_held": true,
+        "held_receipt_count": 0,
+        "operator_resolution": "harness stand-in"
+      }
+    ]
   },
   {
     "case": "tmux-pair-replacement",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
-      "kind": "pi",
+      "kind": "omp",
       "mode": "interactive",
-      "version": "1.10.0",
+      "version": "19.8.6",
       "session": "w1",
       "process": "wp1"
     },
@@ -17475,7 +19577,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "delivery",
-    "slug": "w-u-h-y-e-c-x",
+    "slug": "f-x-v-p-d-t",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17485,336 +19587,50 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "e5d8dae4e9df5c13e28227aa519b1efd4c1df1324efb4260baf226c91fa174f6"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "e5d8dae4e9df5c13e28227aa519b1efd4c1df1324efb4260baf226c91fa174f6"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-t-d-p-v-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0,
+        "successor_count": 0
+      }
+    ]
   },
   {
     "case": "tmux-pair-lost-sender-result",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "pi",
-      "mode": "interactive",
-      "version": "1.10.0",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "lost-ack",
-    "slug": "l-j-u-m-s-i-p",
-    "outcome": "done",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-done",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "omp",
-      "mode": "interactive",
-      "version": "19.8.6",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "delivery",
-    "slug": "u-v-m-d-h-q-g",
-    "outcome": "done",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-failed",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "omp",
-      "mode": "interactive",
-      "version": "19.8.6",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "delivery",
-    "slug": "p-y-h-w-k-b-j",
-    "outcome": "failed",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-blocked",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "omp",
-      "mode": "interactive",
-      "version": "19.8.6",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "delivery",
-    "slug": "b-u-r-a-q-x-d",
-    "outcome": "blocked",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-blocked-then-done",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "omp",
-      "mode": "interactive",
-      "version": "19.8.6",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "delivery",
-    "slug": "g-p-l-f-j-y-r",
-    "outcome": "blocked",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-blocked-then-failed",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "omp",
-      "mode": "interactive",
-      "version": "19.8.6",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "delivery",
-    "slug": "c-i-h-a-n-b-u",
-    "outcome": "blocked",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-busy",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "omp",
-      "mode": "interactive",
-      "version": "19.8.6",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "delivery",
-    "slug": "l-v-p-f-o-d-q",
-    "outcome": "done",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-approval",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "omp",
-      "mode": "interactive",
-      "version": "19.8.6",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "delivery",
-    "slug": "r-q-g-t-y-f-b",
-    "outcome": "done",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-replacement",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
-    "cleanup": "complete",
-    "sender": {
-      "kind": "omp",
-      "mode": "interactive",
-      "version": "19.8.6",
-      "session": "w1",
-      "process": "wp1"
-    },
-    "receiver": {
-      "kind": "codex",
-      "mode": "explicit-shared-server",
-      "version": "0.179.0",
-      "session": "d1",
-      "process": "dp1"
-    },
-    "machine": {
-      "version": "macOS 26.6.2"
-    },
-    "transport": "tmux standalone report",
-    "operation": "delivery",
-    "slug": "i-h-c-x-s-n-z",
-    "outcome": "done",
-    "payload": "plan-report",
-    "report_fields": {
-      "pr": 1,
-      "url": "https://example.invalid/pr/1",
-      "suite": 0,
-      "not_fixed": "none",
-      "needs_human": "none"
-    },
-    "events": []
-  },
-  {
-    "case": "tmux-pair-lost-sender-result",
-    "result": "not-run",
-    "reason": "Codex asks for trust of the scratch folder. A server started with a one-run trust setting is refused by the strict endpoint check in tmux.py, and only the human may widen that check.",
+    "result": "pass",
+    "reason": "observed",
     "cleanup": "complete",
     "sender": {
       "kind": "omp",
@@ -17835,7 +19651,7 @@
     },
     "transport": "tmux standalone report",
     "operation": "lost-ack",
-    "slug": "u-k-n-z-o-d-t",
+    "slug": "f-x-e-r-w-t",
     "outcome": "done",
     "payload": "plan-report",
     "report_fields": {
@@ -17845,6 +19661,45 @@
       "not_fixed": "none",
       "needs_human": "none"
     },
-    "events": []
+    "events": [
+      {
+        "type": "send",
+        "digest": "c268d2186c40ef1948a57faebe5463effe3468022aabc26abaae4063063e8775"
+      },
+      {
+        "type": "masked-result",
+        "status": 17,
+        "acceptance_observed": false,
+        "calls": 1
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "c268d2186c40ef1948a57faebe5463effe3468022aabc26abaae4063063e8775"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-t-w-r-e-x-f-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 11,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
   }
 ]
