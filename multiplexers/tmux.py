@@ -387,9 +387,9 @@ class LaunchUncertain(Exception):
 
 
 # (worker, dispatcher) pairs with a full pass in engine/tests/contract/messaging/gate.json. Cut test: without this gate a dispatcher makes a checkout for a worker that cannot report back.
-PAIRS = frozenset({('claude', 'pi'), ('pi', 'pi'), ('omp', 'pi'),
-                   ('claude', 'omp'), ('codex', 'omp'), ('pi', 'omp'), ('omp', 'omp'),
-                   ('codex', 'claude'), ('omp', 'claude')})
+PAIRS = frozenset({('claude', 'claude'), ('codex', 'claude'), ('pi', 'claude'), ('omp', 'claude'),
+                   ('claude', 'pi'), ('codex', 'pi'), ('pi', 'pi'), ('omp', 'pi'),
+                   ('claude', 'omp'), ('codex', 'omp'), ('pi', 'omp'), ('omp', 'omp')})
 
 
 class PairUnproved(Exception):
