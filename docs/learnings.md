@@ -1759,3 +1759,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## agent-inbox-claude (PR #826, 2026-12-20)
 
 - A plan that adds a second Claude Code hooks module to a plugin → Claude Code 2.1.353 refuses it (one module per plugin, one unmatched hook per event); plan one entry module (`hooks/forge.js`) that imports the parts and registers each shared event once.
+- A plan that moves a kind from typed delivery to the inbox → every fake world that starts that kind by default (fake_herdr, fake_orca, fake_herdr_core, test_runs.machine) breaks (1,650 tests for claude); plan the fake-world inbox stand-in as its own task before the flip.
