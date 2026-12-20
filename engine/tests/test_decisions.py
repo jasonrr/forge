@@ -1898,6 +1898,29 @@ def test_a_send_back_never_reaches_a_replaced_pi_session(pi_world, box):
     assert decisions.load(rid)["delivery"]["phase"] == "failed" and box.seen == []
 
 
+@pytest.mark.parametrize("live", [True, False])
+def test_a_send_back_to_a_full_access_pi_session_uses_that_sessions_inbox(world, box, monkeypatch, live):
+    world.run_dict.update(kind="full-access", pane=None, agent_kind=None)
+    session = {"session": world.session, "address": {"pane": "p_1", "multiplexer": "herdr"}, "agent": "pi",
+               "pid": 123, "started": "original", **(box.keys if live else {})}
+    identity = {"pane": "p_1", "multiplexer": "herdr", "pid": 123, "started": "original"}
+    world.agent.update(agent="pi", name="original", cwd=world.run_dict["worktree"], agent_status="working")
+    monkeypatch.setattr(track, "branch_refusal", lambda run: None)
+    monkeypatch.setattr(track, "record_presence", lambda card: "available")
+    monkeypatch.setattr(track, "delivery_sessions", lambda card: [session])
+    monkeypatch.setattr(track, "alive", lambda pid, started: True)
+    monkeypatch.setattr(stopping, "session_identity", lambda rec: identity)
+    monkeypatch.setattr(stopping, "same_session", lambda rec, saved: saved == identity)
+    rid = feedback(world, {"action": "send"})
+    decisions.execute(rid)
+    assert world.prompts == []
+    if live:
+        assert state(rid) == ("done", decisions.DELIVERED)
+        assert box.seen == [{"op": "follow_up", "origin": "human", "text": wire_of(rid), "session": world.session}]
+    else:
+        assert decisions.load(rid)["outcome"] == "Not sent: This agent has no inbox. Restart this agent" and box.seen == []
+
+
 def test_a_claude_role_is_still_typed_to(world):
     run = {**world.run_dict, "agent_kind": "claude"}
     assert decisions.type_prompt("r1", run, "go on", origin="coordinator") is None

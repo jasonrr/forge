@@ -1956,7 +1956,7 @@ def current_delivery(card, target, evidence, bound_at, *, drain=True):
 
 
 def _send(req, boot):
-    from . import adhoc, stopping
+    from . import adhoc, stopping, track
 
     card, rid = req["run_card"], req["id"]
     with run_lock(card):
@@ -2006,6 +2006,10 @@ def _send(req, boot):
         if current is not True:
             return
         now = run_of(card)
+        if track.is_ours(now):  # a Full access run has no launch record: its session's own record names kind and inbox
+            session = next((s for s in track.delivery_sessions(card) if s["session"] == target["session"]), None)
+            if session and track.by_inbox(session):
+                now.update(agent_kind=session["agent"], inbox=session.get("inbox"), outbox=session.get("outbox"))
         by_inbox = _inbox_of(now) is not None
         mux, pane = multiplexers.of(target), target["incarnation"]["pane"]
         if not by_inbox:
