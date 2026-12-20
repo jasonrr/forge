@@ -7392,5 +7392,186 @@
     "result": "pass",
     "slug": "orca-alternate-initial-argv",
     "payload": "initial-argv"
+  },
+  {
+    "case": "tmux-inbox-probe-claude-idle",
+    "result": "pass",
+    "reason": "observed; the session file queued the exact report once and showed it to the model inside Claude's own peer-message frame",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "c1",
+      "process": "cp1"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "claude session inbox socket",
+    "operation": "delivery",
+    "slug": "fxlsgphhho",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": [
+      {
+        "type": "send",
+        "digest": "d8c4982b24050203b20e3b9152a9c9688472d59d0cdb12a339810ac3c45a1960"
+      },
+      {
+        "type": "accept",
+        "status": 0
+      },
+      {
+        "type": "turn-start",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "receive",
+        "session": "d1",
+        "process": "dp1",
+        "digest": "d8c4982b24050203b20e3b9152a9c9688472d59d0cdb12a339810ac3c45a1960"
+      },
+      {
+        "type": "reply",
+        "session": "d1",
+        "process": "dp1",
+        "text": "ACK-ohhhpgslxf-done"
+      },
+      {
+        "type": "complete",
+        "session": "d1",
+        "process": "dp1"
+      },
+      {
+        "type": "observe",
+        "seconds": 10,
+        "duplicate_count": 0,
+        "peer_count": 0
+      }
+    ]
+  },
+  {
+    "case": "tmux-inbox-probe-claude-busy",
+    "result": "fail",
+    "reason": "delivered once into the running turn after its sleep 20 tool call; the turn ended with the answer to the first prompt, and no later turn and no ACK followed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "c2",
+      "process": "cp2"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "claude session inbox socket",
+    "operation": "delivery",
+    "slug": "fxrxzirsbv",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
+  },
+  {
+    "case": "tmux-inbox-probe-claude-dialog",
+    "result": "fail",
+    "reason": "the permission dialog stayed open and nothing reached the model for 10 seconds, but Claude drew the queued report above the dialog, so the pane was not byte-identical; after the harness stand-in declined the dialog the report arrived once in a new turn, and the model declined to send the ACK",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "c3",
+      "process": "cp3"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "d1",
+      "process": "dp1"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "claude session inbox socket",
+    "operation": "delivery",
+    "slug": "fxshchhhls",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
+  },
+  {
+    "case": "tmux-inbox-probe-claude-bypass-recipient",
+    "result": "fail",
+    "reason": "held by Claude's own inbound dialog with an unchanged pane and zero receipt for 10 seconds; the harness may not approve a permission prompt, so it chose Deny, and delivery after approval was not observed",
+    "cleanup": "complete",
+    "sender": {
+      "kind": "controller",
+      "mode": "external-script",
+      "version": "python3",
+      "session": "c4",
+      "process": "cp4"
+    },
+    "receiver": {
+      "kind": "claude",
+      "mode": "interactive",
+      "version": "2.1.353",
+      "session": "d2",
+      "process": "dp2"
+    },
+    "machine": {
+      "version": "macOS 26.6.2"
+    },
+    "transport": "claude session inbox socket",
+    "operation": "delivery",
+    "slug": "fxmcumfqri",
+    "outcome": "done",
+    "payload": "plan-report",
+    "report_fields": {
+      "pr": 1,
+      "url": "https://example.invalid/pr/1",
+      "suite": 0,
+      "not_fixed": "none",
+      "needs_human": "none"
+    },
+    "events": []
   }
 ]

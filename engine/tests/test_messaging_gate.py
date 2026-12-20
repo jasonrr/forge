@@ -208,6 +208,20 @@ def test_recorded_observations():
     validate(json.loads(GATE.read_text()))
 
 
+def probe_rows(kind):
+    rows = json.loads(GATE.read_text())
+    return {row["case"]: row for row in rows if row["case"].startswith(f"tmux-inbox-probe-{kind}-")}
+
+
+def test_claude_inbox_probe_is_recorded():
+    rows = probe_rows("claude")
+    assert set(rows) == {f"tmux-inbox-probe-claude-{name}" for name in ("idle", "busy", "dialog", "bypass-recipient")}
+    for row in rows.values():
+        assert row["sender"]["kind"] == "controller" and row["sender"]["mode"] == "external-script"
+        assert row["receiver"]["kind"] == "claude" and row["receiver"]["mode"] == "interactive"
+        assert row["transport"] == "claude session inbox socket"
+
+
 def delivery():
     sender = {"kind": "claude", "mode": "interactive", "version": "test", "session": "s1", "process": "p1"}
     receiver = dict(sender, session="s2", process="p2")

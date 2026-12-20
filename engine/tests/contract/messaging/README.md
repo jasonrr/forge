@@ -180,3 +180,30 @@ A separate original interactive Codex interruption used two private shared-serve
 
 
 Two independently authorized #104 alternatives passed using the existing scratch Orca fixture and ordinary approvals. The 37-byte file reference `Read brief.txt and follow it exactly.` was sent once via native input; the scratch file contained the synthetic brief. Input acceptance, exact original session hook receipt, subsequent same-session Stop and distinct exact reply were observed; the native turn-start stage was absent. A separate fresh Codex terminal received the 20-byte synthetic brief as a positional launch argument. There was no separate prompt send or input acceptance stage to credit; exact hook receipt, subsequent same-session Stop and distinct exact reply were observed. Neither case required manual payload submission; scratch resources were removed. These successful alternatives do not resolve the stopped 1001-byte or startup-envelope cases. Those remain not run after the two strict threshold failures. All requested operator authentication and approval actions for the completed probes have been resolved. Remaining cases require the precise prerequisites recorded in the gate or are subject to the two-failure stop rule.
+
+## Claude inbox on macOS
+
+Claude Code 2.1.353 (Haiku 5.5), tmux 3.8a, macOS 26.6.2. Every statement here is verified here unless it says otherwise. The sender was a plain Python process in a separate session of the private tmux server, not a child of a Claude session. The sessions ran with `--setting-sources project`, so no user setting (such as `crossSessionInbound`) took part: these are Claude's default inbound rules. A user who sets `crossSessionInbound` gets that rule instead (documented, not tested here).
+
+Idle result: pass
+
+Wire format
+
+```text
+{"type":"user","from":"forge","message":{"role":"user","content":"<report line>"}}
+```
+
+The sender writes that one line in UTF-8 plus a newline, once. `<report line>` is JSON-escaped. The socket answers nothing: no byte came back in 5 seconds and the connection stayed open until the sender closed it, also when the message was held. So a finished write proves only that the socket took the bytes, not a receipt. No auth line was sent and none was needed, and the session token was never read. The content-block form (`"content":[{"type":"text",...}]`) was not tried, because the string form worked.
+
+Listener: the recipient's own `claude` process listens on the socket. A connection's kernel peer PID equals the `claude` process PID (the pane's PID). A connect that writes nothing, held for 2 seconds and closed, does not disturb the session: the pane and the session file stayed the same for 10 seconds.
+
+- Address: `/status` shows `Peer address: uds:<absolute path>`. The file is `<claude PID>.sock` in a `cc-socks` folder under the system's temporary folder, which is a link on macOS, so resolve the path before comparing. `lsof -a -U -p <PID> -Fn` names the same path.
+- Owner and mode: the user who runs Claude owns both; the folder is `0700` and the socket `0600`.
+- What the model sees: an idle session gets the report inside Claude's own frame ("Another Claude session sent a message: ..."), which says that it did not come from the user and is no approval. The exact report line stands on its own line in that frame, and alone in the session file's `queue-operation` `enqueue` row. Match the line, not the whole user message.
+
+Results, each case sent once:
+
+- idle: pass. One new turn, one exact ACK, turn end, no duplicate and nothing in the peer.
+- busy: fail. The report went into the running turn after its tool call, as a `queued_command` attachment. That turn ended with the answer to its own prompt. No later turn and no ACK followed.
+- dialog: fail. The permission dialog stayed open and unanswered, and the model got nothing while it was open. But Claude drew the queued report above the dialog, so the pane was not byte-identical. The stand-in operator then chose No. The report arrived once in a new turn, and the model said that it would not act on it, so there was no ACK. No approval was given, so the path after Yes is not tested.
+- bypass-recipient: fail. The recipient ran with `--dangerously-skip-permissions` and no tools. Claude held the message in its own dialog ("The sender did not attest its permission mode, and this session bypasses permission prompts"), with Deny selected, an unchanged pane and zero receipt for 10 seconds. An agent may not approve that dialog, so the stand-in chose Deny. The message was dropped and the sender saw nothing. Delivery after approval is not tested.
