@@ -1,0 +1,5 @@
+{
+  "name": "muster-inbox",
+  "version": "0.1.0",
+  "description": "The engine's inbox reader for a Claude Code session it starts"
+}

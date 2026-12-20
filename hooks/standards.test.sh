@@ -16,6 +16,7 @@ pairs=(
   skills/coordinate/design.md=engine/prompts/standards/design.md
   engine/skills/coordinate/standard.md=engine/prompts/standards/review.md
   engine/skills/coordinate/design.md=engine/prompts/standards/design.md
+  hooks/inbox.js=engine/muster/claude_inbox/hooks/inbox.js
 )
 for pair in "${pairs[@]+"${pairs[@]}"}"; do
   dst=${pair%%=*}; src=${pair#*=}
