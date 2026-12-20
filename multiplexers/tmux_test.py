@@ -92,6 +92,34 @@ class DetectTest(unittest.TestCase):
             with patch.object(tmux, 'validate_codex_address', return_value=row), patch.object(tmux, 'command', return_value='{}'), self.assertRaises(ValueError):
                 tmux.codex_settled('address', '/tmp/worker', worker, 'done', package)
 
+    def test_codex_settlement_refusal_reports_only_allowlisted_stage(self):
+        original = '12345678-1234-1234-1234-123456789abc'
+        worker = '12345678-1234-1234-1234-123456789abd'
+        row = {'thread': original, 'socket_path': '/tmp/CANARY'}
+        with tempfile.TemporaryDirectory() as package:
+            argv = ['tmux.py', 'codex-settled', 'CANARY-address', '/tmp/CANARY-checkout', worker, 'done', package]
+            cases = (
+                ([ValueError('CANARY endpoint')], None, 'endpoint precheck refused'),
+                ([row], subprocess.CalledProcessError(1, ['node', 'CANARY'], output='{"refused":"loaded metadata unavailable"}'), 'loaded metadata unavailable'),
+                ([row], subprocess.CalledProcessError(1, ['node', 'CANARY'], output='{"refused":"CANARY payload"}'), 'reader refused'),
+                ([row], subprocess.TimeoutExpired(['node', 'CANARY'], 10, output='CANARY'), 'reader timed out'),
+                ([row], OSError('CANARY'), 'reader unavailable'),
+                ([row, ValueError('CANARY changed')], '{"settled":1}', 'endpoint postcheck refused'),
+                ([row, row], '{"settled":"CANARY"}', 'reader result invalid'),
+            )
+            for validation, result, expected in cases:
+                with self.subTest(expected=expected), patch.object(tmux.sys, 'argv', argv), patch.object(tmux, 'validate_codex_address', side_effect=validation), patch.object(tmux, 'command', side_effect=[result]) as run, contextlib.redirect_stderr(io.StringIO()) as error:
+                    self.assertEqual(tmux.main(), 1)
+                    self.assertEqual(error.getvalue(), f'tmux: Codex settlement refused; {expected}\n')
+                    if expected == 'endpoint precheck refused':
+                        run.assert_not_called()
+            entry = Path(package) / 'index.js'
+            entry.touch()
+            with patch.object(tmux.sys, 'argv', argv[:-1] + [str(entry)]), patch.object(tmux, 'validate_codex_address') as validate, contextlib.redirect_stderr(io.StringIO()) as error:
+                self.assertEqual(tmux.main(), 1)
+                self.assertEqual(error.getvalue(), 'tmux: Codex settlement refused; input invalid\n')
+                validate.assert_not_called()
+
     def test_selected_cli_rejects_wrong_context_and_stale_server(self):
         selected = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'}
         address = {'endpoint': 'unix:///tmp/s', 'thread': '12345678-1234-1234-1234-123456789abc', 'server_pid': 50, 'server_started': 'codex-start', 'socket_path': '/tmp/s', 'socket_dev': 1, 'socket_ino': 2}

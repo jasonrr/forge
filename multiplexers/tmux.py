@@ -219,20 +219,65 @@ def codex_report(address, message):
     command('codex', 'queue', '--remote', 'unix://' + row['socket_path'], '--thread', row['thread'], '--message', message)
 
 
+class CodexSettlementRefused(ValueError):
+    pass
+
+
+SETTLEMENT_READER_STAGES = {
+    'input invalid', 'ws client unavailable', 'endpoint connection refused',
+    'native transport refused', 'native reply invalid', 'native reply unexpected',
+    'initialize RPC refused', 'checkout list RPC refused', 'loaded list RPC refused',
+    'loaded thread read RPC refused', 'checkout thread read RPC refused',
+    'checkout path unavailable', 'checkout list incomplete', 'checkout list ambiguous',
+    'loaded list incomplete', 'loaded list ambiguous', 'checkout activity uncertain',
+    'worker not listed', 'loaded metadata unavailable', 'loaded checkout unresolved',
+    'loaded checkout activity uncertain', 'checkout thread unsettled', 'checkout changed',
+    'reader failed',
+}
+
+
 def codex_settled(address, cwd, worker, outcome, ws_package):
-    if (outcome not in ('done', 'failed') or not os.path.isabs(cwd)
-            or str(uuid.UUID(worker)) != worker or not os.path.isabs(ws_package)
-            or not os.path.isdir(ws_package)):
-        raise ValueError('settlement evidence unavailable')
-    row = validate_codex_address(address)
+    try:
+        if (outcome not in ('done', 'failed') or not os.path.isabs(cwd)
+                or str(uuid.UUID(worker)) != worker or not os.path.isabs(ws_package)
+                or not os.path.isdir(ws_package)):
+            raise ValueError('settlement evidence unavailable')
+    except (OSError, ValueError, TypeError):
+        raise CodexSettlementRefused('input invalid') from None
+    try:
+        row = validate_codex_address(address)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        raise CodexSettlementRefused('endpoint precheck refused') from None
     if worker == row['thread']:
-        raise ValueError('worker is original conversation')
+        raise CodexSettlementRefused('worker is original conversation')
     # The client opens a separate connection, as with native queue.
     reader = Path(__file__).with_name('tmux-settlement.mjs')
-    result = json.loads(command('node', str(reader), row['socket_path'], cwd, worker, ws_package))
-    if (validate_codex_address(address) != row or not isinstance(result, dict)
-            or type(result.get('settled')) is not int or result['settled'] < 1):
-        raise ValueError('settlement uncertain')
+    try:
+        result = json.loads(command('node', str(reader), row['socket_path'], cwd, worker, ws_package))
+    except subprocess.TimeoutExpired:
+        raise CodexSettlementRefused('reader timed out') from None
+    except subprocess.CalledProcessError as error:
+        # Never print subprocess output or errors. Accept only a known fixed stage.
+        stage = 'reader refused'
+        try:
+            refusal = json.loads(error.output)
+            if (isinstance(refusal, dict) and set(refusal) == {'refused'}
+                    and isinstance(refusal['refused'], str) and refusal['refused'] in SETTLEMENT_READER_STAGES):
+                stage = refusal['refused']
+        except (ValueError, TypeError):
+            pass
+        raise CodexSettlementRefused(stage) from None
+    except OSError:
+        raise CodexSettlementRefused('reader unavailable') from None
+    except (ValueError, KeyError, TypeError):
+        raise CodexSettlementRefused('reader result invalid') from None
+    try:
+        if validate_codex_address(address) != row:
+            raise ValueError('endpoint changed')
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        raise CodexSettlementRefused('endpoint postcheck refused') from None
+    if not isinstance(result, dict) or type(result.get('settled')) is not int or result['settled'] < 1:
+        raise CodexSettlementRefused('reader result invalid')
     return result['settled']
 
 
@@ -457,6 +502,9 @@ def main():
             guarded(sys.argv[2], sys.argv[3])
         else:
             raise ValueError('invalid arguments')
+    except CodexSettlementRefused as error:
+        print(f"tmux: Codex settlement refused; {error}", file=sys.stderr)
+        return 1
     except CodexAddressRefused as error:
         print(f"tmux: Codex address refused; {error}", file=sys.stderr)
         return 1

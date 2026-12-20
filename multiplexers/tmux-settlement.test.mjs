@@ -77,19 +77,28 @@ test('ignores unrelated loaded thread only after reading its exact checkout', as
   assert.equal(await checkoutSettlement(request, cwd, worker), 1);
 });
 
-test('refuses alias-equivalent loaded work and unresolved active checkout', async () => {
-  for (const candidate of [alias, join(root, 'missing')]) {
+test('distinguishes loaded alias activity from unresolved loaded checkout metadata', async () => {
+  for (const [candidate, expected] of [[alias, 'loaded checkout activity uncertain'], [join(root, 'missing'), 'loaded checkout unresolved']]) {
     const [request] = native({
       loaded: [worker, other],
       reads: [thread(worker), thread(other, {cwd: candidate, status: {type: 'active'}})],
     });
-    await assert.rejects(checkoutSettlement(request, cwd, worker));
+    await assert.rejects(checkoutSettlement(request, cwd, worker), {message: expected});
   }
   const [request] = native({
     loaded: [worker, other],
     reads: [thread(worker), thread(other, {cwd: alias})],
   });
-  await assert.rejects(checkoutSettlement(request, cwd, worker));
+  await assert.rejects(checkoutSettlement(request, cwd, worker), {message: 'loaded checkout activity uncertain'});
+});
+
+test('recorded earlier native shape settles, while unmaterialized loaded metadata refuses despite an idle worker', async () => {
+  const peer = '12345678-1234-1234-1234-123456789abe';
+  const rows = [thread(worker), thread(other, {cwd: elsewhere, status: {type: 'active'}}), thread(peer, {cwd: elsewhere})];
+  const [request] = native({loaded: [worker, other, peer], reads: rows});
+  assert.equal(await checkoutSettlement(request, cwd, worker), 1);
+  const [incomplete] = native({loaded: [worker, other, peer], reads: [...rows.slice(0, 2), {id: peer, cwd: null, status: {type: 'notLoaded'}}]});
+  await assert.rejects(checkoutSettlement(incomplete, cwd, worker), {message: 'loaded metadata unavailable'});
 });
 
 test('normalizes checkout input and permits an unrelated inactive missing checkout', async () => {
@@ -174,6 +183,22 @@ test('standalone client sends only initialize, initialized and native reads', as
           const { id, method, params } = JSON.parse(data);
           let result;
           const thread = ${JSON.stringify(thread(worker))};
+          if (process.env.SETTLEMENT_TEST_MODE === 'unexpected-reply' && method === 'thread/read') {
+            queueMicrotask(() => this.emit('message', JSON.stringify({id: id + 100, method: 'CANARY approval request'})));
+            return;
+          }
+          if (process.env.SETTLEMENT_TEST_MODE === 'native-error' && method === 'thread/loaded/list') {
+            queueMicrotask(() => this.emit('message', JSON.stringify({id, error: {message: 'CANARY native private path/account/payload'}})));
+            return;
+          }
+          if (process.env.SETTLEMENT_TEST_MODE === 'unmaterialized' && method === 'thread/read' && !params.includeTurns) {
+            queueMicrotask(() => this.emit('message', JSON.stringify({id, result: {thread: {id: thread.id, cwd: null, private: 'CANARY'}}})));
+            return;
+          }
+          if (process.env.SETTLEMENT_TEST_MODE === 'missing-cursor' && method === 'thread/list') {
+            queueMicrotask(() => this.emit('message', JSON.stringify({id, result: {data:[thread], private: 'CANARY'}})));
+            return;
+          }
           switch (method) {
           case 'initialize': result = {}; break;
           case 'initialized': return;
@@ -182,19 +207,39 @@ test('standalone client sends only initialize, initialized and native reads', as
           case 'thread/read': result = {thread}; break;
           default: throw Error('mutating or unknown RPC');
           }
-          if (done) done();
-          queueMicrotask(() => this.emit('message', JSON.stringify({id, result})));
+          const lateSend = process.env.SETTLEMENT_TEST_MODE === 'late-send-callback' && method === 'thread/read' && params.includeTurns;
+          if (done && !lateSend) done();
+          queueMicrotask(() => {
+            this.emit('message', JSON.stringify({id, result}));
+            if (process.env.SETTLEMENT_TEST_MODE === 'late-transport' && method === 'thread/read' && params.includeTurns) {
+              this.emit('error', Error('CANARY late transport failure'));
+            }
+            if (lateSend && done) done(Error('CANARY late send failure'));
+          });
         }
         terminate() {}
       };
     `);
     const reader = new URL('./tmux-settlement.mjs', import.meta.url);
     const { fileURLToPath } = await import('node:url');
-    const run = client => spawnSync(process.execPath, [fileURLToPath(reader), '/tmp/pinned', cwd, worker, client], {encoding:'utf8', timeout: 2000});
+    const run = (client, mode = '') => spawnSync(process.execPath, [fileURLToPath(reader), '/tmp/pinned', cwd, worker, client], {encoding:'utf8', timeout: 2000, env: {...process.env, SETTLEMENT_TEST_MODE: mode}});
     const result = run(packagePath);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout), {settled: 1});
-    assert.equal(run(join(packagePath, 'unavailable')).status, 1);
+    for (const [client, mode, refused] of [
+      [join(packagePath, 'unavailable'), '', 'ws client unavailable'],
+      [packagePath, 'native-error', 'loaded list RPC refused'],
+      [packagePath, 'unmaterialized', 'loaded metadata unavailable'],
+      [packagePath, 'missing-cursor', 'checkout list incomplete'],
+      [packagePath, 'unexpected-reply', 'native reply unexpected'],
+      [packagePath, 'late-transport', 'native transport refused'],
+      [packagePath, 'late-send-callback', 'native transport refused'],
+    ]) {
+      const result = run(client, mode);
+      assert.equal(result.status, 1);
+      assert.deepEqual(JSON.parse(result.stdout), {refused});
+      assert.equal(result.stderr, '');
+    }
   } finally {
     await rm(packagePath, { recursive: true });
   }
