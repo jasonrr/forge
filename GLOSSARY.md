@@ -147,6 +147,10 @@ The agent that talks with the person, starts runs and recommends. It does not bu
 **Orchestrator**:
 The agent that answers the questions of one run for the person, within the mode.
 
+**Agent inbox**:
+The two folders of a running pi or omp session: command files go in, answer files come out. It is how a message, a send-back, a Stop and the first prompt reach that agent without typed input. It is not the request inbox (`muster/inbox.py`, the list of requests that wait for a person).
+_Avoid_: mailbox, message queue
+
 ### Settings
 
 **Mode**:

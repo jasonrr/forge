@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import core
+from muster import agent_inbox, core
 from muster.multiplexers import Unknown, orca
 from tests.live_helpers import has_reply, observe, observe_cleanup, sandbox_evidence, stage_credentials
 
@@ -378,14 +378,22 @@ def test_live_adapter_prompt_hooks(clone, tmp_path, monkeypatch, request, kind, 
             def observed_prompt(pane, text, **kwargs):
                 nonlocal sends
                 assert sends == 0, "Probe attempted to send the startup prompt again"
-                if plain_pi:
-                    assert kwargs["expected_agent"]["terminal"] == rec["terminal"]
-                else:
-                    observe(f"Inspect Orca terminal {orca.live(pane)['handle']} and answer dialogs; press Enter to send: ")
+                observe(f"Inspect Orca terminal {orca.live(pane)['handle']} and answer dialogs; press Enter to send: ")
                 sends += 1
                 return original_prompt(pane, text, **kwargs)
 
-            monkeypatch.setattr(orca, "prompt", observed_prompt)
+            original_send = agent_inbox.send
+
+            def observed_start(*args, **kwargs):  # a plain pi's first prompt goes by its inbox, not the terminal
+                nonlocal sends
+                assert sends == 0, "Probe attempted to send the startup prompt again"
+                sends += 1
+                return original_send(*args, **kwargs)
+
+            if plain_pi:
+                monkeypatch.setattr(agent_inbox, "send", observed_start)
+            else:
+                monkeypatch.setattr(orca, "prompt", observed_prompt)
             save(rec)
             try:
                 state = launcher.ensure(rec, save, run_dir, prepare, hook=hook)
