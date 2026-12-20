@@ -1,6 +1,6 @@
 """The sender of the agent inbox (pi, omp and claude): one command file in, one answer file out. The wire is in
 tests/contract/inbox/README.md. The forge side has its own copy (multiplexers/harness.py); neither imports the other.
-Trust: IN carries authority, OUT only the agent's own claim (in a role the agent can write it)."""
+Trust: IN carries authority, OUT only the agent's own claim (a pi or omp role can write its own OUT; a Claude role's OUT is outside its wall)."""
 import json
 import os
 import re
