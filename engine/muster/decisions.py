@@ -19,7 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, core, events, launcher, multiplexers, orchestrator, progress, sendback, states
+from . import agent_inbox, config, core, events, launcher, multiplexers, orchestrator, progress, sendback, states
 from .sendback import DELIVERED
 
 OPEN = ("open", "answered", "executing")
@@ -343,10 +343,11 @@ def run_of(run_card):
                     "pane": None, "title": run["title"], "evidence_dir": str(run_dir), "kind": "full-access",
                     "card": run_card, "multiplexer": None, "agent_kind": None}
         terminal = {"terminal": (run["launch"].get("prompt") or {}).get("terminal")} if run["launch"].get("multiplexer") == "orca" else {}
+        folders = {key: run["launch"][key] for key in ("inbox", "outbox") if run["launch"].get(key)}
         return {"repo": run["repo"], "branch": run["branch"], "base": run["base"], "worktree": run["launch"]["path"],
                 "pane": run["launch"]["pane"], "title": run["title"], "evidence_dir": str(run_dir),
                 "kind": "adhoc", "card": run_card, "multiplexer": run["launch"].get("multiplexer"),
-                "agent_kind": core.kind_of(run["launch"]), **terminal}
+                "agent_kind": core.kind_of(run["launch"]), **terminal, **folders}
     raise core.CommandError(f"no run found for card {run_card}")
 
 
@@ -1842,15 +1843,57 @@ def delivered(req, froms):
                    {"name": "revision", "at": time.time()}, ["touch"], ends=ends)
 
 
-def type_prompt(rid, run, text, since=0):
-    """Type text into the run's pane as its next prompt, once, and wait for the prompt hook's evidence: None once it
-    is seen, else why not. Typed only to an agent that is there and ready (multiplexers.READY): not at work, not at a
-    dialog, not in a state Muster does not know. Text the hook already saw (at or after `since`, epoch seconds) is
-    never typed again. run carries evidence_dir."""
+def _inbox_of(run):
+    """The (in, out) folders of the run's current session, each None when its launch record names none (an agent from
+    before the inbox); None for a kind that has no inbox. run: run_of's, or a dict with the same keys of one launch."""
+    if run.get("agent_kind") not in agent_inbox.KINDS:
+        return None
+    return run.get("inbox"), run.get("outbox")
+
+
+def _send_inbox(rid, run, text, origin, session=None):
+    """Text to the agent by its inbox, as agent_inbox.send answers. An accepted one leaves the prompt receipt here: a
+    coordinator's message raises no prompt hook."""
+    from . import track
+
+    folders = _inbox_of(run)
+    if not text:
+        return "refused", "the message is empty"
+    if len(text) > agent_inbox.MAX_TEXT:
+        return "refused", track.TOO_LONG
+    if not agent_inbox.usable(dict(zip(("inbox", "outbox"), folders, strict=True))):
+        return "refused", track.NO_INBOX.rstrip(".")
+    try:
+        outcome, detail = agent_inbox.send(*folders, "follow_up", origin=origin, text=text, session=session)
+        if outcome == "ok":
+            launcher.prompt_seen(run["evidence_dir"], {"prompt": text, "session_id": session})
+    except OSError as caught:
+        outcome, detail = "uncertain", str(caught)
+    if outcome != "ok":
+        detail = core.display(detail)  # a refusal is the agent's own words
+        core.log("decisions", f"{rid}: inbox: {outcome}: {detail}")
+    return outcome, detail
+
+
+def type_prompt(rid, run, text, since=0, origin="human"):
+    """Give text to the run's agent as its next prompt, once. A pi or omp role takes it by its inbox, at work or not,
+    with origin saying whose words it is. Any other agent has it typed into its pane, and the prompt hook's evidence
+    is waited for. None once it was delivered, else why not. Typed only to an agent that is there and ready
+    (multiplexers.READY): not at work, not at a dialog, not in a state Muster does not know. Text with a receipt (at
+    or after `since`, epoch seconds) is never sent again. run carries evidence_dir."""
     from . import stopping
 
     evidence, sha = run["evidence_dir"], hashlib.sha256(text.encode()).hexdigest()
     if not launcher.seen(evidence, sha, since):
+        if _inbox_of(run) is not None:
+            if not run.get("pane"):
+                return "Not sent: the agent's session is gone, so Muster did not send it"
+            with stopping.locked(run["card"]):
+                stopping.check(run["card"])
+            outcome, detail = _send_inbox(rid, run, text, origin)
+            if outcome == "refused":
+                return f"Not sent: {detail}"
+            return None if outcome == "ok" else "Delivery could not be confirmed"
         multiplexer = multiplexers.of(run)
         try:
             agent = multiplexer.agent(run["pane"]) if run.get("pane") else None
@@ -1962,16 +2005,19 @@ def _send(req, boot):
             end_delivery(req, "failed", "The original agent's session is gone or was replaced.")
         if current is not True:
             return
+        now = run_of(card)
+        by_inbox = _inbox_of(now) is not None
         mux, pane = multiplexers.of(target), target["incarnation"]["pane"]
-        try:
-            agent = mux.agent(pane)
-        except core.CommandError:
-            return
-        if agent is None:
-            end_delivery(req, "failed", "The original agent's session is gone.")
-            return
-        if agent.get("agent_status") not in multiplexers.READY:
-            return
+        if not by_inbox:
+            try:
+                agent = mux.agent(pane)
+            except core.CommandError:
+                return
+            if agent is None:
+                end_delivery(req, "failed", "The original agent's session is gone.")
+                return
+            if agent.get("agent_status") not in multiplexers.READY:
+                return
         if run["kind"] == "adhoc":
             adhoc.catch_up(card)
         if events.drain(run["evidence_dir"]) is False:
@@ -1989,6 +2035,15 @@ def _send(req, boot):
                                  delivery={**delivery, "phase": "sending", "attempt_at": time.time(),
                                            "reason": "Sending the answer to the original session"})
         if not ok:
+            return
+        if by_inbox:
+            outcome, detail = _send_inbox(rid, now, wire, "human", target["session"])
+            if outcome == "ok":
+                delivered(req, ("executing",))
+            elif outcome == "refused":
+                end_delivery(req, "failed", f"Not sent: {detail}")
+            else:
+                end_delivery(req, "uncertain", "Delivery could not be confirmed")
             return
         try:
             binding = {"expected_track": run["worktree"]} if target["multiplexer"] == "relay" else {}

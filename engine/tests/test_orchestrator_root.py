@@ -17,7 +17,7 @@ from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 def bug_at(env, monkeypatch, mode):
     env["card"] = adhoc.launch_run(env["clone"]["path"], "fix/x", "Fix the crash", None,
                                    bug="It crashes on empty input.", mode=mode)["card"]
-    monkeypatch.setattr(decisions, "type_prompt", lambda rid, rec, text: None)
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, rec, text, **_: None)
     return env
 
 
@@ -73,7 +73,7 @@ def test_refusal_is_never_the_orchestrators(yolo, choice):
 
 def test_a_failed_release_is_never_held(env, monkeypatch):
     monkeypatch.setattr(release, "can_roll_back", lambda d: True)
-    monkeypatch.setattr(decisions, "type_prompt", lambda rid, rec, text: None)
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, rec, text, **_: None)
     env["deploy"] = {"repo": "o/r", "branch": "production", "sha": "c" * 40}
     env["card"] = adhoc.launch_run(env["clone"]["path"], "fix/not-live-ccccccc", "Not live", None,
                                    bug="A release is not live.", deploy=env["deploy"], mode="yolo")["card"]

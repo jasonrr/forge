@@ -1,6 +1,7 @@
 """decisions: a persisted request store; transition is the one guard against double clicks and replays."""
 
 import json
+import os
 import re
 import threading
 import time
@@ -8,7 +9,23 @@ from pathlib import Path
 
 import pytest
 
-from muster import config, core, decisions, events, inbox, launcher, progress, runs, states, stopping, track
+from muster import (
+    adhoc,
+    agent_inbox,
+    config,
+    core,
+    decisions,
+    events,
+    inbox,
+    launcher,
+    multiplexers,
+    pipeline,
+    progress,
+    runs,
+    states,
+    stopping,
+    track,
+)
 
 
 def test_create_and_load():
@@ -1735,3 +1752,196 @@ def test_recovery_does_not_claim_it_made_an_external_merge_at_reviewed_head(worl
     decisions.recover(decisions.load(req["id"]))
     assert state(req["id"])[0] == "done" and world.merge_calls() == []
     assert "Merged by itself" not in state(req["id"])[1]
+
+
+# -- pi and omp: the inbox, never the terminal ------------------------------------------------------
+
+INBOX_KIND = ("pi", "omp")
+
+
+class NoTyping:
+    """A multiplexer that can prove the session and must not be asked to type, to show a screen or a state."""
+
+    NAME = "tmux"
+
+    def __getattr__(self, name):
+        raise AssertionError(f"the terminal was used: {name}")
+
+
+class Inbox:
+    """A live inbox whose agent gives `answer` to each command (None: no answer)."""
+
+    def __init__(self, folder):
+        self.dirs = agent_inbox.for_launch(folder, 1)
+        self.keys = {"inbox": str(self.dirs[0]), "outbox": str(self.dirs[1])}
+        self.answer, self.seen, self.over = {"ok": True}, [], threading.Event()
+        (self.dirs[1] / "ready.json").write_text(json.dumps({"kind": "pi", "session": "s1", "pid": os.getpid(), "started": None}))
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+
+    def run(self):
+        taken = set()
+        while not self.over.wait(0.01):
+            for path in set(self.dirs[0].glob("*.json")) - taken:
+                taken.add(path)
+                self.seen.append({k: v for k, v in json.loads(path.read_text()).items() if k != "id"})
+                if self.answer is not None:
+                    tmp = self.dirs[1] / f"{path.name}.tmp"
+                    tmp.write_text(json.dumps(self.answer))
+                    tmp.rename(self.dirs[1] / path.name)
+
+
+@pytest.fixture
+def box(tmp_path, monkeypatch):
+    monkeypatch.setattr(multiplexers, "of", lambda rec: NoTyping())
+    real = agent_inbox.send
+    monkeypatch.setattr(agent_inbox, "send", lambda *a, **kw: real(*a, **{**kw, "wait": 0.5}))
+    made = Inbox(tmp_path / "box")
+    yield made
+    made.over.set()
+    made.thread.join()
+
+
+def role_of(box, tmp_path, kind="pi"):
+    return {"card": "t_1", "pane": "p_1", "evidence_dir": str(tmp_path / "evidence"), "agent_kind": kind, **box.keys}
+
+
+@pytest.mark.parametrize("kind", INBOX_KIND)
+@pytest.mark.parametrize("origin", ["human", "coordinator"])
+def test_a_prompt_to_a_pi_or_omp_role_is_one_command_however_often_it_is_called(box, tmp_path, kind, origin):
+    run = role_of(box, tmp_path, kind)
+    assert decisions.type_prompt("r1", run, "go on", origin=origin) is None
+    assert decisions.type_prompt("r1", run, "go on", origin=origin) is None
+    assert box.seen == [{"op": "follow_up", "origin": origin, "text": "go on"}]
+
+
+def test_an_unanswered_command_is_unconfirmed_leaves_no_receipt_and_is_not_repeated(box, tmp_path):
+    box.answer = None
+    run = role_of(box, tmp_path)
+    assert decisions.type_prompt("r1", run, "go on") == "Delivery could not be confirmed"
+    assert len(box.seen) == 1 and not launcher.seen(run["evidence_dir"], sha("go on"))
+
+
+def test_a_message_the_inbox_cannot_take_is_refused_with_the_reason(box, tmp_path):
+    run = role_of(box, tmp_path)
+    assert decisions.type_prompt("r1", run, "x" * 65537) == "Not sent: the message is longer than 65536 characters"
+    assert decisions.type_prompt("r1", run, "") == "Not sent: the message is empty"
+    for gone in ({"inbox": None}, {"outbox": str(tmp_path)}):
+        assert decisions.type_prompt("r1", {**run, **gone}, "go") == "Not sent: This agent has no inbox. Restart this agent"
+    assert "session is gone" in decisions.type_prompt("r1", {**run, "pane": None}, "go")
+    assert box.seen == []
+    box.answer = {"ok": False, "refused": "another session"}
+    assert decisions.type_prompt("r1", run, "go") == "Not sent: another session"
+    assert not launcher.seen(run["evidence_dir"], sha("go"))
+
+
+def test_a_stop_ends_a_prompt_before_the_inbox(box, tmp_path, monkeypatch):
+    monkeypatch.setattr(stopping, "cancelled", lambda card: True)
+    with pytest.raises(stopping.Cancelled):
+        decisions.type_prompt("r1", role_of(box, tmp_path), "go")
+    assert box.seen == []
+
+
+def test_run_of_names_the_inbox_of_the_runs_current_launch():
+    run = {"repo": "acme/app", "branch": "muster/x", "base": "main", "title": "T", "card": "t_9",
+           "launch": {"path": "/wt", "pane": "p_1", "kind": "pi", "inbox": "/r/inbox-2", "outbox": "/r/cache/outbox-2"}}
+    runs.run_dir("t_9").mkdir(parents=True)
+    path = runs.run_dir("t_9") / "run.json"
+    path.write_text(json.dumps(run))
+    assert decisions._inbox_of(decisions.run_of("t_9")) == ("/r/inbox-2", "/r/cache/outbox-2")
+    run["launch"]["kind"] = "claude"
+    path.write_text(json.dumps(run))
+    assert decisions._inbox_of(decisions.run_of("t_9")) is None
+
+
+@pytest.fixture
+def pi_world(world, box):
+    world.run_dict.update(agent_kind="pi", **box.keys)
+    world.launch.update(kind="pi", **box.keys)
+    return world
+
+
+def test_a_send_back_to_a_pi_role_is_one_human_command_to_its_session(pi_world, box):
+    rid = feedback(pi_world, {"action": "send"})
+    decisions.execute(rid)
+    assert state(rid) == ("done", decisions.DELIVERED) and pi_world.prompts == []
+    assert box.seen == [{"op": "follow_up", "origin": "human", "text": wire_of(rid), "session": pi_world.session}]
+    assert launcher.seen(pi_world.evidence, sha(wire_of(rid)), 0, pi_world.session)
+
+
+def test_an_unanswered_send_back_is_uncertain_until_the_prompt_hook_reports_it(pi_world, box):
+    box.answer = None
+    rid = feedback(pi_world, {"action": "send"})
+    decisions.execute(rid)
+    req = decisions.load(rid)
+    assert req["status"] == "failed" and req["delivery"]["phase"] == "uncertain"
+    assert not launcher.seen(pi_world.evidence, sha(wire_of(rid)))
+    inbox.sweep()
+    assert len(box.seen) == 1
+    launcher.prompt_seen(pi_world.evidence, {"prompt": wire_of(rid), "session_id": pi_world.session})
+    inbox.sweep()
+    assert state(rid) == ("done", decisions.DELIVERED) and len(box.seen) == 1
+
+
+def test_a_refused_send_back_fails_with_the_reason(pi_world, box):
+    box.answer = {"ok": False, "refused": "another session"}
+    rid = feedback(pi_world, {"action": "send"})
+    decisions.execute(rid)
+    req = decisions.load(rid)
+    assert req["delivery"]["phase"] == "failed" and req["outcome"] == "Not sent: another session"
+
+
+def test_a_send_back_never_reaches_a_replaced_pi_session(pi_world, box):
+    rid = feedback(pi_world, {"action": "send"})
+    pi_world.launch["identity"] = {"pane": "p_1", "started": "replacement"}
+    decisions.execute(rid)
+    assert decisions.load(rid)["delivery"]["phase"] == "failed" and box.seen == []
+
+
+def test_a_claude_role_is_still_typed_to(world):
+    run = {**world.run_dict, "agent_kind": "claude"}
+    assert decisions.type_prompt("r1", run, "go on", origin="coordinator") is None
+    assert world.prompts == ["go on"]
+
+
+def test_the_nudge_of_a_stopped_revision_is_the_coordinators(box, tmp_path, monkeypatch):
+    monkeypatch.setattr(decisions, "run_of", lambda card: role_of(box, tmp_path))
+    adhoc.stalled({"card": "t_1", "role": "coder"}, tmp_path, {"nudge": "r1", "key": "k"}, "no new commit")
+    [command] = box.seen
+    assert command["origin"] == "coordinator" and "no new commit" in command["text"]
+
+
+def test_the_answer_to_a_blocked_role_is_the_humans(box, tmp_path, monkeypatch):
+    req = decisions.create("question", "t_1", held=True, wait=None, run={}, choices=[[adhoc.STOP]],
+                           **decisions.asked("blocked", "Which?", [{"label": adhoc.STOP}]))
+    decisions.transition(req["id"], ("open",), "answered", answer={"Which?": "Take A"})
+    monkeypatch.setattr(decisions, "run_of", lambda card: role_of(box, tmp_path))
+    monkeypatch.setattr(states, "stored", lambda card: {"name": "asking"})
+    monkeypatch.setattr(states, "standing", lambda card: "active")
+    monkeypatch.setattr(events, "moved", lambda *a, **kw: None)
+    monkeypatch.setattr(adhoc, "mark_blocked", lambda card, on: None)
+    adhoc.answer_blocked({"card": "t_1"})
+    assert box.seen == [{"op": "follow_up", "origin": "human", "text": "Take A"}]
+    assert decisions.load(req["id"])["outcome"] == adhoc.SENT
+
+
+def test_a_later_orchestrator_question_is_the_coordinators_to_its_own_inbox(box, tmp_path, monkeypatch):
+    monkeypatch.setattr(pipeline, "save", lambda card, state: None)
+    monkeypatch.setattr(pipeline, "write_question", lambda *a: None)
+    run = {"card": "t_1", "launch": {"pane": "p_9", "kind": "pi", "inbox": "/the/coders", "outbox": "/the/coders"}}
+    state = {"asking": {"n": 2, "request": "r1", "failed": 0, "at": None},
+             "orchestrator": {"pane": "p_1", "kind": "pi", "multiplexer": "tmux", **box.keys}}
+    assert pipeline.ask_orchestrator(run, state, {"text": "Q"}) == ("wait", None)
+    [command] = box.seen
+    assert command["origin"] == "coordinator" and command["text"].startswith("Question 2 is in ")
+
+
+@pytest.mark.parametrize("kind", ["claude", "codex", *INBOX_KIND])
+def test_each_planned_session_names_its_own_inbox_and_only_pi_and_omp_have_one(kind):
+    run = {"card": "t_1", "repo": "acme/app", "clone": "/c", "branch": "fix/x", "base": "main", "title": "T", "launch": {"kind": kind}}
+    directory = runs.run_dir("t_1")
+    for n in (3, 4):
+        rec = pipeline.plan_session(run, n, "coder", "m", "brief")
+        want = {"inbox": str(directory / f"inbox-{n}"), "outbox": str(directory / "cache" / f"outbox-{n}")}
+        assert {k: rec[k] for k in ("inbox", "outbox") if k in rec} == (want if kind in INBOX_KIND else {})
+        assert all(f"MUSTER_{k.upper()}={v}" in rec["env"] for k, v in want.items()) == (kind in INBOX_KIND)

@@ -41,6 +41,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import (
+    agent_inbox,
     bridge,
     claude,
     config,
@@ -204,7 +205,7 @@ def stalled(run, directory, entry, why):
     why, told = (core.display(decisions.redact(text)) for text in (why, told))  # each can hold a command's last line
     if entry.get("nudge"):
         text = config.prompt("revision-nudge", request=entry["nudge"], why=json.dumps(told, ensure_ascii=True))
-        failed = decisions.type_prompt(entry["nudge"], decisions.run_of(run["card"]), text)
+        failed = decisions.type_prompt(entry["nudge"], decisions.run_of(run["card"]), text, origin="coordinator")
         if failed:  # the idle clock runs on: with no nudge delivered, the human is told next (issue #398)
             runs.log(f"{run['card']} stalled: {failed}")
         else:  # only a delivered nudge lets the next stop end the revision at the head sent back (stall)
@@ -530,6 +531,11 @@ def role_env(card, kind="claude", codex_home=None, settings=None):
     return [*pairs, "GH_TOKEN=", "GITHUB_TOKEN=", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
             f"XDG_CACHE_HOME={cache}", f"XDG_CONFIG_HOME={cache / 'config'}", f"npm_config_cache={cache / 'npm'}",
             f"CLAUDE_ENV_FILE={directory / 'env.sh'}", *own]
+
+
+def role_inbox(kind, settings):
+    """The launch record's keys for a role's inbox, the folders role_env names to the agent; none for a kind without."""
+    return dict(zip(("inbox", "outbox"), map(str, pi.inbox_paths(settings)))) if kind in agent_inbox.KINDS else {}
 
 
 def role_prepare(run, path, git_dir):
@@ -1033,7 +1039,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 run["mode"] = mode
             if lands is not None:
                 run["lands"] = lands
-            rec.update(tools=list(roles.get(role)["tools"]), env=role_env(card, kind, codex_home, rec["settings"]))
+            rec.update(tools=list(roles.get(role)["tools"]), env=role_env(card, kind, codex_home, rec["settings"]),
+                       **role_inbox(kind, rec["settings"]))
             run.update(role=role, verify=verify, **({"codex_home": str(codex_home)} if codex_home else {}))
             steps = None
             if tasks is not None:  # in run.json, the commit point: never a pipeline run without its state
@@ -1284,6 +1291,8 @@ def recover(card, resend=False, adopt=False, state=None):
             # The recorded env pairs were fixed at launch; muster's home may have moved since.
             run["launch"]["env"] = role_env(card, core.kind_of(run["launch"]), run.get("codex_home"),
                                             run["launch"].get("settings"))
+            if run["launch"].get("settings"):
+                run["launch"].update(role_inbox(core.kind_of(run["launch"]), run["launch"]["settings"]))
             if resend:
                 run["launch"]["resend"] = True
             if adopt:

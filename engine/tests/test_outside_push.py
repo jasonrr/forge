@@ -195,7 +195,7 @@ def prompts(outside, monkeypatch):
     core.save_json(runs.run_dir(CARD) / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
     monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
     monkeypatch.setattr(adhoc, "finish", lambda run: (None, "not finished"))
-    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: typed.append(text))
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text, **_: typed.append(text))
     for _ in range(3):
         runs.flush()
     return typed

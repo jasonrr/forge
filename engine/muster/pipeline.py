@@ -876,7 +876,7 @@ def plan_session(run, sequence, role, model, brief, out=None, label="run", *, ki
     settings = directory / f"settings-{sequence}.json"
     rec = launcher.plan(card, run["repo"], run["clone"], run["branch"], run["base"], run["title"][:40], name, model,
                         settings, label, adhoc.role_env(card, kind, run.get("codex_home"), settings), kind=kind)
-    rec.update(tools=list(roles.get(role)["tools"]), role=role, out=out, brief=brief)
+    rec.update(tools=list(roles.get(role)["tools"]), role=role, out=out, brief=brief, **adhoc.role_inbox(kind, settings))
     if run.get("worktree"):  # a later session reuses the run's checkout
         rec.update(path=run["worktree"], planned=run["worktree"], workspace=run.get("workspace"))
     elif run.get("lands"):
@@ -2759,7 +2759,9 @@ def ask_orchestrator(run, state, question=None):
             save(card, state)
             why = decisions.type_prompt(asking.get("request") or card, {
                 "card": card, "evidence_dir": str(runs.run_dir(card)), "pane": rec["pane"],
-                "multiplexer": rec.get("multiplexer"), "terminal": (rec.get("prompt") or {}).get("terminal")}, text)
+                "multiplexer": rec.get("multiplexer"), "terminal": (rec.get("prompt") or {}).get("terminal"),
+                "agent_kind": core.kind_of(rec), "inbox": rec.get("inbox"), "outbox": rec.get("outbox")},
+                text, origin="coordinator")
     except stopping.Cancelled:
         raise
     except runs.ERRORS as error:

@@ -18,7 +18,9 @@ from muster import (
     core,
     decisions,
     events,
+    launcher,
     multiplexers,
+    pipeline,
     runs,
     status,
     stopping,
@@ -825,6 +827,26 @@ def test_a_coordinators_message_reaches_a_pi_role_by_its_inbox(box, monkeypatch,
     if multiplexer != "orca":
         assert track.message(args) == 1 and "not the recorded Orca run" in said(capsys)
     assert len(box.seen) == 1
+
+
+def test_a_coordinators_message_reaches_the_inbox_the_engine_saved_at_launch(card, box, monkeypatch, tmp_path, capsys):
+    run = {"card": "t_1", "repo": "o/r", "clone": "/c", "branch": "fix/x", "base": "main", "title": "T", "role": "coder",
+           "pane": "p", "worktree": "/w", "launch": {"kind": "pi"}}
+    monkeypatch.setattr(launcher, "worktree_path", lambda clone, branch: "/w")
+    run["launch"] = pipeline.plan_session(run, 1, "coder", "openai/m", "brief")
+    run["launch"].update(pane="p", prompt={"state": "working"})
+    monkeypatch.setattr(runs, "load", lambda card: run)
+    monkeypatch.setattr(status, "worktree_own", lambda card, path: True)
+    monkeypatch.setattr(track, "branch_refusal", lambda record: None)
+    monkeypatch.setattr(stopping, "cancelled", lambda card: False)
+    (tmp_path / "m.txt").write_text("go")
+    role = Inbox(runs.run_dir("t_1"))
+    try:
+        assert track.message(Namespace(card="t_1", file=str(tmp_path / "m.txt"))) == 0
+    finally:
+        role.over.set()
+        role.thread.join()
+    assert said(capsys) == "Sent to the agent." and [c["origin"] for c in role.seen] == ["coordinator"] and box.seen == []
 
 
 def test_a_shut_in_roles_event_file_cannot_name_an_inbox(standalone_home, tmp_path, monkeypatch):

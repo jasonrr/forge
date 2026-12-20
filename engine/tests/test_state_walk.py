@@ -841,7 +841,7 @@ def test_revising_to_finished_with_no_new_commit(ship, tmp_path, monkeypatch):
     monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
     monkeypatch.setattr(adhoc, "branch_heads", lambda run: (["git"], "h1", "h1"))  # the worktree at GitHub's head, h1
     typed = []
-    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: typed.append(text))
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text, **_: typed.append(text))
     ship["world"].agents[run(ship)["pane"]]["agent_status"] = "idle"  # the multiplexer: its turn is over
     adhoc.revised(run(ship))  # the flush's look starts the idle clock
     adhoc.revised(run(ship))  # idle: the nudge
@@ -866,7 +866,7 @@ def test_an_undelivered_nudge_asks_the_human_and_ends_no_revision(ship, tmp_path
     monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
     monkeypatch.setattr(adhoc, "branch_heads", lambda run: (["git"], "h1", "h1"))
     typed = []
-    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: typed.append(text) or
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text, **_: typed.append(text) or
                         "Not sent: the agent's session is gone, so Muster did not send it")
     ship["world"].agents[run(ship)["pane"]]["agent_status"] = "idle"
     adhoc.revised(run(ship))  # the clock starts
