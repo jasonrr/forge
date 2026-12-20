@@ -138,9 +138,9 @@
         "mode": "plain"
       },
       "role": {
-        "result": "fail",
+        "result": "pass",
         "version": "tmux 3.8a; codex-cli 0.179.0",
-        "observation": "With the installed login and the haiku model, two runs of the exact role argv with the brief as its start argument each gave one receipt, the matching Stop, one reply and all five boundary results, with nothing typed. After the turn the strict ownership check then found no single foreground owner of the pane, in the second run for 10 seconds, so a recovery from disk was not reached and is not proven. The process that hid the owner was not recorded. Stopped after two failures.",
+        "observation": "With the installed login and gpt-6-luna, launcher.ensure started the exact role argv with the brief as its start argument and nothing typed; the agent, inside its own sandbox settings, was the pane's direct owner; one receipt, the matching Stop and one reply; the role wrote inside its checkout and could not chmod or write its own settings, read the operator's credential files or write outside; a second and a third ensure from disk, one with the result marked unknown, started nothing and brought no second receipt in 10 seconds. Three earlier runs found no single owner after the turn. The process tree was recorded in the third: a walled Codex keeps its own child codex --codex-run-as-fs-helper (stdin a pipe) for the whole session, and the ownership check counted it as a second agent. A person approved skipping exactly that child on 2026-12-20. Of the two runs after that change, the first failed before the ownership check, because the model replied without running the probe, and the second passed.",
         "mode": "role"
       }
     },

@@ -241,6 +241,20 @@ def sandboxed(argv, kind):
     return bool(rest) and wrapped(rest, kind)
 
 
+CODEX_FILE_HELPER = ["--codex-run-as-fs-helper"]
+
+
+def codex_file_helper(pid, table):
+    """The file helper a walled Codex (0.179.0) keeps for its whole session: its direct child, this one argument and no
+    other, stdin a pipe. It has the agent's program name and is no second agent. A person approved exactly this exception
+    (2026-12-20). Cut test: without it no Codex role has a single owner."""
+    parent, command = table[pid]
+    own, above = command.split(), table.get(parent, (0, ""))[1].split()
+    # Not runs(): that is also true for a wrapper of Codex, which nobody approved as the parent.
+    return (all(argv and argv[0].rsplit("/", 1)[-1] == "codex" for argv in (own, above))
+            and own[1:] == CODEX_FILE_HELPER and above[1:] != CODEX_FILE_HELPER)
+
+
 def process_identity(multiplexer, pane, pid):
     from .. import track
 
@@ -254,7 +268,8 @@ def track_owner(multiplexer, pane, root, table, kind, reporter=None, foreground=
 
     descendants = [(root, 0, table[root][1])] + under(root, table) if root in table else []
     candidates = [pid for pid, _, command in descendants
-                  if any(runs(command.split(), name) for name in ("claude", "codex", "pi", "omp"))]
+                  if any(runs(command.split(), name) for name in ("claude", "codex", "pi", "omp"))
+                  and not codex_file_helper(pid, table)]
     if len(candidates) != 1 or not runs(table[candidates[0]][1].split(), kind):
         return None
     pid = candidates[0]
@@ -269,7 +284,8 @@ def track_owner(multiplexer, pane, root, table, kind, reporter=None, foreground=
     current = processes()
     observed = [(root, 0, current[root][1])] + under(root, current) if root in current else []
     agents = [p for p, _, command in observed
-              if any(runs(command.split(), name) for name in ("claude", "codex", "pi", "omp"))]
+              if any(runs(command.split(), name) for name in ("claude", "codex", "pi", "omp"))
+              and not codex_file_helper(p, current)]
     if agents != candidates:
         return None
     for child in (pid, *([reporter] if reporter is not None else []), *(foreground or [])):

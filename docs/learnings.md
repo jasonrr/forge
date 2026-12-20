@@ -1711,7 +1711,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Ask for a human choice in a dialog inside a long run → with nobody there it blocked the whole build for two hours; start all other work first and keep a safe default.
 - tmux pair runs: a Claude dispatcher reads a report inside its running turn and draws it above an open dialog → "a new turn after the first" and "byte-identical pane" cannot pass for Claude, whatever the sender does.
 - An ownership check right after an agent starts sees its short-lived children → poll the unchanged strict check for a few seconds; do not read one sample as a refusal.
-- muster: tmux live runs proved plain delivery for all four kinds and the role for claude, pi and omp; the Codex role and the queue have no pass row → `PROVEN` lists only rows with a pass, and the first prompt is the start argument because typed input could answer a dialog.
+- muster: tmux live runs proved plain delivery for all four kinds and the role for claude, pi and omp; the Codex role (until tmux-codex-role below) and the queue have no pass row → `PROVEN` lists only rows with a pass, and the first prompt is the start argument because typed input could answer a dialog.
 - tmux pair rows: seven of the eight pairs with a pi or omp dispatcher passed all nine cases → enable a pair only from its rows, and write a first failure in the row's `reason`. A Codex dispatcher was not run then (trust dialog); #817 ran it.
 - A live runner that reads an exit code from an agent's free text → it missed Codex's bare `17` and cost a working pair; a failed case's reader gets a look after the first failure, before the second attempt.
 - A report line that demands `suite <N> OK` → a worker with failing tests cannot tell the truth and reads the refusal as a dead dispatcher; a fixed line shape needs a form for each bad result, and its own message for a wrong shape.
@@ -1725,6 +1725,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A cheap model that must spell a slug backward misses some answers although every report arrived once → when a live case fails, read the session file before you blame the delivery; the row stays a fail.
 - A stand-in operator may only decline a Claude dialog → Claude then often explains the declined command beside its ACK, so an exact ACK after a decline is a weak test of delivery.
 
+## tmux-codex-role (PR #820, 2026-12-20)
+
+- muster: a walled Codex (0.179.0) keeps a child `codex --codex-run-as-fs-helper` for its whole session, which a Codex with no wall does not start → a check that counts processes by program name sees two agents; print the whole process tree in a live test that fails on ownership, or the cause stays unknown.
+- muster: `-k codex` in `tests/test_tmux_live.py` also picks the pi and omp cases, whose model name holds "codex" → name the exact test id, or a live run costs three agents.
+- muster: `runs(argv, kind)` is also true for a sandbox or interpreter wrapper → an exception that says "a child of the agent" compares the program name itself, and its test has a wrapper as the parent.
 ## tmux-pair-reruns (PR #818, 2026-12-20)
 
 - Four live pair cases failed twice. In three of them the cheap dispatcher model gave no exact ACK (a misspelling, added words, or no answer); in the fourth the worker mistyped the command once and the test's own reader missed an exit code once. All four passed at once with a sonnet-class dispatcher and the repaired reader → when a pass rule needs an exact answer from a model, choose a model that can give it before the two attempts are used.
