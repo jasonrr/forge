@@ -261,9 +261,10 @@ CODEX_CODE_MODE = ["--listen", "grpc+stdio://"]
 
 def codex_idle_child(pid, table):
     """A child an idle Codex keeps open, which is no work that cleanup would end: its file helper, or the JavaScript process
-    it starts at its first tool call (0.179.0, walled or not): its direct child, that program, these arguments. That process
-    cannot act while Codex is idle: Codex runs what it asks for only in a turn (checked live and in Codex's source,
-    2026-12-20), and a command already started is Codex's own child, which still counts. A person approved exactly these
+    it starts at its first tool call (0.179.0, walled or not): its direct child, that program, these arguments. Codex runs
+    what that process asks for only in a turn (checked live and in Codex's source, 2026-12-20), and a command already
+    started is Codex's own child, which still counts. Known limit: a sub-agent has a turn of its own, and no multiplexer
+    shows it once the main turn ended; cleanup's 30 unchanged minutes and its git checks are what is left. A person approved exactly these
     two (2026-12-20, #821). Cut test: without it cleanup refuses each workspace whose idle Codex has used a tool."""
     parent, command = table[pid]
     own, above = command.split(), table.get(parent, (0, ""))[1].split()
