@@ -122,6 +122,30 @@ test('directly settles an exact checkout idle loaded thread missing from both li
   assert.equal(calls.filter(([method, params]) => method === 'thread/read' && params.threadId === other && !params.includeTurns).length, 2);
 });
 
+test('settles only stable exact idle ephemeral metadata for an unlisted thread', async () => {
+  const ephemeral = thread(other, {ephemeral: true, turns: []});
+  for (const changed of [null, {}, {id: worker}, {cwd: alias}, {cwd: nested},
+    {ephemeral: false}, {ephemeral: undefined}, {status: {type: 'active'}},
+    {status: {type: 'notLoaded'}}, {status: {type: 'systemError'}}]) {
+    const [base] = native({loaded: [worker, other], reads: [thread(worker), ephemeral]});
+    let count = 0;
+    const request = async (method, params) => {
+      assert.notEqual(method, 'thread/turns/list');
+      if (method === 'thread/read' && params.threadId === other) {
+        assert.equal(params.includeTurns, false);
+        if (++count === 2 && changed !== null) return {thread: Object.keys(changed).length ? {...ephemeral, ...changed} : undefined};
+      }
+      return base(method, params);
+    };
+    if (changed === null) {
+      assert.equal(await checkoutSettlement(request, cwd, worker), 2);
+      assert.equal(count, 2);
+    } else await assert.rejects(checkoutSettlement(request, cwd, worker));
+  }
+  const [workerWithoutHistory] = native({reads: [thread(worker, {ephemeral: true, turns: []})]});
+  await assert.rejects(checkoutSettlement(workerWithoutHistory, cwd, worker));
+});
+
 test('requires complete terminal turns and stable idle metadata for an unlisted exact checkout', async () => {
   for (const scenario of ['two-terminal-pages', 'nonterminal', 'missing-cursor', 'duplicate-turn', 'active-after-read', 'cwd-changed-after-read', 'read-refused', 'unlisted-notLoaded']) {
     const reads = [thread(worker), thread(other, {turns: [], status: {type: scenario === 'unlisted-notLoaded' ? 'notLoaded' : 'idle'}})];
@@ -236,6 +260,7 @@ test('standalone client sends only initialize, initialized and native reads', as
           const thread = ${JSON.stringify(thread(worker))};
           const extra = ${JSON.stringify(thread(other, {turns: []}))};
           const unlisted = process.env.SETTLEMENT_TEST_MODE.startsWith('unlisted-');
+          if (process.env.SETTLEMENT_TEST_MODE === 'unlisted-ephemeral') extra.ephemeral = true;
           if (process.env.SETTLEMENT_TEST_MODE === 'unexpected-reply' && method === 'thread/read') {
             queueMicrotask(() => this.emit('message', JSON.stringify({id: id + 100, method: 'CANARY approval request'})));
             return;
@@ -263,7 +288,7 @@ test('standalone client sends only initialize, initialized and native reads', as
           case 'thread/loaded/list': result = {data: unlisted ? [thread.id, extra.id] : [thread.id], nextCursor: null}; break;
           case 'thread/read': result = {thread: unlisted && params.threadId === extra.id ? extra : thread}; break;
           case 'thread/turns/list':
-            if (!unlisted || params.threadId !== extra.id) throw Error('unexpected turns read');
+            if (!unlisted || params.threadId !== extra.id || extra.ephemeral === true) throw Error('unexpected turns read');
             result = process.env.SETTLEMENT_TEST_MODE === 'unlisted-turns-incomplete' ? {data: []} : {data: [], nextCursor: null}; break;
           default: throw Error('mutating or unknown RPC');
           }
@@ -289,6 +314,9 @@ test('standalone client sends only initialize, initialized and native reads', as
     const unlisted = run(packagePath, 'unlisted-idle');
     assert.equal(unlisted.status, 0);
     assert.deepEqual(JSON.parse(unlisted.stdout), {settled: 2});
+    const ephemeral = run(packagePath, 'unlisted-ephemeral');
+    assert.equal(ephemeral.status, 0);
+    assert.deepEqual(JSON.parse(ephemeral.stdout), {settled: 2});
     for (const [client, mode, refused] of [
       [join(packagePath, 'unavailable'), '', 'ws client unavailable'],
       [packagePath, 'native-error', 'loaded list RPC refused'],

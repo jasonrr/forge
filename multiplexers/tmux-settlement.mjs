@@ -79,14 +79,17 @@ export async function checkoutSettlement(request, suppliedCwd, worker) {
     }
     if (!listed.has(id)) {
       // Loaded idle conversations can be absent from both saved-thread listings.
-      // Require their own complete native turn history and stable idle metadata.
+      // Native ephemeral threads have no history or queue RPC; use stable live idle metadata.
       if (thread.status.type !== 'idle') throw new SettlementRefused('loaded checkout activity uncertain');
-      const turns = await pages(request, 'thread/turns/list', {threadId: id}, turn => turn?.id);
-      if ([...turns.values()].some(turn => !terminal.has(turn.status))) {
-        throw new SettlementRefused('unlisted loaded thread unsettled');
+      if (thread.ephemeral !== true) {
+        const turns = await pages(request, 'thread/turns/list', {threadId: id}, turn => turn?.id);
+        if ([...turns.values()].some(turn => !terminal.has(turn.status))) {
+          throw new SettlementRefused('unlisted loaded thread unsettled');
+        }
       }
       const { thread: current } = await request('thread/read', {threadId: id, includeTurns: false});
-      if (current?.id !== id || current.cwd !== cwd || current.status?.type !== 'idle') {
+      if (current?.id !== id || current.cwd !== cwd || current.status?.type !== 'idle'
+          || (thread.ephemeral === true && current.ephemeral !== true)) {
         throw new SettlementRefused('loaded checkout activity uncertain');
       }
       unlistedSettled++;
