@@ -1744,3 +1744,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - `/tmp` is a link to `/private/tmp` on a Mac and the extension reports the real path → compare paths after `realpath`, and keep no `/private/` path in a gate row.
 - A human start whose text is `/skill:<name>` is not expanded by pi or omp → the model sees the raw text and reads the skill itself; a name the harness lacks gets no skill.
 - The wall attacks (create in `IN`, rename `IN`, swap the run's `inbox-N`, write outside the writes) all failed after every operation in four live sessions → keep them in the live test, run after each operation, not once at the start.
+## cleanup-idle-sandboxed-codex (issue #819, 2026-12-20)
+
+- muster: the file helper was not Codex's only child: after its first tool call Codex 0.179.0 also keeps `codex-code-mode-host` open, with or without a wall, and it was still there after 4 idle minutes → prove a "this agent is idle" check live after a turn that used a tool, not only on a fresh agent (#821).
+- muster: Codex's JavaScript cell can outlive its turn, but Codex 0.179.0 runs the commands it asks for only in a turn → a process that stays open is no proof of work; test it with a delayed command, and run the same command with the turn open as the control.
+- muster: a Codex sub-agent works on after the main turn ended while Herdr, the Herdr app and Orca all say done or idle, with no process of its own → "the agent is idle" covers one conversation; test an idle check with a sub-agent too.
