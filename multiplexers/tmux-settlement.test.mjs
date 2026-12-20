@@ -135,6 +135,26 @@ test('refuses if the checkout directory changes during the native reads', async 
   }
 });
 
+test('refuses if the supplied checkout alias is retargeted during native reads', async () => {
+  const [request] = native({
+    loaded: [worker, other],
+    reads: [thread(worker), thread(other, {cwd: elsewhere, status: {type: 'active'}})],
+  });
+  try {
+    await assert.rejects(checkoutSettlement(async (method, params) => {
+      const reply = await request(method, params);
+      if (method === 'thread/read' && params.includeTurns) {
+        rmSync(alias);
+        symlinkSync(elsewhere, alias);
+      }
+      return reply;
+    }, alias, worker));
+  } finally {
+    rmSync(alias);
+    symlinkSync(cwd, alias);
+  }
+});
+
 test('standalone client sends only initialize, initialized and native reads', async () => {
   const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
   const { join } = await import('node:path');

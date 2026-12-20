@@ -31,8 +31,8 @@ async function pages(request, method, params, identify) {
   return rows;
 }
 
-export async function checkoutSettlement(request, cwd, worker) {
-  cwd = realpathSync(cwd);
+export async function checkoutSettlement(request, suppliedCwd, worker) {
+  const cwd = realpathSync(suppliedCwd);
   const checkout = statSync(cwd, {bigint: true});
   if (!checkout.isDirectory()) throw Error('unknown worker checkout');
   const listed = new Map();
@@ -75,8 +75,9 @@ export async function checkoutSettlement(request, cwd, worker) {
       throw Error('unsettled thread');
     }
   }
-  const currentCheckout = statSync(cwd, {bigint: true});
-  if (currentCheckout.dev !== checkout.dev || currentCheckout.ino !== checkout.ino) {
+  const currentCwd = realpathSync(suppliedCwd);
+  const currentCheckout = statSync(currentCwd, {bigint: true});
+  if (currentCwd !== cwd || currentCheckout.dev !== checkout.dev || currentCheckout.ino !== checkout.ino) {
     throw Error('checkout changed');
   }
   return listed.size;
