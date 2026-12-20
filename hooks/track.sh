@@ -44,7 +44,7 @@ reporter_started="$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$native_reporter" | sed '
 reporter_proven=0
 foreground_reporter "$native_reporter" && reporter_proven=1
 report() {
-  local cwd gd common no to pid info proof started reporter mux pane kind rc bound=0 native=0
+  local cwd gd common no to ibx pid info proof started reporter mux pane kind rc bound=0 native=0
   if [ -z "${MUSTER_RELAY:-}" ] && [ -n "${TMUX:-}${TMUX_PANE:-}" ]; then
     [ -n "$reporter_started" ] && [ "$reporter_started" = "$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$native_reporter" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')" ] || return 0
     kind="$(jq -r '.agent // empty' <<<"$payload")"
@@ -127,6 +127,13 @@ report() {
   fi
   jq -e 'type == "object" and has("card") and .kind != "full-access"' "$gd/muster-card.json" >/dev/null 2>&1 && return 0
   payload="$(jq -c '.recover_link = true' <<<"$payload")"
+  if [ "$(jq -r '.agent' <<<"$payload")" = claude ] && [ -n "${CLAUDE_PLUGIN_DATA:-}" ] && [[ "${CLAUDE_PID:-}" =~ ^[0-9]+$ ]]; then
+    ibx="$CLAUDE_PLUGIN_DATA/inbox/$CLAUDE_PID"  # the forge reader (hooks/inbox.js) opens when `in` exists
+    mkdir -p -m 700 "$ibx/in" "$ibx/out" && chmod 700 "$CLAUDE_PLUGIN_DATA/inbox" "$ibx" 2>/dev/null
+    if [ -f "$ibx/out/ready.json" ] && ibx="$(cd "$ibx" && pwd -P)"; then
+      payload="$(jq -c --arg i "$ibx/in" --arg o "$ibx/out" '.inbox = $i | .outbox = $o' <<<"$payload")"
+    fi
+  fi
   case "$event" in
     UserPromptSubmit|SubagentActivity) to=prompt ;;
     PostToolUse|PostToolUseFailure) case "$(jq -r '.tool_name // empty' <<<"$payload")" in request_user_input*) to=ask ;; *) to=prompt ;; esac ;;
