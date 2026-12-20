@@ -14,6 +14,7 @@ OPS = {kind: ("start", "follow_up", "steer", "interrupt", "inspect") for kind in
 ALL_OPS = ("start", "follow_up", "steer", "interrupt", "inspect", "approve")
 ORIGINS = ("human", "worker", "coordinator")
 MAX_ANSWER = 65536
+MAX_TEXT = 65536  # characters of a message
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
@@ -79,8 +80,8 @@ def send(in_dir, out_dir, op, *, origin=None, text=None, turn=None, session=None
     if op in ("start", "follow_up", "steer"):
         if origin not in ORIGINS:
             raise ValueError(f"{op} needs an origin: one of {ORIGINS}")
-        if not isinstance(text, str) or not 1 <= len(text) <= 65536:
-            raise ValueError(f"{op} needs a text of 1 to 65536 characters")
+        if not isinstance(text, str) or not 1 <= len(text) <= MAX_TEXT:
+            raise ValueError(f"{op} needs a text of 1 to {MAX_TEXT} characters")
     elif op == "interrupt" and type(turn) is not int:
         raise ValueError("interrupt needs a turn")
     if ready(out_dir) is None:
