@@ -76,6 +76,11 @@ grep -qF -- 'same model' <<<"$orca_agent" || fail "multiplexers/orca.md: retry m
 for needle in 'tmux.py pair ' 'launch-worker' 'harness.py report' 'forge_return_address'; do
   grep -qF -- "$needle" multiplexers/tmux.md || fail "multiplexers/tmux.md: missing $needle"
 done
+for f in herdr-app herdr orca; do
+  for needle in 'harness.py report' 'forge_return_address'; do
+    grep -qF -- "$needle" multiplexers/$f.md || fail "multiplexers/$f.md: missing $needle"
+  done
+done
 PYTHONDONTWRITEBYTECODE=1 python3 multiplexers/tmux_test.py
 PYTHONDONTWRITEBYTECODE=1 python3 multiplexers/harness_test.py
 node --test multiplexers/tmux-settlement.test.mjs

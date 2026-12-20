@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import types
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -59,7 +60,7 @@ class Fake:
 
     def address(self, **over):
         info = os.stat(self.path)
-        row = {'kind': 'pi', 'socket_path': self.path, 'socket_dev': info.st_dev, 'socket_ino': info.st_ino,
+        row = {'kind': 'claude', 'socket_path': self.path, 'socket_dev': info.st_dev, 'socket_ino': info.st_ino,
                'pid': os.getpid(), 'started': harness.start_time(os.getpid())}
         row.update(over)
         return json.dumps(row)
@@ -70,7 +71,49 @@ class Fake:
         shutil.rmtree(self.root, ignore_errors=True)
 
 
+class Inbox:
+    """An inbox folder pair with a helper thread that answers each command. answer: a dict, or None for silence."""
+
+    def __init__(self, answer=None, ready=True):
+        self.root = os.path.realpath(tempfile.mkdtemp(dir='/tmp'))
+        self.sent, self.answer, self.stop = [], answer, False
+        os.mkdir(self.root + '/in')
+        os.mkdir(self.root + '/out')
+        if ready:
+            self.write_ready()
+        threading.Thread(target=self.serve, daemon=True).start()
+
+    def write_ready(self, **over):
+        row = {'kind': 'pi', 'session': 's1', 'pid': os.getpid(), 'started': harness.start_time(os.getpid())}
+        with open(self.root + '/out/ready.json', 'w') as handle:
+            json.dump({**row, **over}, handle)
+
+    def address(self, **over):
+        return json.dumps({'kind': 'pi', 'inbox': self.root, 'pid': os.getpid(), 'started': harness.start_time(os.getpid()), **over})
+
+    def serve(self):
+        while not self.stop:
+            for name in sorted(os.listdir(self.root + '/in')):
+                if name.endswith('.json') and name not in {s[0] for s in self.sent}:
+                    with open(self.root + '/in/' + name) as handle:
+                        self.sent.append((name, json.load(handle)))
+                    if self.answer is not None:
+                        with open(self.root + '/out/' + name + '.tmp', 'w') as handle:
+                            json.dump(self.answer, handle)
+                        os.rename(self.root + '/out/' + name + '.tmp', self.root + '/out/' + name)
+            time.sleep(0.02)
+
+    def close(self):
+        self.stop = True
+        shutil.rmtree(self.root, ignore_errors=True)
+
+
 class Base(unittest.TestCase):
+    def inbox(self, answer=None, **kw):
+        box = Inbox(answer, **kw)
+        self.addCleanup(box.close)
+        return box
+
     def fake(self, mode='accept'):
         try:
             fake = Fake(mode)
@@ -84,6 +127,7 @@ class ValidateTest(Base):
     def test_accepts_live_address(self):
         fake = self.fake()
         self.assertEqual(harness.validate(fake.address())['pid'], os.getpid())
+        self.assertEqual(harness.validate(self.inbox().address())['pid'], os.getpid())
 
     def test_refuses_bad_addresses(self):
         fake = self.fake()
@@ -98,8 +142,15 @@ class ValidateTest(Base):
             'ino': {**good, 'socket_ino': good['socket_ino'] + 1},
             'started': {**good, 'started': 'Mon Jan  1 00:00:00 2001'},
             'peer': {**good, 'pid': other, 'started': harness.start_time(other)},
+            'old pi socket keys': {**good, 'kind': 'pi'},
         }
         for name, row in cases.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                harness.validate(json.dumps(row))
+        box = json.loads(self.inbox().address())
+        for name, row in {'null started': {**box, 'started': None}, 'relative': {**box, 'inbox': 'x'},
+                          'missing folder': {**box, 'inbox': box['inbox'] + '/none'}, 'extra': {**box, 'socket_path': '/x'},
+                          'started': {**box, 'started': 'Mon Jan  1 00:00:00 2001'}}.items():
             with self.subTest(name), self.assertRaises(ValueError):
                 harness.validate(json.dumps(row))
         plain = os.path.join(fake.root, 'plain')
@@ -121,40 +172,73 @@ class ValidateTest(Base):
             harness.validate(address)
 
 
+class SendTest(Base):
+    def test_each_sender_case_writes_exactly_its_command(self):
+        path = os.path.join(os.path.dirname(__file__), '..', 'engine', 'tests', 'contract', 'inbox', 'cases.json')
+        with open(path) as handle:
+            cases = json.load(handle)['sender']
+        for case in cases:
+            box = self.inbox({'ok': True})
+            with self.subTest(case['name']):
+                status, answer = harness.send(json.loads(box.address()), case['op'], origin=case['origin'], text=case['text'],
+                                              turn=case['turn'], session=case['session'], wait=3)
+                self.assertEqual((status, answer), ('ok', {'ok': True}))
+                (name, body), = box.sent
+                self.assertEqual(body.pop('id') + '.json', name)
+                self.assertRegex(name, r'^\d{13}-[0-9a-f]{8}\.json$')
+                self.assertEqual(body, case['command'])
+
+    def test_report_ok_refused_uncertain(self):
+        harness.report(self.inbox({'ok': True}).address(), REPORT)
+        box = self.inbox({'ok': False, 'refused': 'not a report line'})
+        with self.assertRaisesRegex(harness.ReportRefused, 'not a report line'):
+            harness.report(box.address(), REPORT)
+        self.assertEqual(box.sent[0][1]['origin'], 'worker')
+        self.assertEqual(box.sent[0][1]['op'], 'follow_up')
+        box = self.inbox(None)
+        original = harness.send
+        with patch.object(harness, 'send', side_effect=lambda a, *args, **kw: original(a, *args, **{**kw, 'wait': 0.3})):
+            with self.assertRaises(harness.ReportUncertain):
+                harness.report(box.address(), REPORT)
+        self.assertEqual(len(box.sent), 1)
+
+    def test_nothing_is_written_without_a_live_agent(self):
+        box = self.inbox({'ok': True}, ready=False)
+        self.assertEqual(harness.send(json.loads(box.address()), 'inspect', wait=0.3), ('refused', 'no live agent at this inbox'))
+        box.write_ready(pid=2 ** 22 + 12345)
+        self.assertEqual(harness.send(json.loads(box.address()), 'inspect', wait=0.3), ('refused', 'no live agent at this inbox'))
+        box.write_ready(started='Mon Jan  1 00:00:00 2001')
+        self.assertEqual(harness.send(json.loads(box.address()), 'inspect', wait=0.3), ('refused', 'no live agent at this inbox'))
+        self.assertEqual((box.sent, os.listdir(box.root + '/in')), ([], []))
+
+    def test_a_null_started_is_accepted(self):
+        box = self.inbox({'ok': True}, ready=False)
+        box.write_ready(started=None)
+        self.assertEqual(harness.send(json.loads(box.address()), 'inspect', wait=3)[0], 'ok')
+
+    def test_command_file_goes_before_the_answer_file(self):
+        box = self.inbox({'ok': True})
+        gone = []
+        original = os.unlink
+        with patch.object(harness.os, 'unlink', side_effect=lambda p: (gone.append(os.path.basename(p)), original(p))):
+            harness.send(json.loads(box.address()), 'inspect', wait=3)
+        (name, _), = box.sent
+        self.assertEqual(gone, [name, name])
+        self.assertEqual(os.listdir(box.root + '/in'), [])
+        self.assertEqual(os.listdir(box.root + '/out'), ['ready.json'])
+
+
 class ReportTest(Base):
-    def test_pi_accepted(self):
-        fake = self.fake()
-        harness.report(fake.address(), REPORT)
-        self.assertEqual(len(fake.lines), 1)
-        self.assertTrue(fake.lines[0].endswith(b'\n'))
-        self.assertEqual(json.loads(fake.lines[0]), {'type': 'forge-report', 'text': REPORT})
-
-    def test_omp_uses_same_line(self):
-        fake = self.fake()
-        harness.report(fake.address(kind='omp'), REPORT)
-        self.assertEqual(len(fake.lines), 1)
-
-    def test_pi_refused(self):
-        fake = self.fake('refuse')
-        with self.assertRaises(harness.ReportRefused):
-            harness.report(fake.address(), REPORT)
-        self.assertEqual(len(fake.lines), 1)
-
-    def test_pi_uncertain(self):
-        for mode in ('close', 'silent'):
-            fake = self.fake(mode)
-            with self.subTest(mode), self.assertRaises(harness.ReportUncertain):
-                harness.report(fake.address(), REPORT, timeout=0.3)
-            self.assertEqual(len(fake.lines), 1)
-
     def test_bad_message_connects_nowhere(self):
         fake = self.fake()
+        box = self.inbox({'ok': True})
         seen = []
         with patch.object(harness.socket.socket, 'connect', side_effect=lambda *a: seen.append(a)):
             for message in ('nope', REPORT + '\n', REPORT.replace(' | ', '\n'), REPORT + 'x' * 2000, 5, REPORT.replace(' | needs', '\r | needs')):
-                with self.subTest(message=message), self.assertRaises(ValueError):
-                    harness.report(fake.address(), message)
-        self.assertEqual((seen, fake.lines), ([], []))
+                for address in (fake.address(), box.address()):
+                    with self.subTest(message=message), self.assertRaises(ValueError):
+                        harness.report(address, message)
+        self.assertEqual((seen, fake.lines, box.sent), ([], [], []))
 
     def test_claude_line_once(self):
         fake = self.fake('silent')
@@ -199,18 +283,18 @@ class AddressTest(Base):
 
 class ShapeTest(Base):
     def test_a_bad_result_and_long_non_english_text_are_sent(self):
-        fake = self.fake()
-        for line in (REPORT.replace('suite 3 OK', 'suite 3 FAIL'), REPORT.replace('not fixed: none', 'not fixed: ' + 'é' * 900)):
-            harness.report(fake.address(), line)
-        self.assertEqual([json.loads(line)['text'] for line in fake.lines], [REPORT.replace('suite 3 OK', 'suite 3 FAIL'), REPORT.replace('not fixed: none', 'not fixed: ' + 'é' * 900)])
-        self.assertTrue(all(len(line if isinstance(line, bytes) else line.encode()) < 4096 for line in fake.lines))
+        box = self.inbox({'ok': True})
+        lines = [REPORT.replace('suite 3 OK', 'suite 3 FAIL'), REPORT.replace('not fixed: none', 'not fixed: ' + 'é' * 900)]
+        for line in lines:
+            harness.report(box.address(), line)
+        self.assertEqual([body['text'] for _, body in box.sent], lines)
 
     def test_control_characters_are_never_sent(self):
-        fake = self.fake()
+        box = self.inbox({'ok': True})
         for code in ('\x1b]52;c;AAAA\x07', '\r', '\x9b1m'):
             with self.subTest(code), self.assertRaises(harness.ReportInvalid):
-                harness.report(fake.address(), REPORT + code)
-        self.assertEqual(fake.lines, [])
+                harness.report(box.address(), REPORT + code)
+        self.assertEqual(box.sent, [])
 
 
 class CodexTest(Base):
@@ -230,21 +314,28 @@ class MainTest(Base):
         return code, out.getvalue(), err.getvalue()
 
     def test_commands(self):
-        fake = self.fake()
+        fake = self.fake('silent')
+        box = self.inbox({'ok': True})
         self.assertEqual(self.run_main('validate', fake.address())[:2], (0, 'valid\n'))
+        self.assertEqual(self.run_main('validate', box.address())[:2], (0, 'valid\n'))
         self.assertEqual(self.run_main('report', fake.address(), REPORT)[:2], (0, 'report queued; receipt unconfirmed\n'))
+        self.assertEqual(self.run_main('report', box.address(), REPORT)[:2], (0, 'report queued; receipt unconfirmed\n'))
 
-    def test_refusals_print_fixed_text(self):
-        fake = self.fake('refuse')
-        address = fake.address()
-        for args, text in ((('report', address, REPORT), 'report refused\n'), (('report', address, 'nope'), 'report not sent: the line does not have the report shape; correct it and send it\n'),
+    def test_refusals_print_the_reason(self):
+        box = self.inbox({'ok': False, 'refused': 'a turn runs'})
+        address = box.address()
+        for args, text in ((('report', address, REPORT), 'report refused: a turn runs\n'),
+                           (('report', address, 'nope'), 'report not sent: the line does not have the report shape; correct it and send it\n'),
                            (('report', '{bad', REPORT), 'report refused\n'), (('address', 'pi'), 'address refused\n')):
             with self.subTest(args):
                 code, out, err = self.run_main(*args)
                 self.assertEqual((code, out, err), (1, '', text))
-        fake = self.fake('close')
-        code, out, err = self.run_main('report', fake.address(), REPORT)
-        self.assertEqual((code, out, err), (2, '', 'report outcome uncertain; do not send again\n'))
+
+    def test_no_answer_is_uncertain(self):
+        box = self.inbox(None)
+        original = harness.send
+        with patch.object(harness, 'send', side_effect=lambda a, *args, **kw: original(a, *args, **{**kw, 'wait': 0.3})):
+            self.assertEqual(self.run_main('report', box.address(), REPORT), (2, '', 'uncertain: no answer\n'))
 
 
 if __name__ == '__main__':

@@ -28,6 +28,10 @@ For the dispatch log: the workspace id and the pane id.
 
 ## Return address
 
+**When you (the dispatcher) are pi or omp:** call your `forge_return_address` tool and put its JSON in the brief as the return address. The child reports with `python3 <plugin>/multiplexers/harness.py report '<address-json>' "<report line>"` and never types into your terminal.
+
+The command below is for a claude or codex dispatcher.
+
 Substitute your own `$HERDR_PANE_ID` for `<dispatcher-pane-id>`:
 
     Report back when you finish, on every exit path — done, blocked awaiting the operator,
