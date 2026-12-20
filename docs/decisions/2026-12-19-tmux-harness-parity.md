@@ -44,3 +44,4 @@ The first probes must establish Claude’s non-child inbound policy, pi and omp 
 - T7 commit 1f40d1af — deviation: no pair enabled; busy and approval fail for every worker that reached them; a failed case got one second attempt with a new slug — not fixed: none
 - T8 commit 1f40d1af — deviation: none; codex lost-sender-result passed on the second attempt — not fixed: none
 - T9 commit 1f40d1af — deviation: none; codex lost-sender-result passed on the second attempt — not fixed: none
+- T12 commit 9e09bc4b and 9de0b1e0 — deviation: all four plain kinds pass; take_tmux now waits out a short-lived startup child (b6276643); no live queue test, because the dialog reader needs a tracked Full access session, so the queue stays shut for every kind; the installed login was used in place, not staged — not fixed: none
