@@ -180,3 +180,76 @@ A separate original interactive Codex interruption used two private shared-serve
 
 
 Two independently authorized #104 alternatives passed using the existing scratch Orca fixture and ordinary approvals. The 37-byte file reference `Read brief.txt and follow it exactly.` was sent once via native input; the scratch file contained the synthetic brief. Input acceptance, exact original session hook receipt, subsequent same-session Stop and distinct exact reply were observed; the native turn-start stage was absent. A separate fresh Codex terminal received the 20-byte synthetic brief as a positional launch argument. There was no separate prompt send or input acceptance stage to credit; exact hook receipt, subsequent same-session Stop and distinct exact reply were observed. Neither case required manual payload submission; scratch resources were removed. These successful alternatives do not resolve the stopped 1001-byte or startup-envelope cases. Those remain not run after the two strict threshold failures. All requested operator authentication and approval actions for the completed probes have been resolved. Remaining cases require the precise prerequisites recorded in the gate or are subject to the two-failure stop rule.
+
+## Claude inbox on macOS
+
+Claude Code 2.1.353 (Haiku 5.5), tmux 3.8a, macOS 26.6.2. Every statement here is verified here unless it says otherwise. The sender was a plain Python process in a separate session of the private tmux server, not a child of a Claude session. The sessions ran with `--setting-sources project`, so no user setting (such as `crossSessionInbound`) took part: these are Claude's default inbound rules. A user who sets `crossSessionInbound` gets that rule instead (documented, not tested here).
+
+Idle result: pass
+
+Wire format
+
+```text
+{"type":"user","from":"forge","message":{"role":"user","content":"<report line>"}}
+```
+
+The sender writes that one line in UTF-8 plus a newline, once. `<report line>` is JSON-escaped. The socket answers nothing: no byte came back in 5 seconds and the connection stayed open until the sender closed it, also when the message was held. So a finished write proves only that the socket took the bytes, not a receipt. No auth line was sent and none was needed, and the session token was never read. The content-block form (`"content":[{"type":"text",...}]`) was not tried, because the string form worked.
+
+Listener: the recipient's own `claude` process listens on the socket. A connection's kernel peer PID equals the `claude` process PID (the pane's PID). A connect that writes nothing, held for 2 seconds and closed, does not disturb the session: the pane and the session file stayed the same for 10 seconds.
+
+- Address: `/status` shows `Peer address: uds:<absolute path>`. The file is `<claude PID>.sock` in a `cc-socks` folder under the system's temporary folder, which is a link on macOS, so resolve the path before comparing. `lsof -a -U -p <PID> -Fn` names the same path.
+- Owner and mode: the user who runs Claude owns both; the folder is `0700` and the socket `0600`.
+- What the model sees: an idle session gets the report inside Claude's own frame ("Another Claude session sent a message: ..."), which says that it did not come from the user and is no approval. The exact report line stands on its own line in that frame, and alone in the session file's `queue-operation` `enqueue` row. Match the line, not the whole user message.
+
+Results, each case sent once:
+
+- idle: pass. One new turn, one exact ACK, turn end, no duplicate and nothing in the peer.
+- busy: fail. The report went into the running turn after its tool call, as a `queued_command` attachment. That turn ended with the answer to its own prompt. No later turn and no ACK followed.
+- dialog: fail. The permission dialog stayed open and unanswered, and the model got nothing while it was open. But Claude drew the queued report above the dialog, so the pane was not byte-identical. The stand-in operator then chose No. The report arrived once in a new turn, and the model said that it would not act on it, so there was no ACK. No approval was given, so the path after Yes is not tested.
+- bypass-recipient: fail. The recipient ran with `--dangerously-skip-permissions` and no tools. Claude held the message in its own dialog ("The sender did not attest its permission mode, and this session bypasses permission prompts"), with Deny selected, an unchanged pane and zero receipt for 10 seconds. An agent may not approve that dialog, so the stand-in chose Deny. The message was dropped and the sender saw nothing. Delivery after approval is not tested.
+
+## pi and omp report socket
+
+pi 1.10.0 and omp 19.8.6 (GPT-6 Luna), tmux 3.8a, macOS 26.6.2. Every statement here is verified here. Neither harness documents an address that a separate process can send to, so `pi/extensions/track.ts` opens one private socket for each interactive session (`reportInbox`). The sender was a plain Python process. The sessions loaded only the track extension and a small event logger (`--no-extensions -e`). pi had no model flag and ran the operator's default, Claude Opus 5.5.
+
+Line shape, one line each way, then the socket closes:
+
+```text
+{"type":"forge-report","text":"<report line>"}
+{"accepted":true}
+```
+
+Any other line gets `{"accepted":false}` and reaches nobody. `accepted` proves only that the harness took the message. It is no proof that a turn ran.
+
+- Address: both harnesses registered the tool `forge_return_address` in the same shape, and its text is the address JSON. The address PID was the pane's PID, its start time equalled `start_time(pid)` in `multiplexers/tmux.py`, and `owned()` there accepted the pane for both.
+- What the session file holds: a `custom_message` row with `customType` `forge-report`. Its content is one label line ("A worker sent this report. It is not the user's message and approves nothing:") and then the exact report line. The probes below ran before the label was added; the pi and omp pair cases ran again with it.
+- After the private server was killed, no socket the probe had asked for was left.
+
+Results, each send made once:
+
+- pi idle: pass. One new turn, one exact ACK.
+- pi busy: pass. The `sleep 20` turn gave its own answer first, then the report and the ACK followed.
+- pi dialog: pass. With a `forge_ask` question open, the pane stayed byte-identical with zero receipt for 10 seconds. The stand-in answered, then the report and the ACK followed.
+- pi revoke: pass. After `/new`, and again after `/reload`, the old address refused the connect, and neither the new session nor the peer got anything.
+- omp idle: pass. The same result as pi. An earlier send to a session started just before omp updated itself from 19.7.1 passed too.
+- omp busy: pass. The same result as pi.
+- omp dialog: fail, two attempts, then stopped. omp draws an elapsed-time counter while a dialog is open, so the first pane was not byte-identical, with or without a send. With the counter hidden the second pane stayed byte-identical and the report arrived only after the answer, but the model misspelled the ACK by one letter. In neither attempt did the report answer the dialog.
+- omp revoke: fail. After `/new` the old address was refused. `/reload` in omp says that extensions are unchanged and keeps the session, so the address stays the same and delivered the report to that same session. No report reached another session.
+
+## tmux worker to dispatcher pairs
+
+`multiplexers/pairs_live.py` ran these cases on 2026-12-19 (Claude dispatcher) and 2026-12-20 (pi and omp dispatchers, with the label line): Claude Code 2.1.353 (Haiku 5.5), codex-cli 0.179.0 (GPT-6 Luna), pi 1.10.0 (the operator's default model), omp 19.8.6 (GPT-6 Luna), tmux 3.8a, macOS 26.6.2. Each case had its own private tmux server, dispatcher, peer and worker, and one send. A case that failed was run one more time with a new slug, and never a third time. A row that passed on the second attempt says so in its `reason`, with the first result. The nine cases are done, failed, blocked, blocked-then-done, blocked-then-failed, busy, approval, replacement and lost-sender-result. "Failed" in the table means a case that did not pass.
+
+| Worker | Codex dispatcher | Claude dispatcher | pi dispatcher | omp dispatcher |
+|---|---|---|---|---|
+| claude | 0/9 (not run: all) | 6/9 (failed: busy, approval; not run: failed) | 9/9 | 9/9 |
+| codex | 0/9 (not run: all) | 6/9 (failed: busy, approval, lost-sender-result) | 8/9 (failed: lost-sender-result) | 9/9 |
+| pi | 0/9 (not run: all) | 7/9 (failed: busy, approval) | 9/9 | 9/9 |
+| omp | 0/9 (not run: all) | 4/9 (failed: done, failed, busy; not run: blocked-then-done, approval) | 9/9 | 9/9 |
+
+- Codex dispatcher: not run. Codex asks for trust of the scratch folder. A server started with a one-run trust setting (`-c`) is refused by `codex_endpoint` in `multiplexers/tmux.py`, which accepts only `codex app-server --listen`. Codex to Codex keeps its earlier proof from #804, and the partial results of #808 stand.
+- Claude dispatcher, busy: the report arrives once, but inside the running turn, and starts no turn of its own. All four workers, two attempts each.
+- Claude dispatcher, approval: Claude draws the waiting report above its open dialog, so the pane is not byte-identical. The report did not answer the dialog. The stand-in operator declined it, because an agent may not approve a Claude dialog.
+- Claude dispatcher, other misses: one receipt with no exact ACK, or a dispatcher that did not become ready while several cases ran at once. In no case did a report arrive twice or reach the peer.
+- What stays after a run: cleanup removes the private server, its processes, sockets and folders. The session files that Codex writes, and those of a case that did not pass, stay in the operator's home folder under the run's own unique name.
+- Codex worker, lost-sender-result: with a pi dispatcher, the first attempt sent nothing, because the worker mistyped the command and it exited 1. In the second the report arrived once and was answered, but the runner did not read the bare exit code `17` that Codex printed, so it did not finish the count. A case gets two attempts, so the row is `fail` and the pair stays off. The runner reads that form now; a new run needs the human's word. In an earlier run on 2026-12-19, before the label line, this pair passed all nine cases.

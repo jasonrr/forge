@@ -1700,3 +1700,20 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## research-external-prior-art-before-choos (PR #814, 2026-12-19)
 
 - A standard under `engine/prompts/standards/` has engine tests that read its words (`tests/test_prompts.py` finds the design sections by their first bold name) → a plan that changes a standard names `bash scripts/test-engine.sh tests/test_prompts.py` in its Verify, not only the hook tests.
+
+## tmux-harness-parity (PR #815, 2026-12-19)
+
+- A probe that needs a Claude permission or inbound dialog approved → an agent may not approve it, so only the decline path gets evidence; plan the pass condition on a decline, or plan a person for that step.
+- A scratch clone under the temporary folder raises Claude's folder trust dialog → use an empty folder inside a checkout that is already trusted.
+- muster: tmux 3.8a refuses a command over about 16 KB → a brief goes through the private start file and becomes the agent's argument there, never part of the tmux command.
+- Starting omp for a live probe ran the operator's own auto-update (19.7.1 to 19.8.6) → write the version that ran in each row, and turn the update check off in a fixture where the harness has a switch for it.
+- omp `/reload` keeps the session and its extensions, and omp draws a running clock beside an open dialog → a revoke case must use `/new`, and a byte-identical pane check needs that clock hidden.
+- Ask for a human choice in a dialog inside a long run → with nobody there it blocked the whole build for two hours; start all other work first and keep a safe default.
+- tmux pair runs: a Claude dispatcher reads a report inside its running turn and draws it above an open dialog → "a new turn after the first" and "byte-identical pane" cannot pass for Claude, whatever the sender does.
+- An ownership check right after an agent starts sees its short-lived children → poll the unchanged strict check for a few seconds; do not read one sample as a refusal.
+- muster: tmux live runs proved plain delivery for all four kinds and the role for claude, pi and omp; the Codex role and the queue have no pass row → `PROVEN` lists only rows with a pass, and the first prompt is the start argument because typed input could answer a dialog.
+- tmux pair rows: seven of the eight pairs with a pi or omp dispatcher passed all nine cases → enable a pair only from its rows, and write a first failure in the row's `reason`. A Codex dispatcher was not run (trust dialog, and `codex_endpoint` accepts only `codex app-server --listen`).
+- A live runner that reads an exit code from an agent's free text → it missed Codex's bare `17` and cost a working pair; a failed case's reader gets a look after the first failure, before the second attempt.
+- A report line that demands `suite <N> OK` → a worker with failing tests cannot tell the truth and reads the refusal as a dead dispatcher; a fixed line shape needs a form for each bad result, and its own message for a wrong shape.
+- A message that an extension sends into a pi session reaches the model as the person's words → put a label line first that says who sent it and that it approves nothing.
+- An evidence row's `reason` held the word "runner", which is the user name on CI → the gate test refused it there and passed on the Mac; write "test script" in a row.

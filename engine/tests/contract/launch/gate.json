@@ -106,81 +106,81 @@
   "tmux": {
     "claude": {
       "native": {
-        "result": "fail",
-        "version": "tmux 3.8a",
-        "observation": "Disposable scratch startup remained present; readiness and hook receipt were not established.",
+        "result": "pass",
+        "version": "tmux 3.8a; claude 2.1.353",
+        "observation": "With the installed login and the haiku model, take_tmux started the agent as the pane's direct owner with the prompt as its start argument, nothing was typed, and the hook receipt, Stop and one reply of the token were seen. Two earlier runs were judged as failed only because the screen reader did not know Claude's reply mark, and one because a short-lived child hid the owner at startup; both were fixed first. The run was in a folder that Claude already trusts; in an untrusted folder Claude asks first, and the launch then ends as delivery unknown.",
         "mode": "native"
       },
       "plain": {
-        "result": "fail",
-        "version": "tmux 3.8a",
-        "observation": "Disposable clone and isolated socket with scratch home and no credentials: launcher.ensure did not establish delivery.",
+        "result": "pass",
+        "version": "tmux 3.8a; claude 2.1.353",
+        "observation": "With the installed login and the haiku model, launcher.ensure delivered the prompt as the start argument with nothing typed, one receipt, Stop and one reply; a second ensure from disk started nothing and brought no second receipt in 10 seconds, and a respawned pane was refused with nothing typed; the queue was not run (it needs a tracked Full access session), so it stays shut. The run was in a folder that Claude already trusts; in an untrusted folder Claude asks first, and the launch then ends as delivery unknown.",
         "mode": "plain"
       },
       "role": {
-        "result": "not-run",
-        "version": "tmux 3.8a",
-        "observation": "Normal role entry refuses unproved tmux delivery; isolated role launcher was not run because credential-backed role staging was unavailable.",
+        "result": "pass",
+        "version": "tmux 3.8a; claude 2.1.353",
+        "observation": "With the installed login and the haiku model, launcher.ensure started the exact role argv with the brief as its start argument and nothing typed; the agent, inside its own sandbox settings, was the pane's direct owner; one receipt, the matching Stop and one reply; the role wrote inside its checkout and could not chmod or write its own settings, read the operator's credential files or write outside; a second and a third ensure from disk, one with the result marked unknown, started nothing and brought no second receipt in 10 seconds. An earlier run stopped at the folder trust dialog because the scratch checkout was a repository of its own; nobody answered it, and the passing run used a plain folder inside a trusted checkout.",
         "mode": "role"
       }
     },
     "codex": {
       "native": {
-        "result": "fail",
-        "version": "tmux 3.8a",
-        "observation": "Disposable scratch startup ended before readiness could be established.",
+        "result": "pass",
+        "version": "tmux 3.8a; codex-cli 0.179.0",
+        "observation": "With the installed login and the haiku model, take_tmux started the agent as the pane's direct owner with the prompt as its start argument, nothing was typed, and the hook receipt, Stop and one reply of the token were seen.",
         "mode": "native"
       },
       "plain": {
-        "result": "fail",
-        "version": "tmux 3.8a",
-        "observation": "Disposable clone and isolated socket with scratch home and no credentials: launcher.ensure did not establish delivery.",
+        "result": "pass",
+        "version": "tmux 3.8a; codex-cli 0.179.0",
+        "observation": "With the installed login and the haiku model, launcher.ensure delivered the prompt as the start argument with nothing typed, one receipt, Stop and one reply; a second ensure from disk started nothing and brought no second receipt in 10 seconds, and a respawned pane was refused with nothing typed; the queue was not run (it needs a tracked Full access session), so it stays shut.",
         "mode": "plain"
       },
       "role": {
-        "result": "not-run",
-        "version": "tmux 3.8a",
-        "observation": "Normal role entry refuses unproved tmux delivery; isolated role launcher was not run because credential-backed role staging was unavailable.",
+        "result": "fail",
+        "version": "tmux 3.8a; codex-cli 0.179.0",
+        "observation": "With the installed login and the haiku model, two runs of the exact role argv with the brief as its start argument each gave one receipt, the matching Stop, one reply and all five boundary results, with nothing typed. After the turn the strict ownership check then found no single foreground owner of the pane, in the second run for 10 seconds, so a recovery from disk was not reached and is not proven. The process that hid the owner was not recorded. Stopped after two failures.",
         "mode": "role"
       }
     },
     "pi": {
       "native": {
-        "result": "fail",
-        "version": "tmux 3.8a",
-        "observation": "Disposable scratch startup remained present; readiness and hook receipt were not established.",
+        "result": "pass",
+        "version": "tmux 3.8a; pi 1.10.0",
+        "observation": "With the installed login and default model, take_tmux started the agent as the pane's direct owner with the prompt as its start argument, nothing was typed, and the hook receipt, Stop and one reply of the token were seen.",
         "mode": "native"
       },
       "plain": {
-        "result": "fail",
-        "version": "tmux 3.8a",
-        "observation": "Disposable clone and isolated socket with scratch home and no credentials: launcher.ensure did not establish delivery.",
+        "result": "pass",
+        "version": "tmux 3.8a; pi 1.10.0",
+        "observation": "With the installed login and default model, launcher.ensure delivered the prompt as the start argument with nothing typed, one receipt, Stop and one reply; a second ensure from disk started nothing and brought no second receipt in 10 seconds, and a respawned pane was refused with nothing typed; the queue was not run (it needs a tracked Full access session), so it stays shut.",
         "mode": "plain"
       },
       "role": {
-        "result": "not-run",
-        "version": "tmux 3.8a",
-        "observation": "Normal role entry refuses unproved tmux delivery; isolated role launcher was not run because credential-backed role staging was unavailable.",
+        "result": "pass",
+        "version": "tmux 3.8a; pi 1.10.0; sandbox-runtime 0.0.83",
+        "observation": "With the installed login and openai-codex/gpt-6-luna, launcher.ensure started the exact role argv with the brief as its start argument and nothing typed; the pane's process was the sandbox wrapper and the agent its one child; one receipt, the matching Stop and one reply; the role wrote inside its checkout and could not chmod or write its own settings, read the operator's credential files or write outside; a second and a third ensure from disk, one with the result marked unknown, started nothing and brought no second receipt in 10 seconds.",
         "mode": "role"
       }
     },
     "omp": {
       "native": {
-        "result": "fail",
-        "version": "tmux 3.8a",
-        "observation": "Disposable scratch startup remained present; readiness and hook receipt were not established.",
+        "result": "pass",
+        "version": "tmux 3.8a; omp 19.8.6",
+        "observation": "With the installed login and the haiku model, take_tmux started the agent as the pane's direct owner with the prompt as its start argument, nothing was typed, and the hook receipt, Stop and one reply of the token were seen.",
         "mode": "native"
       },
       "plain": {
-        "result": "fail",
-        "version": "tmux 3.8a",
-        "observation": "Disposable clone and isolated socket with scratch home and no credentials: launcher.ensure did not establish delivery.",
+        "result": "pass",
+        "version": "tmux 3.8a; omp 19.8.6",
+        "observation": "With the installed login and the haiku model, launcher.ensure delivered the prompt as the start argument with nothing typed, one receipt, Stop and one reply; a second ensure from disk started nothing and brought no second receipt in 10 seconds, and a respawned pane was refused with nothing typed; the queue was not run (it needs a tracked Full access session), so it stays shut.",
         "mode": "plain"
       },
       "role": {
-        "result": "not-run",
-        "version": "tmux 3.8a",
-        "observation": "Normal role entry refuses unproved tmux delivery; isolated role launcher was not run because credential-backed role staging was unavailable.",
+        "result": "pass",
+        "version": "tmux 3.8a; omp 19.8.6; sandbox-runtime 0.0.83",
+        "observation": "With the installed login and openai-codex/gpt-6-luna, launcher.ensure started the exact role argv with the brief as its start argument and nothing typed; the pane's process was the sandbox wrapper and the agent its one child; one receipt, the matching Stop and one reply; the role wrote inside its checkout and could not chmod or write its own settings, read the operator's credential files or write outside; a second and a third ensure from disk, one with the result marked unknown, started nothing and brought no second receipt in 10 seconds.",
         "mode": "role"
       }
     }

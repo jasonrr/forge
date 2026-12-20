@@ -99,7 +99,9 @@ def multiplexer_refusal(kind):
     adhoc.launch_run refuses with this; intake.unwalled_reason reads it."""
     multiplexer = config.settings["multiplexer"]
     if multiplexer == "tmux":
-        return "tmux role delivery has not been proven"
+        from .multiplexers import tmux  # lazy: it imports track, which imports runs
+
+        return None if tmux.proven(kind, "role") else "tmux role delivery has not been proven"
     if multiplexer == "relay":
         return ("a Sandboxed run needs a terminal for its sandbox, and the relay multiplexer has none: "
                 "set multiplexer to herdr, orca or herdr-core")

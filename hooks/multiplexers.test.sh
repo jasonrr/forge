@@ -73,6 +73,10 @@ done
 grep -qF -- 'add `--model <resolved-model>` for any of the four kinds' <<<"$orca_agent" || fail "multiplexers/orca.md: resolved model must apply to every supported kind"
 grep -qF -- 'with no resolved model, omit `--model`' <<<"$orca_agent" || fail "multiplexers/orca.md: missing unmapped default"
 grep -qF -- 'same model' <<<"$orca_agent" || fail "multiplexers/orca.md: retry must keep model"
+for needle in 'tmux.py pair ' 'launch-worker' 'harness.py report' 'forge_return_address'; do
+  grep -qF -- "$needle" multiplexers/tmux.md || fail "multiplexers/tmux.md: missing $needle"
+done
 PYTHONDONTWRITEBYTECODE=1 python3 multiplexers/tmux_test.py
+PYTHONDONTWRITEBYTECODE=1 python3 multiplexers/harness_test.py
 node --test multiplexers/tmux-settlement.test.mjs
 echo "multiplexers.test.sh: OK"

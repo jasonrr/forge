@@ -7,10 +7,12 @@ import secrets
 import shlex
 import shutil
 import sys
+import time
 from pathlib import Path
 
 from .. import core, track
-from . import SHELLS, NotReady, Refused, Unknown, herdr_core, processes, program, runs, under
+from . import SHELLS, NotReady, Refused, Unknown, herdr_core, processes, program, runs, sandboxed, under
+from .herdr import wrapped_role
 
 NAME = "tmux"
 worktree_path = herdr_core.worktree_path
@@ -19,6 +21,13 @@ create_worktree = herdr_core.create_worktree
 open_worktree = herdr_core.open_worktree
 PROC = Path("/proc")
 FIELDS = ("socket", "server_pid", "server_started", "pane_id", "pid", "started")
+# (kind, mode) routes with live evidence in tests/contract/launch/gate.json. Cut test: without this gate, enabling one proven kind would open every unproven kind.
+PROVEN = frozenset({("claude", "plain"), ("codex", "plain"), ("pi", "plain"), ("omp", "plain"),
+                    ("claude", "role"), ("pi", "role"), ("omp", "role")})  # mode: plain or role (the brief as the start argument), queue (a message to a running agent)
+
+
+def proven(kind, mode):
+    return (kind, mode) in PROVEN
 
 
 def socket_path():
@@ -239,12 +248,45 @@ def guarded_send(address, text, *, expected_agent):
         raise core.CommandError('tmux: submit delivery is uncertain')
 
 
+def no_dialog(address, expected_agent):
+    """Whether the recorded events of the one Full access session of exactly this process say that its turn ended and
+    no question or permission request is open. tmux itself shows no dialog, so anything less is False: a working
+    session can hide a dialog (track.REPLY), and a Claude background subagent's dialog can outlive the Stop."""
+    kind_name, terminal = expected_agent["agent"], expected_agent.get("terminal") or {}
+    if kind_name == "claude":
+        return False
+    try:
+        found = [(run, saved) for card, run in track.records() for saved in track.sessions(card)
+                 if saved.get("address") == {"multiplexer": NAME, "pane": address}
+                 and not saved.get("gone") and not saved.get("ended")]
+        if len(found) != 1:
+            return False
+        run, saved = found[0]
+        owner = saved.get("native_owner") or {}
+        if (saved.get("agent") != kind_name or not saved.get("session") or not owner.get("pid")
+                or (owner["pid"], owner.get("started")) != (terminal.get("pid"), terminal.get("started"))):
+            return False
+        target = track.reply_to(run, time.time(), session=saved["session"])
+    except (core.CommandError, OSError, ValueError, KeyError, TypeError):
+        return False
+    return bool(target) and target.get("session") == saved["session"] and target.get("state") == "stopped"
+
+
+def send_message(address, text, expected_agent, unproven):
+    if not proven((expected_agent or {}).get("agent"), "queue"):
+        raise Refused(unproven)
+    if not no_dialog(address, expected_agent):
+        raise Refused("tmux: cannot prove that no dialog is open; nothing sent")
+    guarded_send(address, text, expected_agent=expected_agent)
+
+
 def prompt(pane, text, *, expected_agent=None):
-    raise Refused('tmux: agent readiness and delivery are not yet proven')
+    send_message(pane, text, expected_agent, 'tmux: agent readiness and delivery are not yet proven')
+    return "working"
 
 
 def queue(pane, text, *, expected_agent=None):
-    raise Refused('tmux: queue acceptance is not yet proven')
+    send_message(pane, text, expected_agent, 'tmux: queue acceptance is not yet proven')
 
 
 def kind(row):
@@ -256,8 +298,9 @@ def kind(row):
             raise NotReady("tmux: pane process gone")
         raise Unknown("tmux: pane process unavailable")
     observed = [(root, 0, table[root][1]), *under(root, table)]
-    candidates = [kind for _, _, command in observed for kind in ("claude", "codex", "pi", "omp")
-                  if runs(command.split(), kind)]
+    inner = next((found for name in ("pi", "omp") if (found := role_agent(root, name, table))), None)
+    candidates = [kind for pid, _, command in observed for kind in ("claude", "codex", "pi", "omp")
+                  if runs(command.split(), kind) and not (inner and pid == root)]
     if len(candidates) == 1:
         return candidates[0]
     return None if len(observed) == 1 and program(table[root][1]) in SHELLS else "unknown"
@@ -300,14 +343,29 @@ def agent(target, *, workspace=None, creation=None, startup=False):
 
 
 
-def track_owner(address, kind, reporter=None):
+def role_agent(root, kind, table):
+    """The agent's pid when root is the sandbox wrapper of a pi or omp role and the agent is its one child."""
+    children = [(pid, command) for pid, depth, command in under(root, table) if depth == 1]
+    if (len(children) == 1 and sandboxed(table[root][1].split(), kind) and runs(children[0][1].split(), kind)
+            and not sandboxed(children[0][1].split(), kind)):
+        return children[0][0]
+    return None
+
+
+def track_owner(address, kind, reporter=None, *, role=False):
+    """role: a pi or omp role, whose agent must be the one child of the sandbox wrapper that is the pane's process."""
     from . import track_owner as identify
     from .orca import foreground_pids
 
     row = live(address)
     table = processes()
-    owner = identify(NAME, address, row["pid"], table, kind, reporter,
-                     foreground_pids(row["pid"], table))
+    root, foreground = row["pid"], foreground_pids(row["pid"], table)
+    if role:
+        wrapper, root = root, role_agent(root, kind, table) if root in table else None
+        if root not in foreground:
+            return None
+        foreground = [pid for pid in foreground if pid != wrapper]
+    owner = identify(NAME, address, root, table, kind, reporter, foreground)
     return owner if pane(address) is not None else None
 
 
@@ -398,7 +456,7 @@ def recover_direct(rec):
     if not re.fullmatch(r"muster-[a-f0-9]+", session) or native(
             row["socket"], "list-panes", "-t", f"={session}:", "-F", "#{pane_id}").splitlines() != [pane_id]:
         raise Unknown("tmux: recorded launch intent changed")
-    if kind(row) != core.kind_of(rec) or not track_owner(rec["pane"], core.kind_of(rec)):
+    if kind(row) != core.kind_of(rec) or not track_owner(rec["pane"], core.kind_of(rec), role=wrapped_role(rec)):
         raise Unknown("tmux: original foreground agent cannot be proven")
     return row
 
@@ -450,8 +508,11 @@ def analysis_start(rec):
             or new["workspace_id"] != rec["workspace"] or new["cwd"] != rec["cwd"]):
         raise Unknown("tmux: new analysis process cannot be proven")
     verify_origin(new)
-    if kind(new) != "claude" or not track_owner(key(new), "claude"):
-        raise Unknown("tmux: new analysis agent cannot be proven")
+    deadline = time.monotonic() + 5
+    while not (kind(new) == "claude" and track_owner(key(new), "claude")):  # env may not have become claude yet
+        if time.monotonic() >= deadline:
+            raise Unknown("tmux: new analysis agent cannot be proven")
+        time.sleep(0.05)
     return key(new)
 
 

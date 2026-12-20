@@ -189,6 +189,11 @@ def validate(rows):
             assert types == ["turn-start", "command-started", "interrupt", "turn-completed", "original-recovery", "peer-recovery"]
             assert events[2]["accepted"] is True and events[3]["status"] == "interrupted"
             assert events[4]["matched"] is True and events[5]["matched"] is True
+        elif row["operation"] == "stale-refusal":
+            assert types == ["send", "refuse", "observe"]
+            assert events[1]["delivered"] is False
+            assert events[2]["seconds"] >= 10
+            assert events[2]["duplicate_count"] == events[2]["peer_count"] == events[2]["successor_count"] == 0
         else:
             pytest.fail(f"Pass evidence is undefined for {row['operation']}")
 
@@ -206,6 +211,71 @@ def validate(rows):
 
 def test_recorded_observations():
     validate(json.loads(GATE.read_text()))
+
+
+def probe_rows(kind):
+    rows = json.loads(GATE.read_text())
+    return {row["case"]: row for row in rows if row["case"].startswith(f"tmux-inbox-probe-{kind}-")}
+
+
+def test_claude_inbox_probe_is_recorded():
+    rows = probe_rows("claude")
+    assert set(rows) == {f"tmux-inbox-probe-claude-{name}" for name in ("idle", "busy", "dialog", "bypass-recipient")}
+    for row in rows.values():
+        assert row["sender"]["kind"] == "controller" and row["sender"]["mode"] == "external-script"
+        assert row["receiver"]["kind"] == "claude" and row["receiver"]["mode"] == "interactive"
+        assert row["transport"] == "claude session inbox socket"
+
+
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_pi_omp_inbox_probe_is_recorded(kind):
+    rows = probe_rows(kind)
+    assert set(rows) == {f"tmux-inbox-probe-{kind}-{name}" for name in ("idle", "busy", "dialog", "revoke")}
+    for name, row in rows.items():
+        assert row["sender"]["kind"] == "controller" and row["sender"]["mode"] == "external-script"
+        assert row["receiver"]["kind"] == kind and row["receiver"]["mode"] == "interactive"
+        assert row["transport"] == "forge track extension report socket"
+        assert row["operation"] == ("stale-refusal" if name.endswith("-revoke") else "delivery")
+
+
+KINDS = ("claude", "codex", "pi", "omp")
+PAIR_CASES = ("done", "failed", "blocked", "blocked-then-done", "blocked-then-failed", "busy", "approval",
+              "replacement", "lost-sender-result")
+PAIR_DISPATCHERS = ["codex", "claude", "pi", "omp"]  # a task adds its dispatcher kind here before it records that kind's rows
+
+
+def pair_rows():
+    return [row for row in json.loads(GATE.read_text()) if row["case"].startswith("tmux-pair-")]
+
+
+def test_pair_rows_are_well_formed():
+    for row in pair_rows():
+        assert row["case"].removeprefix("tmux-pair-") in PAIR_CASES
+        assert row["sender"]["kind"] in KINDS and row["sender"]["mode"] == "interactive"
+        assert row["receiver"]["kind"] in KINDS
+        assert row["receiver"]["mode"] == ("explicit-shared-server" if row["receiver"]["kind"] == "codex" else "interactive")
+        assert row["transport"] == "tmux standalone report"
+        case = row["case"].removeprefix("tmux-pair-")
+        stale = case == "replacement" and row["receiver"]["kind"] != "codex"
+        assert row["operation"] == ("stale-refusal" if stale else "lost-ack" if case == "lost-sender-result" else "delivery")
+        if row["result"] == "pass" and case == "approval":
+            assert row["events"][-1]["pane_equal_while_held"] is True and row["events"][-1]["held_receipt_count"] == 0
+        if row["result"] == "pass" and case == "busy":
+            assert row["events"][-1]["original_completed_before_delivery"] is True
+
+
+@pytest.mark.parametrize("dispatcher", KINDS)
+def test_pairs_recorded(dispatcher):
+    if dispatcher not in PAIR_DISPATCHERS:
+        pytest.skip("this dispatcher's pairs are not run yet")
+    rows = [row for row in pair_rows() if row["receiver"]["kind"] == dispatcher]
+    for worker in KINDS:
+        for case in PAIR_CASES:
+            found = [row for row in rows if row["sender"]["kind"] == worker and row["case"] == f"tmux-pair-{case}"]
+            want = ["blocked", case.removeprefix("blocked-then-")] if case.startswith("blocked-then-") else None
+            if want and any(row["result"] == "pass" for row in found):
+                assert [row["outcome"] for row in found] == want and all(row["result"] == "pass" for row in found), (worker, case)
+            assert found, (worker, dispatcher, case)
 
 
 def delivery():
@@ -332,7 +402,7 @@ def test_interactive_route_dispositions():
         with pytest.raises(AssertionError):
             validate_interactive_route_dispositions(damaged)
     damaged = copy.deepcopy(rows)
-    original = next(row for row in damaged if row["case"] == "interactive-route-prerequisite" and row["sender"]["kind"] == "claude" and row["receiver"]["kind"] == "pi")
+    original = next(row for row in damaged if row["case"] == "interactive-route-prerequisite" and row["sender"]["kind"] == "claude" and row["receiver"]["kind"] == "codex")
     duplicate = copy.deepcopy(original)
     duplicate["sender"], duplicate["receiver"] = duplicate["receiver"], duplicate["sender"]
     damaged.append(duplicate)
@@ -653,7 +723,7 @@ def test_interactive_stale_refusal_is_failed_despite_original_delivery():
     assert row["events"][-1]["successor_count"] == row["events"][-1]["peer_count"] == 0
     validate([row])
     row["result"] = "pass"
-    with pytest.raises(pytest.fail.Exception):
+    with pytest.raises(AssertionError):
         validate([row])
 
 

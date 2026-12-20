@@ -34,4 +34,4 @@ New Orca Codex launches freeze the full startup envelope beside the original ses
 
 ## tmux ownership
 
-The tmux adapter records the native socket, server, pane and process incarnation. Engine prompt delivery and roles remain unsupported; do not type into a pane as a fallback. `muster analysis-start` uses the filename-safe terminal from `muster open` and verifies the recorded pane before starting Claude.
+The tmux adapter records the native socket, server, pane and process incarnation. Prompt, queue and roles open only for the `(kind, mode)` entries of `PROVEN` in `muster/multiplexers/tmux.py`, which `tests/test_tmux_gate.py` holds equal to `tests/contract/launch/gate.json`. The first prompt is the agent's start argument, never typed. A typed message to a running agent needs the `queue` proof and a dialog-free state from the session's own events. An uncertain delivery is never replayed, and a brief is never sent again on tmux. Live proofs run with `TMUX_LIVE=1`. `muster analysis-start` uses the filename-safe terminal from `muster open` and verifies the recorded pane before starting Claude.

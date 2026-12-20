@@ -34,8 +34,8 @@ from . import (
     processes,
     program,
     runs,
+    sandboxed,
     under,
-    wrapped,
 )
 
 NAME = "orca"
@@ -571,15 +571,8 @@ def owned_agent(row, kind):
         interpreter = INTERPRETERS.fullmatch(head)
         if head == kind or (interpreter and len(argv) > 1 and program(argv[1]).split(".", 1)[0] == kind):
             return True
-        # Only the known sandbox-runtime entry point can establish wrapper ownership.
-        if interpreter and len(argv) > 1 and (program(argv[1]) == "srt"
-                or argv[1].endswith("/@anthropic-ai/sandbox-runtime/dist/cli.js")):
-            argv = argv[1:]
-            head = "srt"
-        if head == "srt" and argv[1:2] == ["--settings"] and "--" in argv[3:]:
-            rest = argv[argv.index("--", 3) + 1:]
-            if rest and wrapped(rest, kind):
-                return True
+        if sandboxed(argv, kind):
+            return True
     return False
 
 

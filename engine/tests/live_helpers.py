@@ -50,7 +50,8 @@ def sandbox_evidence(folder, prompt):
 
 
 def has_reply(screen, reply):
-    return any(line.strip() in (reply, f"• {reply}") for line in screen.splitlines())
+    return any(line.strip() in (reply, f"• {reply}", f"⏺ {reply}")  # Codex's mark, Claude's mark
+               for line in screen.splitlines())
 
 
 def startup_file_evidence(rows, digest, screen, challenge, checks, role, sends):
