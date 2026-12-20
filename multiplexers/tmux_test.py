@@ -376,8 +376,9 @@ class DetectTest(unittest.TestCase):
                 (['--listen', 'ws://127.0.0.1:1'], None)):
             with self.subTest(args=args), patch.object(tmux, 'process_argv', return_value=['/opt/bin/codex', 'app-server', *args]):
                 self.assertEqual(tmux.codex_endpoint(1), expected)
-        with patch.object(tmux, 'process_argv', return_value=['node', 'app-server', *listen]):
-            self.assertIsNone(tmux.codex_endpoint(1))
+        for other in (['node', 'app-server', *listen], ['codex'], []):
+            with self.subTest(args=other), patch.object(tmux, 'process_argv', return_value=other):
+                self.assertIsNone(tmux.codex_endpoint(1))
 
     def test_codex_address_refusal_reports_only_safe_stage(self):
         thread = '12345678-1234-1234-1234-123456789abc'

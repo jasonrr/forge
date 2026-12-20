@@ -113,7 +113,7 @@ def process_argv(pid):
 
 def codex_endpoint(pid):
     args = process_argv(pid)
-    if os.path.basename(args[0]) != 'codex' or args[1:2] != ['app-server']:
+    if not args or os.path.basename(args[0]) != 'codex' or args[1:2] != ['app-server']:
         return None
     rest = args[2:]
     # A configuration setting cannot move the listener, whose socket and owner are proved apart from these words.
