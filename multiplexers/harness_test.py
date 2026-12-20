@@ -62,6 +62,7 @@ class Base(unittest.TestCase):
         self.addCleanup(box.close)
         return box
 
+
 class ValidateTest(Base):
     def test_accepts_live_address(self):
         for kind in ('pi', 'omp', 'claude'):
@@ -141,10 +142,9 @@ class SendTest(Base):
 class ReportTest(Base):
     def test_bad_message_connects_nowhere(self):
         box = self.inbox({'ok': True})
-        if True:
-            for message in ('nope', REPORT + '\n', REPORT.replace(' | ', '\n'), REPORT + 'x' * 2000, 5, REPORT.replace(' | needs', '\r | needs')):
-                with self.subTest(message=message), self.assertRaises(ValueError):
-                    harness.report(box.address(kind='claude'), message)
+        for message in ('nope', REPORT + '\n', REPORT.replace(' | ', '\n'), REPORT + 'x' * 2000, 5, REPORT.replace(' | needs', '\r | needs')):
+            with self.subTest(message=message), self.assertRaises(ValueError):
+                harness.report(box.address(kind='claude'), message)
         self.assertEqual(box.sent, [])
 
     def test_claude_report_is_one_follow_up_from_the_worker(self):

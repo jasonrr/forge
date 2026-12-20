@@ -223,8 +223,7 @@ def count(transcript_text, needle):
 
 
 def judge(transcript_text, base, line, reply):
-    """None when one report made one turn with one exact ACK after event number base, else what is wrong.
-    """
+    """None when one report made one turn with one exact ACK after event number base, else what is wrong."""
     seen = events(transcript_text)[base:]
     got = [i for i, e in enumerate(seen) if e[0] == 'input' and matches(e, line)]
     said = [i for i, e in enumerate(seen) if e[0] == 'say' and matches(e, reply)]
