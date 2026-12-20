@@ -130,3 +130,5 @@ Separate credential-free remote foreground/close proof: actual direct `--remote`
 Approved selected-Codex remote launch and bounded same-incarnation startup check implemented in fbd7a52a, 31 helper tests and scoped review clean. Authenticated remote context and settled native thread gates remain required before close and checkout cleanup.
 
 Authenticated remote candidate: native child ownership and requested model/full access policy passed, but remote cwd inherited the original checkout at 2c7ef259. Reviewed explicit --cd fix 0a191a71 then reached normal native trust dialog on the worker checkout, before any worker turn. Trust left untouched, both fixtures cleaned. Await explicit ordinary trust decision and authenticated context/receipt/settlement evidence.
+
+Authorized native trust fixture stopped twice on its own screen classifier. Actual second observation had exact selected `Trust and continue`, exact scratch target and Enter instruction, but an extraneous alternate-label predicate refused. Neither trust choice nor report was sent. Cleanup verified; await approval to resume corrected classifier after its stop.
