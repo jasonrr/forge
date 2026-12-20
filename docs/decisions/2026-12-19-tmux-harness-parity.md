@@ -1,0 +1,33 @@
+# Automatic tmux reports and engine launches for all four harnesses
+
+Draft for review · 2026-12-19 · `feat/tmux-harness-parity` · baseline [#804](https://github.com/jasonrr/forge/pull/804) at `564ca496`
+
+## Problem
+
+A dispatcher hands work to another terminal, returns control to the user and must wake automatically when the worker reports. Arrows run from worker to dispatcher. Only shared-server Codex → Codex has passed the complete standalone flow. [#808](https://github.com/jasonrr/forge/pull/808) proved some pi and omp sends to Codex separately. All four launch commands exist. Engine prompts and sandboxed roles still refuse on tmux.
+
+## Chosen approach
+
+Follow [multiplexer ownership](2026-12-18-multiplexer-adapters-2.md), [harness messaging](2026-12-19-harness-messaging.md) and [lessons from #804 and #808](../learnings.md). Build in three independently reviewable steps.
+
+**1. Separate worker launch from report delivery.** In `multiplexers/tmux.py`, retain tmux server selection, direct child identity and guarded close. Select the worker command by worker kind. Select the return address and send operation by dispatcher kind. Capture the address in the originating session, revalidate before launch, and pass only nonsecret addressing data and the exact [plan report](../../skills/plan/SKILL.md) in the brief. Check the directed pair before creating a checkout. If unproved, stay in-session. Keep standalone use independent of muster.
+
+| Dispatcher | Return path and evidence needed |
+|---|---|
+| Codex | Preserve #804’s pinned endpoint and thread across pane replacement. Only this mode permits explicit tmux server selection without dispatcher pane proof. |
+| Claude Code | Prove the [native session inbox](https://code.claude.com/docs/en/cross-session-messaging) with a separate tmux worker on macOS. Verify the session and socket owner. Respect inbound permissions. [Hardline’s Windows test](https://github.com/sushiHex/hardline-mcp/blob/main/docs/claude-inbox-wake.md) used a child process. |
+| pi and omp | First check installed native addressing. Otherwise prototype a private Unix socket in the existing `pi/extensions/track.ts` interactive extension. Expose the address through a session-local tool. Accept only the expected dispatch and report shape. Queue a follow-up and wake idle sessions. Revoke on switch, reload or exit. Test each harness separately against [Pi Intercom](https://github.com/nicobailon/pi-intercom) and [omp’s live example](https://github.com/trebizondoculpepper/agent-inbox/issues/65#issuecomment-6098338859). |
+
+Keep the current Codex helper commands compatible. For other dispatchers require verified pane ownership and refuse stale recipients. A Codex worker under another dispatcher needs its own verified launch endpoint, cwd, policy, thread and settlement proof. Never borrow a default endpoint. Preserve #804’s before/after close checks. Keep blocked workers until final disposition.
+
+**2. Prove all 16 worker → dispatcher pairs.** Start with Claude → Codex and Claude → Claude, then pi and omp. Record versioned results in [the messaging matrix](../../engine/tests/contract/messaging/README.md). Use disposable real sessions and a peer. After yield require exact receipt, distinct acknowledgement and completion once for done, failed, blocked and both permitted final updates. A blocked report may be followed once by done or failed at the merge gate. Check busy ordering, untouched approval until human resolution, replacement, lost sender result, zero peer delivery and safe cleanup. Never resend on uncertainty. Enable only passing pairs in `multiplexers/tmux.md` and document fallback in setup.
+
+**3. Enable engine operations separately.** In `engine/muster/`, gate `multiplexers/tmux.py` prompt and queue, `launcher.py` recovery and `roles.py` by kind and mode. Preserve refusals for every unproved kind, including Claude and Codex. Keep sandboxed pi and omp on the engine’s own `pi_events.ts`. Require original identity, exact prompt receipt, matching Stop, no replay after restart and sandbox read/write boundaries in `engine/tests/test_tmux_live.py`. Record [launch evidence](../../engine/tests/contract/launch/gate.json) before enabling each route. Run `bash hooks/multiplexers.test.sh`, `node --experimental-strip-types --test pi/extensions/*.test.mjs` and `bash scripts/test-engine.sh` from the worktree root.
+
+## Cut and why
+
+Terminal input can answer a dialog. A tmux signal wakes only a waiter. A broker adds installation and lifecycle work. Keep harness delivery reusable for Rex without changing existing adapters or Web Home.
+
+## Open questions
+
+The first probes must establish Claude’s non-child inbound policy, pi and omp wake behavior during dialogs, and independent Codex worker addressing. Record failures per pair. Seek approval before adding a process, credential step or duplicate state.
