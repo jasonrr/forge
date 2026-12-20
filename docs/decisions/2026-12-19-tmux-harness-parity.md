@@ -43,3 +43,4 @@ The first probes must establish Claude’s non-child inbound policy, pi and omp 
 - T6 commit 1f40d1af — deviation: not run, all 36 cases: the only way to test needs a wider codex_endpoint check, which is the human's choice; asked, no answer — not fixed: none
 - T7 commit 1f40d1af — deviation: no pair enabled; busy and approval fail for every worker that reached them; a failed case got one second attempt with a new slug — not fixed: none
 - T8 commit 1f40d1af — deviation: none; codex lost-sender-result passed on the second attempt — not fixed: none
+- T9 commit 1f40d1af — deviation: none; codex lost-sender-result passed on the second attempt — not fixed: none
