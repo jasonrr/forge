@@ -130,6 +130,23 @@ def test_a_proven_kind_starts_with_its_brief_and_types_nothing(world, monkeypatc
     assert len(world.starts) == 1
 
 
+def test_a_short_lived_child_at_startup_does_not_end_the_launch(world, monkeypatch):
+    prove(monkeypatch, ("claude", "plain"))
+    looks = iter([multiplexers.Unknown("tmux: original foreground agent cannot be proven")])
+
+    def recover(rec):
+        for error in looks:
+            raise error
+        return world.row()
+
+    monkeypatch.setattr(tmux, "recover_direct", recover)
+    rec = world.rec("claude")
+    launch = world.launch
+    monkeypatch.setattr(tmux, "launch_direct", lambda *a, **kw: (launch(*a, **kw), world.receipt(rec))[0])
+    assert world.ensure(rec) == "working"
+    assert len(world.starts) == 1
+
+
 def test_no_receipt_is_unknown_and_never_starts_again(world, monkeypatch):
     prove(monkeypatch, ("pi", "plain"))
     rec = world.rec("pi")

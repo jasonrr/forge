@@ -339,7 +339,9 @@ def owned(row, kind, reporter=None, deadline=None):
             seen.add(current)
             current = table[current][0]
         members = []
-        for pid, (_, pgid, tpgid, _) in table.items():
+        for pid, (parent, pgid, tpgid, process) in table.items():
+            if kind == 'claude' and parent == root and os.path.basename(process.split()[0]) == 'caffeinate':
+                continue  # Claude's own child, which keeps the Mac awake through a turn and reads no terminal input
             ancestor, visited = pid, set()
             while ancestor != root and ancestor in table and ancestor not in visited:
                 visited.add(ancestor)
@@ -469,8 +471,11 @@ def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None, cd=Fa
             raise ValueError('launch outcome uncertain')
         stage = 'direct owner unproved'
         if deadline is None:
-            if not owned(row, kind):
-                raise ValueError('launch outcome uncertain')
+            end = time.monotonic() + 5  # an agent can briefly have foreground children while it starts
+            while not owned(row, kind):
+                if time.monotonic() >= end:
+                    raise ValueError('launch outcome uncertain')
+                time.sleep(0.05)
             return row
 
         # Remote Codex can briefly have extra foreground children while starting.

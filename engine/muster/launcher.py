@@ -632,13 +632,15 @@ def take_tmux(rec, save, hook, env):
     while time.monotonic() < deadline:
         try:
             agent = multiplexer.agent(rec["pane"], startup=True)
+            row = None
+            if agent and agent.get("agent") == core.kind_of(rec):
+                check_agent(rec, agent)
+                row = multiplexer.recover_direct(rec)
         except multiplexers.NotReady:
             raise LaunchFailure("refused", "the tmux pane changed during startup") from None
         except multiplexers.Unknown:
-            agent = None
-        if agent and agent.get("agent") == core.kind_of(rec):
-            check_agent(rec, agent)
-            row = multiplexer.recover_direct(rec)
+            row = None  # a starting agent's short-lived children can hide its ownership for a moment
+        if row:
             rec["identity"] = {**multiplexer.terminal_identity(row), "pane": rec["pane"]}
             save(rec)
             return

@@ -539,7 +539,8 @@ class Case:
 
     def start(self):
         if self.dispatcher == 'codex':
-            self.fx.pane('server', ['codex', 'app-server', '--listen', f'unix://{self.fx.tmp}/c.sock'], self.fx.tmp)
+            self.fx.pane('server', ['codex', 'app-server', '--listen', f'unix://{self.fx.tmp}/c.sock'],
+                         self.fx.folder('server'))  # Codex asks for trust of the server's folder too
             self.fx.wait(lambda: os.path.exists(f'{self.fx.tmp}/c.sock'), 20, 'the private codex server did not start', NotRun)
         self.d, self.d_args = self.agent('d')
         self.p, _ = self.agent('p')

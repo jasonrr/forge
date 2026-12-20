@@ -505,6 +505,8 @@ def test_live_plain_prompt(server, monkeypatch, tmp_path, request, kind, mode):
     settings = run_dir / "settings.json"
     if kind == "claude":
         core.adapter(kind).write(hook, settings)
+        # A folder inside a checkout finds that checkout's CLAUDE.md, and Claude asks before it imports from outside.
+        core.save_json(settings, {**json.loads(settings.read_text()), "claudeMdExcludes": ["**/CLAUDE.md"]})
     token = secrets.token_hex(4)
     rec = {"owner": card, "name": "worker", "path": folder, "workspace": folder, "settings": str(settings),
            "model": os.environ.get(f"KINDS_LIVE_MODEL_{kind.upper()}"), "kind": kind, "tools": None, "env": [],
@@ -551,6 +553,7 @@ def test_live_plain_prompt(server, monkeypatch, tmp_path, request, kind, mode):
         if sessions and stop.exists():
             break
         if not sessions and time.monotonic() > deadline - 180 and any(d in screen().lower() for d in DIALOGS):
+            print(screen()[-1500:])
             pytest.skip("startup dialog needs the operator")
         time.sleep(1)
     else:
@@ -558,6 +561,7 @@ def test_live_plain_prompt(server, monkeypatch, tmp_path, request, kind, mode):
         pytest.fail("timeout: no matching receipt and Stop")
     assert len(sessions) == 1 and launcher.valid_session(next(iter(sessions)))
     time.sleep(3)
+    print(screen()[-1500:])
     assert sum(has_reply(line, token) for line in screen().splitlines()) == 1
     if mode == "native":
         return

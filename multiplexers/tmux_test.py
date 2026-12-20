@@ -445,6 +445,24 @@ class DetectTest(unittest.TestCase):
             self.assertEqual(tmux.main(), 1)
         self.assertEqual(error.getvalue(), 'tmux: launch outcome uncertain; inspect session forge-abc; native create\n')
 
+    def test_launch_waits_for_a_starting_agent(self):
+        row = {'server_pid': 10, 'server_started': 'then', 'pid': 11}
+        with patch.object(tmux.secrets, 'token_hex', return_value='abc'), patch.object(tmux, 'command', side_effect=['%1', 'forge-abc\t/tmp\t10/%1/11']), patch.object(tmux, 'observe', return_value=row), patch.object(tmux, 'owned', side_effect=[False, True]) as owner, patch.object(tmux.time, 'sleep'):
+            self.assertEqual(tmux.launch('/tmp/s', '/tmp', 'pi', '', 'brief'), row)
+            self.assertEqual(owner.call_count, 2)
+
+    def test_only_claudes_own_caffeinate_is_no_foreground_child(self):
+        row = {'socket': '/tmp/s', 'pane_id': '%1', 'pid': 11}
+        for kind, parent, child, expected in [
+                ('claude', 11, 'caffeinate -i -t 300', True), ('claude', 11, '/usr/bin/caffeinate -i', True),
+                ('claude', 12, 'caffeinate -i -t 300', False), ('claude', 11, 'vim caffeinate', False),
+                ('pi', 11, 'caffeinate -i -t 300', False)]:
+            table = f'11 1 11 11 {kind}\n13 {parent} 11 11 {child}'
+            if parent == 12:
+                table += '\n12 11 12 11 zsh'
+            with self.subTest(kind=kind, parent=parent, child=child), patch.object(tmux, 'command', return_value=table), patch.object(tmux, 'observe', return_value=row):
+                self.assertIs(tmux.owned(row, kind), expected)
+
     def test_launch_success_unchanged(self):
         row = {'server_pid': 10, 'pid': 11}
         for kind in ('claude', 'codex', 'pi', 'omp'):
