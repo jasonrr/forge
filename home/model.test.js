@@ -1281,11 +1281,21 @@ test("reply: runs reads it, replyArgv builds the command, homeRow offers it on a
   const row = (over, lane = "flight") => homeRow(lane, { repo: "forge", path: "/w/x", slug: "x", at: 0, run: { ...FA, card: "t_1", backend: "files", reply: true, ...over } }, 1e12);
   assert.equal(row({}).reply, "t_1"); assert.equal(row({ reply: false }).reply, null);
   assert.equal(row({}, "done").reply == null, true);
+  assert.deepEqual(row({ reply: false, replyWhy: "No inbox." }).noReply, { card: "t_1", why: "No inbox." });
+  assert.equal(row({ reply: false }).noReply, null); assert.equal(row({ replyWhy: "No inbox." }).noReply, null);
+});
+
+test("reply_why: a bounded string on the run and its chat, nothing else", () => {
+  const why = "This agent has no inbox. Restart this agent.";
+  const r = (v, c) => runs({ api: 3, runs: [{ ...REL.runs[0], reply: false, reply_why: v, chat: { id: "s1", agent: "pi", reply: false, reply_why: c } }], requests: [] }, "files").runs[0];
+  assert.equal(r(why, why).replyWhy, why); assert.equal(r(why, why).chat.replyWhy, why);
+  assert.equal(r("x".repeat(500), 5).replyWhy.length, 200); assert.equal(r("x".repeat(500), 5).chat.replyWhy, null);
+  for (const v of [5, "", null, undefined, {}]) assert.equal(r(v, v).replyWhy, null);
 });
 
 test("chat: runs reads it, the argv builders take a session", () => {
   const ch = (v) => runs({ api: 3, runs: [{ ...REL.runs[0], ...(v === undefined ? {} : { chat: v }) }], requests: [] }, "files").runs[0].chat;
-  assert.deepEqual(ch({ id: "s1", agent: "claude", lines: true, interrupt: 1, more: 1 }), { id: "s1", agent: "claude", lines: true, interrupt: false, state: "idle", reply: null });
+  assert.deepEqual(ch({ id: "s1", agent: "claude", lines: true, interrupt: 1, more: 1 }), { id: "s1", agent: "claude", lines: true, interrupt: false, state: "idle", reply: null, replyWhy: null });
   assert.deepEqual([true, false, 1].map((reply) => ch({ id: "s1", agent: "claude", reply }).reply), [true, false, null]);
   assert.deepEqual(["working", "blocked", "idle", "asking", 7].map((state) => ch({ id: "s1", agent: "claude", state }).state), ["working", "blocked", "idle", "idle", "idle"]);
   for (const v of [null, undefined, "yes", { agent: "claude" }, { id: "s1" }]) assert.equal(ch(v), null);

@@ -57,9 +57,10 @@ const ReplyText = () => html`<input type="text" name="text" placeholder="message
 // What a row asks: its open requests, else the command its agent wants approved, else the Reply box. An approval and a Reply are keyed by their run and the id they answer.
 // place: the fields that say where a tap comes back to: Home's repository, or a track's { repo, track, tab }.
 export const Ask = ({ ask, repo = "", place = { repo } }) => {
-  const { requests, approve, reply } = ask ?? {};
+  const { requests, approve, reply, noReply } = ask ?? {};
   if (requests) return html`<div class="ask">${requests.map((q) => html`<${Request} key=${q.id} q=${q} place=${place} />`)}</div>`;
   if (approve) return html`<div class="ask" key=${approve.card + ":" + approve.id}><div class="rq"><div class="cap"><b>Permission</b></div><div><code>${approve.text}</code></div><${Post} action="/approve" fields=${{ card: approve.card, expect: approve.id, ...place }}><${AllowDeny} /></${Post}></div></div>`;
+  if (noReply) return html`<div class="ask" key=${noReply.card + ":off"}><button class="btn" disabled title=${noReply.why}>Reply</button><p class="hints">${noReply.why}</p></div>`;
   if (!reply) return null;
   const { questions } = reply, fields = { card: reply.card, ...place, expectAsk: reply.expectAsk };
   if (!questions.length) return html`<details class="reply" key=${reply.card + ":" + reply.expectAsk}><summary class="btn">Reply</summary><${Post} action="/reply" fields=${fields}><${ReplyText} /></${Post}></details>`;

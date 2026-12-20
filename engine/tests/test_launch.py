@@ -11,6 +11,7 @@ import threading
 import pytest
 
 import muster.adhoc as adhoc
+import muster.agent_inbox as agent_inbox
 import muster.config as config
 import muster.core as core
 import muster.launcher as launcher
@@ -18,6 +19,7 @@ import muster.multiplexers.herdr as herdr
 import muster.progress as progress
 import muster.pulls as pulls
 from tests.fake_herdr import World
+from tests.fake_inbox import FileAgent, wire
 
 HOOK = ["muster", "hook", "--card", "t_card"]
 DESTRUCTIVE = ("reset", "clean", "stash", "checkout", "branch", "worktree remove", "push")
@@ -58,6 +60,12 @@ def ensure(w, rec, brief="Do the thing.\n", known=None):
     except Exception:
         save(rec)  # as both callers do on a failure; a crash (KeyboardInterrupt) saves nothing
         raise
+
+
+def kind_env(rec):
+    """The pairs of the record's kind: pi and omp get the inbox folders that the record names."""
+    folders = [(rec["inbox"], rec["outbox"])] if rec["kind"] in agent_inbox.KINDS else []
+    return core.adapter(rec["kind"]).env(HOOK, *folders)
 
 
 def last(w):
@@ -386,8 +394,9 @@ def test_a_live_agent_of_another_kind_is_not_adopted(world):
 
 
 @pytest.mark.parametrize("kind", config.KINDS)
-def test_each_kind_starts_its_own_command_line_with_its_env_on_the_tab(world, kind):
+def test_each_kind_starts_its_own_command_line_with_its_env_on_the_tab(world, monkeypatch, kind):
     world.kind = kind
+    wire(monkeypatch, world)
     rec = new_rec(world, kind=kind)
     assert ensure(world, rec) == "working"
     adapter = core.adapter(kind)
@@ -395,7 +404,7 @@ def test_each_kind_starts_its_own_command_line_with_its_env_on_the_tab(world, ki
     assert start[start.index("--kind") + 1] == kind
     assert start[start.index("--") + 1:] == adapter.command("opus", HOOK, rec["settings"], cwd=rec["path"])[1:]
     [tab] = herdr_calls(world, "tab", "create")
-    assert [tab[i + 1] for i, a in enumerate(tab) if a == "--env"] == ["GH_TOKEN=", *adapter.env(HOOK)]
+    assert [tab[i + 1] for i, a in enumerate(tab) if a == "--env"] == ["GH_TOKEN=", *kind_env(rec)]
     assert last(world)["kind"] == kind
 
 
@@ -667,13 +676,15 @@ def test_wrapped_omp_stalled_prompt_only_recovers_original_receipt(world, monkey
     sent = []
     monkeypatch.setattr(herdr, "agent", lambda _: agent)
     monkeypatch.setattr(stopping, "same_session", lambda *_: not (replaced and sent))
+    rec.update(adhoc.role_inbox("omp", rec["settings"]))
 
-    def prompt(_pane, text):
+    def send(*_, text, **__):
         sent.append(text)
         launcher.prompt_seen(world.dir, {"prompt": text, "session_id": "s1"})
-        raise core.CommandError("agent_prompt_stalled")
+        return "uncertain", "no answer"
 
-    monkeypatch.setattr(herdr, "prompt", prompt)
+    monkeypatch.setattr(agent_inbox, "ready", lambda *_, **__: {"pid": 12})
+    monkeypatch.setattr(agent_inbox, "send", send)
     if replaced:
         with pytest.raises(launcher.LaunchFailure):
             launcher.send_prompt(rec, lambda _: None, world.dir, agent)
@@ -685,7 +696,7 @@ def test_wrapped_omp_stalled_prompt_only_recovers_original_receipt(world, monkey
 
 
 
-def test_wrapped_prompt_targets_native_name_and_cannot_settle_replacement(world, monkeypatch):
+def test_wrapped_prompt_by_the_inbox_cannot_settle_replacement(world, monkeypatch):
     from muster import stopping
 
     rec = new_rec(world, kind="pi", tools=["Bash"], path="/checkout", pane="p1",
@@ -695,15 +706,17 @@ def test_wrapped_prompt_targets_native_name_and_cannot_settle_replacement(world,
     sent = []
     monkeypatch.setattr(herdr, "agent", lambda _: agent)
     monkeypatch.setattr(stopping, "same_session", lambda *_: not sent)
+    rec.update(adhoc.role_inbox("pi", rec["settings"]))
 
-    def prompt(target, text):
-        sent.append((target, text))
-        return "working"
+    def send(in_dir, out_dir, op, *, origin, text):
+        sent.append((in_dir, out_dir, op, origin, text))
+        return "ok", {"ok": True}
 
-    monkeypatch.setattr(herdr, "prompt", prompt)
+    monkeypatch.setattr(agent_inbox, "ready", lambda *_, **__: {"pid": 12})
+    monkeypatch.setattr(agent_inbox, "send", send)
     with pytest.raises(launcher.LaunchFailure, match="confirm"):
         launcher.send_prompt(rec, lambda _: None, world.dir, agent)
-    assert sent == [(rec["name"], "brief")]
+    assert sent == [(rec["inbox"], rec["outbox"], "start", "human", "brief")]
     assert rec["prompt"]["state"] == "unknown"
 
 
@@ -748,21 +761,128 @@ def test_wrapped_prompt_cannot_deliver_to_replacement_with_different_native_name
                   text="brief", sha256=hashlib.sha256(b"brief").hexdigest(),
                   identity={"multiplexer": "herdr", "pane": "p1", "pid": 12, "started": "old"})
     agent = {"agent": "pi", "name": rec["name"], "cwd": rec["path"], "agent_status": "idle", "pane_id": "p1"}
-    replaced = False
-    received = []
+    rec.update(adhoc.role_inbox("pi", rec["settings"]))
     monkeypatch.setattr(herdr, "agent", lambda _: agent)
-    monkeypatch.setattr(stopping, "same_session", lambda *_: not replaced)
+    monkeypatch.setattr(stopping, "same_session", lambda *_: True)
 
-    def prompt(target, text):
-        nonlocal replaced
-        replaced = True
-        # Native Herdr releases the former name on replacement. A pane target would still resolve.
-        if target == "p1" or target == "replacement":
-            received.append(text)
-            return "working"
-        raise core.CommandError("agent_not_found")
+    def ready(*_, **__):
+        agent["name"] = None  # native Herdr releases the former name on replacement
+        return {"pid": 12}
 
-    monkeypatch.setattr(herdr, "prompt", prompt)
-    with pytest.raises(launcher.LaunchFailure, match="confirm"):
+    monkeypatch.setattr(agent_inbox, "ready", ready)
+    monkeypatch.setattr(agent_inbox, "send", lambda *_, **__: pytest.fail("sent to a replacement"))
+    with pytest.raises(launcher.LaunchFailure, match="ownership changed"):
         launcher.send_prompt(rec, lambda _: None, world.dir, agent)
-    assert received == [] and rec["prompt"]["state"] == "unknown"
+    assert rec["prompt"]["state"] == "not-sent"
+
+
+# --- the brief of a pi or omp agent, by its inbox ---------------------------------------------
+
+
+@pytest.fixture
+def untyped(world, monkeypatch):
+    """A world whose multiplexer types no prompt. start(answer) puts an agent at the launch's inbox."""
+    agents = []
+    world.kind = "pi"
+    monkeypatch.setattr(herdr, "prompt", lambda *_, **__: pytest.fail("the brief was typed"))
+    monkeypatch.setattr(launcher, "INBOX_WAIT", 1)
+    real = agent_inbox.send
+    monkeypatch.setattr(agent_inbox, "send", lambda *a, **kw: real(*a, **{**kw, "wait": 0.3}))
+
+    def start(answer, seen=None):
+        agents.append(FileAgent(world.dir, seen, answer))
+        return agents[-1]
+    yield start
+    for agent in agents:
+        agent.close()
+
+
+@pytest.mark.parametrize("kind", agent_inbox.KINDS)
+def test_a_pi_or_omp_gets_its_brief_as_one_start_command_of_the_human(world, untyped, kind):
+    world.kind = kind
+    agent = untyped({"ok": True}, world.on_submit)
+    rec = new_rec(world, kind=kind)
+    assert ensure(world, rec) == "done"  # the receipt shows the turn, and the fake agent is idle again
+    assert agent.commands == [{"op": "start", "origin": "human", "text": rec["text"]}]
+    saved = [c["saved"] for c in world.calls if isinstance(c, dict)]
+    assert "sending" in [(s["prompt"] or {}).get("state") for s in saved]
+    assert (rec["inbox"], rec["outbox"]) == tuple(map(str, agent.dirs))
+    assert ensure(world, last(world)) == "done" and len(agent.commands) == 1
+
+
+def test_an_agent_that_opens_no_inbox_gets_nothing_and_a_recover_keeps_the_folders(world, untyped):
+    rec = new_rec(world, kind="pi")
+    with pytest.raises(launcher.LaunchFailure, match="opened no inbox") as caught:
+        ensure(world, rec)
+    folders = rec["inbox"], rec["outbox"]
+    assert caught.value.kind == "readiness" and rec["prompt"]["state"] == "not-sent"
+    assert list((world.dir / "inbox-0").iterdir()) == []
+    agent = untyped({"ok": True}, world.on_submit)
+    again = last(world)
+    assert ensure(world, again) == "done" and len(agent.commands) == 1
+    assert (again["inbox"], again["outbox"]) == folders
+
+
+def test_an_unanswered_brief_is_delivery_unknown_and_only_resend_sends_it_again(world, untyped):
+    agent = untyped(None)
+    with pytest.raises(launcher.LaunchFailure) as caught:
+        ensure(world, new_rec(world, kind="pi"))
+    assert caught.value.kind == "delivery-unknown" and last(world)["prompt"]["state"] == "unknown"
+    with pytest.raises(launcher.LaunchFailure) as caught:
+        ensure(world, last(world))
+    assert caught.value.kind == "delivery-unknown" and len(agent.commands) == 1
+    agent.close()
+    agent = untyped({"ok": True}, world.on_submit)
+    assert ensure(world, {**last(world), "resend": True}) == "done"
+    assert [c["op"] for c in agent.commands] == ["start"]
+
+
+def test_a_refused_brief_is_not_sent_and_says_why(world, untyped):
+    untyped({"ok": False, "refused": "a turn runs"})
+    with pytest.raises(launcher.LaunchFailure, match="a turn runs") as caught:
+        ensure(world, new_rec(world, kind="pi"))
+    assert caught.value.kind == "readiness" and last(world)["prompt"]["state"] == "not-sent"
+
+
+def test_a_brief_too_long_for_the_inbox_is_not_sent(world, untyped):
+    agent = untyped({"ok": True})
+    with pytest.raises(launcher.LaunchFailure, match="65536") as caught:
+        ensure(world, new_rec(world, kind="pi"), brief="x" * agent_inbox.MAX_TEXT)
+    assert caught.value.kind == "readiness" and agent.commands == []
+
+
+def test_stop_ends_the_wait_for_an_inbox(world, untyped, monkeypatch):
+    from muster import stopping
+
+    monkeypatch.setattr(launcher, "INBOX_WAIT", 120)
+    looks = []
+    monkeypatch.setattr(agent_inbox, "ready", lambda *_, **__: looks.append(1))
+    monkeypatch.setattr(stopping, "cancelled", lambda _: len(looks) >= 2)
+    rec = new_rec(world, kind="pi")
+    with pytest.raises(stopping.Cancelled):
+        ensure(world, rec)
+    assert len(looks) == 2
+    assert (rec.get("prompt") or {}).get("state") not in ("sending", "unknown")  # nothing was sent, and recover must know it
+
+
+def test_an_agent_started_before_the_inbox_is_told_so_at_once(world, untyped, monkeypatch):
+    agent = untyped({"ok": True})
+    rec = new_rec(world, kind="pi", step="agent", pane="p_1")
+    running = {"agent": "pi"}
+    monkeypatch.setattr(launcher.multiplexers, "of", lambda rec: type("Mux", (), {"agent": staticmethod(lambda pane: running)}))
+    assert launcher.plain_inbox(rec, lambda _: None, True) == [] and not rec.get("inbox")
+    with pytest.raises(launcher.multiplexers.Refused, match="started without an inbox"):
+        launcher.wait_for_inbox(rec, "pi")
+    assert agent.commands == []
+    running = None  # it is gone: the agent that recover starts gets an inbox
+    assert launcher.plain_inbox(rec, lambda _: None, True) and rec["inbox"]
+
+
+def test_on_tmux_the_start_argument_carries_the_brief_and_no_command_is_written(world, untyped, monkeypatch):
+    agent = untyped({"ok": True})
+    rec = new_rec(world, kind="pi", multiplexer="tmux", pane="tmux:1", prompt={"state": "sending", "initial": True})
+    [folders] = launcher.plain_inbox(rec, lambda _: None)
+    assert folders == tuple(map(str, agent.dirs))  # later messages use it
+    monkeypatch.setattr(launcher, "wait_for_receipt", lambda *_, **__: "working")
+    assert launcher.send_prompt(rec, lambda _: None, world.dir, {}) == "working"
+    assert agent.commands == [] and list(agent.dirs[0].iterdir()) == []

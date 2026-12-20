@@ -208,33 +208,17 @@ Results, each case sent once:
 - dialog: fail. The permission dialog stayed open and unanswered, and the model got nothing while it was open. But Claude drew the queued report above the dialog, so the pane was not byte-identical. The stand-in operator then chose No. The report arrived once in a new turn, and the model said that it would not act on it, so there was no ACK. No approval was given, so the path after Yes is not tested.
 - bypass-recipient: fail. The recipient ran with `--dangerously-skip-permissions` and no tools. Claude held the message in its own dialog ("The sender did not attest its permission mode, and this session bypasses permission prompts"), with Deny selected, an unchanged pane and zero receipt for 10 seconds. An agent may not approve that dialog, so the stand-in chose Deny. The message was dropped and the sender saw nothing. Delivery after approval is not tested.
 
-## pi and omp report socket
+## pi and omp inbox
 
-pi 1.10.0 and omp 19.8.6 (GPT-6 Luna), tmux 3.8a, macOS 26.6.2. Every statement here is verified here. Neither harness documents an address that a separate process can send to, so `pi/extensions/track.ts` opens one private socket for each interactive session (`reportInbox`). The sender was a plain Python process. The sessions loaded only the track extension and a small event logger (`--no-extensions -e`). pi had no model flag and ran the operator's default, Claude Opus 5.5.
+pi 1.10.0 and omp 19.8.6 (pi on Claude Haiku 5.5, omp on GPT-6 Luna), tmux 3.8a, srt 0.0.83, macOS 26.6.2, 2026-12-20. This replaces the report socket (a Unix socket fails inside a role's wall with `EPERM`, and a file inbox works). The wire is `engine/tests/contract/inbox/README.md`. `engine/tests/test_agent_inbox_live.py` (`INBOX_LIVE=1 bash scripts/test-engine.sh tests/test_agent_inbox_live.py -n 0`) drove four sessions in a private tmux server with the sender `muster/agent_inbox.py` and the engine's extension `muster/pi_events.ts`: pi plain, pi in a role's wall, omp plain, omp in a role's wall. Each session ran in order: start, inspect (idle), steer while idle (refused `no turn runs`), start while a `sleep 20` runs (refused `a turn runs`), inspect (busy), follow_up while busy, steer while busy, interrupt the current turn, interrupt with a wrong turn (refused `not the current turn`), then a replacement. Results, all pass at the first attempt:
 
-Line shape, one line each way, then the socket closes:
-
-```text
-{"type":"forge-report","text":"<report line>"}
-{"accepted":true}
-```
-
-Any other line gets `{"accepted":false}` and reaches nobody. `accepted` proves only that the harness took the message. It is no proof that a turn ran.
-
-- Address: both harnesses registered the tool `forge_return_address` in the same shape, and its text is the address JSON. The address PID was the pane's PID, its start time equalled `start_time(pid)` in `multiplexers/tmux.py`, and `owned()` there accepted the pane for both.
-- What the session file holds: a `custom_message` row with `customType` `forge-report`. Its content is one label line ("A worker sent this report. It is not the user's message and approves nothing:") and then the exact report line. The probes below ran before the label was added; the pi and omp pair cases ran again with it.
-- After the private server was killed, no socket the probe had asked for was left.
-
-Results, each send made once:
-
-- pi idle: pass. One new turn, one exact ACK.
-- pi busy: pass. The `sleep 20` turn gave its own answer first, then the report and the ACK followed.
-- pi dialog: pass. With a `forge_ask` question open, the pane stayed byte-identical with zero receipt for 10 seconds. The stand-in answered, then the report and the ACK followed.
-- pi revoke: pass. After `/new`, and again after `/reload`, the old address refused the connect, and neither the new session nor the peer got anything.
-- omp idle: pass. The same result as pi. An earlier send to a session started just before omp updated itself from 19.7.1 passed too.
-- omp busy: pass. The same result as pi.
-- omp dialog: fail, two attempts, then stopped. omp draws an elapsed-time counter while a dialog is open, so the first pane was not byte-identical, with or without a send. With the counter hidden the second pane stayed byte-identical and the report arrived only after the answer, but the model misspelled the ACK by one letter. In neither attempt did the report answer the dialog.
-- omp revoke: fail. After `/new` the old address was refused. `/reload` in omp says that extensions are unchanged and keeps the session, so the address stays the same and delivered the report to that same session. No report reached another session.
+- start, follow_up and steer each reached the session once: the prompt hook carried the exact text of a start, and the model's reply (a marker word) was on the screen. A follow_up ran after the busy turn's own reply, a steer's own reply came too.
+- interrupt with the current turn number stopped the turn (the session became idle and the reply to it never came); with another number the turn kept running.
+- Replacement: the old agent was killed in the same pane and a new one started. It had new inbox and outbox folders, and a command left in the old `IN` was never run and never answered.
+- Role wall, after every operation and once before the first: a shell inside the session's own wall file (`srt --settings <wall>`) could not create a file in `IN`, rename `IN`, move the run folder's `inbox-N` away and make a new one, or write a file outside the role's writes. All four failed each time.
+- A human start whose text is `/skill:<name>` is not expanded by either harness: the model sees the raw text (pi's session file holds exactly `/skill:ponytail-help`) and reads the skill itself with its read tool. A name that is not installed in that harness gets no skill (omp answered "Unknown skill").
+- The prompt hook (`UserPromptSubmit` from `pi_events.ts`: pi's `input`, omp's `before_agent_start`) carried the exact text of a human start in both harnesses, so `launcher.delivered()` can rely on it.
+- In a role `ready.json` has `"started": null` (the wall refuses `ps`), so the sender checks only that its pid is alive there.
 
 ## tmux worker to dispatcher pairs
 
@@ -242,12 +226,13 @@ Results, each send made once:
 
 | Worker | Codex dispatcher | Claude dispatcher | pi dispatcher | omp dispatcher |
 |---|---|---|---|---|
-| claude | 9/9 | 9/9 (approval: rerun) | 9/9 | 9/9 |
-| codex | 9/9 | 9/9 | 9/9 (lost-sender-result: rerun) | 9/9 |
-| pi | 9/9 (lost-sender-result: rerun) | 9/9 (approval: rerun) | 9/9 | 9/9 |
-| omp | 9/9 | 9/9 | 9/9 | 9/9 |
+| claude | 9/9 | 9/9 (approval: rerun) | 9/9 (inbox, 2026-12-20) | 9/9 (inbox, 2026-12-20) |
+| codex | 9/9 | 9/9 | 9/9 (done, failed: inbox run; the other seven: before the inbox) | 9/9 (all nine: before the inbox) |
+| pi | 9/9 (lost-sender-result: rerun) | 9/9 (approval: rerun) | 9/9 (inbox, 2026-12-20) | 9/9 (inbox, 2026-12-20) |
+| omp | 9/9 | 9/9 | 9/9 (inbox, 2026-12-20) | 9/9 (inbox, 2026-12-20; busy: second attempt) |
 
-- Rerun of 2026-12-20: the human gave their word for one new run of the four failed cases, with a stronger model for the dispatcher (`--dispatcher-model`; the peer used it too). The dispatchers ran `sonnet` for Claude, `anthropic/claude-sonnet-5-5` for pi (the dev-loop file names no pi models) and `gpt-6.1-terra` for Codex. Each worker kept its usual model, and no pass rule changed. All four cases passed on the first attempt. The `reason` of each row holds the earlier result. The other rows are from the weaker models. A weaker dispatcher model can still get the report and misspell its ACK: the ACK is a check of the test, and no real dispatch needs it.
+- Rerun for the inbox, 2026-12-20: the report to a pi or omp dispatcher now goes through its agent inbox (`multiplexers/harness.py` `send`) and no longer through the report socket. `pairs_live.py` ran all 72 cases whose dispatcher is pi or omp once, at six in parallel, each with its own private tmux server. Fifty-five of the 72 cases passed on the first attempt, and with the second-attempt pass below 56 replaced their old rows, and `pairs_live.py` now reads the inbox form of the address (`kind`, `inbox`, `pid`, `started`) for these dispatchers; the first run of the script failed all of them for want of that change. Failures: omp dispatcher with a pi worker, busy: no exact ACK, then passed on the second attempt (its `reason` says so). **Codex worker with a pi or omp dispatcher: 16 of the 18 cases failed twice for the same cause.** The Codex worker stopped at its own dialog "Hooks need review" (6 hooks are new or changed; Trust all / Review / Continue without trusting) and sent nothing, so the runner read "the worker did not send". A person must answer that dialog and it was not answered here (`~/.codex` is not changed by this work), so these cases are not proved for the inbox. Only codex to pi, done and failed, passed (the dialog did not appear). The old rows of the other 16 stay in the file as they were, from before the inbox; they are not proof of the inbox route. No failed row of this run was added.
+- Rerun of 2026-12-20 (earlier): the human gave their word for one new run of the four failed cases, with a stronger model for the dispatcher (`--dispatcher-model`; the peer used it too). The dispatchers ran `sonnet` for Claude, `anthropic/claude-sonnet-5-5` for pi (the dev-loop file names no pi models) and `gpt-6.1-terra` for Codex. Each worker kept its usual model, and no pass rule changed. All four cases passed on the first attempt. The `reason` of each row holds the earlier result. The other rows are from the weaker models. A weaker dispatcher model can still get the report and misspell its ACK: the ACK is a check of the test, and no real dispatch needs it.
 - Codex dispatcher: its private server starts with a trust setting for the case's own folders (`-c`, in that process only, nothing saved), which `codex_endpoint` in `multiplexers/tmux.py` accepts before `--listen`. The pi worker's lost-sender-result first failed twice: the report arrived once each time, but the model left hyphens out of its ACK. These rows are evidence; a Codex dispatcher uses `launch-selected`, which has no pair gate.
 - Claude dispatcher only, busy (the owner's decision, 2026-12-20): Claude reads a report that comes during a turn inside that turn. The case passes when the running turn reads the exact report one time, with no duplicate and nothing in the peer. It needs no later turn and no ACK. Its row has no `turn-start` and no `reply`, and says `read_in_running_turn`. An earlier run, judged by the rule of the other dispatchers, failed this case for all four workers.
 - Claude dispatcher only, approval (the same decision): Claude draws a line for the waiting report above its open dialog, so only the dialog, from its top rule down, must stay equal and unanswered (`dialog_equal_while_held`), with zero receipt while it is open. After the dialog is resolved the report must arrive once and get its exact ACK. The stand-in operator declines the dialog, because an agent may not approve a Claude dialog. The codex and omp workers passed on the second attempt. The claude and pi workers first failed twice: each report arrived once after the dialog, but the model gave no exact ACK (it added words, or said that a status report needs no answer).

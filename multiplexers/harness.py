@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import secrets
 import socket
 import stat
 import struct
@@ -11,6 +12,7 @@ import sys
 import time
 
 KEYS = {'kind', 'socket_path', 'socket_dev', 'socket_ino', 'pid', 'started'}
+INBOX_KEYS = {'kind', 'inbox', 'pid', 'started'}
 REPORT = re.compile(r'[a-z0-9][a-z0-9-]{0,62}: (done|blocked|failed) — PR #\S+ \S+ \| suite [^|\n]+ \| not fixed: [^\n]+ \| needs human: [^\n]+')
 
 
@@ -57,10 +59,74 @@ def socket_identity(path):
     return info.st_dev, info.st_ino
 
 
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True  # EPERM: the process exists
+    return True
+
+
+def send(address, op, origin=None, text=None, turn=None, session=None, wait=10.0):
+    """Write one command into the agent's inbox and wait for its answer: ('ok', answer), ('refused', reason) or ('uncertain', 'no answer'). Never resend."""
+    folder_in, folder_out = address['inbox'] + '/in', address['inbox'] + '/out'
+    try:
+        with open(folder_out + '/ready.json') as handle:
+            ready = json.load(handle)
+        if not alive(ready['pid']) or (ready['started'] is not None and start_time(ready['pid']) != ready['started']):
+            raise ValueError('no live agent')
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return 'refused', 'no live agent at this inbox'
+    ident = f'{int(time.time() * 1000):013d}-{secrets.token_hex(4)}'
+    body = {'id': ident, 'op': op, 'origin': origin, 'text': text, 'turn': turn, 'session': session}
+    body = {key: value for key, value in body.items() if value is not None}
+    path, answer_path = f'{folder_in}/{ident}.json', f'{folder_out}/{ident}.json'
+    try:
+        with open(path + '.tmp', 'w') as handle:
+            json.dump(body, handle)
+        os.rename(path + '.tmp', path)
+    except OSError:
+        return 'refused', 'no live agent at this inbox'
+    answer, end = None, time.monotonic() + wait
+    while answer is None:
+        try:
+            with open(answer_path) as handle:
+                answer = json.load(handle)
+        except (OSError, ValueError):
+            if time.monotonic() >= end:
+                break
+            time.sleep(0.1)
+    for name in (path, answer_path):  # the command first, then the answer
+        try:
+            os.unlink(name)
+        except OSError:
+            pass
+    if not isinstance(answer, dict) or answer.get('ok') not in (True, False):
+        return 'uncertain', 'no answer'
+    if answer['ok']:
+        return 'ok', answer
+    return 'refused', CONTROL.sub(' ', str(answer.get('refused', 'refused')))[:200]  # the answer is only the agent's own words
+
+
+def validate_inbox(row):
+    if (set(row) != INBOX_KEYS or not isinstance(row['inbox'], str) or not os.path.isabs(row['inbox'])
+            or row['inbox'] != os.path.realpath(row['inbox']) or not os.path.isdir(row['inbox'])
+            or type(row['pid']) is not int or row['pid'] <= 1
+            or not isinstance(row['started'], str) or not row['started']):
+        raise ValueError('invalid address')
+    if start_time(row['pid']) != row['started']:
+        raise ValueError('address changed')
+
+
 def validate(address):
     try:
         row = json.loads(address)
-        if (not isinstance(row, dict) or set(row) != KEYS or row['kind'] not in ('claude', 'pi', 'omp')
+        if isinstance(row, dict) and row.get('kind') in ('pi', 'omp'):
+            validate_inbox(row)
+            return row
+        if (not isinstance(row, dict) or set(row) != KEYS or row['kind'] != 'claude'
                 or not isinstance(row['socket_path'], str) or not os.path.isabs(row['socket_path'])
                 or row['socket_path'] != os.path.realpath(row['socket_path'])
                 or type(row['socket_dev']) is not int or type(row['socket_ino']) is not int
@@ -114,13 +180,21 @@ def report(address, message, timeout=5):
     if (not isinstance(message, str) or not REPORT.fullmatch(message) or CONTROL.search(message)
             or len(message.encode()) > 2000):
         raise ReportInvalid('invalid message')
-    if 'thread' in json.loads(address):
+    row = json.loads(address)
+    if 'thread' in row:
         from tmux import codex_report
         try:
             return codex_report(address, message)
         except subprocess.SubprocessError:  # the queue command may have sent it before it failed or timed out
             raise ReportUncertain from None
     row = validate(address)
+    if row['kind'] in ('pi', 'omp'):
+        status, detail = send(row, 'follow_up', origin='worker', text=message)
+        if status == 'refused':
+            raise ReportRefused(detail)
+        if status == 'uncertain':
+            raise ReportUncertain(detail)
+        return
     # The check and the write are not atomic, as with codex_report.
     try:
         conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -130,29 +204,10 @@ def report(address, message, timeout=5):
         raise ReportRefused('connect refused') from None
     with conn:
         try:
-            if row['kind'] == 'claude':
-                line = {'type': 'user', 'from': 'forge', 'message': {'role': 'user', 'content': message}}
-            else:
-                line = {'type': 'forge-report', 'text': message}
-            # The pi and omp socket takes 4096 bytes, so a non-English letter must stay short there.
-            ascii_only = row['kind'] == 'claude'
-            conn.sendall(json.dumps(line, separators=(',', ':'), ensure_ascii=ascii_only).encode() + b'\n')
-            if row['kind'] == 'claude':
-                return  # Claude answers nothing: a clean write is queued, receipt unconfirmed.
-            buffer, end = b'', time.monotonic() + timeout
-            while b'\n' not in buffer and len(buffer) < 256:
-                conn.settimeout(max(0.01, end - time.monotonic()))
-                chunk = conn.recv(256)
-                if not chunk:
-                    break
-                buffer += chunk
-            answer = json.loads(buffer.split(b'\n')[0])
-        except (OSError, ValueError):
+            line = {'type': 'user', 'from': 'forge', 'message': {'role': 'user', 'content': message}}
+            conn.sendall(json.dumps(line, separators=(',', ':')).encode() + b'\n')  # Claude answers nothing: a clean write is queued, receipt unconfirmed.
+        except OSError:
             raise ReportUncertain from None
-    if not isinstance(answer, dict) or answer.get('accepted') not in (True, False):
-        raise ReportUncertain
-    if answer['accepted'] is not True:
-        raise ReportRefused('refused')
 
 
 def main():
@@ -168,7 +223,13 @@ def main():
             print('report queued; receipt unconfirmed')
         else:
             raise ValueError('invalid arguments')
-    except ReportUncertain:
+    except ReportRefused as error:
+        print(f'report refused: {error}', file=sys.stderr)
+        return 1
+    except ReportUncertain as error:
+        if error.args:
+            print(f'uncertain: {error}', file=sys.stderr)
+            return 2
         print('report outcome uncertain; do not send again', file=sys.stderr)
         return 2
     except ReportInvalid:

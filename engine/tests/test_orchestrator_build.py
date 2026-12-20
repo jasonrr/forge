@@ -38,7 +38,7 @@ def yb(br, monkeypatch):
     br["executed"] = []
     br["github"] = "OPEN"  # the pull request's state as the fake gh reads it; an exception is a gh that fails
     monkeypatch.setattr(pipeline, "reviewed_only", lambda run, state, head: True)
-    monkeypatch.setattr(decisions, "type_prompt", lambda rid, rec, text: None)
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, rec, text, **_: None)
 
     def view(url, fields, env=None):
         if isinstance(br["github"], Exception):

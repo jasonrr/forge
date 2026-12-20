@@ -6,8 +6,9 @@ import muster.config as config
 import muster.core as core
 import muster.launcher as launcher
 import muster.multiplexers.orca as orca
+from tests.fake_inbox import wire
 from tests.fake_orca import OrcaWorld
-from tests.test_launch import HOOK, ensure, last, new_rec
+from tests.test_launch import HOOK, ensure, kind_env, last, new_rec
 
 
 @pytest.fixture
@@ -40,13 +41,14 @@ def calls(w, *verb):
 
 
 @pytest.mark.parametrize("kind", config.KINDS)
-def test_each_kind_is_typed_after_its_exported_env(w, kind):
+def test_each_kind_is_typed_after_its_exported_env(w, monkeypatch, kind):
     w.kind = kind
+    wire(monkeypatch, w)
     rec = new_rec(w, kind=kind)
     assert ensure(w, rec) == "working"
     adapter = core.adapter(kind)
     exported, line = w.typed[0].split("; ", 1)
-    assert shlex.split(exported) == ["export", "GH_TOKEN=", *adapter.env(HOOK)]
+    assert shlex.split(exported) == ["export", "GH_TOKEN=", *kind_env(rec)]
     assert shlex.split(line) == ["exec", "env", *adapter.command("opus", HOOK, rec["settings"], cwd=rec["path"])]
 
 
@@ -97,8 +99,9 @@ def test_an_untrusted_checkout_stops_as_readiness(w):
     assert w.submitted == []
 
 
-def test_plain_pi_recovers_after_project_trust_on_the_original_terminal(w):
+def test_plain_pi_recovers_after_project_trust_on_the_original_terminal(w, monkeypatch):
     w.kind = "pi"
+    wire(monkeypatch, w)
     w.agent_start = "waiting"
     with pytest.raises(launcher.LaunchFailure) as error:
         ensure(w, new_rec(w, kind="pi"))
@@ -108,8 +111,8 @@ def test_plain_pi_recovers_after_project_trust_on_the_original_terminal(w):
     w.orca_agents[saved["terminal"]["handle"]]["state"] = "done"
     assert ensure(w, last(w)) == "working"
     assert ensure(w, last(w)) == "working"
-    assert len(w.typed) == 1
-    assert w.submitted == [saved["text"]]
+    assert len(w.typed) == 1 and w.submitted == []
+    assert w.commands == [("start", "human", saved["text"])]
     assert last(w)["terminal"] == saved["terminal"]
 
 

@@ -468,7 +468,7 @@ def test_a_pi_role_runs_inside_srt_by_its_path_name_with_the_contracts_wall_plus
         "network": {"allowedDomains": ["api.openai.com"], "deniedDomains": [], "allowLocalBinding": False,
                     "allowMachLookup": ["com.apple.SystemConfiguration.configd"]},
         "filesystem": {"denyRead": ["/Users/me", "/data"],
-                       "allowRead": [*CONTRACT["reads"], str(agent), exe],
+                       "allowRead": [*CONTRACT["reads"], str(agent), exe, str(tmp_path / "run" / "inbox-1")],
                        "allowWrite": [*CONTRACT["writes"], str(agent)], "denyWrite": ["/Users/me/wt/.git"]},
         "allowPty": True}
 
@@ -568,6 +568,20 @@ def test_a_role_loads_its_own_sessions_copy_of_the_extension_which_forget_remove
     assert str(copy.parent) in reads and str(pi.EXTENSION) not in reads
     pi.forget(tmp_path / "run", settings)
     assert not copy.exists() and not copy.parent.exists()
+
+
+@pytest.mark.parametrize("adapter, model", [(pi, "openai/x"), (omp, OMP_MODEL)])
+def test_a_role_gets_a_read_only_inbox_and_a_writable_outbox(harness, tmp_path, adapter, model):
+    settings = session(tmp_path)
+    adapter.write(HOOK, settings, {**PI_CONTRACT, "model": model})
+    run = tmp_path / "run"
+    assert (run / "inbox-1").is_dir() and (run / "cache" / "outbox-1").is_dir()
+    env = adapter.role_env(run / "cache", settings)
+    assert f"MUSTER_INBOX={run / 'inbox-1'}" in env and f"MUSTER_OUTBOX={run / 'cache' / 'outbox-1'}" in env
+    fs = json.loads(settings.with_suffix(".srt.json").read_text())["filesystem"]
+    assert str(run / "inbox-1") in fs["allowRead"]
+    assert not [p for p in fs["allowWrite"] if "inbox-1" in p]
+    assert not [p for p in PI_CONTRACT["writes"] if "inbox-1" in p]
 
 
 def test_each_session_gets_a_new_agent_dir_holding_only_its_providers_key_readable_by_its_owner(harness, tmp_path):
@@ -941,11 +955,13 @@ def test_each_adapter_gives_its_role_env(tmp_path):
     assert codex.role_env(cache, settings, "/h") == [f"TMPDIR={cache / 'tmp'}", "CODEX_HOME=/h"]
     assert pi.role_env(cache, settings) == [
         f"TMPDIR={cache / 'tmp'}", f"CLAUDE_CODE_TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
-        f"PI_CODING_AGENT_DIR={pi.agent_dir(settings)}", "PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1"]
+        f"PI_CODING_AGENT_DIR={pi.agent_dir(settings)}", "PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1",
+        f"MUSTER_INBOX={tmp_path / 'inbox-4'}", f"MUSTER_OUTBOX={tmp_path / 'cache' / 'outbox-4'}"]
     assert omp.role_env(cache, settings) == [
         f"TMPDIR={cache / 'tmp'}", f"CLAUDE_CODE_TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
         f"PI_CONFIG_DIR={omp.config_dir(omp.agent_dir(settings))}",
-        f"PI_CODING_AGENT_DIR={omp.agent_dir(settings) / 'agent'}", "OMP_AUTH_ENCRYPT=false"]
+        f"PI_CODING_AGENT_DIR={omp.agent_dir(settings) / 'agent'}", "OMP_AUTH_ENCRYPT=false",
+        f"MUSTER_INBOX={tmp_path / 'inbox-4'}", f"MUSTER_OUTBOX={tmp_path / 'cache' / 'outbox-4'}"]
 
 
 def test_each_adapter_states_its_role_checks(tmp_path):

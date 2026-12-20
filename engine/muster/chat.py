@@ -20,10 +20,9 @@ LINES = frozenset({
     ("herdr-core", "omp"),
     ("orca", "claude"),
 })
-INTERRUPT = frozenset({
+INTERRUPT = frozenset({  # the stop key; pi and omp stop by their inbox (track.by_inbox)
     ("herdr-core", "claude"),
     ("herdr-core", "codex"),
-    ("herdr-core", "omp"),
     ("orca", "claude"),
 })
 

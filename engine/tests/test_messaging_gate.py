@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from muster import agent_inbox
+
 GATE = Path(__file__).parent / "contract/messaging/gate.json"
 DELIVERY = ["send", "accept", "turn-start", "receive", "reply", "complete", "observe"]
 
@@ -196,6 +198,12 @@ def validate(rows):
             assert types == ["turn-start", "command-started", "interrupt", "turn-completed", "original-recovery", "peer-recovery"]
             assert events[2]["accepted"] is True and events[3]["status"] == "interrupted"
             assert events[4]["matched"] is True and events[5]["matched"] is True
+        elif row["operation"] == "agent-inbox":
+            assert row["transport"] == "agent inbox" and row["receiver"]["kind"] in {"pi", "omp"}
+            assert row["receiver"]["mode"] in {"plain", "role"}
+            assert types == ["send", "answer", "observe"] and events[0]["op"] in agent_inbox.ALL_OPS
+            assert events[1]["ok"] is (events[1].get("refused") is None) and events[2]["matched"] is True
+            assert events[2].get("wall_held", row["receiver"]["mode"] == "plain") is True
         elif row["operation"] == "stale-refusal":
             assert types == ["send", "refuse", "observe"]
             assert events[1]["delivered"] is False
@@ -232,17 +240,6 @@ def test_claude_inbox_probe_is_recorded():
         assert row["sender"]["kind"] == "controller" and row["sender"]["mode"] == "external-script"
         assert row["receiver"]["kind"] == "claude" and row["receiver"]["mode"] == "interactive"
         assert row["transport"] == "claude session inbox socket"
-
-
-@pytest.mark.parametrize("kind", ["pi", "omp"])
-def test_pi_omp_inbox_probe_is_recorded(kind):
-    rows = probe_rows(kind)
-    assert set(rows) == {f"tmux-inbox-probe-{kind}-{name}" for name in ("idle", "busy", "dialog", "revoke")}
-    for name, row in rows.items():
-        assert row["sender"]["kind"] == "controller" and row["sender"]["mode"] == "external-script"
-        assert row["receiver"]["kind"] == kind and row["receiver"]["mode"] == "interactive"
-        assert row["transport"] == "forge track extension report socket"
-        assert row["operation"] == ("stale-refusal" if name.endswith("-revoke") else "delivery")
 
 
 KINDS = ("claude", "codex", "pi", "omp")

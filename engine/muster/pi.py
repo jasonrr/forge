@@ -21,7 +21,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import config, core, multiplexers, roles, sandbox
+from . import agent_inbox, config, core, multiplexers, roles, sandbox
 
 NAME = "pi"
 DIALOG = False
@@ -67,13 +67,23 @@ def agent_dir(settings):
     return settings.with_name(settings.stem.replace("settings", "pi-agent", 1))
 
 
+def inbox_paths(settings):
+    """(inbox, outbox, n) of a session: N is the number in settings-N.json, the run folder is that file's parent. The
+    inbox is outside the role's writes (the wall only lets it read), the outbox inside its cache."""
+    found = re.search(r"(\d+)$", Path(settings).stem)  # an unnumbered settings.json (a run's first session) is 0
+    n = int(found.group(1)) if found else 0
+    run = Path(settings).parent
+    return run / f"inbox-{n}", run / "cache" / f"outbox-{n}", n
+
+
 def role_env(cache, settings, codex_home=None):
     """A pi role pane's own pairs (adhoc.role_env): TMPDIR inside the run's cache, MUSTER_EVENTS, where the extension
     writes each hook event (events.drain), the session's own agent directory (agent_dir of its settings file), and no
     update check or start-up download."""
     # srt, which runs this pane, replaces TMPDIR with $CLAUDE_CODE_TMPDIR, else /tmp/claude (see sandbox.env)
     return [f"TMPDIR={cache / 'tmp'}", f"CLAUDE_CODE_TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
-            f"PI_CODING_AGENT_DIR={agent_dir(settings)}", "PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1"]
+            f"PI_CODING_AGENT_DIR={agent_dir(settings)}", "PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1",
+            *inbox_env(inbox_paths(settings))]
 
 
 def harness(kind, node=True):
@@ -255,12 +265,12 @@ def secret(path, text):
         out.write(text)
 
 
-def profile(contract, agent, reads):
+def profile(contract, agent, reads, inbox):
     """srt's settings for a role: the contract's (sandbox.profile), plus the session's agent directory to write, the
     harness's install to read, the model's API hosts, and a terminal (allowPty: without it
     pi's TUI dies on setRawMode EPERM and omp's never reads a typed prompt, measured 2026-11-29)."""
     wall = sandbox.profile(contract)
-    wall["filesystem"]["allowRead"] += [str(agent), *reads]
+    wall["filesystem"]["allowRead"] += [str(agent), *reads, str(inbox)]
     wall["filesystem"]["allowWrite"].append(str(agent))
     wall["network"]["allowedDomains"] += domains()
     return {**wall, "allowPty": True}
@@ -273,7 +283,9 @@ def save_role(settings, contract, agent, reads, head, tools):
     extension = agent / EXTENSION.name
     shutil.copyfile(EXTENSION, extension)
     wall = Path(settings).with_suffix(".srt.json")
-    core.save_json(wall, profile(contract, agent, reads))
+    inbox, _, n = inbox_paths(settings)
+    agent_inbox.for_launch(inbox.parent, n, fresh=not Path(settings).exists())
+    core.save_json(wall, profile(contract, agent, reads, inbox))
     core.save_json(Path(settings), {"argv": [sandbox.srt(), "--settings", str(wall), "--", *head, "-e", str(extension),
                                              "--tools", tools]})
 
@@ -326,6 +338,11 @@ def command(model, hook_cmd, settings, tools=None, cwd=None):
     return ["pi", *(["--model", model] if model else []), "-e", str(EXTENSION)]
 
 
-def env(hook_cmd):
-    """What the extension reads: the hook command, shell-quoted, and which harness's events to listen to."""
-    return [f"MUSTER_HOOK={shlex.join(hook_cmd)}", "MUSTER_AGENT=pi"]
+def env(hook_cmd, inbox=None):
+    """What the extension reads: the hook command, shell-quoted, which harness's events to listen to, and a plain
+    session's inbox folders (in, out); a role's are in its role_env."""
+    return [f"MUSTER_HOOK={shlex.join(hook_cmd)}", "MUSTER_AGENT=pi", *inbox_env(inbox)]
+
+
+def inbox_env(inbox):
+    return [f"MUSTER_INBOX={inbox[0]}", f"MUSTER_OUTBOX={inbox[1]}"] if inbox else []

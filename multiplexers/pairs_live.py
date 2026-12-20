@@ -585,7 +585,8 @@ class Case:
                 raise CaseFail('the return address names another conversation')
             self.target = self.helper('select-server', self.fx.socket)
         else:
-            keys = {'kind', 'socket_path', 'socket_dev', 'socket_ino', 'pid', 'started'}
+            keys = ({'kind', 'socket_path', 'socket_dev', 'socket_ino', 'pid', 'started'} if self.dispatcher == 'claude'
+                    else {'kind', 'inbox', 'pid', 'started'})  # pi and omp: the agent inbox
             self.address = self.d.ask(f'{shell}python3 {HERE}/harness.py address claude' if self.dispatcher == 'claude' else
                                       'Give your return address: call your forge_return_address tool and print only its output.', keys)
             pid = self.fx.tmux('display-message', '-p', '-t', self.d.pane, '#{pane_pid}')

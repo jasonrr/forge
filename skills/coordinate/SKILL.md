@@ -138,6 +138,11 @@ When the human explicitly asks you to send a clarification, a scope addition or 
 that is already running, their request authorizes delivery: no approval request, second confirmation or new run is
 needed. A saved note is not delivery.
 
+When the row's `agent` is `pi` or `omp`, on every multiplexer: write the human's words to a file and deliver it once
+with `muster message <run> --file <message file>`, where `<run>` is the row's `card`. The agent takes it by its
+inbox. Exit 0 means that the agent accepted it. Never type into its terminal, and never retry an uncertain delivery. The
+steps below are for `claude` and `codex`.
+
 On a herdr run (`multiplexer` absent or `herdr` in the row):
 
 1. Find the target: the run's row in `muster status --json` names the pane (`pane`), the worktree and the multiplexer. Check it

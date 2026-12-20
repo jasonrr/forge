@@ -23,6 +23,8 @@ test("a run that can take a reply shows a form under its row; one that cannot sh
   assert.deepEqual(await askOf(a.app), { card: "f1", expectAsk: "", questions: [] });
   const n = setup({ reply: false });
   assert.equal(await askOf(n.app), undefined);
+  const w = setup({ reply: false, replyWhy: "This agent has no inbox. Restart this agent." });
+  assert.deepEqual(rowOf(await home(w.app)).ask, { noReply: { card: "f1", why: "This agent has no inbox. Restart this agent." } });
 });
 
 test("POST /reply runs muster reply with the text, redirects, and the next page shows the output", async () => {

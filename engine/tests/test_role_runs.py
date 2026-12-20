@@ -381,7 +381,7 @@ def stop_a_revision(machine, monkeypatch, nudge):
 def test_a_revision_nudge_for_a_failed_check_names_no_file_the_agent_cannot_read(machine, coder, monkeypatch):
     typed, run = [], coder["run"]
     core.save_json(coder["dir"] / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
-    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: typed.append(text))
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text, **_: typed.append(text))
     stop_a_revision(machine, monkeypatch, "r1")
     [text] = typed
     assert "1 failed, 3 passed (run the verify command yourself to see the whole output)" in text
@@ -656,9 +656,11 @@ def hc_clone(machine, clone, monkeypatch, tmp_path):
     import muster.multiplexers.herdr_core as herdr_core
     import muster.pi as pi
     from tests.fake_herdr_core import HcWorld
+    from tests.fake_inbox import wire
 
     world = machine["world"] = HcWorld(tmp_path)
     world.on_submit = lambda text: None
+    wire(monkeypatch, world)
     base_run = core.run
     sessions = machine["omp_sessions"] = {}
     own = [{"provider": "openrouter", "credential": {"type": "api_key", "key": "sk-or-test", "source": "login"}},
@@ -718,6 +720,8 @@ def test_a_pi_or_omp_role_is_typed_inside_srt_with_its_sessions_agent_dir_and_ev
     assert env["MUSTER_EVENTS"] == str(directory / "cache" / "events")
     agent = directory / ("pi-agent" if kind == "pi" else "omp/agent")
     assert env["PI_CODING_AGENT_DIR"] == str(agent)
+    launch = runs.load(run["card"])["launch"]
+    assert launch["pane"] and (env["MUSTER_INBOX"], env["MUSTER_OUTBOX"]) == (launch["inbox"], launch["outbox"])
     wall = json.loads((directory / "settings.srt.json").read_text())
     assert wall["allowPty"] is True
     assert set(wall["network"]["allowedDomains"]) == {"api.openai.com", "openrouter.ai", "api.anthropic.com"}
@@ -730,6 +734,16 @@ def test_a_pi_or_omp_role_is_typed_inside_srt_with_its_sessions_agent_dir_and_ev
         assert machine["omp_sessions"] == {omp.config_dir(directory / "omp"): [{"provider": "openrouter", "credential": {
             "type": "api_key", "key": "sk-or-test"}}]}
         assert not (agent / ".env").exists()
+
+
+def test_a_recovered_pi_launch_from_before_the_inbox_saves_its_inbox_with_its_pane(machine, hc_clone, srt):
+    run = walled_launch(hc_clone, machine, "pi", "openai/gpt-5.4-mini")
+    card, old = run["card"], runs.load(run["card"])["launch"]
+    want = {k: old.pop(k) for k in ("inbox", "outbox")}
+    core.save_json(runs.run_dir(card) / "run.json", {**runs.load(card), "launch": old})
+    assert adhoc.recover(card, False, False) == 0
+    launch = runs.load(card)["launch"]
+    assert launch["pane"] and {k: launch[k] for k in want} == want
 
 
 def test_an_omp_role_on_a_login_imports_its_access_token_into_the_sessions_own_store(machine, hc_clone, srt):

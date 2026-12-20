@@ -11,7 +11,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import carries, core, launcher, pictures, pulls, redact, runs
+from . import agent_inbox, carries, core, launcher, pictures, pulls, redact, runs
 
 KIND = "full-access"
 UNAVAILABLE = "Worktree unavailable — run retained. Restore the folder or mount, or explicitly archive this run."
@@ -343,6 +343,21 @@ def reply_to(run, now, presence=None, states=REPLY, session=None):
     return max(typed, key=seen, default=None) if typed and not branch_refusal(run) else None
 
 
+NO_INBOX = "This agent has no inbox. Restart this agent."
+TOO_LONG = f"the message is longer than {agent_inbox.MAX_TEXT} characters"
+
+
+def by_inbox(session):
+    """Whether the agent of a session takes messages and Stop by its inbox (pi, omp), never by its terminal. The relay
+    holds its agents itself."""
+    return session.get("agent") in agent_inbox.KINDS and session["address"]["multiplexer"] != "relay"
+
+
+def no_inbox(session):
+    """NO_INBOX when the session's agent takes messages only by an inbox and has no live one, else None."""
+    return NO_INBOX if session and by_inbox(session) and not agent_inbox.usable(session) else None
+
+
 def reply_ask(target):
     """The nowait question shown with Reply, bound to its session and occurrence."""
     target = target or {}
@@ -556,7 +571,8 @@ def approve(args):
 
 
 def reply(args):
-    """`muster reply <card> --text <text>`: type the human's text into the terminal of the run's agent.
+    """`muster reply <card> --text <text>`: type the human's text into the terminal of the run's agent, or put it in
+    the inbox of an agent that has one (by_inbox).
     Prints one line for Home; 0 when it was sent."""
     from . import chat, multiplexers  # lazy, as in gone(); chat imports track
 
@@ -602,18 +618,23 @@ def reply(args):
         return say("Not sent: the agent has a dialog open, or its session has no terminal to type into")
     pane = target["address"]["pane"]
 
-    lines = (target["address"]["multiplexer"], target.get("agent")) in chat.LINES
+    inbox = by_inbox(target)
+    lines = inbox or (target["address"]["multiplexer"], target.get("agent")) in chat.LINES
     if lines:
-        text = many_lines(args.text)
+        text = args.text.strip() if inbox else many_lines(args.text)
     relay_target = target["address"]["multiplexer"] == "relay"
     if not relay_target:
         text = pictures.named(text, images, lines)
     if not alive(target.get("pid"), target.get("started")):  # the session's agent exited: an agent in that pane now is another one (#465)
         return say("Not sent: the agent's session is gone")
+    if why := no_inbox(target):
+        return say(why)
+    if inbox and agent_inbox.size(text) > agent_inbox.MAX_TEXT:
+        return say(f"Not sent: {TOO_LONG}")
     try:
-        mux = multiplexers.get(target["address"]["multiplexer"])
-        now = mux.agent(pane)
-        if now is None:
+        mux = None if inbox else multiplexers.get(target["address"]["multiplexer"])
+        now = None if inbox else mux.agent(pane)
+        if now is None and not inbox:
             return say("Not sent: the agent's session is gone")
         if record_presence(run["card"]) != "available":
             return say(UNAVAILABLE)
@@ -629,6 +650,21 @@ def reply(args):
             return say(f"Not sent. {why}")
         if not session_owns_track(run["card"], target):
             return say("Not sent: the agent changed tracks")
+        if inbox:
+            def put(op):
+                return agent_inbox.send(target["inbox"], target["outbox"], op, origin="human", text=text, session=target.get("session"))
+
+            op = "follow_up" if target.get("state") == "working" else "start"
+            outcome, detail = put(op)
+            if (op, outcome, detail) == ("start", "refused", "a turn runs"):  # it began after the record was read
+                op = "follow_up"
+                outcome, detail = put(op)
+            if outcome == "refused":
+                return say(f"Not sent: {detail}")
+            if outcome != "ok":
+                return say("Delivery could not be confirmed: look at the agent's terminal")
+            return say("Sent to the agent." if op == "start" else
+                       "Sent to the agent. It works now and takes the message when its turn ends.", 0)
         binding = {"expected_track": run["worktree"]} if relay_target else {}
         if target["address"]["multiplexer"] in ("orca", "tmux"):
             binding = {"expected_agent": now}
@@ -653,7 +689,8 @@ def reply(args):
 
 
 def message(args):
-    """Deliver the coordinator's one-shot envelope to the Orca run's recorded agent."""
+    """Deliver the coordinator's one-shot envelope to the run's recorded agent: in Orca's terminal, or on any
+    multiplexer by the inbox of an agent that has one."""
     from . import multiplexers, status, stopping
     from .multiplexers import orca
 
@@ -673,30 +710,49 @@ def message(args):
         launch = run.get("launch") or {}
         pane = launch.get("pane")
         path = launch.get("path")
+        kind = core.kind_of(launch)
+        inbox = kind in agent_inbox.KINDS
         if (run.get("card") != args.card or is_ours(run) or run.get("retired") or
-                launch.get("multiplexer") != "orca" or launch.get("owner") != args.card or not pane or
+                not inbox and launch.get("multiplexer") != "orca" or launch.get("owner") != args.card or not pane or
                 run.get("pane") != pane or run.get("worktree") != path or
                 (launch.get("prompt") or {}).get("state") not in multiplexers.DELIVERED):
-            return refuse("this is not the recorded Orca run's running agent")
+            return refuse("this is not the recorded run's running agent" if inbox else "this is not the recorded Orca run's running agent")
         if not status.worktree_own(args.card, path):
             return refuse("the worktree is no longer owned by this run")
         if why := branch_refusal(run):
             return refuse(why)
         if stopping.cancelled(args.card):
             return refuse("the run is stopping")
-        now = orca.agent(pane)
-        if not now or now.get("agent") != core.kind_of(launch) or now.get("cwd") != path:
-            return refuse("the recorded agent is gone or in another checkout")
-        original = (launch.get("prompt") or {}).get("terminal")
-        if (original or pane.startswith("orca:")) and not orca.same_incarnation(original, now.get("terminal")):
-            return refuse("the original Orca terminal changed or has no saved incarnation. Use the agent's terminal.")
+        if inbox:
+            if not agent_inbox.usable(launch):
+                print(NO_INBOX)
+                return 1
+        else:
+            now = orca.agent(pane)
+            if not now or now.get("agent") != kind or now.get("cwd") != path:
+                return refuse("the recorded agent is gone or in another checkout")
+            original = (launch.get("prompt") or {}).get("terminal")
+            if (original or pane.startswith("orca:")) and not orca.same_incarnation(original, now.get("terminal")):
+                return refuse("the original Orca terminal changed or has no saved incarnation. Use the agent's terminal.")
         if runs.load(args.card).get("launch") != launch:
             return refuse("the run's agent changed")
     except runs.ERRORS as error:
         return refuse(error)
-    envelope = "Message from the human, sent at their request. Decode the JSON string and do it: " + json.dumps(text)
+    # The inbox labels a coordinator's message as not the person's, so the envelope there does not say that it is.
+    envelope = (("Sent at the human's request. " if inbox else "Message from the human, sent at their request. ")
+                + "Decode the JSON string and do it: " + json.dumps(text))
     try:
-        orca.prompt(pane, envelope, expected_agent=now)
+        if inbox:
+            if agent_inbox.size(envelope) > agent_inbox.MAX_TEXT:
+                return refuse(TOO_LONG)
+            outcome, detail = agent_inbox.send(launch["inbox"], launch["outbox"], "follow_up", origin="coordinator",
+                                               text=envelope, session=(launch.get("prompt") or {}).get("session"))
+            if outcome == "refused":
+                return refuse(detail)
+            if outcome != "ok":
+                raise core.CommandError(detail)
+        else:
+            orca.prompt(pane, envelope, expected_agent=now)
     except multiplexers.Refused as error:
         return refuse(error)
     except multiplexers.Blocked:
@@ -756,6 +812,8 @@ def interrupt_to(run, now, presence=None, session=None, proven=True):
         return None
     if not proven:
         return target
+    if by_inbox(target):
+        return target if agent_inbox.usable(target) else None
     name = target["address"]["multiplexer"]
     if (name, target.get("agent")) not in chat.INTERRUPT:
         return None
@@ -767,7 +825,7 @@ def interrupt_to(run, now, presence=None, session=None, proven=True):
 
 
 def interrupt(args):
-    """`muster interrupt <card>`: press the stop key of the run's working agent. Prints one line for Home; 0 when
+    """`muster interrupt <card>`: press the stop key of the run's working agent, or stop its turn by its inbox. Prints one line for Home; 0 when
     the turn was stopped."""
     from . import chat, multiplexers  # lazy, as in gone(); chat imports track
 
@@ -798,27 +856,42 @@ def interrupt(args):
     if target is None:
         if why := branch_refusal(run):
             return say(f"Not stopped. {why}")
+        if why := no_inbox(interrupt_to(run, time.time(), presence, session, proven=False)):
+            return say(why)
         return say("Not stopped: the agent is not working, has a dialog open, or Stop is not available for its terminal")
     pane = target["address"]["pane"]
     if not alive(target.get("pid"), target.get("started")):
         return say(gone)
+    inbox = by_inbox(target)
     try:
-        mux = multiplexers.get(target["address"]["multiplexer"])
-        now = mux.agent(pane)
-        if now is None:
+        mux = None if inbox else multiplexers.get(target["address"]["multiplexer"])
+        now = None if inbox else mux.agent(pane)
+        if now is None and not inbox:
             return say(gone)
         if record_presence(run["card"]) != "available":
             return say(UNAVAILABLE)
         if not alive(target.get("pid"), target.get("started")):
             return say(gone)
-        if now.get("agent_status") == "blocked":
+        if not inbox and now.get("agent_status") == "blocked":
             return say("Not stopped: a dialog is open in the agent's terminal")
-        if now.get("agent_status") != "working":
+        if not inbox and now.get("agent_status") != "working":
             return say("Not stopped: the agent is not working")
         if why := branch_refusal(run):
             return say(f"Not stopped. {why}")
         if not session_owns_track(run["card"], target):
             return say("Not stopped: the terminal changed tracks")
+        if inbox:
+            folders = target["inbox"], target["outbox"]
+            outcome, detail = agent_inbox.send(*folders, "inspect")
+            if outcome == "ok":
+                if detail.get("state") != "busy":
+                    return say("Not stopped: the agent is not working")
+                outcome, detail = agent_inbox.send(*folders, "interrupt", turn=detail.get("turn"), session=target.get("session"))
+            if outcome == "refused":
+                return say(f"Not stopped: {detail}")
+            if outcome != "ok":
+                return say("Stop could not be confirmed: look at the agent's terminal")
+            return say("Stopped.", 0)
         mux.interrupt(pane)
         return say("Stopped.", 0)
     except multiplexers.Blocked:
@@ -984,6 +1057,9 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         if moved:
             saved["first"] = at  # in another terminal now: a session that was resumed there starts again, as one that had ended
         saved["address"] = payload.get("address") or saved["address"]
+        folders = payload.get("inbox"), payload.get("outbox")  # only a Full access session's own hook comes here: a role's event files lose both keys (events.take)
+        if all(isinstance(folder, str) and os.path.isabs(folder) for folder in folders):
+            saved["inbox"], saved["outbox"] = folders
         if payload.get("native_owner"):
             saved["native_owner"] = payload["native_owner"]
             saved["native_track"] = payload.get("native_track") is True

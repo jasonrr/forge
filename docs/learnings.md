@@ -1734,6 +1734,22 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - Four live pair cases failed twice. In three of them the cheap dispatcher model gave no exact ACK (a misspelling, added words, or no answer); in the fourth the worker mistyped the command once and the test's own reader missed an exit code once. All four passed at once with a sonnet-class dispatcher and the repaired reader → when a pass rule needs an exact answer from a model, choose a model that can give it before the two attempts are used.
 
+## muster: agent-inbox (2026-12-20)
+
+- omp's `sendUserMessage` promise resolves only when the turn ends → the reader never awaits it; it answers `ok` once the call was made without throwing.
+- A Unix socket fails inside a role's wall (`EPERM`), and a file inbox works → a role reads `IN` (read-only, outside the writes) and writes `OUT` in its cache; no socket, no wall exception.
+- A poll loop that rereads `IN` answers the same command twice after a reload or a slow pass → an in-memory taken set (names added before the first `await`), a skip when `OUT/<id>.json` already exists, and a 30 s stale rule that never answers an old command.
+- A reader that keeps its `MUSTER_INBOX` and `MUSTER_OUTBOX` in the environment lets a child pi open a second reader on the same folders → the reader deletes both from `process.env` after it opens.
+- `ready.json` has `"started": null` inside a role, because the wall refuses `ps` → the sender checks only that the pid is alive there; a plain session also checks the start text.
+- `/tmp` is a link to `/private/tmp` on a Mac and the extension reports the real path → compare paths after `realpath`, and keep no `/private/` path in a gate row.
+- A human start whose text is `/skill:<name>` is not expanded by pi or omp → the model sees the raw text and reads the skill itself; a name the harness lacks gets no skill.
+- The wall attacks (create in `IN`, rename `IN`, swap the run's `inbox-N`, write outside the writes) all failed after every operation in four live sessions → keep them in the live test, run after each operation, not once at the start.
+- A plan named `ps` for a process inside the role wall, and the wall refuses it → run each command of a contract inside the real wall before the plan is fixed, not only the transport.
+- One shared contract test took the module as a parameter and still built every reader from the first module, so the second copy was never tested → break the second copy on purpose once, and see its test fail.
+- Each side had a stand-in for the other, and the real sender refused the real reader's address (`/tmp` is a link) → one test must join the real sender and the real reader.
+- The plan listed the engine's callers and missed two that also typed: a send-back to a Full access run and the coordinate skill's own commands → for "no typed input", search the skills and the docs too, not only the code.
+- A role writes the cache of its whole run, so an early session can leave files where a later one looks → clear a new session's folder before its first start.
+
 ## cleanup-idle-sandboxed-codex (issue #819, 2026-12-20)
 
 - muster: the file helper was not Codex's only child: after its first tool call Codex 0.179.0 also keeps `codex-code-mode-host` open, with or without a wall, and it was still there after 4 idle minutes → prove a "this agent is idle" check live after a turn that used a tool, not only on a fresh agent (#821).

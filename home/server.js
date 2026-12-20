@@ -182,7 +182,7 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
     return null;
   };
   // The chat of a Full access run whose agent is in a terminal (the run's own `chat`, from the engine), drawn like a relay. Its state is the engine's own (chat.state_of): working, blocked or idle. reply: the chat's own (its session takes a message now); the run's with an engine that has none.
-  const termOf = (row) => { const run = row.run, c = run?.chat; return !c || row.item.worktreeUnavailable || unavailable(run) ? null : { id: c.id, state: c.state, why: null, kind: c.agent, cwd: row.item.path, term: true, card: run.card, lines: c.lines, interrupt: c.interrupt, reply: c.reply ?? run.reply }; };
+  const termOf = (row) => { const run = row.run, c = run?.chat; return !c || row.item.worktreeUnavailable || unavailable(run) ? null : { id: c.id, state: c.state, why: null, kind: c.agent, cwd: row.item.path, term: true, card: run.card, lines: c.lines, interrupt: c.interrupt, reply: c.reply ?? run.reply, noReply: c.reply === undefined || c.reply === null ? run.replyWhy : c.replyWhy }; };
   // The relay in a track's worktree: the server's own find, never a form's id. The newest when there are several. track: the worktree the engine says its agent moved into; cwd is only where it started.
   const relayOf = (row) => row.item.worktreeUnavailable || unavailable(row.run) ? null
     : A.relays().filter((r) => (Object.hasOwn(r, "track") ? r.track : r.cwd) === row.item.path).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0] ?? null;
@@ -477,9 +477,10 @@ export function createApp({ core, A, auto = true, script, watch = null, every = 
       const here = hereOf(query), found = trackOf(here, query.get("path")), relay = found && chatOf(found.row);
       if (!relay || query.get("chat") !== relay.id) return { status: 404, headers: { "content-type": "text/plain; charset=utf-8" }, body: "No chat here." };
       if ((streams.get(relay.id) ?? 0) >= 4) return { status: 429, headers: { "content-type": "text/plain; charset=utf-8" }, body: "Too many open chats." };
-      const at = { repo: here.root, track: found.row.item.path, chat: relay.id, ...(relay.term ? { term: true, interrupt: relay.interrupt, reply: relay.reply } : {}) };
+      const at = { repo: here.root, track: found.row.item.path, chat: relay.id, ...(relay.term ? { term: true, interrupt: relay.interrupt, reply: relay.reply, noReply: relay.noReply } : {}) };
       if (relay.term) { // reply changes while the stream is open (the agent asks, then works): each piece reads it from the server's own current row
         Object.defineProperty(at, "reply", { enumerable: true, get() { const row = trackOf(hereOf(query), query.get("path")), now = row && chatOf(row.row); return now?.term ? now.reply : relay.reply; } });
+        Object.defineProperty(at, "noReply", { enumerable: true, get() { const row = trackOf(hereOf(query), query.get("path")), now = row && chatOf(row.row); return now?.term ? now.noReply : relay.noReply; } });
       }
       return { stream: (write, onClose, closed = () => false) => {
         let timer = null, poll = null, child = null, ended = false;

@@ -1,12 +1,31 @@
 """track.reply_to and `muster reply`: the engine's state decides when the human's text may be typed into the agent."""
+import json
 import os
 import subprocess
+import threading
 import time
+from argparse import Namespace
 from pathlib import Path
 
 import pytest
 
-from muster import chat, cli, config, core, decisions, multiplexers, runs, status, track
+from muster import (
+    adhoc,
+    agent_inbox,
+    chat,
+    cli,
+    config,
+    core,
+    decisions,
+    events,
+    launcher,
+    multiplexers,
+    pipeline,
+    runs,
+    status,
+    stopping,
+    track,
+)
 from tests.test_runs import clone, machine  # noqa: F401 - fixtures
 from tests.test_track import tree  # noqa: F401 - fixture
 from tests.test_track_sessions import QUESTION, hook
@@ -628,3 +647,217 @@ def test_native_move_after_reply_selection_sends_nothing(card, fake, monkeypatch
     monkeypatch.setattr(fake, "agent", moved)
     assert send(card) == 1
     assert fake.calls == []
+
+
+# pi and omp: the inbox, never the terminal (docs/decisions/2026-12-20-agent-inbox-no-typed-input.md)
+
+TMUX = {"multiplexer": "tmux", "pane": "tmux:1"}
+NO_INBOX = "This agent has no inbox. Restart this agent."
+
+
+class Typed:
+    """A multiplexer that must not be asked anything."""
+
+    def __getattr__(self, name):
+        raise AssertionError(f"the terminal was used: {name}")
+
+
+class Inbox:
+    """A live inbox whose agent gives the next of the answers to each command."""
+
+    def __init__(self, tmp_path):
+        self.dirs, self.seen, self.answers, self.over = agent_inbox.for_launch(tmp_path, 1), [], [], threading.Event()
+        self.keys = {"inbox": str(self.dirs[0]), "outbox": str(self.dirs[1])}
+        self.ready()
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+
+    def ready(self):
+        (self.dirs[1] / "ready.json").write_text(json.dumps({"kind": "pi", "session": "s1", "pid": os.getpid(),
+                                                             "started": track.start_time(os.getpid())}))
+
+    def run(self):
+        taken = set()
+        while not self.over.wait(0.01):
+            for path in sorted(self.dirs[0].glob("*.json")):
+                if path.name in taken:
+                    continue
+                taken.add(path.name)
+                command = json.loads(path.read_text())
+                self.seen.append({k: v for k, v in command.items() if k != "id"})
+                answer = self.answers.pop(0) if self.answers else {"ok": True}
+                if answer is not None:
+                    tmp = self.dirs[1] / (path.name + ".tmp")
+                    tmp.write_text(json.dumps(answer))
+                    tmp.rename(self.dirs[1] / path.name)
+
+
+@pytest.fixture
+def box(tmp_path, monkeypatch, card):
+    monkeypatch.setattr(multiplexers, "get", lambda name: Typed())
+    made = Inbox(tmp_path / "box")
+    yield made
+    made.over.set()
+    made.thread.join()
+
+
+def pi(monkeypatch, card, event="stop", **extra):
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=TMUX, **{"agent": "pi", **extra})
+    if event == "stop":
+        hook(monkeypatch, card, "stop", address=TMUX, **{"agent": "pi", **extra})
+
+
+def said(capsys):
+    return capsys.readouterr().out.strip()
+
+
+@pytest.mark.parametrize("agent", agent_inbox.KINDS)
+def test_a_reply_to_a_working_agent_is_one_follow_up(card, box, monkeypatch, capsys, agent):
+    pi(monkeypatch, card, "prompt", agent=agent, **box.keys)
+    assert send(card, "one\n  two\tthree") == 0
+    assert said(capsys) == "Sent to the agent. It works now and takes the message when its turn ends."
+    assert box.seen == [{"op": "follow_up", "origin": "human", "text": "one\n  two\tthree", "session": "s1"}]
+
+
+def test_a_reply_to_a_stopped_agent_starts_a_turn(card, box, monkeypatch, capsys, tmp_path):
+    pi(monkeypatch, card, **box.keys)
+    p = png(tmp_path)
+    assert send_image(card, "go", p) == 0 and said(capsys) == "Sent to the agent."
+    assert box.seen == [{"op": "start", "origin": "human", "text": "go\n\nPicture: " + p, "session": "s1"}]
+
+
+def test_a_start_refused_by_a_new_turn_is_sent_once_more_as_follow_up(card, box, monkeypatch, capsys):
+    pi(monkeypatch, card, **box.keys)
+    box.answers = [{"ok": False, "refused": "a turn runs"}, {"ok": False, "refused": "a turn runs"}]
+    assert send(card) == 1 and said(capsys) == "Not sent: a turn runs"
+    assert [c["op"] for c in box.seen] == ["start", "follow_up"]
+
+
+def test_another_refusal_is_not_sent_again(card, box, monkeypatch, capsys):
+    pi(monkeypatch, card, **box.keys)
+    box.answers = [{"ok": False, "refused": "another session"}]
+    assert send(card) == 1 and said(capsys) == "Not sent: another session" and len(box.seen) == 1
+
+
+def test_no_answer_is_unconfirmed_and_never_sent_again(card, box, monkeypatch, capsys):
+    pi(monkeypatch, card, **box.keys)
+    real = agent_inbox.send
+    monkeypatch.setattr(agent_inbox, "send", lambda *a, **kw: real(*a, **{**kw, "wait": 0.3}))
+    box.answers = [None]
+    assert send(card) == 1 and said(capsys).startswith("Delivery could not be confirmed")
+    assert len(box.seen) == 1
+
+
+def test_no_usable_inbox_is_refused_with_the_reason(card, box, monkeypatch, capsys):
+    pi(monkeypatch, card)
+    assert send(card) == 1 and said(capsys) == NO_INBOX
+    pi(monkeypatch, card, **box.keys)
+    (box.dirs[1] / "ready.json").unlink()
+    assert send(card) == 1 and said(capsys) == NO_INBOX and box.seen == []
+
+
+def test_a_text_the_inbox_cannot_take_is_refused(card, box, monkeypatch, capsys):
+    pi(monkeypatch, card, **box.keys)
+    assert send(card, "x" * 65537) == 1
+    assert said(capsys) == "Not sent: the message is longer than 65536 characters" and box.seen == []
+    assert send(card, " \n ") == 1 and said(capsys) == "Not sent: the message is empty"
+
+
+def test_a_relay_that_holds_pi_stays_on_the_relay(card, fake, monkeypatch):
+    from muster import relay
+
+    monkeypatch.setattr(relay, "registry", lambda _: {"track": str(Path(card["cwd"]).resolve()), "track_version": 1})
+    track.hooked(runs.load(card["card"]), "stop", {"session_id": "s1", "address": {"multiplexer": "relay", "pane": "r1"}, "agent": "pi"})
+    assert send(card) == 0 and [c[:3] for c in fake.calls] == [("prompt", "r1", "go on")]
+
+
+def stop(card):
+    return cli.standalone(["interrupt", card["card"]])
+
+
+def test_stop_inspects_then_interrupts_that_turn(card, box, monkeypatch, capsys):
+    pi(monkeypatch, card, "prompt", **box.keys)
+    box.answers = [{"ok": True, "session": "s1", "state": "busy", "turn": 7, "waiting": None}]
+    assert stop(card) == 0 and said(capsys) == "Stopped."
+    assert box.seen == [{"op": "inspect"}, {"op": "interrupt", "turn": 7, "session": "s1"}]
+
+
+@pytest.mark.parametrize("answers, line", [
+    ([{"ok": True, "state": "idle", "turn": 7}], "Not stopped: the agent is not working"),
+    ([{"ok": True, "state": "busy"}], "Stop could not be confirmed: look at the agent's terminal"),
+    ([{"ok": True, "state": "busy", "turn": 7}, {"ok": False, "refused": "not the current turn"}], "Not stopped: not the current turn"),
+])
+def test_a_stop_that_does_not_happen_says_why(card, box, monkeypatch, capsys, answers, line):
+    pi(monkeypatch, card, "prompt", **box.keys)
+    sent, box.answers = len(answers), list(answers)
+    assert stop(card) == 1 and said(capsys) == line and len(box.seen) == sent
+
+
+def test_stop_without_an_inbox_says_so(card, box, monkeypatch, capsys):
+    pi(monkeypatch, card, "prompt")
+    assert stop(card) == 1 and said(capsys) == NO_INBOX and box.seen == []
+
+
+def test_hooked_keeps_the_inbox_and_takes_only_two_absolute_paths(card, box, monkeypatch):
+    pi(monkeypatch, card, **box.keys)
+    for bad in ({}, {"inbox": "in", "outbox": "/out"}, {"inbox": "/in"}, {"inbox": ["/in"], "outbox": "/out"}):
+        pi(monkeypatch, card, **bad)
+        [session] = track.sessions(card["card"])
+        assert {k: session[k] for k in ("inbox", "outbox")} == box.keys
+
+
+@pytest.mark.parametrize("multiplexer", ["tmux", "herdr-core", "orca"])
+def test_a_coordinators_message_reaches_a_pi_role_by_its_inbox(box, monkeypatch, tmp_path, capsys, multiplexer):
+    launch = {"pane": "p", "multiplexer": multiplexer, "kind": "pi", "path": "/w", "owner": "t_1",
+              "prompt": {"state": "working", "session": "s1"}, **box.keys}
+    run = {"card": "t_1", "branch": "b", "role": "coder", "pane": "p", "worktree": "/w", "launch": launch}
+    monkeypatch.setattr(runs, "load", lambda card: run)
+    monkeypatch.setattr(status, "worktree_own", lambda card, path: True)
+    monkeypatch.setattr(track, "branch_refusal", lambda record: None)
+    monkeypatch.setattr(stopping, "cancelled", lambda card: False)
+    path = tmp_path / "m.txt"
+    path.write_text("first\nsecond")
+    args = Namespace(card="t_1", file=str(path))
+    assert track.message(args) == 0 and said(capsys) == "Sent to the agent."
+    assert box.seen == [{"op": "follow_up", "origin": "coordinator", "session": "s1", "text":
+                         'Sent at the human\'s request. Decode the JSON string and do it: "first\\nsecond"'}]
+    del launch["inbox"]
+    assert track.message(args) == 1 and said(capsys) == NO_INBOX
+    launch["kind"] = "claude"
+    if multiplexer != "orca":
+        assert track.message(args) == 1 and "not the recorded Orca run" in said(capsys)
+    assert len(box.seen) == 1
+
+
+def test_a_coordinators_message_reaches_the_inbox_the_engine_saved_at_launch(card, box, monkeypatch, tmp_path, capsys):
+    run = {"card": "t_1", "repo": "o/r", "clone": "/c", "branch": "fix/x", "base": "main", "title": "T", "role": "coder",
+           "pane": "p", "worktree": "/w", "launch": {"kind": "pi"}}
+    monkeypatch.setattr(launcher, "worktree_path", lambda clone, branch: "/w")
+    run["launch"] = pipeline.plan_session(run, 1, "coder", "openai/m", "brief")
+    run["launch"].update(pane="p", prompt={"state": "working"})
+    monkeypatch.setattr(runs, "load", lambda card: run)
+    monkeypatch.setattr(status, "worktree_own", lambda card, path: True)
+    monkeypatch.setattr(track, "branch_refusal", lambda record: None)
+    monkeypatch.setattr(stopping, "cancelled", lambda card: False)
+    (tmp_path / "m.txt").write_text("go")
+    role = Inbox(runs.run_dir("t_1"))
+    try:
+        assert track.message(Namespace(card="t_1", file=str(tmp_path / "m.txt"))) == 0
+    finally:
+        role.over.set()
+        role.thread.join()
+    assert said(capsys) == "Sent to the agent." and [c["origin"] for c in role.seen] == ["coordinator"] and box.seen == []
+
+
+def test_a_shut_in_roles_event_file_cannot_name_an_inbox(standalone_home, tmp_path, monkeypatch):
+    fed = []
+    monkeypatch.setattr(adhoc, "handle", lambda card, event, stdin: fed.append(json.loads(stdin.read())))
+    name = f"{int(time.time() * 1000):015d}000000-stop"
+    (tmp_path / name).write_text(json.dumps({"hook_event_name": "Stop", "session_id": "s1", "inbox": "/x/in", "outbox": "/x/out"}))
+    folder = os.open(tmp_path, os.O_RDONLY)
+    try:
+        events.take("t_1", folder, name)
+    finally:
+        os.close(folder)
+    [payload] = fed
+    assert payload["session_id"] == "s1" and not {"inbox", "outbox"} & set(payload)

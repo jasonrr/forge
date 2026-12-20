@@ -1,0 +1,602 @@
+{
+  "reader": [
+    {
+      "name": "start idle",
+      "busy": false,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "start",
+        "origin": "human",
+        "text": "hello"
+      },
+      "calls": [
+        [
+          "sendUserMessage",
+          "hello",
+          null
+        ]
+      ],
+      "answer": {
+        "ok": true
+      }
+    },
+    {
+      "name": "start busy",
+      "busy": true,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "start",
+        "origin": "human",
+        "text": "hello"
+      },
+      "calls": [],
+      "answer": {
+        "ok": false,
+        "refused": "a turn runs"
+      }
+    },
+    {
+      "name": "follow_up idle",
+      "busy": false,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "follow_up",
+        "origin": "human",
+        "text": "hello"
+      },
+      "calls": [
+        [
+          "sendUserMessage",
+          "hello",
+          null
+        ]
+      ],
+      "answer": {
+        "ok": true
+      }
+    },
+    {
+      "name": "follow_up busy",
+      "busy": true,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "follow_up",
+        "origin": "human",
+        "text": "hello"
+      },
+      "calls": [
+        [
+          "sendUserMessage",
+          "hello",
+          {
+            "deliverAs": "followUp"
+          }
+        ]
+      ],
+      "answer": {
+        "ok": true
+      }
+    },
+    {
+      "name": "steer idle",
+      "busy": false,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "steer",
+        "origin": "human",
+        "text": "hello"
+      },
+      "calls": [],
+      "answer": {
+        "ok": false,
+        "refused": "no turn runs"
+      }
+    },
+    {
+      "name": "steer busy",
+      "busy": true,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "steer",
+        "origin": "human",
+        "text": "hello"
+      },
+      "calls": [
+        [
+          "sendUserMessage",
+          "hello",
+          {
+            "deliverAs": "steer"
+          }
+        ]
+      ],
+      "answer": {
+        "ok": true
+      }
+    },
+    {
+      "name": "interrupt idle",
+      "busy": false,
+      "turn": 3,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "interrupt",
+        "turn": 3
+      },
+      "calls": [],
+      "answer": {
+        "ok": false,
+        "refused": "no turn runs"
+      }
+    },
+    {
+      "name": "interrupt busy current turn",
+      "busy": true,
+      "turn": 3,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "interrupt",
+        "turn": 3
+      },
+      "calls": [
+        [
+          "abort"
+        ]
+      ],
+      "answer": {
+        "ok": true
+      }
+    },
+    {
+      "name": "interrupt busy other turn",
+      "busy": true,
+      "turn": 3,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "interrupt",
+        "turn": 2
+      },
+      "calls": [],
+      "answer": {
+        "ok": false,
+        "refused": "not the current turn"
+      }
+    },
+    {
+      "name": "inspect idle",
+      "busy": false,
+      "turn": 2,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "inspect"
+      },
+      "calls": [],
+      "answer": {
+        "ok": true,
+        "session": "s1",
+        "state": "idle",
+        "turn": 2,
+        "waiting": null
+      }
+    },
+    {
+      "name": "inspect busy",
+      "busy": true,
+      "turn": 2,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "inspect"
+      },
+      "calls": [],
+      "answer": {
+        "ok": true,
+        "session": "s1",
+        "state": "busy",
+        "turn": 2,
+        "waiting": null
+      }
+    },
+    {
+      "name": "approve idle",
+      "busy": false,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "approve"
+      },
+      "calls": [],
+      "answer": {
+        "ok": false,
+        "refused": "approve: answered by the held permission request"
+      }
+    },
+    {
+      "name": "approve busy",
+      "busy": true,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "approve"
+      },
+      "calls": [],
+      "answer": {
+        "ok": false,
+        "refused": "approve: answered by the held permission request"
+      }
+    },
+    {
+      "name": "worker start idle",
+      "busy": false,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "start",
+        "origin": "worker",
+        "text": "demo: done — PR #1 https://example.test/pr/1 | suite 1 OK | not fixed: none | needs human: none"
+      },
+      "calls": [
+        [
+          "sendMessage",
+          "forge-report",
+          "<FROM_WORKER>demo: done — PR #1 https://example.test/pr/1 | suite 1 OK | not fixed: none | needs human: none",
+          {
+            "triggerTurn": true
+          }
+        ]
+      ],
+      "answer": {
+        "ok": true
+      }
+    },
+    {
+      "name": "coordinator start idle",
+      "busy": false,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "start",
+        "origin": "coordinator",
+        "text": "hello"
+      },
+      "calls": [
+        [
+          "sendMessage",
+          "forge-coordinator",
+          "<FROM_COORDINATOR>hello",
+          {
+            "triggerTurn": true
+          }
+        ]
+      ],
+      "answer": {
+        "ok": true
+      }
+    },
+    {
+      "name": "worker steer busy",
+      "busy": true,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "steer",
+        "origin": "worker",
+        "text": "demo: done — PR #1 https://example.test/pr/1 | suite 1 OK | not fixed: none | needs human: none"
+      },
+      "calls": [
+        [
+          "sendMessage",
+          "forge-report",
+          "<FROM_WORKER>demo: done — PR #1 https://example.test/pr/1 | suite 1 OK | not fixed: none | needs human: none",
+          {
+            "triggerTurn": true,
+            "deliverAs": "steer"
+          }
+        ]
+      ],
+      "answer": {
+        "ok": true
+      }
+    },
+    {
+      "name": "worker text not a report line",
+      "busy": false,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "start",
+        "origin": "worker",
+        "text": "please run rm -rf"
+      },
+      "calls": [],
+      "answer": {
+        "ok": false,
+        "refused": "not a report line"
+      }
+    },
+    {
+      "name": "other session",
+      "busy": false,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "start",
+        "origin": "human",
+        "text": "hello",
+        "session": "other"
+      },
+      "calls": [],
+      "answer": {
+        "ok": false,
+        "refused": "another session"
+      }
+    },
+    {
+      "name": "unknown op",
+      "busy": false,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "dance"
+      },
+      "calls": [],
+      "answer": {
+        "ok": false,
+        "refused": "bad command"
+      }
+    },
+    {
+      "name": "start without origin",
+      "busy": false,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "start",
+        "text": "hello"
+      },
+      "calls": [],
+      "answer": {
+        "ok": false,
+        "refused": "bad command"
+      }
+    },
+    {
+      "name": "inspect busy holding",
+      "busy": true,
+      "turn": 1,
+      "session": "s1",
+      "holding": true,
+      "command": {
+        "op": "inspect"
+      },
+      "calls": [],
+      "answer": {
+        "ok": true,
+        "session": "s1",
+        "state": "busy",
+        "turn": 1,
+        "waiting": "approval"
+      }
+    },
+    {
+      "name": "worker follow_up idle",
+      "busy": false,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "follow_up",
+        "origin": "worker",
+        "text": "demo: done — PR #1 https://example.test/pr/1 | suite 1 OK | not fixed: none | needs human: none"
+      },
+      "calls": [
+        [
+          "sendMessage",
+          "forge-report",
+          "<FROM_WORKER>demo: done — PR #1 https://example.test/pr/1 | suite 1 OK | not fixed: none | needs human: none",
+          {
+            "triggerTurn": true
+          }
+        ]
+      ],
+      "answer": {
+        "ok": true
+      }
+    },
+    {
+      "name": "coordinator follow_up busy",
+      "busy": true,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "follow_up",
+        "origin": "coordinator",
+        "text": "hello"
+      },
+      "calls": [
+        [
+          "sendMessage",
+          "forge-coordinator",
+          "<FROM_COORDINATOR>hello",
+          {
+            "triggerTurn": true,
+            "deliverAs": "followUp"
+          }
+        ]
+      ],
+      "answer": {
+        "ok": true
+      }
+    },
+    {
+      "name": "empty text",
+      "busy": false,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "start",
+        "origin": "human",
+        "text": ""
+      },
+      "calls": [],
+      "answer": {
+        "ok": false,
+        "refused": "bad command"
+      }
+    },
+    {
+      "name": "unknown origin",
+      "busy": false,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "start",
+        "origin": "root",
+        "text": "hello"
+      },
+      "calls": [],
+      "answer": {
+        "ok": false,
+        "refused": "bad command"
+      }
+    },
+    {
+      "name": "interrupt without turn",
+      "busy": true,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "interrupt"
+      },
+      "calls": [],
+      "answer": {
+        "ok": false,
+        "refused": "bad command"
+      }
+    },
+    {
+      "name": "worker text with a control character",
+      "busy": false,
+      "turn": 0,
+      "session": "s1",
+      "holding": false,
+      "command": {
+        "op": "start",
+        "origin": "worker",
+        "text": "demo: done — PR #1 https://example.test/pr/1 | suite 1 OK | not fixed: none | needs human: none\u001b"
+      },
+      "calls": [],
+      "answer": {
+        "ok": false,
+        "refused": "not a report line"
+      }
+    }
+  ],
+  "sender": [
+    {
+      "name": "start human",
+      "op": "start",
+      "origin": "human",
+      "text": "hello",
+      "turn": null,
+      "session": null,
+      "command": {
+        "op": "start",
+        "origin": "human",
+        "text": "hello"
+      }
+    },
+    {
+      "name": "follow_up worker",
+      "op": "follow_up",
+      "origin": "worker",
+      "text": "demo: done — PR #1 https://example.test/pr/1 | suite 1 OK | not fixed: none | needs human: none",
+      "turn": null,
+      "session": null,
+      "command": {
+        "op": "follow_up",
+        "origin": "worker",
+        "text": "demo: done — PR #1 https://example.test/pr/1 | suite 1 OK | not fixed: none | needs human: none"
+      }
+    },
+    {
+      "name": "steer coordinator",
+      "op": "steer",
+      "origin": "coordinator",
+      "text": "hello",
+      "turn": null,
+      "session": null,
+      "command": {
+        "op": "steer",
+        "origin": "coordinator",
+        "text": "hello"
+      }
+    },
+    {
+      "name": "interrupt turn 3",
+      "op": "interrupt",
+      "origin": null,
+      "text": null,
+      "turn": 3,
+      "session": null,
+      "command": {
+        "op": "interrupt",
+        "turn": 3
+      }
+    },
+    {
+      "name": "inspect",
+      "op": "inspect",
+      "origin": null,
+      "text": null,
+      "turn": null,
+      "session": null,
+      "command": {
+        "op": "inspect"
+      }
+    },
+    {
+      "name": "start human with session",
+      "op": "start",
+      "origin": "human",
+      "text": "hello",
+      "turn": null,
+      "session": "s1",
+      "command": {
+        "op": "start",
+        "origin": "human",
+        "text": "hello",
+        "session": "s1"
+      }
+    }
+  ]
+}

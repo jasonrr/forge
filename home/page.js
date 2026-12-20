@@ -164,7 +164,8 @@ export const releasePage = ({ title, text, fields, label, back, code = false, sa
 // What a row asks, as data: its open requests, else the command its agent wants approved, else the Reply box (with the agent's questions, when it named them). null: nothing.
 export const askFor = (lane, row, repo = "", releaseBase = "") => (row.requests?.length ? { requests: row.requests.map((q) => reqOf(q, repo, releaseBase)) }
   : row.approve ? { approve: { card: row.approve.card, id: row.approve.id, text: row.approve.text } }
-  : row.reply ? { reply: { card: row.reply, expectAsk: row.ask?.id ?? "", questions: row.ask?.questions ?? [] } } : null);
+  : row.reply ? { reply: { card: row.reply, expectAsk: row.ask?.id ?? "", questions: row.ask?.questions ?? [] } }
+  : row.noReply ? { noReply: row.noReply } : null);
 // The ▾ of a step and of Pause: a row per installed agent kind and a button per model it offers (rows: [{ key, name, models: [{ name, label }] }]).
 // Each button starts the step at once with that kind and model; the step's own button starts the default kind. No radios: a form sent by the step
 // button has no pick. No <select> either: each browser draws its own arrow on one.
