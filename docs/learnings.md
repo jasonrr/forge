@@ -1725,7 +1725,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A cheap model that must spell a slug backward misses some answers although every report arrived once → when a live case fails, read the session file before you blame the delivery; the row stays a fail.
 - A stand-in operator may only decline a Claude dialog → Claude then often explains the declined command beside its ACK, so an exact ACK after a decline is a weak test of delivery.
 
-## tmux-codex-role (2026-12-20)
+## tmux-codex-role (PR #820, 2026-12-20)
 
 - muster: a walled Codex (0.179.0) keeps a child `codex --codex-run-as-fs-helper` for its whole session, which a Codex with no wall does not start → a check that counts processes by program name sees two agents; print the whole process tree in a live test that fails on ownership, or the cause stays unknown.
 - muster: `-k codex` in `tests/test_tmux_live.py` also picks the pi and omp cases, whose model name holds "codex" → name the exact test id, or a live run costs three agents.
+- muster: `runs(argv, kind)` is also true for a sandbox or interpreter wrapper → an exception that says "a child of the agent" compares the program name itself, and its test has a wrapper as the parent.

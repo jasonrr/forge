@@ -378,6 +378,7 @@ def test_only_codex_own_file_helper_is_no_second_agent(owned):
             ("codex", {200: (100, "codex"), 201: (200, "codex exec --codex-run-as-fs-helper")}),
             ("codex", {200: (100, "codex"), 201: (200, "zsh"), 202: (201, helper)}),  # not Codex's direct child
             ("codex", {200: (100, "codex"), 201: (200, helper), 202: (201, helper)}),  # a helper has no helper
+            ("codex", {200: (100, f"{SRT}codex"), 201: (200, helper)}),  # a wrapper is not Codex
             ("claude", {200: (100, "claude"), 201: (200, helper)})):
         with pytest.raises(multiplexers.Unknown):
             owned(kind, processes)

@@ -249,9 +249,10 @@ def codex_file_helper(pid, table):
     other, stdin a pipe. It has the agent's program name and is no second agent. A person approved exactly this exception
     (2026-12-20). Cut test: without it no Codex role has a single owner."""
     parent, command = table[pid]
-    above = table.get(parent, (0, ""))[1].split()
-    return (program(command) == "codex" and command.split()[1:] == CODEX_FILE_HELPER
-            and runs(above, "codex") and above[1:] != CODEX_FILE_HELPER)
+    own, above = command.split(), table.get(parent, (0, ""))[1].split()
+    # Not runs(): that is also true for a wrapper of Codex, which nobody approved as the parent.
+    return (all(argv and argv[0].rsplit("/", 1)[-1] == "codex" for argv in (own, above))
+            and own[1:] == CODEX_FILE_HELPER and above[1:] != CODEX_FILE_HELPER)
 
 
 def process_identity(multiplexer, pane, pid):
