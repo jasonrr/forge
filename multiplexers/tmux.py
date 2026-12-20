@@ -113,9 +113,14 @@ def process_argv(pid):
 
 def codex_endpoint(pid):
     args = process_argv(pid)
-    if (len(args) == 4 and os.path.basename(args[0]) == 'codex'
-            and args[1:3] == ['app-server', '--listen'] and args[3].startswith('unix:///')):
-        return args[3]
+    if os.path.basename(args[0]) != 'codex' or args[1:2] != ['app-server']:
+        return None
+    rest = args[2:]
+    # A configuration setting cannot move the listener, whose socket and owner are proved apart from these words.
+    while len(rest) > 1 and rest[0] in ('-c', '--config') and '=' in rest[1] and not rest[1].startswith('-'):
+        rest = rest[2:]
+    if len(rest) == 2 and rest[0] == '--listen' and rest[1].startswith('unix:///'):
+        return rest[1]
     return None
 
 
