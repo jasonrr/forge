@@ -106,7 +106,7 @@ def pass_events(case, dispatcher, line, reply, observe):
     if case == 'lost-sender-result':
         accept = {'type': 'masked-result', 'status': 17, 'acceptance_observed': False, 'calls': 1}
     at = {'session': 'd1', 'process': 'dp1'}
-    if (dispatcher, case) == ('claude', 'busy'):  # read inside the running turn: no turn and no ACK of its own
+    if reads_inside(dispatcher, case):  # no turn and no ACK of its own
         return [send, accept, {'type': 'receive', **at, 'digest': digest}, {'type': 'complete', **at}, {'type': 'observe', **observe}]
     return [send, accept, {'type': 'turn-start', **at}, {'type': 'receive', **at, 'digest': digest},
             {'type': 'reply', **at, 'text': reply}, {'type': 'complete', **at}, {'type': 'observe', **observe}]
@@ -231,8 +231,14 @@ def dialog(kind, screen):
         return screen
     lines = screen.splitlines()
     asks = max((i for i, text in enumerate(lines) if re.search(DIALOG[kind], text)), default=0)
-    top = max((i for i, text in enumerate(lines[:asks]) if set(text.strip()) == {'─'}), default=None)
+    top = max((i for i, text in enumerate(lines[:asks]) if set(text.strip()) == {'─'} and lines[i + 1].strip() == 'Bash command'),
+              default=None)
     return None if top is None else '\n'.join(lines[top:])
+
+
+def reads_inside(dispatcher, case):
+    """Claude reads a report that comes during a turn inside that turn. Every other dispatcher starts a new turn for it."""
+    return (dispatcher, case) == ('claude', 'busy')
 
 
 def judge(transcript_text, base, line, reply, inside=False):
@@ -246,7 +252,8 @@ def judge(transcript_text, base, line, reply, inside=False):
     before = [e[0] for e in seen[:got[0]]]
     turn = before[len(before) - before[::-1].index('start'):] if 'start' in before else None
     if inside:
-        if turn is None or 'call' not in turn or 'end' in turn:
+        # 'sleep 30' is the work of the running turn that the case made.
+        if not turn or 'end' in turn or not any(e[0] == 'call' and 'sleep 30' in e[1] for e in seen[got[0] - len(turn):got[0]]):
             return 'the report was not in the running turn'
         return None if 'end' in [e[0] for e in seen[got[0]:]] else 'the running turn did not end'
     if turn is None or {'say', 'call', 'result', 'end'} & set(turn):
@@ -646,7 +653,7 @@ class Case:
         outcomes = ['blocked', self.case.removeprefix('blocked-then-')] if self.case.startswith('blocked-then-') else \
             [self.case if self.case in ('done', 'failed', 'blocked') else 'done']
         workers, bases, wrong, extra = [], [], [], {}
-        inside = (self.dispatcher, self.case) == ('claude', 'busy')
+        inside = reads_inside(self.dispatcher, self.case)
         for n, outcome in enumerate(outcomes, 1):
             line, reply = report_line(self.slug, outcome), ack(self.slug, outcome)
             worker = self.launch(n, line)
@@ -882,11 +889,15 @@ def self_test():
     assert 'receipts' in judge(j(asked, busy, said('SLEPT')), 0, line, reply, inside=True)
     assert 'not in the running turn' in judge(j(asked, busy, said('SLEPT'), frame, said(reply)), 0, line, reply, inside=True)
     assert 'did not end' in judge(j(asked, busy, queued), 0, line, reply, inside=True)
+    other = {'type': 'assistant', 'message': {'content': [{'type': 'tool_use', 'name': 'Bash', 'input': {'command': 'ls'}}]}}
+    assert 'not in the running turn' in judge(j(asked, other, queued, said('SLEPT')), 0, line, reply, inside=True)
+    assert [(d, c) for d in KINDS for c in CASES if reads_inside(d, c)] == [('claude', 'busy')]
     rule = '─' * 40
-    box = f'{rule}\n Bash command\n ╌╌╌\n touch x\n Do you want to proceed?\n ❯ 1. Yes\n   4. No'
+    box = f'{rule}\n Bash command\n touch x\n{rule}\n Do you want to proceed?\n ❯ 1. Yes\n   4. No'
     for kind in KINDS:
-        waits, moved = (dialog(kind, f'{top}\n{box}{end}') for top, end in (('a\n> report', ''), ('a', '\n   5. More')))
+        waits, moved = (dialog(kind, f'{top}\n{box}{end}') for top, end in ((f'{rule}\na\n> report', ''), ('a', '\n   5. More')))
         assert (waits == dialog(kind, f'a\n{box}')) == (kind == 'claude') and moved != dialog(kind, f'a\n{box}')
+    assert dialog('claude', box) != dialog('claude', box.replace('touch x', 'touch y'))
     assert dialog('claude', f'a\n{rule}\n❯ \n{rule}') is None and dialog('claude', 'Do you want to proceed?') is None
 
     def codex(kind, **payload):

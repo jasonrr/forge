@@ -301,6 +301,11 @@ def test_only_a_claude_dispatcher_may_read_a_report_in_its_running_turn():
         with pytest.raises(AssertionError):
             validate([damaged])
             check_pairs([damaged])
+    for at, change in ((1, {"status": 1}), (2, {"session": "s9"}), (2, {"digest": "0" * 64}), (3, {"process": "p9"}), (4, {"seconds": 9})):
+        damaged = copy.deepcopy(row)
+        damaged["events"][at].update(change)
+        with pytest.raises(AssertionError):
+            validate([damaged])
     for kind in ("pi", "omp"):
         with pytest.raises(AssertionError):
             validate([pair_row("busy", kind, {"original_completed_before_delivery": True}, inside)])
