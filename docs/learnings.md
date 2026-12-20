@@ -1744,6 +1744,12 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - `/tmp` is a link to `/private/tmp` on a Mac and the extension reports the real path → compare paths after `realpath`, and keep no `/private/` path in a gate row.
 - A human start whose text is `/skill:<name>` is not expanded by pi or omp → the model sees the raw text and reads the skill itself; a name the harness lacks gets no skill.
 - The wall attacks (create in `IN`, rename `IN`, swap the run's `inbox-N`, write outside the writes) all failed after every operation in four live sessions → keep them in the live test, run after each operation, not once at the start.
+- A plan named `ps` for a process inside the role wall, and the wall refuses it → run each command of a contract inside the real wall before the plan is fixed, not only the transport.
+- One shared contract test took the module as a parameter and still built every reader from the first module, so the second copy was never tested → break the second copy on purpose once, and see its test fail.
+- Each side had a stand-in for the other, and the real sender refused the real reader's address (`/tmp` is a link) → one test must join the real sender and the real reader.
+- The plan listed the engine's callers and missed two that also typed: a send-back to a Full access run and the coordinate skill's own commands → for "no typed input", search the skills and the docs too, not only the code.
+- A role writes the cache of its whole run, so an early session can leave files where a later one looks → clear a new session's folder before its first start.
+
 ## cleanup-idle-sandboxed-codex (issue #819, 2026-12-20)
 
 - muster: the file helper was not Codex's only child: after its first tool call Codex 0.179.0 also keeps `codex-code-mode-host` open, with or without a wall, and it was still there after 4 idle minutes → prove a "this agent is idle" check live after a turn that used a tool, not only on a fresh agent (#821).
