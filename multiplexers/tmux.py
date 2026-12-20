@@ -320,7 +320,8 @@ def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None):
     if remote is not None:
         if selected is None or kind != 'codex':
             raise ValueError('invalid remote launch')
-        args.extend(['--remote', remote])
+        # The shared app-server otherwise inherits its original working directory.
+        args.extend(['--remote', remote, '--cd', cwd])
     if kind == 'codex':
         args.append('--dangerously-bypass-approvals-and-sandbox')
     if model:

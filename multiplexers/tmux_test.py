@@ -135,8 +135,9 @@ class DetectTest(unittest.TestCase):
         selected = {'socket': '/tmp/b', 'server_pid': 42, 'server_started': 'start'}
         address = {'endpoint': 'unix:///tmp/alias', 'socket_path': '/tmp/pinned'}
         row = {**selected, 'pane_id': '%1', 'pid': 11, 'started': 'child-start'}
-        argv = ['tmux.py', 'launch-selected', json.dumps(selected), json.dumps(address), '/tmp', 'codex', 'mapped', 'brief']
-        origin = 'forge-abc\t/tmp\t42/%1/11'
+        checkout = '/tmp/check out#1'
+        argv = ['tmux.py', 'launch-selected', json.dumps(selected), json.dumps(address), checkout, 'codex', 'mapped', 'brief']
+        origin = f'forge-abc\t{checkout}\t42/%1/11'
         samples = iter(['11 42 11 11 /bin/codex\n12 11 11 11 helper', '11 42 11 11 /bin/codex'])
 
         def native(*args, **kwargs):
@@ -148,7 +149,8 @@ class DetectTest(unittest.TestCase):
             self.assertEqual(tmux.main(), 0)
             self.assertEqual(json.loads(out.getvalue()), row)
             words = shlex.split(run.call_args_list[0].args[-2])
-            self.assertEqual(words[words.index('codex'):words.index(';')], ['codex', '--remote', 'unix:///tmp/pinned', '--dangerously-bypass-approvals-and-sandbox', '--model', 'mapped', '--', 'brief'])
+            self.assertEqual(words[words.index('codex'):words.index(';')], ['codex', '--remote', 'unix:///tmp/pinned', '--cd', checkout, '--dangerously-bypass-approvals-and-sandbox', '--model', 'mapped', '--', 'brief'])
+            self.assertEqual(words[words.index('-c') + 1], checkout.replace('#', '##'))
             self.assertEqual(sum(call.args[0] == 'ps' for call in run.call_args_list), 2)
             self.assertEqual(sum('new-session' in str(call.args) for call in run.call_args_list), 1)
 
