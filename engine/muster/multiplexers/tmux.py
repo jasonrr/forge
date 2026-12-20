@@ -508,8 +508,11 @@ def analysis_start(rec):
             or new["workspace_id"] != rec["workspace"] or new["cwd"] != rec["cwd"]):
         raise Unknown("tmux: new analysis process cannot be proven")
     verify_origin(new)
-    if kind(new) != "claude" or not track_owner(key(new), "claude"):
-        raise Unknown("tmux: new analysis agent cannot be proven")
+    deadline = time.monotonic() + 5
+    while not (kind(new) == "claude" and track_owner(key(new), "claude")):  # env may not have become claude yet
+        if time.monotonic() >= deadline:
+            raise Unknown("tmux: new analysis agent cannot be proven")
+        time.sleep(0.05)
     return key(new)
 
 

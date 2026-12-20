@@ -11742,7 +11742,7 @@
   {
     "case": "tmux-pair-lost-sender-result",
     "result": "fail",
-    "reason": "the worker stopped with no result of its send; two attempts; first attempt: the worker mistyped the command, it exited 1 and nothing was sent; second attempt: the report arrived once and was answered, but the runner did not read the bare exit code 17 that Codex printed, so the count was not finished",
+    "reason": "the worker stopped with no result of its send; two attempts; first attempt: the worker mistyped the command, it exited 1 and nothing was sent; second attempt: the report arrived once and was answered, but the test script did not read the bare exit code 17 that Codex printed, so the count was not finished",
     "cleanup": "complete",
     "sender": {
       "kind": "codex",
