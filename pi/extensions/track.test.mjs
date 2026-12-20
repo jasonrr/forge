@@ -747,9 +747,10 @@ async function withInbox(run, { busy, session, kind = 'pi', deps } = {}) {
   }
 }
 
-function contract(name, m) {
+function contract(name, m, skipHolding = false) {
   const swap = (v) => (typeof v === 'string' ? v.replace('<FROM_WORKER>', m.FROM_WORKER).replace('<FROM_COORDINATOR>', m.FROM_COORDINATOR) : v)
   for (const c of CASES) {
+    if (skipHolding && c.holding) continue
     test('inbox contract (' + name + '): ' + c.name, async () => {
       await withInbox(async ({ h, reader, write, answer }) => {
         for (let i = 0; i < c.turn; i++) h.handlers.agent_start({}, h.ctx)
@@ -765,6 +766,51 @@ function contract(name, m) {
   }
 }
 contract('track.ts', mod)
+const engineMod = await import(new URL('../../engine/muster/pi_events.ts?inbox', import.meta.url))
+contract('pi_events.ts', engineMod, true)
+
+test('inbox: the two files carry the same constants', () => {
+  assert.equal(engineMod.REPORT.source, mod.REPORT.source)
+  assert.equal(engineMod.CONTROL.source, mod.CONTROL.source)
+  assert.equal(engineMod.FROM_WORKER, mod.FROM_WORKER)
+  assert.equal(engineMod.FROM_COORDINATOR, mod.FROM_COORDINATOR)
+})
+
+async function engineFactory(env) {
+  const key = Symbol.for('muster.inbox.dirs')
+  delete globalThis[key]
+  const saved = { MUSTER_INBOX: process.env.MUSTER_INBOX, MUSTER_OUTBOX: process.env.MUSTER_OUTBOX }
+  delete process.env.MUSTER_INBOX; delete process.env.MUSTER_OUTBOX
+  Object.assign(process.env, env)
+  const handlers = {}
+  const m = await import(new URL('../../engine/muster/pi_events.ts?factory' + Math.random(), import.meta.url))
+  m.default({ on: (name, h) => { (handlers[name] ??= []).push(h) } })
+  for (const h of handlers.session_start ?? []) await h({}, { isIdle: () => true, sessionManager: { getSessionId: () => 's1' } })
+  for (const k in saved) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]
+  delete globalThis[key]
+  return { handlers, env: { in: process.env.MUSTER_INBOX } }
+}
+
+test('inbox (pi_events.ts): with the variables unset no reader opens', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'fxe-'))
+  await engineFactory({})
+  assert.deepEqual(await readdir(dir), [])
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('inbox (pi_events.ts): with both set it writes ready.json and clears the variables', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'fxe-'))
+  mkdirSync(join(dir, 'in')); mkdirSync(join(dir, 'out'))
+  const { handlers, env } = await engineFactory({ MUSTER_INBOX: join(dir, 'in'), MUSTER_OUTBOX: join(dir, 'out') })
+  try {
+    assert.equal(JSON.parse(readFileSync(join(dir, 'out', 'ready.json'), 'utf8')).pid, process.pid)
+    assert.equal(env.in, undefined)
+    assert.equal(process.env.MUSTER_OUTBOX, undefined)
+  } finally {
+    for (const h of handlers.session_shutdown) await h({ reason: 'quit' }, { sessionManager: { getSessionId: () => 's1' } })
+    await rm(dir, { recursive: true, force: true })
+  }
+})
 
 test('inbox: ready.json names this process and the session, and follows the session', async () => {
   await withInbox(async ({ dir, h, reader }) => {
