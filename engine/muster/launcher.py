@@ -898,6 +898,16 @@ def send_prompt(rec, save, directory, agent):
             raise LaunchFailure("refused", f"{multiplexer.NAME} terminal for {rec['pane']} changed or has no saved incarnation")
     rec.pop("resend", None)
     rec["step"] = "prompt"
+    by_inbox = core.kind_of(rec) in agent_inbox.KINDS and multiplexer.NAME != "tmux"
+    if by_inbox:  # before "sending" is saved: a Stop or a kill in this wait has sent nothing
+        try:
+            wait_for_inbox(rec, name)
+        except multiplexers.Refused as error:
+            note(rec, f"agent prompt: {error}")
+            # an earlier uncertain send stays uncertain
+            rec["prompt"] = prompt if prompt.get("state") in ("sending", "unknown") else {**prompt, "state": "not-sent"}
+            save(rec)
+            raise LaunchFailure("readiness", str(error)) from None
     rec["prompt"] = {"state": "sending", "at": time.time(), "seq": agent.get("state_change_seq")}
     if rec.get("startup_file") and prompt.get("session"):
         rec["prompt"]["session"] = prompt["session"]
@@ -911,10 +921,7 @@ def send_prompt(rec, save, directory, agent):
     save(rec)
     stopping.check(rec["owner"])
     deadline = receipt_clock() + orca.SUBMIT_WAIT if receipt_wait else None
-    by_inbox = core.kind_of(rec) in agent_inbox.KINDS and multiplexer.NAME != "tmux"
     try:
-        if by_inbox:
-            wait_for_inbox(rec, name)
         target = rec["pane"]
         if wrapped_herdr:
             target = rec["name"]
@@ -958,12 +965,15 @@ def reuse_note(reused):
     return "\n\n" + config.prompt("reused-worktree", commits=reused["commits"], uncommitted=reused["uncommitted"]) + "\n"
 
 
-def plain_inbox(rec, save):
+def plain_inbox(rec, save, attempted=False):
     """What the kind's env() takes for a plain pi or omp session: its inbox folders, made once and kept in the record.
-    A role's are in its own pairs (adhoc.role_env)."""
+    A role's are in its own pairs (adhoc.role_env). attempted: the agent may already run; one whose record names no
+    inbox was started without one, and never reads folders made now."""
     if core.kind_of(rec) not in agent_inbox.KINDS or rec.get("tools") is not None:
         return []
     if not rec.get("inbox"):
+        if attempted:
+            return []
         from . import pi
 
         inbox, _, n = pi.inbox_paths(rec["settings"])
@@ -996,7 +1006,7 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
             save(rec)  # without the flag, so a later plain recover still reads a late receipt
             raise LaunchFailure("refused", "tmux cannot send a brief again: close the pane and launch again")
     attempted = rec.get("step") in ("agent", "prompt", "done") or bool(rec.get("prompt"))
-    env = [*rec["env"], *core.adapter(core.kind_of(rec)).env(hook, *plain_inbox(rec, save))]  # the pane's, then the kind's own
+    env = [*rec["env"], *core.adapter(core.kind_of(rec)).env(hook, *plain_inbox(rec, save, attempted))]  # the pane's, then the kind's own
     stopping.check(card)
     git_dir = take_worktree(rec, save, known)
     stopping.check(card)
