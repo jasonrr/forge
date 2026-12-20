@@ -46,3 +46,4 @@ The first probes must establish Claude’s non-child inbound policy, pi and omp 
 - T9 commit 1f40d1af — deviation: none; codex lost-sender-result passed on the second attempt — not fixed: none
 - T12 commit 9e09bc4b and 9de0b1e0 — deviation: all four plain kinds pass; take_tmux now waits out a short-lived startup child (b6276643); no live queue test, because the dialog reader needs a tracked Full access session, so the queue stays shut for every kind; the installed login was used in place, not staged — not fixed: none
 - T13 commit 3e2b77a8 — deviation: claude, pi and omp open; codex failed twice (no single owner after its turn, cause unknown) and stays refused; the sandbox wrapper check moved from orca.py to a shared function that tmux uses for pi and omp roles — not fixed: none
+- T10 commit 9b5b2a6c — deviation: none — not fixed: none
