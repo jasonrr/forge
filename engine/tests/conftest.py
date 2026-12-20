@@ -120,6 +120,16 @@ def asks_at_once(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def inbox_stand_in(monkeypatch):
+    """A fake world's agent reads its inbox (tests/fake_inbox.py), and a new agent that opens none is given up on at once."""
+    from muster import launcher
+    from tests import fake_inbox
+
+    fake_inbox.install(monkeypatch)
+    monkeypatch.setattr(launcher, "INBOX_WAIT", 1)
+
+
+@pytest.fixture(autouse=True)
 def flush_once(monkeypatch):
     """`muster flush` flushes again after runs.AGAIN seconds: not in a test."""
     from muster import runs

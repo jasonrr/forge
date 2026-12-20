@@ -823,10 +823,11 @@ def test_queue_unknown_receipt_is_not_replayed(world, monkeypatch):
 def test_coordinator_message_binds_the_run_and_sends_once(world, monkeypatch, tmp_path, capsys, change):
     from muster import cli, runs, status, track
 
+    world.kind = "codex"  # Orca's typed coordinator message is Codex's; Claude's goes by its inbox (test_track_reply.py)
     ws, pane = tab(world)
-    orca.start_agent("run-x", "claude", pane, ["claude"], [])
+    orca.start_agent("run-x", "codex", pane, ["codex"], [])
     original = orca.find(pane)
-    launch = {"pane": pane, "multiplexer": "orca", "kind": "claude",
+    launch = {"pane": pane, "multiplexer": "orca", "kind": "codex",
               "path": original["worktreePath"], "owner": "t_1",
               "prompt": {"terminal": orca.terminal_identity(original), "state": "working"}}
     run = {"card": "t_1", "branch": "muster/7", "role": "coder", "pane": pane,
@@ -842,7 +843,7 @@ def test_coordinator_message_binds_the_run_and_sends_once(world, monkeypatch, tm
         handle = world.terminal(ws, original["worktreePath"], "run-x")
         world.terminals[handle].update(tabId=original["tabId"], leafId=original["leafId"])
         if change == "replacement":
-            orca.start_agent("run-x", "claude", pane, ["claude"], [])
+            orca.start_agent("run-x", "codex", pane, ["codex"], [])
         else:
             world.claude(handle, "done")
             launch["prompt"]["terminal"] = orca.agent(pane)["terminal"]

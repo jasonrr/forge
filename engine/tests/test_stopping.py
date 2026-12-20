@@ -261,7 +261,7 @@ def test_stop_during_orchestrator_prompt_lookup_preserves_its_session(monkeypatc
     from muster import multiplexers
 
     save_run("working")
-    rec = {"pane": "p1"}
+    rec = {"pane": "p1", "kind": "codex"}  # a typed prompt: Codex's (a Claude orchestrator's goes by its inbox)
     state = {"orchestrator": rec, "asking": {"n": 1, "at": None, "failed": 1}}
 
     def agent(_):

@@ -111,7 +111,7 @@ def test_a_record_from_before_multiplexers_launches_on_herdr(world):
     rec = new_rec(world)
     del rec["multiplexer"]
     assert ensure(world, rec) == "working"
-    assert {c[0] for c in world.calls if isinstance(c, list)} - {"git", "gh", "ps"} == {"herdr"}
+    assert {c[0] for c in world.calls if isinstance(c, list)} - {"git", "gh", "ps", "inbox"} == {"herdr"}
 
 
 def test_start_without_a_task_waits_for_idle_then_submits_the_brief_and_sees_it_working(world):
@@ -145,9 +145,12 @@ def test_every_side_effect_is_preceded_by_a_saved_record_of_it(world):
 
 @pytest.mark.parametrize("text", ["line one\nline two\r\n", "tabs\tquotes ' \" ` $() ; \\ é →",
                                   "".join(chr(i) for i in range(128))])
-def test_raw_control_characters_reach_claude_losslessly_on_one_line(world, text):
-    ensure(world, new_rec(world), brief=text)
-    sent = herdr_calls(world, "agent", "prompt")[0][4]
+def test_raw_control_characters_reach_a_typed_agent_losslessly_on_one_line(world, text):
+    world.kind = "codex"  # Codex takes its brief typed; Claude, pi and omp by their inbox
+    ensure(world, new_rec(world, kind="codex"), brief=text)
+    [prompt] = herdr_calls(world, "agent", "prompt")
+    assert prompt[5:] == ["--wait", "--until", "working", "--until", "blocked", "--timeout", "30000"]
+    sent = prompt[4]
     assert not any(ord(c) < 32 or ord(c) == 127 for c in sent)
     assert sent.startswith("Execute the authorized task")
     assert json.loads(sent.split("Task brief (JSON): ", 1)[1]) == text
@@ -301,10 +304,10 @@ def test_a_crash_after_sending_with_the_hooks_evidence_reports_what_claude_is_do
 
 
 def test_a_prompt_that_matched_neither_working_nor_blocked_is_not_called_delivered(world, monkeypatch):
-    world.on_submit = None
+    world.on_submit, world.kind = None, "codex"  # a typed prompt: Codex's
     monkeypatch.setattr(herdr, "prompt", lambda pane, text: "idle")  # herdr answered, but not with a delivered state
     with pytest.raises(launcher.LaunchFailure, match="matched idle") as caught:
-        ensure(world, new_rec(world))
+        ensure(world, new_rec(world, kind="codex"))
     assert caught.value.kind == "delivery-unknown" and last(world)["prompt"]["state"] == "unknown"
 
 
@@ -381,6 +384,7 @@ def test_a_live_agent_of_this_launch_is_adopted_not_restarted(world):
     path, _ = world.worktree(world.clone, "fix/x", owner="t_card")
     workspace = world.worktrees[path]["workspace"]
     world.live_agent(f"{workspace}:p1", workspace, "run-x", path)
+    world.readers[str(world.dir / "outbox-0")] = f"{workspace}:p1"  # its tab gave it this launch's inbox
     assert ensure(world, new_rec(world)) == "working"
     assert herdr_calls(world, "agent", "start") == [] and herdr_calls(world, "tab", "create") == []
     assert len(world.submitted) == 1
@@ -398,7 +402,7 @@ def test_a_live_agent_of_another_kind_is_not_adopted(world):
 @pytest.mark.parametrize("kind", config.KINDS)
 def test_each_kind_starts_its_own_command_line_with_its_env_on_the_tab(world, monkeypatch, kind):
     world.kind = kind
-    wire(monkeypatch, world)
+    wire(world)
     rec = new_rec(world, kind=kind)
     assert ensure(world, rec) == "working"
     adapter = core.adapter(kind)
@@ -792,7 +796,7 @@ def untyped(world, monkeypatch):
     monkeypatch.setattr(agent_inbox, "send", lambda *a, **kw: real(*a, **{**kw, "wait": 0.3}))
 
     def start(answer, seen=None):
-        agents.append(FileAgent(world.dir, seen, answer))
+        agents.append(FileAgent(world.dir, seen, answer, world.kind))
         return agents[-1]
     yield start
     for agent in agents:

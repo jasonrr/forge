@@ -1,4 +1,5 @@
-"""track.interrupt_to and `muster interrupt`: Stop presses the stop key only of a working agent with no dialog open."""
+"""track.interrupt_to and `muster interrupt`: Stop presses the stop key only of a working agent with no dialog open.
+The agent is Codex, whose Stop is a key; Claude, pi and omp stop by their inbox (tests/test_track_reply.py)."""
 import subprocess
 import time
 
@@ -33,7 +34,7 @@ class Bare(Fake):
 def card(standalone_home, machine, tree, monkeypatch):  # noqa: F811
     config.load_file()
     track.make(tree["wt"])
-    monkeypatch.setattr(chat, "INTERRUPT", frozenset({("herdr-core", "claude")}))
+    monkeypatch.setattr(chat, "INTERRUPT", frozenset({("herdr-core", "codex")}))
     return {"card": track.make(tree["wt"]), "cwd": str(tree["wt"])}
 
 
@@ -46,7 +47,7 @@ def fake(monkeypatch, card):
 
 def working(monkeypatch, card, **extra):
     extra.setdefault("address", ADDRESS)
-    extra.setdefault("agent", "claude")
+    extra.setdefault("agent", "codex")
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", **extra)
 
 
@@ -94,7 +95,7 @@ def test_an_open_request_is_not_stopped(card, fake, monkeypatch, capsys):
 
 
 def test_a_pair_outside_the_gate_is_not_stopped(card, fake, monkeypatch, capsys):
-    working(monkeypatch, card, agent="codex")
+    working(monkeypatch, card, address={"multiplexer": "orca", "pane": "t1"})  # the gate has herdr-core only
     check(capsys, fake, 1, NOT, stop(card))
 
 
@@ -197,9 +198,9 @@ def test_native_move_during_interrupt_selection_presses_nothing(card, fake, monk
     path = track.binding_path("orca", "pane")
     core.save_json(path, {"owner": owner, "card": card["card"], "track": card["cwd"], "at": 1})
     monkeypatch.setattr(track, "native_owner", lambda *args: owner)
-    track.hooked(card, "prompt", {"session_id": "s1", "agent": "claude", "address": address,
+    track.hooked(card, "prompt", {"session_id": "s1", "agent": "codex", "address": address,
                                   "native_track": True, "native_reporter": 123})
-    monkeypatch.setattr(chat, "INTERRUPT", frozenset({("orca", "claude")}))
+    monkeypatch.setattr(chat, "INTERRUPT", frozenset({("orca", "codex")}))
     def moved(pane):
         core.save_json(path, {"owner": owner, "card": None, "track": "/main", "at": time.time()})
         return {"pane": pane, "agent_status": "working"}

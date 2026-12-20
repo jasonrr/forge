@@ -60,6 +60,15 @@ def full_access_run(cid, tree="/tmp", clone="/c/forge", branch="feat/full", addr
                                                     "head": "h", "done": 1, "total": 4})
 
 
+def with_inbox(cid):
+    """The Claude session s1 of a Full access run has an inbox, whose reader is this process (the forge plugin's)."""
+    inbox, outbox = agent_inbox.for_launch(runs.run_dir(cid), 0, unwalled_reader=True)
+    (outbox / "ready.json").write_text(json.dumps({"kind": "claude", "session": "s1", "pid": os.getpid(),
+                                                   "started": track.start_time(os.getpid())}))
+    path = track.session_dir(cid) / "s1.json"
+    core.save_json(path, {**json.loads(path.read_text()), "inbox": str(inbox), "outbox": str(outbox)})
+
+
 def launch(cid):
     path = runs.run_dir(cid) / "run.json"
     core.save_json(path, {**json.loads(path.read_text()), "launched": True})
@@ -153,6 +162,7 @@ def test_a_reviewed_runs_why_carries_its_check_reading(home, monkeypatch, actor,
 
 def test_a_full_access_run_prints_the_rows_and_every_run_a_kind(home, tmp_path):
     recorded_worktree(tmp_path, FULL)
+    with_inbox(FULL)
     pipeline_run(PIPE)
     adhoc_run(OLD, role="coder")
     run = one(FULL)
@@ -214,6 +224,7 @@ def files_world(monkeypatch):
                    {"card": BLOCKED, "repo": "o/r", "issue": 540, "title": "Lens cap", "event": 8, "what": "run start",
                     "reason": "launch failed at pane: no window"})
     recorded_worktree(config.data_dir() / "files-world", FULL)
+    with_inbox(FULL)
     path = track.session_dir(FULL) / "s1.json"  # the agent's own session id: the run has a chat
     core.save_json(path, {**json.loads(path.read_text()), "session": "5f0c2a9e-0000-4000-8000-000000000001"})
     (core.intake_dir() / "t_5eed0001").mkdir(parents=True)  # a labelled issue whose agent cannot be shut in

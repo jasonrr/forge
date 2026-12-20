@@ -7,6 +7,7 @@ from pathlib import Path
 
 import muster.core as core
 import muster.multiplexers.orca as orca
+from tests import fake_inbox
 from tests.fake_herdr import AGENTS, World
 
 
@@ -44,6 +45,28 @@ class OrcaWorld(World):
         self.send_mode = "turn_started"  # turn_started | accepted (no turn proof) | blocked | lost (no hook)
         self.after_turn = "working"     # the agent state right after a proven turn start
         self.pid = 1000
+
+    def reading(self, handle):
+        return handle in self.orca_agents
+
+    def take(self, handle, text):
+        """A message by the inbox of the agent in handle, with the outcome send_mode gives a typed one
+        (fake_herdr.World.take)."""
+        agent = self.orca_agents[handle]
+        if self.send_mode == "blocked" or agent["state"] == "waiting":
+            return "refused", "a dialog is open"
+        self.submitted.append(text)
+        if self.on_submit and self.send_mode != "lost":
+            self.on_submit(text)
+        if self.send_mode == "lost":
+            return "uncertain", "no answer"
+        if self.send_mode == "turn_started":
+            self.seq += 1
+            agent.update(state=self.after_turn, stateStartedAt=self.seq)
+        return "ok", {"ok": True}
+
+    def busy(self, handle):
+        return self.orca_agents[handle]["state"] == "working"
 
     def wid(self, path):
         return f"{self.repos[self.worktrees[path]['clone']]}::{path}"
@@ -86,15 +109,16 @@ class OrcaWorld(World):
     def restart(self):
         """Orca restarted and no window shows the terminals yet: new handles, rows orphaned, titles and agents gone
         from Orca's view; the processes run on (live check)."""
-        moved, agents = {}, {}
+        moved, agents, renamed = {}, {}, {}
         for handle, t in self.terminals.items():
-            new = self.next_id("term_")
+            new = renamed[handle] = self.next_id("term_")
             moved[new] = {**t, "orphaned": True, "recordedPaneKey": f"{t['tabId']}:{t['leafId']}",
                           "tabId": f"pty:{t['ptyId']}", "leafId": f"pty:{t['ptyId']}", "paneTitle": None, "title": None,
                           "saved": t}
             if handle in self.orca_agents:
                 agents[new] = self.orca_agents[handle]
         self.terminals, self.hidden_agents, self.orca_agents = moved, agents, {}
+        self.readers = {outbox: renamed.get(handle, handle) for outbox, handle in self.readers.items()}  # the same agents
 
     def adopt(self):
         """A window shows the terminals again, with their old tab and leaf (assumed; Task 10 checks) but no title."""
@@ -248,6 +272,7 @@ class OrcaWorld(World):
             if handle not in self.orca_agents:  # a shell: muster types Claude's command line
                 assert "--enter" in args and "--wait-submit" not in args
                 self.typed.append(text)
+                fake_inbox.started(self, handle, shlex.split(text))
                 if self.agent_start != "none":
                     self.claude(handle, self.boot[0] if self.boot else self.agent_start)
                     if "exec " in text:

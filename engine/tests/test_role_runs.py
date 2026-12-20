@@ -660,7 +660,7 @@ def hc_clone(machine, clone, monkeypatch, tmp_path):
 
     world = machine["world"] = HcWorld(tmp_path)
     world.on_submit = lambda text: None
-    wire(monkeypatch, world)
+    wire(world)
     base_run = core.run
     sessions = machine["omp_sessions"] = {}
     own = [{"provider": "openrouter", "credential": {"type": "api_key", "key": "sk-or-test", "source": "login"}},

@@ -993,9 +993,9 @@ def test_full_access_feedback_uses_the_request_session_even_without_run_pane(wor
     monkeypatch.setattr(track, "branch_refusal", lambda run: None)
     monkeypatch.setattr(track, "record_presence", read_worktree)
     session = {"session": world.session, "address": {"pane": "p_1", "multiplexer": "herdr"},
-               "agent": "claude", "pid": 123, "started": "original"}
+               "agent": "codex", "pid": 123, "started": "original"}  # typed: Codex's (Claude's goes by its inbox)
     newer = {**session, "session": "unrelated", "pid": 456, "at": time.time()}
-    world.agent.update(agent="claude", name="original", cwd=world.run_dict["worktree"], agent_status="working")
+    world.agent.update(agent="codex", name="original", cwd=world.run_dict["worktree"], agent_status="working")
     identity = {"pane": "p_1", "multiplexer": "herdr", "pid": 123, "started": "original"}
     monkeypatch.setattr(track, "delivery_sessions", lambda card: [session, newer])
     monkeypatch.setattr(track, "alive", lambda pid, started: True)
@@ -1849,7 +1849,7 @@ def test_run_of_names_the_inbox_of_the_runs_current_launch():
     path = runs.run_dir("t_9") / "run.json"
     path.write_text(json.dumps(run))
     assert decisions._inbox_of(decisions.run_of("t_9")) == ("/r/inbox-2", "/r/cache/outbox-2")
-    run["launch"]["kind"] = "claude"
+    run["launch"]["kind"] = "codex"
     path.write_text(json.dumps(run))
     assert decisions._inbox_of(decisions.run_of("t_9")) is None
 
@@ -1929,8 +1929,8 @@ def test_a_send_back_to_a_full_access_pi_session_uses_that_sessions_inbox(world,
         assert decisions.load(rid)["outcome"] == "Not sent: This agent has no inbox. Restart this agent" and box.seen == []
 
 
-def test_a_claude_role_is_still_typed_to(world):
-    run = {**world.run_dict, "agent_kind": "claude"}
+def test_a_codex_role_is_still_typed_to(world):
+    run = {**world.run_dict, "agent_kind": "codex"}
     assert decisions.type_prompt("r1", run, "go on", origin="coordinator") is None
     assert world.prompts == ["go on"]
 

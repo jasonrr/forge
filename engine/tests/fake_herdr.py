@@ -8,10 +8,12 @@ UserPromptSubmit hook. `handle(argv)` returns None for a command it does not mod
 """
 
 import json
+import shlex
 from pathlib import Path
 
 import muster.core as core
 import muster.launcher as launcher
+from tests import fake_inbox
 
 # Each agent kind as the multiplexers show it: hc's status.app, the foreground argv of a running agent, and one word its start
 # line always carries (the adapter's command, muster/<kind>.py). npm installs pi as a node script.
@@ -48,6 +50,7 @@ class World:
         self.crash = None    # a predicate on argv: raise KeyboardInterrupt instead of running it
         self.crash_after = None  # a predicate on argv: run it, then raise KeyboardInterrupt
         self.seq, self.ids = 10, 0
+        fake_inbox.serve(self)
 
     def next_id(self, prefix):
         self.ids += 1
@@ -133,6 +136,7 @@ class World:
             return json.dumps({"result": {"type": "ok"}})
         if verb == ["pane", "run"]:  # only a role run's clean shell (multiplexers.herdr.start_agent)
             self.clean_shells.add(argv[3])
+            fake_inbox.started(self, argv[3], shlex.split(argv[4]))
             return json.dumps({"result": {"type": "ok"}})
         if verb == ["pane", "process-info"]:
             pane = argv[argv.index("--pane") + 1]
@@ -145,6 +149,7 @@ class World:
             workspace = argv[argv.index("--workspace") + 1]
             pane = f"{workspace}:{self.next_id('p')}"
             self.panes[pane] = workspace
+            fake_inbox.started(self, pane, [argv[i + 1] for i, word in enumerate(argv) if word == "--env"])
             return json.dumps({"result": {"root_pane": {"pane_id": pane}}})
         if verb == ["agent", "get"]:
             agent = self.agent_by(argv[3])
@@ -230,6 +235,30 @@ class World:
         if self.start == "ready":
             return json.dumps({"result": {"agent": self.agents[pane]}})
         fail(argv, "agent_not_ready" if self.start == "blocked" else "timeout")
+
+    def reading(self, pane):
+        return pane in self.agents
+
+    def take(self, pane, text):
+        """A message by the inbox of the agent in pane, with the outcome the prompt mode gives a typed one:
+        agent_blocked is a refusal, a mode that proves no turn is no answer (uncertain), lost raises no
+        UserPromptSubmit."""
+        agent = self.agents[pane]
+        if agent["agent_status"] == "blocked" or self.prompt == "agent_blocked":
+            return "refused", "a dialog is open"
+        self.submitted.append(text)
+        if self.on_submit and self.prompt != "lost":
+            self.on_submit(text)
+        self.seq += 1
+        status = {"working": "working", "blocked": "blocked", "stalled-working": "working", "stalled-done": "done"}.get(self.prompt)
+        if status:
+            agent.update(agent_status=status, state_change_seq=self.seq)
+        if status == "done":
+            agent["completion_seq"] = self.seq
+        return ("ok", {"ok": True}) if self.prompt in ("working", "blocked") else ("uncertain", "no answer")
+
+    def busy(self, pane):
+        return self.agents[pane]["agent_status"] == "working"
 
     def submit(self, argv):
         pane, text = argv[3], argv[4]
