@@ -15,6 +15,9 @@ import stat
 import time
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import harness
+
 PROC = Path("/proc")
 
 
@@ -376,7 +379,41 @@ class LaunchUncertain(Exception):
     pass
 
 
-def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None):
+# (worker, dispatcher) pairs with a full pass in engine/tests/contract/messaging/gate.json. Cut test: without this gate a dispatcher makes a checkout for a worker that cannot report back.
+PAIRS = frozenset()
+
+
+class PairUnproved(Exception):
+    pass
+
+
+def pair_proven(worker, dispatcher):
+    return dispatcher in ('claude', 'pi', 'omp') and worker in ('claude', 'codex', 'pi', 'omp') and (worker, dispatcher) in PAIRS
+
+
+def descends(pid, root):
+    table = {}
+    for line in command('ps', '-A', '-o', 'pid=,ppid=').splitlines():
+        child, parent = line.split()
+        table[int(child)] = int(parent)
+    for _ in range(64):
+        if pid == root:
+            return True
+        if pid not in table:
+            return False
+        pid = table[pid]
+    return False
+
+
+def verify_dispatcher(pane, kind, address):
+    if observe(pane['socket'], pane['pane_id']) != pane or not owned(pane, kind):
+        raise ValueError('ownership unavailable')
+    row = harness.validate(address)
+    if row['kind'] != kind or not descends(row['pid'], pane['pid']):
+        raise ValueError('return address unavailable')
+
+
+def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None, cd=False):
     if kind not in ('claude', 'codex', 'pi', 'omp') or not os.path.isabs(socket) or not os.path.isabs(cwd):
         raise ValueError('invalid launch')
     name = 'forge-' + secrets.token_hex(12)
@@ -386,6 +423,8 @@ def launch(socket, cwd, kind, model, brief, selected=None, *, remote=None):
             raise ValueError('invalid remote launch')
         # The shared app-server otherwise inherits its original working directory.
         args.extend(['--remote', remote, '--cd', cwd])
+    if cd and kind == 'codex' and remote is None:
+        args.extend(['--cd', cwd])
     if kind == 'codex':
         args.append('--dangerously-bypass-approvals-and-sandbox')
     if model:
@@ -487,6 +526,21 @@ def main():
             if sys.argv[5] == 'codex':
                 options['remote'] = 'unix://' + address['socket_path']
             print(json.dumps(launch(selected['socket'], *sys.argv[4:], **options), separators=(',', ':')))
+        elif len(sys.argv) == 4 and sys.argv[1] == 'pair':
+            if not pair_proven(sys.argv[2], sys.argv[3]):
+                raise PairUnproved()
+            print('proven')
+        elif len(sys.argv) == 9 and sys.argv[1] == 'launch-worker':
+            pane = json.loads(sys.argv[2])
+            dispatcher, address, checkout, worker, model, brief = sys.argv[3:]
+            if not pair_proven(worker, dispatcher):
+                raise PairUnproved()
+            if not isinstance(pane, dict) or set(pane) != {'socket', 'server_pid', 'server_started', 'pane_id', 'pid', 'started'}:
+                raise ValueError('invalid pane')
+            verify_dispatcher(pane, dispatcher, address)
+            verify_dispatcher(pane, dispatcher, address)
+            selected = {key: pane[key] for key in ('socket', 'server_pid', 'server_started')}
+            print(json.dumps(launch(pane['socket'], checkout, worker, model, brief, selected, cd=True), separators=(',', ':')))
         elif len(sys.argv) == 7 and sys.argv[1] == 'launch':
             print(json.dumps(launch(*sys.argv[2:]), separators=(',', ':')))
         elif len(sys.argv) == 2 and sys.argv[1] == 'codex-address':
@@ -504,6 +558,9 @@ def main():
             guarded(sys.argv[2], sys.argv[3])
         else:
             raise ValueError('invalid arguments')
+    except PairUnproved:
+        print('tmux: pair unproved; work in-session', file=sys.stderr)
+        return 1
     except CodexSettlementRefused as error:
         print(f"tmux: Codex settlement refused; {error}", file=sys.stderr)
         return 1
