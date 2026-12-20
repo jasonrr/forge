@@ -11,7 +11,19 @@ import time
 from pathlib import Path
 
 from .. import core, track
-from . import SHELLS, NotReady, Refused, Unknown, herdr_core, processes, program, runs, sandboxed, under
+from . import (
+    SHELLS,
+    NotReady,
+    Refused,
+    Unknown,
+    codex_file_helper,
+    herdr_core,
+    processes,
+    program,
+    runs,
+    sandboxed,
+    under,
+)
 from .herdr import wrapped_role
 
 NAME = "tmux"
@@ -23,7 +35,7 @@ PROC = Path("/proc")
 FIELDS = ("socket", "server_pid", "server_started", "pane_id", "pid", "started")
 # (kind, mode) routes with live evidence in tests/contract/launch/gate.json. Cut test: without this gate, enabling one proven kind would open every unproven kind.
 PROVEN = frozenset({("claude", "plain"), ("codex", "plain"), ("pi", "plain"), ("omp", "plain"),
-                    ("claude", "role"), ("pi", "role"), ("omp", "role")})  # mode: plain or role (the brief as the start argument), queue (a message to a running agent)
+                    ("claude", "role"), ("codex", "role"), ("pi", "role"), ("omp", "role")})  # mode: plain or role (the brief as the start argument), queue (a message to a running agent)
 
 
 def proven(kind, mode):
@@ -300,7 +312,7 @@ def kind(row):
     observed = [(root, 0, table[root][1]), *under(root, table)]
     inner = next((found for name in ("pi", "omp") if (found := role_agent(root, name, table))), None)
     candidates = [kind for pid, _, command in observed for kind in ("claude", "codex", "pi", "omp")
-                  if runs(command.split(), kind) and not (inner and pid == root)]
+                  if runs(command.split(), kind) and not (inner and pid == root) and not codex_file_helper(pid, table)]
     if len(candidates) == 1:
         return candidates[0]
     return None if len(observed) == 1 and program(table[root][1]) in SHELLS else "unknown"

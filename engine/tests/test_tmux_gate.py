@@ -368,6 +368,21 @@ def test_a_role_with_its_own_sandbox_stays_the_direct_owner(owned, kind):
         owned(kind, {200: (100, f"{SRT}{kind}"), 201: (200, kind)})
 
 
+def test_only_codex_own_file_helper_is_no_second_agent(owned):
+    helper = "/opt/homebrew/bin/codex --codex-run-as-fs-helper"  # a walled Codex keeps one for its whole session
+    assert owned("codex", {200: (100, "codex -m x -- brief"), 201: (200, helper)})
+    assert tmux.agent(PANE)["agent"] == "codex"
+    for kind, processes in (
+            ("codex", {200: (100, "codex"), 201: (200, helper), 202: (200, "codex")}),  # a real second agent beside it
+            ("codex", {200: (100, "codex"), 201: (200, f"{helper} more")}),
+            ("codex", {200: (100, "codex"), 201: (200, "codex exec --codex-run-as-fs-helper")}),
+            ("codex", {200: (100, "codex"), 201: (200, "zsh"), 202: (201, helper)}),  # not Codex's direct child
+            ("codex", {200: (100, "codex"), 201: (200, helper), 202: (201, helper)}),  # a helper has no helper
+            ("claude", {200: (100, "claude"), 201: (200, helper)})):
+        with pytest.raises(multiplexers.Unknown):
+            owned(kind, processes)
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_the_role_evidence_came_from_the_role_launcher(kind):
     gate = json.loads((Path(__file__).parent / "contract" / "launch" / "gate.json").read_text())["tmux"]

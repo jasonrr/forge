@@ -456,7 +456,7 @@ release outcomes for archived runs or runs whose local record is gone; it create
 
 ### Using tmux
 
-Select tmux explicitly in the installer to install it when missing, or set `multiplexer = "tmux"` in muster configuration. The default remains herdr. Engine prompt delivery is enabled on tmux for claude, codex, pi and omp, and sandboxed roles for claude, pi and omp. Messages to a running tmux agent and the Codex role stay off. For a kind or mode that is not enabled, use herdr, Orca or herdr-core.
+Select tmux explicitly in the installer to install it when missing, or set `multiplexer = "tmux"` in muster configuration. The default remains herdr. Engine prompt delivery and sandboxed roles are enabled on tmux for claude, codex, pi and omp. Messages to a running tmux agent stay off. For a kind or mode that is not enabled, use herdr, Orca or herdr-core.
 
 A claude, pi or omp dispatcher in tmux can start a worker only for an enabled pair. An omp dispatcher can start any worker kind, and a pi dispatcher any kind but codex; a Claude dispatcher starts a codex or an omp worker, and a Codex dispatcher has the shared-server path below.
 
