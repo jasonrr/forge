@@ -1755,3 +1755,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - muster: the file helper was not Codex's only child: after its first tool call Codex 0.179.0 also keeps `codex-code-mode-host` open, with or without a wall, and it was still there after 4 idle minutes → prove a "this agent is idle" check live after a turn that used a tool, not only on a fresh agent (#821).
 - muster: Codex's JavaScript cell can outlive its turn, but Codex 0.179.0 runs the commands it asks for only in a turn → a process that stays open is no proof of work; test it with a delayed command, and run the same command with the turn open as the control.
 - muster: a Codex sub-agent works on after the main turn ended while Herdr, the Herdr app and Orca all say done or idle, with no process of its own → "the agent is idle" covers one conversation; test an idle check with a sub-agent too.
+
+## agent-inbox-claude (PR #826, 2026-12-20)
+
+- A plan that adds a second Claude Code hooks module to a plugin → Claude Code 2.1.353 refuses it (one module per plugin, one unmatched hook per event); plan one entry module (`hooks/forge.js`) that imports the parts and registers each shared event once.
