@@ -1305,6 +1305,24 @@
       }
     },
     {
+      "name": "slash command start busy",
+      "status": "busy",
+      "waitingFor": null,
+      "mode": null,
+      "turn": 0,
+      "session": "s1",
+      "command": {
+        "op": "start",
+        "origin": "human",
+        "text": "/clear"
+      },
+      "calls": [],
+      "answer": {
+        "ok": false,
+        "refused": "a command needs an idle agent"
+      }
+    },
+    {
       "name": "slash command steer busy auto",
       "status": "busy",
       "waitingFor": null,
