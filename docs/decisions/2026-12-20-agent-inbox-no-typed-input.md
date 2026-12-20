@@ -84,3 +84,7 @@ Spike code and records (scratch, can be lost at a restart): `/private/tmp/claude
 2. What does pane ownership see with a Codex server in the start line? (First task of stage 3.)
 3. Can Herdr app, herdr and Orca each start an agent directly with an argument list of the needed length? (Verify against `--help`, stage 4. Where one cannot, that multiplexer keeps the typed start line and the design says so.)
 4. Steer for claude outside `auto` mode: declared unsupported until a live test passes.
+
+## Deviations
+
+- T1 commit ae0f9d35 — deviation: review added seven contract cases and dropped a duplicate (b10811c9) — not fixed: none
