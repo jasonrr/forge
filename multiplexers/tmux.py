@@ -542,6 +542,8 @@ def main():
                 raise PairUnproved()
             if not isinstance(pane, dict) or set(pane) != {'socket', 'server_pid', 'server_started', 'pane_id', 'pid', 'started'}:
                 raise ValueError('invalid pane')
+            if len(brief.encode()) > 12000:  # tmux refuses a command over about 16 KB
+                raise ValueError('brief too long')
             verify_dispatcher(pane, dispatcher, address)
             verify_dispatcher(pane, dispatcher, address)
             selected = {key: pane[key] for key in ('socket', 'server_pid', 'server_started')}

@@ -208,7 +208,8 @@ def runs(argv, kind):
     if INTERPRETERS.fullmatch(first) and len(argv) > 1 and program(argv[1]).split(".", 1)[0] == kind:
         return True
     return bool((INTERPRETERS.fullmatch(first) or first == "srt") and any(
-        word == "--" and i + 1 < len(argv) and wrapped(argv[i + 1:], kind) for i, word in enumerate(argv)))
+        word == "--" and i + 1 < len(argv) and wrapped(argv[i + 1:], kind) for i, word in enumerate(argv)
+        if "--" not in argv[:i]))  # only the first: a later one is the agent's own text, such as its brief
 
 
 # omp's role line after srt's `--` (muster/omp.py): copies the wall's proxy into PI_PROXY, then runs omp as $0.

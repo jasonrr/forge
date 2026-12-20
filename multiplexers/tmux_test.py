@@ -570,6 +570,7 @@ class PairTest(unittest.TestCase):
             'invalid address': dict(validate={'side_effect': ValueError('x')}),
             'kind differs': dict(validate={'return_value': {**self.address, 'kind': 'claude'}}),
             'foreign recipient': dict(descends=False),
+            'brief over the tmux limit': dict(argv=[*self.worker_argv()[:-1], 'x' * 12001]),
         }
         for name, case in cases.items():
             with self.subTest(name):

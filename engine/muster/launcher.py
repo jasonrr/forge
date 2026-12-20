@@ -628,6 +628,7 @@ def take_tmux(rec, save, hook, env):
             os.unlink(env_path)
         except FileNotFoundError:
             pass
+    lost = "delivery-unknown" if brief else "refused"  # the brief went with the start, so the agent may work on it
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline:
         try:
@@ -637,7 +638,7 @@ def take_tmux(rec, save, hook, env):
                 check_agent(rec, agent)
                 row = multiplexer.recover_direct(rec)
         except multiplexers.NotReady:
-            raise LaunchFailure("refused", "the tmux pane changed during startup") from None
+            raise LaunchFailure(lost, "the tmux pane changed during startup") from None
         except multiplexers.Unknown:
             row = None  # a starting agent's short-lived children can hide its ownership for a moment
         if row:
@@ -645,7 +646,7 @@ def take_tmux(rec, save, hook, env):
             save(rec)
             return
         time.sleep(0.05)
-    raise LaunchFailure("refused", "cannot prove the launched tmux agent's identity")
+    raise LaunchFailure(lost, "cannot prove the launched tmux agent's identity")
 
 
 def is_ours(agent, rec):

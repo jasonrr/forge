@@ -147,6 +147,24 @@ def test_a_short_lived_child_at_startup_does_not_end_the_launch(world, monkeypat
     assert len(world.starts) == 1
 
 
+def test_an_unproved_owner_after_a_start_with_the_brief_is_unknown_delivery(world, monkeypatch):
+    prove(monkeypatch, ("pi", "plain"))
+
+    def gone(rec):
+        raise multiplexers.NotReady("tmux: pane is gone")
+
+    monkeypatch.setattr(tmux, "recover_direct", gone)
+    with pytest.raises(launcher.LaunchFailure) as caught:
+        world.ensure(world.rec("pi"))
+    assert caught.value.kind == "delivery-unknown"  # "refused" would tell the person that no agent has the brief
+
+
+def test_a_brief_cannot_look_like_a_second_agent():
+    argv = ["node", "/opt/bin/codex", "--", "run", "x", "--", "pi", "now"]
+    assert multiplexers.runs(argv, "codex") and not multiplexers.runs(argv, "pi")
+    assert multiplexers.runs(["node", "/x/srt", "--settings", "s", "--", "pi", "--", "text"], "pi")
+
+
 def test_no_receipt_is_unknown_and_never_starts_again(world, monkeypatch):
     prove(monkeypatch, ("pi", "plain"))
     rec = world.rec("pi")

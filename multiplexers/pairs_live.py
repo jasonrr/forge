@@ -167,7 +167,8 @@ def events(text):
             elif t.endswith('_call_output'):
                 add('result', '\n'.join(strings(p.get('output'))), at)
         elif kind == 'custom_message':  # pi, omp
-            add('input', blocks(r.get('content'), 'text'), at)
+            said = blocks(r.get('content'), 'text')  # the report is the line below the label of track.ts
+            add('input', said.rsplit('\n', 1)[-1] if r.get('customType') == 'forge-report' else said, at)
         elif kind == 'message':
             said = blocks(m.get('content'), 'text')
             if m.get('role') == 'user':

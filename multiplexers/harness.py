@@ -11,7 +11,14 @@ import sys
 import time
 
 KEYS = {'kind', 'socket_path', 'socket_dev', 'socket_ino', 'pid', 'started'}
-REPORT = re.compile(r'[a-z0-9][a-z0-9-]{0,62}: (done|blocked|failed) — PR #\S+ \S+ \| suite \S+ OK \| not fixed: [^\n]+ \| needs human: [^\n]+')
+REPORT = re.compile(r'[a-z0-9][a-z0-9-]{0,62}: (done|blocked|failed) — PR #\S+ \S+ \| suite [^|\n]+ \| not fixed: [^\n]+ \| needs human: [^\n]+')
+
+
+CONTROL = re.compile(r'[\x00-\x1f\x7f-\x9f]')  # an escape code in a report would reach the dispatcher's terminal
+
+
+class ReportInvalid(ValueError):
+    pass
 
 
 class ReportRefused(ValueError):
@@ -104,9 +111,9 @@ def address(kind):
 
 
 def report(address, message, timeout=5):
-    if (not isinstance(message, str) or not REPORT.fullmatch(message) or '\n' in message or '\r' in message
+    if (not isinstance(message, str) or not REPORT.fullmatch(message) or CONTROL.search(message)
             or len(message.encode()) > 2000):
-        raise ValueError('invalid message')
+        raise ReportInvalid('invalid message')
     if 'thread' in json.loads(address):
         from tmux import codex_report
         try:
@@ -127,7 +134,9 @@ def report(address, message, timeout=5):
                 line = {'type': 'user', 'from': 'forge', 'message': {'role': 'user', 'content': message}}
             else:
                 line = {'type': 'forge-report', 'text': message}
-            conn.sendall(json.dumps(line, separators=(',', ':')).encode() + b'\n')
+            # The pi and omp socket takes 4096 bytes, so a non-English letter must stay short there.
+            ascii_only = row['kind'] == 'claude'
+            conn.sendall(json.dumps(line, separators=(',', ':'), ensure_ascii=ascii_only).encode() + b'\n')
             if row['kind'] == 'claude':
                 return  # Claude answers nothing: a clean write is queued, receipt unconfirmed.
             buffer, end = b'', time.monotonic() + timeout
@@ -162,6 +171,9 @@ def main():
     except ReportUncertain:
         print('report outcome uncertain; do not send again', file=sys.stderr)
         return 2
+    except ReportInvalid:
+        print('report not sent: the line does not have the report shape; correct it and send it', file=sys.stderr)
+        return 1
     except Exception:
         print(f'{kind if kind in ("address", "validate") else "report"} refused', file=sys.stderr)
         return 1

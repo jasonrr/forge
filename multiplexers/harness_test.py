@@ -197,6 +197,22 @@ class AddressTest(Base):
                 harness.address(kind)
 
 
+class ShapeTest(Base):
+    def test_a_bad_result_and_long_non_english_text_are_sent(self):
+        fake = self.fake()
+        for line in (REPORT.replace('suite 3 OK', 'suite 3 FAIL'), REPORT.replace('not fixed: none', 'not fixed: ' + 'é' * 900)):
+            harness.report(fake.address(), line)
+        self.assertEqual([json.loads(line)['text'] for line in fake.lines], [REPORT.replace('suite 3 OK', 'suite 3 FAIL'), REPORT.replace('not fixed: none', 'not fixed: ' + 'é' * 900)])
+        self.assertTrue(all(len(line if isinstance(line, bytes) else line.encode()) < 4096 for line in fake.lines))
+
+    def test_control_characters_are_never_sent(self):
+        fake = self.fake()
+        for code in ('\x1b]52;c;AAAA\x07', '\r', '\x9b1m'):
+            with self.subTest(code), self.assertRaises(harness.ReportInvalid):
+                harness.report(fake.address(), REPORT + code)
+        self.assertEqual(fake.lines, [])
+
+
 class CodexTest(Base):
     def test_a_failed_queue_command_is_uncertain(self):
         failed = harness.subprocess.TimeoutExpired('codex', 10)
@@ -221,7 +237,7 @@ class MainTest(Base):
     def test_refusals_print_fixed_text(self):
         fake = self.fake('refuse')
         address = fake.address()
-        for args, text in ((('report', address, REPORT), 'report refused\n'), (('report', address, 'nope'), 'report refused\n'),
+        for args, text in ((('report', address, REPORT), 'report refused\n'), (('report', address, 'nope'), 'report not sent: the line does not have the report shape; correct it and send it\n'),
                            (('report', '{bad', REPORT), 'report refused\n'), (('address', 'pi'), 'address refused\n')):
             with self.subTest(args):
                 code, out, err = self.run_main(*args)
