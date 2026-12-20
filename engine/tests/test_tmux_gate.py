@@ -1,0 +1,270 @@
+"""Each tmux route opens by kind and mode, only with live evidence. Offline: no tmux server is started."""
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from muster import config, core, launcher, multiplexers, progress, roles, stopping, track
+from muster.multiplexers import Refused, tmux
+
+KINDS = ("claude", "codex", "pi", "omp")
+ROLE_TEXT = "tmux role delivery has not been proven"
+TERMINAL = {"socket": "/tmp/socket", "server_pid": 100, "server_started": "s", "pane_id": "%1", "pid": 200, "started": "p"}
+PANE = tmux.key(TERMINAL)
+
+
+class World:
+    """A tmux whose one pane really runs the start argv, with a stand-in for the agent's program that saves its arguments."""
+
+    def __init__(self, tmp_path, monkeypatch):
+        self.dir, self.starts, self.saved, self.at_start = tmp_path, [], {}, None
+        self.terminal, self.alive = TERMINAL, True
+        self.out = tmp_path / "argv.json"
+        for kind in KINDS:
+            program = tmp_path / kind
+            program.write_text(f"#!{sys.executable}\nimport json, sys\njson.dump(sys.argv, open({str(self.out)!r}, 'w'))\n")
+            program.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+        monkeypatch.setattr(stopping, "check", lambda card: None)
+        monkeypatch.setattr(launcher, "take_worktree", lambda *args: tmp_path)
+        monkeypatch.setattr(progress, "activity", lambda card: tmp_path / "activity")
+        monkeypatch.setattr(progress, "launched", lambda *args, **kwargs: None)
+        monkeypatch.setattr(tmux, "socket_path", lambda: "/tmp/socket")
+        monkeypatch.setattr(tmux, "launch_direct", self.launch)
+        monkeypatch.setattr(tmux, "observe", lambda *args, **kwargs: self.row())
+        monkeypatch.setattr(tmux, "recover_direct", lambda rec: self.row())
+        monkeypatch.setattr(tmux, "agent", lambda *args, **kwargs: self.agent())
+        monkeypatch.setattr(tmux, "guarded_send", lambda *args, **kwargs: pytest.fail("typed into a pane"))
+        now = [0.0]
+        monkeypatch.setattr(launcher, "receipt_clock", lambda: now[0])
+        monkeypatch.setattr(launcher, "receipt_sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
+
+    def row(self):
+        return {**TERMINAL, "workspace_id": str(self.dir), "name": "worker", "origin": "100/%1/200"}
+
+    def agent(self):
+        return {"agent": self.kind, "name": "worker", "cwd": str(self.dir), "foreground_cwd": str(self.dir),
+                "agent_status": "unknown", "terminal": self.terminal} if self.alive else None
+
+    def launch(self, socket, cwd, argv, **kwargs):
+        self.at_start = json.loads(json.dumps(self.saved))
+        subprocess.run(argv, check=True)
+        self.starts.append(json.loads(self.out.read_text()))
+        return "%1"
+
+    def save(self, rec):
+        self.saved = json.loads(json.dumps(rec))
+
+    def rec(self, kind, tools=None):
+        self.kind = kind
+        settings = self.dir / "settings.json"
+        # What each kind's write() saves for a role: pi and omp a whole line behind a wrapper, codex its own options.
+        line = {"pi": ["/usr/bin/env", "pi", "--tools", "read"],
+                "omp": ["/bin/sh", "-c", multiplexers.SH_WRAPPER, str(self.dir / "omp"), "--tools", "read"]}
+        settings.write_text(json.dumps({"argv": line.get(kind, ["-c", "a=1"])}))
+        return {"owner": "run", "name": "worker", "path": str(self.dir), "workspace": str(self.dir), "pane": None,
+                "model": "m", "settings": str(settings), "kind": kind, "multiplexer": "tmux", "env": [], "tools": tools}
+
+    def ensure(self, rec):
+        return launcher.ensure(rec, self.save, self.dir, lambda *args: "the brief", hook=["/bin/true"])
+
+    def receipt(self, rec, at=None):
+        launcher.append_receipt(self.dir, {"sha256": rec["sha256"]}, {"session_id": "one"}, at or time.time() + 60)
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    monkeypatch.setitem(config.settings, "multiplexer", "tmux")
+    return World(tmp_path, monkeypatch)
+
+
+def prove(monkeypatch, *routes):
+    monkeypatch.setattr(tmux, "PROVEN", frozenset(routes))
+
+
+def refused_as_today(world, rec):
+    with pytest.raises(launcher.LaunchFailure, match="not ready") as caught:
+        world.ensure(rec)
+    assert caught.value.kind == "busy"
+    assert len(world.starts) == 1 and rec["text"] not in world.starts[0]
+    assert not rec.get("prompt")
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_an_empty_gate_keeps_every_route_shut(world, monkeypatch, kind):
+    prove(monkeypatch)
+    expected = {"agent": kind, "terminal": TERMINAL}
+    with pytest.raises(Refused, match="^tmux: agent readiness and delivery are not yet proven$"):
+        tmux.prompt(PANE, "text", expected_agent=expected)
+    with pytest.raises(Refused, match="^tmux: queue acceptance is not yet proven$"):
+        tmux.queue(PANE, "text", expected_agent=expected)
+    assert roles.multiplexer_refusal(kind) == ROLE_TEXT
+    rec = world.rec(kind)
+    refused_as_today(world, rec)
+    rec["prompt"] = {"state": "sending", "at": 1, "initial": True, "terminal": TERMINAL}
+    world.receipt(rec)
+    assert launcher.delivered(rec, world.dir) is None
+
+
+def test_a_proven_kind_starts_with_its_brief_and_types_nothing(world, monkeypatch):
+    prove(monkeypatch, ("pi", "plain"))
+    monkeypatch.setattr(tmux, "prompt", lambda *args, **kwargs: pytest.fail("tmux.prompt called"))
+    rec = world.rec("pi")
+    start = world.launch
+
+    def launch(*args, **kwargs):
+        pane = start(*args, **kwargs)
+        assert rec["text"] not in args[2]  # tmux refuses a command over about 16 KB
+        world.receipt(rec)
+        return pane
+
+    monkeypatch.setattr(tmux, "launch_direct", launch)
+    assert world.ensure(rec) == "working"
+    assert world.starts[0][-2:] == ["--", rec["text"]]
+    assert world.at_start["prompt"]["initial"] is True and world.at_start["prompt"]["state"] == "sending"
+    assert world.saved["prompt"]["state"] == "working" and world.saved["prompt"]["terminal"] == TERMINAL
+    assert world.ensure(world.saved) == "working"
+    assert len(world.starts) == 1
+
+
+def test_no_receipt_is_unknown_and_never_starts_again(world, monkeypatch):
+    prove(monkeypatch, ("pi", "plain"))
+    rec = world.rec("pi")
+    for _ in range(2):
+        with pytest.raises(launcher.LaunchFailure, match="[Ll]ook at the pane") as caught:
+            world.ensure(rec)
+        assert caught.value.kind == "delivery-unknown" and "--resend" not in str(caught.value)
+        assert world.saved["prompt"]["state"] == "unknown"
+        rec = world.saved
+    with pytest.raises(launcher.LaunchFailure) as caught:
+        world.ensure({**rec, "resend": True})
+    assert caught.value.kind == "refused"
+    assert str(caught.value) == "tmux cannot send a brief again: close the pane and launch again"
+    assert "resend" not in world.saved  # a later plain recover can still find a late receipt
+    world.receipt(rec)
+    assert world.ensure(world.saved) == "working"
+    assert len(world.starts) == 1
+
+
+def test_a_start_that_failed_is_never_repeated(world, monkeypatch):
+    def lost(*args, **kwargs):
+        world.starts.append("lost")
+        raise tmux.Unknown("lost reply")
+
+    prove(monkeypatch, ("pi", "plain"))
+    monkeypatch.setattr(tmux, "launch_direct", lost)
+    monkeypatch.setattr(tmux, "recover_direct", lambda rec: (_ for _ in ()).throw(tmux.Unknown("uncertain")))
+    with pytest.raises(tmux.Unknown, match="lost"):
+        world.ensure(world.rec("pi"))
+    assert world.saved["prompt"]["state"] == "sending"
+    with pytest.raises(tmux.Unknown, match="uncertain"):
+        world.ensure(world.saved)
+    assert world.starts == ["lost"]
+
+
+@pytest.mark.parametrize("kind, tools", [("claude", None), ("codex", None), ("omp", None), ("pi", ["Read"])])
+def test_one_proven_route_opens_no_other(world, monkeypatch, kind, tools):
+    prove(monkeypatch, ("pi", "plain"))
+    refused_as_today(world, world.rec(kind, tools))
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_proven_role_gives_the_brief_to_the_agent_behind_its_wrapper(world, monkeypatch, kind):
+    prove(monkeypatch, (kind, "role"))
+    for other in KINDS:
+        assert roles.multiplexer_refusal(other) == (None if other == kind else ROLE_TEXT)
+    rec = world.rec(kind, ["Read"])
+    with pytest.raises(launcher.LaunchFailure) as caught:
+        world.ensure(rec)
+    assert caught.value.kind == "delivery-unknown"
+    assert Path(world.starts[0][0]).name == kind and world.starts[0][-2:] == ["--", rec["text"]]
+    world.starts.clear()
+    refused_as_today(world, world.rec(kind))
+
+
+def test_a_receipt_counts_only_for_the_original_terminal(world, monkeypatch):
+    prove(monkeypatch, ("pi", "plain"))
+    rec = {**world.rec("pi"), "pane": PANE, "terminal": TERMINAL, "sha256": "digest",
+           "prompt": {"state": "unknown", "at": 1, "initial": True, "terminal": TERMINAL}}
+    assert launcher.delivered(rec, world.dir) is None
+    world.receipt(rec, 2)
+    assert launcher.delivered(rec, world.dir) == "working"
+    world.terminal = {**TERMINAL, "pid": 201}
+    assert launcher.delivered(rec, world.dir) is None
+    world.terminal = TERMINAL
+    assert launcher.delivered({**rec, "prompt": {**rec["prompt"], "terminal": None}}, world.dir) is None
+    world.alive = False
+    assert launcher.delivered(rec, world.dir) is None
+
+
+@pytest.fixture
+def session(monkeypatch):
+    """One Full access session in the pane, stopped, as its hooks recorded it."""
+    saved = {"session": "one", "agent": "pi", "state": "stopped", "address": {"multiplexer": "tmux", "pane": PANE},
+             "native_owner": {"pid": 200, "started": "p"}}
+    monkeypatch.setattr(track, "records", lambda: [("t_run", {"card": "t_run"})])
+    monkeypatch.setattr(track, "sessions", lambda card: [saved])
+    monkeypatch.setattr(track, "reply_to", lambda run, now, session: saved)
+    return saved
+
+
+def test_a_message_needs_a_proven_kind_and_no_open_dialog(session, monkeypatch):
+    prove(monkeypatch, ("pi", "queue"), ("claude", "queue"))
+    sent = []
+    monkeypatch.setattr(tmux, "guarded_send", lambda *args, **kwargs: sent.append((args, kwargs)))
+    expected = {"agent": "pi", "terminal": TERMINAL}
+
+    def refuses(expected=expected):
+        for send in (tmux.prompt, tmux.queue):
+            with pytest.raises(Refused):
+                send(PANE, "text", expected_agent=expected)
+        assert not sent
+
+    refuses(None)
+    refuses({"agent": "pi"})
+    refuses({"agent": "codex", "terminal": TERMINAL})
+    refuses({"agent": "pi", "terminal": {**TERMINAL, "pid": 201}})  # another process than the one that reported
+    for key, value in (("state", "asking"), ("state", "working"), ("session", None), ("ended", True), ("gone", True),
+                       ("native_owner", None), ("address", {"multiplexer": "tmux", "pane": "other"})):
+        with monkeypatch.context() as patch:
+            patch.setitem(session, key, value)
+            refuses()
+    with monkeypatch.context() as patch:
+        patch.setattr(track, "reply_to", lambda *args, **kwargs: None)  # a request is open, or nobody knows
+        refuses()
+        patch.setattr(track, "reply_to", lambda *args, **kwargs: (_ for _ in ()).throw(tmux.Unknown("ps")))
+        refuses()
+    with monkeypatch.context() as patch:
+        patch.setattr(track, "sessions", lambda card: [session, session])
+        refuses()
+    with monkeypatch.context() as patch:
+        patch.setitem(session, "agent", "claude")  # a background subagent's dialog can outlive the Stop, unrecorded
+        refuses({"agent": "claude", "terminal": TERMINAL})
+
+    assert tmux.prompt(PANE, "text", expected_agent=expected) == "working"
+    assert sent == [((PANE, "text"), {"expected_agent": expected})]
+    tmux.queue(PANE, "text", expected_agent=expected)
+    assert len(sent) == 2
+
+
+def test_an_uncertain_message_is_not_sent_twice(session, monkeypatch):
+    prove(monkeypatch, ("pi", "queue"))
+    sent = []
+
+    def lost(*args, **kwargs):
+        sent.append(args)
+        raise core.CommandError("tmux: submit delivery is uncertain")
+
+    monkeypatch.setattr(tmux, "guarded_send", lost)
+    with pytest.raises(core.CommandError, match="uncertain"):
+        tmux.prompt(PANE, "text", expected_agent={"agent": "pi", "terminal": TERMINAL})
+    assert len(sent) == 1
+
+
+def test_the_gate_is_exactly_the_recorded_evidence():
+    gate = json.loads((Path(__file__).parent / "contract" / "launch" / "gate.json").read_text())["tmux"]
+    assert {(kind, mode) for kind, mode in tmux.PROVEN if mode != "queue"} == {
+        (kind, mode) for kind in KINDS for mode in ("plain", "role") if gate[kind][mode]["result"] == "pass"}

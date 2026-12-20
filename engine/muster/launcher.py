@@ -547,7 +547,19 @@ def take_pane(rec, save, env):
     return creation or None
 
 
+def tmux_mode(rec):
+    return "role" if rec.get("tools") is not None else "plain"
+
+
+def tmux_proven(rec):
+    from .multiplexers import tmux
+
+    return tmux.proven(core.kind_of(rec), tmux_mode(rec))
+
+
 def take_tmux(rec, save, hook, env):
+    """The agent as the pane's own process. On a proven route its start argument is the brief: tmux shows no dialog,
+    so a typed brief could answer one."""
     multiplexer = multiplexers.of(rec)
     if rec.get("pane"):
         row = multiplexer.recover_direct(rec)
@@ -575,6 +587,10 @@ def take_tmux(rec, save, hook, env):
     env_path = str(Path(rec["settings"]).parent / f"muster-tmux-env-{session.removeprefix('muster-')}")
     rec["tmux_intent"] = {"session": session, "socket": multiplexer.socket_path(), "env_file": env_path}
     rec["step"] = "agent"
+    brief = []
+    if tmux_proven(rec):
+        brief = ["--", rec["text"]]  # every kind's command, a role's wrapper too, passes it on to the agent
+        rec["prompt"] = {"state": "sending", "at": time.time(), "initial": True}  # saved first: a crash now may have sent it
     save(rec)
     adapter = core.adapter(core.kind_of(rec))
     argv = adapter.command(rec["model"], hook, rec["settings"], rec.get("tools"), cwd=rec["path"])
@@ -584,12 +600,12 @@ def take_tmux(rec, save, hook, env):
     fd = os.open(env_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, "w") as file:
-            json.dump(inherited, file)
-        script = ("import json,os,sys; p=sys.argv[1]; f=open(p); e=json.load(f); f.close(); "
+            json.dump([inherited, brief], file)  # the brief too: tmux refuses a command over about 16 KB
+        script = ("import json,os,sys; p=sys.argv[1]; f=open(p); e,b=json.load(f); f.close(); "
                   "os.unlink(p); "
                   + ("e.update({k:os.environ[k] for k in ('TMUX','TMUX_PANE') if k in os.environ}); "
                      if rec.get("tools") is None else "")
-                  + "os.execvpe(sys.argv[2],sys.argv[2:],e)")
+                  + "os.execvpe(sys.argv[2],sys.argv[2:]+b,e)")
         pane_id = multiplexer.launch_direct(rec["tmux_intent"]["socket"], rec["path"],
                                             [sys.executable, "-c", script, env_path, *argv],
                                             session=session, name=rec["name"])
@@ -599,6 +615,8 @@ def take_tmux(rec, save, hook, env):
         multiplexer.verify_origin(row)
         rec["pane"] = multiplexer.key(row)
         rec["terminal"] = multiplexer.terminal_identity(row)
+        if brief:
+            rec["prompt"]["terminal"] = rec["terminal"]
         save(rec)
         deadline = time.monotonic() + 5
         while os.path.exists(env_path) and time.monotonic() < deadline:
@@ -713,8 +731,8 @@ def take_agent(rec, save, hook, env, creation=None):
             raise LaunchFailure("readiness", f"cannot prove wrapped agent ownership of {rec['pane']}")
         save(rec)
     status = agent.get("agent_status")
-    if status in READY:
-        return agent
+    if status in READY or (multiplexer.NAME == "tmux" and (rec.get("prompt") or {}).get("initial")):
+        return agent  # tmux shows no status; the brief went with the start, so send_prompt only reads its receipt
     if status == "blocked":
         raise LaunchFailure("readiness", agent.get("reason") or
                             f"{adapter.NAME} in pane {rec['pane']} shows a dialog before its first prompt. "
@@ -729,7 +747,25 @@ def delivered(rec, directory, *, waiting=False):
 
     multiplexer = multiplexers.of(rec)
     if multiplexer.NAME == "tmux":
-        return None  # tmux has no receipt bound to the original terminal and agent yet
+        if not tmux_proven(rec):
+            return None
+        absent = False if waiting else None
+        try:
+            agent = multiplexer.agent(rec["pane"])
+        except multiplexers.Unknown:  # a child process can hide the agent for a moment; nothing is typed, so look again
+            return absent
+        original = rec["prompt"].get("terminal")
+        if (not original or not agent or not is_ours(agent, rec)
+                or not multiplexer.same_incarnation(rec.get("terminal"), original)
+                or not multiplexer.same_incarnation(original, agent.get("terminal"))):
+            return None
+        if events.drain(directory) is False:
+            return absent
+        session = first_prompt_session(directory, rec, missing=absent)
+        if not session:
+            return session
+        rec["prompt"]["session"] = session
+        return "working"
     agent = multiplexer.agent(rec["pane"])
     if multiplexer.NAME == "herdr" and multiplexer.wrapped_role(rec) and stopping.same_session(rec, rec.get("identity")) is not True:
         return None
@@ -797,6 +833,15 @@ def send_prompt(rec, save, directory, agent):
     if rec.get("startup_file"):
         check_startup(directory, rec)
     prompt = rec.get("prompt") or {}
+    if multiplexer.NAME == "tmux" and prompt.get("initial"):
+        state = wait_for_receipt(rec, directory, receipt_clock() + orca.SUBMIT_WAIT)
+        rec["prompt"]["state"] = state or "unknown"
+        save(rec)
+        if not state:
+            raise LaunchFailure("delivery-unknown", f"{name} started in pane {rec['pane']} with its brief, but no receipt "
+                                                    f"shows that it took it. Look at the pane: answer a dialog there, "
+                                                    f"then recover. Nothing is sent again")
+        return state
     if prompt.get("state") in ("sending", "unknown"):
         state = delivered(rec, directory)
         if state:
@@ -894,6 +939,9 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
     direct = multiplexers.of(rec).NAME == "tmux"
     if direct:
         hook = rec.get("tmux_hook", hook)
+        if rec.get("prompt") and rec.pop("resend", None):
+            save(rec)  # without the flag, so a later plain recover still reads a late receipt
+            raise LaunchFailure("refused", "tmux cannot send a brief again: close the pane and launch again")
     attempted = rec.get("step") in ("agent", "prompt", "done") or bool(rec.get("prompt"))
     env = [*rec["env"], *core.adapter(core.kind_of(rec)).env(hook)]  # the pane's pairs, then the kind's own
     stopping.check(card)

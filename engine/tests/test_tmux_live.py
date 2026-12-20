@@ -397,6 +397,8 @@ def test_unlinked_live_socket_preserves_ownership_uncertainty(server):
 def test_ensure_native_plain_refuses_unproved_delivery(server, monkeypatch, tmp_path, kind):
     from muster import launcher, progress, stopping
 
+    if tmux.proven(kind, "plain"):
+        pytest.skip("proven; see gate.json")
     if not shutil.which(kind):
         pytest.skip("provider binary missing")
     socket, cwd, _ = server
@@ -427,6 +429,8 @@ def test_ensure_native_plain_refuses_unproved_delivery(server, monkeypatch, tmp_
 def test_native_role_entry_refuses_unproved_tmux(server, monkeypatch, kind):
     from muster import config, roles
 
+    if tmux.proven(kind, "role"):
+        pytest.skip("proven; see gate.json")
     monkeypatch.setitem(config.settings, "multiplexer", "tmux")
     assert roles.multiplexer_refusal(kind) == "tmux role delivery has not been proven"
 

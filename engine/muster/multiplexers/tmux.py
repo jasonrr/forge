@@ -7,6 +7,7 @@ import secrets
 import shlex
 import shutil
 import sys
+import time
 from pathlib import Path
 
 from .. import core, track
@@ -19,6 +20,12 @@ create_worktree = herdr_core.create_worktree
 open_worktree = herdr_core.open_worktree
 PROC = Path("/proc")
 FIELDS = ("socket", "server_pid", "server_started", "pane_id", "pid", "started")
+# (kind, mode) routes with live evidence in tests/contract/launch/gate.json. Cut test: without this gate, enabling one proven kind would open every unproven kind.
+PROVEN = frozenset()  # mode: plain or role (the brief as the start argument), queue (a message to a running agent)
+
+
+def proven(kind, mode):
+    return (kind, mode) in PROVEN
 
 
 def socket_path():
@@ -239,12 +246,45 @@ def guarded_send(address, text, *, expected_agent):
         raise core.CommandError('tmux: submit delivery is uncertain')
 
 
+def no_dialog(address, expected_agent):
+    """Whether the recorded events of the one Full access session of exactly this process say that its turn ended and
+    no question or permission request is open. tmux itself shows no dialog, so anything less is False: a working
+    session can hide a dialog (track.REPLY), and a Claude background subagent's dialog can outlive the Stop."""
+    kind_name, terminal = expected_agent["agent"], expected_agent.get("terminal") or {}
+    if kind_name == "claude":
+        return False
+    try:
+        found = [(run, saved) for card, run in track.records() for saved in track.sessions(card)
+                 if saved.get("address") == {"multiplexer": NAME, "pane": address}
+                 and not saved.get("gone") and not saved.get("ended")]
+        if len(found) != 1:
+            return False
+        run, saved = found[0]
+        owner = saved.get("native_owner") or {}
+        if (saved.get("agent") != kind_name or not saved.get("session") or not owner.get("pid")
+                or (owner["pid"], owner.get("started")) != (terminal.get("pid"), terminal.get("started"))):
+            return False
+        target = track.reply_to(run, time.time(), session=saved["session"])
+    except (core.CommandError, OSError, ValueError, KeyError, TypeError):
+        return False
+    return bool(target) and target.get("session") == saved["session"] and target.get("state") == "stopped"
+
+
+def send_message(address, text, expected_agent, unproven):
+    if not proven((expected_agent or {}).get("agent"), "queue"):
+        raise Refused(unproven)
+    if not no_dialog(address, expected_agent):
+        raise Refused("tmux: cannot prove that no dialog is open; nothing sent")
+    guarded_send(address, text, expected_agent=expected_agent)
+
+
 def prompt(pane, text, *, expected_agent=None):
-    raise Refused('tmux: agent readiness and delivery are not yet proven')
+    send_message(pane, text, expected_agent, 'tmux: agent readiness and delivery are not yet proven')
+    return "working"
 
 
 def queue(pane, text, *, expected_agent=None):
-    raise Refused('tmux: queue acceptance is not yet proven')
+    send_message(pane, text, expected_agent, 'tmux: queue acceptance is not yet proven')
 
 
 def kind(row):
