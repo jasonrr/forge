@@ -100,3 +100,26 @@ def test_usable_needs_both_folders_and_a_live_ready_file(box):
     assert not agent_inbox.usable({"inbox": str(inbox)})
     (outbox / "ready.json").unlink()
     assert not agent_inbox.usable({"inbox": str(inbox), "outbox": str(outbox)})
+
+
+@pytest.mark.parametrize("make", [
+    lambda path: os.mkfifo(path),
+    lambda path: path.symlink_to("/etc/passwd"),
+    lambda path: path.write_text("[" * 60000),
+    lambda path: path.write_text('{"pid": ' + "9" * 30 + ', "started": null}'),
+    lambda path: path.write_text("[]"),
+])
+def test_a_hostile_ready_file_is_no_live_agent(tmp_path, make):
+    inbox, outbox = agent_inbox.for_launch(tmp_path, 1)
+    make(outbox / "ready.json")
+    assert agent_inbox.ready(outbox) is None
+    assert agent_inbox.send(inbox, outbox, "inspect") == ("refused", "no live agent at this inbox")
+
+
+def test_for_launch_replaces_a_planted_link(tmp_path):
+    other = tmp_path / "other"
+    other.mkdir(mode=0o755)
+    (tmp_path / "cache").mkdir()
+    (tmp_path / "cache" / "outbox-2").symlink_to(other)
+    _, outbox = agent_inbox.for_launch(tmp_path, 2)
+    assert not outbox.is_symlink() and other.stat().st_mode & 0o777 == 0o755

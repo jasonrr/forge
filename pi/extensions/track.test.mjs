@@ -952,7 +952,7 @@ for (const omp of [false, true]) {
       assert.equal(statSync(first.inbox).mode & 0o777, 0o700)
       const helper = new URL('../../multiplexers/harness.py', import.meta.url).pathname
       const line = 'demo: done — PR #1 https://example.test/pr/1 | suite 1 OK | not fixed: none | needs human: none'
-      const sent = await new Promise((done) => execFile('python3', [helper, 'report', JSON.stringify(first), line], (e, out, err) => done([e?.code ?? 0, out + err]))) // the real sender to the real reader
+      const sent = await new Promise((done) => execFile('python3', [helper, 'report', JSON.stringify(first), line], { env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } }, (e, out, err) => done([e?.code ?? 0, out + err]))) // the real sender to the real reader
       assert.equal(sent[0], 0, sent[1])
       assert.equal(existsSync(join(first.inbox, 'in')) && existsSync(join(first.inbox, 'out')), true)
       assert.equal(JSON.parse(readFileSync(join(first.inbox, 'out', 'ready.json'), 'utf8')).kind, agent)
